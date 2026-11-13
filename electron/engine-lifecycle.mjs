@@ -83,7 +83,7 @@ export function isPortFree(port) {
 }
 
 // Keep async preparation, child events and restart timers under one owner.
-export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onStderr = () => {},
+export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onStderr = () => {}, onExit = () => {},
     onError = console.error, log = console.log, isQuitting = () => false,
     restartDelay = 1000, killDelay = 800 }) {
     let child = null;
@@ -127,6 +127,8 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
                     finish();
                 });
                 proc.once('spawn', () => log(`[Adam] Engine started (pid ${proc.pid})`));
+                // 'close' follows 'exit' once stdout and stderr are drained: the point to flush partial lines.
+                proc.once('close', () => { try { onExit(); } catch {} });
                 proc.stdout?.on('data', onOutput);
                 proc.stderr?.on('data', onStderr);
             } catch (error) { onError(error); }

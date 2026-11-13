@@ -205,3 +205,17 @@ test('reload restarts a running engine and is a no-op once stopped', async () =>
     await wait(30);
     assert.equal(children.length, 2, 'reload after stop must not start a new engine');
 });
+
+test('onExit runs once the child has closed, so partial output lines can be flushed', async () => {
+    const proc = fakeChild();
+    const events = [];
+    const lifecycle = createEngineLifecycle({
+        prepare: async () => {}, spawn: () => proc, log: noop,
+        onOutput: d => events.push(['out', String(d)]), onExit: () => events.push(['exit']),
+    });
+    await lifecycle.start();
+    proc.stdout.emit('data', Buffer.from('tail'));
+    proc.emit('close', 0, null);
+    assert.deepEqual(events, [['out', 'tail'], ['exit']]);
+    await lifecycle.stop();
+});

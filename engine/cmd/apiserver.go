@@ -707,6 +707,7 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
 	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
 	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
+	mux.HandleFunc("GET /api/v1/diagnostics", cors(s.handleDiagnostics))
 
 	mux.HandleFunc("POST /api/v1/playback", cors(s.handleCreatePlayback))
 	mux.HandleFunc("GET /api/v1/playback/{id}/audio", cors(s.handlePlaybackAudio))

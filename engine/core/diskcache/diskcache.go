@@ -70,6 +70,11 @@ func (c *Cache) SetConfig(limitMB, ttlDays int64) {
 	c.ttlDays.Store(ttlDays)
 }
 
+// Limits returns the configured size limit in bytes and the expiry in days (0 = unlimited / never).
+func (c *Cache) Limits() (limitBytes, ttlDays int64) {
+	return c.limitBytes.Load(), c.ttlDays.Load()
+}
+
 func (c *Cache) filename(assetID, qualifier string) string {
 	safe := func(s string) string { return unsafeChars.ReplaceAllString(s, "_") }
 	return safe(assetID) + "-" + safe(qualifier) + ".m4a"

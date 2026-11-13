@@ -8,6 +8,9 @@ dist/
 build/
 .installer-stage/
 
+# Written by scripts/stamp-build.sh at package time
+electron/build-info.json
+
 # Electron chromedriver (downloaded for automation, not part of the build)
 electron/chromedriver/
 
