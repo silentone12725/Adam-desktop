@@ -197,3 +197,6 @@ electron/native/*.obj
 electron/native/*.lib
 electron/native/*.exp
 drm/tests/tlsver_test
+
+# ── Spike research credential/session state (real Apple account tokens, never committed) ──
+spike/newstack/state/
