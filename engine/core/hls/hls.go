@@ -490,25 +490,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		log.Printf("[hls] URLsFrom startSec=%.3f → fallback AllURLs (nDurations=%d)", startSec, len(m.SegmentDurations))
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		// Target at/after the last segment: start from the last one, and keep
-		// cumulative equal to that segment's start (the step-back below relies on it).
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:min(idx, len(m.SegmentDurations))] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	// Step back one segment so the TFDT offset (segment boundary vs. HLS timestamp
 	// discrepancy) does not push the first decoded frame past seekSec. One segment
 	// of overlap also gives the decoder keyframe context before the target point.
@@ -539,23 +521,7 @@ func (m *Media) URLsFromExact(startSec float64) (urls []string, actualStart floa
 	if len(m.SegmentDurations) == 0 || startSec <= 0 {
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	out := make([]string, 0, 1+(len(m.SegmentURLs)-idx))
 	if m.InitURL != "" {
 		out = append(out, m.InitURL)
@@ -576,8 +542,16 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 	if startSec < 0 {
 		startSec = 0
 	}
-	var cumulative float64
-	for i, d := range m.SegmentDurations {
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
+	return idx, cumulative, true
+}
+
+// segmentIndexFor finds the lowest-indexed segment whose cumulative duration does not
+// yet exceed startSec (the shared rule behind URLsFrom, URLsFromExact and SegmentFor).
+// If startSec reaches or exceeds the playlist length, idx caps at the last URL (nURLs-1)
+// and cumulative is recomputed as that segment's own start time.
+func segmentIndexFor(durations []float64, nURLs int, startSec float64) (idx int, cumulative float64) {
+	for i, d := range durations {
 		if cumulative+d > startSec {
 			idx = i
 			break
@@ -585,14 +559,14 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 		cumulative += d
 		idx = i + 1
 	}
-	if idx >= len(m.SegmentURLs) {
-		idx = len(m.SegmentURLs) - 1
+	if idx >= nURLs {
+		idx = max(0, nURLs-1)
 		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
+		for _, d := range durations[:min(idx, len(durations))] {
 			cumulative += d
 		}
 	}
-	return idx, cumulative, true
+	return idx, cumulative
 }
 
 // CumulativeSegmentTimes returns the presentation start time of each segment.

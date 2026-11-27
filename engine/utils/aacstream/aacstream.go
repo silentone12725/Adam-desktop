@@ -261,7 +261,7 @@ func InvalidateKey(kidBase64, uriPrefix string) { keyCache.Delete(cacheKeyFor(ki
 // (eliminating the CDM round-trip on track resume).  When forceRefresh is true,
 // the cache is bypassed and a fresh licence is acquired — use this after a
 // decryption failure to recover from a stale cached key.
-func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoken string, forceRefresh bool) (KeyAndIV, error) {
+func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoken string, forceRefresh bool) (res KeyAndIV, err error) {
 	ck := cacheKeyFor(kidBase64, uriPrefix)
 	if forceRefresh {
 		return acquireKeyUncached(ctx, adamID, kidBase64, uriPrefix, token, mutoken)
@@ -287,7 +287,14 @@ func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoke
 			return w.res, w.err
 		}
 		// Released even if the request panics: waiters would otherwise block on a flight nobody finishes.
+		// recover() also replaces the zero-value (KeyAndIV{}, nil) that Go would otherwise hand back —
+		// to this call and to every waiter — with an explicit error: a panicked request must never be
+		// read as "acquired an empty key" (see the no-zero-key-fallback DRM rule).
 		defer func() {
+			if r := recover(); r != nil {
+				fl.res, fl.err = KeyAndIV{}, fmt.Errorf("acquireKey: panic: %v", r)
+				res, err = fl.res, fl.err
+			}
 			keyFlights.Delete(ck)
 			close(fl.done)
 		}()
