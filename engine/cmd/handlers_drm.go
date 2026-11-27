@@ -12,6 +12,17 @@ import (
 	"engine/core/drm"
 )
 
+// registerDRMRoutes wires the DRM wrapper lifecycle, authentication, and session management.
+func (s *APIServer) registerDRMRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/drm/status", cors(s.handleDRMStatus))
+	mux.HandleFunc("POST /api/v1/drm/authenticate", cors(s.handleDRMAuthenticate))
+	mux.HandleFunc("POST /api/v1/drm/challenge", cors(s.handleDRMChallenge))
+	mux.HandleFunc("POST /api/v1/drm/authenticate/cancel", cors(s.handleDRMCancelSignIn))
+	mux.HandleFunc("POST /api/v1/drm/logout", cors(s.handleDRMLogout))
+	mux.HandleFunc("DELETE /api/v1/drm/session", cors(s.handleDRMClearSession))
+	mux.HandleFunc("POST /api/v1/drm/forget-device", cors(s.handleDRMForgetDevice))
+}
+
 // drmStatusResponse embeds the DRM snapshot and adds backend-selection info
 // and session age metadata for proactive refresh coordination.
 type drmStatusResponse struct {

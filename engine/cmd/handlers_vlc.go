@@ -14,6 +14,17 @@ import (
 	"engine/internal/vlog"
 )
 
+// registerVLCRoutes wires the libvlc-backed playback control endpoints.
+func (s *APIServer) registerVLCRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/vlc/load", cors(s.handleVLCLoad))
+	mux.HandleFunc("POST /api/v1/vlc/pause", cors(s.handleVLCPause))
+	mux.HandleFunc("POST /api/v1/vlc/resume", cors(s.handleVLCResume))
+	mux.HandleFunc("POST /api/v1/vlc/stop", cors(s.handleVLCStop))
+	mux.HandleFunc("GET /api/v1/vlc/time", cors(s.handleVLCTime))
+	mux.HandleFunc("POST /api/v1/vlc/seek", cors(s.handleVLCSeek))
+	mux.HandleFunc("POST /api/v1/vlc/volume", cors(s.handleVLCVolume))
+}
+
 // alacCacheVersion is bumped whenever a bug fix changes which bytes are written
 // to the ALAC disk cache. On mismatch, all *-alac.m4a files are deleted so VLC
 // never replays a fragment-0 that was written by the old, broken key path.

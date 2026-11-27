@@ -10,28 +10,27 @@ package main
 //
 // No DRM material, no HLS parsing, no key bytes cross this file.
 //
-// Route map:
-//   GET    /api/v1/status                → health check
-//   GET    /api/v1/capabilities          → feature flags for frontends
-//   GET    /api/v1/events                → SSE push channel
+// Router architecture: this file owns the http.ServeMux, the server lifecycle, and the
+// cross-cutting concerns (CORS/origin checks, the SSE event bus, the engine epoch). It
+// registers no routes of its own. Each feature registers its own routes next to its
+// handlers, as a registerXRoutes(mux) method on *APIServer in its handlers_*.go file —
+// NewAPIServer below just calls each one. To find a route, grep handlers_*.go for its
+// path; to add one, add it to the matching file's register func (or a new file + func,
+// called from NewAPIServer, for a new feature).
 //
-//   POST   /api/v1/playback              → create session
-//   GET    /api/v1/playback/{id}/audio   → stream audio (ALAC / AAC / Atmos)
-//   GET    /api/v1/playback/{id}/video   → stream video (MV only)
-//   POST   /api/v1/playback/{id}/precache → background disk-cache download (gapless)
-//   DELETE /api/v1/playback/{id}         → release session
-//   PUT    /api/v1/playback/context      → signal user context; triggers cache warming
-//
-//   GET    /api/v1/jobs/{id}             → cache-warm job status (debug/progress UI)
-//   DELETE /api/v1/jobs/{id}             → cancel cache-warm job (navigation away)
-//
-//   PUT    /api/v1/cache/config          → push user-configured cache limits
-//   GET    /api/v1/cache/stats           → prewarm / persistent cache usage
-//   DELETE /api/v1/cache/playback        → clear all pre-warmed sessions
-//
-//   GET    /api/v1/metadata/{id}?sf=     → track info + available qualities
-//   GET    /api/v1/artwork/{id}?sf=&size=
-//   GET    /api/v1/lyrics/{id}?sf=
+//   handlers_system.go          status, tools, capabilities, events, metrics, debug/pprof
+//   handlers_playback.go        session create/stream/precache/touch/delete, context
+//   handlers_vseg.go            segmented MV video (init/seg/manifest/seek/stop)
+//   handlers_cache.go           disk-cache config/stats/clear, MV-cache
+//   handlers_jobs.go            cache-warm job status/cancel
+//   handlers_metadata.go        track metadata, artwork, lyrics
+//   handlers_audioanalysis.go   audio-analysis catalog proxy
+//   handlers_export.go          track/album/playlist export API
+//   handlers_drm.go             DRM wrapper lifecycle, auth, session management
+//   handlers_library.go         local library metadata cache
+//   handlers_catalog.go         catalog album/playlist/artist proxy
+//   handlers_recommendations.go personalised feeds (dormant; no bundled frontend uses them)
+//   handlers_vlc.go             libvlc playback control (ALAC/Atmos the browser can't decode)
 
 import (
 	"bytes"
@@ -45,7 +44,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	httppprof "net/http/pprof"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -65,7 +63,6 @@ import (
 	"engine/core/prefetch"
 	"engine/core/vlc"
 	"engine/internal/ring"
-	"engine/utils/ampapi"
 )
 
 // artworkClient is used for proxying artwork and catalog API responses.
@@ -728,109 +725,27 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 		mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.FileServer(http.Dir(fontsDir))))
 	}
 
-	mux.HandleFunc("GET /api/v1/status", cors(s.handleStatus))
-	mux.HandleFunc("GET /api/v1/tools", cors(s.handleTools))
-	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
-	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
-	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
-
-	mux.HandleFunc("POST /api/v1/playback", cors(s.handleCreatePlayback))
-	mux.HandleFunc("GET /api/v1/playback/{id}/audio", cors(s.handlePlaybackAudio))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/init", cors(s.handlePlaybackVsegInit))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", cors(s.handlePlaybackVsegSeg))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/manifest", cors(s.handlePlaybackVsegManifest))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seek", cors(s.handlePlaybackVsegSeek))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}/vseg", cors(s.handlePlaybackVsegStop))
-	mux.HandleFunc("POST /api/v1/playback/{id}/precache", cors(s.handlePlaybackPrecache))
-	mux.HandleFunc("POST /api/v1/playback/{id}/touch", cors(s.handlePlaybackTouch))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}", cors(s.handleDeletePlayback))
-
-	// Playback context — renderer signals user intent; scheduler decides what to warm.
-	mux.HandleFunc("PUT /api/v1/playback/context", cors(s.handlePlaybackContext))
-
-	// Cache endpoints — config, stats, clear, and MV-specific settings.
-	mux.HandleFunc("PUT /api/v1/cache/config", cors(s.handleCacheConfig))
-	mux.HandleFunc("GET /api/v1/cache/stats", cors(s.handleCacheStats))
-	mux.HandleFunc("DELETE /api/v1/cache/playback", cors(s.handleCachePlaybackDelete))
-	mux.HandleFunc("GET /api/v1/cache/mv", cors(s.handleMVCacheGet))
-	mux.HandleFunc("PUT /api/v1/cache/mv", cors(s.handleMVCachePut))
-	mux.HandleFunc("DELETE /api/v1/cache/mv", cors(s.handleMVCacheClear))
-
-	// Job status and cancellation for cache-warming jobs.
-	mux.HandleFunc("GET /api/v1/jobs/{id}", cors(s.handleJobStatus))
-	mux.HandleFunc("DELETE /api/v1/jobs/{id}", cors(s.handleJobCancel))
-
-	mux.HandleFunc("GET /api/v1/metadata/{id}", cors(s.handleMetadata))
-	mux.HandleFunc("GET /api/v1/artwork/{id}", cors(s.handleArtwork))
-	mux.HandleFunc("GET /api/v1/lyrics/{id}", cors(s.handleLyrics))
-	mux.HandleFunc("GET /api/v1/audioanalysis/{id}", cors(s.handleAudioAnalysis))
-
-	mux.HandleFunc("POST /api/v1/export", cors(s.handleExportCreate))
-	mux.HandleFunc("GET /api/v1/export", cors(s.handleExportList))
-	mux.HandleFunc("GET /api/v1/export/{id}", cors(s.handleExportGet))
-	mux.HandleFunc("DELETE /api/v1/export/{id}", cors(s.handleExportCancel))
-	mux.HandleFunc("POST /api/v1/export/{id}/retry", cors(s.handleExportRetry))
-	mux.HandleFunc("POST /api/v1/export/{id}/priority", cors(s.handleExportPriority))
-
-	// DRM subsystem — wrapper lifecycle, authentication, session management.
-	// The frontend expresses intent (login, submit 2FA); the engine orchestrates.
-	mux.HandleFunc("GET /api/v1/drm/status", cors(s.handleDRMStatus))
-	mux.HandleFunc("POST /api/v1/drm/authenticate", cors(s.handleDRMAuthenticate))
-	mux.HandleFunc("POST /api/v1/drm/challenge", cors(s.handleDRMChallenge))
-	mux.HandleFunc("POST /api/v1/drm/authenticate/cancel", cors(s.handleDRMCancelSignIn))
-	mux.HandleFunc("POST /api/v1/drm/logout", cors(s.handleDRMLogout))
-	mux.HandleFunc("DELETE /api/v1/drm/session", cors(s.handleDRMClearSession))
-	mux.HandleFunc("POST /api/v1/drm/forget-device", cors(s.handleDRMForgetDevice))
-
-	// Library — local metadata cache (songs, playlists, playlist tracks).
-	// Mirrors what Android's MediaLibrary and Windows' AMPLibraryAgent provide:
-	// instant queue building from local SQLite instead of live Apple Music API calls.
-	mux.HandleFunc("POST /api/v1/library/token", cors(s.handleLibraryToken))
-	mux.HandleFunc("POST /api/v1/library/sync", cors(s.handleLibrarySync))
-	mux.HandleFunc("POST /api/v1/library/ingest", cors(s.handleLibraryIngest))
-	mux.HandleFunc("GET /api/v1/library/status", cors(s.handleLibraryStatus))
-	mux.HandleFunc("GET /api/v1/library/playlists", cors(s.handleLibraryPlaylists))
-	mux.HandleFunc("GET /api/v1/library/playlists/{id}/tracks", cors(s.handleLibraryPlaylistTracks))
-	mux.HandleFunc("GET /api/v1/library/albums/{id}/tracks", cors(s.handleLibraryAlbumTracks))
-
-	// Catalog — search and entity detail endpoints for frontend UIs.
-	// These are purely additive and proxy the Apple Music catalog API.
-	mux.HandleFunc("GET /api/v1/catalog/albums/{id}", cors(s.handleCatalogAlbum))
-	mux.HandleFunc("GET /api/v1/catalog/playlists/{id}", cors(s.handleCatalogPlaylist))
-	mux.HandleFunc("GET /api/v1/catalog/artists/{id}", cors(s.handleCatalogArtist))
-
-	// Personalised feeds (dormant: no bundled frontend uses them; see
-	// handlers_recommendations.go and docs/api.md).
-	mux.HandleFunc("GET /api/v1/recommendations", cors(s.recommendationsHandler(ampapi.KindRecommendations)))
-	mux.HandleFunc("GET /api/v1/recommendations/heavy-rotation", cors(s.recommendationsHandler(ampapi.KindHeavyRotation)))
-	mux.HandleFunc("GET /api/v1/recommendations/recently-played", cors(s.recommendationsHandler(ampapi.KindRecentlyPlayed)))
+	// Route registration lives beside each feature's handlers (registerXRoutes in
+	// handlers_*.go), not inline here — this is the one place that wires them together.
+	s.registerSystemRoutes(mux)
+	s.registerPlaybackRoutes(mux)
+	s.registerVsegRoutes(mux)
+	s.registerCacheRoutes(mux)
+	s.registerJobsRoutes(mux)
+	s.registerMetadataRoutes(mux)
+	s.registerAudioAnalysisRoutes(mux)
+	s.registerExportRoutes(mux)
+	s.registerDRMRoutes(mux)
+	s.registerLibraryRoutes(mux)
+	s.registerCatalogRoutes(mux)
+	s.registerRecommendationsRoutes(mux)
 
 	// VLC player — libvlc-backed playback for ALAC/Atmos that the browser cannot decode.
 	// Routes are no-ops when libvlc is not installed; frontend falls back to MSE.
 	vlcStart := time.Now()
 	s.vlcPlayer, _ = vlc.New() // nil if libvlc unavailable
 	vlcSetup := time.Since(vlcStart)
-	mux.HandleFunc("POST /api/v1/vlc/load", cors(s.handleVLCLoad))
-	mux.HandleFunc("POST /api/v1/vlc/pause", cors(s.handleVLCPause))
-	mux.HandleFunc("POST /api/v1/vlc/resume", cors(s.handleVLCResume))
-	mux.HandleFunc("POST /api/v1/vlc/stop", cors(s.handleVLCStop))
-	mux.HandleFunc("GET /api/v1/vlc/time", cors(s.handleVLCTime))
-	mux.HandleFunc("POST /api/v1/vlc/seek", cors(s.handleVLCSeek))
-	mux.HandleFunc("POST /api/v1/vlc/volume", cors(s.handleVLCVolume))
-
-	// Benchmark/diagnostics surface (additive; no effect on playback).
-	// /api/v1/debug/runtime exposes scalar runtime metrics the harness samples
-	// (goroutines, heap, GC) — things only the engine process itself can report.
-	// /debug/pprof/* serves standard profiles for flamegraphs.
-	mux.HandleFunc("GET /api/v1/debug/runtime", cors(s.handleRuntimeStats))
-	// pprof heap dumps expose in-memory key material; only register when ADAM_DEBUG=1.
-	if os.Getenv("ADAM_DEBUG") == "1" {
-		mux.HandleFunc("GET /debug/pprof/", httppprof.Index)
-		mux.HandleFunc("GET /debug/pprof/cmdline", httppprof.Cmdline)
-		mux.HandleFunc("GET /debug/pprof/profile", httppprof.Profile)
-		mux.HandleFunc("GET /debug/pprof/symbol", httppprof.Symbol)
-		mux.HandleFunc("GET /debug/pprof/trace", httppprof.Trace)
-	}
+	s.registerVLCRoutes(mux)
 
 	// Wrap the mux so that every OPTIONS request is handled before route
 	// matching.  Go 1.22+ method-prefixed routes ("GET /path") never match
@@ -1060,15 +975,13 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 
 // ── Library metadata cache handlers ──────────────────────────────────────────
 
+// cors is a no-op passthrough. corsPreflightHandler — the outermost handler every
+// request passes through — already calls setCORSHeaders unconditionally, for every
+// method, not only OPTIONS, so a second header-set here duplicated that work on every
+// request. Kept as a marker at each route registration so a future per-route CORS
+// policy has an obvious place to hook in.
 func cors(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Headers are already set by corsPreflightHandler for OPTIONS.
-		// For non-OPTIONS requests the per-route wrapper re-sets them so
-		// that responses to same-origin GET/POST also carry the Allow-Origin
-		// header (required for browsers that skip the preflight).
-		setCORSHeaders(w, r)
-		h(w, r)
-	}
+	return h
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────

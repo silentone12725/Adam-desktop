@@ -12,6 +12,13 @@ import (
 	"engine/utils/lyrics"
 )
 
+// registerMetadataRoutes wires track metadata, artwork, and lyrics.
+func (s *APIServer) registerMetadataRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/metadata/{id}", cors(s.handleMetadata))
+	mux.HandleFunc("GET /api/v1/artwork/{id}", cors(s.handleArtwork))
+	mux.HandleFunc("GET /api/v1/lyrics/{id}", cors(s.handleLyrics))
+}
+
 func (s *APIServer) handleMetadata(w http.ResponseWriter, r *http.Request) {
 	sf, id, ok := s.catalogParams(w, r)
 	if !ok {

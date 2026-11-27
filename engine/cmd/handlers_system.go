@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	httppprof "net/http/pprof"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -12,6 +14,29 @@ import (
 	"engine/core/drm"
 	"engine/core/export"
 )
+
+// registerSystemRoutes wires health, capabilities, SSE, metrics, and debug endpoints.
+func (s *APIServer) registerSystemRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/status", cors(s.handleStatus))
+	mux.HandleFunc("GET /api/v1/tools", cors(s.handleTools))
+	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
+	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
+	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
+
+	// Benchmark/diagnostics surface (additive; no effect on playback).
+	// /api/v1/debug/runtime exposes scalar runtime metrics the harness samples
+	// (goroutines, heap, GC) — things only the engine process itself can report.
+	// /debug/pprof/* serves standard profiles for flamegraphs.
+	mux.HandleFunc("GET /api/v1/debug/runtime", cors(s.handleRuntimeStats))
+	// pprof heap dumps expose in-memory key material; only register when ADAM_DEBUG=1.
+	if os.Getenv("ADAM_DEBUG") == "1" {
+		mux.HandleFunc("GET /debug/pprof/", httppprof.Index)
+		mux.HandleFunc("GET /debug/pprof/cmdline", httppprof.Cmdline)
+		mux.HandleFunc("GET /debug/pprof/profile", httppprof.Profile)
+		mux.HandleFunc("GET /debug/pprof/symbol", httppprof.Symbol)
+		mux.HandleFunc("GET /debug/pprof/trace", httppprof.Trace)
+	}
+}
 
 func (s *APIServer) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -235,7 +260,10 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 			// Server shutdown: end the stream so http.Server.Shutdown doesn't wait on it.
 			return
 		case <-heartbeat.C:
-			writeEv(s.events.nextID(), "ping", map[string]int64{"ts": time.Now().UnixMilli()}, epochInfo.Generation, false, "")
+			// Generation is read fresh, not from the snapshot captured at connect time: this
+			// loop can run for hours, and a ping/lagged event emitted after the epoch has
+			// since advanced must carry the current generation, the same as any bus event.
+			writeEv(s.events.nextID(), "ping", map[string]int64{"ts": time.Now().UnixMilli()}, s.epoch.Current().Generation, false, "")
 		case ev, ok := <-ch:
 			if !ok {
 				// The bus closed this subscription because the client fell behind (it
@@ -243,7 +271,7 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if r.Context().Err() == nil {
 					writeEv(s.events.nextID(), "stream.lagged", map[string]string{
 						"reason": "slow_consumer", "action": "reconnect with Last-Event-ID",
-					}, epochInfo.Generation, false, "")
+					}, s.epoch.Current().Generation, false, "")
 				}
 				return
 			}

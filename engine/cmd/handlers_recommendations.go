@@ -9,6 +9,13 @@ import (
 	"engine/utils/ampapi"
 )
 
+// registerRecommendationsRoutes wires the personalised-feed endpoints.
+func (s *APIServer) registerRecommendationsRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/recommendations", cors(s.recommendationsHandler(ampapi.KindRecommendations)))
+	mux.HandleFunc("GET /api/v1/recommendations/heavy-rotation", cors(s.recommendationsHandler(ampapi.KindHeavyRotation)))
+	mux.HandleFunc("GET /api/v1/recommendations/recently-played", cors(s.recommendationsHandler(ampapi.KindRecentlyPlayed)))
+}
+
 // Personalised feeds. These endpoints are intentionally "dormant": nothing in
 // the bundled frontend calls them, they exist so other applications built on
 // the engine can show Listen Now / heavy rotation / recently played without

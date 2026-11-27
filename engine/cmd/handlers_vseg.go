@@ -38,6 +38,15 @@ import (
 	"engine/utils/aacstream"
 )
 
+// registerVsegRoutes wires the segmented-video endpoints.
+func (s *APIServer) registerVsegRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/init", cors(s.handlePlaybackVsegInit))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", cors(s.handlePlaybackVsegSeg))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/manifest", cors(s.handlePlaybackVsegManifest))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seek", cors(s.handlePlaybackVsegSeek))
+	mux.HandleFunc("DELETE /api/v1/playback/{id}/vseg", cors(s.handlePlaybackVsegStop))
+}
+
 // vsegSession holds the per-producer state for one segmented video producer.
 type vsegSession struct {
 	spw    *diskcache.StreamingPutWriter
