@@ -1191,6 +1191,1761 @@
     return null;
   }
 
+  // src/engine/mk-dom.js
+  function getMKAudio() {
+    return document.getElementById("apple-music-player") || document.querySelector("audio") || null;
+  }
+  function getMUT() {
+    const c = document.cookie.split(";").find((s) => s.trim().startsWith("media-user-token="));
+    return c ? decodeURIComponent(c.trim().slice("media-user-token=".length)) : "";
+  }
+
+  // src/engine/mse-buffer.js
+  function _sbWaitUpdate(sb, chunks) {
+    return new Promise((res, rej) => {
+      if (!sb.updating) return res();
+      const done = () => {
+        sb.removeEventListener("updateend", done);
+        sb.removeEventListener("error", fail);
+        res();
+      };
+      const fail = () => {
+        sb.removeEventListener("updateend", done);
+        sb.removeEventListener("error", fail);
+        rej(new Error(`SB error chunk ${chunks}`));
+      };
+      sb.addEventListener("updateend", done, { once: true });
+      sb.addEventListener("error", fail, { once: true });
+    });
+  }
+  async function _throttleForward(ms, sb, audio, signal, FORWARD_SECS) {
+    while (ms.readyState === "open" && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) - audio.currentTime > FORWARD_SECS) {
+      if (signal.aborted) throw new Error("aborted");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
+  function _guardSourceBufferMethods() {
+    const sbDesc = Object.getOwnPropertyDescriptor(SourceBuffer.prototype, "buffered");
+    if (!sbDesc) return;
+    const emptyEl = document.createElement("audio");
+    Object.defineProperty(SourceBuffer.prototype, "buffered", {
+      configurable: true,
+      get() {
+        try {
+          return sbDesc.get.call(this);
+        } catch (e) {
+          if (e instanceof DOMException && e.name === "InvalidStateError")
+            return emptyEl.buffered;
+          throw e;
+        }
+      }
+    });
+    for (const method of ["remove", "abort", "appendBuffer"]) {
+      const orig = SourceBuffer.prototype[method];
+      if (orig) SourceBuffer.prototype[method] = function(...args) {
+        try {
+          return orig.apply(this, args);
+        } catch (e) {
+          if (e instanceof DOMException && e.name === "InvalidStateError") return;
+          throw e;
+        }
+      };
+    }
+  }
+
+  // src/engine/quality-popup.js
+  function _buildQualityPopup() {
+    let pop = document.getElementById("adam-quality-popup");
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.id = "adam-quality-popup";
+      Object.assign(pop.style, {
+        position: "fixed",
+        zIndex: "1000002",
+        background: "rgba(30,30,32,0.92)",
+        backdropFilter: "blur(60px) saturate(200%)",
+        WebkitBackdropFilter: "blur(60px) saturate(200%)",
+        border: "0.5px solid rgba(255,255,255,0.11)",
+        borderRadius: "12px",
+        padding: "9px 13px 10px",
+        color: "#fff",
+        fontFamily: '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif',
+        fontSize: "13px",
+        lineHeight: "1.38",
+        display: "none",
+        pointerEvents: "none",
+        boxShadow: "0 4px 24px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)",
+        whiteSpace: "nowrap"
+      });
+      document.body.appendChild(pop);
+    }
+    return pop;
+  }
+
+  // src/engine/lyrics-style.js
+  function _ttmlMs(t2) {
+    if (!t2) return 0;
+    const p = t2.split(":").map(Number);
+    if (p.length === 3) return Math.round((p[0] * 3600 + p[1] * 60 + p[2]) * 1e3);
+    if (p.length === 2) return Math.round((p[0] * 60 + p[1]) * 1e3);
+    return Math.round(parseFloat(t2) * 1e3);
+  }
+  function _slApplyLineStyle(e, i, li) {
+    if (i === li) {
+      e.style.opacity = "1";
+      e.style.transform = "scale(1)";
+      e.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    } else if (i < li) {
+      e.style.opacity = "0.15";
+      e.style.transform = "scale(0.91)";
+    } else {
+      e.style.opacity = "0.22";
+      e.style.transform = "scale(0.93)";
+    }
+  }
+  function _slApplyWordStyle(sp, w, posMs, wi, lastWi) {
+    const on = posMs >= w.begin && (posMs < w.end || wi === lastWi);
+    const past = posMs >= w.end && wi < lastWi;
+    if (on) {
+      sp.style.color = "#fff";
+      sp.style.transform = "scale(1.06)";
+    } else if (past) {
+      sp.style.color = "rgba(255,255,255,0.48)";
+      sp.style.transform = "scale(1)";
+    } else {
+      sp.style.color = "rgba(255,255,255,0.28)";
+      sp.style.transform = "scale(1)";
+    }
+  }
+
+  // src/engine/queue-history-view.js
+  function _histArtUrl(artwork, size = 48) {
+    if (!artwork?.url) return null;
+    return artwork.url.replace("{w}", size).replace("{h}", size);
+  }
+  function _histEscape(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function _histFmtDur(ms) {
+    if (!ms) return "";
+    const s = Math.round(ms / 1e3);
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  function _histInjectStyles() {
+    if (document.getElementById("adam-hist-css")) return;
+    const s = document.createElement("style");
+    s.id = "adam-hist-css";
+    s.textContent = `
+#adam-history-section {
+    border-bottom: 1px solid var(--separator, rgba(128,128,128,.18));
+    padding-bottom: 8px;
+    margin-bottom: 4px;
+}
+.adam-hs-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px var(--side-panel-horizontal-padding, 20px) 8px;
+}
+.adam-hs-title {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: normal;
+    text-transform: none;
+    opacity: 1;
+}
+.adam-hs-list { padding-bottom: 4px; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
+.adam-hs-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px var(--side-panel-horizontal-padding, 20px);
+    min-height: 44px;
+    cursor: pointer;
+    border-radius: 6px;
+    transition: background .12s;
+    box-sizing: border-box;
+}
+.adam-hs-item:hover { background: var(--systemFillTertiary, rgba(128,128,128,.14)); }
+.adam-hs-art {
+    width: 40px;
+    height: 40px;
+    border-radius: 4px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: rgba(128,128,128,.18);
+}
+.adam-hs-art-ph { background: rgba(128,128,128,.18); }
+.adam-hs-meta { min-width: 0; flex: 1; }
+.adam-hs-name {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.adam-hs-artist {
+    font-size: 11px;
+    opacity: .55;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.adam-hs-dur {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    opacity: .55;
+    flex-shrink: 0;
+    padding-left: 6px;
+}`;
+    document.head.appendChild(s);
+  }
+
+  // src/engine/soundcheck-mp4.js
+  function _scFindBox(dv, start, end, type) {
+    let p = start;
+    while (p + 8 <= end) {
+      let size = dv.getUint32(p);
+      const t2 = String.fromCharCode(dv.getUint8(p + 4), dv.getUint8(p + 5), dv.getUint8(p + 6), dv.getUint8(p + 7));
+      let hdr = 8;
+      if (size === 1) {
+        if (p + 16 > end) break;
+        size = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12);
+        hdr = 16;
+      }
+      if (size < hdr || p + size > end) break;
+      if (t2 === type) return { start: p + hdr, end: p + size };
+      p += size;
+    }
+    return null;
+  }
+  function _scFindPath(dv, start, end, path) {
+    let s = start, e = end;
+    for (const type of path) {
+      const box = _scFindBox(dv, s, e, type);
+      if (!box) return null;
+      s = box.start;
+      e = box.end;
+    }
+    return { start: s, end: e };
+  }
+  function _scParseLoudnessBase(dv, start, end) {
+    let p = start;
+    if (p + 4 > end) return NaN;
+    const version = dv.getUint8(p);
+    p += 4;
+    let count = 1;
+    if (version >= 2) {
+      count = dv.getUint8(p) & 63;
+      p += 1;
+    }
+    for (let i = 0; i < count && p < end; i++) {
+      if (version >= 1) p += 1;
+      p += 3;
+      if (p >= end) break;
+      const measCount = dv.getUint8(p);
+      p += 1;
+      for (let m = 0; m < measCount && p + 3 <= end; m++) {
+        const methodDef = dv.getUint8(p), methodVal = dv.getUint8(p + 1);
+        p += 3;
+        if (methodDef === 1 || methodDef === 2) return methodVal / 4 - 57.75;
+      }
+    }
+    return NaN;
+  }
+
+  // src/engine/hotkeys-util.js
+  function _hotkeyKeyLabel(k) {
+    if (k === " ") return "Space";
+    const map = { ArrowRight: "\u2192", ArrowLeft: "\u2190", ArrowUp: "\u2191", ArrowDown: "\u2193", Escape: "Esc" };
+    if (map[k]) return map[k];
+    return k.length === 1 ? k.toUpperCase() : k;
+  }
+  function _hotkeyNormalize(k) {
+    return k.length === 1 ? k.toLowerCase() : k;
+  }
+  function _hotkeyTypingTarget(t2) {
+    if (!t2) return false;
+    const tag = t2.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t2.isContentEditable;
+  }
+
+  // src/engine/mv-container.js
+  function getMVContainer(signal, timeoutMs = 1e4) {
+    return new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+      const deadline = Date.now() + timeoutMs;
+      const poll = () => {
+        if (signal.aborted) return;
+        const awk = document.querySelector("apple-music-video-player")?.shadowRoot?.querySelector("amp-window-takeover");
+        const c = awk?.querySelector(".container.takeover");
+        if (c && c.offsetHeight > 0) {
+          resolve(c);
+          return;
+        }
+        if (Date.now() > deadline) {
+          reject(new Error("MV container not found"));
+          return;
+        }
+        setTimeout(poll, 100);
+      };
+      poll();
+    });
+  }
+
+  // src/engine/deep-link-actions.js
+  async function _deepLinkOpen(mk, intent) {
+    const { type, id, sf } = intent;
+    if (!id) return;
+    console.log(`[Adam DeepLink] type=${type} id=${id} sf=${sf}`);
+    if (sf && sf !== mk.storefrontId) {
+      try {
+        await mk.changeUserStorefront(sf);
+      } catch (_) {
+      }
+    }
+    try {
+      switch (type) {
+        case "song":
+          await mk.setQueue({ song: id });
+          await mk.play();
+          break;
+        case "album":
+          await mk.setQueue({ album: id });
+          await mk.play();
+          break;
+        case "playlist":
+          await mk.setQueue({ playlist: id });
+          await mk.play();
+          break;
+        case "music-video":
+          await mk.setQueue({ musicVideo: id });
+          await mk.play();
+          break;
+        case "artist":
+          history.pushState({}, "", `/artist/${id}`);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+          break;
+        default:
+          console.warn(`[Adam DeepLink] unknown type: ${type}`);
+      }
+    } catch (e) {
+      console.error("[Adam DeepLink] navigation error:", e.message);
+    }
+  }
+
+  // src/engine/auth-wiring.js
+  function _authStateSetup(mk) {
+    const report = async () => {
+      const signedIn = mk.authorizationStatus === 3;
+      window.adamBridge?.authState?.(signedIn);
+      let mode = "blur";
+      if (signedIn) {
+        try {
+          mode = (await window.adamBridge?.getPrefs?.())?.themeMode || "accent";
+        } catch (_) {
+          mode = "accent";
+        }
+      }
+      document.body?.setAttribute("data-adam-mode", mode);
+    };
+    report();
+    mk.addEventListener("authorizationStatusDidChange", report);
+  }
+
+  // src/engine/crossfade-eligibility.js
+  function _xfAreSequential(a, b) {
+    if (!a || !b) return false;
+    const al = (a.albumName || "").trim().toLowerCase();
+    const bl = (b.albumName || "").trim().toLowerCase();
+    if (!al || !bl || al !== bl) return false;
+    if ((a.artistName || "") !== (b.artistName || "")) return false;
+    const ad = a.discNumber ?? 1, bd = b.discNumber ?? 1;
+    const at = a.trackNumber, bt = b.trackNumber;
+    if (!Number.isFinite(at) || !Number.isFinite(bt)) return false;
+    return ad === bd && bt === at + 1;
+  }
+
+  // src/engine/gapless-prewarm.js
+  function _prewarmHandlePrecache(r) {
+    if (r.status === 204) console.log("[Adam Gapless] disk cache already populated \u2014 gapless ready \u2713");
+    else if (r.status === 202) console.log("[Adam Gapless] disk cache download started in engine background");
+    else console.warn(`[Adam Gapless] precache returned unexpected ${r.status}`);
+  }
+
+  // src/engine/settings-ui-primitives.js
+  var FF = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
+  function dot(ok) {
+    const d = document.createElement("span");
+    d.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${ok ? "#34c759" : "#ff3b30"};`;
+    return d;
+  }
+  function makeSection(title) {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "margin-top:28px;";
+    const h = document.createElement("h2");
+    h.textContent = title;
+    h.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:rgba(255,255,255,0.38);margin:0 0 7px;padding-left:2px;";
+    const body = document.createElement("div");
+    body.style.cssText = "background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.1);border-radius:12px;padding:0 14px;";
+    wrap.appendChild(h);
+    wrap.appendChild(body);
+    return { wrap, body };
+  }
+  function makeRow(label, val, subtitle, isLast) {
+    const r = document.createElement("div");
+    r.style.cssText = "display:flex;align-items:center;padding:12px 0;" + (isLast ? "" : "border-bottom:0.5px solid rgba(255,255,255,0.07);");
+    const lbl = document.createElement("div");
+    lbl.style.cssText = "flex:1;";
+    const m = document.createElement("div");
+    m.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+    m.textContent = label;
+    lbl.appendChild(m);
+    if (subtitle) {
+      const s = document.createElement("div");
+      s.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.36);margin-top:2px;line-height:1.4;";
+      s.textContent = subtitle;
+      lbl.appendChild(s);
+    }
+    r.appendChild(lbl);
+    r.appendChild(val);
+    return r;
+  }
+  function statusVal(text, ok) {
+    const v = document.createElement("div");
+    v.style.cssText = FF + "display:flex;align-items:center;gap:6px;font-size:13px;color:rgba(255,255,255,0.5);";
+    if (ok !== void 0) v.appendChild(dot(ok));
+    v.appendChild(document.createTextNode(text));
+    return v;
+  }
+  function makeBtn(text) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.style.cssText = FF + "padding:6px 14px;border-radius:8px;border:none;font-size:13px;cursor:pointer;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.88);white-space:nowrap;transition:background 0.15s;";
+    b.onmouseenter = () => {
+      b.style.background = "rgba(255,255,255,0.2)";
+    };
+    b.onmouseleave = () => {
+      b.style.background = "rgba(255,255,255,0.12)";
+    };
+    return b;
+  }
+  function makeInput(type, placeholder) {
+    const inp = document.createElement("input");
+    inp.type = type;
+    inp.placeholder = placeholder;
+    inp.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;";
+    return inp;
+  }
+  function _adamMiniBtn(onClick, svgReset) {
+    const b = document.createElement("button");
+    b.innerHTML = svgReset;
+    b.title = "Reset to default";
+    b.style.cssText = FF + "width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.35);cursor:pointer;transition:all 0.15s;";
+    b.onmouseenter = () => {
+      b.style.background = "rgba(255,255,255,0.12)";
+      b.style.color = "rgba(255,255,255,0.7)";
+    };
+    b.onmouseleave = () => {
+      b.style.background = "rgba(255,255,255,0.06)";
+      b.style.color = "rgba(255,255,255,0.35)";
+    };
+    b.onclick = onClick;
+    return b;
+  }
+  function _adamIOSToggle(on, onChange) {
+    let _on = !!on;
+    const track = document.createElement("div");
+    track.style.cssText = "position:relative;width:34px;height:20px;border-radius:10px;background:" + (_on ? "#fc3c44" : "rgba(255,255,255,0.2)") + ";cursor:pointer;flex-shrink:0;transition:background 0.2s;box-sizing:border-box;";
+    const thumb = document.createElement("div");
+    thumb.style.cssText = "position:absolute;top:2px;left:" + (_on ? "16px" : "2px") + ";width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.4);transition:left 0.22s cubic-bezier(0.34,1.4,0.64,1);";
+    track.appendChild(thumb);
+    track.addEventListener("click", () => {
+      _on = !_on;
+      track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
+      thumb.style.left = _on ? "16px" : "2px";
+      onChange(_on);
+    });
+    track._cb = {
+      get checked() {
+        return _on;
+      },
+      set checked(v) {
+        _on = !!v;
+        track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
+        thumb.style.left = _on ? "16px" : "2px";
+      }
+    };
+    return track;
+  }
+  function _adamCssColorToHex(str) {
+    if (/^#[0-9a-fA-F]{6}$/.test(str)) return str;
+    const m = str.match(/hsla?\((\d+),\s*([\d.]+)%,\s*([\d.]+)%/);
+    if (!m) return "#336699";
+    const h = +m[1] / 360, s = +m[2] / 100, l = +m[3] / 100, a = s * Math.min(l, 1 - l);
+    const f = (n) => {
+      const k = (n + h * 12) % 12;
+      return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    };
+    return "#" + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+  }
+
+  // src/engine/settings-templates.js
+  var _DL_KNOWN_VARS = /* @__PURE__ */ new Set([
+    "title",
+    "song",
+    "artist",
+    "album_artist",
+    "album",
+    "track_number",
+    "track",
+    "disc_number",
+    "disc",
+    "year",
+    "genre",
+    "codec",
+    "ext",
+    "quality",
+    "tag",
+    "release_date",
+    "releasedate",
+    "isrc",
+    "id",
+    "song_id",
+    "url_artist",
+    "urlartist"
+  ]);
+  var _DL_EX = {
+    album_artist: "Artist Name",
+    artist: "Artist Name",
+    album: "Album Title",
+    year: "2024",
+    codec: "alac",
+    quality: "Lossless",
+    url_artist: "artist-name",
+    "track_number:02d": "01",
+    track_number: "1",
+    disc_number: "1",
+    title: "Song Title",
+    tag: "[E]",
+    ext: "m4a",
+    id: "1234567890",
+    isrc: "USRC12345678",
+    release_date: "2024-01-15"
+  };
+  function _dlSubhead(text) {
+    const h = document.createElement("div");
+    h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;";
+    h.textContent = text;
+    return h;
+  }
+  function _dlDropdown(options, savedValue, onSave) {
+    let current = savedValue;
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "position:relative;display:inline-block;min-width:180px;";
+    const btn = document.createElement("div");
+    btn.className = "adam-qdrop-btn";
+    btn.style.cssText += "font-size:12px;";
+    const btnLabel = document.createElement("span");
+    btnLabel.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    const chevron = document.createElement("span");
+    chevron.className = "adam-qdrop-chevron";
+    chevron.innerHTML = "&#9660;";
+    btn.append(btnLabel, chevron);
+    const menu = document.createElement("div");
+    menu.className = "adam-qdrop-menu";
+    menu.style.cssText += "display:none;position:absolute;top:calc(100% + 4px);right:0;left:auto;z-index:20;min-width:100%;";
+    function setOpt(v, save) {
+      current = v;
+      const opt = options.find((o) => o.value === v);
+      btnLabel.textContent = opt ? opt.label : v;
+      const sv = String(v);
+      menu.querySelectorAll(".adam-qdrop-item").forEach((el2) => el2.classList.toggle("selected", el2.dataset.value === sv));
+      if (save) onSave(v);
+    }
+    options.forEach(({ value, label }) => {
+      const item = document.createElement("div");
+      item.className = "adam-qdrop-item";
+      item.dataset.value = value;
+      const accent = document.createElement("div");
+      accent.className = "adam-qdrop-accent";
+      const lbl = document.createElement("div");
+      lbl.className = "adam-qdrop-item-label";
+      lbl.textContent = label;
+      item.append(accent, lbl);
+      item.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        setOpt(value, true);
+        menu.style.display = "none";
+      });
+      menu.appendChild(item);
+    });
+    setOpt(current, false);
+    wrap.append(btn, menu);
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.style.display !== "none";
+      document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
+        m.style.display = "none";
+      });
+      if (!open) {
+        menu.style.display = "block";
+        menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+      }
+    });
+    return { wrap, getValue: () => current, setValue: (v) => setOpt(v, false) };
+  }
+  var _dlValidateTemplate = (tmpl) => {
+    const matches = tmpl.match(/\{([^}:]+)(?::[^}]+)?\}/g) || [];
+    const unknown = matches.map((m) => m.match(/\{([^}:]+)/)[1].toLowerCase()).filter((n) => !_DL_KNOWN_VARS.has(n));
+    return unknown.length ? `Unknown variables: ${unknown.map((n) => "{" + n + "}").join(", ")}` : "";
+  };
+  var _dlRenderTemplate = (val) => (val || "").replace(/\{([^}:]+)(?::[^}]+)?\}/g, (_, k) => _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`);
+  function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview) {
+    const isCustom = !presets.some((p) => p.value === savedValue);
+    const rowWrap = document.createElement("div");
+    rowWrap.style.cssText = "display:flex;flex-direction:column;gap:5px;";
+    const topRow = document.createElement("div");
+    topRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+    const customLbl = document.createElement("span");
+    customLbl.style.cssText = FF + "display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:11px;flex-shrink:0;";
+    const _customToggleEl = _adamIOSToggle(isCustom, () => syncMode && syncMode());
+    const customCb = _customToggleEl._cb;
+    customLbl.append(_customToggleEl, document.createTextNode("Custom"));
+    const resetBtn = document.createElement("button");
+    resetBtn.textContent = "Reset";
+    resetBtn.title = "Restore default";
+    resetBtn.style.cssText = FF + "padding:2px 8px;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;";
+    resetBtn.onmouseenter = () => {
+      resetBtn.style.background = "rgba(255,255,255,0.12)";
+      resetBtn.style.color = "rgba(255,255,255,0.7)";
+    };
+    resetBtn.onmouseleave = () => {
+      resetBtn.style.background = "rgba(255,255,255,0.06)";
+      resetBtn.style.color = "rgba(255,255,255,0.38)";
+    };
+    const { wrap: ddWrap, getValue, setValue } = _dlDropdown(presets, isCustom ? presets[0].value : savedValue, (v) => {
+      window.adamBridge?.setTweak(prefKey, v);
+      exampleEl.textContent = _dlRenderTemplate(v) + (suffix || "");
+      updatePreview();
+    });
+    const exampleEl = document.createElement("div");
+    exampleEl.style.cssText = FF + "font-size:10.5px;color:rgba(255,255,255,0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;";
+    const customWrap = document.createElement("div");
+    customWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
+    const customInp = document.createElement("input");
+    customInp.type = "text";
+    customInp.value = isCustom ? savedValue : getValue() || "";
+    customInp.placeholder = prefKey.includes("album") ? "{album_artist}/{year} - {album}" : "{track_number:02d} - {title}";
+    customInp.style.cssText = FF + "width:100%;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;";
+    customInp.onfocus = () => {
+      customInp.style.borderColor = "rgba(252,60,68,0.45)";
+    };
+    customInp.onblur = () => {
+      const err = _dlValidateTemplate(customInp.value);
+      customInp.style.borderColor = err ? "rgba(255,69,58,0.5)" : customInp.value ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
+    };
+    const validMsg = document.createElement("div");
+    validMsg.style.cssText = FF + "font-size:10.5px;min-height:14px;";
+    const applyCustom = (val) => {
+      const err = _dlValidateTemplate(val);
+      if (err) {
+        validMsg.style.color = "#ff453a";
+        validMsg.textContent = "\u26A0 " + err;
+        customInp.style.borderColor = "rgba(255,69,58,0.5)";
+        exampleEl.textContent = "";
+      } else {
+        validMsg.style.color = "#30d158";
+        validMsg.textContent = val ? "\u2713 Valid" : "";
+        customInp.style.borderColor = val ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
+        window.adamBridge?.setTweak(prefKey, val);
+        exampleEl.textContent = val ? _dlRenderTemplate(val) + (suffix || "") : "";
+        updatePreview();
+      }
+    };
+    customInp.oninput = () => applyCustom(customInp.value);
+    customWrap.append(customInp, validMsg);
+    const syncMode = () => {
+      const custom = customCb.checked;
+      ddWrap.style.display = custom ? "none" : "inline-block";
+      customWrap.style.display = custom ? "block" : "none";
+      resetBtn.style.display = custom || getValue() === presets[0].value ? "none" : "inline-block";
+      if (custom) {
+        customInp.value = getValue();
+        applyCustom(customInp.value);
+      } else {
+        window.adamBridge?.setTweak(prefKey, getValue());
+        exampleEl.textContent = _dlRenderTemplate(getValue()) + (suffix || "");
+        updatePreview();
+      }
+    };
+    resetBtn.onclick = () => {
+      customCb.checked = false;
+      setValue(presets[0].value);
+      window.adamBridge?.setTweak(prefKey, presets[0].value);
+      exampleEl.textContent = _dlRenderTemplate(presets[0].value) + (suffix || "");
+      updatePreview();
+      syncMode();
+    };
+    syncMode();
+    topRow.append(ddWrap, customLbl, resetBtn);
+    rowWrap.append(topRow, customWrap, exampleEl);
+    return rowWrap;
+  }
+
+  // src/engine/settings-acrylic-palette.js
+  function _adamRenderAcrylicControls(container, info) {
+    container.innerHTML = "";
+    const THEME_LABELS = { system: "System", light: "Light", dark: "Dark" };
+    const cur = { ...info };
+    const send = (patch) => {
+      Object.assign(cur, patch);
+      window.adamBridge.setAcrylic(patch);
+    };
+    const selectCss = FF + "min-width:150px;padding:5px 8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.88);font-size:13px;outline:none;color-scheme:dark;";
+    function select(labels, keys, value, onChange) {
+      const el2 = document.createElement("select");
+      el2.style.cssText = selectCss;
+      keys.forEach((k) => {
+        const o = document.createElement("option");
+        o.value = k;
+        o.textContent = labels[k];
+        el2.appendChild(o);
+      });
+      el2.value = value;
+      el2.onchange = () => onChange(el2.value);
+      return el2;
+    }
+    function slider(value, onChange, { min = 0, max = 1, step = 0.01, format = (v) => Number(v).toFixed(2) } = {}) {
+      const val = document.createElement("span");
+      val.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:52px;text-align:right;";
+      const sl = document.createElement("input");
+      sl.type = "range";
+      sl.min = min;
+      sl.max = max;
+      sl.step = step;
+      sl.style.cssText = "width:150px;accent-color:#fc3c44;margin:0 10px;";
+      const show = (v) => {
+        sl.value = v;
+        val.textContent = format(+v);
+      };
+      sl.oninput = () => {
+        val.textContent = format(+sl.value);
+        onChange(+sl.value);
+      };
+      show(value);
+      const wrap = document.createElement("div");
+      wrap.style.cssText = "display:flex;align-items:center;";
+      wrap.appendChild(sl);
+      wrap.appendChild(val);
+      wrap.set = show;
+      return wrap;
+    }
+    const themeSel = select(THEME_LABELS, Object.keys(THEME_LABELS), cur.theme, (v) => send({ theme: v }));
+    const color = document.createElement("input");
+    color.type = "color";
+    color.value = cur.tintColor;
+    color.style.cssText = "width:44px;height:26px;padding:0;border:0.5px solid rgba(255,255,255,0.2);border-radius:6px;background:none;cursor:pointer;";
+    color.oninput = () => send({ tintColor: color.value });
+    const blurSl = slider(cur.blurRadius, (v) => send({ blurRadius: v }), {
+      format: (v) => `${(30 * Math.pow(v, 1.25)).toFixed(1)} px`
+    });
+    const saturationSl = slider(cur.saturation, (v) => send({ saturation: v }), { max: 2, step: 0.05, format: (v) => `${v.toFixed(2)}\xD7` });
+    const noiseSl = slider(cur.noise, (v) => send({ noise: v }), { max: 0.1, step: 2e-3, format: (v) => `${(v * 100).toFixed(1)}%` });
+    const tintSl = slider(cur.tintOpacity, (v) => send({ tintOpacity: v }));
+    const lumSl = slider(cur.lumOpacity, (v) => send({ lumOpacity: v }));
+    container.appendChild(makeRow("Blur radius", blurSl, "Gaussian radius follows a gentle curve; zero leaves the backdrop clear", false));
+    container.appendChild(makeRow("Saturation", saturationSl, "Color intensity of the blurred host backdrop", false));
+    container.appendChild(makeRow("Noise", noiseSl, "Fine grain on the glass; fades with the blur", false));
+    container.appendChild(makeRow("Theme", themeSel, "Light or dark luminosity tint; System follows Windows", false));
+    container.appendChild(makeRow("Tint color", color, null, false));
+    container.appendChild(makeRow("Tint opacity", tintSl, "Colour laid over the material", false));
+    container.appendChild(makeRow("Luminosity opacity", lumSl, "Theme-coloured layer under the tint; 1 hides the material", false));
+    const reset = makeBtn("Reset");
+    reset.style.cssText += "margin:10px 0;display:block;";
+    reset.onclick = async () => {
+      const d = await window.adamBridge.setAcrylic({ ...info.defaults });
+      if (!d) return;
+      Object.assign(cur, d);
+      themeSel.value = d.theme;
+      color.value = d.tintColor;
+      blurSl.set(d.blurRadius);
+      saturationSl.set(d.saturation);
+      noiseSl.set(d.noise);
+      tintSl.set(d.tintOpacity);
+      lumSl.set(d.lumOpacity);
+    };
+    container.appendChild(reset);
+  }
+  function _adamRenderPaletteEditor(container, thInfo, st, svgClose) {
+    container.innerHTML = "";
+    const pal = st.curPalette || thInfo.defaultPalette || {};
+    const paletteKeys = [
+      { key: "bgColor", label: "Background" },
+      { key: "accent", label: "Accent" },
+      { key: "navBg", label: "Sidebar" },
+      { key: "navBorder", label: "Border" },
+      { key: "accentActive", label: "Active" }
+    ];
+    const grid = document.createElement("div");
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+    paletteKeys.forEach(({ key, label }) => {
+      const cell = document.createElement("div");
+      cell.style.cssText = "display:flex;flex-direction:column;align-items:stretch;gap:4px;";
+      const swatchWrap = document.createElement("div");
+      swatchWrap.style.cssText = `height:30px;border-radius:6px;background:${pal[key] || "#333"};border:1px solid rgba(255,255,255,0.1);position:relative;overflow:hidden;cursor:pointer;`;
+      const picker = document.createElement("input");
+      picker.type = "color";
+      picker.value = _adamCssColorToHex(pal[key] || "#336699");
+      picker.style.cssText = "position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;";
+      picker.oninput = () => {
+        pal[key] = picker.value;
+        swatchWrap.style.background = picker.value;
+        st.curPalette = { ...pal };
+        window.adamBridge.setThemePalette(key, picker.value);
+      };
+      swatchWrap.appendChild(picker);
+      const lbl = document.createElement("div");
+      lbl.style.cssText = FF + "font-size:10px;color:rgba(255,255,255,0.4);text-align:center;";
+      lbl.textContent = label;
+      cell.appendChild(swatchWrap);
+      cell.appendChild(lbl);
+      grid.appendChild(cell);
+    });
+    container.appendChild(grid);
+    const resetBtn = makeBtn("Reset to Apple Music");
+    resetBtn.style.cssText += "margin:10px 0;display:block;";
+    resetBtn.onclick = async () => {
+      const newPal = await window.adamBridge.resetThemePalette();
+      if (newPal) {
+        st.curPalette = newPal;
+        _adamRenderPaletteEditor(container, thInfo, st, svgClose);
+      }
+    };
+    container.appendChild(resetBtn);
+    const presH = document.createElement("div");
+    presH.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.4);margin:12px 0 6px;";
+    presH.textContent = "Presets";
+    container.appendChild(presH);
+    const presetList = document.createElement("div");
+    presetList.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;min-height:24px;margin-bottom:10px;";
+    function renderPresets() {
+      presetList.innerHTML = "";
+      if (!st.thPresets.length) {
+        const none = document.createElement("span");
+        none.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.25);";
+        none.textContent = "No saved presets";
+        presetList.appendChild(none);
+        return;
+      }
+      st.thPresets.forEach(({ name, builtin }) => {
+        const chip = document.createElement("div");
+        chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin ? "rgba(252,60,68,0.18)" : "rgba(255,255,255,0.1)"};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin ? "border:1px solid rgba(252,60,68,0.35);" : ""}`;
+        const cl = document.createElement("span");
+        cl.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.8);cursor:pointer;";
+        cl.textContent = name;
+        cl.onclick = () => {
+          const pr = st.thPresets.find((x) => x.name === name);
+          if (pr) {
+            st.curPalette = pr.palette;
+            window.adamBridge.applyThemePreset(name);
+            _adamRenderPaletteEditor(container, thInfo, st, svgClose);
+          }
+        };
+        chip.appendChild(cl);
+        if (!builtin) {
+          const del = document.createElement("button");
+          del.innerHTML = svgClose;
+          del.style.cssText = "border:none;background:transparent;color:rgba(255,255,255,0.35);cursor:pointer;padding:0 0 0 4px;display:inline-flex;align-items:center;";
+          del.onclick = () => {
+            st.thPresets = st.thPresets.filter((x) => x.name !== name);
+            window.adamBridge.deleteThemePreset(name);
+            renderPresets();
+          };
+          chip.appendChild(del);
+        }
+        presetList.appendChild(chip);
+      });
+    }
+    renderPresets();
+    container.appendChild(presetList);
+    const actRow = document.createElement("div");
+    actRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding-bottom:12px;align-items:center;";
+    const saveNameInput = document.createElement("input");
+    saveNameInput.type = "text";
+    saveNameInput.placeholder = "Preset name\u2026";
+    saveNameInput.style.cssText = FF + "display:none;padding:4px 8px;border-radius:6px;border:none;font-size:12px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);width:110px;";
+    const saveBtn = makeBtn("Save preset");
+    saveBtn.onclick = () => {
+      const showing = saveNameInput.style.display !== "none";
+      saveNameInput.style.display = showing ? "none" : "inline-block";
+      if (!showing) {
+        saveNameInput.value = "";
+        saveNameInput.focus();
+      }
+    };
+    const saveConfirmBtn = makeBtn("\u2713");
+    saveConfirmBtn.title = "Confirm save";
+    saveConfirmBtn.style.cssText += "display:none;padding:4px 9px;";
+    const doSave = async () => {
+      const name = saveNameInput.value.trim();
+      if (!name) return;
+      const newPresets = await window.adamBridge.saveThemePreset(name);
+      if (newPresets) {
+        const builtins = st.thPresets.filter((x) => x.builtin);
+        st.thPresets = [...builtins, ...newPresets];
+        renderPresets();
+      }
+      saveNameInput.style.display = "none";
+      saveConfirmBtn.style.display = "none";
+      saveBtn.textContent = "Save preset";
+    };
+    saveConfirmBtn.onclick = doSave;
+    saveNameInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doSave();
+      if (e.key === "Escape") {
+        saveNameInput.style.display = "none";
+        saveConfirmBtn.style.display = "none";
+      }
+    });
+    saveNameInput.addEventListener("input", () => {
+      saveConfirmBtn.style.display = saveNameInput.value.trim() ? "inline-block" : "none";
+    });
+    const exportBtn = makeBtn("Export");
+    exportBtn.onclick = async () => {
+      await window.adamBridge.exportThemePreset("current");
+    };
+    const importBtn = makeBtn("Import");
+    importBtn.onclick = async () => {
+      const preset = await window.adamBridge.importThemePreset();
+      if (preset) {
+        st.thPresets = st.thPresets.filter((x) => x.name !== preset.name);
+        st.thPresets.push(preset);
+        renderPresets();
+      }
+    };
+    actRow.appendChild(saveBtn);
+    actRow.appendChild(saveNameInput);
+    actRow.appendChild(saveConfirmBtn);
+    actRow.appendChild(exportBtn);
+    actRow.appendChild(importBtn);
+    container.appendChild(actRow);
+  }
+
+  // src/engine/downloads-panel.js
+  if (!document.getElementById("adam-dl-kf")) {
+    const _kfs = document.createElement("style");
+    _kfs.id = "adam-dl-kf";
+    _kfs.textContent = `
+@keyframes adam-dl-pulse{0%,100%{opacity:0.55}50%{opacity:1}}
+@keyframes adam-dl-dot{0%,100%{opacity:.35}50%{opacity:1}}
+@keyframes adam-dl-skel{0%{opacity:.4}50%{opacity:.8}100%{opacity:.4}}
+.adam-dl-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;letter-spacing:0.1px;flex-shrink:0}
+.adam-dl-pill-q{background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.38)}
+.adam-dl-pill-r{background:rgba(255,214,10,0.13);color:rgba(255,210,80,0.85)}
+.adam-dl-pill-dl{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.60)}
+.adam-dl-pill-ok{background:rgba(48,209,88,0.14);color:#30d158}
+.adam-dl-pill-err{background:rgba(255,69,58,0.15);color:#ff453a}
+.adam-dl-pill-x{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.25)}
+.adam-dl-skel-line{border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
+.adam-dl-art-skel{background:linear-gradient(135deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
+    document.head.appendChild(_kfs);
+  }
+  var _panelEl = null;
+  var _pollTimer = null;
+  var _countdownTimer = null;
+  var _failedAt = /* @__PURE__ */ new Map();
+  function openDownloadsPanel() {
+    if (!_panelEl) _panelEl = buildDownloadsPanel();
+    if (!document.body.contains(_panelEl)) document.body.appendChild(_panelEl);
+    _panelEl.style.display = "flex";
+    startPolling();
+  }
+  function closeDownloadsPanel() {
+    if (_panelEl) _panelEl.style.display = "none";
+    stopPolling();
+  }
+  window.__adamToggleDownloads = () => {
+    if (!_panelEl || _panelEl.style.display === "none") openDownloadsPanel();
+    else closeDownloadsPanel();
+  };
+  function buildDownloadsPanel() {
+    const panel = document.createElement("div");
+    panel.id = "adam-downloads-panel";
+    panel.style.cssText = [
+      "position:fixed",
+      "bottom:72px",
+      "left:8px",
+      "width:320px",
+      "max-height:520px",
+      "background:rgba(24,24,26,0.92)",
+      "backdrop-filter:blur(40px) saturate(1.8)",
+      "-webkit-backdrop-filter:blur(40px) saturate(1.8)",
+      "border:0.5px solid rgba(255,255,255,0.12)",
+      "border-radius:14px",
+      "box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgba(255,255,255,0.06) inset",
+      "z-index:99999",
+      "display:flex",
+      "flex-direction:column",
+      "overflow:hidden",
+      "font-family:-apple-system,SF Pro Text,system-ui,sans-serif"
+    ].join(";");
+    const hdr = document.createElement("div");
+    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgba(255,255,255,0.09);flex-shrink:0;gap:8px;";
+    const titleGroup = document.createElement("div");
+    titleGroup.style.cssText = "display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;";
+    const title = document.createElement("span");
+    title.textContent = "Downloads";
+    title.style.cssText = "color:#fff;font-size:15px;font-weight:600;letter-spacing:-0.3px;";
+    const countBadge = document.createElement("span");
+    countBadge.id = "adam-dl-count";
+    countBadge.style.cssText = "font-size:11px;color:rgba(255,255,255,0.30);font-weight:400;display:none;";
+    titleGroup.append(title, countBadge);
+    const btnGroup = document.createElement("div");
+    btnGroup.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
+    const clearBtn = document.createElement("button");
+    clearBtn.id = "adam-dl-cleardone";
+    clearBtn.textContent = "Clear done";
+    clearBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;";
+    clearBtn.onmouseenter = () => {
+      clearBtn.style.color = "rgba(255,255,255,0.75)";
+      clearBtn.style.background = "rgba(255,255,255,0.07)";
+    };
+    clearBtn.onmouseleave = () => {
+      clearBtn.style.color = "rgba(255,255,255,0.32)";
+      clearBtn.style.background = "none";
+    };
+    clearBtn.onclick = clearDoneJobs;
+    const closeBtn = document.createElement("button");
+    closeBtn.innerHTML = `<svg viewBox="0 0 14 14" fill="currentColor" width="14" height="14"><path d="M1.4 1.4a1 1 0 0 1 1.414 0L7 5.586l4.186-4.186a1 1 0 1 1 1.414 1.414L8.414 7l4.186 4.186a1 1 0 1 1-1.414 1.414L7 8.414 2.814 12.6A1 1 0 0 1 1.4 11.186L5.586 7 1.4 2.814A1 1 0 0 1 1.4 1.4z"/></svg>`;
+    closeBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;";
+    closeBtn.onmouseenter = () => {
+      closeBtn.style.color = "#fff";
+      closeBtn.style.background = "rgba(255,255,255,0.10)";
+    };
+    closeBtn.onmouseleave = () => {
+      closeBtn.style.color = "rgba(255,255,255,0.40)";
+      closeBtn.style.background = "none";
+    };
+    closeBtn.onclick = closeDownloadsPanel;
+    btnGroup.append(clearBtn, closeBtn);
+    hdr.append(titleGroup, btnGroup);
+    panel.appendChild(hdr);
+    const list = document.createElement("div");
+    list.id = "adam-downloads-list";
+    list.style.cssText = "flex:1;overflow-y:auto;padding:6px 0;";
+    panel.appendChild(list);
+    return panel;
+  }
+  var _retriedJobs = /* @__PURE__ */ new Set();
+  var _autoRetries = /* @__PURE__ */ new Map();
+  var MAX_AUTO_RETRIES = 3;
+  function syncJobRetry(job, retryEnabled, retryDelay) {
+    if (job.phase === "done") _autoRetries.delete(job.assetId);
+    if (job.phase === "failed" && retryEnabled && !_retriedJobs.has(job.jobId) && (_autoRetries.get(job.assetId) ?? 0) < MAX_AUTO_RETRIES) {
+      if (!_failedAt.has(job.jobId)) {
+        const deadline = Date.now() + retryDelay;
+        const t2 = setTimeout(() => {
+          _failedAt.delete(job.jobId);
+          _autoRetries.set(job.assetId, (_autoRetries.get(job.assetId) ?? 0) + 1);
+          retryJob(job.jobId);
+        }, retryDelay);
+        _failedAt.set(job.jobId, { timer: t2, deadline });
+      }
+    } else {
+      const entry = _failedAt.get(job.jobId);
+      if (entry !== void 0) {
+        clearTimeout(entry.timer);
+        _failedAt.delete(job.jobId);
+      }
+    }
+  }
+  var _dlPrefs = {};
+  function renderJobs(jobs) {
+    const list = document.getElementById("adam-downloads-list");
+    if (!list) return;
+    const countEl = document.getElementById("adam-dl-count");
+    const clearEl = document.getElementById("adam-dl-cleardone");
+    if (!jobs?.length) {
+      list.innerHTML = "";
+      const empty = document.createElement("div");
+      empty.style.cssText = "padding:44px 20px;text-align:center;color:rgba(255,255,255,0.28);font-size:12.5px;letter-spacing:-0.1px;";
+      empty.textContent = "No downloads yet";
+      list.appendChild(empty);
+      if (countEl) {
+        countEl.textContent = "";
+        countEl.style.display = "none";
+      }
+      if (clearEl) clearEl.style.display = "none";
+      return;
+    }
+    const active = jobs.filter((j) => j.phase !== "done" && j.phase !== "failed" && j.phase !== "cancelled").length;
+    const done = jobs.filter((j) => j.phase === "done" || j.phase === "failed" || j.phase === "cancelled").length;
+    if (countEl) {
+      countEl.textContent = active > 0 ? `${active} active` : `${jobs.length}`;
+      countEl.style.display = "";
+    }
+    if (clearEl) clearEl.style.display = done > 0 ? "" : "none";
+    jobs.sort((a, b) => (a.queuePos ?? 0) - (b.queuePos ?? 0));
+    const newIds = new Set(jobs.map((j) => j.jobId));
+    list.querySelectorAll("[data-job-id]").forEach((el2) => {
+      if (!newIds.has(el2.dataset.jobId)) el2.remove();
+    });
+    for (let i = 0; i < jobs.length; i++) {
+      const job = jobs[i];
+      let row = list.querySelector(`[data-job-id="${job.jobId}"]`);
+      if (row) {
+        updateJobRow(row, job);
+      } else {
+        row = buildJobRow(job);
+        let anchor = null;
+        for (let j = i + 1; j < jobs.length; j++) {
+          anchor = list.querySelector(`[data-job-id="${jobs[j].jobId}"]`);
+          if (anchor) break;
+        }
+        list.insertBefore(row, anchor);
+      }
+    }
+    const retryEnabled = _dlPrefs["retry-on-fail"] !== false;
+    const retryDelay = (parseInt(_dlPrefs["retry-timeout"] ?? "30", 10) || 30) * 1e3;
+    for (const job of jobs) syncJobRetry(job, retryEnabled, retryDelay);
+  }
+  var PHASE_LABEL = {
+    queued: "Queued",
+    resolving: "Resolving\u2026",
+    downloading: "Downloading",
+    tagging: "Tagging\u2026",
+    moving: "Saving\u2026",
+    done: "Done",
+    failed: "Failed",
+    cancelled: "Cancelled"
+  };
+  function _fmtBytes(n) {
+    if (!n) return "";
+    if (n < 1024) return n + " B";
+    if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+    if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+    return (n / 1073741824).toFixed(2) + " GB";
+  }
+  function _artThumb(url, size) {
+    if (!url) return "";
+    return url.replace("{w}", size).replace("{h}", size);
+  }
+  var PILL_CLASS = {
+    queued: "adam-dl-pill adam-dl-pill-q",
+    resolving: "adam-dl-pill adam-dl-pill-r",
+    downloading: "adam-dl-pill adam-dl-pill-dl",
+    tagging: "adam-dl-pill adam-dl-pill-dl",
+    moving: "adam-dl-pill adam-dl-pill-dl",
+    done: "adam-dl-pill adam-dl-pill-ok",
+    failed: "adam-dl-pill adam-dl-pill-err",
+    cancelled: "adam-dl-pill adam-dl-pill-x"
+  };
+  function buildJobRow(job) {
+    const row = document.createElement("div");
+    row.dataset.jobId = job.jobId;
+    row.style.cssText = "padding:12px 16px;border-bottom:0.5px solid rgba(255,255,255,0.06);display:flex;gap:13px;align-items:flex-start;";
+    const art = document.createElement("div");
+    art.className = "adam-dl-art";
+    art.style.cssText = "width:48px;height:48px;border-radius:9px;flex-shrink:0;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.5);margin-top:1px;";
+    const artImg = document.createElement("img");
+    artImg.style.cssText = "width:100%;height:100%;object-fit:cover;display:none;";
+    art.appendChild(artImg);
+    const artSkel = document.createElement("div");
+    artSkel.className = "adam-dl-art-skel";
+    artSkel.style.cssText = "width:100%;height:100%;";
+    art.appendChild(artSkel);
+    const col = document.createElement("div");
+    col.className = "adam-dl-col";
+    col.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;";
+    const titleRow = document.createElement("div");
+    titleRow.style.cssText = "display:flex;align-items:center;gap:6px;";
+    const name = document.createElement("span");
+    name.className = "adam-dl-name";
+    name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "adam-dl-cancel";
+    cancelBtn.innerHTML = `<svg viewBox="0 0 10 10" width="9" height="9"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
+    cancelBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;";
+    cancelBtn.onmouseenter = () => {
+      cancelBtn.style.color = "rgba(255,255,255,0.65)";
+    };
+    cancelBtn.onmouseleave = () => {
+      cancelBtn.style.color = "rgba(255,255,255,0.20)";
+    };
+    cancelBtn.onclick = () => cancelJob(job.jobId);
+    titleRow.append(name, cancelBtn);
+    const metaRow = document.createElement("div");
+    metaRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
+    const artist = document.createElement("span");
+    artist.className = "adam-dl-artist";
+    artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+    const pill = document.createElement("span");
+    pill.className = "adam-dl-pill adam-dl-pill-q";
+    metaRow.append(artist, pill);
+    const progRow = document.createElement("div");
+    progRow.className = "adam-dl-prog-row";
+    progRow.style.cssText = "display:flex;align-items:center;gap:8px;";
+    const bar = document.createElement("div");
+    bar.style.cssText = "flex:1;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;";
+    const fill = document.createElement("div");
+    fill.className = "adam-dl-fill";
+    fill.style.cssText = "height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgba(255,255,255,0.85);";
+    bar.appendChild(fill);
+    const sizeLabel = document.createElement("span");
+    sizeLabel.className = "adam-dl-size";
+    sizeLabel.style.cssText = "font-size:10.5px;color:rgba(255,255,255,0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;";
+    progRow.append(bar, sizeLabel);
+    col.append(titleRow, metaRow, progRow);
+    row.append(art, col);
+    updateJobRow(row, job);
+    return row;
+  }
+  function _applyJobNameArtist(name, artist, hasTitle, job) {
+    if (name) {
+      if (hasTitle) {
+        name.textContent = job.title || job.output.split("/").pop();
+        name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
+      } else {
+        name.textContent = "";
+        name.style.cssText = "flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;";
+      }
+    }
+    if (artist) {
+      if (hasTitle) {
+        artist.textContent = job.artistName || "";
+        artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+      } else {
+        artist.textContent = "";
+        artist.style.cssText = "flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;";
+      }
+    }
+  }
+  function _applyJobFill(fill, phase, isActive, isTerminal, job) {
+    if (!fill) return;
+    const BG = { done: "#30d158", failed: "#ff453a", cancelled: "rgba(255,255,255,0.10)" };
+    const pct2 = isTerminal ? 100 : job.percent ?? 0;
+    const bg = BG[phase] || "rgba(255,255,255,0.85)";
+    if (phase === "downloading") {
+      fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.6s ease;background:${bg};animation:none;`;
+    } else if (isActive) {
+      fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.4s ease;background:${bg};animation:adam-dl-pulse 1.2s ease-in-out infinite;`;
+    } else {
+      fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.4s ease;background:${bg};animation:none;`;
+    }
+  }
+  function _applyJobRetry(row, job, phase) {
+    const col = row.querySelector(".adam-dl-col");
+    let retryBtn = row.querySelector(".adam-dl-retry");
+    let countdownEl = row.querySelector(".adam-dl-countdown");
+    if (phase === "failed" || phase === "cancelled") {
+      if (!retryBtn && col) {
+        retryBtn = document.createElement("button");
+        retryBtn.className = "adam-dl-retry";
+        retryBtn.style.cssText = "margin-top:2px;padding:3px 10px;background:rgba(252,60,68,0.13);border:0.5px solid rgba(252,60,68,0.30);border-radius:5px;color:#fc3c44;font-size:10px;cursor:pointer;font-weight:500;transition:background 0.15s;align-self:flex-start;";
+        retryBtn.onmouseenter = () => {
+          retryBtn.style.background = "rgba(252,60,68,0.28)";
+        };
+        retryBtn.onmouseleave = () => {
+          retryBtn.style.background = "rgba(252,60,68,0.13)";
+        };
+        retryBtn.onclick = () => {
+          const entry2 = _failedAt.get(job.jobId);
+          if (entry2) {
+            clearTimeout(entry2.timer);
+            _failedAt.delete(job.jobId);
+          }
+          retryBtn.textContent = "Retrying\u2026";
+          retryBtn.disabled = true;
+          if (countdownEl) countdownEl.textContent = "";
+          retryJob(job.jobId);
+        };
+        col.appendChild(retryBtn);
+      }
+      if (retryBtn) retryBtn.textContent = retryBtn.disabled ? "Retrying\u2026" : "Retry";
+      const entry = _failedAt.get(job.jobId);
+      if (entry && phase === "failed") {
+        if (!countdownEl && col) {
+          countdownEl = document.createElement("span");
+          countdownEl.className = "adam-dl-countdown";
+          countdownEl.style.cssText = "font-size:10px;color:rgba(255,255,255,0.28);margin-top:1px;align-self:flex-start;";
+          col.appendChild(countdownEl);
+        }
+        if (countdownEl) {
+          const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1e3));
+          countdownEl.textContent = secs > 0 ? `Auto-retry in ${secs}s` : "Retrying\u2026";
+        }
+      } else {
+        countdownEl?.remove();
+      }
+    } else {
+      retryBtn?.remove();
+      countdownEl?.remove();
+    }
+  }
+  function _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job) {
+    if (size) {
+      if (phase === "downloading" && job.bytesTotal && job.bytesDone) {
+        size.textContent = `${_fmtBytes(job.bytesDone)} / ${_fmtBytes(job.bytesTotal)}`;
+      } else {
+        size.textContent = _fmtBytes(job.bytesDone);
+      }
+    }
+    if (progRow) progRow.style.display = phase === "queued" || phase === "cancelled" ? "none" : "flex";
+    if (artImg && job.artworkUrl) {
+      if (artImg.style.display === "none") {
+        artImg.src = _artThumb(job.artworkUrl, 84);
+        artImg.style.display = "block";
+      }
+      if (artSkel) artSkel.style.display = "none";
+    }
+    if (cancelBtn) cancelBtn.style.display = isTerminal ? "none" : "flex";
+  }
+  function updateJobRow(row, job) {
+    const name = row.querySelector(".adam-dl-name");
+    const artist = row.querySelector(".adam-dl-artist");
+    const pill = row.querySelector(".adam-dl-pill");
+    const fill = row.querySelector(".adam-dl-fill");
+    const size = row.querySelector(".adam-dl-size");
+    const artEl = row.querySelector(".adam-dl-art");
+    const artImg = artEl?.querySelector("img");
+    const artSkel = artEl?.querySelector(".adam-dl-art-skel");
+    const cancelBtn = row.querySelector(".adam-dl-cancel");
+    const progRow = row.querySelector(".adam-dl-prog-row");
+    const phase = job.phase || "";
+    const hasTitle = !!(job.title || job.output);
+    const isTerminal = phase === "done" || phase === "failed" || phase === "cancelled";
+    const isActive = phase === "downloading" || phase === "tagging" || phase === "moving" || phase === "resolving";
+    _applyJobNameArtist(name, artist, hasTitle, job);
+    if (pill) {
+      pill.className = PILL_CLASS[phase] || "adam-dl-pill adam-dl-pill-q";
+      pill.textContent = PHASE_LABEL[phase] || phase;
+    }
+    _applyJobFill(fill, phase, isActive, isTerminal, job);
+    _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job);
+    _applyJobRetry(row, job, phase);
+  }
+  async function clearDoneJobs() {
+    const res = await fetch(`${ENGINE}/api/v1/export`).then((r) => r.json()).catch(() => []);
+    const terminal = (Array.isArray(res) ? res : []).filter((j) => j.phase === "done" || j.phase === "failed" || j.phase === "cancelled");
+    await Promise.all(terminal.map((j) => fetch(`${ENGINE}/api/v1/export/${j.jobId}`, { method: "DELETE" }).catch(() => {
+    })));
+    pollJobs();
+  }
+  async function cancelJob(id) {
+    await fetch(`${ENGINE}/api/v1/export/${id}`, { method: "DELETE" }).catch(() => {
+    });
+    pollJobs();
+  }
+  async function retryJob(id) {
+    _retriedJobs.add(id);
+    await fetch(`${ENGINE}/api/v1/export/${id}/retry`, { method: "POST" }).catch(() => {
+    });
+    pollJobs();
+  }
+  var _pollSeq = 0;
+  async function pollJobs() {
+    const seq = ++_pollSeq;
+    try {
+      const jobs = await fetch(`${ENGINE}/api/v1/export`).then((r) => r.json());
+      _dlPrefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
+      if (seq === _pollSeq) renderJobs(Array.isArray(jobs) ? jobs : []);
+    } catch (_) {
+    }
+  }
+  function _tickCountdowns() {
+    document.querySelectorAll(".adam-dl-countdown").forEach((el2) => {
+      const jobId = el2.closest("[data-job-id]")?.dataset.jobId;
+      if (!jobId) return;
+      const entry = _failedAt.get(jobId);
+      if (!entry) {
+        el2.textContent = "";
+        return;
+      }
+      const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1e3));
+      el2.textContent = secs > 0 ? `Auto-retry in ${secs}s` : "Retrying\u2026";
+    });
+  }
+  function startPolling() {
+    if (_pollTimer) return;
+    if (document.visibilityState === "hidden") return;
+    pollJobs();
+    _pollTimer = setInterval(pollJobs, 2e3);
+    _countdownTimer = setInterval(_tickCountdowns, 1e3);
+  }
+  function stopPolling() {
+    if (_pollTimer) {
+      clearInterval(_pollTimer);
+      _pollTimer = null;
+    }
+    if (_countdownTimer) {
+      clearInterval(_countdownTimer);
+      _countdownTimer = null;
+    }
+  }
+  var _panelOpen = () => !!_panelEl && _panelEl.style.display !== "none";
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") stopPolling();
+    else if (_panelOpen()) startPolling();
+  });
+
+  // src/engine/downloads-menu.js
+  var PIN_PATH = "M12.219,22.208C12.281,22.208 12.361,22.137 12.46,21.994C12.558,21.851 12.658,21.664 12.758,21.432C12.859,21.199 12.943,20.945 13.012,20.668C13.08,20.391 13.115,20.119 13.115,19.853L13.115,15.075L11.32,15.075L11.32,19.853C11.32,20.119 11.353,20.391 11.421,20.668C11.489,20.945 11.573,21.199 11.674,21.432C11.776,21.664 11.876,21.851 11.975,21.994C12.073,22.137 12.155,22.208 12.219,22.208ZM6.926,15.874L17.506,15.874C17.919,15.874 18.249,15.753 18.496,15.512C18.744,15.271 18.868,14.951 18.868,14.553C18.868,13.91 18.7,13.287 18.364,12.684C18.028,12.082 17.558,11.543 16.953,11.067C16.349,10.59 15.644,10.211 14.838,9.93C14.032,9.649 13.159,9.508 12.219,9.508C11.278,9.508 10.405,9.649 9.597,9.93C8.789,10.211 8.084,10.59 7.481,11.067C6.878,11.543 6.408,12.082 6.07,12.684C5.733,13.287 5.564,13.91 5.564,14.553C5.564,14.951 5.689,15.271 5.938,15.512C6.187,15.753 6.517,15.874 6.926,15.874ZM7.35,14.334C7.202,14.334 7.141,14.248 7.167,14.078C7.22,13.709 7.379,13.342 7.644,12.978C7.909,12.613 8.264,12.282 8.709,11.985C9.153,11.687 9.671,11.449 10.264,11.27C10.856,11.091 11.508,11.001 12.219,11.001C12.926,11.001 13.576,11.091 14.169,11.27C14.762,11.449 15.281,11.687 15.724,11.985C16.168,12.282 16.523,12.613 16.789,12.978C17.055,13.342 17.214,13.709 17.267,14.078C17.293,14.248 17.231,14.334 17.082,14.334L7.35,14.334ZM6.621,3.2C6.621,3.503 6.737,3.802 6.97,4.097C7.109,4.28 7.304,4.483 7.556,4.707C7.808,4.93 8.096,5.163 8.418,5.406C8.741,5.648 9.082,5.89 9.441,6.131L9.129,10.756L10.749,10.756L11.064,5.425C11.071,5.278 11.021,5.176 10.912,5.118C10.66,4.985 10.424,4.852 10.202,4.718C9.981,4.583 9.783,4.456 9.607,4.335C9.431,4.215 9.284,4.107 9.166,4.013C9.048,3.918 8.965,3.847 8.919,3.799C8.884,3.754 8.875,3.716 8.893,3.684C8.911,3.651 8.941,3.635 8.984,3.635L15.45,3.635C15.491,3.635 15.52,3.651 15.538,3.684C15.556,3.716 15.549,3.754 15.515,3.799C15.467,3.847 15.385,3.918 15.269,4.013C15.152,4.107 15.006,4.215 14.83,4.335C14.654,4.456 14.456,4.583 14.233,4.718C14.011,4.852 13.773,4.985 13.519,5.118C13.413,5.176 13.365,5.278 13.376,5.425L13.683,10.756L15.305,10.756L14.99,6.131C15.351,5.89 15.694,5.648 16.019,5.406C16.343,5.163 16.63,4.93 16.88,4.707C17.129,4.483 17.323,4.28 17.461,4.097C17.698,3.802 17.817,3.503 17.817,3.2C17.817,2.907 17.714,2.665 17.507,2.474C17.301,2.282 17.036,2.186 16.711,2.186L7.726,2.186C7.398,2.186 7.131,2.282 6.927,2.474C6.723,2.665 6.621,2.907 6.621,3.2Z";
+  var TRASH_PATH = "M16.4187,22.4626C17.571,22.4626 18.2679,21.8214 18.3144,20.6691L18.9091,7.0924L20.303,7.0924C20.684,7.0924 21,6.7672 21,6.3862C21,6.0052 20.684,5.6892 20.303,5.6892L16.1585,5.6892L16.1585,4.2674C16.1585,2.8642 15.2385,2 13.7517,2L10.2297,2C8.7429,2 7.8229,2.8642 7.8229,4.2674L7.8229,5.6892L3.697,5.6892C3.3252,5.6892 3,6.0052 3,6.3862C3,6.7765 3.3252,7.0924 3.697,7.0924L5.1002,7.0924L5.6949,20.6691C5.7414,21.8214 6.4383,22.4626 7.5813,22.4626L16.4187,22.4626ZM14.4858,5.6892L9.5049,5.6892L9.5049,4.3604C9.5049,3.8957 9.8301,3.5798 10.332,3.5798L13.6588,3.5798C14.1606,3.5798 14.4858,3.8957 14.4858,4.3604L14.4858,5.6892ZM9.0589,19.8049C8.7243,19.8049 8.492,19.5911 8.4827,19.2566L8.1946,9.1368C8.1853,8.8116 8.4177,8.5885 8.7801,8.5885C9.1053,8.5885 9.3469,8.8023 9.3562,9.1275L9.635,19.2566C9.6443,19.5818 9.412,19.8049 9.0589,19.8049ZM12.0046,19.8049C11.6515,19.8049 11.4006,19.5818 11.4006,19.2566L11.4006,9.1368C11.4006,8.8116 11.6515,8.5885 12.0046,8.5885C12.3578,8.5885 12.5994,8.8116 12.5994,9.1368L12.5994,19.2566C12.5994,19.5818 12.3578,19.8049 12.0046,19.8049ZM14.9411,19.8049C14.588,19.8049 14.3557,19.5818 14.365,19.2566L14.6438,9.1368C14.6531,8.8023 14.8947,8.5885 15.2199,8.5885C15.5731,8.5885 15.8147,8.8116 15.8054,9.1368L15.5173,19.2566C15.508,19.5911 15.2757,19.8049 14.9411,19.8049Z";
+  var DL_PATH = "M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z";
+  var mkSvg = (path, transform) => {
+    const inner = transform ? `<g transform="${transform}"><path d="${path}"/></g>` : `<path d="${path}"/>`;
+    return `<svg viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg" width="16" height="16" style="display:block;flex-shrink:0">${inner}</svg>`;
+  };
+  var _PIN = mkSvg(PIN_PATH, "rotate(-45 12 12)");
+  var _TRASH = mkSvg(TRASH_PATH, "");
+  var ICON_SVG = {
+    "Pin Album": _PIN,
+    "Unpin Album": _PIN,
+    "Pin Music Video": _PIN,
+    "Unpin Music Video": _PIN,
+    "Pin Song": _PIN,
+    "Unpin Song": _PIN,
+    "Pin Playlist": _PIN,
+    "Unpin Playlist": _PIN,
+    "Delete from Library": _TRASH,
+    "Remove from Library": _TRASH,
+    "Copy Embed Code": mkSvg(DL_PATH, "")
+  };
+  var ACTION_ICON = { "embed": ICON_SVG["Copy Embed Code"], "pin": _PIN, "unpin": _PIN, "delete-from-library": _TRASH };
+  var ACTION_MARKED = ["embed", "pin", "unpin", "delete-from-library"];
+  (function injectContextMenuCSS() {
+    if (document.getElementById("adam-ctx-icons")) return;
+    const li = (t2) => `li.contextual-menu-item:has(button[title='${t2}'])`;
+    const con = (sel) => `${sel} .contextual-menu-item__icon-container`;
+    const svg = (sel) => `${con(sel)} > svg`;
+    const PIN_TITLES = ["Pin Album", "Unpin Album", "Pin Music Video", "Unpin Music Video", "Pin Song", "Unpin Song", "Pin Playlist", "Unpin Playlist"];
+    const TRASH_TITLES = ["Delete from Library", "Remove from Library"];
+    const EMBED_TITLE = "Copy Embed Code";
+    const EMBED_BY_ACTION = `li.contextual-menu-item:has([data-adam-action="embed"])`;
+    const MARKED = ACTION_MARKED.map((a) => `li.contextual-menu-item:has([data-adam-action="${a}"])`);
+    const SELECTORS = [...PIN_TITLES, ...TRASH_TITLES, EMBED_TITLE].map(li).concat(MARKED);
+    const ALL_CON = SELECTORS.map(con).join(",\n");
+    const ALL_SVG = SELECTORS.map(svg).join(",\n");
+    const EMBED_LIS = [li(EMBED_TITLE), EMBED_BY_ACTION];
+    const embedRules = (label) => EMBED_LIS.map((sel) => `
+${sel} .contextual-menu-item__option-text { font-size:0 !important; }
+${sel} .contextual-menu-item__option-text::before { content:${JSON.stringify(label)}; font-size:13px !important; }`).join("");
+    const s = document.createElement("style");
+    s.id = "adam-ctx-icons";
+    const render = () => {
+      s.textContent = `
+/* position:relative so our absolute span is clipped to the container */
+${ALL_CON} { position:relative !important; }
+
+/* hide Apple's SVG via CSS \u2014 never touch inline styles on Glimmer elements */
+${ALL_SVG} { opacity:0 !important; }
+
+/* rename Apple's "Copy Embed Code" item to "Download", in the page language, purely via CSS */${embedRules(t("download"))}`;
+    };
+    render();
+    document.head.appendChild(s);
+    new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  })();
+  function _itemAction(li) {
+    const glyph = li.querySelector(".contextual-menu-item__icon-container > svg path")?.getAttribute("d") ?? "";
+    const btn = li.querySelector("button");
+    const title = btn?.title || btn?.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || "";
+    return menuAction(glyph, title);
+  }
+  function _armContainer(container, svgHtml, action = null, still = () => true) {
+    if (container._adamArmed) return;
+    container._adamArmed = true;
+    const inject = () => {
+      if (!still()) {
+        container.querySelector("[data-adam]")?.remove();
+        return;
+      }
+      if (container.querySelector("[data-adam]")) return;
+      const span = document.createElement("span");
+      span.setAttribute("data-adam", "1");
+      if (action) span.setAttribute("data-adam-action", action);
+      span.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;";
+      span.innerHTML = svgHtml;
+      container.appendChild(span);
+    };
+    inject();
+    const obs = new MutationObserver(() => {
+      obs.disconnect();
+      inject();
+      obs.observe(container, { childList: true, subtree: true });
+    });
+    obs.observe(container, { childList: true, subtree: true });
+  }
+  function injectMenuIcons(menu) {
+    if (!menu) return;
+    menu.querySelectorAll("button").forEach((btn) => {
+      const title = btn.title || btn.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || "";
+      const li = btn.closest("li");
+      const action = li ? _itemAction(li) : null;
+      const svgHtml = ACTION_ICON[action] ?? ICON_SVG[title];
+      if (!svgHtml) return;
+      const container = btn.querySelector(".contextual-menu-item__icon-container") || li?.querySelector(".contextual-menu-item__icon-container");
+      if (container) _armContainer(container, svgHtml, ACTION_ICON[action] ? action : null, () => {
+        const a = li ? _itemAction(li) : null;
+        return (ACTION_ICON[a] ?? ICON_SVG[btn.title || btn.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || ""]) === svgHtml;
+      });
+    });
+  }
+  var _ctxTarget = null;
+  document.addEventListener("mousedown", (e) => {
+    if (!e.target.closest("amp-contextual-menu")) _ctxTarget = e.target;
+  }, true);
+  document.addEventListener("contextmenu", (e) => {
+    _ctxTarget = e.target;
+  }, true);
+  function _parseAMHref(href) {
+    if (!href || !href.includes("music.apple.com")) return null;
+    const sfM = href.match(/\/([a-z]{2,3})\//);
+    const sf = sfM?.[1] || "us";
+    const songM = href.match(/[?&]i=(\d+)/);
+    if (songM) return { type: "song", id: songM[1], storefront: sf };
+    const songD = href.match(/\/song\/[^/?#]+\/(\d+)/);
+    if (songD) return { type: "song", id: songD[1], storefront: sf };
+    const mvM = href.match(/\/music-video\/[^/?#]+\/(\d+)/);
+    if (mvM) return { type: "video", id: mvM[1], storefront: sf };
+    const plM = href.match(/\/playlist\/[^/?#]+(\/pl\.[a-f0-9]+)/i);
+    if (plM) return { type: "playlist", id: plM[1].slice(1), storefront: sf };
+    const libPlM = href.match(/\/library\/playlists\/(p\.[A-Za-z0-9]+)/);
+    if (libPlM) return { type: "playlist", id: libPlM[1], storefront: sf, isLibrary: true };
+    const albumM = href.match(/\/album\/[^/?#]+\/(\d+)/);
+    if (albumM) return { type: "album", id: albumM[1], storefront: sf };
+    return null;
+  }
+  function _resolveViaMenuLink(menuNode) {
+    return new Promise((resolve) => {
+      const copyBtn = Array.from(menuNode.querySelectorAll("li.contextual-menu-item")).find((li) => _itemAction(li) === "copy-link")?.querySelector("button");
+      if (!copyBtn) return resolve(null);
+      const orig = navigator.clipboard.writeText.bind(navigator.clipboard);
+      const timer = setTimeout(() => {
+        navigator.clipboard.writeText = orig;
+        resolve(null);
+      }, 1e3);
+      navigator.clipboard.writeText = async (text) => {
+        clearTimeout(timer);
+        navigator.clipboard.writeText = orig;
+        resolve(text);
+        return Promise.reject(new DOMException("", "NotAllowedError"));
+      };
+      copyBtn.click();
+    });
+  }
+  function resolveTrackInfo(target) {
+    let el2 = target;
+    for (let i = 0; i < 25 && el2 && el2 !== document.body; i++) {
+      const directHref = el2.href || el2.getAttribute?.("href") || "";
+      if (directHref) {
+        const info = _parseAMHref(directHref);
+        if (info) return info;
+      }
+      const childLink = el2.querySelector?.('a[href*="music.apple.com"]');
+      if (childLink) {
+        const info = _parseAMHref(childLink.href);
+        if (info) return info;
+      }
+      el2 = el2.parentElement;
+    }
+    return _parseAMHref(location.href);
+  }
+  function _mkMetaForId(id) {
+    try {
+      const mk = window.MusicKit?.getInstance?.();
+      const candidates = [mk?.nowPlayingItem, ...mk?.queue?.items || []].filter(Boolean);
+      for (const item of candidates) {
+        const pid = String(item.id || item.attributes?.playParams?.id || "");
+        if (pid === String(id)) {
+          return {
+            title: item.attributes?.name || "",
+            artist: item.attributes?.artistName || "",
+            artwork: item.attributes?.artwork?.url || ""
+          };
+        }
+      }
+    } catch (_) {
+    }
+    return null;
+  }
+  async function prefetchHintMeta(info) {
+    const mkMeta = _mkMetaForId(info.id);
+    if (mkMeta && mkMeta.title)
+      return { title: mkMeta.title, artist: mkMeta.artist, artwork: mkMeta.artwork };
+    try {
+      const sf = encodeURIComponent(info.storefront || "us");
+      const meta = await fetch(`${ENGINE}/api/v1/metadata/${info.id}?sf=${sf}`, {
+        signal: AbortSignal.timeout(6e3)
+      }).then((r) => r.ok ? r.json() : null).catch(() => null);
+      if (meta)
+        return { title: meta.title || "", artist: meta.artistName || "", artwork: meta.artworkUrl || "" };
+    } catch (_) {
+    }
+    return { title: "", artist: "", artwork: "" };
+  }
+  var _dlPref = (prefs, key, legacyKey) => prefs[key] ?? (legacyKey ? prefs[legacyKey] : void 0);
+  var _MV_RES_HEIGHT = { best: 0, "4k": 2160, "1080p": 1080, "720p": 720, "480p": 480 };
+  function buildDownloadOptions(prefs) {
+    return {
+      EmbedArtwork: _dlPref(prefs, "dl-embed-art", "embed-artwork") !== false,
+      ArtworkSize: parseInt(_dlPref(prefs, "dl-artwork-size", "artwork-size") || "1200", 10),
+      EmbedLyrics: _dlPref(prefs, "dl-lyrics", "embed-lyrics") !== false,
+      LrcType: prefs["lyrics-type"] || "lyrics",
+      LrcFormat: prefs["lyrics-format"] || "lrc",
+      SaveLrcSidecar: !!prefs["save-lrc-sidecar"],
+      OverwritePolicy: prefs["download-overwrite"] || "skip",
+      ConvertToFLAC: !!_dlPref(prefs, "dl-ffmpeg-enabled", "convert-to-flac"),
+      FFmpegPath: prefs["ffmpeg-path"] || "",
+      KeepOriginal: !!prefs["keep-original"],
+      ExplicitChoice: prefs["explicit-enabled"] !== false ? prefs["explicit-marker"] || "[E]" : "",
+      CleanChoice: prefs["clean-enabled"] ? prefs["clean-marker"] || "[C]" : "",
+      MasterChoice: prefs["adm-enabled"] !== false ? prefs["adm-marker"] || "[M]" : ""
+    };
+  }
+  async function startDownload(info) {
+    if (!info) {
+      console.warn("[Adam] startDownload: no track info");
+      return;
+    }
+    const mk = window.MusicKit?.getInstance?.();
+    const prefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
+    const { lossless: isLossless, hiRes: isHiRes } = downloadQuality({
+      prefs,
+      fallback: _downloadsQuality,
+      ready: _engineCaps.lossless
+    });
+    const hint = await prefetchHintMeta(info);
+    const _af = _dlPref(prefs, "dl-dirname-album", "download-album-folder") || "{album_artist}/{year} - {album}";
+    const _sf = _dlPref(prefs, "dl-filename-track", "download-song-file") || "{track_number:02d} - {title}";
+    const body = {
+      AssetID: info.id,
+      Storefront: info.storefront,
+      Token: mk?.developerToken || "",
+      MUT: mk?.musicUserToken || "",
+      Language: navigator.language || "en-US",
+      Capabilities: {
+        Lossless: isLossless,
+        HiRes: isHiRes,
+        Atmos: false,
+        Video: info.type === "video",
+        Playlist: info.type === "playlist",
+        LibraryPlaylist: !!info.isLibrary
+      },
+      MVMaxHeight: _MV_RES_HEIGHT[prefs["dl-mv-quality"]] ?? (parseInt(prefs["mv-max-height"] ?? "0", 10) || 0),
+      OutputDir: prefs["download-dir"] || "",
+      FilenameTemplate: `${_af}/${_sf}`,
+      Options: buildDownloadOptions(prefs),
+      HintTitle: hint.title,
+      HintArtist: hint.artist,
+      HintArtwork: hint.artwork
+    };
+    try {
+      const res = await fetch(`${ENGINE}/api/v1/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error(`engine ${res.status}`);
+      const job = await res.json();
+      openDownloadsPanel();
+      return job;
+    } catch (e) {
+      console.error("[Adam] download error:", e);
+    }
+  }
+  function clampSubmenus(root) {
+    const PLAYER_BAR_H = 72;
+    const maxBottom = window.innerHeight - PLAYER_BAR_H;
+    root.querySelectorAll(
+      "div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu"
+    ).forEach((sub) => {
+      const list = sub.querySelector("ul.contextual-menu__list");
+      if (!list) return;
+      const top = sub.getBoundingClientRect().top;
+      if (top <= 0) return;
+      const available = maxBottom - top - 10;
+      if (available > 0) {
+        list.style.setProperty("max-height", `${available}px`, "important");
+        list.style.setProperty("overflow-y", "auto", "important");
+      }
+    });
+  }
+  function setupSubmenuHover(menuRoot) {
+    if (!menuRoot || menuRoot._adamSubmenuWired) return;
+    const li = [...menuRoot.querySelectorAll("li.contextual-menu-item")].find((l) => _itemAction(l) === "add-to-playlist");
+    if (!li) return;
+    const subs = () => Array.from(menuRoot.querySelectorAll(
+      "div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu"
+    ));
+    const hide = () => subs().forEach((s) => {
+      s.style.setProperty("opacity", "0", "important");
+      s.style.setProperty("pointer-events", "none", "important");
+      s.style.setProperty("visibility", "hidden", "important");
+    });
+    const show = () => subs().forEach((s) => {
+      s.style.removeProperty("opacity");
+      s.style.removeProperty("pointer-events");
+      s.style.removeProperty("visibility");
+    });
+    hide();
+    menuRoot._adamSubmenuWired = true;
+    li.addEventListener("mouseenter", show);
+    li.addEventListener("mouseleave", (e) => {
+      if (subs().some((s) => s.contains(e.relatedTarget) || s === e.relatedTarget)) return;
+      hide();
+    });
+    subs().forEach((s) => s.addEventListener("mouseleave", (e) => {
+      if (li.contains(e.relatedTarget) || e.relatedTarget === li) return;
+      hide();
+    }));
+  }
+  var _menuObservers = /* @__PURE__ */ new Map();
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType !== 1 || node.tagName !== "AMP-CONTEXTUAL-MENU") continue;
+        node.addEventListener("click", async (e) => {
+          const btn = e.target.closest("button");
+          if (!btn) return;
+          const li = btn.closest("li.contextual-menu-item");
+          if (!li || _itemAction(li) !== "embed") return;
+          e.stopPropagation();
+          e.preventDefault();
+          let trackInfo = null;
+          try {
+            const clipUrl = await _resolveViaMenuLink(node);
+            if (clipUrl) trackInfo = _parseAMHref(clipUrl);
+          } catch (_) {
+          }
+          if (!trackInfo) trackInfo = resolveTrackInfo(_ctxTarget);
+          document.body.click();
+          if (trackInfo) startDownload(trackInfo);
+        }, true);
+        const inner = new MutationObserver(() => {
+          injectMenuIcons(node.querySelector(".contextual-menu"));
+          clampSubmenus(node);
+          setupSubmenuHover(node);
+        });
+        inner.observe(node, { childList: true, subtree: true });
+        _menuObservers.set(node, inner);
+        setTimeout(() => {
+          injectMenuIcons(node.querySelector(".contextual-menu"));
+          setupSubmenuHover(node);
+        }, 80);
+      }
+      for (const node of m.removedNodes) {
+        if (node.nodeType !== 1 || node.tagName !== "AMP-CONTEXTUAL-MENU") continue;
+        const obs = _menuObservers.get(node);
+        if (obs) {
+          obs.disconnect();
+          _menuObservers.delete(node);
+        }
+      }
+    }
+  }).observe(document.body, { childList: true });
+
   // src/engine-playback.js
   var _rendererMprisStatus = null;
   var _accountSheetInstance = null;
@@ -1528,13 +3283,6 @@
   var _slWordEls = [];
   var _slCurLine = -1;
   var _slActive = false;
-  function _ttmlMs(t2) {
-    if (!t2) return 0;
-    const p = t2.split(":").map(Number);
-    if (p.length === 3) return Math.round((p[0] * 3600 + p[1] * 60 + p[2]) * 1e3);
-    if (p.length === 2) return Math.round((p[0] * 60 + p[1]) * 1e3);
-    return Math.round(parseFloat(t2) * 1e3);
-  }
   function _parseTTML(ttml) {
     const doc = new DOMParser().parseFromString(ttml, "text/xml");
     if (doc.querySelector("parsererror")) return null;
@@ -1629,10 +3377,10 @@
     _slLinesEls = [];
     _slWordEls = [];
     _slCurLine = -1;
-    const FF = "-apple-system,SF Pro Display,system-ui,sans-serif";
+    const FF2 = "-apple-system,SF Pro Display,system-ui,sans-serif";
     for (const ld of lines) {
       const lineEl = document.createElement("div");
-      lineEl.style.cssText = `display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:2px 4px;padding:8px 12px;border-radius:12px;transition:opacity 0.4s,transform 0.4s;opacity:0.22;transform:scale(0.93);font-size:clamp(17px,3vw,30px);font-weight:600;line-height:1.4;text-align:center;font-family:${FF};cursor:default;width:100%;`;
+      lineEl.style.cssText = `display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:2px 4px;padding:8px 12px;border-radius:12px;transition:opacity 0.4s,transform 0.4s;opacity:0.22;transform:scale(0.93);font-size:clamp(17px,3vw,30px);font-weight:600;line-height:1.4;text-align:center;font-family:${FF2};cursor:default;width:100%;`;
       const wordEls = [];
       for (const w of ld.words) {
         if (w.ws) {
@@ -1651,33 +3399,6 @@
       _slLinesEls.push(lineEl);
       _slWordEls.push(wordEls);
       c.appendChild(lineEl);
-    }
-  }
-  function _slApplyLineStyle(e, i, li) {
-    if (i === li) {
-      e.style.opacity = "1";
-      e.style.transform = "scale(1)";
-      e.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (i < li) {
-      e.style.opacity = "0.15";
-      e.style.transform = "scale(0.91)";
-    } else {
-      e.style.opacity = "0.22";
-      e.style.transform = "scale(0.93)";
-    }
-  }
-  function _slApplyWordStyle(sp, w, posMs, wi, lastWi) {
-    const on = posMs >= w.begin && (posMs < w.end || wi === lastWi);
-    const past = posMs >= w.end && wi < lastWi;
-    if (on) {
-      sp.style.color = "#fff";
-      sp.style.transform = "scale(1.06)";
-    } else if (past) {
-      sp.style.color = "rgba(255,255,255,0.48)";
-      sp.style.transform = "scale(1)";
-    } else {
-      sp.style.color = "rgba(255,255,255,0.28)";
-      sp.style.transform = "scale(1)";
     }
   }
   function _slUpdateHighlight(posMs) {
@@ -1818,34 +3539,6 @@
   var _downloadsQuality = "lossless";
   var _losslessWaitDone = false;
   var _snapshotEventId = -1;
-  function _guardSourceBufferMethods() {
-    const sbDesc = Object.getOwnPropertyDescriptor(SourceBuffer.prototype, "buffered");
-    if (!sbDesc) return;
-    const emptyEl = document.createElement("audio");
-    Object.defineProperty(SourceBuffer.prototype, "buffered", {
-      configurable: true,
-      get() {
-        try {
-          return sbDesc.get.call(this);
-        } catch (e) {
-          if (e instanceof DOMException && e.name === "InvalidStateError")
-            return emptyEl.buffered;
-          throw e;
-        }
-      }
-    });
-    for (const method of ["remove", "abort", "appendBuffer"]) {
-      const orig = SourceBuffer.prototype[method];
-      if (orig) SourceBuffer.prototype[method] = function(...args) {
-        try {
-          return orig.apply(this, args);
-        } catch (e) {
-          if (e instanceof DOMException && e.name === "InvalidStateError") return;
-          throw e;
-        }
-      };
-    }
-  }
   function _warnIfOurSourceCleared(el2, how) {
     if (!_activeMs || _activeMs.readyState === "closed" || !_ourBlobUrl) return;
     if (how.startsWith("src=") && how !== 'src=""') return;
@@ -2002,9 +3695,6 @@
     };
     console.log("[Adam Engine] MK seek interceptor installed");
   }
-  function getMKAudio() {
-    return document.getElementById("apple-music-player") || document.querySelector("audio") || null;
-  }
   function _mprisPosMs() {
     if (_vlcMode) return _vlcPosMs;
     if (_activeMvControls) return Math.round(_activeMvControls.currentTime * 1e3);
@@ -2034,10 +3724,6 @@
       };
       check();
     });
-  }
-  function getMUT() {
-    const c = document.cookie.split(";").find((s) => s.trim().startsWith("media-user-token="));
-    return c ? decodeURIComponent(c.trim().slice("media-user-token=".length)) : "";
   }
   var _mkInstance = null;
   function bridgeDuration(mk, durationSec) {
@@ -2180,33 +3866,6 @@
     }
     const delay = attempt < 10 ? 200 : 2e3;
     _slotBadgeRetry = setTimeout(() => _insertBadgeIntoSlot(badge, attempt + 1), delay);
-  }
-  function _buildQualityPopup() {
-    let pop = document.getElementById("adam-quality-popup");
-    if (!pop) {
-      pop = document.createElement("div");
-      pop.id = "adam-quality-popup";
-      Object.assign(pop.style, {
-        position: "fixed",
-        zIndex: "1000002",
-        background: "rgba(30,30,32,0.92)",
-        backdropFilter: "blur(60px) saturate(200%)",
-        WebkitBackdropFilter: "blur(60px) saturate(200%)",
-        border: "0.5px solid rgba(255,255,255,0.11)",
-        borderRadius: "12px",
-        padding: "9px 13px 10px",
-        color: "#fff",
-        fontFamily: '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif',
-        fontSize: "13px",
-        lineHeight: "1.38",
-        display: "none",
-        pointerEvents: "none",
-        boxShadow: "0 4px 24px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)",
-        whiteSpace: "nowrap"
-      });
-      document.body.appendChild(pop);
-    }
-    return pop;
   }
   function _showQualityPopup(anchorEl) {
     const { codec, sampleRate, bitDepth, spatialAudio } = _qualityBadgeInfo;
@@ -2407,23 +4066,6 @@
     if (id) fetch(`${ENGINE}/api/v1/playback/${id}`, { method: "DELETE" }).catch(() => {
     });
   }
-  function _sbWaitUpdate(sb, chunks) {
-    return new Promise((res, rej) => {
-      if (!sb.updating) return res();
-      const done = () => {
-        sb.removeEventListener("updateend", done);
-        sb.removeEventListener("error", fail);
-        res();
-      };
-      const fail = () => {
-        sb.removeEventListener("updateend", done);
-        sb.removeEventListener("error", fail);
-        rej(new Error(`SB error chunk ${chunks}`));
-      };
-      sb.addEventListener("updateend", done, { once: true });
-      sb.addEventListener("error", fail, { once: true });
-    });
-  }
   async function _sbRemove(ms, sb, start, end) {
     if (ms.readyState !== "open" || end <= start) return;
     await _sbWaitUpdate(sb, 0);
@@ -2438,12 +4080,6 @@
     if (ms.readyState !== "open" || sb.buffered.length === 0) return;
     const evictEnd = Math.max(0, audio.currentTime - aggressiveSecs);
     if (evictEnd > sb.buffered.start(0) + 1) await _sbRemove(ms, sb, sb.buffered.start(0), evictEnd);
-  }
-  async function _throttleForward(ms, sb, audio, signal, FORWARD_SECS) {
-    while (ms.readyState === "open" && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) - audio.currentTime > FORWARD_SECS) {
-      if (signal.aborted) throw new Error("aborted");
-      await new Promise((r) => setTimeout(r, 500));
-    }
   }
   function _cacheAudioChunk(localSessionId, value) {
     if (!_chunkCache || _chunkCache.sessionId !== localSessionId || _chunkCache.byteSize >= 80 * 1024 * 1024) return;
@@ -2772,27 +4408,6 @@
       clearInterval(_vlcPollTimer);
       _vlcPollTimer = null;
     }
-  }
-  function getMVContainer(signal, timeoutMs = 1e4) {
-    return new Promise((resolve, reject) => {
-      signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-      const deadline = Date.now() + timeoutMs;
-      const poll = () => {
-        if (signal.aborted) return;
-        const awk = document.querySelector("apple-music-video-player")?.shadowRoot?.querySelector("amp-window-takeover");
-        const c = awk?.querySelector(".container.takeover");
-        if (c && c.offsetHeight > 0) {
-          resolve(c);
-          return;
-        }
-        if (Date.now() > deadline) {
-          reject(new Error("MV container not found"));
-          return;
-        }
-        setTimeout(poll, 100);
-      };
-      poll();
-    });
   }
   async function startMVPipeline() {
     const _mvGen = _generation;
@@ -4874,11 +6489,6 @@
       _nextAlacTried = false;
     }, 5e3);
   }
-  function _prewarmHandlePrecache(r) {
-    if (r.status === 204) console.log("[Adam Gapless] disk cache already populated \u2014 gapless ready \u2713");
-    else if (r.status === 202) console.log("[Adam Gapless] disk cache download started in engine background");
-    else console.warn(`[Adam Gapless] precache returned unexpected ${r.status}`);
-  }
   async function _hoverPrewarmById(adamId, isVideo = false) {
     const mk = _mkInstance;
     if (!mk) return;
@@ -5895,18 +7505,6 @@
     } catch (_) {
     }
   }
-  function _histArtUrl(artwork, size = 48) {
-    if (!artwork?.url) return null;
-    return artwork.url.replace("{w}", size).replace("{h}", size);
-  }
-  function _histEscape(s) {
-    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-  function _histFmtDur(ms) {
-    if (!ms) return "";
-    const s = Math.round(ms / 1e3);
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-  }
   function _histPush(item) {
     if (!item) return;
     const entry = {
@@ -5981,11 +7579,11 @@
   }
   function _resumeShowChip(mk, saved, keep = false) {
     if (document.getElementById("adam-resume-chip")) return;
-    const FF = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
+    const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
     const chip = document.createElement("div");
     chip.id = "adam-resume-chip";
     if (keep) chip.dataset.keep = "1";
-    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgba(48,48,52,0.5);border:0.5px solid rgba(255,255,255,0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgba(255,255,255,0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF;
+    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgba(48,48,52,0.5);border:0.5px solid rgba(255,255,255,0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgba(255,255,255,0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
     if (saved.artworkUrl) {
       const art = document.createElement("img");
       art.src = saved.artworkUrl;
@@ -6165,62 +7763,6 @@
     if (_activeMvControls) return _activeMvControls.paused;
     return getMKAudio()?.paused ?? false;
   }
-  async function _deepLinkOpen(mk, intent) {
-    const { type, id, sf } = intent;
-    if (!id) return;
-    console.log(`[Adam DeepLink] type=${type} id=${id} sf=${sf}`);
-    if (sf && sf !== mk.storefrontId) {
-      try {
-        await mk.changeUserStorefront(sf);
-      } catch (_) {
-      }
-    }
-    try {
-      switch (type) {
-        case "song":
-          await mk.setQueue({ song: id });
-          await mk.play();
-          break;
-        case "album":
-          await mk.setQueue({ album: id });
-          await mk.play();
-          break;
-        case "playlist":
-          await mk.setQueue({ playlist: id });
-          await mk.play();
-          break;
-        case "music-video":
-          await mk.setQueue({ musicVideo: id });
-          await mk.play();
-          break;
-        case "artist":
-          history.pushState({}, "", `/artist/${id}`);
-          window.dispatchEvent(new PopStateEvent("popstate"));
-          break;
-        default:
-          console.warn(`[Adam DeepLink] unknown type: ${type}`);
-      }
-    } catch (e) {
-      console.error("[Adam DeepLink] navigation error:", e.message);
-    }
-  }
-  function _authStateSetup(mk) {
-    const report = async () => {
-      const signedIn = mk.authorizationStatus === 3;
-      window.adamBridge?.authState?.(signedIn);
-      let mode = "blur";
-      if (signedIn) {
-        try {
-          mode = (await window.adamBridge?.getPrefs?.())?.themeMode || "accent";
-        } catch (_) {
-          mode = "accent";
-        }
-      }
-      document.body?.setAttribute("data-adam-mode", mode);
-    };
-    report();
-    mk.addEventListener("authorizationStatusDidChange", report);
-  }
   function _deepLinkSetup(mk) {
     window.adamBridge?.onOpenUrl?.((intent) => {
       _deepLinkOpen(mk, intent).catch(() => {
@@ -6358,57 +7900,6 @@
       _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
       return false;
     }
-  }
-  function _scFindBox(dv, start, end, type) {
-    let p = start;
-    while (p + 8 <= end) {
-      let size = dv.getUint32(p);
-      const t2 = String.fromCharCode(dv.getUint8(p + 4), dv.getUint8(p + 5), dv.getUint8(p + 6), dv.getUint8(p + 7));
-      let hdr = 8;
-      if (size === 1) {
-        if (p + 16 > end) break;
-        size = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12);
-        hdr = 16;
-      }
-      if (size < hdr || p + size > end) break;
-      if (t2 === type) return { start: p + hdr, end: p + size };
-      p += size;
-    }
-    return null;
-  }
-  function _scFindPath(dv, start, end, path) {
-    let s = start, e = end;
-    for (const type of path) {
-      const box = _scFindBox(dv, s, e, type);
-      if (!box) return null;
-      s = box.start;
-      e = box.end;
-    }
-    return { start: s, end: e };
-  }
-  function _scParseLoudnessBase(dv, start, end) {
-    let p = start;
-    if (p + 4 > end) return NaN;
-    const version = dv.getUint8(p);
-    p += 4;
-    let count = 1;
-    if (version >= 2) {
-      count = dv.getUint8(p) & 63;
-      p += 1;
-    }
-    for (let i = 0; i < count && p < end; i++) {
-      if (version >= 1) p += 1;
-      p += 3;
-      if (p >= end) break;
-      const measCount = dv.getUint8(p);
-      p += 1;
-      for (let m = 0; m < measCount && p + 3 <= end; m++) {
-        const methodDef = dv.getUint8(p), methodVal = dv.getUint8(p + 1);
-        p += 3;
-        if (methodDef === 1 || methodDef === 2) return methodVal / 4 - 57.75;
-      }
-    }
-    return NaN;
   }
   async function _scFetchLoudness() {
     if (!_sessionId) return NaN;
@@ -6608,17 +8099,6 @@
     const f = Math.max(0, Math.min(1, (ratio - 0.3) / 0.4));
     return XF_ADAPT_MIN + (XF_ADAPT_MAX - XF_ADAPT_MIN) * f;
   }
-  function _xfAreSequential(a, b) {
-    if (!a || !b) return false;
-    const al = (a.albumName || "").trim().toLowerCase();
-    const bl = (b.albumName || "").trim().toLowerCase();
-    if (!al || !bl || al !== bl) return false;
-    if ((a.artistName || "") !== (b.artistName || "")) return false;
-    const ad = a.discNumber ?? 1, bd = b.discNumber ?? 1;
-    const at = a.trackNumber, bt = b.trackNumber;
-    if (!Number.isFinite(at) || !Number.isFinite(bt)) return false;
-    return ad === bd && bt === at + 1;
-  }
   function _xfDecision() {
     if (_crossfadeSec <= 0) return "skip";
     const mk = _mkInstance;
@@ -6771,26 +8251,12 @@
     { id: "love", label: "Love / Favourite", def: "l" }
   ];
   var _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map((a) => [a.id, a.def]));
-  function _hotkeyKeyLabel(k) {
-    if (k === " ") return "Space";
-    const map = { ArrowRight: "\u2192", ArrowLeft: "\u2190", ArrowUp: "\u2191", ArrowDown: "\u2193", Escape: "Esc" };
-    if (map[k]) return map[k];
-    return k.length === 1 ? k.toUpperCase() : k;
-  }
-  function _hotkeyNormalize(k) {
-    return k.length === 1 ? k.toLowerCase() : k;
-  }
   function _hotkeyActionFor(key) {
     const norm = _hotkeyNormalize(key);
     for (const [id, k] of Object.entries(_hotkeyBindings)) {
       if (_hotkeyNormalize(k) === norm) return id;
     }
     return null;
-  }
-  function _hotkeyTypingTarget(t2) {
-    if (!t2) return false;
-    const tag = t2.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t2.isContentEditable;
   }
   function _hotkeyAdjustVolume(delta) {
     const a = getMKAudio();
@@ -6919,75 +8385,6 @@
                 ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ""}
             </div>`).join("")}
         </div>`;
-  }
-  function _histInjectStyles() {
-    if (document.getElementById("adam-hist-css")) return;
-    const s = document.createElement("style");
-    s.id = "adam-hist-css";
-    s.textContent = `
-#adam-history-section {
-    border-bottom: 1px solid var(--separator, rgba(128,128,128,.18));
-    padding-bottom: 8px;
-    margin-bottom: 4px;
-}
-.adam-hs-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px var(--side-panel-horizontal-padding, 20px) 8px;
-}
-.adam-hs-title {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: normal;
-    text-transform: none;
-    opacity: 1;
-}
-.adam-hs-list { padding-bottom: 4px; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
-.adam-hs-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px var(--side-panel-horizontal-padding, 20px);
-    min-height: 44px;
-    cursor: pointer;
-    border-radius: 6px;
-    transition: background .12s;
-    box-sizing: border-box;
-}
-.adam-hs-item:hover { background: var(--systemFillTertiary, rgba(128,128,128,.14)); }
-.adam-hs-art {
-    width: 40px;
-    height: 40px;
-    border-radius: 4px;
-    object-fit: cover;
-    flex-shrink: 0;
-    background: rgba(128,128,128,.18);
-}
-.adam-hs-art-ph { background: rgba(128,128,128,.18); }
-.adam-hs-meta { min-width: 0; flex: 1; }
-.adam-hs-name {
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.adam-hs-artist {
-    font-size: 11px;
-    opacity: .55;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.adam-hs-dur {
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    opacity: .55;
-    flex-shrink: 0;
-    padding-left: 6px;
-}`;
-    document.head.appendChild(s);
   }
   var _histEnabled = true;
   function _histInject() {
@@ -9121,69 +10518,6 @@
   };
   (function setupEngineSettings() {
     if (!window.adamBridge) return;
-    const FF = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
-    function dot(ok) {
-      const d = document.createElement("span");
-      d.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${ok ? "#34c759" : "#ff3b30"};`;
-      return d;
-    }
-    function makeSection(title) {
-      const wrap = document.createElement("div");
-      wrap.style.cssText = "margin-top:28px;";
-      const h = document.createElement("h2");
-      h.textContent = title;
-      h.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:rgba(255,255,255,0.38);margin:0 0 7px;padding-left:2px;";
-      const body = document.createElement("div");
-      body.style.cssText = "background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.1);border-radius:12px;padding:0 14px;";
-      wrap.appendChild(h);
-      wrap.appendChild(body);
-      return { wrap, body };
-    }
-    function makeRow(label, val, subtitle, isLast) {
-      const r = document.createElement("div");
-      r.style.cssText = "display:flex;align-items:center;padding:12px 0;" + (isLast ? "" : "border-bottom:0.5px solid rgba(255,255,255,0.07);");
-      const lbl = document.createElement("div");
-      lbl.style.cssText = "flex:1;";
-      const m = document.createElement("div");
-      m.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
-      m.textContent = label;
-      lbl.appendChild(m);
-      if (subtitle) {
-        const s = document.createElement("div");
-        s.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.36);margin-top:2px;line-height:1.4;";
-        s.textContent = subtitle;
-        lbl.appendChild(s);
-      }
-      r.appendChild(lbl);
-      r.appendChild(val);
-      return r;
-    }
-    function statusVal(text, ok) {
-      const v = document.createElement("div");
-      v.style.cssText = FF + "display:flex;align-items:center;gap:6px;font-size:13px;color:rgba(255,255,255,0.5);";
-      if (ok !== void 0) v.appendChild(dot(ok));
-      v.appendChild(document.createTextNode(text));
-      return v;
-    }
-    function makeBtn(text) {
-      const b = document.createElement("button");
-      b.textContent = text;
-      b.style.cssText = FF + "padding:6px 14px;border-radius:8px;border:none;font-size:13px;cursor:pointer;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.88);white-space:nowrap;transition:background 0.15s;";
-      b.onmouseenter = () => {
-        b.style.background = "rgba(255,255,255,0.2)";
-      };
-      b.onmouseleave = () => {
-        b.style.background = "rgba(255,255,255,0.12)";
-      };
-      return b;
-    }
-    function makeInput(type, placeholder) {
-      const inp = document.createElement("input");
-      inp.type = type;
-      inp.placeholder = placeholder;
-      inp.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;";
-      return inp;
-    }
     async function fetchDRM() {
       const r = await fetch(`${ENGINE}/api/v1/drm/status`);
       return r.json();
@@ -9364,47 +10698,6 @@
       const fallback = setTimeout(finish, 400);
       dlg.addEventListener("animationend", onEnd);
     }
-    function _adamMiniBtn(onClick) {
-      const b = document.createElement("button");
-      b.innerHTML = _svgReset;
-      b.title = "Reset to default";
-      b.style.cssText = FF + "width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.35);cursor:pointer;transition:all 0.15s;";
-      b.onmouseenter = () => {
-        b.style.background = "rgba(255,255,255,0.12)";
-        b.style.color = "rgba(255,255,255,0.7)";
-      };
-      b.onmouseleave = () => {
-        b.style.background = "rgba(255,255,255,0.06)";
-        b.style.color = "rgba(255,255,255,0.35)";
-      };
-      b.onclick = onClick;
-      return b;
-    }
-    function _adamIOSToggle(on, onChange) {
-      let _on = !!on;
-      const track = document.createElement("div");
-      track.style.cssText = "position:relative;width:34px;height:20px;border-radius:10px;background:" + (_on ? "#fc3c44" : "rgba(255,255,255,0.2)") + ";cursor:pointer;flex-shrink:0;transition:background 0.2s;box-sizing:border-box;";
-      const thumb = document.createElement("div");
-      thumb.style.cssText = "position:absolute;top:2px;left:" + (_on ? "16px" : "2px") + ";width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.4);transition:left 0.22s cubic-bezier(0.34,1.4,0.64,1);";
-      track.appendChild(thumb);
-      track.addEventListener("click", () => {
-        _on = !_on;
-        track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
-        thumb.style.left = _on ? "16px" : "2px";
-        onChange(_on);
-      });
-      track._cb = {
-        get checked() {
-          return _on;
-        },
-        set checked(v) {
-          _on = !!v;
-          track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
-          thumb.style.left = _on ? "16px" : "2px";
-        }
-      };
-      return track;
-    }
     function _adamMakeQualityDropdown(prefKey, prefs, qualityOpts, onChange) {
       const saved = prefs[prefKey] ?? "lossless";
       let current = saved;
@@ -9471,455 +10764,6 @@
         }
       });
       return { wrap, setValue: (v) => setOption(v, false) };
-    }
-    function _adamCssColorToHex(str) {
-      if (/^#[0-9a-fA-F]{6}$/.test(str)) return str;
-      const m = str.match(/hsla?\((\d+),\s*([\d.]+)%,\s*([\d.]+)%/);
-      if (!m) return "#336699";
-      const h = +m[1] / 360, s = +m[2] / 100, l = +m[3] / 100, a = s * Math.min(l, 1 - l);
-      const f = (n) => {
-        const k = (n + h * 12) % 12;
-        return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
-      };
-      return "#" + [f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
-    }
-    function _adamRenderAcrylicControls(container, info) {
-      container.innerHTML = "";
-      const THEME_LABELS = { system: "System", light: "Light", dark: "Dark" };
-      const cur = { ...info };
-      const send = (patch) => {
-        Object.assign(cur, patch);
-        window.adamBridge.setAcrylic(patch);
-      };
-      const selectCss = FF + "min-width:150px;padding:5px 8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.88);font-size:13px;outline:none;color-scheme:dark;";
-      function select(labels, keys, value, onChange) {
-        const el2 = document.createElement("select");
-        el2.style.cssText = selectCss;
-        keys.forEach((k) => {
-          const o = document.createElement("option");
-          o.value = k;
-          o.textContent = labels[k];
-          el2.appendChild(o);
-        });
-        el2.value = value;
-        el2.onchange = () => onChange(el2.value);
-        return el2;
-      }
-      function slider(value, onChange, { min = 0, max = 1, step = 0.01, format = (v) => Number(v).toFixed(2) } = {}) {
-        const val = document.createElement("span");
-        val.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:52px;text-align:right;";
-        const sl = document.createElement("input");
-        sl.type = "range";
-        sl.min = min;
-        sl.max = max;
-        sl.step = step;
-        sl.style.cssText = "width:150px;accent-color:#fc3c44;margin:0 10px;";
-        const show = (v) => {
-          sl.value = v;
-          val.textContent = format(+v);
-        };
-        sl.oninput = () => {
-          val.textContent = format(+sl.value);
-          onChange(+sl.value);
-        };
-        show(value);
-        const wrap = document.createElement("div");
-        wrap.style.cssText = "display:flex;align-items:center;";
-        wrap.appendChild(sl);
-        wrap.appendChild(val);
-        wrap.set = show;
-        return wrap;
-      }
-      const themeSel = select(THEME_LABELS, Object.keys(THEME_LABELS), cur.theme, (v) => send({ theme: v }));
-      const color = document.createElement("input");
-      color.type = "color";
-      color.value = cur.tintColor;
-      color.style.cssText = "width:44px;height:26px;padding:0;border:0.5px solid rgba(255,255,255,0.2);border-radius:6px;background:none;cursor:pointer;";
-      color.oninput = () => send({ tintColor: color.value });
-      const blurSl = slider(cur.blurRadius, (v) => send({ blurRadius: v }), {
-        format: (v) => `${(30 * Math.pow(v, 1.25)).toFixed(1)} px`
-      });
-      const saturationSl = slider(cur.saturation, (v) => send({ saturation: v }), { max: 2, step: 0.05, format: (v) => `${v.toFixed(2)}\xD7` });
-      const noiseSl = slider(cur.noise, (v) => send({ noise: v }), { max: 0.1, step: 2e-3, format: (v) => `${(v * 100).toFixed(1)}%` });
-      const tintSl = slider(cur.tintOpacity, (v) => send({ tintOpacity: v }));
-      const lumSl = slider(cur.lumOpacity, (v) => send({ lumOpacity: v }));
-      container.appendChild(makeRow("Blur radius", blurSl, "Gaussian radius follows a gentle curve; zero leaves the backdrop clear", false));
-      container.appendChild(makeRow("Saturation", saturationSl, "Color intensity of the blurred host backdrop", false));
-      container.appendChild(makeRow("Noise", noiseSl, "Fine grain on the glass; fades with the blur", false));
-      container.appendChild(makeRow("Theme", themeSel, "Light or dark luminosity tint; System follows Windows", false));
-      container.appendChild(makeRow("Tint color", color, null, false));
-      container.appendChild(makeRow("Tint opacity", tintSl, "Colour laid over the material", false));
-      container.appendChild(makeRow("Luminosity opacity", lumSl, "Theme-coloured layer under the tint; 1 hides the material", false));
-      const reset = makeBtn("Reset");
-      reset.style.cssText += "margin:10px 0;display:block;";
-      reset.onclick = async () => {
-        const d = await window.adamBridge.setAcrylic({ ...info.defaults });
-        if (!d) return;
-        Object.assign(cur, d);
-        themeSel.value = d.theme;
-        color.value = d.tintColor;
-        blurSl.set(d.blurRadius);
-        saturationSl.set(d.saturation);
-        noiseSl.set(d.noise);
-        tintSl.set(d.tintOpacity);
-        lumSl.set(d.lumOpacity);
-      };
-      container.appendChild(reset);
-    }
-    function _adamRenderPaletteEditor(container, thInfo, st) {
-      container.innerHTML = "";
-      const pal = st.curPalette || thInfo.defaultPalette || {};
-      const paletteKeys = [
-        { key: "bgColor", label: "Background" },
-        { key: "accent", label: "Accent" },
-        { key: "navBg", label: "Sidebar" },
-        { key: "navBorder", label: "Border" },
-        { key: "accentActive", label: "Active" }
-      ];
-      const grid = document.createElement("div");
-      grid.style.cssText = "display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
-      paletteKeys.forEach(({ key, label }) => {
-        const cell = document.createElement("div");
-        cell.style.cssText = "display:flex;flex-direction:column;align-items:stretch;gap:4px;";
-        const swatchWrap = document.createElement("div");
-        swatchWrap.style.cssText = `height:30px;border-radius:6px;background:${pal[key] || "#333"};border:1px solid rgba(255,255,255,0.1);position:relative;overflow:hidden;cursor:pointer;`;
-        const picker = document.createElement("input");
-        picker.type = "color";
-        picker.value = _adamCssColorToHex(pal[key] || "#336699");
-        picker.style.cssText = "position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;";
-        picker.oninput = () => {
-          pal[key] = picker.value;
-          swatchWrap.style.background = picker.value;
-          st.curPalette = { ...pal };
-          window.adamBridge.setThemePalette(key, picker.value);
-        };
-        swatchWrap.appendChild(picker);
-        const lbl = document.createElement("div");
-        lbl.style.cssText = FF + "font-size:10px;color:rgba(255,255,255,0.4);text-align:center;";
-        lbl.textContent = label;
-        cell.appendChild(swatchWrap);
-        cell.appendChild(lbl);
-        grid.appendChild(cell);
-      });
-      container.appendChild(grid);
-      const resetBtn = makeBtn("Reset to Apple Music");
-      resetBtn.style.cssText += "margin:10px 0;display:block;";
-      resetBtn.onclick = async () => {
-        const newPal = await window.adamBridge.resetThemePalette();
-        if (newPal) {
-          st.curPalette = newPal;
-          _adamRenderPaletteEditor(container, thInfo, st);
-        }
-      };
-      container.appendChild(resetBtn);
-      const presH = document.createElement("div");
-      presH.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.4);margin:12px 0 6px;";
-      presH.textContent = "Presets";
-      container.appendChild(presH);
-      const presetList = document.createElement("div");
-      presetList.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;min-height:24px;margin-bottom:10px;";
-      function renderPresets() {
-        presetList.innerHTML = "";
-        if (!st.thPresets.length) {
-          const none = document.createElement("span");
-          none.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.25);";
-          none.textContent = "No saved presets";
-          presetList.appendChild(none);
-          return;
-        }
-        st.thPresets.forEach(({ name, builtin }) => {
-          const chip = document.createElement("div");
-          chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin ? "rgba(252,60,68,0.18)" : "rgba(255,255,255,0.1)"};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin ? "border:1px solid rgba(252,60,68,0.35);" : ""}`;
-          const cl = document.createElement("span");
-          cl.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.8);cursor:pointer;";
-          cl.textContent = name;
-          cl.onclick = () => {
-            const pr = st.thPresets.find((x) => x.name === name);
-            if (pr) {
-              st.curPalette = pr.palette;
-              window.adamBridge.applyThemePreset(name);
-              _adamRenderPaletteEditor(container, thInfo, st);
-            }
-          };
-          chip.appendChild(cl);
-          if (!builtin) {
-            const del = document.createElement("button");
-            del.innerHTML = _svgClose;
-            del.style.cssText = "border:none;background:transparent;color:rgba(255,255,255,0.35);cursor:pointer;padding:0 0 0 4px;display:inline-flex;align-items:center;";
-            del.onclick = () => {
-              st.thPresets = st.thPresets.filter((x) => x.name !== name);
-              window.adamBridge.deleteThemePreset(name);
-              renderPresets();
-            };
-            chip.appendChild(del);
-          }
-          presetList.appendChild(chip);
-        });
-      }
-      renderPresets();
-      container.appendChild(presetList);
-      const actRow = document.createElement("div");
-      actRow.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;padding-bottom:12px;align-items:center;";
-      const saveNameInput = document.createElement("input");
-      saveNameInput.type = "text";
-      saveNameInput.placeholder = "Preset name\u2026";
-      saveNameInput.style.cssText = FF + "display:none;padding:4px 8px;border-radius:6px;border:none;font-size:12px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);width:110px;";
-      const saveBtn = makeBtn("Save preset");
-      saveBtn.onclick = () => {
-        const showing = saveNameInput.style.display !== "none";
-        saveNameInput.style.display = showing ? "none" : "inline-block";
-        if (!showing) {
-          saveNameInput.value = "";
-          saveNameInput.focus();
-        }
-      };
-      const saveConfirmBtn = makeBtn("\u2713");
-      saveConfirmBtn.title = "Confirm save";
-      saveConfirmBtn.style.cssText += "display:none;padding:4px 9px;";
-      const doSave = async () => {
-        const name = saveNameInput.value.trim();
-        if (!name) return;
-        const newPresets = await window.adamBridge.saveThemePreset(name);
-        if (newPresets) {
-          const builtins = st.thPresets.filter((x) => x.builtin);
-          st.thPresets = [...builtins, ...newPresets];
-          renderPresets();
-        }
-        saveNameInput.style.display = "none";
-        saveConfirmBtn.style.display = "none";
-        saveBtn.textContent = "Save preset";
-      };
-      saveConfirmBtn.onclick = doSave;
-      saveNameInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") doSave();
-        if (e.key === "Escape") {
-          saveNameInput.style.display = "none";
-          saveConfirmBtn.style.display = "none";
-        }
-      });
-      saveNameInput.addEventListener("input", () => {
-        saveConfirmBtn.style.display = saveNameInput.value.trim() ? "inline-block" : "none";
-      });
-      const exportBtn = makeBtn("Export");
-      exportBtn.onclick = async () => {
-        await window.adamBridge.exportThemePreset("current");
-      };
-      const importBtn = makeBtn("Import");
-      importBtn.onclick = async () => {
-        const preset = await window.adamBridge.importThemePreset();
-        if (preset) {
-          st.thPresets = st.thPresets.filter((x) => x.name !== preset.name);
-          st.thPresets.push(preset);
-          renderPresets();
-        }
-      };
-      actRow.appendChild(saveBtn);
-      actRow.appendChild(saveNameInput);
-      actRow.appendChild(saveConfirmBtn);
-      actRow.appendChild(exportBtn);
-      actRow.appendChild(importBtn);
-      container.appendChild(actRow);
-    }
-    const _DL_KNOWN_VARS = /* @__PURE__ */ new Set([
-      "title",
-      "song",
-      "artist",
-      "album_artist",
-      "album",
-      "track_number",
-      "track",
-      "disc_number",
-      "disc",
-      "year",
-      "genre",
-      "codec",
-      "ext",
-      "quality",
-      "tag",
-      "release_date",
-      "releasedate",
-      "isrc",
-      "id",
-      "song_id",
-      "url_artist",
-      "urlartist"
-    ]);
-    const _DL_EX = {
-      album_artist: "Artist Name",
-      artist: "Artist Name",
-      album: "Album Title",
-      year: "2024",
-      codec: "alac",
-      quality: "Lossless",
-      url_artist: "artist-name",
-      "track_number:02d": "01",
-      track_number: "1",
-      disc_number: "1",
-      title: "Song Title",
-      tag: "[E]",
-      ext: "m4a",
-      id: "1234567890",
-      isrc: "USRC12345678",
-      release_date: "2024-01-15"
-    };
-    function _dlSubhead(text) {
-      const h = document.createElement("div");
-      h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;";
-      h.textContent = text;
-      return h;
-    }
-    function _dlDropdown(options, savedValue, onSave) {
-      let current = savedValue;
-      const wrap = document.createElement("div");
-      wrap.style.cssText = "position:relative;display:inline-block;min-width:180px;";
-      const btn = document.createElement("div");
-      btn.className = "adam-qdrop-btn";
-      btn.style.cssText += "font-size:12px;";
-      const btnLabel = document.createElement("span");
-      btnLabel.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-      const chevron = document.createElement("span");
-      chevron.className = "adam-qdrop-chevron";
-      chevron.innerHTML = "&#9660;";
-      btn.append(btnLabel, chevron);
-      const menu = document.createElement("div");
-      menu.className = "adam-qdrop-menu";
-      menu.style.cssText += "display:none;position:absolute;top:calc(100% + 4px);right:0;left:auto;z-index:20;min-width:100%;";
-      function setOpt(v, save) {
-        current = v;
-        const opt = options.find((o) => o.value === v);
-        btnLabel.textContent = opt ? opt.label : v;
-        const sv = String(v);
-        menu.querySelectorAll(".adam-qdrop-item").forEach((el2) => el2.classList.toggle("selected", el2.dataset.value === sv));
-        if (save) onSave(v);
-      }
-      options.forEach(({ value, label }) => {
-        const item = document.createElement("div");
-        item.className = "adam-qdrop-item";
-        item.dataset.value = value;
-        const accent = document.createElement("div");
-        accent.className = "adam-qdrop-accent";
-        const lbl = document.createElement("div");
-        lbl.className = "adam-qdrop-item-label";
-        lbl.textContent = label;
-        item.append(accent, lbl);
-        item.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          setOpt(value, true);
-          menu.style.display = "none";
-        });
-        menu.appendChild(item);
-      });
-      setOpt(current, false);
-      wrap.append(btn, menu);
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const open = menu.style.display !== "none";
-        document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
-          m.style.display = "none";
-        });
-        if (!open) {
-          menu.style.display = "block";
-          menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
-        }
-      });
-      return { wrap, getValue: () => current, setValue: (v) => setOpt(v, false) };
-    }
-    const _dlValidateTemplate = (tmpl) => {
-      const matches = tmpl.match(/\{([^}:]+)(?::[^}]+)?\}/g) || [];
-      const unknown = matches.map((m) => m.match(/\{([^}:]+)/)[1].toLowerCase()).filter((n) => !_DL_KNOWN_VARS.has(n));
-      return unknown.length ? `Unknown variables: ${unknown.map((n) => "{" + n + "}").join(", ")}` : "";
-    };
-    const _dlRenderTemplate = (val) => (val || "").replace(/\{([^}:]+)(?::[^}]+)?\}/g, (_, k) => _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`);
-    function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview) {
-      const isCustom = !presets.some((p) => p.value === savedValue);
-      const rowWrap = document.createElement("div");
-      rowWrap.style.cssText = "display:flex;flex-direction:column;gap:5px;";
-      const topRow = document.createElement("div");
-      topRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
-      const customLbl = document.createElement("span");
-      customLbl.style.cssText = FF + "display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:11px;flex-shrink:0;";
-      const _customToggleEl = _adamIOSToggle(isCustom, () => syncMode && syncMode());
-      const customCb = _customToggleEl._cb;
-      customLbl.append(_customToggleEl, document.createTextNode("Custom"));
-      const resetBtn = document.createElement("button");
-      resetBtn.textContent = "Reset";
-      resetBtn.title = "Restore default";
-      resetBtn.style.cssText = FF + "padding:2px 8px;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;";
-      resetBtn.onmouseenter = () => {
-        resetBtn.style.background = "rgba(255,255,255,0.12)";
-        resetBtn.style.color = "rgba(255,255,255,0.7)";
-      };
-      resetBtn.onmouseleave = () => {
-        resetBtn.style.background = "rgba(255,255,255,0.06)";
-        resetBtn.style.color = "rgba(255,255,255,0.38)";
-      };
-      const { wrap: ddWrap, getValue, setValue } = _dlDropdown(presets, isCustom ? presets[0].value : savedValue, (v) => {
-        window.adamBridge?.setTweak(prefKey, v);
-        exampleEl.textContent = _dlRenderTemplate(v) + (suffix || "");
-        updatePreview();
-      });
-      const exampleEl = document.createElement("div");
-      exampleEl.style.cssText = FF + "font-size:10.5px;color:rgba(255,255,255,0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;";
-      const customWrap = document.createElement("div");
-      customWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
-      const customInp = document.createElement("input");
-      customInp.type = "text";
-      customInp.value = isCustom ? savedValue : getValue() || "";
-      customInp.placeholder = prefKey.includes("album") ? "{album_artist}/{year} - {album}" : "{track_number:02d} - {title}";
-      customInp.style.cssText = FF + "width:100%;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;";
-      customInp.onfocus = () => {
-        customInp.style.borderColor = "rgba(252,60,68,0.45)";
-      };
-      customInp.onblur = () => {
-        const err = _dlValidateTemplate(customInp.value);
-        customInp.style.borderColor = err ? "rgba(255,69,58,0.5)" : customInp.value ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
-      };
-      const validMsg = document.createElement("div");
-      validMsg.style.cssText = FF + "font-size:10.5px;min-height:14px;";
-      const applyCustom = (val) => {
-        const err = _dlValidateTemplate(val);
-        if (err) {
-          validMsg.style.color = "#ff453a";
-          validMsg.textContent = "\u26A0 " + err;
-          customInp.style.borderColor = "rgba(255,69,58,0.5)";
-          exampleEl.textContent = "";
-        } else {
-          validMsg.style.color = "#30d158";
-          validMsg.textContent = val ? "\u2713 Valid" : "";
-          customInp.style.borderColor = val ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
-          window.adamBridge?.setTweak(prefKey, val);
-          exampleEl.textContent = val ? _dlRenderTemplate(val) + (suffix || "") : "";
-          updatePreview();
-        }
-      };
-      customInp.oninput = () => applyCustom(customInp.value);
-      customWrap.append(customInp, validMsg);
-      const syncMode = () => {
-        const custom = customCb.checked;
-        ddWrap.style.display = custom ? "none" : "inline-block";
-        customWrap.style.display = custom ? "block" : "none";
-        resetBtn.style.display = custom || getValue() === presets[0].value ? "none" : "inline-block";
-        if (custom) {
-          customInp.value = getValue();
-          applyCustom(customInp.value);
-        } else {
-          window.adamBridge?.setTweak(prefKey, getValue());
-          exampleEl.textContent = _dlRenderTemplate(getValue()) + (suffix || "");
-          updatePreview();
-        }
-      };
-      resetBtn.onclick = () => {
-        customCb.checked = false;
-        setValue(presets[0].value);
-        window.adamBridge?.setTweak(prefKey, presets[0].value);
-        exampleEl.textContent = _dlRenderTemplate(presets[0].value) + (suffix || "");
-        updatePreview();
-        syncMode();
-      };
-      syncMode();
-      topRow.append(ddWrap, customLbl, resetBtn);
-      rowWrap.append(topRow, customWrap, exampleEl);
-      return rowWrap;
     }
     function _buildEngineStatusSection(drm) {
       const { wrap, body: stBody } = makeSection("Engine Status");
@@ -10203,7 +11047,7 @@
           thContentArea.appendChild(info);
         } else if (mode === "accent") {
           if (!st.curPalette) st.curPalette = thInfo.defaultPalette || {};
-          _adamRenderPaletteEditor(thContentArea, thInfo, st);
+          _adamRenderPaletteEditor(thContentArea, thInfo, st, _svgClose);
         } else {
           renderCustomCss(thContentArea);
         }
@@ -10315,7 +11159,7 @@
         window.adamBridge?.setTweak("streaming-quality", "lossless");
         _streamingQuality = "lossless";
         _syncQualityFlags();
-      });
+      }, _svgReset);
       if (!losslessUsable) {
         sqResetBtn.style.opacity = "0.38";
         sqResetBtn.style.pointerEvents = "none";
@@ -10420,7 +11264,7 @@
           window.adamBridge?.setPref("persistLimitMB", 500);
           fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistLimitMB: 500 }) }).catch(() => {
           });
-        });
+        }, _svgReset);
         const szRow = document.createElement("div");
         szRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
         szRow.append(szSl, szVal, szResetBtn);
@@ -10450,7 +11294,7 @@
           window.adamBridge?.setPref("persistTTLDays", 5);
           fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: 5 }) }).catch(() => {
           });
-        });
+        }, _svgReset);
         ttlWrap.appendChild(ttlResetBtn);
         cBody.appendChild(makeRow("Expiry", ttlWrap, "Songs unused longer than this are removed", false));
         const clearRow = document.createElement("div");
@@ -10533,7 +11377,7 @@
         mvCapVal.textContent = "2048 MB";
         fetch(`${ENGINE}/api/v1/cache/mv`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxBytes: 2 * 1024 * 1024 * 1024 }) }).catch(() => {
         });
-      });
+      }, _svgReset);
       const mvCapRow = document.createElement("div");
       mvCapRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
       mvCapRow.append(mvCapSl, mvCapVal, mvCapResetBtn);
@@ -10618,7 +11462,7 @@
         return _adamIOSToggle(on, onChange);
       }
       function makeMiniBtn(_, onClick) {
-        return _adamMiniBtn(onClick);
+        return _adamMiniBtn(onClick, _svgReset);
       }
       const losslessAllowed = drmSignedIn && prefs["lossless-enabled"] !== false;
       let previewEl = null;
@@ -11469,823 +12313,5 @@
       if (findAccountRow()) mountSettingsCog();
     });
     window.__adamOpenEngineSettings = openSettings;
-  })();
-  (function initAMLDownloads() {
-    const PIN_PATH = "M12.219,22.208C12.281,22.208 12.361,22.137 12.46,21.994C12.558,21.851 12.658,21.664 12.758,21.432C12.859,21.199 12.943,20.945 13.012,20.668C13.08,20.391 13.115,20.119 13.115,19.853L13.115,15.075L11.32,15.075L11.32,19.853C11.32,20.119 11.353,20.391 11.421,20.668C11.489,20.945 11.573,21.199 11.674,21.432C11.776,21.664 11.876,21.851 11.975,21.994C12.073,22.137 12.155,22.208 12.219,22.208ZM6.926,15.874L17.506,15.874C17.919,15.874 18.249,15.753 18.496,15.512C18.744,15.271 18.868,14.951 18.868,14.553C18.868,13.91 18.7,13.287 18.364,12.684C18.028,12.082 17.558,11.543 16.953,11.067C16.349,10.59 15.644,10.211 14.838,9.93C14.032,9.649 13.159,9.508 12.219,9.508C11.278,9.508 10.405,9.649 9.597,9.93C8.789,10.211 8.084,10.59 7.481,11.067C6.878,11.543 6.408,12.082 6.07,12.684C5.733,13.287 5.564,13.91 5.564,14.553C5.564,14.951 5.689,15.271 5.938,15.512C6.187,15.753 6.517,15.874 6.926,15.874ZM7.35,14.334C7.202,14.334 7.141,14.248 7.167,14.078C7.22,13.709 7.379,13.342 7.644,12.978C7.909,12.613 8.264,12.282 8.709,11.985C9.153,11.687 9.671,11.449 10.264,11.27C10.856,11.091 11.508,11.001 12.219,11.001C12.926,11.001 13.576,11.091 14.169,11.27C14.762,11.449 15.281,11.687 15.724,11.985C16.168,12.282 16.523,12.613 16.789,12.978C17.055,13.342 17.214,13.709 17.267,14.078C17.293,14.248 17.231,14.334 17.082,14.334L7.35,14.334ZM6.621,3.2C6.621,3.503 6.737,3.802 6.97,4.097C7.109,4.28 7.304,4.483 7.556,4.707C7.808,4.93 8.096,5.163 8.418,5.406C8.741,5.648 9.082,5.89 9.441,6.131L9.129,10.756L10.749,10.756L11.064,5.425C11.071,5.278 11.021,5.176 10.912,5.118C10.66,4.985 10.424,4.852 10.202,4.718C9.981,4.583 9.783,4.456 9.607,4.335C9.431,4.215 9.284,4.107 9.166,4.013C9.048,3.918 8.965,3.847 8.919,3.799C8.884,3.754 8.875,3.716 8.893,3.684C8.911,3.651 8.941,3.635 8.984,3.635L15.45,3.635C15.491,3.635 15.52,3.651 15.538,3.684C15.556,3.716 15.549,3.754 15.515,3.799C15.467,3.847 15.385,3.918 15.269,4.013C15.152,4.107 15.006,4.215 14.83,4.335C14.654,4.456 14.456,4.583 14.233,4.718C14.011,4.852 13.773,4.985 13.519,5.118C13.413,5.176 13.365,5.278 13.376,5.425L13.683,10.756L15.305,10.756L14.99,6.131C15.351,5.89 15.694,5.648 16.019,5.406C16.343,5.163 16.63,4.93 16.88,4.707C17.129,4.483 17.323,4.28 17.461,4.097C17.698,3.802 17.817,3.503 17.817,3.2C17.817,2.907 17.714,2.665 17.507,2.474C17.301,2.282 17.036,2.186 16.711,2.186L7.726,2.186C7.398,2.186 7.131,2.282 6.927,2.474C6.723,2.665 6.621,2.907 6.621,3.2Z";
-    const TRASH_PATH = "M16.4187,22.4626C17.571,22.4626 18.2679,21.8214 18.3144,20.6691L18.9091,7.0924L20.303,7.0924C20.684,7.0924 21,6.7672 21,6.3862C21,6.0052 20.684,5.6892 20.303,5.6892L16.1585,5.6892L16.1585,4.2674C16.1585,2.8642 15.2385,2 13.7517,2L10.2297,2C8.7429,2 7.8229,2.8642 7.8229,4.2674L7.8229,5.6892L3.697,5.6892C3.3252,5.6892 3,6.0052 3,6.3862C3,6.7765 3.3252,7.0924 3.697,7.0924L5.1002,7.0924L5.6949,20.6691C5.7414,21.8214 6.4383,22.4626 7.5813,22.4626L16.4187,22.4626ZM14.4858,5.6892L9.5049,5.6892L9.5049,4.3604C9.5049,3.8957 9.8301,3.5798 10.332,3.5798L13.6588,3.5798C14.1606,3.5798 14.4858,3.8957 14.4858,4.3604L14.4858,5.6892ZM9.0589,19.8049C8.7243,19.8049 8.492,19.5911 8.4827,19.2566L8.1946,9.1368C8.1853,8.8116 8.4177,8.5885 8.7801,8.5885C9.1053,8.5885 9.3469,8.8023 9.3562,9.1275L9.635,19.2566C9.6443,19.5818 9.412,19.8049 9.0589,19.8049ZM12.0046,19.8049C11.6515,19.8049 11.4006,19.5818 11.4006,19.2566L11.4006,9.1368C11.4006,8.8116 11.6515,8.5885 12.0046,8.5885C12.3578,8.5885 12.5994,8.8116 12.5994,9.1368L12.5994,19.2566C12.5994,19.5818 12.3578,19.8049 12.0046,19.8049ZM14.9411,19.8049C14.588,19.8049 14.3557,19.5818 14.365,19.2566L14.6438,9.1368C14.6531,8.8023 14.8947,8.5885 15.2199,8.5885C15.5731,8.5885 15.8147,8.8116 15.8054,9.1368L15.5173,19.2566C15.508,19.5911 15.2757,19.8049 14.9411,19.8049Z";
-    const DL_PATH = "M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z";
-    const mkSvg = (path, transform) => {
-      const inner = transform ? `<g transform="${transform}"><path d="${path}"/></g>` : `<path d="${path}"/>`;
-      return `<svg viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg" width="16" height="16" style="display:block;flex-shrink:0">${inner}</svg>`;
-    };
-    const _PIN = mkSvg(PIN_PATH, "rotate(-45 12 12)");
-    const _TRASH = mkSvg(TRASH_PATH, "");
-    const ICON_SVG = {
-      "Pin Album": _PIN,
-      "Unpin Album": _PIN,
-      "Pin Music Video": _PIN,
-      "Unpin Music Video": _PIN,
-      "Pin Song": _PIN,
-      "Unpin Song": _PIN,
-      "Pin Playlist": _PIN,
-      "Unpin Playlist": _PIN,
-      "Delete from Library": _TRASH,
-      "Remove from Library": _TRASH,
-      "Copy Embed Code": mkSvg(DL_PATH, "")
-    };
-    const ACTION_ICON = { "embed": ICON_SVG["Copy Embed Code"], "pin": _PIN, "unpin": _PIN, "delete-from-library": _TRASH };
-    const ACTION_MARKED = ["embed", "pin", "unpin", "delete-from-library"];
-    ;
-    (function injectContextMenuCSS() {
-      if (document.getElementById("adam-ctx-icons")) return;
-      const li = (t2) => `li.contextual-menu-item:has(button[title='${t2}'])`;
-      const con = (sel) => `${sel} .contextual-menu-item__icon-container`;
-      const svg = (sel) => `${con(sel)} > svg`;
-      const PIN_TITLES = ["Pin Album", "Unpin Album", "Pin Music Video", "Unpin Music Video", "Pin Song", "Unpin Song", "Pin Playlist", "Unpin Playlist"];
-      const TRASH_TITLES = ["Delete from Library", "Remove from Library"];
-      const EMBED_TITLE = "Copy Embed Code";
-      const EMBED_BY_ACTION = `li.contextual-menu-item:has([data-adam-action="embed"])`;
-      const MARKED = ACTION_MARKED.map((a) => `li.contextual-menu-item:has([data-adam-action="${a}"])`);
-      const SELECTORS = [...PIN_TITLES, ...TRASH_TITLES, EMBED_TITLE].map(li).concat(MARKED);
-      const ALL_CON = SELECTORS.map(con).join(",\n");
-      const ALL_SVG = SELECTORS.map(svg).join(",\n");
-      const EMBED_LIS = [li(EMBED_TITLE), EMBED_BY_ACTION];
-      const embedRules = (label) => EMBED_LIS.map((sel) => `
-${sel} .contextual-menu-item__option-text { font-size:0 !important; }
-${sel} .contextual-menu-item__option-text::before { content:${JSON.stringify(label)}; font-size:13px !important; }`).join("");
-      const s = document.createElement("style");
-      s.id = "adam-ctx-icons";
-      const render = () => {
-        s.textContent = `
-/* position:relative so our absolute span is clipped to the container */
-${ALL_CON} { position:relative !important; }
-
-/* hide Apple's SVG via CSS \u2014 never touch inline styles on Glimmer elements */
-${ALL_SVG} { opacity:0 !important; }
-
-/* rename Apple's "Copy Embed Code" item to "Download", in the page language, purely via CSS */${embedRules(t("download"))}`;
-      };
-      render();
-      document.head.appendChild(s);
-      new MutationObserver(render).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-    })();
-    function _itemAction(li) {
-      const glyph = li.querySelector(".contextual-menu-item__icon-container > svg path")?.getAttribute("d") ?? "";
-      const btn = li.querySelector("button");
-      const title = btn?.title || btn?.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || "";
-      return menuAction(glyph, title);
-    }
-    function _armContainer(container, svgHtml, action = null, still = () => true) {
-      if (container._adamArmed) return;
-      container._adamArmed = true;
-      const inject = () => {
-        if (!still()) {
-          container.querySelector("[data-adam]")?.remove();
-          return;
-        }
-        if (container.querySelector("[data-adam]")) return;
-        const span = document.createElement("span");
-        span.setAttribute("data-adam", "1");
-        if (action) span.setAttribute("data-adam-action", action);
-        span.style.cssText = "position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;";
-        span.innerHTML = svgHtml;
-        container.appendChild(span);
-      };
-      inject();
-      const obs = new MutationObserver(() => {
-        obs.disconnect();
-        inject();
-        obs.observe(container, { childList: true, subtree: true });
-      });
-      obs.observe(container, { childList: true, subtree: true });
-    }
-    function injectMenuIcons(menu) {
-      if (!menu) return;
-      menu.querySelectorAll("button").forEach((btn) => {
-        const title = btn.title || btn.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || "";
-        const li = btn.closest("li");
-        const action = li ? _itemAction(li) : null;
-        const svgHtml = ACTION_ICON[action] ?? ICON_SVG[title];
-        if (!svgHtml) return;
-        const container = btn.querySelector(".contextual-menu-item__icon-container") || li?.querySelector(".contextual-menu-item__icon-container");
-        if (container) _armContainer(container, svgHtml, ACTION_ICON[action] ? action : null, () => {
-          const a = li ? _itemAction(li) : null;
-          return (ACTION_ICON[a] ?? ICON_SVG[btn.title || btn.querySelector(".contextual-menu-item__option-text")?.textContent?.trim() || ""]) === svgHtml;
-        });
-      });
-    }
-    let _ctxTarget = null;
-    document.addEventListener("mousedown", (e) => {
-      if (!e.target.closest("amp-contextual-menu")) _ctxTarget = e.target;
-    }, true);
-    document.addEventListener("contextmenu", (e) => {
-      _ctxTarget = e.target;
-    }, true);
-    function _parseAMHref(href) {
-      if (!href || !href.includes("music.apple.com")) return null;
-      const sfM = href.match(/\/([a-z]{2,3})\//);
-      const sf = sfM?.[1] || "us";
-      const songM = href.match(/[?&]i=(\d+)/);
-      if (songM) return { type: "song", id: songM[1], storefront: sf };
-      const songD = href.match(/\/song\/[^/?#]+\/(\d+)/);
-      if (songD) return { type: "song", id: songD[1], storefront: sf };
-      const mvM = href.match(/\/music-video\/[^/?#]+\/(\d+)/);
-      if (mvM) return { type: "video", id: mvM[1], storefront: sf };
-      const plM = href.match(/\/playlist\/[^/?#]+(\/pl\.[a-f0-9]+)/i);
-      if (plM) return { type: "playlist", id: plM[1].slice(1), storefront: sf };
-      const libPlM = href.match(/\/library\/playlists\/(p\.[A-Za-z0-9]+)/);
-      if (libPlM) return { type: "playlist", id: libPlM[1], storefront: sf, isLibrary: true };
-      const albumM = href.match(/\/album\/[^/?#]+\/(\d+)/);
-      if (albumM) return { type: "album", id: albumM[1], storefront: sf };
-      return null;
-    }
-    function _resolveViaMenuLink(menuNode) {
-      return new Promise((resolve) => {
-        const copyBtn = Array.from(menuNode.querySelectorAll("li.contextual-menu-item")).find((li) => _itemAction(li) === "copy-link")?.querySelector("button");
-        if (!copyBtn) return resolve(null);
-        const orig = navigator.clipboard.writeText.bind(navigator.clipboard);
-        const timer = setTimeout(() => {
-          navigator.clipboard.writeText = orig;
-          resolve(null);
-        }, 1e3);
-        navigator.clipboard.writeText = async (text) => {
-          clearTimeout(timer);
-          navigator.clipboard.writeText = orig;
-          resolve(text);
-          return Promise.reject(new DOMException("", "NotAllowedError"));
-        };
-        copyBtn.click();
-      });
-    }
-    function resolveTrackInfo(target) {
-      let el2 = target;
-      for (let i = 0; i < 25 && el2 && el2 !== document.body; i++) {
-        const directHref = el2.href || el2.getAttribute?.("href") || "";
-        if (directHref) {
-          const info = _parseAMHref(directHref);
-          if (info) return info;
-        }
-        const childLink = el2.querySelector?.('a[href*="music.apple.com"]');
-        if (childLink) {
-          const info = _parseAMHref(childLink.href);
-          if (info) return info;
-        }
-        el2 = el2.parentElement;
-      }
-      return _parseAMHref(location.href);
-    }
-    function _mkMetaForId(id) {
-      try {
-        const mk = window.MusicKit?.getInstance?.();
-        const candidates = [mk?.nowPlayingItem, ...mk?.queue?.items || []].filter(Boolean);
-        for (const item of candidates) {
-          const pid = String(item.id || item.attributes?.playParams?.id || "");
-          if (pid === String(id)) {
-            return {
-              title: item.attributes?.name || "",
-              artist: item.attributes?.artistName || "",
-              artwork: item.attributes?.artwork?.url || ""
-            };
-          }
-        }
-      } catch (_) {
-      }
-      return null;
-    }
-    async function prefetchHintMeta(info) {
-      const mkMeta = _mkMetaForId(info.id);
-      if (mkMeta && mkMeta.title)
-        return { title: mkMeta.title, artist: mkMeta.artist, artwork: mkMeta.artwork };
-      try {
-        const sf = encodeURIComponent(info.storefront || "us");
-        const meta = await fetch(`${ENGINE}/api/v1/metadata/${info.id}?sf=${sf}`, {
-          signal: AbortSignal.timeout(6e3)
-        }).then((r) => r.ok ? r.json() : null).catch(() => null);
-        if (meta)
-          return { title: meta.title || "", artist: meta.artistName || "", artwork: meta.artworkUrl || "" };
-      } catch (_) {
-      }
-      return { title: "", artist: "", artwork: "" };
-    }
-    const _dlPref = (prefs, key, legacyKey) => prefs[key] ?? (legacyKey ? prefs[legacyKey] : void 0);
-    const _MV_RES_HEIGHT = { best: 0, "4k": 2160, "1080p": 1080, "720p": 720, "480p": 480 };
-    function buildDownloadOptions(prefs) {
-      return {
-        EmbedArtwork: _dlPref(prefs, "dl-embed-art", "embed-artwork") !== false,
-        ArtworkSize: parseInt(_dlPref(prefs, "dl-artwork-size", "artwork-size") || "1200", 10),
-        EmbedLyrics: _dlPref(prefs, "dl-lyrics", "embed-lyrics") !== false,
-        LrcType: prefs["lyrics-type"] || "lyrics",
-        LrcFormat: prefs["lyrics-format"] || "lrc",
-        SaveLrcSidecar: !!prefs["save-lrc-sidecar"],
-        OverwritePolicy: prefs["download-overwrite"] || "skip",
-        ConvertToFLAC: !!_dlPref(prefs, "dl-ffmpeg-enabled", "convert-to-flac"),
-        FFmpegPath: prefs["ffmpeg-path"] || "",
-        KeepOriginal: !!prefs["keep-original"],
-        ExplicitChoice: prefs["explicit-enabled"] !== false ? prefs["explicit-marker"] || "[E]" : "",
-        CleanChoice: prefs["clean-enabled"] ? prefs["clean-marker"] || "[C]" : "",
-        MasterChoice: prefs["adm-enabled"] !== false ? prefs["adm-marker"] || "[M]" : ""
-      };
-    }
-    async function startDownload(info) {
-      if (!info) {
-        console.warn("[Adam] startDownload: no track info");
-        return;
-      }
-      const mk = window.MusicKit?.getInstance?.();
-      const prefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
-      const { lossless: isLossless, hiRes: isHiRes } = downloadQuality({
-        prefs,
-        fallback: _downloadsQuality,
-        ready: _engineCaps.lossless
-      });
-      const hint = await prefetchHintMeta(info);
-      const _af = _dlPref(prefs, "dl-dirname-album", "download-album-folder") || "{album_artist}/{year} - {album}";
-      const _sf = _dlPref(prefs, "dl-filename-track", "download-song-file") || "{track_number:02d} - {title}";
-      const body = {
-        AssetID: info.id,
-        Storefront: info.storefront,
-        Token: mk?.developerToken || "",
-        MUT: mk?.musicUserToken || "",
-        Language: navigator.language || "en-US",
-        Capabilities: {
-          Lossless: isLossless,
-          HiRes: isHiRes,
-          Atmos: false,
-          Video: info.type === "video",
-          Playlist: info.type === "playlist",
-          LibraryPlaylist: !!info.isLibrary
-        },
-        MVMaxHeight: _MV_RES_HEIGHT[prefs["dl-mv-quality"]] ?? (parseInt(prefs["mv-max-height"] ?? "0", 10) || 0),
-        OutputDir: prefs["download-dir"] || "",
-        FilenameTemplate: `${_af}/${_sf}`,
-        Options: buildDownloadOptions(prefs),
-        HintTitle: hint.title,
-        HintArtist: hint.artist,
-        HintArtwork: hint.artwork
-      };
-      try {
-        const res = await fetch(`${ENGINE}/api/v1/export`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body)
-        });
-        if (!res.ok) throw new Error(`engine ${res.status}`);
-        const job = await res.json();
-        openDownloadsPanel();
-        return job;
-      } catch (e) {
-        console.error("[Adam] download error:", e);
-      }
-    }
-    function clampSubmenus(root) {
-      const PLAYER_BAR_H = 72;
-      const maxBottom = window.innerHeight - PLAYER_BAR_H;
-      root.querySelectorAll(
-        "div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu"
-      ).forEach((sub) => {
-        const list = sub.querySelector("ul.contextual-menu__list");
-        if (!list) return;
-        const top = sub.getBoundingClientRect().top;
-        if (top <= 0) return;
-        const available = maxBottom - top - 10;
-        if (available > 0) {
-          list.style.setProperty("max-height", `${available}px`, "important");
-          list.style.setProperty("overflow-y", "auto", "important");
-        }
-      });
-    }
-    function setupSubmenuHover(menuRoot) {
-      if (!menuRoot || menuRoot._adamSubmenuWired) return;
-      const li = [...menuRoot.querySelectorAll("li.contextual-menu-item")].find((l) => _itemAction(l) === "add-to-playlist");
-      if (!li) return;
-      const subs = () => Array.from(menuRoot.querySelectorAll(
-        "div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu"
-      ));
-      const hide = () => subs().forEach((s) => {
-        s.style.setProperty("opacity", "0", "important");
-        s.style.setProperty("pointer-events", "none", "important");
-        s.style.setProperty("visibility", "hidden", "important");
-      });
-      const show = () => subs().forEach((s) => {
-        s.style.removeProperty("opacity");
-        s.style.removeProperty("pointer-events");
-        s.style.removeProperty("visibility");
-      });
-      hide();
-      menuRoot._adamSubmenuWired = true;
-      li.addEventListener("mouseenter", show);
-      li.addEventListener("mouseleave", (e) => {
-        if (subs().some((s) => s.contains(e.relatedTarget) || s === e.relatedTarget)) return;
-        hide();
-      });
-      subs().forEach((s) => s.addEventListener("mouseleave", (e) => {
-        if (li.contains(e.relatedTarget) || e.relatedTarget === li) return;
-        hide();
-      }));
-    }
-    const _menuObservers = /* @__PURE__ */ new Map();
-    new MutationObserver((muts) => {
-      for (const m of muts) {
-        for (const node of m.addedNodes) {
-          if (node.nodeType !== 1 || node.tagName !== "AMP-CONTEXTUAL-MENU") continue;
-          node.addEventListener("click", async (e) => {
-            const btn = e.target.closest("button");
-            if (!btn) return;
-            const li = btn.closest("li.contextual-menu-item");
-            if (!li || _itemAction(li) !== "embed") return;
-            e.stopPropagation();
-            e.preventDefault();
-            let trackInfo = null;
-            try {
-              const clipUrl = await _resolveViaMenuLink(node);
-              if (clipUrl) trackInfo = _parseAMHref(clipUrl);
-            } catch (_) {
-            }
-            if (!trackInfo) trackInfo = resolveTrackInfo(_ctxTarget);
-            document.body.click();
-            if (trackInfo) startDownload(trackInfo);
-          }, true);
-          const inner = new MutationObserver(() => {
-            injectMenuIcons(node.querySelector(".contextual-menu"));
-            clampSubmenus(node);
-            setupSubmenuHover(node);
-          });
-          inner.observe(node, { childList: true, subtree: true });
-          _menuObservers.set(node, inner);
-          setTimeout(() => {
-            injectMenuIcons(node.querySelector(".contextual-menu"));
-            setupSubmenuHover(node);
-          }, 80);
-        }
-        for (const node of m.removedNodes) {
-          if (node.nodeType !== 1 || node.tagName !== "AMP-CONTEXTUAL-MENU") continue;
-          const obs = _menuObservers.get(node);
-          if (obs) {
-            obs.disconnect();
-            _menuObservers.delete(node);
-          }
-        }
-      }
-    }).observe(document.body, { childList: true });
-    let _panelEl = null;
-    if (!document.getElementById("adam-dl-kf")) {
-      const _kfs = document.createElement("style");
-      _kfs.id = "adam-dl-kf";
-      _kfs.textContent = `
-@keyframes adam-dl-pulse{0%,100%{opacity:0.55}50%{opacity:1}}
-@keyframes adam-dl-dot{0%,100%{opacity:.35}50%{opacity:1}}
-@keyframes adam-dl-skel{0%{opacity:.4}50%{opacity:.8}100%{opacity:.4}}
-.adam-dl-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;letter-spacing:0.1px;flex-shrink:0}
-.adam-dl-pill-q{background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.38)}
-.adam-dl-pill-r{background:rgba(255,214,10,0.13);color:rgba(255,210,80,0.85)}
-.adam-dl-pill-dl{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.60)}
-.adam-dl-pill-ok{background:rgba(48,209,88,0.14);color:#30d158}
-.adam-dl-pill-err{background:rgba(255,69,58,0.15);color:#ff453a}
-.adam-dl-pill-x{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.25)}
-.adam-dl-skel-line{border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
-.adam-dl-art-skel{background:linear-gradient(135deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
-      document.head.appendChild(_kfs);
-    }
-    let _pollTimer = null;
-    let _countdownTimer = null;
-    const _failedAt = /* @__PURE__ */ new Map();
-    function openDownloadsPanel() {
-      if (!_panelEl) _panelEl = buildDownloadsPanel();
-      if (!document.body.contains(_panelEl)) document.body.appendChild(_panelEl);
-      _panelEl.style.display = "flex";
-      startPolling();
-    }
-    function closeDownloadsPanel() {
-      if (_panelEl) _panelEl.style.display = "none";
-      stopPolling();
-    }
-    window.__adamToggleDownloads = () => {
-      if (!_panelEl || _panelEl.style.display === "none") openDownloadsPanel();
-      else closeDownloadsPanel();
-    };
-    function _sidebarWidth() {
-      const nav = document.querySelector("nav.navigation") || document.querySelector('[class*="web-navigation"]') || document.querySelector(".side-panel");
-      const w = nav ? nav.offsetWidth : 0;
-      return w > 160 ? w : 240;
-    }
-    function buildDownloadsPanel() {
-      const panel = document.createElement("div");
-      panel.id = "adam-downloads-panel";
-      panel.style.cssText = [
-        "position:fixed",
-        "bottom:72px",
-        "left:8px",
-        "width:320px",
-        "max-height:520px",
-        "background:rgba(24,24,26,0.92)",
-        "backdrop-filter:blur(40px) saturate(1.8)",
-        "-webkit-backdrop-filter:blur(40px) saturate(1.8)",
-        "border:0.5px solid rgba(255,255,255,0.12)",
-        "border-radius:14px",
-        "box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgba(255,255,255,0.06) inset",
-        "z-index:99999",
-        "display:flex",
-        "flex-direction:column",
-        "overflow:hidden",
-        "font-family:-apple-system,SF Pro Text,system-ui,sans-serif"
-      ].join(";");
-      const hdr = document.createElement("div");
-      hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgba(255,255,255,0.09);flex-shrink:0;gap:8px;";
-      const titleGroup = document.createElement("div");
-      titleGroup.style.cssText = "display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;";
-      const title = document.createElement("span");
-      title.textContent = "Downloads";
-      title.style.cssText = "color:#fff;font-size:15px;font-weight:600;letter-spacing:-0.3px;";
-      const countBadge = document.createElement("span");
-      countBadge.id = "adam-dl-count";
-      countBadge.style.cssText = "font-size:11px;color:rgba(255,255,255,0.30);font-weight:400;display:none;";
-      titleGroup.append(title, countBadge);
-      const btnGroup = document.createElement("div");
-      btnGroup.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
-      const clearBtn = document.createElement("button");
-      clearBtn.id = "adam-dl-cleardone";
-      clearBtn.textContent = "Clear done";
-      clearBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;";
-      clearBtn.onmouseenter = () => {
-        clearBtn.style.color = "rgba(255,255,255,0.75)";
-        clearBtn.style.background = "rgba(255,255,255,0.07)";
-      };
-      clearBtn.onmouseleave = () => {
-        clearBtn.style.color = "rgba(255,255,255,0.32)";
-        clearBtn.style.background = "none";
-      };
-      clearBtn.onclick = clearDoneJobs;
-      const closeBtn = document.createElement("button");
-      closeBtn.innerHTML = `<svg viewBox="0 0 14 14" fill="currentColor" width="14" height="14"><path d="M1.4 1.4a1 1 0 0 1 1.414 0L7 5.586l4.186-4.186a1 1 0 1 1 1.414 1.414L8.414 7l4.186 4.186a1 1 0 1 1-1.414 1.414L7 8.414 2.814 12.6A1 1 0 0 1 1.4 11.186L5.586 7 1.4 2.814A1 1 0 0 1 1.4 1.4z"/></svg>`;
-      closeBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;";
-      closeBtn.onmouseenter = () => {
-        closeBtn.style.color = "#fff";
-        closeBtn.style.background = "rgba(255,255,255,0.10)";
-      };
-      closeBtn.onmouseleave = () => {
-        closeBtn.style.color = "rgba(255,255,255,0.40)";
-        closeBtn.style.background = "none";
-      };
-      closeBtn.onclick = closeDownloadsPanel;
-      btnGroup.append(clearBtn, closeBtn);
-      hdr.append(titleGroup, btnGroup);
-      panel.appendChild(hdr);
-      const list = document.createElement("div");
-      list.id = "adam-downloads-list";
-      list.style.cssText = "flex:1;overflow-y:auto;padding:6px 0;";
-      panel.appendChild(list);
-      return panel;
-    }
-    const _retriedJobs = /* @__PURE__ */ new Set();
-    const _autoRetries = /* @__PURE__ */ new Map();
-    const MAX_AUTO_RETRIES = 3;
-    function syncJobRetry(job, retryEnabled, retryDelay) {
-      if (job.phase === "done") _autoRetries.delete(job.assetId);
-      if (job.phase === "failed" && retryEnabled && !_retriedJobs.has(job.jobId) && (_autoRetries.get(job.assetId) ?? 0) < MAX_AUTO_RETRIES) {
-        if (!_failedAt.has(job.jobId)) {
-          const deadline = Date.now() + retryDelay;
-          const t2 = setTimeout(() => {
-            _failedAt.delete(job.jobId);
-            _autoRetries.set(job.assetId, (_autoRetries.get(job.assetId) ?? 0) + 1);
-            retryJob(job.jobId);
-          }, retryDelay);
-          _failedAt.set(job.jobId, { timer: t2, deadline });
-        }
-      } else {
-        const entry = _failedAt.get(job.jobId);
-        if (entry !== void 0) {
-          clearTimeout(entry.timer);
-          _failedAt.delete(job.jobId);
-        }
-      }
-    }
-    let _dlPrefs = {};
-    function renderJobs(jobs) {
-      const list = document.getElementById("adam-downloads-list");
-      if (!list) return;
-      const countEl = document.getElementById("adam-dl-count");
-      const clearEl = document.getElementById("adam-dl-cleardone");
-      if (!jobs?.length) {
-        list.innerHTML = "";
-        const empty = document.createElement("div");
-        empty.style.cssText = "padding:44px 20px;text-align:center;color:rgba(255,255,255,0.28);font-size:12.5px;letter-spacing:-0.1px;";
-        empty.textContent = "No downloads yet";
-        list.appendChild(empty);
-        if (countEl) {
-          countEl.textContent = "";
-          countEl.style.display = "none";
-        }
-        if (clearEl) clearEl.style.display = "none";
-        return;
-      }
-      const active = jobs.filter((j) => j.phase !== "done" && j.phase !== "failed" && j.phase !== "cancelled").length;
-      const done = jobs.filter((j) => j.phase === "done" || j.phase === "failed" || j.phase === "cancelled").length;
-      if (countEl) {
-        countEl.textContent = active > 0 ? `${active} active` : `${jobs.length}`;
-        countEl.style.display = "";
-      }
-      if (clearEl) clearEl.style.display = done > 0 ? "" : "none";
-      jobs.sort((a, b) => (a.queuePos ?? 0) - (b.queuePos ?? 0));
-      const newIds = new Set(jobs.map((j) => j.jobId));
-      list.querySelectorAll("[data-job-id]").forEach((el2) => {
-        if (!newIds.has(el2.dataset.jobId)) el2.remove();
-      });
-      for (let i = 0; i < jobs.length; i++) {
-        const job = jobs[i];
-        let row = list.querySelector(`[data-job-id="${job.jobId}"]`);
-        if (row) {
-          updateJobRow(row, job);
-        } else {
-          row = buildJobRow(job);
-          let anchor = null;
-          for (let j = i + 1; j < jobs.length; j++) {
-            anchor = list.querySelector(`[data-job-id="${jobs[j].jobId}"]`);
-            if (anchor) break;
-          }
-          list.insertBefore(row, anchor);
-        }
-      }
-      const retryEnabled = _dlPrefs["retry-on-fail"] !== false;
-      const retryDelay = (parseInt(_dlPrefs["retry-timeout"] ?? "30", 10) || 30) * 1e3;
-      for (const job of jobs) syncJobRetry(job, retryEnabled, retryDelay);
-    }
-    const PHASE_LABEL = {
-      queued: "Queued",
-      resolving: "Resolving\u2026",
-      downloading: "Downloading",
-      tagging: "Tagging\u2026",
-      moving: "Saving\u2026",
-      done: "Done",
-      failed: "Failed",
-      cancelled: "Cancelled"
-    };
-    function _fmtBytes(n) {
-      if (!n) return "";
-      if (n < 1024) return n + " B";
-      if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
-      if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
-      return (n / 1073741824).toFixed(2) + " GB";
-    }
-    function _artThumb(url, size) {
-      if (!url) return "";
-      return url.replace("{w}", size).replace("{h}", size);
-    }
-    const PILL_CLASS = {
-      queued: "adam-dl-pill adam-dl-pill-q",
-      resolving: "adam-dl-pill adam-dl-pill-r",
-      downloading: "adam-dl-pill adam-dl-pill-dl",
-      tagging: "adam-dl-pill adam-dl-pill-dl",
-      moving: "adam-dl-pill adam-dl-pill-dl",
-      done: "adam-dl-pill adam-dl-pill-ok",
-      failed: "adam-dl-pill adam-dl-pill-err",
-      cancelled: "adam-dl-pill adam-dl-pill-x"
-    };
-    function buildJobRow(job) {
-      const row = document.createElement("div");
-      row.dataset.jobId = job.jobId;
-      row.style.cssText = "padding:12px 16px;border-bottom:0.5px solid rgba(255,255,255,0.06);display:flex;gap:13px;align-items:flex-start;";
-      const art = document.createElement("div");
-      art.className = "adam-dl-art";
-      art.style.cssText = "width:48px;height:48px;border-radius:9px;flex-shrink:0;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.5);margin-top:1px;";
-      const artImg = document.createElement("img");
-      artImg.style.cssText = "width:100%;height:100%;object-fit:cover;display:none;";
-      art.appendChild(artImg);
-      const artSkel = document.createElement("div");
-      artSkel.className = "adam-dl-art-skel";
-      artSkel.style.cssText = "width:100%;height:100%;";
-      art.appendChild(artSkel);
-      const col = document.createElement("div");
-      col.className = "adam-dl-col";
-      col.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;";
-      const titleRow = document.createElement("div");
-      titleRow.style.cssText = "display:flex;align-items:center;gap:6px;";
-      const name = document.createElement("span");
-      name.className = "adam-dl-name";
-      name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
-      const cancelBtn = document.createElement("button");
-      cancelBtn.className = "adam-dl-cancel";
-      cancelBtn.innerHTML = `<svg viewBox="0 0 10 10" width="9" height="9"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
-      cancelBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;";
-      cancelBtn.onmouseenter = () => {
-        cancelBtn.style.color = "rgba(255,255,255,0.65)";
-      };
-      cancelBtn.onmouseleave = () => {
-        cancelBtn.style.color = "rgba(255,255,255,0.20)";
-      };
-      cancelBtn.onclick = () => cancelJob(job.jobId);
-      titleRow.append(name, cancelBtn);
-      const metaRow = document.createElement("div");
-      metaRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
-      const artist = document.createElement("span");
-      artist.className = "adam-dl-artist";
-      artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
-      const pill = document.createElement("span");
-      pill.className = "adam-dl-pill adam-dl-pill-q";
-      metaRow.append(artist, pill);
-      const progRow = document.createElement("div");
-      progRow.className = "adam-dl-prog-row";
-      progRow.style.cssText = "display:flex;align-items:center;gap:8px;";
-      const bar = document.createElement("div");
-      bar.style.cssText = "flex:1;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;";
-      const fill = document.createElement("div");
-      fill.className = "adam-dl-fill";
-      fill.style.cssText = "height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgba(255,255,255,0.85);";
-      bar.appendChild(fill);
-      const sizeLabel = document.createElement("span");
-      sizeLabel.className = "adam-dl-size";
-      sizeLabel.style.cssText = "font-size:10.5px;color:rgba(255,255,255,0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;";
-      progRow.append(bar, sizeLabel);
-      col.append(titleRow, metaRow, progRow);
-      row.append(art, col);
-      updateJobRow(row, job);
-      return row;
-    }
-    function _applyJobNameArtist(name, artist, hasTitle, job) {
-      if (name) {
-        if (hasTitle) {
-          name.textContent = job.title || job.output.split("/").pop();
-          name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
-        } else {
-          name.textContent = "";
-          name.style.cssText = "flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;";
-        }
-      }
-      if (artist) {
-        if (hasTitle) {
-          artist.textContent = job.artistName || "";
-          artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
-        } else {
-          artist.textContent = "";
-          artist.style.cssText = "flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;";
-        }
-      }
-    }
-    function _applyJobFill(fill, phase, isActive, isTerminal, job) {
-      if (!fill) return;
-      const BG = { done: "#30d158", failed: "#ff453a", cancelled: "rgba(255,255,255,0.10)" };
-      const pct2 = isTerminal ? 100 : job.percent ?? 0;
-      const bg = BG[phase] || "rgba(255,255,255,0.85)";
-      if (phase === "downloading") {
-        fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.6s ease;background:${bg};animation:none;`;
-      } else if (isActive) {
-        fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.4s ease;background:${bg};animation:adam-dl-pulse 1.2s ease-in-out infinite;`;
-      } else {
-        fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.4s ease;background:${bg};animation:none;`;
-      }
-    }
-    function _applyJobRetry(row, job, phase) {
-      const col = row.querySelector(".adam-dl-col");
-      let retryBtn = row.querySelector(".adam-dl-retry");
-      let countdownEl = row.querySelector(".adam-dl-countdown");
-      if (phase === "failed" || phase === "cancelled") {
-        if (!retryBtn && col) {
-          retryBtn = document.createElement("button");
-          retryBtn.className = "adam-dl-retry";
-          retryBtn.style.cssText = "margin-top:2px;padding:3px 10px;background:rgba(252,60,68,0.13);border:0.5px solid rgba(252,60,68,0.30);border-radius:5px;color:#fc3c44;font-size:10px;cursor:pointer;font-weight:500;transition:background 0.15s;align-self:flex-start;";
-          retryBtn.onmouseenter = () => {
-            retryBtn.style.background = "rgba(252,60,68,0.28)";
-          };
-          retryBtn.onmouseleave = () => {
-            retryBtn.style.background = "rgba(252,60,68,0.13)";
-          };
-          retryBtn.onclick = () => {
-            const entry2 = _failedAt.get(job.jobId);
-            if (entry2) {
-              clearTimeout(entry2.timer);
-              _failedAt.delete(job.jobId);
-            }
-            retryBtn.textContent = "Retrying\u2026";
-            retryBtn.disabled = true;
-            if (countdownEl) countdownEl.textContent = "";
-            retryJob(job.jobId);
-          };
-          col.appendChild(retryBtn);
-        }
-        if (retryBtn) retryBtn.textContent = retryBtn.disabled ? "Retrying\u2026" : "Retry";
-        const entry = _failedAt.get(job.jobId);
-        if (entry && phase === "failed") {
-          if (!countdownEl && col) {
-            countdownEl = document.createElement("span");
-            countdownEl.className = "adam-dl-countdown";
-            countdownEl.style.cssText = "font-size:10px;color:rgba(255,255,255,0.28);margin-top:1px;align-self:flex-start;";
-            col.appendChild(countdownEl);
-          }
-          if (countdownEl) {
-            const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1e3));
-            countdownEl.textContent = secs > 0 ? `Auto-retry in ${secs}s` : "Retrying\u2026";
-          }
-        } else {
-          countdownEl?.remove();
-        }
-      } else {
-        retryBtn?.remove();
-        countdownEl?.remove();
-      }
-    }
-    function _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job) {
-      if (size) {
-        if (phase === "downloading" && job.bytesTotal && job.bytesDone) {
-          size.textContent = `${_fmtBytes(job.bytesDone)} / ${_fmtBytes(job.bytesTotal)}`;
-        } else {
-          size.textContent = _fmtBytes(job.bytesDone);
-        }
-      }
-      if (progRow) progRow.style.display = phase === "queued" || phase === "cancelled" ? "none" : "flex";
-      if (artImg && job.artworkUrl) {
-        if (artImg.style.display === "none") {
-          artImg.src = _artThumb(job.artworkUrl, 84);
-          artImg.style.display = "block";
-        }
-        if (artSkel) artSkel.style.display = "none";
-      }
-      if (cancelBtn) cancelBtn.style.display = isTerminal ? "none" : "flex";
-    }
-    function updateJobRow(row, job) {
-      const name = row.querySelector(".adam-dl-name");
-      const artist = row.querySelector(".adam-dl-artist");
-      const pill = row.querySelector(".adam-dl-pill");
-      const fill = row.querySelector(".adam-dl-fill");
-      const size = row.querySelector(".adam-dl-size");
-      const artEl = row.querySelector(".adam-dl-art");
-      const artImg = artEl?.querySelector("img");
-      const artSkel = artEl?.querySelector(".adam-dl-art-skel");
-      const cancelBtn = row.querySelector(".adam-dl-cancel");
-      const progRow = row.querySelector(".adam-dl-prog-row");
-      const phase = job.phase || "";
-      const hasTitle = !!(job.title || job.output);
-      const isTerminal = phase === "done" || phase === "failed" || phase === "cancelled";
-      const isActive = phase === "downloading" || phase === "tagging" || phase === "moving" || phase === "resolving";
-      _applyJobNameArtist(name, artist, hasTitle, job);
-      if (pill) {
-        pill.className = PILL_CLASS[phase] || "adam-dl-pill adam-dl-pill-q";
-        pill.textContent = PHASE_LABEL[phase] || phase;
-      }
-      _applyJobFill(fill, phase, isActive, isTerminal, job);
-      _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job);
-      _applyJobRetry(row, job, phase);
-    }
-    async function clearDoneJobs() {
-      const res = await fetch(`${ENGINE}/api/v1/export`).then((r) => r.json()).catch(() => []);
-      const terminal = (Array.isArray(res) ? res : []).filter((j) => j.phase === "done" || j.phase === "failed" || j.phase === "cancelled");
-      await Promise.all(terminal.map((j) => fetch(`${ENGINE}/api/v1/export/${j.jobId}`, { method: "DELETE" }).catch(() => {
-      })));
-      pollJobs();
-    }
-    async function cancelJob(id) {
-      await fetch(`${ENGINE}/api/v1/export/${id}`, { method: "DELETE" }).catch(() => {
-      });
-      pollJobs();
-    }
-    async function retryJob(id) {
-      _retriedJobs.add(id);
-      await fetch(`${ENGINE}/api/v1/export/${id}/retry`, { method: "POST" }).catch(() => {
-      });
-      pollJobs();
-    }
-    let _pollSeq = 0;
-    async function pollJobs() {
-      const seq = ++_pollSeq;
-      try {
-        const jobs = await fetch(`${ENGINE}/api/v1/export`).then((r) => r.json());
-        _dlPrefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
-        if (seq === _pollSeq) renderJobs(Array.isArray(jobs) ? jobs : []);
-      } catch (_) {
-      }
-    }
-    function _tickCountdowns() {
-      document.querySelectorAll(".adam-dl-countdown").forEach((el2) => {
-        const jobId = el2.closest("[data-job-id]")?.dataset.jobId;
-        if (!jobId) return;
-        const entry = _failedAt.get(jobId);
-        if (!entry) {
-          el2.textContent = "";
-          return;
-        }
-        const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1e3));
-        el2.textContent = secs > 0 ? `Auto-retry in ${secs}s` : "Retrying\u2026";
-      });
-    }
-    function startPolling() {
-      if (_pollTimer) return;
-      if (document.visibilityState === "hidden") return;
-      pollJobs();
-      _pollTimer = setInterval(pollJobs, 2e3);
-      _countdownTimer = setInterval(_tickCountdowns, 1e3);
-    }
-    function stopPolling() {
-      if (_pollTimer) {
-        clearInterval(_pollTimer);
-        _pollTimer = null;
-      }
-      if (_countdownTimer) {
-        clearInterval(_countdownTimer);
-        _countdownTimer = null;
-      }
-    }
-    const _panelOpen = () => !!_panelEl && _panelEl.style.display !== "none";
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") stopPolling();
-      else if (_panelOpen()) startPolling();
-    });
   })();
 })();
