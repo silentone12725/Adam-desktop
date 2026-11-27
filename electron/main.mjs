@@ -13,13 +13,11 @@ process.stderr.on('error', (e) => { if (!['EPIPE', 'EIO'].includes(e.code)) thro
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { readFileSync, existsSync, statSync, readFileSync as readFile, writeFileSync, unlinkSync, createWriteStream, createReadStream, readdirSync, cpSync } from 'fs';
+import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createWriteStream, createReadStream, readdirSync, cpSync } from 'fs';
 import { readFile as readFileAsync } from 'fs/promises';
 import os from 'os';
 import { isatty } from 'tty';
-import net from 'net';
-import crypto from 'crypto';
-import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, discordIpcPaths, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
+import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
 import { createWinIntegration, APP_USER_MODEL_ID } from './win-integration.mjs';
 import { parseLink, isLinkArg, playsOnOpen, intentPageUrl, storefrontOf, withStorefront } from './deeplink.mjs';
 import { createLinkSchemeManager } from './link-schemes.mjs';
@@ -27,22 +25,33 @@ import { createStartupManager } from './startup.mjs';
 import { detectTrayHost, trayAdvice, parseOsRelease } from './tray.mjs';
 import { purgeTargets, purgeUserData } from './purge.mjs';
 import { resolveThemeMode } from './theme-mode.mjs';
-import { BUILTIN_PRESETS, defaultPalette, migrateThemePrefs, sanitizePalette, sanitizePreset } from './theme-presets.mjs';
+import { defaultPalette, migrateThemePrefs, sanitizePalette } from './theme-presets.mjs';
 import { writeFileAtomicSync, writeFileAtomic } from './atomic-write.mjs';
 import { ensurePrivateDir, isWithin } from './private-fs.mjs';
-import { validBackstop, writeBackstop, clearCredentialsFlow } from './drm-signout.mjs';
 import { parseByteRange } from './range.mjs';
 import { shouldShowOffline, offlineHash } from './load-failure.mjs';
 import { runCleanupThrottled, cleanupCache } from './config-cleanup.mjs';
 import { gnomeWallpaperPath } from './wallpaper.mjs';
-import { acrylicBackend, normalizeAcrylic, acrylicOverlayScript, ACRYLIC_DEFAULTS } from './acrylic.mjs';
+import { acrylicBackend, normalizeAcrylic, acrylicOverlayScript } from './acrylic.mjs';
 import https from 'https';
 import { autoAuthenticate } from './drm-autoauth.mjs';
 import { sealLocal, openLocal } from './local-secret.mjs';
 import { fetchFairPlayLibs } from './fairplay-fetch.mjs';
 import { setCompositionBackdrop, setNativeCaptionDrag, removeCompositionBackdrop } from './composition-backdrop.mjs';
-import { cleanZoom, cleanBgBlur, cleanTrackReport } from './src/engine/view-limits.js';
-import { cleanBlur, cleanGlassOpacity, sidebarOpacityControl, artNavAlpha } from './src/engine/sidebar-glass.js';
+import { cleanZoom, cleanBgBlur } from './src/engine/view-limits.js';
+import { cleanBlur, cleanGlassOpacity, artNavAlpha } from './src/engine/sidebar-glass.js';
+import { registerThemeIpc } from './ipc-theme.mjs';
+import { registerEqIpc } from './ipc-eq.mjs';
+import { registerViewIpc } from './ipc-view.mjs';
+import { registerStoreIpc } from './ipc-store.mjs';
+import { registerMiniplayerIpc } from './ipc-miniplayer.mjs';
+import { registerDrmIpc } from './ipc-drm.mjs';
+import { registerDiscordIpc, discordClearActivity, discordShutdown } from './ipc-discord.mjs';
+import { registerAppRestartIpc, registerAppAuthStateIpc, registerAppOpenExternalIpc } from './ipc-app.mjs';
+import { registerLastfmIpc } from './ipc-lastfm.mjs';
+import { registerListenBrainzIpc } from './ipc-listenbrainz.mjs';
+import { registerMprisIpc } from './ipc-mpris.mjs';
+import { registerMiscIpc } from './ipc-misc.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -133,6 +142,9 @@ function _storeFlush() {
         });
     }, 200);
 }
+// Convenience for IPC handlers (store:write, lastfm/lb/drm credential writes): the usual
+// "mark dirty, flush debounced" pair in one call.
+function _storeDirtyFlush() { _storeDirty = true; _storeFlush(); }
 
 // ── Chromium flags ──────────────────────────────────────────────────────────
 if (IS_WIN) app.setAppUserModelId(APP_USER_MODEL_ID); // taskbar grouping, toasts and SMTC identity
@@ -931,7 +943,7 @@ function setupDebugLogging(win) {
     });
 }
 
-ipcMain.on('app:restart', () => { app.relaunch(); app.quit(); });
+registerAppRestartIpc();
 
 function createWindow() {
     win = new BrowserWindow({
@@ -1785,14 +1797,10 @@ function engineRequest(method, urlPath, body) {
     });
 }
 
-ipcMain.on('app:auth-state', (_e, signedIn) => {
-    const on = signedIn === true;
-    if (on === _signedIn) return;
-    _signedIn = on;
-    const p = loadPrefs();
-    p.signedIn = on;
-    savePrefs(p);
-    applyThemeMode();
+registerAppAuthStateIpc({
+    loadPrefs, savePrefs, applyThemeMode,
+    getSignedIn: () => _signedIn,
+    setSignedIn: (v) => { _signedIn = v; },
 });
 
 function applyPersistedViewSettings() {
@@ -1865,105 +1873,19 @@ function _navigationAllowed(url) {
 }
 
 // ── IPC: prefs + view controls (used by settings panel) ─────────────────────
-ipcMain.handle('prefs:get', () => loadPrefs());
-
-// Returns the user-configured system power profile (performance/balanced/cool/quiet/…)
-// from the ACPI platform_profile sysfs node, or null if unavailable.
-ipcMain.handle('system:powerProfile', async () => {
-    try {
-        const raw = await readFileAsync('/sys/firmware/acpi/platform_profile', 'utf8');
-        return raw.trim() || null;
-    } catch { return null; }
+registerStoreIpc({ storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush });
+registerMiscIpc({
+    loadPrefs, savePrefs, getWin: () => win,
+    startup, linkSchemes, trayInfo,
+    getAcrylicBackend: () => _acrylicBackend, acrylicSettings: _acrylicSettings, applyAcrylic: _applyAcrylic, normalizeAcrylic,
+    exportPickedFile: EXPORT_PICKED_FILE, existsSync, readFileSync, writeFileAtomicSync,
 });
-
-// Encrypted per-key store (history, play-counts, etc.)
-// Keys are restricted to a safe character set to prevent injection or path
-// traversal by XSS code running in the Apple Music webview.
-const _storeKeyRe = /^[a-zA-Z][a-zA-Z0-9_:.-]{0,127}$/;
-ipcMain.handle('store:read',  async (_, key) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return null;
-    const store = await _storeLoad();
-    return store[key] ?? null;
+registerViewIpc({
+    getWin: () => win, loadPrefs, savePrefs, setZoom, applyGlassEffect,
+    refreshWallpaperBlur: _refreshWallpaperBlur,
+    applyTweak, resolveThemeModeLocal: _resolveThemeMode,
+    applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
-ipcMain.handle('store:write', async (_, key, value) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return;
-    if (!_storeValueOk(value)) return;
-    const store = await _storeLoad();
-    if (!(key in store) && Object.keys(store).length >= _STORE_KEYS_MAX) return;
-    store[key] = value;
-    _storeDirty = true;
-    _storeFlush();
-});
-ipcMain.handle('store:delete', async (_, key) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return;
-    const store = await _storeLoad();
-    delete store[key];
-    _storeDirty = true;
-    _storeFlush();
-});
-ipcMain.handle('dialog:choose-download-dir', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Choose Download Folder',
-        properties: ['openDirectory', 'createDirectory'],
-    });
-    if (!canceled && filePaths[0]) {
-        // The engine confines exports to the home folder; a folder picked here is the
-        // user's own choice, so record it where only this process can write.
-        try {
-            const cur = existsSync(EXPORT_PICKED_FILE) ? readFileSync(EXPORT_PICKED_FILE, 'utf8').split('\n').filter(Boolean) : [];
-            if (!cur.includes(filePaths[0])) writeFileAtomicSync(EXPORT_PICKED_FILE, [...cur, filePaths[0]].slice(-8).join('\n') + '\n');
-        } catch (e) { console.warn('[Adam] could not record download folder:', e.message); }
-    }
-    return { canceled, filePaths };
-});
-const _VALID_PREF_KEYS = new Set(['persistLimitMB', 'persistTTLDays', 'prewarmLimitMB']);
-ipcMain.on('pref:set', (_, k, v) => {
-    if (!_VALID_PREF_KEYS.has(k)) return; // allowlist: ignore unknown keys
-    if (!(Number.isFinite(v) && v >= 0 && v <= 1e7)) return;
-    const p = loadPrefs(); p[k] = v; savePrefs(p);
-});
-ipcMain.on('view:zoom',       (_, f) => { const z = cleanZoom(f); if (z !== null) setZoom(z); });
-ipcMain.on('view:glass-blur', (_, b) => { applyGlassEffect(b, loadPrefs().glassOpacity); });
-ipcMain.on('view:bg-blur',   (_, raw) => {
-    const b = cleanBgBlur(raw);
-    if (b === null) return;
-    const p = loadPrefs(); p.bgBlur = b; savePrefs(p);
-    win?.webContents.executeJavaScript(
-        `document.documentElement.style.setProperty('--adam-bg-blur','${b}px')`
-    ).catch(() => {});
-    _refreshWallpaperBlur();
-});
-// view:tweak is the settings panel's generic pref writer, reachable from the
-// Apple Music page. Keys the main process owns (read from disk, drive theme or
-// window state) are set only through their dedicated handlers, never here.
-const _MAIN_OWNED_PREFS = new Set([
-    'customCssPath', 'themePalette', 'themePresets', 'themeMode', 'themeAppearance',
-    'themeNavBgAlpha', 'winAcrylic', 'zoomFactor', 'glassBlur', 'glassOpacity', 'bgBlur', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'themeVersion', 'launchAtLogin', 'startMinimized',
-]);
-const _tweakKeyRe = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
-function _validTweak(k, v) {
-    if (typeof k !== 'string' || !_tweakKeyRe.test(k) || _MAIN_OWNED_PREFS.has(k)) return false;
-    return v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ||
-        (typeof v === 'string' && v.length <= 1024);
-}
-ipcMain.on('view:tweak',      (_, k, v) => { if (_validTweak(k, v)) applyTweak(k, v); });
-// "Sidebar opacity" edits what the CURRENT theme's sidebar uses (see sidebar-glass.js): the accent colour's
-// opacity, or the blur veil. The theme comes from the same rule as everything else (_resolveThemeMode); this
-// handler used to treat a saved Blur as Accent off Hyprland, which re-applied the palette and so switched the
-// theme, and wrote one pref while driving the other's CSS variable, so the change was never saved.
-ipcMain.on('view:nav-opacity', (_, v) => {
-    const p = loadPrefs();
-    const control = sidebarOpacityControl(_resolveThemeMode(p));
-    if (control.pref === 'themeNavBgAlpha') {
-        p.themeNavBgAlpha = control.clean(v);
-        savePrefs(p);
-        if (p.themePalette) _applyThemeVars(p.themePalette);
-    } else {
-        applyGlassEffect(p.glassBlur, v);
-    }
-    _applyNavAlpha();
-});
-
 // ── Acrylic window (Windows) ─────────────────────────────────────────────────
 // The windows that carry the acrylic: the main window and the mini player share the one setting.
 const _acrylicWindows = () => [win, miniWin].filter(w => w && !w.isDestroyed());
@@ -1990,183 +1912,18 @@ function _applyAcrylic() {
     _applyAcrylicPage();
 }
 
-ipcMain.handle('acrylic:set', (_e, patch) => {
-    if (!_acrylicBackend) return null;
-    const p = loadPrefs();
-    p.winAcrylic = normalizeAcrylic({ ..._acrylicSettings(), ...(patch && typeof patch === 'object' ? patch : {}) }, _acrylicBackend.materials);
-    savePrefs(p);
-    _applyAcrylic();
-    return p.winAcrylic;
-});
-
 // ── Theme IPC ────────────────────────────────────────────────────────────────
-ipcMain.handle('theme:get-info', async () => {
-    const p = loadPrefs();
-    return {
-        desktop:        _desktop || 'unknown',
-        blurAvailable:  true,
-        themeMode:      resolveThemeMode({ signedIn: true, themeMode: p.themeMode, isHyprland: _isHyprland }),
-        themePalette:   p.themePalette || null,
-        defaultPalette: defaultPalette(),
-        themePresets:   [
-            ...Object.entries(BUILTIN_PRESETS).map(([name, fn]) => ({ name, palette: fn(), builtin: true })),
-            ...(p.themePresets || []),
-        ],
-        customCssPath:  p.customCssPath || null,
-        acrylic:        _acrylicBackend ? { ..._acrylicSettings(), materials: _acrylicBackend.materials, defaults: ACRYLIC_DEFAULTS } : null,
-    };
-});
-
-// Mode changes run one after another: each awaits the custom stylesheet, so two quick clicks would interleave
-// and the earlier mode's palette could be applied after the later mode had cleared it.
-let _themeModeChain = Promise.resolve();
-ipcMain.on('theme:set-mode', (_, mode) => {
-    if (mode !== 'blur' && mode !== 'accent' && mode !== 'custom') return; // the page picks from three buttons
-    _themeModeChain = _themeModeChain.then(() => _setThemeMode(mode)).catch((e) => console.warn('[Adam] theme mode change failed:', e.message));
-});
-async function _setThemeMode(mode) {
-    const p = loadPrefs();
-    p.themeMode = mode;
-    if (mode === 'accent') {
-        if (!p.themePalette) p.themePalette = defaultPalette();
-        savePrefs(p);
-        await _clearCustomCss();
-        _applyThemeVars(p.themePalette);
-    } else if (mode === 'blur') {
-        savePrefs(p);
-        await _clearCustomCss();
-        _clearThemeVars();
-    } else if (mode === 'custom') {
-        savePrefs(p);
-        _clearThemeVars();
-        _injectCustomFallbackBg();
-        if (p.customCssPath) await _injectCustomCss(p.customCssPath);
-    }
-    _applyNavAlpha();
-}
-
-ipcMain.on('theme:set-palette', (_, key, value) => {
-    if (!_paletteEntryOk(key, value)) return;
-    const p = loadPrefs();
-    if (!p.themePalette) p.themePalette = {};
-    p.themePalette[key] = value;
-    savePrefs(p);
-    _applyThemeVars(p.themePalette);
-});
-
-ipcMain.handle('theme:reset-palette', async () => {
-    const p = loadPrefs();
-    p.themePalette = defaultPalette();
-    savePrefs(p);
-    _applyThemeVars(p.themePalette);
-    return p.themePalette;
-});
-
-ipcMain.handle('theme:import-css', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Import Custom CSS',
-        filters: [{ name: 'CSS files', extensions: ['css'] }],
-        properties: ['openFile'],
-    });
-    if (canceled || !filePaths.length) return null;
-    const p = loadPrefs();
-    p.customCssPath = filePaths[0];
-    savePrefs(p);
-    await _injectCustomCss(filePaths[0]);
-    return filePaths[0];
-});
-
-ipcMain.handle('theme:save-preset', (_, name) => {
-    if (!_str(name, 64)) return loadPrefs().themePresets || [];
-    const p = loadPrefs();
-    p.themePresets = (p.themePresets || []).filter(x => x.name !== name);
-    p.themePresets.push({ name, palette: p.themePalette });
-    savePrefs(p);
-    return p.themePresets;
-});
-
-ipcMain.on('theme:delete-preset', (_, name) => {
-    if (!_str(name, 64)) return;
-    const p = loadPrefs();
-    p.themePresets = (p.themePresets || []).filter(x => x.name !== name);
-    savePrefs(p);
-});
-
-ipcMain.on('theme:apply-preset', (_, name) => {
-    if (!_str(name, 64)) return;
-    const p = loadPrefs();
-    const palette = BUILTIN_PRESETS[name]
-        ? BUILTIN_PRESETS[name]()
-        : (p.themePresets || []).find(x => x.name === name)?.palette;
-    if (!palette) return;
-    p.themePalette = palette;
-    savePrefs(p);
-    _applyThemeVars(palette);
-});
-
-ipcMain.handle('theme:export-preset', async (_, name) => {
-    if (!_str(name, 64)) return false;
-    const p = loadPrefs();
-    const preset = (p.themePresets || []).find(x => x.name === name) || { name: 'current', palette: p.themePalette };
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: `adam-theme-${_safeName(preset.name)}.json`,
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
-    if (canceled || !filePath) return false;
-    writeFileSync(filePath, JSON.stringify(preset, null, 2));
-    return true;
-});
-
-ipcMain.handle('theme:import-preset', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Import Theme Preset',
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-        properties: ['openFile'],
-    });
-    if (canceled || !filePaths.length) return null;
-    try {
-        const preset = sanitizePreset(JSON.parse(readFileSync(filePaths[0], 'utf8')));
-        if (!preset) return null;
-        const p = loadPrefs();
-        p.themePresets = (p.themePresets || []).filter(x => x.name !== preset.name);
-        p.themePresets.push(preset);
-        savePrefs(p);
-        return preset;
-    } catch { return null; }
+registerThemeIpc({
+    loadPrefs, savePrefs, getWin: () => win,
+    getDesktop: () => _desktop, getIsHyprland: () => _isHyprland,
+    getAcrylicBackend: () => _acrylicBackend, acrylicSettings: _acrylicSettings,
+    applyThemeVars: _applyThemeVars, clearThemeVars: _clearThemeVars,
+    injectCustomCss: _injectCustomCss, clearCustomCss: _clearCustomCss, injectCustomFallbackBg: _injectCustomFallbackBg,
+    applyNavAlpha: _applyNavAlpha, str: _str, safeName: _safeName, paletteEntryOk: _paletteEntryOk,
 });
 
 // ── EQ file I/O ──────────────────────────────────────────────────────────────
-ipcMain.handle('eq:save-file', async (_, arg) => {
-    const { filename, content } = arg || {};
-    if (typeof content !== 'string' || content.length > 5 * 1024 * 1024) return false;
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: _safeName(path.basename(String(filename || 'eq.txt'))),
-        filters: [
-            { name: 'EqualizerAPO config', extensions: ['txt'] },
-            { name: 'JSON', extensions: ['json'] },
-            { name: 'All files', extensions: ['*'] },
-        ],
-    });
-    if (canceled || !filePath) return false;
-    writeFileSync(filePath, content, 'utf8');
-    return true;
-});
-
-ipcMain.handle('eq:open-file', async (_, arg) => {
-    const { filters } = arg || {};
-    const okFilters = Array.isArray(filters) && filters.length <= 8 && filters.every(f =>
-        _str(f?.name, 64) && Array.isArray(f.extensions) && f.extensions.length <= 16 &&
-        f.extensions.every(e => typeof e === 'string' && /^[A-Za-z0-9*]{1,10}$/.test(e)));
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        properties: ['openFile'],
-        filters: okFilters ? filters : [
-            { name: 'EqualizerAPO / text / JSON', extensions: ['txt', 'json', 'csv'] },
-            { name: 'All files', extensions: ['*'] },
-        ],
-    });
-    if (canceled || !filePaths.length) return null;
-    return readFileSync(filePaths[0], 'utf8');
-});
+registerEqIpc({ getWin: () => win, str: _str, safeName: _safeName });
 
 // ── MPRIS2 media integration ─────────────────────────────────────────────────
 // Exposes Now Playing info to the system (taskbars, media keys, GNOME shell,
@@ -2378,258 +2135,28 @@ function replayMprisState() {
     }, 400);
 }
 
-ipcMain.on('mpris:update', (_, data) => {
-    if (!data || typeof data !== 'object') return; // a throw here would reach the uncaught-exception handler and exit
-    // Track each field independently so all survive across reconnects.
-    if (data.status) {
-        if (_lastMprisStatus === 'Playing' && data.status !== 'Playing') _playStoppedAt = Date.now();
-        _lastMprisStatus = data.status;
-    }
-    if (_reloadEngineOnPause && data.status && data.status !== 'Playing') {
-        _reloadEngineOnPause = false;
-        engineLifecycle.reload();
-    }
-    if (data.metadata)         _lastMprisMetadata = data.metadata;
-    if (data.position != null) _lastMprisPosition = data.position;
-    if (data.shuffle != null)  _lastMprisShuffle  = data.shuffle;
-    if (data.repeat  != null)  _lastMprisRepeat   = data.repeat;
-
-    // Mirror now-playing to the mini player if it's open.
-    sendMiniState(data);
-    winIntegration?.update(data);
-
-    const wasNull = !mprisPlayer;
-    if (!mprisPlayer) mprisPlayer = createMprisPlayer();
-    if (!mprisPlayer) return;
-
-    if (wasNull) {
-        // Fresh player — D-Bus handshake is async; defer all property writes.
-        replayMprisState();
-        return;
-    }
-    try {
-        applyMprisData(data);
-        // Emit the Seeked signal whenever the renderer requests it (after an
-        // actual seek or on resume so clients re-anchor their position display).
-        if (data.seeked && _lastMprisPosition) {
-            try { mprisPlayer.seeked(_lastMprisPosition); } catch (_) {}
-        }
-    } catch (e) {
-        console.warn('[Adam] MPRIS update failed, will reconnect:', e.message);
-        _destroyMprisPlayer();
-    }
-});
-
-// Settings → Links: which URL schemes Adam claims. The scheme list and the choices live in
-// link-schemes.mjs; the page can only toggle schemes that module offers.
-ipcMain.handle('startup:get', () => ({ ...startup.get(), tray: trayInfo() }));
-ipcMain.handle('startup:set', (_e, key, value) => {
-    if ((key !== 'launchAtLogin' && key !== 'startMinimized') || typeof value !== 'boolean') throw new Error('invalid startup setting');
-    return { ...startup.set(key, value), tray: trayInfo() };
-});
-ipcMain.handle('links:get', () => linkSchemes.list());
-ipcMain.handle('links:set', (_e, scheme, enabled) => {
-    if (typeof scheme !== 'string' || typeof enabled !== 'boolean') throw new Error('bad arguments');
-    return linkSchemes.set(scheme, enabled);
-});
-
-// Transport commands from the page's navigator.mediaSession handlers (Windows SMTC).
-// Only a fixed set of commands is forwarded; the renderer already handles them for MPRIS.
-const _MEDIA_CMDS = new Set(['play', 'pause', 'playpause', 'next', 'previous']);
-ipcMain.on('media:cmd', (_e, c) => {
-    const ok = typeof c === 'string' ? _MEDIA_CMDS.has(c)
-        : !!c && c.type === 'setPosition' && Number.isFinite(c.ms) && c.ms >= 0;
-    if (ok) win?.webContents.send('mpris:cmd', c);
+registerMprisIpc({
+    getMprisPlayer: () => mprisPlayer,
+    setMprisPlayer: (v) => { mprisPlayer = v; },
+    createMprisPlayer, applyMprisData, replayMprisState, destroyMprisPlayer: _destroyMprisPlayer,
+    getLastMprisStatus: () => _lastMprisStatus,
+    setLastMprisStatus: (v) => { _lastMprisStatus = v; },
+    setPlayStoppedAt: (v) => { _playStoppedAt = v; },
+    getReloadEngineOnPause: () => _reloadEngineOnPause,
+    setReloadEngineOnPause: (v) => { _reloadEngineOnPause = v; },
+    reloadEngine: () => engineLifecycle.reload(),
+    setLastMprisMetadata: (v) => { _lastMprisMetadata = v; },
+    setLastMprisPosition: (v) => { _lastMprisPosition = v; },
+    getLastMprisPosition: () => _lastMprisPosition,
+    setLastMprisShuffle: (v) => { _lastMprisShuffle = v; },
+    setLastMprisRepeat: (v) => { _lastMprisRepeat = v; },
+    sendMiniState, getWinIntegration: () => winIntegration,
 });
 
 // ── Discord Rich Presence ─────────────────────────────────────────────────────
-// Native Discord IPC — framed JSON over the discord-ipc-N Unix socket (a named pipe on Windows), no
-// external dependency. Shows the current track as your Discord status.
-// REQUIRES a Discord application client ID: register an app at
-// https://discord.com/developers/applications and paste its Application ID
-// below. Presence stays inert until a real ID is set.
-const DISCORD_CLIENT_ID = '1545304879441121320'; // Discord application (client) ID for adam
-
-let _discordSocket = null;
-let _discordReady = false;
-let _discordConnecting = false;
-let _discordEnabled = false;
-let _discordPendingActivity = null;
-let _discordReconnectTimer = null;
-let _discordBuf = Buffer.alloc(0);
-
-function _discordSocketPaths() { return discordIpcPaths(); }
-
-function _discordEncode(op, payload) {
-    const json = Buffer.from(JSON.stringify(payload), 'utf8');
-    const header = Buffer.alloc(8);
-    header.writeInt32LE(op, 0);
-    header.writeInt32LE(json.length, 4);
-    return Buffer.concat([header, json]);
-}
-
-function _discordConnect() {
-    if (!DISCORD_CLIENT_ID || _discordConnecting || _discordReady) return;
-    const paths = _discordSocketPaths();
-    let idx = 0;
-    _discordConnecting = true;
-    const tryNext = () => {
-        if (idx >= paths.length) { _discordConnecting = false; return; }
-        const sock = net.createConnection(paths[idx++]);
-        const onConnectError = () => { try { sock.destroy(); } catch (_) {} tryNext(); };
-        sock.once('error', onConnectError);
-        sock.once('connect', () => {
-            // Only a failed connect moves on to the next path: a later error is a lost connection (below), and
-            // leaving this listener on would also open a second connection while handling it.
-            sock.removeListener('error', onConnectError);
-            _discordSocket = sock;
-            _discordConnecting = false;
-            _discordBuf = Buffer.alloc(0);
-            sock.on('data', _discordOnData);
-            sock.on('close', _discordOnClose);
-            sock.on('error', _discordOnClose);
-            sock.write(_discordEncode(0, { v: 1, client_id: DISCORD_CLIENT_ID }));
-        });
-    };
-    tryNext();
-}
-
-function _discordOnData(chunk) {
-    _discordBuf = Buffer.concat([_discordBuf, chunk]);
-    while (_discordBuf.length >= 8) {
-        const len = _discordBuf.readInt32LE(4);
-        // Guard against a malformed/negative length desyncing the parser.
-        if (len < 0 || len > (1 << 24)) { _discordBuf = Buffer.alloc(0); break; }
-        if (_discordBuf.length < 8 + len) break;
-        const payload = _discordBuf.slice(8, 8 + len).toString('utf8');
-        _discordBuf = _discordBuf.slice(8 + len);
-        try {
-            const msg = JSON.parse(payload);
-            if (msg.evt === 'READY') {
-                _discordReady = true;
-                if (_discordPendingActivity) _discordSendActivity(_discordPendingActivity);
-            }
-        } catch (_) {}
-    }
-}
-
-function _discordOnClose() {
-    _discordReady = false;
-    _discordConnecting = false;
-    if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
-    if (_discordEnabled && DISCORD_CLIENT_ID && !_discordReconnectTimer) {
-        _discordReconnectTimer = setTimeout(() => { _discordReconnectTimer = null; _discordConnect(); }, 5000);
-    }
-}
-
-function _discordSendActivity(activity) {
-    if (!_discordSocket || !_discordReady) return;
-    const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    try { _discordSocket.write(_discordEncode(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce })); } catch (_) {}
-}
-
-function _discordClearActivity() {
-    if (!_discordSocket || !_discordReady) return;
-    try { _discordSocket.write(_discordEncode(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity: null }, nonce: `${Date.now()}-clear` })); } catch (_) {}
-}
-
-ipcMain.on('discord:update', (_, data) => {
-    if (!data || typeof data !== 'object') return;
-    _discordEnabled = true;
-    if (!DISCORD_CLIENT_ID) return; // inert until a client ID is configured
-    const activity = {
-        type: 2, // "Listening to …"
-        // String() first: a non-string from the page would throw here and take the whole app down.
-        details: String(data.name ?? '').slice(0, 128) || undefined,
-        state:   String(data.artist ?? '').slice(0, 128) || undefined,
-    };
-    // Artwork + play/pause badge.
-    // small_image keys ("play" / "pause") must be uploaded as assets in the
-    // Discord Developer Portal under this application (client ID 1545304879441121320).
-    if (data.artworkUrl) {
-        activity.assets = {
-            large_image: data.artworkUrl,
-            large_text:  String(data.album ?? '').slice(0, 128) || undefined,
-            small_image: data.playing ? 'play' : 'pause',
-            small_text:  data.playing ? 'Playing' : 'Paused',
-        };
-    }
-    if (data.playing && data.startedAtMs) {
-        activity.timestamps = { start: Math.round(data.startedAtMs / 1000) };
-        if (data.endsAtMs) activity.timestamps.end = Math.round(data.endsAtMs / 1000);
-    } else {
-        // Explicitly null timestamps so Discord clears the running timer.
-        // Omitting the key leaves the previous timestamps cached in the client.
-        activity.timestamps = null;
-    }
-    // "Open in Apple Music" button — opens the song/MV page in the user's browser.
-    // Buttons are visible to everyone viewing the user's profile except the user themselves.
-    if (typeof data.appleUrl === 'string' && _httpsHost(data.appleUrl) === 'music.apple.com') {
-        activity.buttons = [{ label: data.isVideo ? 'Open Music Video' : 'Open in Apple Music', url: data.appleUrl }];
-    }
-    _discordPendingActivity = activity;
-    if (!_discordSocket && !_discordConnecting) _discordConnect();
-    else if (_discordReady) _discordSendActivity(activity);
-});
-
-ipcMain.on('discord:clear', () => {
-    _discordPendingActivity = null;
-    _discordClearActivity();
-});
-
-ipcMain.on('discord:disable', () => {
-    _discordEnabled = false;
-    _discordPendingActivity = null;
-    _discordClearActivity();
-    if (_discordReconnectTimer) { clearTimeout(_discordReconnectTimer); _discordReconnectTimer = null; }
-    if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
-    _discordReady = false;
-});
-
-// ── Last.fm scrobbling ────────────────────────────────────────────────────────
-// The API key + shared secret are configured from Adam Settings (create an API
-// account at https://www.last.fm/api/account/create). Both, and the user's
-// session key, live ONLY in the main process (encrypted store) — the secret is
-// never returned to the renderer.
-const LASTFM_ROOT = 'https://ws.audioscrobbler.com/2.0/';
-
-async function _lastfmCreds() {
-    const store = await _storeLoad();
-    return { key: store.lastfm_api_key || '', secret: store.lastfm_secret || '' };
-}
-
-function _lastfmSign(params, secret) {
-    // api_sig = md5( concat(sorted key+value, excluding format/callback) + secret )
-    const keys = Object.keys(params).filter(k => k !== 'format' && k !== 'callback').sort();
-    let s = '';
-    for (const k of keys) s += k + params[k];
-    s += secret;
-    return crypto.createHash('md5').update(s, 'utf8').digest('hex');
-}
-
-async function _lastfmCall(params, httpMethod = 'GET') {
-    const { key, secret } = await _lastfmCreds();
-    const full = { ...params, api_key: key };
-    full.api_sig = _lastfmSign(full, secret);
-    full.format  = 'json';
-    const body = new URLSearchParams(full).toString();
-    const resp = httpMethod === 'POST'
-        ? await fetch(LASTFM_ROOT, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body, signal: AbortSignal.timeout(15000) })
-        : await fetch(`${LASTFM_ROOT}?${body}`, { signal: AbortSignal.timeout(15000) });
-    return resp.json();
-}
-
-let _lastfmPendingToken = null;
-
-ipcMain.handle('lastfm:set-credentials', async (_, c) => {
-    const store = await _storeLoad();
-    if (typeof c?.apiKey === 'string' && c.apiKey.length <= 128) store.lastfm_api_key = c.apiKey.trim();
-    // Only overwrite the secret when a non-empty one is provided — a blank field
-    // means "keep the saved secret".
-    if (typeof c?.secret === 'string' && c.secret.trim() && c.secret.length <= 128) store.lastfm_secret = c.secret.trim();
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
+// Native Discord IPC and state live in ipc-discord.mjs; this process also clears the
+// presence from releaseResources()/before-quit via discordShutdown()/discordClearActivity().
+registerDiscordIpc({ httpsHost: _httpsHost });
 
 // The saved Apple password. With a real keyring behind safeStorage the whole store is encrypted by the OS
 // and the password sits in it. Without one (Electron then writes the store as plaintext, or on Linux under
@@ -2667,229 +2194,18 @@ function _savedPassword(store) {
     return '';
 }
 
-// Called once Apple has accepted a sign-in. The email is kept to pre-fill the form and to show
-// which account is signed in; the password only when the user ticked "Remember password".
-ipcMain.handle('drm:save-credentials', async (_, c) => {
-    if (typeof c?.email !== 'string' || c.email.length > 256) return { ok: false };
-    const remember = c.remember === true && typeof c.password === 'string' && c.password.length > 0 && c.password.length <= 256;
-    const store = await _storeLoad();
-    store.drm_email    = c.email.trim();
-    store.drm_verified = true; // only called once Apple has accepted the sign-in
-    if (!remember || !_keepPassword(store, c.password)) _forgetPassword(store);
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
+// ── Last.fm / ListenBrainz scrobbling, DRM credentials ───────────────────────
+registerLastfmIpc({
+    storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush, getWin: () => win,
+    getHasSandbox: () => _hasSandbox, httpsHost: _httpsHost, configureAuthPopups,
 });
-
-// The account signed in on this computer, for the sign-in form and the Settings row ('' if none).
-ipcMain.handle('drm:saved-email', async () => {
-    const store = await _storeLoad();
-    return store.drm_verified && typeof store.drm_email === 'string' ? store.drm_email : '';
+registerDrmIpc({
+    storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush, storeFlushNow: _storeFlushNow,
+    keepPassword: _keepPassword, forgetPassword: _forgetPassword, drmFilesDirPath,
+    reloadEngine: () => engineLifecycle.reload(),
 });
-
-// Sign-out ({ reload: true }, the default) or an abandoned sign-in ({ reload: false }).
-// backstop ('account' | 'device') is passed only when the engine route failed; it is
-// recorded first, and if that fails nothing else happens (drm-signout.mjs).
-ipcMain.handle('drm:clear-credentials', async (_, opts) => {
-    const backstop = opts?.backstop ?? null;
-    if (backstop !== null && !validBackstop(backstop)) console.warn('[Adam] Ignoring invalid sign-out scope:', backstop);
-    const res = await clearCredentialsFlow({
-        reload: opts?.reload !== false,
-        backstop,
-        record: (scope) => {
-            const r = writeBackstop(drmFilesDirPath(), scope);
-            if (!r.committed || !r.durable) console.warn('[Adam] Sign-out backstop:', r);
-            return r;
-        },
-        deleteCredentials: async () => {
-            const store = await _storeLoad();
-            delete store.drm_email;
-            _forgetPassword(store);
-            delete store.drm_verified;
-            _storeDirty = true;
-            return _storeFlushNow();
-        },
-        // A fresh engine process: Apple's libraries keep the signed-out account in
-        // memory otherwise, and a recorded backstop is completed on start.
-        reloadEngine: () => engineLifecycle.reload(),
-    });
-    if (!res.ok) console.warn('[Adam] Sign-out did not complete:', res.error);
-    return res;
-});
-
-ipcMain.handle('lastfm:status', async () => {
-    const store = await _storeLoad();
-    const configured = !!(store.lastfm_api_key && store.lastfm_secret);
-    // apiKey is public → returned for prefill; the secret is never returned.
-    return { configured, apiKey: store.lastfm_api_key || '', secretSet: !!store.lastfm_secret,
-             connected: !!store.lastfm_sk, username: store.lastfm_user || null };
-});
-
-// Open Last.fm's authorize page IN-APP so we control the theme and avoid the
-// external browser's white flash. Dark window background + show-on-ready kills
-// the "flashbang"; a non-destructive color-scheme hint lets the page render dark
-// where it supports it (we never restyle Last.fm's form — that would wreck
-// contrast if their page is light).
-let _lastfmAuthWin = null;
-function openLastfmAuthWindow(url) {
-    if (_lastfmAuthWin && !_lastfmAuthWin.isDestroyed()) { _lastfmAuthWin.focus(); _lastfmAuthWin.loadURL(url); return; }
-    _lastfmAuthWin = new BrowserWindow({
-        width: 480, height: 760, show: false,
-        backgroundColor: '#1c1c1e',           // dark ground painted before first frame
-        title: 'Last.fm — Authorize Adam',
-        parent: win, autoHideMenuBar: true,
-        webPreferences: {
-            contextIsolation: true, nodeIntegration: false, sandbox: _hasSandbox,
-            partition: 'persist:lastfm-auth',  // isolated from the Apple Music session
-            devTools: !app.isPackaged,
-        },
-    });
-    _lastfmAuthWin.once('ready-to-show', () => _lastfmAuthWin.show());
-    _lastfmAuthWin.webContents.on('dom-ready', () => {
-        // Prefer dark UA rendering (scrollbars, form controls, default canvas) and
-        // hint the page toward dark — without overriding its own colors.
-        _lastfmAuthWin.webContents.insertCSS('html{color-scheme:dark light;background:#1c1c1e;}').catch(() => {});
-        _lastfmAuthWin.webContents.executeJavaScript(
-            "try{document.documentElement.style.colorScheme='dark';}catch(e){}").catch(() => {});
-    });
-    _lastfmAuthWin.on('closed', () => { _lastfmAuthWin = null; });
-    configureAuthPopups(_lastfmAuthWin.webContents, (u) => {
-        const host = _httpsHost(u);
-        return host === 'last.fm' || host?.endsWith('.last.fm') ||
-            host === 'accounts.google.com' || host === 'www.facebook.com';
-    });
-    _lastfmAuthWin.loadURL(url).catch(e => console.error('[Adam] Last.fm login load failed:', e.message));
-}
-
-ipcMain.handle('lastfm:auth', async () => {
-    const { key, secret } = await _lastfmCreds();
-    if (!key || !secret) return { error: 'not-configured' };
-    try {
-        const r = await _lastfmCall({ method: 'auth.getToken' });
-        if (!r.token) return { error: r.message || 'token request failed' };
-        _lastfmPendingToken = r.token;
-        openLastfmAuthWindow(`https://www.last.fm/api/auth/?api_key=${encodeURIComponent(key)}&token=${encodeURIComponent(r.token)}`);
-        return { token: r.token };
-    } catch (e) { return { error: e.message }; }
-});
-
-ipcMain.handle('lastfm:session', async (_, token) => {
-    const { key, secret } = await _lastfmCreds();
-    if (!key || !secret) return { error: 'not-configured' };
-    const t = token || _lastfmPendingToken;
-    if (!t) return { error: 'no-token' };
-    try {
-        const r = await _lastfmCall({ method: 'auth.getSession', token: t });
-        if (!r.session?.key) return { error: r.message || 'not authorized yet — approve in the browser first' };
-        const store = await _storeLoad();
-        store.lastfm_sk = r.session.key;
-        store.lastfm_user = r.session.name;
-        _storeDirty = true; _storeFlush();
-        _lastfmPendingToken = null;
-        return { username: r.session.name };
-    } catch (e) { return { error: e.message }; }
-});
-
-ipcMain.handle('lastfm:disconnect', async () => {
-    const store = await _storeLoad();
-    delete store.lastfm_sk; delete store.lastfm_user;
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-ipcMain.on('lastfm:nowplaying', async (_, raw) => {
-    const t = cleanTrackReport(raw);
-    if (!t) return;
-    const store = await _storeLoad();
-    if (!store.lastfm_sk || !store.lastfm_api_key) return;
-    const p = { method: 'track.updateNowPlaying', artist: t.artist, track: t.track, sk: store.lastfm_sk };
-    if (t.album)       p.album       = t.album;
-    if (t.albumArtist) p.albumArtist = t.albumArtist;
-    if (t.duration)    p.duration    = String(Math.round(t.duration));
-    try { await _lastfmCall(p, 'POST'); } catch (_) {}
-});
-
-ipcMain.on('lastfm:scrobble', async (_, raw) => {
-    const t = cleanTrackReport(raw, { needTimestamp: true });
-    if (!t) return;
-    const store = await _storeLoad();
-    if (!store.lastfm_sk || !store.lastfm_api_key) return;
-    const p = { method: 'track.scrobble', artist: t.artist, track: t.track, timestamp: String(t.timestamp), sk: store.lastfm_sk };
-    if (t.album)       p.album       = t.album;
-    if (t.albumArtist) p.albumArtist = t.albumArtist;
-    if (t.duration)    p.duration    = String(Math.round(t.duration));
-    try { await _lastfmCall(p, 'POST'); } catch (_) {}
-});
-
-// ── ListenBrainz scrobbling ───────────────────────────────────────────────────
-// Simpler than Last.fm: a single user token (from https://listenbrainz.org/settings/)
-// authenticates via an Authorization header — no app key/secret, no signing.
-// The token lives only in the main process (encrypted store).
-const LB_ROOT = 'https://api.listenbrainz.org';
-
-async function _lbToken() { return (await _storeLoad()).lb_token || ''; }
-
-function _lbTrackMeta(t) {
-    const md = { artist_name: t.artist, track_name: t.track };
-    if (t.album) md.release_name = t.album;
-    return md;
-}
-
-async function _lbSubmit(body) {
-    const token = await _lbToken();
-    if (!token) return;
-    try {
-        await fetch(`${LB_ROOT}/1/submit-listens`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(15000),
-        });
-    } catch (_) {}
-}
-
-ipcMain.handle('lb:set-token', async (_, token) => {
-    if (token != null && !(typeof token === 'string' && token.length <= 256)) return { ok: false };
-    const store = await _storeLoad();
-    store.lb_token = (token || '').trim();
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-ipcMain.handle('lb:status', async () => {
-    const token = await _lbToken();
-    if (!token) return { connected: false };
-    // Validate the token to surface the linked username.
-    try {
-        const r = await fetch(`${LB_ROOT}/1/validate-token`, { headers: { Authorization: `Token ${token}` }, signal: AbortSignal.timeout(15000) });
-        const j = await r.json();
-        return { connected: !!j.valid, username: j.user_name || null };
-    } catch (_) { return { connected: true, username: null }; }
-});
-
-ipcMain.handle('lb:disconnect', async () => {
-    const store = await _storeLoad();
-    delete store.lb_token;
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-ipcMain.on('lb:nowplaying', async (_, raw) => {
-    const t = cleanTrackReport(raw);
-    if (!t) return;
-    await _lbSubmit({ listen_type: 'playing_now', payload: [{ track_metadata: _lbTrackMeta(t) }] });
-});
-
-ipcMain.on('lb:scrobble', async (_, raw) => {
-    const t = cleanTrackReport(raw, { needTimestamp: true });
-    if (!t) return;
-    await _lbSubmit({ listen_type: 'single', payload: [{ listened_at: t.timestamp, track_metadata: _lbTrackMeta(t) }] });
-});
-
-// Open a vetted external link (settings help links) in the system browser.
-ipcMain.on('app:open-external', (_, url) => {
-    if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
-});
-
+registerListenBrainzIpc({ storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush });
+registerAppOpenExternalIpc();
 
 // ── Mini player (compact always-on-top now-playing window) ────────────────────
 let miniWin = null;
@@ -2960,15 +2276,9 @@ function sendMiniState(data) {
     }
 }
 
-ipcMain.on('miniplayer:toggle', () => toggleMiniPlayer());
-ipcMain.on('miniplayer:expand', () => {          // back to the full window
-    restoreMainFromMini();
-    if (miniWin && !miniWin.isDestroyed()) { miniWin.close(); miniWin = null; }
-});
-ipcMain.on('miniplayer:cmd', (_, payload) => {
-    // Forward transport commands (string or {type,...}) to the main window's
-    // MPRIS command channel, which the injected renderer already handles.
-    win?.webContents.send('mpris:cmd', payload);
+registerMiniplayerIpc({
+    getWin: () => win, getMiniWin: () => miniWin, setMiniWinNull: () => { miniWin = null; },
+    toggleMiniPlayer, restoreMainFromMini,
 });
 
 
@@ -3368,9 +2678,7 @@ function releaseResources() {
     _released = true;
     try { globalShortcut.unregisterAll(); } catch (_) {}
     // Presence outlives a killed process on Discord's side until it is cleared.
-    try { _discordEnabled = false; _discordPendingActivity = null; _discordClearActivity(); } catch (_) {}
-    if (_discordReconnectTimer) { clearTimeout(_discordReconnectTimer); _discordReconnectTimer = null; }
-    if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
+    try { discordShutdown(); } catch (_) {}
     if (_mprisRetryTimer) { clearTimeout(_mprisRetryTimer); _mprisRetryTimer = null; }
     try { _destroyMprisPlayer(); } catch (_) {} // gives the D-Bus name back
     try { win?.setProgressBar?.(-1); } catch (_) {}
@@ -3412,7 +2720,7 @@ app.on('before-quit', (e) => {
     // sync-writing to disk and really quitting.
     try { win?.webContents?.send('app:flush-and-quit'); } catch (_) {}
     globalShortcut.unregisterAll();
-    try { _discordClearActivity(); } catch (_) {} // written now, flushed during the delay below
+    try { discordClearActivity(); } catch (_) {} // written now, flushed during the delay below
     setTimeout(async () => {
         _storeFlushSync();
         // Bound the cookie flush: a stalled promise must not hold the quit open.
