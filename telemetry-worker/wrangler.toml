@@ -1,0 +1,14 @@
+name = "adam-telemetry"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "adam-telemetry"
+database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"
+
+# Secret, set with: wrangler secret put PEPPER   (any long random string; never commit it)
+# Stats read key, set with: wrangler secret put STATS_KEY
+
+[triggers]
+crons = ["17 3 * * *"]   # daily: delete devices not seen for 400 days
