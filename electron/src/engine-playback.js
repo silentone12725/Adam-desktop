@@ -54,6 +54,7 @@ import { _adamRenderAcrylicControls, _adamRenderPaletteEditor } from './engine/s
 // own top level does the setup the old `initAMLDownloads` IIFE used to do here).
 import './engine/downloads-panel.js';
 import './engine/downloads-menu.js';
+import { buildTelemetrySection } from './engine/telemetry-ui.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -2816,6 +2817,28 @@ async function startMVPipeline() {
 
     const _seekSyncInterval = setInterval(_updateProgress, T().poll);
 
+    // The full cleanup below is registered only after the two MSE sourceopen awaits, which return early when the session
+    // is aborted during setup. This releases what exists by then and is page-wide or timed: the progress interval, the
+    // document and audio listeners, the observers and Adam's own nodes. (Apple's own player nodes go with its container.)
+    const _teardownEarly = () => {
+        clearInterval(_seekSyncInterval);
+        clearTimeout(_hideTimer);
+        if (_mvResetScrubberRef === _resetScrubberToLoading) _mvResetScrubberRef = null;
+        document.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('fullscreenchange', onFullscreenChange);
+        mkAudio.removeEventListener('volumechange', _syncVolSlider);
+        mvContainer.removeEventListener('mousemove', _showControls);
+        _scrimObs?.disconnect();
+        _scrimResizeObs?.disconnect();
+        _thumbResizeObs?.disconnect();
+        if (nativeVidEl) {
+            nativeVidEl.style.opacity = '';
+            ['waiting', 'stalled', 'suspend'].forEach(evt => nativeVidEl.removeEventListener(evt, _nativeVidStopEvt, true));
+        }
+        for (const el of [myVid, _subDiv, _bufSpinner, _qualityBtn, _qualityMenu, _mvPlayBtn]) el.remove();
+        if (_generation === _mvGen) _mvGateOpen = true; // a newer session owns the gate otherwise
+    };
+
     console.log(`[Adam MV-V] myVid created in mvContainer; nativeVidEl readyState=${nativeVidEl?.readyState}`);
 
     // ── Audio MSE — separate element, pipeToSourceBuffer handles caching/seeking ──
@@ -2831,6 +2854,7 @@ async function startMVPipeline() {
     } catch (e) {
         console.warn(`[Adam MV-V] audio MSE sourceopen failed: ${e.message}`);
         if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+        _teardownEarly();
         return;
     }
     URL.revokeObjectURL(audioBlobUrl);
@@ -3187,6 +3211,7 @@ async function startMVPipeline() {
         mkAudio.pause(); mkAudio.src = '';
         if (audioMs.readyState === 'open') { try { audioMs.endOfStream(); } catch (_) {} }
         if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+        _teardownEarly();
         return;
     }
     URL.revokeObjectURL(msBlobUrl);
@@ -3220,7 +3245,9 @@ async function startMVPipeline() {
         const BUFFER_AHEAD = 12; // seconds to buffer ahead of playhead
 
         const ms = new MediaSource();
-        myVid.src = URL.createObjectURL(ms);
+        const vsegBlobUrl = URL.createObjectURL(ms);
+        ms.addEventListener('sourceopen', () => URL.revokeObjectURL(vsegBlobUrl), { once: true });
+        myVid.src = vsegBlobUrl;
 
         // Show spinner immediately — hides on canplay.
         _bufSpinner.style.display = 'block';
@@ -10310,6 +10337,9 @@ window.adamGetQueueInfo = function () {
         dlg.appendChild(scrobbleWrap);
         dlg.appendChild(historyWrap);
         dlg.appendChild(libraryWrap);
+        const privacyWrap = await buildTelemetrySection();
+        if (myGen !== _settingsGen) { _restoreProxy(); return; }
+        dlg.appendChild(privacyWrap);
     }
 
     // ── Settings cog + downloads button next to account row ───────────────

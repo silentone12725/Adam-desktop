@@ -79,8 +79,23 @@ export const _dlValidateTemplate = tmpl => {
     return unknown.length ? `Unknown variables: ${unknown.map(n => '{'+n+'}').join(', ')}` : '';
 };
 
+// What the engine's renderTemplate accepts after the colon (engine/core/export/template.go): an optional zero
+// flag and a width of at most two digits, then "d". Only the track and disc numbers take one; anything else
+// falls back to the plain number there, so it does here.
+const _DL_NUM_EX = { track_number: 1, track: 1, disc_number: 1, disc: 1 };
+const _dlFormatNumber = (spec, n) => {
+    const m = /^(0?)([0-9]{0,2})d$/.exec(spec);
+    if (!m) return String(n);
+    const width = m[2] ? parseInt(m[2], 10) : 0;
+    return String(n).padStart(width, m[1] ? '0' : ' ');
+};
+
 export const _dlRenderTemplate = val =>
-    (val || '').replace(/\{([^}:]+)(?::[^}]+)?\}/g, (_, k) => _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`);
+    (val || '').replace(/\{([^}:]+)(?::([^}]+))?\}/g, (_, k, spec) => {
+        const n = _DL_NUM_EX[k.toLowerCase()];
+        if (n !== undefined) return spec ? _dlFormatNumber(spec, n) : String(n);
+        return _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`;
+    });
 
 export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview) {
     const isCustom = !presets.some(p => p.value === savedValue);
@@ -120,7 +135,8 @@ export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix
     };
     const validMsg = document.createElement('div');
     validMsg.style.cssText = FF + 'font-size:10.5px;min-height:14px;';
-    const applyCustom = val => {
+    // persist is false while the row is first drawn: showing a saved value must never write anything back.
+    const applyCustom = (val, persist = true) => {
         const err = _dlValidateTemplate(val);
         if (err) {
             validMsg.style.color = '#ff453a';
@@ -131,23 +147,25 @@ export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix
             validMsg.style.color = '#30d158';
             validMsg.textContent = val ? '✓ Valid' : '';
             customInp.style.borderColor = val ? 'rgba(48,209,88,0.4)' : 'rgba(255,255,255,0.15)';
-            window.adamBridge?.setTweak(prefKey, val);
+            if (persist) window.adamBridge?.setTweak(prefKey, val);
             exampleEl.textContent = val ? (_dlRenderTemplate(val) + (suffix || '')) : '';
             updatePreview();
         }
     };
     customInp.oninput = () => applyCustom(customInp.value);
     customWrap.append(customInp, validMsg);
-    const syncMode = () => {
+    // persist is false for the first draw: the row then only reflects what is saved, and a saved custom
+    // template is not replaced by the dropdown's first preset.
+    const syncMode = (persist = true) => {
         const custom = customCb.checked;
         ddWrap.style.display = custom ? 'none' : 'inline-block';
         customWrap.style.display = custom ? 'block' : 'none';
         resetBtn.style.display = (custom || getValue() === presets[0].value) ? 'none' : 'inline-block';
         if (custom) {
-            customInp.value = getValue();
-            applyCustom(customInp.value);
+            if (persist) customInp.value = getValue();
+            applyCustom(customInp.value, persist);
         } else {
-            window.adamBridge?.setTweak(prefKey, getValue());
+            if (persist) window.adamBridge?.setTweak(prefKey, getValue());
             exampleEl.textContent = _dlRenderTemplate(getValue()) + (suffix || '');
             updatePreview();
         }
@@ -160,7 +178,7 @@ export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix
         updatePreview();
         syncMode();
     };
-    syncMode();
+    syncMode(false);
     topRow.append(ddWrap, customLbl, resetBtn);
     rowWrap.append(topRow, customWrap, exampleEl);
     return rowWrap;

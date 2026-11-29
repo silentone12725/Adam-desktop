@@ -1800,7 +1800,18 @@
     const unknown = matches.map((m) => m.match(/\{([^}:]+)/)[1].toLowerCase()).filter((n) => !_DL_KNOWN_VARS.has(n));
     return unknown.length ? `Unknown variables: ${unknown.map((n) => "{" + n + "}").join(", ")}` : "";
   };
-  var _dlRenderTemplate = (val) => (val || "").replace(/\{([^}:]+)(?::[^}]+)?\}/g, (_, k) => _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`);
+  var _DL_NUM_EX = { track_number: 1, track: 1, disc_number: 1, disc: 1 };
+  var _dlFormatNumber = (spec, n) => {
+    const m = /^(0?)([0-9]{0,2})d$/.exec(spec);
+    if (!m) return String(n);
+    const width = m[2] ? parseInt(m[2], 10) : 0;
+    return String(n).padStart(width, m[1] ? "0" : " ");
+  };
+  var _dlRenderTemplate = (val) => (val || "").replace(/\{([^}:]+)(?::([^}]+))?\}/g, (_, k, spec) => {
+    const n = _DL_NUM_EX[k.toLowerCase()];
+    if (n !== void 0) return spec ? _dlFormatNumber(spec, n) : String(n);
+    return _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`;
+  });
   function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview) {
     const isCustom = !presets.some((p) => p.value === savedValue);
     const rowWrap = document.createElement("div");
@@ -1847,7 +1858,7 @@
     };
     const validMsg = document.createElement("div");
     validMsg.style.cssText = FF + "font-size:10.5px;min-height:14px;";
-    const applyCustom = (val) => {
+    const applyCustom = (val, persist = true) => {
       const err = _dlValidateTemplate(val);
       if (err) {
         validMsg.style.color = "#ff453a";
@@ -1858,23 +1869,23 @@
         validMsg.style.color = "#30d158";
         validMsg.textContent = val ? "\u2713 Valid" : "";
         customInp.style.borderColor = val ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
-        window.adamBridge?.setTweak(prefKey, val);
+        if (persist) window.adamBridge?.setTweak(prefKey, val);
         exampleEl.textContent = val ? _dlRenderTemplate(val) + (suffix || "") : "";
         updatePreview();
       }
     };
     customInp.oninput = () => applyCustom(customInp.value);
     customWrap.append(customInp, validMsg);
-    const syncMode = () => {
+    const syncMode = (persist = true) => {
       const custom = customCb.checked;
       ddWrap.style.display = custom ? "none" : "inline-block";
       customWrap.style.display = custom ? "block" : "none";
       resetBtn.style.display = custom || getValue() === presets[0].value ? "none" : "inline-block";
       if (custom) {
-        customInp.value = getValue();
-        applyCustom(customInp.value);
+        if (persist) customInp.value = getValue();
+        applyCustom(customInp.value, persist);
       } else {
-        window.adamBridge?.setTweak(prefKey, getValue());
+        if (persist) window.adamBridge?.setTweak(prefKey, getValue());
         exampleEl.textContent = _dlRenderTemplate(getValue()) + (suffix || "");
         updatePreview();
       }
@@ -1887,7 +1898,7 @@
       updatePreview();
       syncMode();
     };
-    syncMode();
+    syncMode(false);
     topRow.append(ddWrap, customLbl, resetBtn);
     rowWrap.append(topRow, customWrap, exampleEl);
     return rowWrap;
@@ -2945,6 +2956,145 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     }
   }).observe(document.body, { childList: true });
+
+  // src/engine/telemetry-ui.js
+  var FIELD_LINES = [
+    "App version, release channel and how it was installed",
+    "Operating system, version, CPU model and core count, memory size (rounded to a bucket)",
+    "Graphics vendor, screen count, size and scale",
+    "Desktop environment, display server, interface language",
+    "Whether lossless playback is available, and your typical download speed (a range such as 25-100 Mbps)",
+    "Two one-way hashes: one identifies this device (so a reinstall is not counted twice), one this OS user"
+  ];
+  var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine or user name.";
+  function payloadBlock(payload) {
+    const pre = document.createElement("pre");
+    pre.textContent = JSON.stringify(payload, null, 2);
+    pre.style.cssText = FF + "font-family:ui-monospace,monospace;font-size:10.5px;line-height:1.45;color:rgba(255,255,255,0.7);background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;margin:8px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;display:none;";
+    return pre;
+  }
+  function viewDataLink(getPayload, pre) {
+    const a = document.createElement("button");
+    a.textContent = "Show the exact data";
+    a.style.cssText = FF + "background:none;border:none;padding:0;margin-top:8px;color:#fc3c44;font-size:11.5px;cursor:pointer;text-align:left;";
+    a.onclick = async () => {
+      if (pre.style.display === "none") {
+        const d = await window.adamBridge.getTelemetry().catch(() => null);
+        pre.textContent = JSON.stringify(d?.payload ?? getPayload?.() ?? {}, null, 2);
+        pre.style.display = "block";
+        a.textContent = "Hide the exact data";
+      } else {
+        pre.style.display = "none";
+        a.textContent = "Show the exact data";
+      }
+    };
+    return a;
+  }
+  function choiceBtn(text, primary) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.style.cssText = FF + "flex:1;padding:9px 14px;border-radius:9px;font-size:13px;font-weight:600;cursor:pointer;border:0.5px solid " + (primary ? "#fc3c44;background:#fc3c44;color:#fff;" : "rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);");
+    return b;
+  }
+  async function maybeShowTelemetryConsent() {
+    if (window._adamTelemetryConsentShown || !window.adamBridge?.getTelemetry) return;
+    window._adamTelemetryConsentShown = true;
+    const info = await window.adamBridge.getTelemetry().catch(() => null);
+    if (!info?.needsPrompt) {
+      window._adamTelemetryConsentShown = false;
+      return;
+    }
+    const overlay = document.createElement("div");
+    overlay.style.cssText = "position:fixed;inset:0;z-index:2147483600;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center;";
+    const card = document.createElement("div");
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-modal", "true");
+    card.style.cssText = FF + "width:min(460px,92vw);max-height:90vh;overflow:auto;background:#1c1c1e;border:0.5px solid rgba(255,255,255,0.14);border-radius:16px;padding:22px;color:rgba(255,255,255,0.9);box-shadow:0 20px 60px rgba(0,0,0,0.6);";
+    const h = document.createElement("div");
+    h.textContent = "Help improve Adam?";
+    h.style.cssText = "font-size:17px;font-weight:700;margin-bottom:8px;";
+    const intro = document.createElement("div");
+    intro.textContent = "Share anonymous statistics once a day so we can count how many people use Adam and what hardware to optimise for. It is off until you choose.";
+    intro.style.cssText = "font-size:12.5px;line-height:1.5;color:rgba(255,255,255,0.65);margin-bottom:12px;";
+    const list = document.createElement("ul");
+    list.style.cssText = "margin:0 0 10px;padding-left:18px;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.78);";
+    for (const t2 of FIELD_LINES) {
+      const li = document.createElement("li");
+      li.textContent = t2;
+      list.appendChild(li);
+    }
+    const never = document.createElement("div");
+    never.textContent = NEVER_LINE;
+    never.style.cssText = "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);";
+    const pre = payloadBlock(info.payload);
+    const link = viewDataLink(() => info.payload, pre);
+    const foot = document.createElement("div");
+    foot.textContent = "You can change this any time in Settings \u2192 Privacy. Turning it off also asks the server to delete what it holds for this device.";
+    foot.style.cssText = "font-size:11px;line-height:1.5;color:rgba(255,255,255,0.4);margin-top:12px;";
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;margin-top:16px;";
+    const no = choiceBtn("No thanks", false);
+    const yes = choiceBtn("Share anonymous stats", true);
+    const decide = async (granted) => {
+      no.disabled = yes.disabled = true;
+      await window.adamBridge.setTelemetryConsent(granted).catch(() => {
+      });
+      overlay.remove();
+    };
+    no.onclick = () => decide(false);
+    yes.onclick = () => decide(true);
+    row.append(no, yes);
+    card.append(h, intro, list, never, link, pre, foot, row);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    no.focus();
+  }
+  async function buildTelemetrySection() {
+    const { wrap, body } = makeSection("Privacy");
+    const info = await window.adamBridge.getTelemetry().catch(() => null);
+    if (!info?.available) {
+      const note = document.createElement("div");
+      note.textContent = "Off";
+      note.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.5);";
+      body.appendChild(makeRow("Anonymous usage statistics", note, "This build has no statistics server configured, so nothing is ever sent.", true));
+      return wrap;
+    }
+    const toggle = _adamIOSToggle(info.decision === "granted", async (on) => {
+      await window.adamBridge.setTelemetryConsent(on).catch(() => {
+      });
+      if (pre.style.display !== "none") refresh();
+    });
+    body.appendChild(makeRow(
+      "Share anonymous usage statistics",
+      toggle,
+      "Once a day: app version, OS, hardware, screen and download-speed range, and a one-way device id so reinstalls are not counted twice. Turning it off asks the server to delete what it holds for this device.",
+      false
+    ));
+    const pre = payloadBlock(info.payload);
+    const refresh = async () => {
+      const d = await window.adamBridge.getTelemetry().catch(() => null);
+      if (d) pre.textContent = JSON.stringify(d.payload, null, 2);
+    };
+    const view = makeBtn("Show data");
+    view.onclick = async () => {
+      if (pre.style.display === "none") {
+        await refresh();
+        pre.style.display = "block";
+        view.textContent = "Hide data";
+      } else {
+        pre.style.display = "none";
+        view.textContent = "Show data";
+      }
+    };
+    const row = makeRow("What would be sent", view, info.lastPingAt ? `Last sent ${new Date(info.lastPingAt).toLocaleString()}` : "Nothing has been sent yet", true);
+    body.appendChild(row);
+    body.appendChild(pre);
+    return wrap;
+  }
+  setTimeout(() => {
+    maybeShowTelemetryConsent().catch(() => {
+    });
+  }, 6e3);
 
   // src/engine-playback.js
   var _rendererMprisStatus = null;
@@ -5255,6 +5405,24 @@ ${ALL_SVG} { opacity:0 !important; }
     };
     _mvResetScrubberRef = _resetScrubberToLoading;
     const _seekSyncInterval = setInterval(_updateProgress, T().poll);
+    const _teardownEarly = () => {
+      clearInterval(_seekSyncInterval);
+      clearTimeout(_hideTimer);
+      if (_mvResetScrubberRef === _resetScrubberToLoading) _mvResetScrubberRef = null;
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      mkAudio.removeEventListener("volumechange", _syncVolSlider);
+      mvContainer.removeEventListener("mousemove", _showControls);
+      _scrimObs?.disconnect();
+      _scrimResizeObs?.disconnect();
+      _thumbResizeObs?.disconnect();
+      if (nativeVidEl) {
+        nativeVidEl.style.opacity = "";
+        ["waiting", "stalled", "suspend"].forEach((evt) => nativeVidEl.removeEventListener(evt, _nativeVidStopEvt, true));
+      }
+      for (const el2 of [myVid, _subDiv, _bufSpinner, _qualityBtn, _qualityMenu, _mvPlayBtn]) el2.remove();
+      if (_generation === _mvGen) _mvGateOpen = true;
+    };
     console.log(`[Adam MV-V] myVid created in mvContainer; nativeVidEl readyState=${nativeVidEl?.readyState}`);
     const audioMs = new MediaSource();
     const audioBlobUrl = URL.createObjectURL(audioMs);
@@ -5268,6 +5436,7 @@ ${ALL_SVG} { opacity:0 !important; }
     } catch (e) {
       console.warn(`[Adam MV-V] audio MSE sourceopen failed: ${e.message}`);
       if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+      _teardownEarly();
       return;
     }
     URL.revokeObjectURL(audioBlobUrl);
@@ -5576,6 +5745,7 @@ ${ALL_SVG} { opacity:0 !important; }
         }
       }
       if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+      _teardownEarly();
       return;
     }
     URL.revokeObjectURL(msBlobUrl);
@@ -5615,7 +5785,9 @@ ${ALL_SVG} { opacity:0 !important; }
       const base = `${ENGINE}/api/v1/playback/${_sessionId}/vseg`;
       const BUFFER_AHEAD = 12;
       const ms2 = new MediaSource();
-      myVid.src = URL.createObjectURL(ms2);
+      const vsegBlobUrl = URL.createObjectURL(ms2);
+      ms2.addEventListener("sourceopen", () => URL.revokeObjectURL(vsegBlobUrl), { once: true });
+      myVid.src = vsegBlobUrl;
       _bufSpinner.style.display = "block";
       let sb = null;
       let _vsegCodecs = "";
@@ -12194,6 +12366,12 @@ ${ALL_SVG} { opacity:0 !important; }
       dlg.appendChild(scrobbleWrap);
       dlg.appendChild(historyWrap);
       dlg.appendChild(libraryWrap);
+      const privacyWrap = await buildTelemetrySection();
+      if (myGen !== _settingsGen) {
+        _restoreProxy();
+        return;
+      }
+      dlg.appendChild(privacyWrap);
     }
     const COG_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:17%"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.05-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.03-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`;
     const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:19%"><path d="M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z"/></svg>`;

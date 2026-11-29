@@ -8,7 +8,7 @@ import { sidebarOpacityControl } from './src/engine/sidebar-glass.js';
 // their dedicated handlers, never here.
 const _MAIN_OWNED_PREFS = new Set([
     'customCssPath', 'themePalette', 'themePresets', 'themeMode', 'themeAppearance',
-    'themeNavBgAlpha', 'winAcrylic', 'zoomFactor', 'glassBlur', 'glassOpacity', 'bgBlur', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'themeVersion', 'launchAtLogin', 'startMinimized',
+    'themeNavBgAlpha', 'winAcrylic', 'zoomFactor', 'glassBlur', 'glassOpacity', 'bgBlur', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'themeVersion', 'launchAtLogin', 'startMinimized', 'telemetry',
 ]);
 const _tweakKeyRe = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 function _validTweak(k, v) {

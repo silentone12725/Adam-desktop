@@ -33,7 +33,7 @@ export function quoteExecArg(arg) {
     return `"${arg.replace(/(["`$\\])/g, '\\$1')}"`;
 }
 
-// The Exec line of the desktop entry the installer wrote, if any (it carries the right flags, e.g. --no-sandbox).
+// The Exec line of the desktop entry the installer wrote, if any (its command is the installed launcher, which decides on --no-sandbox itself).
 export function installedExec(env = process.env, home = os.homedir(), read = (f) => readFileSync(f, 'utf8')) {
     const dataHome = env.XDG_DATA_HOME || path.join(home, '.local', 'share');
     const dirs = [path.join(dataHome, 'applications'), '/usr/local/share/applications', '/usr/share/applications'];

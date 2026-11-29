@@ -1,6 +1,6 @@
 // EQ file I/O: save/open dialogs for the EQ Studio's EqualizerAPO / JSON import-export.
 import { ipcMain, dialog } from 'electron/main';
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync, statSync } from 'fs';
 import path from 'path';
 
 export function registerEqIpc(deps) {
@@ -18,7 +18,7 @@ export function registerEqIpc(deps) {
             ],
         });
         if (canceled || !filePath) return false;
-        writeFileSync(filePath, content, 'utf8');
+        try { writeFileSync(filePath, content, 'utf8'); } catch { return false; }
         return true;
     });
 
@@ -35,6 +35,10 @@ export function registerEqIpc(deps) {
             ],
         });
         if (canceled || !filePaths.length) return null;
-        return readFileSync(filePaths[0], 'utf8');
+        // A picked file is read whole into the main process and sent to the page: refuse anything larger than a preset file.
+        try {
+            if (statSync(filePaths[0]).size > 5 * 1024 * 1024) return null;
+            return readFileSync(filePaths[0], 'utf8');
+        } catch { return null; }
     });
 }

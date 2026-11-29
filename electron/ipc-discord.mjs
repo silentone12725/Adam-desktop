@@ -101,6 +101,8 @@ export function discordShutdown() {
     discordClearActivity();
     if (_discordReconnectTimer) { clearTimeout(_discordReconnectTimer); _discordReconnectTimer = null; }
     if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
+    _discordReady = false;
+    _discordConnecting = false;
 }
 
 export function registerDiscordIpc(deps) {

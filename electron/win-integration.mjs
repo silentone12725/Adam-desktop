@@ -205,9 +205,10 @@ export function createWinIntegration({ app, getWin, sendCmd, nativeImage }) {
             if (data.position != null) state.positionMs = Math.round(data.position / 1000);
             if (thumbDirty) setThumbar();
             setProgress();
-            // Metadata and status changes go out immediately; bare position ticks at most once a second.
+            // Metadata and status changes go out immediately; bare position ticks at most once a second (a clock that steps
+            // backwards must not hold them back until it catches up).
             const now = Date.now();
-            if (extra.status || extra.metadata || data.seeked || now - lastSmtcPush > 1000) {
+            if (extra.status || extra.metadata || data.seeked || now < lastSmtcPush || now - lastSmtcPush > 1000) {
                 lastSmtcPush = now;
                 pushSmtc(extra);
             }

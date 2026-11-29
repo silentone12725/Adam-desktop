@@ -225,9 +225,14 @@
         }
         const key = `${parsed.type}:${parsed.id}`;
         if (key === this._lastNavKey) return;
-        this._lastNavKey = key;
-        const mk = getMk();
+        let mk = null;
+        try {
+          mk = getMk();
+        } catch (e) {
+          console.warn("[Adam Cache] MusicKit not ready:", e.message);
+        }
         if (!mk) return;
+        this._lastNavKey = key;
         if (parsed.type === "album") {
           this.onAlbumOpen(parsed.id, mk);
         } else if (parsed.type === "playlist") {
@@ -247,7 +252,11 @@
       history.replaceState = wrap(history.replaceState);
       this._popstateHandler = () => onNavigate(location.href);
       window.addEventListener("popstate", this._popstateHandler);
-      onNavigate(location.href);
+      try {
+        onNavigate(location.href);
+      } catch (e) {
+        console.warn("[Adam Cache] navigation hook:", e.message);
+      }
     }
   };
   window._adamSmartCache = new SmartCache();

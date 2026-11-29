@@ -90,6 +90,8 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     setBgBlur:      (b)         => ipcRenderer.send('view:bg-blur', b),
     setTweak:       (k, v)      => ipcRenderer.send('view:tweak', k, v),
     getThemeInfo:      ()         => ipcRenderer.invoke('theme:get-info'),
+    getTelemetry:        ()      => ipcRenderer.invoke('telemetry:describe'),
+    setTelemetryConsent: (granted) => ipcRenderer.invoke('telemetry:set-consent', granted),
     setThemeMode:      (m)        => ipcRenderer.send('theme:set-mode', m),
     setThemePalette:   (k, v)     => ipcRenderer.send('theme:set-palette', k, v),
     resetThemePalette: ()         => ipcRenderer.invoke('theme:reset-palette'),

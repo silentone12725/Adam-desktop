@@ -15,7 +15,7 @@ process.stderr.on('error', (e) => { if (!['EPIPE', 'EIO'].includes(e.code)) thro
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createReadStream, readdirSync, cpSync } from 'fs';
+import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createReadStream, readdirSync, cpSync, copyFileSync } from 'fs';
 import { readFile as readFileAsync } from 'fs/promises';
 import os from 'os';
 import { isatty } from 'tty';
@@ -27,7 +27,7 @@ import { createStartupManager } from './startup.mjs';
 import { detectTrayHost, trayAdvice, parseOsRelease } from './tray.mjs';
 import { purgeTargets, purgeUserData } from './purge.mjs';
 import { resolveThemeMode } from './theme-mode.mjs';
-import { defaultPalette, migrateThemePrefs, sanitizePalette } from './theme-presets.mjs';
+import { defaultPalette, migrateThemePrefs, sanitizePalette, isSafeColor } from './theme-presets.mjs';
 import { writeFileAtomicSync, writeFileAtomic } from './atomic-write.mjs';
 import { ensurePrivateDir, isWithin } from './private-fs.mjs';
 import { parseByteRange } from './range.mjs';
@@ -54,6 +54,9 @@ import { registerLastfmIpc } from './ipc-lastfm.mjs';
 import { registerListenBrainzIpc } from './ipc-listenbrainz.mjs';
 import { registerMprisIpc } from './ipc-mpris.mjs';
 import { registerMiscIpc } from './ipc-misc.mjs';
+import { registerTelemetryIpc } from './ipc-telemetry.mjs';
+import { createLoopbackPin, readFingerprintFile, readPemFile, FINGERPRINT_FILE, PEM_FILE } from './loopback-pin.mjs';
+import { onceFromSender } from './once-from-sender.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -98,17 +101,30 @@ let _storeCache = null;    // in-memory cache to avoid race on rapid writes
 let _storeDirty = false;
 let _storeFlushTimer = null;
 
-async function _storeLoad() {
-    if (_storeCache) return _storeCache;
-    try {
-        const raw = await readFileAsync(STORE_FILE);
-        const enc = safeStorage.isEncryptionAvailable();
-        _storeCache = enc
-            ? JSON.parse(safeStorage.decryptString(raw))
-            : JSON.parse(raw.toString('utf8'));
-        if (migrateStoreKeys(_storeCache)) { _storeDirty = true; _storeFlush(); }
-    } catch { _storeCache = {}; }
-    return _storeCache;
+// One load in flight at a time: the page fires many store reads at start-up, and two overlapping loads would each
+// install their own object, so a write made to the first one was lost when the second replaced it.
+let _storeLoading = null;
+function _storeLoad() {
+    if (_storeCache) return Promise.resolve(_storeCache);
+    _storeLoading ??= (async () => {
+        try {
+            const raw = await readFileAsync(STORE_FILE);
+            const enc = safeStorage.isEncryptionAvailable();
+            _storeCache = enc
+                ? JSON.parse(safeStorage.decryptString(raw))
+                : JSON.parse(raw.toString('utf8'));
+            if (migrateStoreKeys(_storeCache)) { _storeDirty = true; _storeFlush(); }
+        } catch (e) {
+            _storeCache = {};
+            // A file that exists but cannot be read (the keyring not unlocked yet, a torn write) would be replaced by the
+            // empty store on the next flush. Keep the first copy aside so the history is recoverable.
+            if (e?.code !== 'ENOENT') {
+                try { if (!existsSync(`${STORE_FILE}.unreadable`)) copyFileSync(STORE_FILE, `${STORE_FILE}.unreadable`); } catch { /* nothing to keep */ }
+            }
+        }
+        return _storeCache;
+    })().finally(() => { _storeLoading = null; });
+    return _storeLoading;
 }
 
 let _storeWrite = Promise.resolve(); // serialises flushes: two overlapping writes must not interleave
@@ -348,6 +364,10 @@ const _ffDir = app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg')
                               : path.join(__dirname, '..', 'third_party', IS_WIN ? 'ffmpeg-win' : 'ffmpeg');
 
 const ENGINE_DATA_DIR = path.join(CONFIG_DIR, 'engine-data');
+const loopbackPin = createLoopbackPin({
+    readFingerprint: () => readFingerprintFile(ENGINE_DATA_DIR),
+    readPem: () => readPemFile(ENGINE_DATA_DIR),
+});
 const EXPORT_PICKED_FILE = path.join(CONFIG_DIR, 'export-folders.txt');
 const ENGINE_PORT = 20025;
 
@@ -458,6 +478,7 @@ const engineLifecycle = createEngineLifecycle({
         if (!portFree) {
             throw new Error(`Engine port ${ENGINE_PORT} is already in use. Close the other player or service and restart Adam.`);
         }
+        for (const f of [FINGERPRINT_FILE, PEM_FILE]) { try { unlinkSync(path.join(ENGINE_DATA_DIR, f)); } catch {} }
         ensureEngineConfig();
     },
     spawn: () => {
@@ -478,7 +499,7 @@ const engineLifecycle = createEngineLifecycle({
             windowsHide: true,
             // Force Go's pure-Go DNS resolver to avoid CGO getaddrinfo SIGSEGV
             // when the engine makes HTTP requests to Apple's API servers.
-            env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ADAM_EXIT_ON_STDIN_EOF: '1', ...libEnv },
+            env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ADAM_EXIT_ON_STDIN_EOF: '1', ADAM_LOOPBACK_CERT_DIR: ENGINE_DATA_DIR, ...libEnv },
         });
         child.stdin.on('error', () => {}); // a closed pipe (EPIPE) is the engine having already gone
         return child;
@@ -1088,7 +1109,7 @@ function createWindow() {
         showWindow('offline');
     });
 
-    ipcMain.once('app:ui-ready', () => {
+    _onceUiReady(() => {
         clearTimeout(showFallback);
         showWindow('ui-ready');
     });
@@ -1530,7 +1551,7 @@ function createWindow() {
     win.webContents.on('will-navigate', (event, url) => {
         if (_navigationAllowed(url)) return;
         event.preventDefault();
-        if (_httpsHost(url)) shell.openExternal(url);
+        if (_httpsHost(url)) shell.openExternal(url).catch(() => {});
     });
 
     // While something plays, Apple's page asks before it is left (beforeunload). Electron has no dialog for that,
@@ -1743,7 +1764,7 @@ function applyThemeMode() {
 // Auto-authenticate on startup when saved credentials exist but no engine session.
 // Fires once per process after the UI is ready and the engine has had time to emit
 // its initial DRM state. Clears stored credentials if they are rejected.
-ipcMain.once('app:ui-ready', async () => {
+_onceUiReady(async () => {
     try {
         const store = await _storeLoad();
         if (store.drm_password && !_keyringBacked()) {
@@ -1794,13 +1815,16 @@ ipcMain.once('app:ui-ready', async () => {
     }
 });
 
-// JSON request to the local engine (loopback TLS with its own self-signed certificate). Node's
-// fetch cannot skip certificate checks, so this uses https directly. null: engine unreachable.
-function engineRequest(method, urlPath, body) {
+// JSON request to the local engine (loopback TLS with its own self-signed certificate, which is pinned
+// through `ca`). null: engine unreachable or its certificate is not the published one.
+async function engineRequest(method, urlPath, body) {
+    // The engine's published certificate is the only trust anchor: a different certificate on the port fails the handshake.
+    const ca = await loopbackPin.pem();
+    if (!ca) return null;
     return new Promise(resolve => {
         const payload = body === undefined ? null : JSON.stringify(body);
         const req = https.request({
-            host: '127.0.0.1', port: ENGINE_PORT, path: urlPath, method, rejectUnauthorized: false, timeout: 15000,
+            host: '127.0.0.1', port: ENGINE_PORT, path: urlPath, method, ca, timeout: 15000,
             headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {},
         }, res => {
             let data = '';
@@ -1850,6 +1874,11 @@ function _senderAllowed(event, channel) {
     }
     return _MINI_CHANNELS.has(channel) && miniWin && !miniWin.isDestroyed() && wc === miniWin.webContents;
 }
+// app:ui-ready arrives once from the Apple Music page; the same sender rule as every other channel applies.
+function _onceUiReady(fn) {
+    return onceFromSender(ipcMain, 'app:ui-ready', _senderAllowed, fn,
+        (event) => console.warn(`[Adam] ignored app:ui-ready from ${event.senderFrame?.url || 'unknown'}`));
+}
 const _ipcHandle = ipcMain.handle.bind(ipcMain);
 const _ipcOn = ipcMain.on.bind(ipcMain);
 ipcMain.handle = (channel, fn) => _ipcHandle(channel, (event, ...args) => {
@@ -1872,10 +1901,9 @@ ipcMain.on = (channel, fn) => _ipcOn(channel, (event, ...args) => {
 function _str(v, max = 256) { return typeof v === 'string' && v.length > 0 && v.length <= max; }
 function _safeName(v) { return String(v).replace(/[^\w .()-]/g, '_').slice(0, 64) || 'preset'; }
 const _PALETTE_KEYS = new Set(['accent', 'tint', 'bgColor', 'navBg', 'navBorder', 'accentActive', 'appearance']);
-const _COLOR_RE = /^[#a-zA-Z0-9(),.%\s/-]{1,64}$/;
 function _paletteEntryOk(key, value) {
     if (!_PALETTE_KEYS.has(key) || typeof value !== 'string') return false;
-    return key === 'appearance' ? /^[a-z]{1,16}$/.test(value) : _COLOR_RE.test(value);
+    return key === 'appearance' ? /^[a-z]{1,16}$/.test(value) : isSafeColor(value);
 }
 const _STORE_VALUE_MAX = 256 * 1024;   // bytes of JSON per stored value
 const _STORE_KEYS_MAX = 2000;
@@ -1904,6 +1932,7 @@ registerViewIpc({
     applyTweak, resolveThemeModeLocal: _resolveThemeMode,
     applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
+registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
 // ── Acrylic window (Windows) ─────────────────────────────────────────────────
 // The windows that carry the acrylic: the main window and the mini player share the one setting.
 const _acrylicWindows = () => [win, miniWin].filter(w => w && !w.isDestroyed());
@@ -2266,6 +2295,9 @@ function createMiniPlayer() {
         },
     });
     miniWin.setAlwaysOnTop(true, 'floating');
+    // The mini player only ever shows its own page; it must never be taken elsewhere with its preload attached.
+    miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    miniWin.webContents.on('will-navigate', (e) => e.preventDefault());
     if (_acrylicBackend) {
         _applyAcrylicMaterial(miniWin, _acrylicSettings());
         miniWin.webContents.on('did-finish-load', _applyAcrylicPage);
@@ -2499,8 +2531,12 @@ app.whenReady().then(() => {
     // Linux, electron#38749). Scoped strictly to 127.0.0.1: every other host falls
     // through to Chromium's default verification (return -3).
     s.setCertificateVerifyProc((request, callback) => {
-        if (request.hostname === '127.0.0.1') { callback(0); return; } // trust loopback engine
-        callback(-3); // use Chromium's default verification for everything else
+        if (request.hostname !== '127.0.0.1') { callback(-3); return; } // Chromium's default verification for everything else
+        // Only the engine's own certificate (pinned by fingerprint, see loopback-pin.mjs), not any certificate on the loopback interface.
+        loopbackPin.accepts(request.certificate?.data).then((ok) => {
+            if (!ok) console.warn('[Adam] refused a loopback certificate that is not the engine\'s');
+            callback(ok ? 0 : -2);
+        }, () => callback(-2));
     });
 
     // Proxy adam-video://localhost/<path> → http://127.0.0.1:ENGINE_PORT/<path>.
@@ -2668,7 +2704,7 @@ app.whenReady().then(() => {
     // so we defer until ui-ready has fired (listener installed in main.mjs).
     const coldUrl = process.argv.find(isLinkArg);
     if (coldUrl) {
-        ipcMain.once('app:ui-ready', () => {
+        _onceUiReady(() => {
             // Give MusicKit ~2 s to fully initialise after ui-ready before
             // dispatching the navigation so mk.setQueue() has a valid instance.
             setTimeout(() => _dispatchDeepLink(coldUrl), 2000);
