@@ -96,6 +96,15 @@ test('--uninstall --keep-data keeps the DRM session and the web sign-in, and say
     rmSync(h.home, { recursive: true, force: true });
 });
 
+test('--uninstall --delete-data deletes without asking, same as a run with no terminal', () => {
+    const h = fakeHome();
+    const r = uninstall(h, '--delete-data');
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stdout, /Delete them too/);
+    for (const rel of ['.config/adam', '.cache/adam']) assert.equal(existsSync(h.p(rel)), false, rel);
+    rmSync(h.home, { recursive: true, force: true });
+});
+
 test('a symlinked compositor config is cleaned through the link', () => {
     const h = fakeHome();
     const real = h.p('dotfiles/sway-config');

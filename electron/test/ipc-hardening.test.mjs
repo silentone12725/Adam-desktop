@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
+import { isSafeColor } from '../theme-presets.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = readFileSync(path.join(dir, '..', 'main.mjs'), 'utf8');
@@ -30,14 +31,14 @@ function extractConst(src, name) {
 function load(prelude, fns, consts = []) {
     const code = prelude + '\n' + consts.map(c => extractConst(MAIN, c)).join('') +
         fns.map(n => extractFn(MAIN, n)).join('\n') + '\n;globalThis.__ok = true;';
-    const ctx = { URL, JSON, String, Number, Set, Object, console };
+    const ctx = { URL, JSON, String, Number, Set, Object, console, isSafeColor };
     vm.createContext(ctx);
     vm.runInContext(code, ctx);
     return ctx;
 }
 
 const helpers = () => load('', ['_httpsHost', '_str', '_safeName', '_paletteEntryOk', '_storeValueOk', '_navigationAllowed'],
-    ['_PALETTE_KEYS', '_COLOR_RE', '_STORE_VALUE_MAX']);
+    ['_PALETTE_KEYS', '_STORE_VALUE_MAX']);
 
 test('_str accepts only non-empty strings within the limit', () => {
     const { _str } = helpers();
