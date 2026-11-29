@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func clearKeyCache() { keyCache.Range(func(k, _ any) bool { keyCache.Delete(k); return true }) }
+func clearKeyCache() { keyCache = newKeyLRU(maxCachedKeys) }
 
 // ── cacheKeyFor ───────────────────────────────────────────────────────────────
 
@@ -37,7 +37,7 @@ func TestCacheKeyFor_Distinct(t *testing.T) {
 func TestInvalidateKey_RemovesFromCache(t *testing.T) {
 	clearKeyCache()
 	ck := cacheKeyFor("kid-del", "uri-del")
-	keyCache.Store(ck, []byte{0xde, 0xad})
+	keyCache.Store(ck, KeyAndIV{Key: []byte{0xde, 0xad}})
 
 	if _, ok := keyCache.Load(ck); !ok {
 		t.Fatal("pre-condition: key not stored")
@@ -56,7 +56,7 @@ func TestInvalidateKey_NoOpWhenAbsent(t *testing.T) {
 func TestInvalidateKey_Idempotent(t *testing.T) {
 	clearKeyCache()
 	ck := cacheKeyFor("kid-idem", "uri-idem")
-	keyCache.Store(ck, []byte{0x01})
+	keyCache.Store(ck, KeyAndIV{Key: []byte{0x01}})
 
 	InvalidateKey("kid-idem", "uri-idem")
 	InvalidateKey("kid-idem", "uri-idem") // second call — must not panic
@@ -67,13 +67,13 @@ func TestInvalidateKey_Idempotent(t *testing.T) {
 func TestKeyCache_StoreAndLoad(t *testing.T) {
 	clearKeyCache()
 	want := []byte{0xaa, 0xbb, 0xcc}
-	keyCache.Store(cacheKeyFor("kid-pop", "uri-pop"), want)
+	keyCache.Store(cacheKeyFor("kid-pop", "uri-pop"), KeyAndIV{Key: want})
 
 	v, ok := keyCache.Load(cacheKeyFor("kid-pop", "uri-pop"))
 	if !ok {
 		t.Fatal("expected cache hit")
 	}
-	got := v.([]byte)
+	got := v.Key
 	if string(got) != string(want) {
 		t.Fatalf("wrong bytes: got %v, want %v", got, want)
 	}
@@ -90,7 +90,7 @@ func TestAutoInvalidateOnDecryptFailure(t *testing.T) {
 	const uri = "uri-auto"
 
 	// Seed a stale key (as if AcquireKey ran successfully before).
-	keyCache.Store(cacheKeyFor(kid, uri), []byte{0xba, 0xd0, 0x00})
+	keyCache.Store(cacheKeyFor(kid, uri), KeyAndIV{Key: []byte{0xba, 0xd0, 0x00}})
 
 	if _, ok := keyCache.Load(cacheKeyFor(kid, uri)); !ok {
 		t.Fatal("pre-condition: key not in cache")
@@ -107,7 +107,7 @@ func TestAutoInvalidateOnDecryptFailure(t *testing.T) {
 // ── Concurrency ───────────────────────────────────────────────────────────────
 
 func TestKeyCache_ConcurrentSafe(t *testing.T) {
-	// Run with -race to detect data races on the sync.Map.
+	// Run with -race to detect data races on the cache.
 	clearKeyCache()
 	const N = 300
 	var wg sync.WaitGroup
@@ -121,7 +121,7 @@ func TestKeyCache_ConcurrentSafe(t *testing.T) {
 			ck := cacheKeyFor(kid, uri)
 			switch i % 3 {
 			case 0:
-				keyCache.Store(ck, []byte{byte(i)})
+				keyCache.Store(ck, KeyAndIV{Key: []byte{byte(i)}})
 			case 1:
 				keyCache.Load(ck)
 			case 2:
