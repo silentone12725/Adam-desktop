@@ -279,3 +279,17 @@ test('the engine is asked to stop by closing its stdin, and Windows is not kille
     await s3;
     assert.deepEqual(polite.signals, []);
 });
+
+test('onExit runs once the child has closed, so partial output lines can be flushed', async () => {
+    const proc = fakeChild();
+    const events = [];
+    const lifecycle = createEngineLifecycle({
+        prepare: async () => {}, spawn: () => proc, log: noop,
+        onOutput: d => events.push(['out', String(d)]), onExit: () => events.push(['exit']),
+    });
+    await lifecycle.start();
+    proc.stdout.emit('data', Buffer.from('tail'));
+    proc.emit('close', 0, null);
+    assert.deepEqual(events, [['out', 'tail'], ['exit']]);
+    await lifecycle.stop();
+});

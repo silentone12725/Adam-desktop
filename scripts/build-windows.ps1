@@ -192,6 +192,8 @@ try {
 
     # ── 6. Installer ─────────────────────────────────────────────────────────
     Write-Host '[6/6] electron-builder --win'
+    # Build stamp (channel, commit); without bash the app reports its channel as "unknown".
+    if (Get-Command bash -ErrorAction SilentlyContinue) { bash "$PSScriptRoot/stamp-build.sh" } else { Write-Warning 'bash not found: no build stamp' }
     npx electron-builder --win nsis
     if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
 } finally { Pop-Location; Restore-QSo }

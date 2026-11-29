@@ -90,6 +90,7 @@ echo "[4/7] Bundling VLC..."
 # ── 5. electron-builder: produce linux-unpacked ───────────────────────────────
 RES_SRC="$ELECTRON/dist/resources"
 if [ "$SKIP_EB" = "0" ]; then
+    "$REPO/scripts/stamp-build.sh"
     echo "[5/7] electron-builder --dir..."
     # --dir produces linux-unpacked without packaging into an AppImage
     (cd "$ELECTRON" && node_modules/.bin/electron-builder --linux dir)

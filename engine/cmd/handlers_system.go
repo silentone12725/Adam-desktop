@@ -22,6 +22,7 @@ func (s *APIServer) registerSystemRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
 	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
 	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
+	mux.HandleFunc("GET /api/v1/diagnostics", cors(s.handleDiagnostics))
 
 	// Benchmark/diagnostics surface (additive; no effect on playback).
 	// /api/v1/debug/runtime exposes scalar runtime metrics the harness samples

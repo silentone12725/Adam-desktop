@@ -3,6 +3,8 @@ const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, de
 import { spawn, spawnSync, execFileSync, execFile } from 'child_process';
 import { createEngineLifecycle, recoverOrphanEngine, isPortFree } from './engine-lifecycle.mjs';
 import { createMemoryMaintenance, readConfigFromEnv, toMb } from './memory-maintenance.mjs';
+import { createLogger, installConsoleTee, createLineAssembler, createCrashLoopGuard, CRASH_REASONS } from './logfile.mjs';
+import { readBuildInfo } from './diagnostics.mjs';
 
 // Suppress EPIPE so a closed terminal pipe doesn't crash the main process.
 // A terminal that goes away (closed window, SSH drop) surfaces as EPIPE or EIO.
@@ -13,7 +15,7 @@ process.stderr.on('error', (e) => { if (!['EPIPE', 'EIO'].includes(e.code)) thro
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createWriteStream, createReadStream, readdirSync, cpSync } from 'fs';
+import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createReadStream, readdirSync, cpSync } from 'fs';
 import { readFile as readFileAsync } from 'fs/promises';
 import os from 'os';
 import { isatty } from 'tty';
@@ -60,6 +62,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // %APPDATA% on Windows; ~/.config elsewhere (or the Flatpak's own XDG_CONFIG_HOME). See platform.mjs.
 const CONFIG_DIR = migrateLegacyConfig(configRoot(), 'adam');
 const PREF_FILE  = path.join(CONFIG_DIR, 'electron-prefs.json');
+
+// The rolling diagnostic log starts before anything else (engine preparation, window, DRM), so a failure
+// in any of them is diagnosable. It is always on, started from a launcher or a terminal: records are
+// sanitized as they are written. Everything printed with console.* reaches it through the shared tee.
+const BUILD_INFO = readBuildInfo(__dirname, { packaged: app.isPackaged, version: app.getVersion() });
+const logger = createLogger({
+    dir: path.join(CONFIG_DIR, 'logs'),
+    meta: { version: BUILD_INFO.version, channel: BUILD_INFO.channel },
+});
+installConsoleTee(logger);
 
 // Chromium's profile lives in its own subfolder so it doesn't mix with our prefs/drm data. This must
 // run before the app is ready (and before the single-instance lock): set later, part of the profile
@@ -339,9 +351,9 @@ const ENGINE_DATA_DIR = path.join(CONFIG_DIR, 'engine-data');
 const EXPORT_PICKED_FILE = path.join(CONFIG_DIR, 'export-folders.txt');
 const ENGINE_PORT = 20025;
 
-// Debug output (verbose renderer logging and a log file) is on whenever the app was started
-// from a terminal, where someone can read it, or with ADAM_DEBUG=1. A launcher-started app has
-// no terminal and stays quiet. There is no setting for it.
+// Debug output (verbose renderer logging in the terminal and in the log) is on whenever the app was
+// started from a terminal, where someone can read it, or with ADAM_DEBUG=1. The log file itself is
+// always on (see logger above); this only decides how chatty the page is. There is no setting for it.
 const DEBUG_OUTPUT = process.env.ADAM_DEBUG === '1' || [0, 1, 2].some((fd) => { try { return isatty(fd); } catch { return false; } });
 
 // ── User DRM dir setup ────────────────────────────────────────────────────────
@@ -421,6 +433,8 @@ function drmFilesDirPath() {
         : path.join(__dirname, '..', 'drm', 'files');
 }
 
+const engineOut = createLineAssembler((line) => console.log('[engine]', line));
+const engineErr = createLineAssembler((line) => console.error('[engine]', line));
 const engineLifecycle = createEngineLifecycle({
     isQuitting: () => isQuitting,
     prepare: async () => {
@@ -470,8 +484,11 @@ const engineLifecycle = createEngineLifecycle({
         return child;
     },
     killDelay: 3000, // allow normal VLC teardown before forced termination
-    onOutput: data => console.log('[engine]', data.toString().trimEnd()),
-    onStderr: data => console.error('[engine]', data.toString().trimEnd()),
+    // Output arrives in arbitrary chunks; a line is logged only once complete, so a credential is never
+    // split across two records. Partial lines are flushed through the same path when the process closes.
+    onOutput: data => engineOut.push(data),
+    onStderr: data => engineErr.push(data),
+    onExit: () => { engineOut.flush(); engineErr.flush(); },
     onError: error => {
         console.error('[Adam] Engine startup failed:', error.message);
         // A missing binary is not fatal: the renderer falls back to the Apple CDN without the engine.
@@ -897,37 +914,25 @@ async function refreshBlurBg() {
     if (url) _injectBlurLayer(win, url);
 }
 
-// Debug logs kept in CONFIG_DIR/logs; older ones are pruned.
-const DEBUG_LOGS_KEPT = 10;
-
-function pruneDebugLogs(logsDir) {
+// The per-launch debug-*.log files this replaced held unsanitized text; remove what is left of them.
+function removeLegacyDebugLogs(logsDir) {
     try {
-        const old = readdirSync(logsDir).filter(f => /^debug-.*\.log$/.test(f)).sort().reverse().slice(DEBUG_LOGS_KEPT);
-        for (const f of old) { try { unlinkSync(path.join(logsDir, f)); } catch {} }
+        for (const f of readdirSync(logsDir)) if (/^debug-.*\.log$/.test(f)) { try { unlinkSync(path.join(logsDir, f)); } catch {} }
     } catch {}
 }
 
-// The page logs a lot (playback positions, MusicKit state). All of it goes to the debug log file;
-// the terminal only shows its warnings and errors unless ADAM_DEBUG=1.
+// The page logs a lot (playback positions, MusicKit state). Warnings and errors always reach the log; the
+// rest only when debug output is on, where it also reaches the terminal (with ADAM_DEBUG=1 for all of it).
 const PAGE_LEVELS = ['verbose', 'info', 'warning', 'error'];
 function pageLogLevel(event) {
     const l = event.level;
     return typeof l === 'number' ? PAGE_LEVELS[l] ?? 'info' : l || 'info';
 }
 
-let _debugLogStream = null;
+const renderCrashLoop = createCrashLoopGuard({ limit: 3, windowMs: 60_000 });
+
 function setupDebugLogging(win) {
-    if (!DEBUG_OUTPUT && !process.env.ADAM_DEVTOOLS) return;
-    const logsDir = path.join(CONFIG_DIR, 'logs');
-    ensurePrivateDir(logsDir);
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const logStream = _debugLogStream = createWriteStream(path.join(logsDir, `debug-${stamp}.log`), { mode: 0o600 });
-    pruneDebugLogs(logsDir);
-    const _write = (tag, args) => { if (!logStream.writableEnded) logStream.write(`[${new Date().toISOString()}] ${tag} ${args.join(' ')}\n`); };
-    const origLog = console.log, origError = console.error, origWarn = console.warn;
-    console.log   = (...a) => { origLog(...a);   _write('LOG  ', a); };
-    console.error = (...a) => { origError(...a); _write('ERROR', a); };
-    console.warn  = (...a) => { origWarn(...a);  _write('WARN ', a); };
+    removeLegacyDebugLogs(path.join(CONFIG_DIR, 'logs'));
     // A DevTools window is only opened on request (ADAM_DEVTOOLS); debug output alone must not
     // pop up a window every time the app is started from a terminal.
     if (process.env.ADAM_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
@@ -936,10 +941,23 @@ function setupDebugLogging(win) {
         const msg = event.message ?? event;
         if (typeof msg !== 'string') return;
         const level = pageLogLevel(event);
-        _write(level === 'error' ? 'ERROR' : level === 'warning' ? 'WARN ' : 'PAGE ', ['[renderer]', msg]);
-        if (verbosePage) origLog('[renderer]', msg);
-        else if (level === 'error') origError('[renderer]', msg);
-        else if (level === 'warning') origWarn('[renderer]', msg);
+        if (level === 'error') logger.log('error', 'page', msg);
+        else if (level === 'warning') logger.log('warn', 'page', msg);
+        else if (DEBUG_OUTPUT) logger.log(level === 'verbose' ? 'debug' : 'info', 'page', msg);
+        // The terminal copy is separate from the log record: the tee only sees console.* calls.
+        if (!DEBUG_OUTPUT && !process.env.ADAM_DEVTOOLS) return;
+        if (verbosePage) process.stdout.write(`[renderer] ${msg}\n`);
+        else if (level === 'error') process.stderr.write(`[renderer] ${msg}\n`);
+        else if (level === 'warning') process.stderr.write(`[renderer] ${msg}\n`);
+    });
+    win.webContents.on('render-process-gone', (_e, details) => {
+        const reason = details?.reason;
+        if (!CRASH_REASONS.has(reason)) {
+            logger.log('info', 'electron', `render process gone (${reason}, exit ${details?.exitCode})`);
+            return;
+        }
+        logger.log('error', 'electron', `render process gone (${reason}, exit ${details?.exitCode})`);
+        if (renderCrashLoop.record()) logger.log('error', 'electron', 'render process crash loop: 3 crashes within 60 s');
     });
 }
 
@@ -1074,8 +1092,8 @@ function createWindow() {
         clearTimeout(showFallback);
         showWindow('ui-ready');
     });
-    // Debug logging: on when started from a terminal or with ADAM_DEBUG=1; DevTools only with
-    // ADAM_DEVTOOLS (see DEBUG_OUTPUT).
+    // The page's warnings and errors always reach the log; the rest, and a terminal copy, only with debug
+    // output (see DEBUG_OUTPUT). DevTools only with ADAM_DEVTOOLS.
     setupDebugLogging(win);
 
     // Prefer bundles from resourcesPath (outside ASAR) so they can be updated
@@ -1956,8 +1974,14 @@ process.on('uncaughtException', (err) => {
     }
     // Re-throw anything unrelated to D-Bus / X11.
     console.error('Uncaught exception:', err);
+    // Fatal records go to crash.log synchronously, never through the async file.
+    logger.fatal(`Uncaught exception: ${err?.stack ?? err}`);
     try { _storeFlushSync(); releaseResources(); } catch (_) {}
     app.exit(1); // the engine's stdin closes with this process and it stops itself
+});
+
+process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled rejection:', reason instanceof Error ? (reason.stack ?? reason.message) : reason);
 });
 
 // Properly release the D-Bus service name before nulling the player.
@@ -2691,7 +2715,6 @@ function releaseResources() {
             if (/^\..+\.part$/.test(name)) { try { unlinkSync(path.join(FAIRPLAY_LIB64, name)); } catch (_) {} }
         }
     } catch (_) { /* no library directory yet */ }
-    try { _debugLogStream?.end(); } catch (_) {}
 }
 
 // Quit through before-quit (which flushes state and stops the engine) on a signal; if that stalls,
@@ -2715,6 +2738,7 @@ app.on('before-quit', (e) => {
     if (isQuitting) return; // prevent re-entry from the app.quit() we call below
     e.preventDefault();
     isQuitting = true;
+    void logger.flush();
     // Ask the renderer to flush its in-memory resume state to IPC immediately.
     // We then wait 300ms for the IPC round-trip + store update to land before
     // sync-writing to disk and really quitting.
@@ -2729,6 +2753,7 @@ app.on('before-quit', (e) => {
         await Promise.race([part.cookies.flushStore().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
         await stopEngine();
         releaseResources();
+        await Promise.race([logger.close(), new Promise(r => setTimeout(r, 1000))]);
         // Cleanup is complete: the web player's unload handlers must not be able to veto the quit
         // and leave a window open with a stopped engine.
         app.exit(0);
