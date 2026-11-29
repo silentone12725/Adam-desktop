@@ -136,6 +136,9 @@ func (s *APIServer) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// sseWriteTimeout bounds one event-stream write; the 30 s heartbeat keeps a healthy client well inside it.
+const sseWriteTimeout = 20 * time.Second
+
 func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -146,6 +149,10 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	fl.Flush()
+	// The server has no WriteTimeout (a stream is meant to be long-lived), so a client that stops reading would
+	// block a write, and this goroutine with its subscription, until the kernel gives up on the connection.
+	// Each frame gets its own deadline instead; a write that cannot finish ends the stream.
+	rc := http.NewResponseController(w)
 
 	// Parse Last-Event-ID sent by reconnecting clients.
 	var replayAfter int64 = -1 // -1 = first-time connect; skip replay
@@ -179,7 +186,7 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// Helper: marshal data → raw bytes → wrap in envelope → write SSE frame.
 	// json.RawMessage avoids a second encode of the payload bytes.
 	// isSnapshot=true adds reason + snapshot flag to meta; false omits both.
-	writeEv := func(id int64, typ string, data any, gen uint64, isSnapshot bool, reason EpochReason) {
+	writeEv := func(id int64, typ string, data any, gen uint64, isSnapshot bool, reason EpochReason) error {
 		raw, _ := json.Marshal(data)
 		meta := envelopeMeta{ID: id, Generation: gen}
 		if isSnapshot {
@@ -187,8 +194,12 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 			meta.Snapshot = true
 		}
 		env, _ := json.Marshal(wireEnvelope{Meta: meta, Payload: raw})
-		fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", id, typ, env)
+		_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", id, typ, env); err != nil {
+			return err
+		}
 		fl.Flush()
+		return nil
 	}
 
 	// The snapshot's id is taken before its state is read. A client treats every event with an id at or below the
@@ -224,7 +235,7 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	if s.scheduler != nil {
 		snapshotState["prefetch"] = s.scheduler.Stats()
 	}
-	writeEv(snapshotID, "engine.snapshot", map[string]any{
+	_ = writeEv(snapshotID, "engine.snapshot", map[string]any{
 		"version":  1,
 		"snapshot": snapshotState,
 	}, epochInfo.Generation, true, epochInfo.Reason)
@@ -233,7 +244,7 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// silently applying an incomplete delta replay.
 	if replayTruncated {
 		oldest, newest := s.events.ringBounds()
-		writeEv(s.events.nextID(), "replay.truncated", map[string]any{
+		_ = writeEv(s.events.nextID(), "replay.truncated", map[string]any{
 			"requestedAfter":  replayAfter,
 			"oldestAvailable": oldest,
 			"newestAvailable": newest,
@@ -244,7 +255,9 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 		// Replayed events carry their original generation so the client can
 		// order them relative to the current snapshot.
 		for _, ev := range replayEvents {
-			writeEv(ev.ID, ev.Type, ev.Data, ev.Generation, false, "")
+			if writeEv(ev.ID, ev.Type, ev.Data, ev.Generation, false, "") != nil {
+				return
+			}
 		}
 	}
 
@@ -264,19 +277,23 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 			// Generation is read fresh, not from the snapshot captured at connect time: this
 			// loop can run for hours, and a ping/lagged event emitted after the epoch has
 			// since advanced must carry the current generation, the same as any bus event.
-			writeEv(s.events.nextID(), "ping", map[string]int64{"ts": time.Now().UnixMilli()}, s.epoch.Current().Generation, false, "")
+			if writeEv(s.events.nextID(), "ping", map[string]int64{"ts": time.Now().UnixMilli()}, s.epoch.Current().Generation, false, "") != nil {
+				return
+			}
 		case ev, ok := <-ch:
 			if !ok {
 				// The bus closed this subscription because the client fell behind (it
 				// is never closed for any other reason while the request is live).
 				if r.Context().Err() == nil {
-					writeEv(s.events.nextID(), "stream.lagged", map[string]string{
+					_ = writeEv(s.events.nextID(), "stream.lagged", map[string]string{
 						"reason": "slow_consumer", "action": "reconnect with Last-Event-ID",
 					}, s.epoch.Current().Generation, false, "")
 				}
 				return
 			}
-			writeEv(ev.ID, ev.Type, ev.Data, ev.Generation, false, "")
+			if writeEv(ev.ID, ev.Type, ev.Data, ev.Generation, false, "") != nil {
+				return
+			}
 		}
 	}
 }

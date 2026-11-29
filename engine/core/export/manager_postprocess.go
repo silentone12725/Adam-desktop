@@ -8,14 +8,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"engine/utils/ampapi"
 	"engine/utils/lyrics"
 )
 
 // fetchMVLyrics fetches TTML lyrics for a music video, embeds a subtitle track
 // into tmpPath if possible, and returns the sidecar string in the requested format.
 func fetchMVLyrics(ctx context.Context, sf, assetID, lang, token, mut, tmpPath string, opts ExportOptions) string {
-	ttml, lerr := lyrics.GetContext(ctx, sf, assetID, opts.LrcType, lang, "ttml", token, mut)
+	ttml, lerr := getLyrics(ctx, sf, assetID, opts.LrcType, lang, "ttml", token, mut)
 	if lerr != nil || ttml == "" {
 		return ""
 	}
@@ -69,7 +68,7 @@ func (m *Manager) runPostProcess(ctx context.Context, req ExportRequest, job *Ex
 		if req.Capabilities.Video {
 			lrcStr = fetchMVLyrics(ctx, sf, req.AssetID, lang, req.Token, req.MUT, tmpPath, req.Options)
 		} else {
-			lrcStr, _ = lyrics.GetContext(ctx,
+			lrcStr, _ = getLyrics(ctx,
 				sf, req.AssetID,
 				req.Options.LrcType, lang, req.Options.LrcFormat,
 				req.Token, req.MUT,
@@ -138,7 +137,7 @@ func (m *Manager) expandCollection(ctx context.Context, req ExportRequest, job *
 		return false
 	}
 	if req.Capabilities.LibraryPlaylist {
-		tracks, err := ampapi.GetLibraryPlaylistTracksContext(ctx, req.AssetID, lang, req.Token, req.MUT)
+		tracks, err := getLibraryPlaylistTracks(ctx, req.AssetID, lang, req.Token, req.MUT)
 		if err != nil || len(tracks.Data) == 0 {
 			m.fail(job, notFoundErr(fmt.Sprintf("library playlist %s", req.AssetID), err))
 			return true
@@ -158,7 +157,7 @@ func (m *Manager) expandCollection(ctx context.Context, req ExportRequest, job *
 			m.Enqueue(trackReq) //nolint:errcheck
 		}
 	} else {
-		pl, err := ampapi.GetPlaylistRespContext(ctx, sf, req.AssetID, lang, req.Token, req.MUT)
+		pl, err := getPlaylistResp(ctx, sf, req.AssetID, lang, req.Token, req.MUT)
 		if err != nil || len(pl.Data) == 0 || len(pl.Data[0].Relationships.Tracks.Data) == 0 {
 			m.fail(job, notFoundErr(fmt.Sprintf("playlist %s", req.AssetID), err))
 			return true

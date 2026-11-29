@@ -3,8 +3,6 @@ package export
 import (
 	"context"
 	"fmt"
-
-	"engine/utils/ampapi"
 )
 
 // resolvedAttrs holds normalized track metadata populated from either the
@@ -32,7 +30,7 @@ func notFoundErr(what string, err error) error {
 
 // fetchVideoAttrs resolves track metadata from the music-video API.
 func fetchVideoAttrs(ctx context.Context, sf, assetID, lang, token string, opts ExportOptions) (resolvedAttrs, error) {
-	mv, err := ampapi.GetMusicVideoRespContext(ctx, sf, assetID, lang, token)
+	mv, err := getMusicVideoResp(ctx, sf, assetID, lang, token)
 	if err != nil || len(mv.Data) == 0 {
 		return resolvedAttrs{}, notFoundErr(fmt.Sprintf("music video %s in %s", assetID, sf), err)
 	}
@@ -68,9 +66,9 @@ func fetchVideoAttrs(ctx context.Context, sf, assetID, lang, token string, opts 
 // (caller should return immediately), (attrs, false, nil) on success,
 // or (zero, false, err) on failure.
 func (m *Manager) fetchSongAttrsOrExpand(ctx context.Context, sf string, req ExportRequest, job *ExportJob, lang string) (resolvedAttrs, bool, error) {
-	song, err := ampapi.GetSongRespContext(ctx, sf, req.AssetID, lang, req.Token)
+	song, err := getSongResp(ctx, sf, req.AssetID, lang, req.Token)
 	if err != nil || len(song.Data) == 0 {
-		album, aerr := ampapi.GetAlbumRespContext(ctx, sf, req.AssetID, lang, req.Token)
+		album, aerr := getAlbumResp(ctx, sf, req.AssetID, lang, req.Token)
 		if aerr == nil && len(album.Data) > 0 && len(album.Data[0].Relationships.Tracks.Data) > 0 {
 			for _, track := range album.Data[0].Relationships.Tracks.Data {
 				if track.Type != "songs" && track.Type != "music-videos" {

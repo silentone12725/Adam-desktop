@@ -3,15 +3,34 @@ package library
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
+
+	"engine/internal/safehttp"
 
 	"github.com/go-resty/resty/v2"
 )
 
-const (
-	apiBase   = "https://amp-api.music.apple.com"
-	pageLimit = 100
-)
+const pageLimit = 100
+
+// apiBase is a variable only so a test can point the client at a local server; nothing else assigns it.
+var apiBase = "https://amp-api.music.apple.com"
+
+// userTokenHeader carries the Media User Token. safehttp strips Authorization, Cookie and the other Apple
+// token headers on a cross-host redirect, but this client's header name is not in its list.
+const userTokenHeader = "Music-User-Token"
+
+// followRedirect applies the engine-wide redirect policy and also keeps this client's own token header on the
+// host it was meant for.
+func followRedirect(req *http.Request, via []*http.Request) error {
+	if err := safehttp.CheckRedirect(req, via); err != nil {
+		return err
+	}
+	if req.URL.Host != via[0].URL.Host {
+		req.Header.Del(userTokenHeader)
+	}
+	return nil
+}
 
 // FetchPlaylistTracksOnce fetches one playlist's track list directly from the
 // Apple Music API without a full sync. Used as a live fallback when a
@@ -20,7 +39,8 @@ func FetchPlaylistTracksOnce(ctx context.Context, token, mut, playlistID string)
 	c := resty.New().
 		SetBaseURL(apiBase).
 		SetHeader("Authorization", "Bearer "+token).
-		SetHeader("Music-User-Token", mut)
+		SetHeader(userTokenHeader, mut).
+		SetRedirectPolicy(resty.RedirectPolicyFunc(followRedirect))
 	return fetchPlaylistTracks(ctx, c, playlistID)
 }
 

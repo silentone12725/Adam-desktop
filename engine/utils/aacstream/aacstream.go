@@ -237,8 +237,8 @@ func WarmLicensePool(ctx context.Context) {
 // same track (e.g. pause → resume), mirroring Android's PlayerPlaybackCertManager
 // which persists the FPS Application Certificate across sessions.
 // The cache is process-scoped and never written to disk; keys survive only for
-// the engine process lifetime.
-var keyCache sync.Map // string → []byte
+// the engine process lifetime, and it holds at most maxCachedKeys (least recently used go first).
+var keyCache = newKeyLRU(maxCachedKeys)
 
 // cacheKeyFor builds the cache lookup key from the content-key identifiers.
 func cacheKeyFor(kidBase64, uriPrefix string) string { return kidBase64 + "\x00" + uriPrefix }
@@ -268,7 +268,7 @@ func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoke
 	}
 	for {
 		if v, ok := keyCache.Load(ck); ok {
-			return v.(KeyAndIV), nil
+			return v, nil
 		}
 		// One licence request per key: playback, a prefetch and an export opening the same track together
 		// would otherwise each ask Apple for the same key.

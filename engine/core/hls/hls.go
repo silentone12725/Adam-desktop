@@ -10,6 +10,7 @@ package hls
 import (
 	"bytes"
 	"context"
+	"engine/internal/safehttp"
 	"fmt"
 	"io"
 	"log"
@@ -507,7 +508,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		startSec, len(m.SegmentURLs), len(m.SegmentDurations), idx, cumulative,
 		func() string {
 			if len(out) > 1 {
-				return out[1]
+				return safehttp.RedactURL(out[1])
 			}
 			return "(none)"
 		}())
@@ -616,7 +617,7 @@ func parseMedia(rawURL string, body []byte) (*Media, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -775,7 +776,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -796,7 +797,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		}
 		if med.FileURL == "" {
 			if seg.Limit <= 0 {
-				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", rawURL)
+				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", safehttp.RedactURL(rawURL))
 			}
 			u, err := base.Parse(seg.URI)
 			if err != nil {
@@ -813,7 +814,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 	}
 
 	if med.FileURL == "" {
-		return nil, fmt.Errorf("cbcs: no segments in playlist %s", rawURL)
+		return nil, fmt.Errorf("cbcs: no segments in playlist %s", safehttp.RedactURL(rawURL))
 	}
 	return med, nil
 }
@@ -850,7 +851,8 @@ func fetch(ctx context.Context, rawURL string) ([]byte, error) {
 // READ_TIMEOUT 2 s, then retry). 15 s is a conservative equivalent that still
 // bounds the hang, matching the pattern already used for artwork in apiserver.go.
 var playlistClient = &http.Client{
-	Timeout: 15 * time.Second,
+	Timeout:       15 * time.Second,
+	CheckRedirect: safehttp.CheckRedirect,
 	Transport: &http.Transport{
 		MaxIdleConns:        20,
 		IdleConnTimeout:     30 * time.Second,
@@ -873,7 +875,7 @@ func fetchWithHeaders(ctx context.Context, rawURL string, headers map[string]str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, rawURL)
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, safehttp.RedactURL(rawURL))
 	}
 	// A 1 MB cap for a playlist. Reading one byte past it tells a playlist that is too large from one that ends
 	// there: cutting it off silently would parse as a shorter track instead of failing.
@@ -883,7 +885,7 @@ func fetchWithHeaders(ctx context.Context, rawURL string, headers map[string]str
 		return nil, err
 	}
 	if len(body) > maxPlaylist {
-		return nil, fmt.Errorf("playlist at %s is larger than %d bytes", rawURL, maxPlaylist)
+		return nil, fmt.Errorf("playlist at %s is larger than %d bytes", safehttp.RedactURL(rawURL), maxPlaylist)
 	}
 	return body, nil
 }

@@ -830,6 +830,19 @@ func (s *APIServer) Start() error {
 		}
 		return fmt.Errorf("TLS setup failed: %w", err)
 	}
+	// The process that started the engine pins this certificate, so the files must exist before the first
+	// handshake can complete (ServeTLS below is what starts answering them).
+	if dir := os.Getenv(loopbackCertDirEnv); dir != "" {
+		if err := publishLoopbackCert(dir, tlsCfg); err != nil {
+			slog.Error("cannot publish the loopback certificate", "dir", dir, "err", err)
+			l.Close()
+			if s.sessionLock != nil {
+				s.sessionLock.Release()
+				s.sessionLock = nil
+			}
+			return fmt.Errorf("publish loopback certificate: %w", err)
+		}
+	}
 	s.tlsSrv = &http.Server{
 		Handler:           s.srv.Handler,
 		ReadHeaderTimeout: 10 * time.Second,

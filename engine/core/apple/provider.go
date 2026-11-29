@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"engine/internal/safehttp"
 	"errors"
 	"fmt"
 	"io"
@@ -40,7 +41,7 @@ import (
 // A 30s timeout guards against a hung Apple server blocking engine.Open
 // indefinitely.  Requests also carry the caller's context, so explicit
 // cancellation still works before the 30s deadline.
-var webplaybackClient = &http.Client{Timeout: 30 * time.Second}
+var webplaybackClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: safehttp.CheckRedirect}
 
 // AssetFlavor identifies the DRM family and bitrate of a webplayback asset.
 // The naming convention is "<id>:<enc><bitrate>" where enc is:
@@ -278,7 +279,7 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 	}
 
 	log.Printf("[mv] assetID=%s masterURL=%s nVariants=%d videoHeights=%v",
-		req.AssetID, masterURL, len(master.Variants), master.VideoHeights())
+		req.AssetID, safehttp.RedactURL(masterURL), len(master.Variants), master.VideoHeights())
 
 	audioURL, err := master.SelectAudioVariant(req.MVAudioPriorities)
 	if err != nil {
@@ -414,7 +415,7 @@ func makeSeekableTrackOpenerWithAuth(
 		vlog.Printf("[apple] %s: media playlist OK nSegs=%d enc=%v", kind, len(med.SegmentURLs), med.Encryption != nil)
 		var dec pipeline.Decryptor
 		if med.Encryption == nil {
-			log.Printf("[apple] %s %s: enc=nil → passthrough (no content-level encryption detected)", kind, playlistURL)
+			log.Printf("[apple] %s %s: enc=nil → passthrough (no content-level encryption detected)", kind, safehttp.RedactURL(playlistURL))
 			dec = fairplay.PassthroughDecryptor()
 		} else {
 			vlog.Printf("[apple] %s %s: enc detected prefix=%q → acquiring licence", kind, playlistURL, med.Encryption.URIPrefix)
@@ -577,6 +578,13 @@ func rememberRefusal(assetID string, height int) {
 		}
 	}
 	refusals.Store(assetID, refusal{height: height, at: time.Now()})
+	// Entries are otherwise dropped only when the same video is opened again; sweep the ones that will never be.
+	refusals.Range(func(k, v any) bool {
+		if time.Since(v.(refusal).at) > refusalTTL {
+			refusals.Delete(k)
+		}
+		return true
+	})
 }
 
 // capByRefusal lowers a requested maximum height to just below one whose licence was refused for this video recently.

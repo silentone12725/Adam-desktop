@@ -3,6 +3,7 @@ package lyrics
 import (
 	"context"
 	"encoding/json"
+	"engine/internal/safehttp"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +17,7 @@ import (
 	"github.com/beevik/etree"
 )
 
-var lyricsClient = &http.Client{Timeout: 15 * time.Second}
+var lyricsClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: safehttp.CheckRedirect}
 
 type SongLyrics struct {
 	Data []struct {
@@ -310,7 +311,7 @@ func findTransText(itunesMeta *etree.Element, key string) string {
 	if tr == nil {
 		return ""
 	}
-	node := textFor(tr, "//", key)
+	node := textFor(tr, ".//", key)
 	if node == nil {
 		return ""
 	}
@@ -535,7 +536,7 @@ func buildSyllabicAnnotations(itunesMeta *etree.Element, key, transBeginTime str
 	// Translation (single text string).
 	if trs := itunesMeta.FindElement("translations"); trs != nil {
 		if tr := trs.FindElement("translation"); tr != nil {
-			if node := textFor(tr, "//", key); node != nil {
+			if node := textFor(tr, ".//", key); node != nil {
 				var transTxt string
 				if a := node.SelectAttr("text"); a != nil {
 					transTxt = a.Value

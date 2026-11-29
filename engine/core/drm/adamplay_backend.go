@@ -9,6 +9,15 @@ package drm
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
+
+// Overwrites a NUL-terminated secret before it is freed. The volatile stores cannot be dropped as dead stores,
+// and unlike explicit_bzero this exists on mingw too.
+static void adamplay_wipe(const char *s) {
+    if (!s) return;
+    volatile char *p = (volatile char *)s;
+    for (size_t n = strlen(s); n > 0; n--) *p++ = 0;
+}
 
 // ── drm_client.h declarations ───────────────────────────────────────────────
 
@@ -261,10 +270,13 @@ func (b *adamplayBackend) Start(ctx context.Context, cfg BackendConfig) error {
 	// Clean up strings
 	C.free(unsafe.Pointer(cBaseDir))
 	C.free(unsafe.Pointer(cDeviceInfo))
+	// The C copies are wiped before they are freed. The Go strings they were made from are immutable and cannot be.
 	if drmConfig.username != nil {
+		C.adamplay_wipe(drmConfig.username)
 		C.free(unsafe.Pointer(drmConfig.username))
 	}
 	if drmConfig.password != nil {
+		C.adamplay_wipe(drmConfig.password)
 		C.free(unsafe.Pointer(drmConfig.password))
 	}
 
@@ -383,6 +395,8 @@ func (b *adamplayBackend) runHybrisInit(baseDir, lib64Dir, hybrisLinkerDir strin
 	C.free(unsafe.Pointer(cBase))
 	C.free(unsafe.Pointer(cLib64b))
 	if cFPUser != nil {
+		C.adamplay_wipe(cFPUser)
+		C.adamplay_wipe(cFPPass)
 		C.free(unsafe.Pointer(cFPUser))
 		C.free(unsafe.Pointer(cFPPass))
 	}
