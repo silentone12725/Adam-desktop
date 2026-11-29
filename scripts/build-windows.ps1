@@ -54,7 +54,13 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 
 # cgo cannot take -I/-L paths containing spaces, so reach everything through spaceless junctions.
 $Link = Join-Path $env:TEMP 'adam-build'
-if (Test-Path $Link) { Remove-Item -Recurse -Force $Link }
+if (Test-Path $Link) {
+    # A previous run left junctions to the VLC folder and to drm\ here. Remove-Item -Recurse can follow a junction
+    # and delete the target's contents (reported for Windows PowerShell 5.1), so drop the links themselves first.
+    Get-ChildItem $Link -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } |
+        ForEach-Object { cmd /c rmdir "`"$($_.FullName)`"" | Out-Null }
+    Remove-Item -Recurse -Force $Link
+}
 New-Item -ItemType Directory $Link | Out-Null
 cmd /c mklink /J "$Link\vlc" "$VlcDir" | Out-Null
 cmd /c mklink /J "$Link\drm" "$Repo\drm" | Out-Null

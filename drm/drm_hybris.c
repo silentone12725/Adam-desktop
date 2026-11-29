@@ -198,29 +198,65 @@ extern void curl_slist_free_all(void *list);
 typedef size_t (*curl_wfn_t)(char *, size_t, size_t, void *);
 typedef int (*curl_setopt_fn_t)(void *, int, ...);
 
-#define MAX_WPATCHERS 256
+/* The watcher table grows in chunks so that a live handle never shares a slot with another: the first chunk is static,
+ * later ones are allocated on demand and never moved or freed, because a slot's address is handed to libcurl as WRITEDATA
+ * and must stay valid for the life of the process. Past WP_MAX_CHUNKS live handles a new handle is simply not patched
+ * (its callbacks run unmodified), which is logged, instead of taking over another handle's slot. */
+#define WP_CHUNK      256
+#define WP_MAX_CHUNKS 16
 typedef struct {
     void *handle;
     curl_wfn_t orig_fn;
     void *orig_ud;
     int shimmed;
 } watcher_t;
-static watcher_t g_wp[MAX_WPATCHERS];
-static unsigned g_wp_next = 0;
+static watcher_t g_wp0[WP_CHUNK];
+static watcher_t *g_wp_chunks[WP_MAX_CHUNKS] = {g_wp0};
+static unsigned g_wp_nchunks = 1;
+static int g_wp_full_logged = 0;
 static pthread_mutex_t g_wp_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* Caller holds g_wp_lock. Slots are recycled round-robin once the table is full,
- * so a long session of short-lived handles never exhausts it; a recycled slot is
- * always re-initialised before use. The slot address is handed to libcurl as
- * WRITEDATA, so it stays valid for the lifetime of the process. */
+/* Caller holds g_wp_lock. NULL when there is no slot for a new handle (create) or no watcher for it (lookup). */
 static watcher_t *wp_find(void *h, int create)
 {
-    for (int i = 0; i < MAX_WPATCHERS; i++)
-        if (g_wp[i].handle == h) return &g_wp[i];
+    if (!h) return NULL;
+    watcher_t *freeSlot = NULL;
+    for (unsigned c = 0; c < g_wp_nchunks; c++) {
+        for (int i = 0; i < WP_CHUNK; i++) {
+            watcher_t *w = &g_wp_chunks[c][i];
+            if (w->handle == h) return w;
+            if (!freeSlot && !w->handle) freeSlot = w;
+        }
+    }
     if (!create) return NULL;
-    watcher_t *w = &g_wp[g_wp_next++ % MAX_WPATCHERS];
-    *w = (watcher_t){.handle = h};
-    return w;
+    if (!freeSlot && g_wp_nchunks < WP_MAX_CHUNKS) {
+        watcher_t *chunk = calloc(WP_CHUNK, sizeof(watcher_t));
+        if (chunk) {
+            g_wp_chunks[g_wp_nchunks++] = chunk;
+            freeSlot = &chunk[0];
+        }
+    }
+    if (!freeSlot) {
+        if (!g_wp_full_logged) {
+            g_wp_full_logged = 1;
+            fprintf(stderr, "[phone-patch] watcher table full (%d handles): new curl handles are not patched\n",
+                    WP_CHUNK * WP_MAX_CHUNKS);
+        }
+        return NULL;
+    }
+    *freeSlot = (watcher_t){.handle = h};
+    return freeSlot;
+}
+
+/* Caller holds g_wp_lock: is w the address of one of our slots? */
+static int wp_owns(const watcher_t *w)
+{
+    for (unsigned c = 0; c < g_wp_nchunks; c++) {
+        uintptr_t off = (uintptr_t)w - (uintptr_t)g_wp_chunks[c];
+        if ((uintptr_t)w >= (uintptr_t)g_wp_chunks[c] && off < WP_CHUNK * sizeof(watcher_t) && off % sizeof(watcher_t) == 0)
+            return 1;
+    }
+    return 0;
 }
 
 /* Patch "is-phone-number-supported</key><false/>" -> "<true/> " in-place.
@@ -248,10 +284,11 @@ static void curl_patch_phone(char *data, size_t len)
 static size_t curl_write_shim(char *ptr, size_t size, size_t nmemb, void *ud)
 {
     watcher_t *w = (watcher_t *)ud;
-    uintptr_t off = (uintptr_t)w - (uintptr_t)g_wp;
-    if ((uintptr_t)w < (uintptr_t)g_wp || off >= sizeof(g_wp) || off % sizeof(watcher_t))
-        return 0; /* not one of ours: signal a write error rather than drop data */
     pthread_mutex_lock(&g_wp_lock);
+    if (!wp_owns(w)) {
+        pthread_mutex_unlock(&g_wp_lock);
+        return 0; /* not one of ours: signal a write error rather than drop data */
+    }
     curl_wfn_t fn = w->orig_fn;
     void *fud = w->orig_ud;
     pthread_mutex_unlock(&g_wp_lock);
@@ -296,6 +333,10 @@ static int curl_setopt_intercept(void *handle, int option, void *param,
     if (option == CURLOPT_WRITEFUNCTION_VAL) {
         pthread_mutex_lock(&g_wp_lock);
         watcher_t *w = wp_find(handle, 1);
+        if (!w) { /* no slot: this handle runs unpatched */
+            pthread_mutex_unlock(&g_wp_lock);
+            return fwd(handle, option, param);
+        }
         if (!param) { /* back to libcurl's default writer: restore its WRITEDATA */
             void *ud = w->orig_ud;
             w->shimmed = 0;
@@ -313,6 +354,10 @@ static int curl_setopt_intercept(void *handle, int option, void *param,
     if (option == CURLOPT_WRITEDATA_VAL) {
         pthread_mutex_lock(&g_wp_lock);
         watcher_t *w = wp_find(handle, 1);
+        if (!w) {
+            pthread_mutex_unlock(&g_wp_lock);
+            return fwd(handle, option, param);
+        }
         w->orig_ud = param;
         int shimmed = w->shimmed;
         pthread_mutex_unlock(&g_wp_lock);
@@ -715,7 +760,7 @@ int hybris_fairplay_init(const char *base_dir, const char *device_info,
 {
     if (!g_hybris.initialized || !g_hybris.appmusic_available) return -1;
     hybris_commit_thread_stack();
-    if (g_hybris.fairplay_inited) {
+    if (__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
         /* Already initialized — if new credentials are supplied, log in now. */
         if (username && password)
             return aml_lib_login_guarded(username, password);
@@ -734,7 +779,7 @@ int hybris_fairplay_init(const char *base_dir, const char *device_info,
     cfg.auth_ud = auth_ud;
 
     int rc = aml_lib_init_guarded(&cfg);
-    if (rc == 0) g_hybris.fairplay_inited = 1;
+    if (rc == 0) __atomic_store_n(&g_hybris.fairplay_inited, 1, __ATOMIC_RELEASE);
     return rc;
 }
 
@@ -751,7 +796,7 @@ extern volatile unsigned g_decrypt_epoch;
 
 void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *epoch)
 {
-    if (!g_hybris.initialized || !g_hybris.fairplay_inited) {
+    if (!g_hybris.initialized || !__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
         fprintf(stderr, "[hybris] open_kd_ctx_from_uri: FairPlay session not ready\n");
         return NULL;
     }
@@ -776,7 +821,7 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
 
 int hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t len)
 {
-    if (!ctx || !data || !g_hybris.fairplay_inited) return -1;
+    if (!ctx || !data || !__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) return -1;
     uint32_t whole = len & ~0xfU;
     if (whole == 0) return 0;
     hybris_commit_thread_stack();

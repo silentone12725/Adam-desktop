@@ -49,7 +49,7 @@ STAGE="$REPO/.installer-stage"
 OUT="$REPO/dist"
 UNPACKED="$STAGE/linux-unpacked"
 # The staging copy is several hundred MB: remove it whether the build succeeds or fails.
-trap 'rm -rf "$STAGE" "$STAGE.manifest"' EXIT
+trap 'rm -rf "$STAGE" "$STAGE.manifest" "${TMP:-}"' EXIT
 
 echo "Building Adam $VERSION ($COMMIT) installer..."
 
@@ -131,6 +131,9 @@ done
 [ ! -e "$RES/libdrm-native.so" ] || die "stale resources/libdrm-native.so is packaged (old wrapper library)"
 [ ! -e "$RES/libhybris-core.so" ] || die "stale resources/libhybris-core.so is packaged (it is embedded in libdrm_client.so)"
 [ ! -e "$RES/rootfs" ] || die "resources/rootfs is packaged: Apple's libraries must not ship, they are downloaded at install time"
+# A personal Apple session (drm/files in a dev tree) must never end up in a package.
+leak=$(find "$UNPACKED" \( -name MUSIC_TOKEN -o -name STOREFRONT_ID -o -name IDMS_TOKEN -o -name adi.pb -o -name mpl_db -o -name device-id -o -name engine-session.lock \) -print -quit)
+[ -z "$leak" ] || die "a session file is packaged: ${leak#"$UNPACKED"/} (the DRM session must stay in the user's config dir)"
 
 same() { cmp -s "$1" "$2" || die "$3 in the package differs from the fresh build — stale copy"; }
 same "$RES_SRC/engine"           "$RES/engine"             "resources/engine"

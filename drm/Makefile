@@ -226,13 +226,21 @@ uninstall:
 	rm -f $(addprefix $(DESTDIR)/usr/include/,$(HEADERS))
 
 # Unit tests for header-only wrapper helpers (adapted from PR #1).
-NATIVE_C_TESTS = tests/music_token_request_test tests/subscription_status_test tests/prologue_test tests/tlsver_test
+NATIVE_C_TESTS = tests/music_token_request_test tests/subscription_status_test tests/prologue_test tests/tlsver_test tests/private_file_test tests/watcher_table_test
 
 tests/music_token_request_test: tests/music_token_request_test.c native/music_token_request.h native/cJSON.c
 	$(CC) -std=gnu11 -g -Inative -o $@ tests/music_token_request_test.c native/cJSON.c -lm
 
 tests/subscription_status_test: tests/subscription_status_test.c native/subscription_status.h
 	$(CC) -std=gnu11 -g -Inative -o $@ tests/subscription_status_test.c
+
+tests/private_file_test: tests/private_file_test.c private_file.h
+	$(CC) -std=gnu11 -g -Wall -Wextra -D_GNU_SOURCE -I. -o $@ tests/private_file_test.c
+
+# Includes drm_hybris.c to reach its static watcher functions; the library supplies the symbols that file imports.
+tests/watcher_table_test: tests/watcher_table_test.c drm_hybris.c $(TARGET)
+	$(CC) -std=gnu11 -g -w -D_GNU_SOURCE -I. -Inative -DDRM_LIB_BUILD -fno-stack-protector -o $@ tests/watcher_table_test.c \
+	      -L. -ldrm_client -Wl,-rpath,'$$ORIGIN/..' -lcurl -lssl -lcrypto -lstdc++ -lm -ldl -lpthread
 
 tests/prologue_test: tests/prologue_test.c prologue.h
 	$(CC) -std=gnu11 -g -Wall -Wextra -I. -o $@ tests/prologue_test.c
@@ -304,7 +312,7 @@ windows-build: $(WINDOWS_TARGET)
 windows-check: windows-loader-check windows-build
 
 # Our own C/C++ (style in /.clang-format). Vendored and third-party files are excluded.
-FORMAT_SRCS = drm_linux.c drm_hybris.c drm_hybris.h prologue.h tlsver.h tests/tlsver_test.c drm_types.h embedded_loader.c \
+FORMAT_SRCS = drm_linux.c drm_hybris.c drm_hybris.h private_file.h prologue.h tlsver.h tests/tlsver_test.c drm_types.h embedded_loader.c \
               embedded_loader.h stubs/empty_stub.c tests/test_drm_linux.c tests/prologue_test.c \
               native/android_shim.c native/guard.cpp
 

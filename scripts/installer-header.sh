@@ -1,6 +1,6 @@
 #!/bin/sh
 # Adam — self-extracting installer
-# Usage: ./adam.run [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data]]
+# Usage: ./adam.run [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data | --delete-data]]
 #
 # --force        reinstall even if already at this version
 # --system       install to /opt/adam + /usr/local/bin (needs sudo)
@@ -10,6 +10,8 @@
 # --uninstall    remove a previous installation, and everything Adam set up for you: your settings, the DRM session,
 #                the web sign-in, caches, launch at login and the link associations it wrote
 # --keep-data    with --uninstall: keep the settings, DRM session and web sign-in (for reinstalling or testing)
+# --delete-data  with --uninstall: delete them without asking. With neither flag a terminal is asked; with no
+#                terminal (a script) they are deleted.
 
 VERSION="__VERSION__"
 
@@ -24,7 +26,7 @@ SYSTEM=0
 UNINSTALL=0
 LOSSLESS=1
 TRAY=ask   # ask | yes | no
-KEEP_DATA=0
+KEEP_DATA=ask   # ask | 1 (keep) | 0 (delete)
 
 # ── launcher directory ───────────────────────────────────────────────────────
 # The command is installed as `adam`. The standard home for user executables is
@@ -41,11 +43,12 @@ for arg in "$@"; do
         --system)   SYSTEM=1 ;;
         --uninstall) UNINSTALL=1 ;;
         --keep-data) KEEP_DATA=1 ;;
+        --delete-data) KEEP_DATA=0 ;;
         --no-lossless) LOSSLESS=0 ;;
         --tray-support) TRAY=yes ;;
         --no-tray-check) TRAY=no ;;
         --help|-h)
-            echo "Usage: $0 [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data]]"
+            echo "Usage: $0 [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data | --delete-data]]"
             exit 0 ;;
         *) echo "Unknown option: $arg"; exit 1 ;;
     esac
@@ -116,7 +119,19 @@ if [ "$UNINSTALL" = "1" ]; then
     for f in "$CFG/mimeapps.list" "$DATA/applications/mimeapps.list"; do strip_adam_mime "$f"; done
 
     # Settings, the DRM session (its token), the web sign-in (the Electron session) and every cache. --keep-data
-    # leaves them, for a reinstall or for testing.
+    # leaves them, for a reinstall or for testing. At a terminal, with neither flag, the user chooses.
+    if [ "$KEEP_DATA" = "ask" ]; then
+        KEEP_DATA=0
+        if [ -t 0 ] && [ -t 1 ]; then
+            echo
+            echo "Adam also keeps your data in these folders:"
+            echo "  $CFG/adam     settings, the Apple Music sign-in and DRM session"
+            echo "  $CACHE/adam   downloaded and pre-cached audio"
+            printf "Delete them too? [Y/n] "
+            read -r answer || answer=""
+            case "$answer" in [nN]*) KEEP_DATA=1 ;; esac
+        fi
+    fi
     if [ "$KEEP_DATA" = "1" ]; then
         echo "Uninstalled Adam. Kept your settings and sign-in in $CFG/adam."
         echo "To remove them too:  rm -rf \"$CFG/adam\" \"$CACHE/adam\""
@@ -170,7 +185,8 @@ chmod +x \
     "$INSTALL_DIR/resources/engine"
 
 # chrome-sandbox: needs setuid root for the Chromium sandbox.
-# Without it we fall back to --no-sandbox in the launcher (safe for local use).
+# The launcher below keeps the sandbox on whenever it can work (a setuid-root chrome-sandbox, or unprivileged
+# user namespaces) and passes --no-sandbox only when neither is available.
 if [ "$SYSTEM" = "1" ] && [ "$(id -u)" = "0" ]; then
     chown root:root "$INSTALL_DIR/chrome-sandbox"
     chmod 4755      "$INSTALL_DIR/chrome-sandbox"
@@ -180,7 +196,14 @@ fi
 mkdir -p "$BIN_DIR"
 cat > "$BIN_DIR/adam" <<EOF
 #!/bin/sh
-exec "$INSTALL_DIR/adam" --no-sandbox "\$@"
+# Chromium's sandbox needs a setuid-root chrome-sandbox or unprivileged user namespaces; only without both is it
+# switched off, because Adam would not start at all.
+flag=""
+if ! { [ -u "$INSTALL_DIR/chrome-sandbox" ] && [ "\$(stat -c %u "$INSTALL_DIR/chrome-sandbox" 2>/dev/null)" = "0" ]; } \\
+   && ! unshare -Ur true >/dev/null 2>&1; then
+    flag="--no-sandbox"
+fi
+exec "$INSTALL_DIR/adam" \$flag "\$@"
 EOF
 chmod +x "$BIN_DIR/adam"
 
@@ -205,7 +228,7 @@ cat > "$DESKTOP_DIR/adam.desktop" <<EOF
 Name=Adam
 GenericName=Music Player
 Comment=Apple Music desktop client for Linux and Windows
-Exec=$INSTALL_DIR/adam --no-sandbox %u
+Exec=$BIN_DIR/adam %u
 Icon=$APP_ICON
 Type=Application
 Categories=AudioVideo;Music;Network;

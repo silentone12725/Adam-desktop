@@ -81,6 +81,8 @@ drm/rootfs/mpl_db/
 # Built from drm/ via make; not source.
 drm/libdrm_client.so
 drm/tests/prologue_test
+drm/tests/private_file_test
+drm/tests/watcher_table_test
 drm/tests/test_fairplay
 drm/tests/test_device
 drm/tests/test_fp_exchange
@@ -200,3 +202,15 @@ electron/native/*.obj
 electron/native/*.lib
 electron/native/*.exp
 drm/tests/tlsver_test
+
+# ── Credentials and signing material: never commit ────────────────────────────
+# spike/ holds a live Apple session (tokens, anisette material, device identity) next to the research code.
+/spike/newstack/state/
+*.pfx
+*.p12
+*.pwd
+*.pem
+*.key
+.env
+.env.*
+.dev.vars
