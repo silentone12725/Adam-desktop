@@ -10,5 +10,14 @@ database_id = "53fcbc50-45a6-40ef-b17f-260e1fd9f829"
 # Secret, set with: wrangler secret put PEPPER   (any long random string; never commit it)
 # Stats read key, set with: wrangler secret put STATS_KEY
 
+# Abuse limit: 20 requests per 60 seconds per address, on every route. A device sends about one ping and one probe a
+# day, so this only bites floods; a ping refused while many people share one address is retried by the app later.
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
 [triggers]
 crons = ["17 3 * * *"]   # daily: delete devices not seen for 400 days

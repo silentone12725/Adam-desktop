@@ -79,9 +79,9 @@ and counts by OS, version, engine mode, RAM, speed bucket, GPU vendor and consen
 ## Abuse limits
 
 Pings are unauthenticated by design (there is no account), so anyone can post well-formed pings; the Worker only
-validates shape and drops unknown fields. To cap the damage, add a Cloudflare rate limiter and bind it as `RL`
-(Workers dashboard or `wrangler.toml`, 20 requests per 60 seconds per address is plenty: a client sends about one
-ping and one probe a day). When `RL` is bound the Worker enforces it on every route; the address is only the
-limiter's key and is never stored. Counts can still be inflated by a determined attacker, so treat the numbers as
-estimates rather than proof of unique people.
-
+validates shape and drops unknown fields. `wrangler.toml` binds a Cloudflare rate limiter as `RL` (20 requests per
+60 seconds per address, enforced on every route). A device sends about one ping and one probe a day, so normal use never
+reaches it; a ping refused while many people share one address is simply retried by the app later. The address is only
+the limiter's key and is never stored. Cloudflare's limiter is approximate and counts per location, so it stops floods,
+not a patient attacker. Counts can still be inflated by a determined attacker, so treat the numbers as estimates
+rather than proof of unique people.
