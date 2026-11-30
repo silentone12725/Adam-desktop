@@ -25,6 +25,9 @@ test('Linux: Adam folders at a normal depth are allowed', () => {
     ok('/home/dev/.cache/adam', linux);
     ok('/home/dev/.config/apple-music-linux', linux);
     ok('/home/dev/.config/aml', linux);
+    ok('/home/dev/.cache/adam-updater', linux);
+    ok('C:\\Users\\dev\\AppData\\Local\\adam-updater', win);
+    no('/home/dev/.cache/adam-updater-evil', linux, /not an Adam folder name/);
     ok('/home/dev/.var/app/io.github.silentone12725.Adam/config/adam', linux);
     ok('/tmp/x/adam', linux);
 });

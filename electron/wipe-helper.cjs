@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const ALLOWED_NAMES = ['adam', 'apple-music-linux', 'aml'];
+const ALLOWED_NAMES = ['adam', 'adam-updater', 'apple-music-linux', 'aml'];
 const WAIT_FOR_EXIT_MS = 60_000;
 const REMOVE_TIMEOUT_MS = 8_000;
 const RETRY_CODES = new Set(['EBUSY', 'EPERM', 'ENOTEMPTY', 'EACCES', 'EMFILE']);

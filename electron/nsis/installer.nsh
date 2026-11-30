@@ -139,6 +139,7 @@ FunctionEnd
     ${EndIf}
     RMDir /r "$APPDATA\adam"
     RMDir /r "$LOCALAPPDATA\adam"
+    RMDir /r "$LOCALAPPDATA\adam-updater"
     ${If} $installMode == "all"
       SetShellVarContext all
     ${EndIf}
