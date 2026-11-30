@@ -68,6 +68,10 @@ npx wrangler secret put STATS_KEY              # bearer key for GET /v1/stats
 npx wrangler deploy
 ```
 
+Viewing the numbers: `scripts/telemetry-stats.sh` prints active devices and users (1/7/30 days) and the breakdowns. It reads
+`TELEMETRY_URL` and `STATS_KEY` from the environment or from `signing/telemetry-secrets.env` (gitignored). The Cloudflare
+dashboard (Workers & Pages -> D1 -> adam-telemetry -> Console) also lets you run SQL against the `devices` table.
+
 Then set `TELEMETRY_URL` in `electron/ipc-telemetry.mjs` to the Worker's `https://` URL. Read the numbers with
 `curl -H "Authorization: Bearer $STATS_KEY" https://<worker>/v1/stats` (active devices and users over 1/7/30 days,
 and counts by OS, version, engine mode, RAM, speed bucket, GPU vendor and consent level).

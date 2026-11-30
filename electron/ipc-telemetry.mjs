@@ -9,7 +9,7 @@ import { installKind } from './diagnostics.mjs';
 
 // The collector's base URL (the Worker in telemetry-worker/). Empty until it is deployed: with no
 // endpoint the consent prompt never appears and nothing is ever sent.
-const TELEMETRY_URL = '';
+const TELEMETRY_URL = 'https://adam-telemetry.technicalguy0725.workers.dev';
 
 const GPU_VENDORS = { 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel', 0x106b: 'Apple', 0x1414: 'Microsoft' };
 
