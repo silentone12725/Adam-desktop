@@ -52,7 +52,7 @@ func loopbackTLSConfig() (*tls.Config, error) {
 		Subject:      pkix.Name{CommonName: "adam engine (loopback)"},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().AddDate(1, 0, 0), // regenerated on every start; no reason for it to outlive a year
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment | x509.KeyUsageCertSign,
+		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		// Marked as a CA (path length 0) only so Electron's main-process TLS stack accepts it as the trust anchor
 		// for the pinned certificate; it can issue nothing below itself, and the key never leaves this process.
@@ -60,8 +60,16 @@ func loopbackTLSConfig() (*tls.Config, error) {
 		IsCA:                  true,
 		MaxPathLen:            0,
 		MaxPathLenZero:        true,
-		DNSNames:              []string{"localhost"},
-		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+		// Even as a CA it may only vouch for loopback names: a certificate it signed for any other host fails
+		// verification (critical, so a verifier that does not understand name constraints rejects it).
+		PermittedDNSDomainsCritical: true,
+		PermittedDNSDomains:         []string{"localhost"},
+		PermittedIPRanges: []*net.IPNet{
+			{IP: net.IPv4(127, 0, 0, 0), Mask: net.CIDRMask(8, 32)},
+			{IP: net.IPv6loopback, Mask: net.CIDRMask(128, 128)},
+		},
+		DNSNames:    []string{"localhost"},
+		IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &priv.PublicKey, priv)
 	if err != nil {
@@ -73,7 +81,8 @@ func loopbackTLSConfig() (*tls.Config, error) {
 	tlsCfg := &tls.Config{
 		Certificates: []tls.Certificate{cert},
 		MinVersion:   tls.VersionTLS12,
-		// Strong cipher suites only (AES-GCM and ChaCha20-Poly1305)
+		// Only TLS 1.3 suites are listed, and CipherSuites applies to TLS 1.2 and older: in practice the engine
+		// accepts TLS 1.3 only, which is what every client of this loopback port (Electron, Node) speaks.
 		CipherSuites: []uint16{
 			tls.TLS_AES_128_GCM_SHA256,
 			tls.TLS_AES_256_GCM_SHA384,

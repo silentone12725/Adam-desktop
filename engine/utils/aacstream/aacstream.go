@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 
+	"engine/internal/safehttp"
 	"github.com/go-resty/resty/v2"
 	"google.golang.org/protobuf/proto"
 
@@ -108,6 +109,12 @@ type licenseParamsKey struct{}
 
 func withLicenseParams(ctx context.Context, p licenseParams) context.Context {
 	return context.WithValue(ctx, licenseParamsKey{}, p)
+}
+
+// newLicenseClient is the HTTP client for the licence and key requests: the shared transport plus the engine-wide
+// redirect policy, so the user token never follows a redirect to another host and https is never downgraded.
+func newLicenseClient() *resty.Client {
+	return resty.New().SetTransport(licenseTransport).SetRedirectPolicy(resty.RedirectPolicyFunc(safehttp.CheckRedirect))
 }
 
 func BeforeRequest(cl *resty.Client, ctx context.Context, url string, body []byte) (*resty.Response, error) {
@@ -226,7 +233,7 @@ var licenseTransport = &http.Transport{
 func WarmLicensePool(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	cl := resty.New().SetTransport(licenseTransport)
+	cl := newLicenseClient()
 	if resp, err := cl.R().SetContext(ctx).Get("https://play.itunes.apple.com/"); err == nil {
 		vlog.Printf("[drm] license pool warmed status=%d", resp.StatusCode())
 	}
@@ -326,7 +333,7 @@ func acquireKeyUncached(ctx context.Context, adamID, kidBase64, uriPrefix, token
 		"authorization":            "Bearer " + token,
 		"x-apple-music-user-token": mutoken,
 	}
-	cl := resty.New().SetTransport(licenseTransport)
+	cl := newLicenseClient()
 	cl.SetHeaders(headers)
 	k := wvkey.Key{
 		ReqCli:        cl,

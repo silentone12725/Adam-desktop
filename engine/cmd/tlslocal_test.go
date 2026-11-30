@@ -1,15 +1,23 @@
 package main
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"math/big"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPublishLoopbackCertMatchesTheServedCertificate(t *testing.T) {
@@ -113,5 +121,62 @@ func TestLoopbackCertIsASelfSignedCAWithPathLengthZero(t *testing.T) {
 	pool.AddCert(cert)
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, DNSName: "localhost", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
 		t.Fatalf("the certificate does not verify against itself as the only root: %v", err)
+	}
+}
+
+// A leaf signed by the loopback CA for the given names, to see what the CA is allowed to vouch for.
+func leafSignedByLoopbackCA(t *testing.T, cfg *tls.Config, dns []string, ips []net.IP) *x509.Certificate {
+	t.Helper()
+	ca, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(7), Subject: pkix.Name{CommonName: "leaf"},
+		NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		DNSNames: dns, IPAddresses: ips,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &leafKey.PublicKey, cfg.Certificates[0].PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return leaf
+}
+
+func TestLoopbackCAOnlyVouchesForLoopbackNames(t *testing.T) {
+	cfg, err := loopbackTLSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if !ca.PermittedDNSDomainsCritical || len(ca.PermittedDNSDomains) != 1 || ca.PermittedDNSDomains[0] != "localhost" {
+		t.Fatalf("DNS constraint = %v critical=%v, want only localhost, critical", ca.PermittedDNSDomains, ca.PermittedDNSDomainsCritical)
+	}
+	if ca.KeyUsage&x509.KeyUsageKeyEncipherment != 0 {
+		t.Error("key encipherment is meaningless for an ECDSA key and must not be set")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(ca)
+	verify := func(leaf *x509.Certificate, name string) error {
+		_, err := leaf.Verify(x509.VerifyOptions{Roots: pool, DNSName: name, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
+		return err
+	}
+	if err := verify(leafSignedByLoopbackCA(t, cfg, []string{"localhost"}, []net.IP{net.IPv4(127, 0, 0, 1)}), "localhost"); err != nil {
+		t.Errorf("a loopback leaf must verify: %v", err)
+	}
+	if err := verify(leafSignedByLoopbackCA(t, cfg, []string{"music.apple.com"}, nil), "music.apple.com"); err == nil {
+		t.Error("a leaf for music.apple.com must NOT verify against the loopback CA")
+	}
+	if err := verify(leafSignedByLoopbackCA(t, cfg, nil, []net.IP{net.IPv4(203, 0, 113, 9)}), "203.0.113.9"); err == nil {
+		t.Error("a leaf for a non-loopback IP must NOT verify against the loopback CA")
 	}
 }
