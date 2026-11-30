@@ -23,6 +23,21 @@ for title, key in (("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byE
     print(f"\n{title}")
     for r in rows:
         print(f"  {str(r['k']):<24}{r['n']:>6}")
+for title, key in (("New devices per day", "newDevicesByDay"), ("Devices active per day", "dailyActiveByDay")):
+    rows = d.get(key) or []
+    if rows:
+        print(f"\n{title}")
+        for r in rows:
+            print(f"  {r['day']:<24}{r['n']:>6}")
+groups = d.get("topPayloadGroups") or []
+if groups:
+    print("\nLargest groups of identical configurations (30 days; a sudden big one can mean inflation)")
+    for g in groups:
+        s = g.get("sample") or {}
+        print(f"  {g['id']}  {g['count']:>6}  {s.get('platform')} {s.get('version')} {s.get('cpu')} [{s.get('level')}]")
+lim = d.get("limits") or {}
+if lim:
+    print(f"\nLimits: proof-of-work {lim.get('powBits')} bits, new devices today {lim.get('newDevicesToday')} of {lim.get('maxNewDevicesPerDay')}, paused: {lim.get('paused')}")
 PY
 )
 curl -fsS -H "Authorization: Bearer $STATS_KEY" "$TELEMETRY_URL/v1/stats" | python3 -c "$py"

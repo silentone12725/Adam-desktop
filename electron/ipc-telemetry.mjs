@@ -61,6 +61,7 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
 
     const telemetry = createTelemetry({
         loadPrefs, savePrefs, collect, endpoint, fetch,
+        userAgent: `Adam/${buildInfo.version ?? 'unknown'} telemetry`,
         identity: () => ({
             machineId: readMachineId({ platform: process.platform, readFileSync, execFileSync }),
             username: os.userInfo().username,

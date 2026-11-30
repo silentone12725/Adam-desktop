@@ -79,6 +79,50 @@ export function bandwidthBucket(mbps) {
     return '500+';
 }
 
+// ── Proof of work ────────────────────────────────────────────────────────────
+// The collector hands out a stateless challenge and asks for a small hashcash-style proof before it writes anything:
+// SHA-256(challenge ":" deviceId ":" counter) must start with `bits` zero bits. The device id is part of the hash, so the
+// work is per device. 18 bits is about a quarter of a million hashes (a fraction of a second); the collector can raise it.
+export const POW_MIN_BITS = 8;
+export const POW_MAX_BITS = 24;           // the app refuses a collector that asks for more than this
+const POW_CHALLENGE_RE = /^\d{9,12}\.\d{1,2}\.[0-9a-f]{32}\.[0-9a-f]{64}$/;
+
+export function leadingZeroBits(bytes) {
+    let bits = 0;
+    for (const b of bytes) {
+        if (b === 0) { bits += 8; continue; }
+        bits += Math.clz32(b) - 24;
+        break;
+    }
+    return bits;
+}
+
+/**
+ * Finds a counter that meets `bits`. Works in short slices and yields between them, so the Electron main process is
+ * never blocked for more than a few milliseconds at a time. Returns null when the budget runs out.
+ */
+export async function solvePow({ challenge, deviceId, bits, maxMs = 60_000, slice = 250, now = () => Date.now(), yieldTurn = () => new Promise((r) => setImmediate(r)) }) {
+    if (!Number.isInteger(bits) || bits < POW_MIN_BITS || bits > POW_MAX_BITS) return null;
+    const started = now();
+    for (let counter = 0; ; counter += slice) {
+        for (let i = 0; i < slice; i++) {
+            const digest = crypto.createHash('sha256').update(`${challenge}:${deviceId}:${counter + i}`).digest();
+            if (leadingZeroBits(digest) >= bits) return counter + i;
+        }
+        if (now() - started > maxMs) return null;
+        await yieldTurn();
+    }
+}
+
+/** Accepts only a challenge of the expected shape with a sane difficulty; anything else is treated as no challenge. */
+export function parseChallenge(body) {
+    if (!body || typeof body !== 'object') return null;
+    const { challenge, bits } = body;
+    if (typeof challenge !== 'string' || !POW_CHALLENGE_RE.test(challenge)) return null;
+    if (!Number.isInteger(bits) || bits < POW_MIN_BITS || bits > POW_MAX_BITS) return null;
+    return { challenge, bits };
+}
+
 // ── Ping ─────────────────────────────────────────────────────────────────────
 
 const str = (max, re) => (v) => (typeof v === 'string' && v.length > 0 && v.length <= max && (!re || re.test(v)) ? v : undefined);
@@ -164,6 +208,9 @@ export function createTelemetry(d) {
     const endpoint = String(d.endpoint ?? '').replace(/\/+$/, '');
     const available = /^https:\/\//.test(endpoint);
     let inFlight = null;
+    // Cross-site browser requests cannot set these, which is how the collector tells the app from a web page.
+    const baseHeaders = { 'x-adam-telemetry': '1', ...(d.userAgent ? { 'user-agent': d.userAgent } : {}) };
+    const jsonHeaders = { ...baseHeaders, 'content-type': 'application/json' };
 
     const state = () => d.loadPrefs().telemetry ?? {};
     const update = (patch) => {
@@ -184,7 +231,7 @@ export function createTelemetry(d) {
     async function measure() {
         try {
             const t0 = performance.now();
-            const res = await d.fetch(`${endpoint}/v1/probe`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+            const res = await d.fetch(`${endpoint}/v1/probe`, { cache: 'no-store', headers: baseHeaders, signal: AbortSignal.timeout(15000) });
             if (!res.ok) return undefined;
             // The endpoint is remote: never buffer more than a little over the expected size.
             const cap = PROBE_BYTES * 2;
@@ -204,6 +251,14 @@ export function createTelemetry(d) {
             const seconds = (performance.now() - t0) / 1000;
             return bytes >= PROBE_BYTES / 2 && seconds > 0 ? (bytes * 8) / seconds / 1e6 : undefined;
         } catch { return undefined; }
+    }
+
+    async function getChallenge() {
+        try {
+            const res = await d.fetch(`${endpoint}/v1/challenge`, { cache: 'no-store', headers: baseHeaders, signal: AbortSignal.timeout(10000) });
+            if (!res.ok) { res.body?.cancel?.().catch?.(() => {}); return null; }
+            return parseChallenge(await res.json());
+        } catch { return null; }
     }
 
     async function composeAll({ probe }) {
@@ -261,9 +316,13 @@ export function createTelemetry(d) {
                     const level = levelOf(state());
                     const ping = (await composeAll({ probe: level === 'standard' }))[level];
                     if (!pingIsSendable(ping)) return false;
+                    const challenge = await getChallenge();
+                    if (!challenge) { log('[telemetry] no usable proof-of-work challenge'); return false; }
+                    const counter = await solvePow({ challenge: challenge.challenge, deviceId: ping.deviceId, bits: challenge.bits, now });
+                    if (counter === null) { log('[telemetry] proof of work not solved in time'); return false; }
                     const res = await d.fetch(`${endpoint}/v1/ping`, {
-                        method: 'POST', headers: { 'content-type': 'application/json' },
-                        body: JSON.stringify(ping), signal: AbortSignal.timeout(10000),
+                        method: 'POST', headers: jsonHeaders,
+                        body: JSON.stringify({ ...ping, pow: { challenge: challenge.challenge, counter } }), signal: AbortSignal.timeout(10000),
                     });
                     res.body?.cancel?.().catch?.(() => {});
                     if (res.ok) update({ lastPingAt: now() });
@@ -279,7 +338,7 @@ export function createTelemetry(d) {
             try {
                 const { deviceId, userId } = ids();
                 await d.fetch(`${endpoint}/v1/forget`, {
-                    method: 'POST', headers: { 'content-type': 'application/json' },
+                    method: 'POST', headers: jsonHeaders,
                     body: JSON.stringify({ deviceId, userId }), signal: AbortSignal.timeout(10000),
                 });
             } catch { /* the next opt-out or the retention window removes it */ }

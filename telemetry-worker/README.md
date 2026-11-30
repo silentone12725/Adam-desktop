@@ -76,12 +76,72 @@ Then set `TELEMETRY_URL` in `electron/ipc-telemetry.mjs` to the Worker's `https:
 `curl -H "Authorization: Bearer $STATS_KEY" https://<worker>/v1/stats` (active devices and users over 1/7/30 days,
 and counts by OS, version, engine mode, RAM, speed bucket, GPU vendor and consent level).
 
-## Abuse limits
+## Abuse protection and threat model
 
-Pings are unauthenticated by design (there is no account), so anyone can post well-formed pings; the Worker only
-validates shape and drops unknown fields. `wrangler.toml` binds a Cloudflare rate limiter as `RL` (20 requests per
-60 seconds per address, enforced on every route). A device sends about one ping and one probe a day, so normal use never
-reaches it; a ping refused while many people share one address is simply retried by the app later. The address is only
-the limiter's key and is never stored. Cloudflare's limiter is approximate and counts per location, so it stops floods,
-not a patient attacker. Counts can still be inflated by a determined attacker, so treat the numbers as estimates
-rather than proof of unique people.
+Pings carry no account, so anyone who can reach the Worker can post a well-formed ping. The controls below make that
+costly, bounded and visible; none of them can prove that a device is a real person, so the numbers are estimates.
+
+### The protocol the app speaks
+
+1. `GET /v1/challenge` returns `{challenge, bits}`. The challenge is `<unix seconds>.<bits>.<nonce>.<HMAC>`; the HMAC (keyed
+   with `PEPPER`) is the only state, so nothing is stored. It is valid for 10 minutes.
+2. The app finds a `counter` so that `SHA-256(challenge + ":" + deviceId + ":" + counter)` starts with `bits` zero bits.
+   `bits` is 18 by default (a quarter of a million hashes, a fraction of a second); the app does the search in slices of
+   250 hashes and yields between them, gives up after 60 s, and refuses a collector that asks for more than 24 bits.
+3. `POST /v1/ping` with `content-type: application/json`, the header `x-adam-telemetry: 1` and the ping plus
+   `pow: {challenge, counter}`. The proof is checked before the database is touched and is never stored.
+4. `POST /v1/forget` needs the same headers but no proof: the ids are 256-bit and unguessable, so it can only remove what
+   the caller already owns.
+
+### Threats and what answers them
+
+| Threat | Mitigation |
+|---|---|
+| Fake devices with random ids inflate the count | Proof of work bound to the device id (each fake device costs its own search); a cap on new devices per UTC day (`MAX_NEW_DEVICES_PER_DAY`, default 10000) that still lets known devices update; the stats show new devices per day and the largest groups of identical configurations. **Accepted:** a determined attacker with a GPU can still make thousands of devices, so treat counts as estimates. |
+| Replaying one valid ping to burn the D1 write budget | An identical payload for a known device inside 6 hours is acknowledged without a write; the proof is per device and expires after 10 minutes; the per-address limiter. |
+| A web page posts to the Worker from visitors' browsers (spreads requests over many addresses) | Any request with `Origin` or `Sec-Fetch-Site` is refused with 403, `OPTIONS` gets 405, and no CORS headers are ever sent; POSTs must be JSON with the app header, which a cross-site "simple" request cannot set. |
+| Database bloat | Strict field allowlist and value shapes; one row per device; 4 KB body cap; retention job deletes rows older than 400 days (devices, users and daily counts). |
+| Brute-forcing the stats key | 256-bit random key, constant-time comparison, and a separate `RL_AUTH` limiter of 5 attempts per 60 s per address on `/v1/stats`. |
+| Denial of service and cost | Rate limiter `RL` (20 requests per 60 s per address, every route); proof of work and the browser filter run before any I/O; `PAUSED=1` stops all ping writes without touching D1; `POW_BITS` can be raised without an app update (the app solves whatever the challenge says, up to 24 bits). **Accepted:** a volumetric flood can still use up the free plan's 100,000 requests a day (see below). |
+| Fake field values | Values are validated by shape and bucket; unknown keys are dropped; the server never trusts the client's allowlist. |
+| Clock and ordering abuse | Server time is used for everything; a challenge stamped more than 60 s in the future or older than 10 minutes is refused. |
+| The operator cannot see an attack | `/v1/stats` (behind the key) reports new devices per day, devices active per day, the five largest groups of identical configurations and the live limits; `scripts/telemetry-stats.sh` prints them. |
+
+Operator knobs live in `wrangler.toml` `[vars]`: `POW_BITS` (8-28), `MAX_NEW_DEVICES_PER_DAY` and `PAUSED`. Change one and
+run `npx wrangler deploy`. To react to an attack: raise `POW_BITS` (20 or 22), lower the cap, or set `PAUSED = "1"`.
+
+### What the research changed (Cloudflare documentation, checked while building this)
+
+- **Rate Limiting binding** ("Workers > Runtime APIs > Rate Limiting"): limits are approximate, counted per Cloudflare
+  location, and a request may exceed them while counts propagate; periods are 10 or 60 seconds. So it stops floods, not a
+  patient attacker, and it cannot be the only control.
+- **D1 free plan** ("D1 > Platform > Pricing / Limits"): 100,000 rows written and 5 million rows read per day, 500 MB per
+  database. An index adds a written row, so a new device costs about 5 writes and an update about 4: roughly 20,000
+  pings a day fit. When the daily limit is hit D1 returns errors until 00:00 UTC; the app just retries later. That is
+  why replays are suppressed without a write and the default new-device cap is 10000, not more. Workers Paid removes
+  these limits.
+- **Workers free plan** ("Workers > Platform > Limits"): 100,000 requests a day and 10 ms of CPU per request. The proof check
+  is one HMAC and one SHA-256, well inside that. Past 100,000 requests the Worker stops answering until the next day.
+- **`workers.dev` hostnames** ("Workers > Configuration > Routing > workers.dev"): they are treated as a free website, are
+  checked by Cloudflare's Browser Integrity Check (clients with a default library `User-Agent` can get error 1010 before
+  the Worker runs, so the app sends `Adam/<version> telemetry`), and WAF custom rules, WAF rate-limiting rules and Bot
+  Fight Mode apply to zones you own, not to `workers.dev` (Cloudflare community answers; the docs recommend a custom domain
+  for production Workers). That is the main limit of the current setup.
+- **Turnstile** ("Turnstile > Get started"; "Mobile implementation"): it runs a JavaScript challenge in a browser or a
+  WebView and the token is checked by a server call. The app's main process is not a browser, so it cannot use it.
+- **Proof of work** (hashcash; used by several anti-spam services): it makes bulk submission cost CPU and needs no account,
+  but it is not a barrier to an attacker with a GPU. Used here as one layer, with the caps and the visibility above.
+- **Others:** Homebrew's analytics counts unique users with a random id and relies on aggregate reports; VS Code's
+  machine id is documented as not guaranteed unique; Firefox's legacy daily-count ping carried no persistent id. None of
+  them claims to stop a determined fake-submission attack either; they validate the shape and aggregate.
+
+### Dashboard settings worth adding
+
+- **Watch it:** Cloudflare dashboard -> Workers & Pages -> `adam-telemetry` -> Metrics (requests, errors, CPU) and Logs;
+  Storage & Databases -> D1 -> `adam-telemetry` -> Metrics (rows read and written against the daily limits).
+- **Stronger edge protection (needs a domain on Cloudflare):** add a custom domain to the Worker (Workers & Pages ->
+  `adam-telemetry` -> Settings -> Domains & Routes -> Add -> Custom domain), then on that domain's zone: Security -> WAF
+  -> Rate limiting rules (the free plan allows only a small number of rules) and Security -> Bots -> Bot Fight Mode. After the app points at
+  the custom domain, disable the `workers.dev` route by setting `workers_dev = false` in `wrangler.toml`. Menu names change
+  between dashboard versions.
+- **If the free limits are ever hit by real use:** Workers Paid (about $5 a month) lifts the request and D1 write limits.

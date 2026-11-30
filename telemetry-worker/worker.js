@@ -23,6 +23,12 @@ const FIELDS = {
 const MINIMAL_DROPPED_SECTIONS = ['network', 'locale'];
 const MINIMAL_APP_KEYS = ['version', 'channel'];
 const LEVELS = ['standard', 'minimal'];
+const POW_TTL = 600;        // seconds a challenge stays valid
+const POW_FUTURE = 60;      // clock skew tolerated for a challenge stamped in the future
+const POW_RE = /^(\d{9,12})\.(\d{1,2})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
+const REPLAY_WINDOW = 6 * 3600; // an identical ping for the same device inside this window is acknowledged without a write
+const DEFAULT_POW_BITS = 18;
+const DEFAULT_MAX_NEW_DEVICES = 10000; // free D1 allows 100k rows written a day; a new device costs about 5
 const BUCKETS = { ramGB: ['4', '8', '16', '32', '64', '64+'], downMbps: ['<5', '5-25', '25-100', '100-500', '500+'] };
 
 // Constant-time string comparison: both sides are HMACed first so the length is not leaked either.
@@ -38,6 +44,62 @@ async function safeEqual(a, b) {
 
 const json = (body, status = 200, extra = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra } });
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+function intVar(value, fallback, min, max) {
+  const n = Number(value);
+  return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+const powBits = (env) => intVar(env.POW_BITS, DEFAULT_POW_BITS, 8, 28);
+
+function leadingZeroBits(bytes) {
+  let bits = 0;
+  for (const b of bytes) {
+    if (b === 0) { bits += 8; continue; }
+    bits += Math.clz32(b) - 24;
+    break;
+  }
+  return bits;
+}
+
+async function sha256(text) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+}
+
+// Stateless challenge: "<unix seconds>.<bits>.<random nonce>.<HMAC over those>". Nothing is stored; the MAC proves we issued it.
+async function issueChallenge(env) {
+  const ts = Math.floor(Date.now() / 1000);
+  const bits = powBits(env);
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const mac = await rehash(env.PEPPER, `p:${ts}.${bits}.${nonce}`);
+  return { challenge: `${ts}.${bits}.${nonce}.${mac}`, bits };
+}
+
+// The work is bound to the device id, so a solution for one device is worth nothing for another.
+async function verifyPow(env, pow, deviceId) {
+  if (!pow || typeof pow.challenge !== 'string' || pow.challenge.length > 200) return false;
+  const m = POW_RE.exec(pow.challenge);
+  if (!m) return false;
+  const [, ts, bits, nonce, mac] = m;
+  const now = Math.floor(Date.now() / 1000);
+  if (now - Number(ts) > POW_TTL || Number(ts) - now > POW_FUTURE) return false;
+  if (!(await safeEqual(mac, await rehash(env.PEPPER, `p:${ts}.${bits}.${nonce}`)))) return false;
+  if (Number(bits) < powBits(env)) return false; // the operator raised the difficulty since this was issued
+  if (!Number.isSafeInteger(pow.counter) || pow.counter < 0) return false;
+  return leadingZeroBits(await sha256(`${pow.challenge}:${deviceId}:${pow.counter}`)) >= Number(bits);
+}
+
+// A browser always attaches Origin or Sec-Fetch-Site to a cross-site request; the app's main-process fetch never does.
+// Refusing them (and sending no CORS headers) stops a web page from using visitors' browsers to spread requests.
+const fromBrowser = (request) => request.headers.has('origin') || request.headers.has('sec-fetch-site');
+
+// A POST must be JSON and carry the app's header: a cross-site "simple" request can set neither.
+function postGuard(request) {
+  if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return json({ error: 'unsupported media type' }, 415);
+  if (request.headers.get('x-adam-telemetry') !== '1') return json({ error: 'bad request' }, 400);
+  return null;
+}
 
 async function rehash(pepper, value) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pepper), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -81,10 +143,15 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    // Optional abuse limit: bind a Cloudflare rate limiter as RL (see README). The client address is only the limiter's
-    // key for this request; it is not stored or logged.
+    // No browser traffic at all: this is an app endpoint, so there are no CORS headers and no preflight answers.
+    if (fromBrowser(request)) return json({ error: 'browser requests are not accepted' }, 403);
+    if (request.method === 'OPTIONS') return json({ error: 'method not allowed' }, 405);
+
+    // Abuse limit: a Cloudflare rate limiter bound as RL (wrangler.toml). The client address is only the limiter's key
+    // for this request; it is not stored or logged. Cloudflare's limiter is approximate and counts per location.
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
     if (env.RL) {
-      const { success } = await env.RL.limit({ key: request.headers.get('cf-connecting-ip') ?? 'unknown' });
+      const { success } = await env.RL.limit({ key: ip });
       if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
     }
 
@@ -92,16 +159,38 @@ export default {
       return new Response(new Uint8Array(512 * 1024), { headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store' } });
     }
 
+    if (request.method === 'GET' && url.pathname === '/v1/challenge') {
+      return json(await issueChallenge(env));
+    }
+
     if (request.method === 'POST' && url.pathname === '/v1/ping') {
+      // Kill switch: set PAUSED=1 (wrangler.toml [vars], then deploy) to stop all writes at once without touching D1.
+      if (env.PAUSED === '1') return json({ error: 'paused' }, 503, { 'retry-after': '3600' });
+      const refused = postGuard(request);
+      if (refused) return refused;
       const raw = await readJson(request);
       const clean = validate(raw);
       if (!clean) return json({ error: 'bad ping' }, 400);
+      if (!(await verifyPow(env, raw.pow, raw.deviceId))) return json({ error: 'proof of work required' }, 403);
       const deviceId = await rehash(env.PEPPER, `d:${raw.deviceId}`);
       const now = Math.floor(Date.now() / 1000);
-      const statements = [
+      const payload = JSON.stringify(clean);
+      const existing = await env.DB.prepare('SELECT last_seen, payload FROM devices WHERE device_id = ?1').bind(deviceId).first();
+      // Replaying one valid ping must not burn the daily D1 write budget: an identical payload for a device that
+      // reported in the last few hours is acknowledged without a write.
+      if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload) return json({ ok: true, unchanged: true });
+      const statements = [];
+      if (!existing) {
+        const day = new Date(now * 1000).toISOString().slice(0, 10);
+        const cap = intVar(env.MAX_NEW_DEVICES_PER_DAY, DEFAULT_MAX_NEW_DEVICES, 0, 1e9);
+        const today = (await env.DB.prepare('SELECT new_devices FROM daily_counts WHERE day = ?1').bind(day).first())?.new_devices ?? 0;
+        if (today >= cap) return json({ error: 'daily limit reached' }, 503, { 'retry-after': '3600' });
+        statements.push(env.DB.prepare('INSERT INTO daily_counts (day, new_devices) VALUES (?1, 1) ON CONFLICT(day) DO UPDATE SET new_devices = new_devices + 1').bind(day));
+      }
+      statements.push(
         env.DB.prepare('INSERT INTO devices (device_id, first_seen, last_seen, payload) VALUES (?1, ?2, ?2, ?3) ON CONFLICT(device_id) DO UPDATE SET last_seen = ?2, payload = ?3')
-          .bind(deviceId, now, JSON.stringify(clean)),
-      ];
+          .bind(deviceId, now, payload),
+      );
       // A minimal ping carries no user id, so no users row is written for it.
       if (clean.level === 'standard') {
         const userId = await rehash(env.PEPPER, `u:${raw.userId}`);
@@ -112,7 +201,11 @@ export default {
       return json({ ok: true });
     }
 
+    // No proof of work here: the ids are 256-bit and unguessable, so a forget request can only remove what the caller
+    // already owns, and the rate limiter covers the cost of the two deletes.
     if (request.method === 'POST' && url.pathname === '/v1/forget') {
+      const refused = postGuard(request);
+      if (refused) return refused;
       const raw = await readJson(request);
       if (!raw || !HEX64.test(raw.deviceId) || !HEX64.test(raw.userId)) return json({ error: 'bad request' }, 400);
       const deviceId = await rehash(env.PEPPER, `d:${raw.deviceId}`);
@@ -126,6 +219,11 @@ export default {
 
     // Aggregates only, behind a key: active devices and users over 1/7/30 days, and counts by OS, version and engine mode.
     if (request.method === 'GET' && url.pathname === '/v1/stats') {
+      // Every attempt counts against a tight per-address limit, whether or not the key is right.
+      if (env.RL_AUTH) {
+        const { success } = await env.RL_AUTH.limit({ key: ip });
+        if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
+      }
       if (!env.STATS_KEY || !(await safeEqual(request.headers.get('authorization') ?? '', `Bearer ${env.STATS_KEY}`))) return json({ error: 'unauthorized' }, 401);
       const now = Math.floor(Date.now() / 1000);
       const active = async (table, days) =>
@@ -133,6 +231,16 @@ export default {
       const by = async (path) =>
         (await env.DB.prepare(`SELECT json_extract(payload, ?1) AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?2 GROUP BY k ORDER BY n DESC LIMIT 25`)
           .bind(path, now - 30 * 86400).all()).results;
+      const dayOf = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+      // Many devices with an identical configuration are normal (the same laptop model), but a sudden large group is
+      // what inflation by a script looks like, so the biggest groups are shown (hashed; a short sample for context).
+      const groups = await Promise.all(((await env.DB.prepare('SELECT payload, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY payload ORDER BY n DESC LIMIT 5')
+        .bind(now - 30 * 86400).all()).results ?? []).map(async (r) => {
+        let p = {};
+        try { p = JSON.parse(r.payload); } catch { /* keep the group, drop the sample */ }
+        return { id: hex(await sha256(r.payload)).slice(0, 12), count: r.n, sample: { platform: p.os?.platform, version: p.app?.version, cpu: p.cpu?.model, level: p.level } };
+      }));
+      const today = (await env.DB.prepare('SELECT new_devices FROM daily_counts WHERE day = ?1').bind(dayOf(now)).first())?.new_devices ?? 0;
       return json({
         devices: { d1: await active('devices', 1), d7: await active('devices', 7), d30: await active('devices', 30) },
         users: { d1: await active('users', 1), d7: await active('users', 7), d30: await active('users', 30) },
@@ -141,6 +249,10 @@ export default {
         // Rows written before levels existed carry no level and were full payloads. Network speed and users are
         // known for standard devices only, so those figures undercount by the minimal share.
         byLevel: (await env.DB.prepare("SELECT COALESCE(json_extract(payload, '$.level'), 'standard') AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY k").bind(now - 30 * 86400).all()).results,
+        newDevicesByDay: (await env.DB.prepare('SELECT day, new_devices AS n FROM daily_counts WHERE day >= ?1 ORDER BY day').bind(dayOf(now - 14 * 86400)).all()).results,
+        dailyActiveByDay: (await env.DB.prepare("SELECT date(last_seen, 'unixepoch') AS day, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY day ORDER BY day").bind(now - 14 * 86400).all()).results,
+        topPayloadGroups: groups,
+        limits: { powBits: powBits(env), maxNewDevicesPerDay: intVar(env.MAX_NEW_DEVICES_PER_DAY, DEFAULT_MAX_NEW_DEVICES, 0, 1e9), newDevicesToday: today, paused: env.PAUSED === '1' },
       });
     }
 
@@ -152,6 +264,7 @@ export default {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM users WHERE last_seen < ?1').bind(cutoff),
       env.DB.prepare('DELETE FROM devices WHERE last_seen < ?1').bind(cutoff),
+      env.DB.prepare('DELETE FROM daily_counts WHERE day < ?1').bind(new Date(cutoff * 1000).toISOString().slice(0, 10)),
     ]);
   },
 };

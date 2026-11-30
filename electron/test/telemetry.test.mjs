@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import {
     readMachineId, deriveIds, ramBucket, bandwidthBucket, buildPing, pingIsSendable,
-    isGranted, needsPrompt, isDue, createTelemetry, levelOf, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
+    isGranted, needsPrompt, isDue, createTelemetry, solvePow, parseChallenge, leadingZeroBits, POW_MAX_BITS, levelOf, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
 } from '../telemetry.mjs';
 
+const hex64 = (c) => c.repeat(64);
 const MID = '0123456789abcdef0123456789abcdef';
 
 test('the device id is stable across reinstalls and differs between machines', () => {
@@ -110,19 +112,23 @@ test('isDue: first time, after the interval, and when the clock went backwards',
     assert.equal(isDue(2000, 100, 1000), true);
 });
 
-function harness({ endpoint = 'https://t.example', prefs = {}, respond } = {}) {
+const CHALLENGE = `1700000000.8.${'a'.repeat(32)}.${'b'.repeat(64)}`;
+const challengeReply = (bits = 8, challenge = CHALLENGE) => ({ ok: true, status: 200, json: async () => ({ challenge, bits }) });
+
+function harness({ endpoint = 'https://t.example', prefs = {}, respond, challenge, userAgent } = {}) {
     let stored = prefs;
     const calls = [];
     let clock = 1_000_000_000_000;
     const fetch = async (url, init) => {
         calls.push({ url, init });
+        if (url.endsWith('/v1/challenge')) return challenge ?? challengeReply();
         return respond ? respond(url, init) : { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(PROBE_BYTES) };
     };
     const t = createTelemetry({
         loadPrefs: () => stored, savePrefs: (p) => { stored = p; },
         collect: async () => ({ app: { version: '1.5.0' }, os: { platform: 'linux' } }),
         identity: () => ({ machineId: MID, username: 'alice' }),
-        fetch, endpoint, now: () => clock,
+        fetch, endpoint, now: () => clock, userAgent,
     });
     return { t, calls, get prefs() { return stored; }, advance: (ms) => { clock += ms; } };
 }
@@ -485,4 +491,87 @@ test('upgrade: bumping CONSENT_VERSION is what re-asks (the field set is version
     assert.ok(Number.isInteger(CONSENT_VERSION) && CONSENT_VERSION >= 1);
     assert.equal(needsPrompt({ consent: CURRENT({ version: CONSENT_VERSION - 1 }) }), true);
     assert.equal(needsPrompt({ consent: CURRENT() }), false);
+});
+
+// ── proof of work and the collector protocol ────────────────────────────────────
+
+test('solvePow finds a counter whose hash meets the difficulty, and the work is bound to the device id', async () => {
+    for (const bits of [8, 12]) {
+        const counter = await solvePow({ challenge: CHALLENGE, deviceId: hex64('a'), bits });
+        const digest = crypto.createHash('sha256').update(`${CHALLENGE}:${hex64('a')}:${counter}`).digest();
+        assert.ok(leadingZeroBits(digest) >= bits, `${bits} bits`);
+        const other = crypto.createHash('sha256').update(`${CHALLENGE}:${hex64('b')}:${counter}`).digest();
+        if (bits === 12) assert.ok(leadingZeroBits(other) < bits || counter === 0, 'a solution for one device is not one for another (overwhelmingly)');
+    }
+});
+
+test('solvePow works in slices and yields between them so the main thread is never blocked for long', async () => {
+    let yields = 0;
+    const counter = await solvePow({ challenge: CHALLENGE, deviceId: hex64('a'), bits: 12, slice: 100, yieldTurn: async () => { yields++; } });
+    assert.ok(Number.isInteger(counter));
+    assert.ok(yields >= 1, `yielded ${yields} times`);
+    assert.equal(yields, Math.floor(counter / 100), 'one yield per finished slice');
+});
+
+test('solvePow gives up when the time budget runs out and refuses difficulties outside the allowed range', async () => {
+    let t = 0;
+    const result = await solvePow({ challenge: CHALLENGE, deviceId: hex64('a'), bits: 24, maxMs: 50, slice: 10, now: () => (t += 20), yieldTurn: async () => {} });
+    assert.equal(result, null);
+    for (const bits of [7, 25, 1.5, NaN, '12', undefined]) {
+        assert.equal(await solvePow({ challenge: CHALLENGE, deviceId: hex64('a'), bits }), null, String(bits));
+    }
+    assert.equal(POW_MAX_BITS, 24);
+});
+
+test('parseChallenge accepts only the exact shape and a sane difficulty', () => {
+    assert.deepEqual(parseChallenge({ challenge: CHALLENGE, bits: 18 }), { challenge: CHALLENGE, bits: 18 });
+    for (const bad of [null, 'x', {}, { challenge: CHALLENGE }, { challenge: CHALLENGE, bits: 30 }, { challenge: CHALLENGE, bits: 4 },
+        { challenge: CHALLENGE, bits: '18' }, { challenge: 'abc', bits: 18 }, { challenge: CHALLENGE + 'x', bits: 18 },
+        { challenge: CHALLENGE.toUpperCase(), bits: 18 }, { challenge: 5, bits: 18 }]) {
+        assert.equal(parseChallenge(bad), null, JSON.stringify(bad));
+    }
+});
+
+test('a ping asks for a challenge first, solves it for this device, and sends the proof with the app headers', async () => {
+    const h = harness({ prefs: { telemetry: { consent: { decision: 'granted', level: 'minimal', version: CONSENT_VERSION } } }, userAgent: 'Adam/1.5.0 telemetry' });
+    assert.equal(await h.t.maybePing(), true);
+    const urls = h.calls.map((c) => c.url.replace('https://t.example', ''));
+    assert.deepEqual(urls, ['/v1/challenge', '/v1/ping'], 'minimal: no probe');
+    const [chal, ping] = h.calls;
+    assert.equal(chal.init.headers['x-adam-telemetry'], '1');
+    assert.equal(chal.init.headers['user-agent'], 'Adam/1.5.0 telemetry');
+    assert.equal(ping.init.headers['content-type'], 'application/json');
+    assert.equal(ping.init.headers['x-adam-telemetry'], '1');
+    const body = JSON.parse(ping.init.body);
+    assert.equal(body.pow.challenge, CHALLENGE);
+    const digest = crypto.createHash('sha256').update(`${CHALLENGE}:${body.deviceId}:${body.pow.counter}`).digest();
+    assert.ok(leadingZeroBits(digest) >= 8);
+    assert.ok(!JSON.stringify(h.t.describe ? await h.t.describe() : {}).includes('"pow"'), 'the proof is not part of the data shown to the user');
+});
+
+test('no challenge, a bad challenge or an absurd difficulty means no ping, never a throw or a hang', async () => {
+    const granted = { telemetry: { consent: { decision: 'granted', level: 'minimal', version: CONSENT_VERSION } } };
+    for (const reply of [{ ok: false, status: 503 }, { ok: true, json: async () => ({ challenge: 'x', bits: 8 }) }, challengeReply(40), { ok: true, json: async () => { throw new Error('bad json'); } }]) {
+        const h = harness({ prefs: structuredClone(granted), challenge: reply });
+        assert.equal(await h.t.maybePing(), false);
+        assert.ok(!h.calls.some((c) => c.url.endsWith('/v1/ping')), 'nothing posted');
+        assert.equal(h.prefs.telemetry.lastPingAt, undefined, 'it will be tried again');
+    }
+});
+
+test('a refusal from the collector (daily limit, pause, proof rejected) is just a failed attempt', async () => {
+    for (const status of [403, 429, 503]) {
+        const h = harness({ prefs: { telemetry: { consent: { decision: 'granted', level: 'minimal', version: CONSENT_VERSION } } },
+            respond: (url) => (url.endsWith('/v1/ping') ? { ok: false, status } : { ok: true }) });
+        assert.equal(await h.t.maybePing(), false, String(status));
+        assert.equal(h.prefs.telemetry.lastPingAt, undefined);
+    }
+});
+
+test('forget carries the app headers too', async () => {
+    const h = harness({ prefs: { telemetry: { consent: { decision: 'granted', level: 'standard', version: CONSENT_VERSION } } } });
+    await h.t.forget();
+    const c = h.calls.find((x) => x.url.endsWith('/v1/forget'));
+    assert.equal(c.init.headers['x-adam-telemetry'], '1');
+    assert.equal(c.init.headers['content-type'], 'application/json');
 });

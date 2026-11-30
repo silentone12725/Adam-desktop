@@ -14,3 +14,10 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS devices_last_seen ON devices(last_seen);
 CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen);
+
+-- New devices counted per UTC day: the cheap one-row read behind the daily new-device cap, and the operator's view of
+-- how many devices appeared each day.
+CREATE TABLE IF NOT EXISTS daily_counts (
+  day         TEXT PRIMARY KEY,      -- YYYY-MM-DD, UTC
+  new_devices INTEGER NOT NULL
+);
