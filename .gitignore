@@ -214,3 +214,6 @@ drm/tests/tlsver_test
 .env
 .env.*
 .dev.vars
+
+# Local code-signing material (certificate, key, password): never committed
+/signing/
