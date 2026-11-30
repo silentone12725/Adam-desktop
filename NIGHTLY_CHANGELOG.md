@@ -5,29 +5,29 @@ Unreleased changes, one entry per nightly build, newest first. Each entry is als
 # Nightly: unreleased changes (2026-11-30)
 
 ### Privacy
-- **Optional anonymous usage statistics, off until you answer.** After updating, Adam asks once whether to share a daily anonymous ping so the project can count devices and see what hardware to optimise for. Choose **Full** (OS, hardware, screen, lossless yes/no, connection-speed range, language, install type and a one-way user id) or **Minimal** (the same hardware and distro details, without the user id, connection speed, language and install type). "No thanks" sends nothing. Settings → Privacy changes it at any time and shows the exact data; turning it off asks the server to delete this device. A reinstall is not counted twice, through a one-way hash of the OS machine id; the raw id never leaves your computer.
-- Bug reports can now include a sanitized system summary, and Adam keeps a rolling, sanitized log (no tokens, paths or account details).
+- **Optional usage statistics, off until you answer.** After updating, Adam asks once whether to share a daily ping so the project can count devices and see what hardware to optimise for. Choose **Full** (OS, hardware, screen, whether lossless is available, a connection-speed range, language, install type, and a one-way user id) or **Minimal** (the same OS and hardware details, without the user id, connection speed, language and install type). "No thanks" sends nothing. Settings → Privacy changes it at any time and shows the exact data; turning it off, or going from Full to Minimal, asks the server to delete this device. A reinstall is not counted twice, through a one-way hash of the OS machine id; the raw id never leaves your computer.
+- Adam keeps a rolling log with tokens and local paths removed on a best-effort basis; review a log before you share it.
 
 ### Your data
-- **Settings → Your data → Delete all Adam data…** signs out, stops the engine, quits and removes the settings, Apple sign-in, DRM session, caches, logs and the updater cache. Music you exported is not touched.
+- **Settings → Your data → Delete all Adam data…** asks again in a system dialog, then signs out, stops the engine, quits and removes the settings, Apple sign-in, DRM session, caches, logs and the updater cache. Music you exported is not touched. Launch at login and link associations are not removed.
 - **Windows uninstaller:** a new page, "Also delete my settings, Apple Music sign-in and caches" (checked by default), lets you keep your data. **Linux `.run --uninstall`** asks the same at a terminal; `--keep-data` and `--delete-data` skip the question.
 - Uninstall removes every session file, and `adam://open` keeps the window's country.
 
 ### Startup and links
-- **Launch at login and start minimised** (Settings → Startup, off by default), on every Linux session, with a system tray where the desktop has none. Apple links open the item's page, and loads work during playback.
+- **Launch at login and start minimised** (Settings → Startup, off by default) on every Linux session. Where the desktop has no system tray, the installer offers the package that adds one. Apple links open the item's page, and loads work during playback.
 
 ### Security and reliability
-- Adam's connection to its own engine is pinned to the engine's certificate, instead of trusting any local certificate.
-- Redirects from Apple's servers no longer carry your user token to another host, and signed URLs are removed from error messages and logs.
+- Adam's connection to its own engine is pinned to the engine's certificate, and that certificate can only vouch for localhost, instead of trusting any local certificate.
+- Redirects no longer carry your Apple Music user token to another host for the Apple API, playlist, web-playback, lyrics, library and licence requests, and an https request is never downgraded to http. Query strings are removed from the URLs in the HLS error messages and two provider log lines.
 - The engine's event stream no longer holds a connection for a client that stopped reading, and its generation number stays current on long-lived streams.
 - A failure while acquiring a Widevine licence can no longer hand out an empty key; the key cache is bounded.
 - The settings store no longer loses writes made during start-up, keeps an unreadable file instead of overwriting it, and has size limits; EQ imports are size-capped; theme colour values can no longer load remote images; the mini player cannot navigate away.
-- Session files are written private (0600), credentials are wiped from memory after use, and the Linux launcher only disables Chromium's sandbox when it cannot work.
+- The Apple sign-in token files and the engine's state file are written private (0600), the email and password buffers that the engine hands to Apple's library are wiped after use, and the Linux launcher only disables Chromium's sandbox when it cannot work.
 
 ### Fixes
 - Opening Settings no longer overwrites a saved custom download template, and `{track_number:02d}` previews as `01`.
 - A music video that fails to start now releases its listeners and timers, and a track change superseded mid-flight no longer fires twice.
-- A lyrics translation is no longer lost when the file lists transliterations first, and Settings → Privacy cannot open two consent popups.
+- A lyrics translation is no longer lost when the file lists transliterations first, and the first-use statistics popup cannot open twice.
 
 ### Builds
 - Linux and Windows installers are both available and include the lossless/DRM runtime. **Lossless playback and sign-in with this build have not been tested on a real account.**

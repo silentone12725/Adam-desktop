@@ -56,7 +56,7 @@ test('GNOME without a tray: non-interactive prints the command and installs noth
 
 test('GNOME, asked at a terminal: no is the default, y installs and enables the extension', () => {
     const no = run({ watcher: 'false', desktop: 'GNOME', tty: true, answer: '' });
-    assert.match(no.out, /Install it now with: sudo pacman -S --needed gnome-shell-extension-appindicator \? \[y\/N\]/);
+    assert.match(no.out, /Install it now with: sudo pacman -S --needed gnome-shell-extension-appindicator \[y\/N\]/);
     assert.match(no.out, /Skipped\./);
     assert.deepEqual(no.calls, []);
     const yes = run({ watcher: 'false', desktop: 'GNOME', tty: true, answer: 'y' });

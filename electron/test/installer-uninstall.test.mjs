@@ -105,6 +105,60 @@ test('--uninstall --delete-data deletes without asking, same as a run with no te
     rmSync(h.home, { recursive: true, force: true });
 });
 
+// stdin is a real terminal (a pseudo-terminal) and stdout is a pipe, as in `adam.run --uninstall | tee log`.
+const hasPython = spawnSync('python3', ['-V']).status === 0;
+function uninstallAtTerminal(h, answer, ...args) {
+    const py = [
+        'import os, pty, subprocess, sys, time',
+        'header, home, answer = sys.argv[1:4]',
+        'master, slave = pty.openpty()',
+        "env = {'PATH': home + '/stubbin:/usr/bin:/bin', 'HOME': home}",
+        "p = subprocess.Popen(['sh', header, '--uninstall'] + sys.argv[4:], stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)",
+        'os.close(slave)',
+        'time.sleep(0.5)',
+        "os.write(master, (answer + '\\n').encode())",
+        'out = p.communicate(timeout=20)[0].decode()',
+        'sys.stdout.write(out)',
+        'sys.exit(p.returncode)',
+    ].join('\n');
+    return spawnSync('python3', ['-c', py, header, h.home, answer, ...args], { encoding: 'utf8', timeout: 40000 });
+}
+
+test('at a terminal the user is asked, even when the output is piped: n keeps the data and names every folder', { skip: !hasPython }, () => {
+    const h = fakeHome();
+    const r = uninstallAtTerminal(h, 'n');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /Delete them too\? \[Y\/n\]/);
+    for (const name of ['.config/adam', '.config/apple-music-linux', '.config/aml', '.cache/adam']) assert.ok(r.stdout.includes(name), `the prompt names ${name}`);
+    assert.match(r.stdout, /Music you exported is not touched/);
+    for (const rel of ['.config/adam/drm/files/MUSIC_TOKEN', '.config/adam/adam-store.enc', '.cache/adam/playback/1-alac.m4a']) assert.equal(existsSync(h.p(rel)), true, rel);
+    assert.match(r.stdout, /Kept your settings and sign-in/);
+    rmSync(h.home, { recursive: true, force: true });
+});
+
+test('at a terminal, y and an empty answer delete the data (the default is to delete)', { skip: !hasPython }, () => {
+    for (const answer of ['y', '']) {
+        const h = fakeHome();
+        const r = uninstallAtTerminal(h, answer);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        for (const rel of ['.config/adam', '.cache/adam']) assert.equal(existsSync(h.p(rel)), false, `${rel} after "${answer}"`);
+        rmSync(h.home, { recursive: true, force: true });
+    }
+});
+
+test('--keep-data and --delete-data never ask, even at a terminal', { skip: !hasPython }, () => {
+    let h = fakeHome();
+    let r = uninstallAtTerminal(h, 'y', '--keep-data');
+    assert.doesNotMatch(r.stdout, /Delete them too/);
+    assert.equal(existsSync(h.p('.config/adam/adam-store.enc')), true);
+    rmSync(h.home, { recursive: true, force: true });
+    h = fakeHome();
+    r = uninstallAtTerminal(h, 'n', '--delete-data');
+    assert.doesNotMatch(r.stdout, /Delete them too/);
+    assert.equal(existsSync(h.p('.config/adam')), false);
+    rmSync(h.home, { recursive: true, force: true });
+});
+
 test('a symlinked compositor config is cleaned through the link', () => {
     const h = fakeHome();
     const real = h.p('dotfiles/sway-config');

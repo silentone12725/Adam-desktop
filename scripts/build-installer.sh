@@ -49,7 +49,9 @@ STAGE="$REPO/.installer-stage"
 OUT="$REPO/dist"
 UNPACKED="$STAGE/linux-unpacked"
 # The staging copy is several hundred MB: remove it whether the build succeeds or fails.
-trap 'rm -rf "$STAGE" "$STAGE.manifest" "${TMP:-}"' EXIT
+# VERIFY_TMP is this script's own name: an inherited TMP (WSL, MSYS and some CI export TMP=/tmp) must never be removed.
+VERIFY_TMP=""
+trap 'rm -rf "$STAGE" "$STAGE.manifest"; [ -n "$VERIFY_TMP" ] && rm -rf "$VERIFY_TMP"' EXIT
 
 echo "Building Adam $VERSION ($COMMIT) installer..."
 
@@ -150,13 +152,13 @@ ldd "$RES/engine" 2>/dev/null | grep -q 'libdrm_client.so => /' \
 # Renderer bundles: the copy inside app.asar (and any copy beside it, which main.mjs
 # prefers) must equal the freshly built file.
 ASAR="$ELECTRON/node_modules/.bin/asar"
-TMP="$(mktemp -d)"
+VERIFY_TMP="$(mktemp -d)"
 for b in engine-bundle.js engine-sse-bundle.js smart-cache-bundle.js vision-bundle.js; do
-    (cd "$TMP" && "$ASAR" extract-file "$RES/app.asar" "$b") || die "$b is missing from app.asar"
-    same "$ELECTRON/$b" "$TMP/$b" "$b in app.asar"
+    (cd "$VERIFY_TMP" && "$ASAR" extract-file "$RES/app.asar" "$b") || die "$b is missing from app.asar"
+    same "$ELECTRON/$b" "$VERIFY_TMP/$b" "$b in app.asar"
     [ ! -e "$RES/$b" ] || same "$ELECTRON/$b" "$RES/$b" "resources/$b"
 done
-rm -rf "$TMP"
+rm -rf "$VERIFY_TMP"; VERIFY_TMP=""
 
 printf 'version=%s\ncommit=%s\nbuilt=%s\n' "$VERSION" "$COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RES/BUILD_INFO"
 

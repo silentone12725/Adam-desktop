@@ -43,9 +43,6 @@ for f in "$repo"/scripts/*.sh "$repo"/electron/build.sh; do
 done
 
 step "Secrets: no key, certificate password or secret file is tracked"
-leaked=$(git -C "$repo" ls-files | grep -iE '\.(pfx|p12|pwd|pem|key)$|^signing/|telemetry-secrets|\.dev\.vars$|(^|/)\.env(\.|$)' || true)
-if [ -n "$leaked" ]; then
-    echo "tracked files that must stay local:"; echo "$leaked"; fail=1
-fi
+run sh "$repo/scripts/check-secrets.sh"
 
 [ "$fail" = 0 ] && printf '\nAll checks passed.\n' || { printf '\nSome checks failed.\n'; exit 1; }

@@ -122,11 +122,13 @@ if [ "$UNINSTALL" = "1" ]; then
     # leaves them, for a reinstall or for testing. At a terminal, with neither flag, the user chooses.
     if [ "$KEEP_DATA" = "ask" ]; then
         KEEP_DATA=0
-        if [ -t 0 ] && [ -t 1 ]; then
+        # Only stdin has to be a terminal: output piped to `tee` must still be asked, not silently deleted.
+        if [ -t 0 ]; then
             echo
-            echo "Adam also keeps your data in these folders:"
-            echo "  $CFG/adam     settings, the Apple Music sign-in and DRM session"
-            echo "  $CACHE/adam   downloaded and pre-cached audio"
+            echo "Adam also keeps your data in these folders (older Adam names included):"
+            echo "  $CFG/adam, $CFG/apple-music-linux, $CFG/aml   settings, the Apple Music sign-in and DRM session"
+            echo "  $CACHE/adam   cached and pre-cached audio and other caches"
+            echo "(Music you exported is not touched.)"
             printf "Delete them too? [Y/n] "
             read -r answer || answer=""
             case "$answer" in [nN]*) KEEP_DATA=1 ;; esac
@@ -308,7 +310,7 @@ tray_offer() {
     if [ "$TRAY" = "yes" ]; then
         answer=y
     elif [ -t 0 ]; then
-        printf 'Install it now with: %s ? [y/N] ' "$cmd"; read -r answer
+        printf 'Install it now with: %s [y/N] ' "$cmd"; read -r answer
     else
         echo "To install it:  $cmd"; [ -n "$enable" ] && echo "Then:           $enable"; return 0
     fi

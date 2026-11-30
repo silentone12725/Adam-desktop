@@ -65,6 +65,8 @@ jobs:
           cache-dependency-path: electron/package-lock.json
       - run: npm ci --ignore-scripts
       - run: npm run lint
+      - name: No key, certificate password or secret file is tracked
+        run: sh ../scripts/check-secrets.sh
       - name: Renderer bundles are up to date
         run: |
           npm run build:engine
