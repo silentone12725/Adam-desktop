@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS devices (
   last_seen   INTEGER NOT NULL,
   payload     TEXT NOT NULL          -- the validated ping, JSON
 );
--- One row per (device, OS user): counts users separately from devices.
+-- One row per (device, OS user): counts users separately from devices. Only standard-level pings carry a user id,
+-- so minimal devices have no row here.
 CREATE TABLE IF NOT EXISTS users (
   user_id     TEXT PRIMARY KEY,
   device_id   TEXT NOT NULL,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
     readMachineId, deriveIds, ramBucket, bandwidthBucket, buildPing, pingIsSendable,
-    isGranted, needsPrompt, isDue, createTelemetry, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
+    isGranted, needsPrompt, isDue, createTelemetry, levelOf, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
 } from '../telemetry.mjs';
 
 const MID = '0123456789abcdef0123456789abcdef';
@@ -218,4 +218,271 @@ test('a probe response larger than expected is discarded, not buffered', async (
     await h.t.maybePing();
     const ping = JSON.parse(h.calls.find((c) => c.url.endsWith('/v1/ping')).init.body);
     assert.equal(ping.network.downMbps, undefined);
+});
+
+// ── levels: Standard and Minimal ─────────────────────────────────────────────
+
+const FULL_INPUT = () => ({
+    ...deriveIds({ machineId: MID, username: 'alice' }),
+    app: { version: '1.5.0', channel: 'nightly', installKind: 'appimage' },
+    os: { platform: 'linux', release: '6.7.1-arch1', arch: 'x64', distro: 'arch 2026', desktop: 'KDE', sessionType: 'wayland' },
+    cpu: { model: 'AMD Ryzen 7 5800X 8-Core Processor', cores: 16 },
+    memory: { ramGB: '16' },
+    gpu: { vendor: 'AMD' },
+    display: { count: 2, width: 2560, height: 1440, scale: 1.25 },
+    runtime: { electron: '43.1.0', chromium: '140.0.1' },
+    engine: { mode: 'lossless' },
+    network: { downMbps: '25-100' },
+    locale: { language: 'en-US' },
+});
+
+test('a ping is Standard unless asked otherwise, and says so', () => {
+    for (const ping of [buildPing(FULL_INPUT()), buildPing(FULL_INPUT(), 'standard'), buildPing(FULL_INPUT(), 'anything-else')]) {
+        assert.equal(ping.level, 'standard');
+        assert.match(ping.userId, /^[0-9a-f]{64}$/);
+        assert.equal(ping.network.downMbps, '25-100');
+        assert.equal(ping.locale.language, 'en-US');
+        assert.equal(ping.app.installKind, 'appimage');
+    }
+});
+
+test('Minimal is Standard without the user id, the speed, the language and the install type, and nothing else', () => {
+    const min = buildPing(FULL_INPUT(), 'minimal');
+    assert.equal(min.level, 'minimal');
+    assert.deepEqual(Object.keys(min).sort(), ['app', 'consentVersion', 'cpu', 'deviceId', 'display', 'engine', 'gpu', 'idSource', 'level', 'memory', 'os', 'runtime', 'schema'].sort());
+    assert.deepEqual(min.app, { version: '1.5.0', channel: 'nightly' });
+    assert.deepEqual(min.os, { platform: 'linux', release: '6.7.1-arch1', arch: 'x64', distro: 'arch 2026', desktop: 'KDE', sessionType: 'wayland' });
+    assert.deepEqual(min.cpu, { model: 'AMD Ryzen 7 5800X 8-Core Processor', cores: 16 });
+    assert.deepEqual(min.memory, { ramGB: '16' });
+    assert.deepEqual(min.gpu, { vendor: 'AMD' });
+    assert.deepEqual(min.display, { count: 2, width: 2560, height: 1440, scale: 1.25 });
+    assert.deepEqual(min.runtime, { electron: '43.1.0', chromium: '140.0.1' });
+    assert.deepEqual(min.engine, { mode: 'lossless' });
+    const std = buildPing(FULL_INPUT(), 'standard');
+    for (const k of ['cpu', 'memory', 'gpu', 'display', 'runtime', 'engine', 'os', 'deviceId', 'idSource']) assert.deepEqual(min[k], std[k], k);
+    const text = JSON.stringify(min);
+    assert.ok(!text.includes('userId') && !text.includes('downMbps') && !text.includes('language') && !text.includes('installKind'));
+});
+
+test('Minimal still drops malformed values and cannot be widened by extra input', () => {
+    const input = { ...FULL_INPUT(), email: 'a@b.c', app: { version: '../x', channel: 'nightly', installKind: 'appimage' } };
+    const min = buildPing(input, 'minimal');
+    assert.equal(min.email, undefined);
+    assert.deepEqual(min.app, { channel: 'nightly' });
+});
+
+test('a Minimal ping is sendable without a user id; a Standard one is not', () => {
+    assert.equal(pingIsSendable(buildPing({ ...FULL_INPUT(), userId: undefined }, 'minimal')), true);
+    assert.equal(pingIsSendable(buildPing({ ...FULL_INPUT(), userId: undefined }, 'standard')), false);
+    assert.equal(pingIsSendable(buildPing({ ...FULL_INPUT(), deviceId: undefined }, 'minimal')), false);
+});
+
+test('levelOf: the granted level, Standard for an older grant without one, nothing otherwise', () => {
+    const ok = (extra) => ({ consent: { decision: 'granted', version: CONSENT_VERSION, ...extra } });
+    assert.equal(levelOf(ok({ level: 'minimal' })), 'minimal');
+    assert.equal(levelOf(ok({ level: 'standard' })), 'standard');
+    assert.equal(levelOf(ok({})), 'standard');
+    assert.equal(levelOf(ok({ level: 'bogus' })), 'standard');
+    assert.equal(levelOf({ consent: { decision: 'declined', version: CONSENT_VERSION } }), undefined);
+    assert.equal(levelOf({ consent: { decision: 'granted', version: CONSENT_VERSION - 1, level: 'minimal' } }), undefined);
+    assert.equal(levelOf(undefined), undefined);
+});
+
+test('setConsent refuses anything but true, false, "standard" and "minimal"', async () => {
+    const h = harness();
+    for (const bad of ['full', 'MINIMAL', 1, 0, null, undefined, {}, []]) assert.equal(await h.t.setConsent(bad), false, String(bad));
+    assert.equal(h.prefs.telemetry, undefined, 'nothing is recorded');
+    assert.equal(h.calls.length, 0);
+    for (const good of [true, false, 'standard', 'minimal']) assert.equal(await h.t.setConsent(good), true, String(good));
+});
+
+test('true stands for Standard, and the level is recorded beside the decision', async () => {
+    const h = harness();
+    await h.t.setConsent(true);
+    assert.deepEqual([h.prefs.telemetry.consent.decision, h.prefs.telemetry.consent.level], ['granted', 'standard']);
+    await h.t.setConsent('minimal');
+    assert.deepEqual([h.prefs.telemetry.consent.decision, h.prefs.telemetry.consent.level], ['granted', 'minimal']);
+    await h.t.setConsent(false);
+    assert.equal(h.prefs.telemetry.consent.decision, 'declined');
+    assert.equal(h.prefs.telemetry.consent.level, undefined);
+});
+
+test('a Minimal ping has no user id and makes no speed-probe request', async () => {
+    const h = harness();
+    await h.t.setConsent('minimal');
+    assert.equal(await h.t.maybePing(), true);
+    assert.ok(!h.calls.some((c) => c.url.endsWith('/v1/probe')), 'no probe');
+    const sent = JSON.parse(h.calls.find((c) => c.url.endsWith('/v1/ping')).init.body);
+    assert.equal(sent.level, 'minimal');
+    assert.equal(sent.userId, undefined);
+    assert.equal(sent.network, undefined);
+    assert.equal(sent.locale, undefined);
+    assert.match(sent.deviceId, /^[0-9a-f]{64}$/);
+    assert.equal(sent.os.platform, 'linux');
+    assert.ok(!JSON.stringify(sent).includes('alice') && !JSON.stringify(sent).includes(MID));
+});
+
+test('a Standard ping still probes and carries the user id and level', async () => {
+    const h = harness();
+    await h.t.setConsent('standard');
+    await h.t.maybePing();
+    assert.ok(h.calls.some((c) => c.url.endsWith('/v1/probe')));
+    const sent = JSON.parse(h.calls.find((c) => c.url.endsWith('/v1/ping')).init.body);
+    assert.equal(sent.level, 'standard');
+    assert.match(sent.userId, /^[0-9a-f]{64}$/);
+    assert.ok(sent.network.downMbps);
+});
+
+test('a grant stored before levels existed sends the Standard payload', async () => {
+    const h = harness({ prefs: { telemetry: { consent: { decision: 'granted', version: CONSENT_VERSION } } } });
+    assert.equal(await h.t.maybePing(), true);
+    const sent = JSON.parse(h.calls.find((c) => c.url.endsWith('/v1/ping')).init.body);
+    assert.equal(sent.level, 'standard');
+    assert.ok(sent.userId);
+});
+
+test('going from Standard to Minimal forgets the device first, then a Minimal ping goes out the same day', async () => {
+    const h = harness();
+    await h.t.setConsent('standard');
+    assert.equal(await h.t.maybePing(), true);
+    const before = h.calls.length;
+    assert.equal(await h.t.maybePing(), false, 'already pinged today');
+    await h.t.setConsent('minimal');
+    const forgetAt = h.calls.findIndex((c, i) => i >= before && c.url.endsWith('/v1/forget'));
+    assert.ok(forgetAt >= 0, 'asked the server to delete the standard data');
+    assert.equal(await h.t.maybePing(), true, 'the level change makes a ping due');
+    const pingAt = h.calls.findIndex((c, i) => i > forgetAt && c.url.endsWith('/v1/ping'));
+    assert.ok(pingAt > forgetAt, 'the delete is finished before the minimal ping is sent');
+    assert.equal(JSON.parse(h.calls[pingAt].init.body).level, 'minimal');
+});
+
+test('going from Minimal to Standard does not forget, and makes a Standard ping due at once', async () => {
+    const h = harness();
+    await h.t.setConsent('minimal');
+    await h.t.maybePing();
+    const before = h.calls.length;
+    await h.t.setConsent('standard');
+    assert.ok(!h.calls.slice(before).some((c) => c.url.endsWith('/v1/forget')));
+    assert.equal(await h.t.maybePing(), true);
+    assert.equal(JSON.parse(h.calls.filter((c) => c.url.endsWith('/v1/ping')).at(-1).init.body).level, 'standard');
+});
+
+test('choosing the level that is already set changes nothing and sends nothing', async () => {
+    const h = harness();
+    await h.t.setConsent('minimal');
+    await h.t.maybePing();
+    const sentAt = h.prefs.telemetry.lastPingAt;
+    const before = h.calls.length;
+    await h.t.setConsent('minimal');
+    assert.equal(h.calls.length, before);
+    assert.equal(h.prefs.telemetry.lastPingAt, sentAt);
+    assert.equal(await h.t.maybePing(), false);
+});
+
+test('opting out from Minimal forgets as well', async () => {
+    const h = harness();
+    await h.t.setConsent('minimal');
+    await h.t.setConsent(false);
+    assert.ok(h.calls.some((c) => c.url.endsWith('/v1/forget')));
+    assert.equal(await h.t.maybePing(), false);
+});
+
+test('describe reports the level and both payloads, with the current level first', async () => {
+    const h = harness();
+    let d = await h.t.describe();
+    assert.equal(d.level, null);
+    assert.equal(d.payload.level, 'standard', 'undecided shows what Standard would send');
+    assert.equal(d.payloads.minimal.level, 'minimal');
+    assert.equal(d.payloads.minimal.userId, undefined);
+    assert.ok(d.payloads.standard.userId);
+    await h.t.setConsent('minimal');
+    d = await h.t.describe();
+    assert.equal(d.level, 'minimal');
+    assert.equal(d.payload.level, 'minimal');
+    assert.equal(d.decision, 'granted');
+    assert.ok(!h.calls.some((c) => c.url.endsWith('/v1/probe')), 'describing never probes');
+});
+
+// ── Upgrade path: nobody who updates from an older Adam has a recorded decision, so everyone is asked once ─────
+
+// A prefs file as an older release wrote it: plenty of unrelated settings and no "telemetry" key at all.
+const OLD_PREFS = Object.freeze({
+    glassBlur: 20, glassOpacity: 0.07, bgBlur: 18, zoomFactor: 1, themeMode: 'blur', themeVersion: 3, signedIn: true,
+    persistLimitMB: 2048, persistTTLDays: 30, prewarmLimitMB: 256, launchAtLogin: false, startMinimized: false,
+    themePresets: [{ name: 'mine', palette: { accent: '#fc3c44' } }], winAcrylic: { material: 'acrylic', tint: 0.4 },
+});
+const CURRENT = (extra = {}) => ({ decision: 'granted', version: CONSENT_VERSION, decidedAt: 1, ...extra });
+
+async function describeWith(prefs, opts = {}) {
+    return (await harness({ prefs: structuredClone(prefs), ...opts }).t.describe());
+}
+
+test('upgrade: an old prefs file with many settings and no telemetry key is asked', async () => {
+    const d = await describeWith(OLD_PREFS);
+    assert.equal(d.available, true);
+    assert.equal(d.needsPrompt, true);
+    assert.equal(d.decision, null);
+    assert.equal(d.level, null);
+});
+
+test('upgrade: only a fallback id (written before any decision) still counts as undecided', async () => {
+    const d = await describeWith({ ...OLD_PREFS, telemetry: { fallbackId: 'ab'.repeat(16) } });
+    assert.equal(d.needsPrompt, true);
+    assert.equal(d.decision, null);
+});
+
+test('upgrade: a ping time or probe bucket without a decision does not count as consent', async () => {
+    const h = harness({ prefs: { ...OLD_PREFS, telemetry: { lastPingAt: 5, lastProbeAt: 5, lastBucket: '25-100' } } });
+    assert.equal((await h.t.describe()).needsPrompt, true);
+    assert.equal(await h.t.maybePing(), false);
+    assert.equal(h.calls.length, 0, 'nothing is sent without a recorded decision');
+});
+
+test('upgrade: a decision recorded under an older consent version asks again, and sends nothing meanwhile', async () => {
+    for (const decision of ['granted', 'declined']) {
+        const h = harness({ prefs: { ...OLD_PREFS, telemetry: { consent: { decision, level: 'standard', version: CONSENT_VERSION - 1, decidedAt: 1 } } } });
+        const d = await h.t.describe();
+        assert.equal(d.needsPrompt, true, decision);
+        assert.equal(d.level, null, 'an old grant is not honoured for the new field set');
+        assert.equal(await h.t.maybePing(), false, decision);
+        assert.equal(h.calls.length, 0, decision);
+    }
+});
+
+test('upgrade: a decision from a different (newer) consent version also asks, so a downgrade cannot reuse it', async () => {
+    const d = await describeWith({ telemetry: { consent: CURRENT({ version: CONSENT_VERSION + 1 }) } });
+    assert.equal(d.needsPrompt, true);
+});
+
+test('upgrade: every current decision is respected and not asked again', async () => {
+    for (const consent of [
+        CURRENT({ level: 'standard' }), CURRENT({ level: 'minimal' }),
+        CURRENT(), // a grant stored before levels existed counts as full
+        CURRENT({ decision: 'declined' }),
+    ]) {
+        const d = await describeWith({ ...OLD_PREFS, telemetry: { consent } });
+        assert.equal(d.needsPrompt, false, JSON.stringify(consent));
+    }
+});
+
+test('upgrade: with no endpoint configured nobody is asked, whatever the prefs say', async () => {
+    for (const telemetry of [undefined, { fallbackId: 'x' }, { consent: CURRENT({ version: CONSENT_VERSION - 1 }) }]) {
+        const d = await describeWith({ ...OLD_PREFS, ...(telemetry ? { telemetry } : {}) }, { endpoint: '' });
+        assert.equal(d.available, false);
+        assert.equal(d.needsPrompt, false);
+    }
+});
+
+test('upgrade: answering the first prompt keeps every unrelated setting', async () => {
+    const h = harness({ prefs: structuredClone(OLD_PREFS) });
+    await h.t.setConsent('minimal');
+    for (const [k, v] of Object.entries(OLD_PREFS)) assert.deepEqual(h.prefs[k], v, k);
+    assert.equal((await h.t.describe()).needsPrompt, false);
+    assert.equal(h.prefs.telemetry.consent.level, 'minimal');
+});
+
+test('upgrade: bumping CONSENT_VERSION is what re-asks (the field set is versioned, not the app version)', () => {
+    assert.ok(Number.isInteger(CONSENT_VERSION) && CONSENT_VERSION >= 1);
+    assert.equal(needsPrompt({ consent: CURRENT({ version: CONSENT_VERSION - 1 }) }), true);
+    assert.equal(needsPrompt({ consent: CURRENT() }), false);
 });

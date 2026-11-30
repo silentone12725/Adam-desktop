@@ -113,21 +113,37 @@ function pick(src, spec) {
     return out;
 }
 
+export const LEVELS = Object.freeze(['standard', 'minimal']);
+
+// Minimal is Standard without anything about the person: no user id, no connection speed (so no probe), no
+// language and no install type. The hardware and OS fields stay.
+const MINIMAL_DROPPED_SECTIONS = new Set(['network', 'locale']);
+const MINIMAL_APP_KEYS = ['version', 'channel'];
+
 /** The exact object that is sent, and shown to the user in Settings. */
-export function buildPing(input = {}) {
-    const ping = { schema: SCHEMA, consentVersion: CONSENT_VERSION };
+export function buildPing(input = {}, level = 'standard') {
+    const minimal = level === 'minimal';
+    const ping = { schema: SCHEMA, consentVersion: CONSENT_VERSION, level: minimal ? 'minimal' : 'standard' };
     ping.deviceId = hex64(input.deviceId);
-    ping.userId = hex64(input.userId);
+    if (!minimal) ping.userId = hex64(input.userId);
     ping.idSource = oneOf(['machine', 'random'])(input.idSource);
-    for (const [section, spec] of Object.entries(SPEC)) ping[section] = pick(input[section], spec);
+    for (const [section, spec] of Object.entries(SPEC)) {
+        if (minimal && MINIMAL_DROPPED_SECTIONS.has(section)) continue;
+        const picked = pick(input[section], spec);
+        if (minimal && section === 'app') {
+            ping.app = Object.fromEntries(MINIMAL_APP_KEYS.filter((k) => picked[k] !== undefined).map((k) => [k, picked[k]]));
+        } else ping[section] = picked;
+    }
     return ping;
 }
 
-export const pingIsSendable = (ping) => !!(ping.deviceId && ping.userId && ping.idSource);
+export const pingIsSendable = (ping) => !!(ping.deviceId && ping.idSource && (ping.level === 'minimal' || ping.userId));
 
 // ── Consent and schedule (persisted in prefs.telemetry) ──────────────────────
 
 export const isGranted = (t) => t?.consent?.decision === 'granted' && t.consent.version === CONSENT_VERSION;
+/** The granted level; a decision stored before levels existed was the full payload. */
+export const levelOf = (t) => (isGranted(t) ? (t.consent.level === 'minimal' ? 'minimal' : 'standard') : undefined);
 export const needsPrompt = (t) => !t?.consent || t.consent.version !== CONSENT_VERSION;
 export const isDue = (last, interval, now) => !Number.isFinite(last) || now - last >= interval || now < last;
 
@@ -190,41 +206,60 @@ export function createTelemetry(d) {
         } catch { return undefined; }
     }
 
-    async function compose({ probe }) {
+    async function composeAll({ probe }) {
         const t = state();
         let bucket = t.lastBucket;
         if (probe && isDue(t.lastProbeAt, PROBE_INTERVAL_MS, now())) {
             const b = bandwidthBucket(await measure());
             if (b) { bucket = b; update({ lastProbeAt: now(), lastBucket: b }); }
         }
-        const collected = await d.collect();
-        return buildPing({ ...collected, ...ids(), network: { downMbps: bucket } });
+        const base = { ...(await d.collect()), ...ids() };
+        return {
+            standard: buildPing({ ...base, network: { downMbps: bucket } }, 'standard'),
+            minimal: buildPing(base, 'minimal'),
+        };
     }
 
     return {
         available,
-        /** What Settings shows: the decision and the exact payload that would be sent. */
+        /** What Settings shows: the decision, the level and the exact payload that would be sent at each level. */
         async describe() {
             const t = state();
+            const level = levelOf(t);
+            const payloads = await composeAll({ probe: false });
             return {
                 available,
                 decision: t.consent?.decision ?? null,
+                level: level ?? null,
                 needsPrompt: available && needsPrompt(t),
                 lastPingAt: t.lastPingAt ?? null,
-                payload: await compose({ probe: false }),
+                payload: payloads[level ?? 'standard'],
+                payloads,
             };
         },
-        setConsent(granted) {
-            const was = isGranted(state());
-            update({ consent: { decision: granted ? 'granted' : 'declined', version: CONSENT_VERSION, decidedAt: now() } });
-            if (!granted && was && available) void this.forget();
+        /**
+         * @param {boolean | 'standard' | 'minimal'} choice true means standard, false declines
+         * @returns {Promise<boolean>} false for an invalid choice; otherwise true once a needed server delete is done
+         */
+        async setConsent(choice) {
+            const level = choice === true ? 'standard' : LEVELS.includes(choice) ? choice : undefined;
+            if (choice !== false && !level) return false;
+            const before = levelOf(state());
+            const consent = { decision: level ? 'granted' : 'declined', version: CONSENT_VERSION, decidedAt: now() };
+            if (level) consent.level = level;
+            update(before !== level ? { consent, lastPingAt: undefined } : { consent });
+            // Leaving the full payload, or opting out, asks the server to delete what it holds; the delete finishes
+            // before a minimal ping can recreate the device row.
+            if (available && before && (!level || (before === 'standard' && level === 'minimal'))) await this.forget();
+            return true;
         },
         /** Sends one ping if consent is on and one is due. Never throws; failure just waits for the next try. */
         maybePing() {
             if (!available || !isGranted(state()) || !isDue(state().lastPingAt, PING_INTERVAL_MS, now())) return Promise.resolve(false);
             inFlight ??= (async () => {
                 try {
-                    const ping = await compose({ probe: true });
+                    const level = levelOf(state());
+                    const ping = (await composeAll({ probe: level === 'standard' }))[level];
                     if (!pingIsSendable(ping)) return false;
                     const res = await d.fetch(`${endpoint}/v1/ping`, {
                         method: 'POST', headers: { 'content-type': 'application/json' },

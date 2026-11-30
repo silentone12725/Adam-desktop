@@ -1,20 +1,33 @@
 # Telemetry
 
 Adam can send one anonymous ping per day so we can count devices and see what hardware and configurations are in
-use. It is **off until the user chooses**: a popup on first use asks, and Settings → Privacy turns it off again.
+use. It is **off until the user chooses**: a popup on first use asks, and Settings → Privacy changes the choice or turns it off
+again. There are two levels, **Full** and **Minimal**, plus Off. The popup is an either-or choice between the two (Full is marked
+recommended), with a small "No thanks" link below; nothing is pre-selected and nothing is sent until the user picks. The screens say
+"Full"; the stored and wire value for it is still `standard`, so no data was migrated.
 
 ## What is sent
 
 The exact object is built by `buildPing` in `electron/telemetry.mjs` and is shown to the user under Settings →
 Privacy → "Show data". Every field is picked by name and validated by shape; nothing is copied through.
 
-- App version, release channel, install kind
-- OS, release, architecture, Linux distribution id, desktop environment, display server
-- CPU model and core count, RAM (rounded up to 4/8/16/32/64/64+ GB), GPU vendor
-- Screen count, primary screen size and scale
-- Electron and Chromium versions, interface language
-- Whether lossless playback is available, and a download-speed range (`<5`, `5-25`, `25-100`, `100-500`, `500+` Mbps)
-- `deviceId` and `userId`, described below
+| Field | Minimal | Full (`standard`) |
+|---|---|---|
+| App version, release channel | yes | yes |
+| How Adam was installed (AppImage, installer, ...) | no | yes |
+| OS, release, architecture, Linux distribution id, desktop environment, display server | yes | yes |
+| CPU model and core count, RAM (rounded up to 4/8/16/32/64/64+ GB), GPU vendor | yes | yes |
+| Screen count, primary screen size and scale | yes | yes |
+| Electron and Chromium versions | yes | yes |
+| Whether lossless playback is available | yes | yes |
+| `deviceId` (one-way, described below) | yes | yes |
+| `userId` (one-way, per OS user) | no | yes |
+| Download-speed range (`<5`, `5-25`, `25-100`, `100-500`, `500+` Mbps), measured with `/v1/probe` | no | yes |
+| Interface language | no | yes |
+
+Minimal is Full without anything about the person: no user id, no connection speed (and no `/v1/probe` request),
+no language and no install type. The hardware and OS fields stay, so hardware statistics are the same at both levels.
+Device counts include both levels; user counts and the speed buckets come from Full devices only.
 
 Never sent: Apple account, library, playlists, listening history, file names or paths, environment variables, or the
 raw machine id or user name. The server does not store the request IP, headers or user agent.
@@ -32,8 +45,12 @@ which wiping that folder resets.
 
 ## Consent and opt-out
 
-- The decision is stored in the prefs file under `telemetry` (main-owned; the page cannot write it).
+- The decision (`declined`, or `granted` with `level` `standard` or `minimal`) is stored in the prefs file under `telemetry` (main-owned; the page cannot write it). An older stored decision without a level is Full.
+- Going from Full to Minimal, or to Off, asks the server to delete that device and user (`POST /v1/forget`); a minimal ping then recreates the device row. Going up a level just sends a new ping.
 - `CONSENT_VERSION` in `telemetry.mjs` must be bumped whenever a field is added; everyone is then asked again.
+- Updating from a release that had no telemetry: the prefs file has no `telemetry` decision, so the popup is shown on the first launch after the
+  update (about 6 s after the Apple Music page loads, whether or not the user is signed in), once. It reappears after a page reload only if no
+  choice was made yet. Unrelated settings in the prefs file are untouched by the decision. Builds with no collector URL never ask.
 - Opting out stops pings at once and asks the server to delete that device and user (`POST /v1/forget`).
 - With no endpoint configured, no prompt is shown and nothing is sent. Dev (unpackaged) runs send nothing unless
   `ADAM_TELEMETRY_URL` is set.
@@ -53,7 +70,7 @@ npx wrangler deploy
 
 Then set `TELEMETRY_URL` in `electron/ipc-telemetry.mjs` to the Worker's `https://` URL. Read the numbers with
 `curl -H "Authorization: Bearer $STATS_KEY" https://<worker>/v1/stats` (active devices and users over 1/7/30 days,
-and counts by OS, version, engine mode, RAM, speed bucket and GPU vendor).
+and counts by OS, version, engine mode, RAM, speed bucket, GPU vendor and consent level).
 
 ## Abuse limits
 

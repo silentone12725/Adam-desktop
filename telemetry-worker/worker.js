@@ -19,6 +19,10 @@ const FIELDS = {
   network: ['downMbps'],
   locale: ['language'],
 };
+// 'minimal' is 'standard' without anything about the person: no user id, no connection speed, no language, no install type.
+const MINIMAL_DROPPED_SECTIONS = ['network', 'locale'];
+const MINIMAL_APP_KEYS = ['version', 'channel'];
+const LEVELS = ['standard', 'minimal'];
 const BUCKETS = { ramGB: ['4', '8', '16', '32', '64', '64+'], downMbps: ['<5', '5-25', '25-100', '100-500', '500+'] };
 
 // Constant-time string comparison: both sides are HMACed first so the length is not leaked either.
@@ -26,7 +30,10 @@ async function safeEqual(a, b) {
   const key = await crypto.subtle.importKey('raw', crypto.getRandomValues(new Uint8Array(32)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const enc = new TextEncoder();
   const [x, y] = await Promise.all([crypto.subtle.sign('HMAC', key, enc.encode(a)), crypto.subtle.sign('HMAC', key, enc.encode(b))]);
-  return crypto.subtle.timingSafeEqual(x, y);
+  const bx = new Uint8Array(x), by = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < bx.length; i++) diff |= bx[i] ^ by[i];
+  return diff === 0;
 }
 
 const json = (body, status = 200, extra = {}) =>
@@ -41,10 +48,14 @@ async function rehash(pepper, value) {
 // Re-validates the shape; the client already allowlists, but the server trusts nothing.
 function validate(p) {
   if (!p || typeof p !== 'object' || p.schema !== SCHEMA) return null;
-  if (!HEX64.test(p.deviceId) || !HEX64.test(p.userId)) return null;
+  const level = p.level === undefined ? 'standard' : p.level; // clients from before levels existed sent the full payload
+  if (!LEVELS.includes(level)) return null;
+  if (!HEX64.test(p.deviceId) || (level === 'standard' && !HEX64.test(p.userId))) return null;
   if (!['machine', 'random'].includes(p.idSource)) return null;
-  const clean = { schema: SCHEMA, idSource: p.idSource };
-  for (const [section, keys] of Object.entries(FIELDS)) {
+  const clean = { schema: SCHEMA, level, idSource: p.idSource };
+  for (const [section, allowed] of Object.entries(FIELDS)) {
+    if (level === 'minimal' && MINIMAL_DROPPED_SECTIONS.includes(section)) continue;
+    const keys = level === 'minimal' && section === 'app' ? MINIMAL_APP_KEYS : allowed;
     const src = p[section];
     if (!src || typeof src !== 'object') continue;
     const out = {};
@@ -86,14 +97,18 @@ export default {
       const clean = validate(raw);
       if (!clean) return json({ error: 'bad ping' }, 400);
       const deviceId = await rehash(env.PEPPER, `d:${raw.deviceId}`);
-      const userId = await rehash(env.PEPPER, `u:${raw.userId}`);
       const now = Math.floor(Date.now() / 1000);
-      await env.DB.batch([
+      const statements = [
         env.DB.prepare('INSERT INTO devices (device_id, first_seen, last_seen, payload) VALUES (?1, ?2, ?2, ?3) ON CONFLICT(device_id) DO UPDATE SET last_seen = ?2, payload = ?3')
           .bind(deviceId, now, JSON.stringify(clean)),
-        env.DB.prepare('INSERT INTO users (user_id, device_id, last_seen) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET last_seen = ?3')
-          .bind(userId, deviceId, now),
-      ]);
+      ];
+      // A minimal ping carries no user id, so no users row is written for it.
+      if (clean.level === 'standard') {
+        const userId = await rehash(env.PEPPER, `u:${raw.userId}`);
+        statements.push(env.DB.prepare('INSERT INTO users (user_id, device_id, last_seen) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET last_seen = ?3')
+          .bind(userId, deviceId, now));
+      }
+      await env.DB.batch(statements);
       return json({ ok: true });
     }
 
@@ -123,6 +138,9 @@ export default {
         users: { d1: await active('users', 1), d7: await active('users', 7), d30: await active('users', 30) },
         byOs: await by('$.os.platform'), byVersion: await by('$.app.version'), byEngine: await by('$.engine.mode'),
         byRam: await by('$.memory.ramGB'), byNetwork: await by('$.network.downMbps'), byGpu: await by('$.gpu.vendor'),
+        // Rows written before levels existed carry no level and were full payloads. Network speed and users are
+        // known for standard devices only, so those figures undercount by the minimal share.
+        byLevel: (await env.DB.prepare("SELECT COALESCE(json_extract(payload, '$.level'), 'standard') AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY k").bind(now - 30 * 86400).all()).results,
       });
     }
 

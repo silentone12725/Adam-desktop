@@ -540,3 +540,53 @@ test('with an https endpoint configured the prompt is offered once, and never af
         assert.equal((await fake.ipc.call('telemetry:describe')).needsPrompt, false);
     } finally { delete process.env.ADAM_TELEMETRY_URL; }
 });
+
+test('telemetry IPC: only a boolean, "standard" or "minimal" is accepted, and the level is persisted', async () => {
+    delete process.env.ADAM_TELEMETRY_URL;
+    let prefs = {};
+    registerTelemetryIpc({
+        loadPrefs: () => prefs, savePrefs: (p) => { prefs = p; },
+        buildInfo: { version: '1.5.0', channel: 'nightly' }, engineRequest: async () => null,
+    });
+    for (const bad of ['full', 'Minimal', 'MINIMAL', 'yes', 2, {}, [], null, undefined]) {
+        assert.equal(await fake.ipc.call('telemetry:set-consent', bad), false, String(bad));
+    }
+    assert.equal(prefs.telemetry?.consent, undefined, 'nothing is recorded for an invalid choice');
+    assert.equal(await fake.ipc.call('telemetry:set-consent', 'minimal'), true);
+    assert.deepEqual([prefs.telemetry.consent.decision, prefs.telemetry.consent.level], ['granted', 'minimal']);
+    const d = await fake.ipc.call('telemetry:describe');
+    assert.equal(d.level, 'minimal');
+    assert.equal(d.payload.level, 'minimal');
+    assert.equal(d.payload.userId, undefined);
+    assert.equal(d.payloads.standard.level, 'standard');
+    assert.ok(d.payload.os.platform && d.payload.cpu.cores, 'hardware stays in Minimal');
+    assert.equal(d.payload.locale, undefined);
+    assert.equal(d.payload.network, undefined);
+    assert.equal(d.payload.app.installKind, undefined);
+    assert.equal(await fake.ipc.call('telemetry:set-consent', 'standard'), true);
+    assert.equal(prefs.telemetry.consent.level, 'standard');
+    assert.equal(await fake.ipc.call('telemetry:set-consent', true), true);
+    assert.equal(prefs.telemetry.consent.level, 'standard');
+    assert.equal(await fake.ipc.call('telemetry:set-consent', false), true);
+    assert.equal(prefs.telemetry.consent.decision, 'declined');
+});
+
+test('upgrade through the real IPC: a user who updates from an older release is asked once and keeps every setting', async () => {
+    process.env.ADAM_TELEMETRY_URL = 'https://telemetry.invalid';
+    try {
+        const oldPrefs = { glassBlur: 20, zoomFactor: 1.25, themeMode: 'blur', signedIn: true, persistLimitMB: 4096, launchAtLogin: true };
+        let prefs = structuredClone(oldPrefs);
+        registerTelemetryIpc({ loadPrefs: () => prefs, savePrefs: (p) => { prefs = p; }, buildInfo: { version: '1.6.0', channel: 'release' }, engineRequest: async () => null });
+        const before = await fake.ipc.call('telemetry:describe');
+        assert.equal(before.available, true);
+        assert.equal(before.needsPrompt, true, 'no decision recorded by the older release');
+        assert.equal(before.decision, null);
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = async () => { throw new Error('no network in tests'); };
+        try { assert.equal(await fake.ipc.call('telemetry:set-consent', 'minimal'), true); } finally { globalThis.fetch = realFetch; }
+        for (const [k, v] of Object.entries(oldPrefs)) assert.deepEqual(prefs[k], v, `${k} survives the first decision`);
+        const after = await fake.ipc.call('telemetry:describe');
+        assert.equal(after.needsPrompt, false);
+        assert.equal(after.level, 'minimal');
+    } finally { delete process.env.ADAM_TELEMETRY_URL; }
+});

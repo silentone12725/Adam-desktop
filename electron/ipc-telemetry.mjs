@@ -69,10 +69,10 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
     });
 
     ipcMain.handle('telemetry:describe', () => telemetry.describe());
-    ipcMain.handle('telemetry:set-consent', (_e, granted) => {
-        if (typeof granted !== 'boolean') return false;
-        telemetry.setConsent(granted);
-        if (granted) void telemetry.maybePing();
+    ipcMain.handle('telemetry:set-consent', async (_e, choice) => {
+        if (typeof choice !== 'boolean' && choice !== 'standard' && choice !== 'minimal') return false;
+        if (!(await telemetry.setConsent(choice))) return false;
+        if (choice !== false) void telemetry.maybePing();
         return true;
     });
 
