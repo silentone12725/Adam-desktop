@@ -7,6 +7,11 @@
   not touched). The package declares adam:// and the Apple Music schemes (uap3:Protocol with Parameters, so the link arrives as a
   command-line argument), so they appear under Settings -> Apps -> Default apps, as with the NSIS installer.
 
+  Data: the package opts out of file-system and registry write virtualization (scripts\msix-appxmanifest.xml, the
+  restricted unvirtualizedResources capability, Windows 10 build 19041 or later). Adam's settings and sign-in then
+  live in the real %APPDATA%\adam and %LOCALAPPDATA%\adam and stay when the package is uninstalled; Settings ->
+  "Delete all Adam data..." removes them. Without the opt-out Windows would delete them with the package.
+
   Prerequisites: run scripts\build-windows.ps1 first (with -SkipInstaller if you only want the MSIX): this script packs
   the runtime folder it leaves in electron\dist\resources-win. The Windows SDK (makeappx.exe) must be installed.
 
@@ -15,13 +20,14 @@
   into Cert:\LocalMachine\TrustedPeople. It is not suitable for the Microsoft Store: Adam downloads Apple's libraries.
 
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -Pfx "C:\certs\Silent One.pfx" -PfxPasswordFile "C:\certs\Silent One.pfx.pwd"
+  powershell -ExecutionPolicy Bypass -File scripts\build-msix.ps1 -Pfx "signing\Silent One Code Signing.pfx" -PfxPasswordFile "signing\Silent One Code Signing.pfx.pwd"
 #>
 param(
     [Parameter(Mandatory)][string]$Pfx,
     [string]$PfxPasswordFile = '',        # a text file holding the password (a trailing line break is ignored)
     [securestring]$PfxPassword = $null,   # or the password itself
-    [string]$IdentityName = 'SilentOne.Adam'
+    [string]$IdentityName = 'SilentOne.Adam',
+    [string]$TimestampUrl = 'http://timestamp.digicert.com'   # RFC 3161 server; unreachable: the signature has no timestamp
 )
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..").Path
@@ -61,7 +67,9 @@ delete b.protocols; // the uap3 entries below replace it; a scheme name must be 
 b.win.extraResources = [...b.win.extraResources,
     { from: 'dist/resources-win/vlc/libvlc.dll', to: 'libvlc.dll' },
     { from: 'dist/resources-win/vlc/libvlccore.dll', to: 'libvlccore.dll' }];
-b.appx = { identityName: identity, publisher, publisherDisplayName: 'Silent One', displayName: 'Adam', applicationId: 'Adam', languages: ['en-US'], backgroundColor: 'transparent' };
+// customManifestPath (relative to the build resources folder) swaps in scripts/msix-appxmanifest.xml: write
+// virtualization is off so Adam's data lives in the real %APPDATA%, and that needs Windows 10 build 19041.
+b.appx = { identityName: identity, publisher, publisherDisplayName: 'Silent One', displayName: 'Adam', applicationId: 'Adam', languages: ['en-US'], backgroundColor: 'transparent', customManifestPath: 'appx/appxmanifest.xml', minVersion: '10.0.19041.0' };
 import(require('url').pathToFileURL(require('path').resolve('deeplink.mjs')).href).then((m) => {
     // electron-builder's own `protocols` option writes uap:Protocol, which hands the URI to the app only as an
     // activation payload (AppInstance.GetActivatedEventArgs), never on the command line. Microsoft documents
@@ -78,12 +86,34 @@ import(require('url').pathToFileURL(require('path').resolve('deeplink.mjs')).hre
     fs.writeFileSync(out, JSON.stringify(b, null, 2));
 });
 '@
+# Imports the signing certificate for the build. Elevated: with a machine key set into LocalMachine\My, which works in
+# every kind of session (over SSH the user's DPAPI key store is not available, so signtool finds no usable key there).
+# Otherwise into the current user's store. Remove-SigningCert undoes it, including the machine key container.
+function Import-SigningCert($pfxPath, $plainPw) {
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)
+    if ($admin) {
+        $F = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]
+        $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $plainPw, ($F::MachineKeySet -bor $F::PersistKeySet))
+        $st = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', 'LocalMachine'); $st.Open('ReadWrite'); $st.Add($c); $st.Close()
+        return @{ Cert = $c; Machine = $true }
+    }
+    $c = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $plainPw -AsPlainText -Force)
+    if (-not $c -or -not $c.Thumbprint) { throw 'could not import the signing certificate' }
+    return @{ Cert = $c; Machine = $false }
+}
+function Remove-SigningCert($imp) {
+    if (-not $imp) { return }
+    $loc = if ($imp.Machine) { 'LocalMachine' } else { 'CurrentUser' }
+    $st = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', $loc); $st.Open('ReadWrite'); $st.Remove($imp.Cert); $st.Close()
+    if ($imp.Machine) { try { $imp.Cert.PrivateKey.PersistKeyInCsp = $false; $imp.Cert.PrivateKey.Clear() } catch { } }
+}
+
 # The signing hook electron-builder calls for every file: the SDK signtool, by thumbprint (no password on a command line).
 $hookSrc = @'
 const { execFileSync } = require('child_process');
 module.exports = async (config) => {
-    const run = (extra) => execFileSync(process.env.ADAM_SIGNTOOL, ['sign', '/fd', 'SHA256', '/sha1', process.env.ADAM_SIGN_THUMBPRINT, '/d', 'Adam', ...extra, config.path], { stdio: 'pipe' });
-    try { run(['/tr', 'http://timestamp.digicert.com', '/td', 'SHA256']); }
+    const run = (extra) => execFileSync(process.env.ADAM_SIGNTOOL, ['sign', ...(process.env.ADAM_SIGN_MACHINE === '1' ? ['/sm', '/s', 'My'] : []), '/fd', 'SHA256', '/sha1', process.env.ADAM_SIGN_THUMBPRINT, '/d', 'Adam', ...extra, config.path], { stdio: 'pipe' });
+    try { run(['/tr', process.env.ADAM_SIGN_TIMESTAMP, '/td', 'SHA256']); }
     catch { run([]); } // no timestamp server reachable: the signature is then valid for the certificate's lifetime
 };
 '@
@@ -95,10 +125,13 @@ try {
     # <buildResources>\appx and otherwise falls back to its own generic icon.
     New-Item -ItemType Directory -Force "$Electron\build\appx" | Out-Null
     Copy-Item "$Electron\msix-assets\*.png" "$Electron\build\appx" -Force
+    Copy-Item "$PSScriptRoot\msix-appxmanifest.xml" "$Electron\build\appx\appxmanifest.xml" -Force
     # Import the certificate for the build; it is removed again at the end.
-    $imported = Import-PfxCertificate -FilePath $Pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $plain -AsPlainText -Force)
+    $imported = Import-SigningCert $Pfx $plain
     $env:ADAM_SIGNTOOL = $signtool.FullName
-    $env:ADAM_SIGN_THUMBPRINT = $imported.Thumbprint
+    $env:ADAM_SIGN_THUMBPRINT = $imported.Cert.Thumbprint
+    $env:ADAM_SIGN_MACHINE = if ($imported.Machine) { '1' } else { '' }
+    $env:ADAM_SIGN_TIMESTAMP = $TimestampUrl
     $hookSrc | Set-Content "$Electron\dist\msix-sign.cjs" -Encoding utf8
     $gen | Set-Content "$Electron\dist\gen-msix-config.cjs" -Encoding utf8
     node "$Electron\dist\gen-msix-config.cjs" $Pfx $publisher $IdentityName $Cfg "$Electron\dist\msix-sign.cjs"
@@ -117,8 +150,8 @@ try {
 }
 finally {
     Remove-Item Env:\CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
-    Remove-Item Env:\ADAM_SIGNTOOL, Env:\ADAM_SIGN_THUMBPRINT -ErrorAction SilentlyContinue
-    if ($imported) { Remove-Item "Cert:\CurrentUser\My\$($imported.Thumbprint)" -Force -ErrorAction SilentlyContinue }
+    Remove-Item Env:\ADAM_SIGNTOOL, Env:\ADAM_SIGN_THUMBPRINT, Env:\ADAM_SIGN_TIMESTAMP, Env:\ADAM_SIGN_MACHINE -ErrorAction SilentlyContinue
+    Remove-SigningCert $imported
     if ($madeBuildDir) { Remove-Item "$Electron\build" -Recurse -Force -ErrorAction SilentlyContinue }
     else { Remove-Item "$Electron\build\appx" -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Item $Cfg, "$Electron\dist\gen-msix-config.cjs", "$Electron\dist\msix-sign.cjs", "$Electron\dist\msix-extensions.xml" -Force -ErrorAction SilentlyContinue

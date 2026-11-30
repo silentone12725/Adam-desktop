@@ -18,12 +18,21 @@
   -EngineExe packs a prebuilt engine.exe instead of running go build (for example one cross-compiled on Linux with
   llvm-mingw, when Defender blocks the cgo build on Windows).
 
+  Signing (optional): -Pfx with -PfxPasswordFile (or -PfxPassword) signs engine.exe, libdrm_client.dll,
+  libhybris-core.dll, composition-backdrop.dll and, through electron-builder, the app executable, the uninstaller and
+  dist\adam-setup-<version>.exe, with SHA-256 and an RFC 3161 timestamp from -TimestampUrl. Third-party DLLs (VLC,
+  libcrypto) keep their own signatures. The certificate is imported into the current user's store for the build and
+  removed again. A self-issued certificate (the repo's signing\ copy, CN=Silent One) gives the installer a publisher
+  name and tamper protection, but Windows and SmartScreen show it as untrusted on any machine that has not installed
+  the matching .cer; only a certificate from a public authority clears the SmartScreen warning.
+
   Prerequisites: MSYS2 UCRT64 (gcc, make, openssl) on PATH, Go, Node, a 64-bit VLC 3.x install,
   and git (to fetch the libvlc headers, which the VLC installer does not ship).
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -VlcDir D:\vlc -SkipInstaller
+  powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -Pfx "signing\Silent One Code Signing.pfx" -PfxPasswordFile "signing\Silent One Code Signing.pfx.pwd"
 #>
 param(
     [string]$VlcDir = 'C:\Program Files\VideoLAN\VLC',
@@ -31,7 +40,11 @@ param(
     [string]$Msys = 'C:\msys64\ucrt64\bin',
     [string]$HybrisDir = '',       # nightly: a libhybris-win build directory (libhybris-core.dll, hybris-linker\q.so)
     [string]$EngineExe = '',       # a prebuilt engine.exe (cgo + adamplay_backend, e.g. cross-compiled on Linux) to pack instead of building one
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [string]$Pfx = '',                    # a code-signing certificate (.pfx): sign the binaries and the installer
+    [string]$PfxPasswordFile = '',        # a text file holding the password (a trailing line break is ignored)
+    [securestring]$PfxPassword = $null,   # or the password itself
+    [string]$TimestampUrl = 'http://timestamp.digicert.com'   # RFC 3161 server; unreachable: the signature has no timestamp
 )
 $ErrorActionPreference = 'Stop'
 $Repo = (Resolve-Path "$PSScriptRoot\..").Path
@@ -48,6 +61,58 @@ if (-not (Test-Path "$VlcDir\libvlc.dll")) { throw "libvlc.dll not found in $Vlc
 if (-not (Test-Path "$Msys\libcrypto-3-x64.dll")) { throw "libcrypto-3-x64.dll not found in $Msys (pacman -S mingw-w64-ucrt-x86_64-openssl)" }
 $Version = (Get-Content "$Electron\package.json" -Raw | ConvertFrom-Json).version
 Write-Host "Building Adam $Version for Windows..."
+
+# ── Signing inputs (checked now, so a bad certificate fails before the long build) ──
+$Sign = [bool]$Pfx
+$signPlain = ''
+$signImported = $null
+$SignCfg = Join-Path $Electron 'electron-builder.sign.json'
+$SignHook = Join-Path $Electron 'dist\win-sign.cjs'
+if ($Sign) {
+    if (-not (Test-Path $Pfx)) { throw "-Pfx: $Pfx not found" }
+    if ($PfxPasswordFile) { $signPlain = (Get-Content $PfxPasswordFile -Raw).Trim() }
+    elseif ($PfxPassword) { $signPlain = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($PfxPassword)) }
+    else { throw 'signing needs -PfxPasswordFile or -PfxPassword' }
+    $signCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($Pfx, $signPlain)
+    if (-not $signCert.HasPrivateKey) { throw 'the .pfx has no private key' }
+    if ($signCert.NotAfter -le (Get-Date)) { throw "the certificate expired on $($signCert.NotAfter)" }
+    # The SDK signtool signs by thumbprint, so the password never appears on a command line.
+    $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName | Select-Object -Last 1
+    if (-not $signtool) { throw 'signtool.exe (Windows SDK) not found under Windows Kits\10\bin' }
+    Write-Host "Signing as '$($signCert.Subject)' (thumbprint $($signCert.Thumbprint), valid until $($signCert.NotAfter.ToString('yyyy-MM-dd')))"
+}
+# Imports the signing certificate for the build. Elevated: with a machine key set into LocalMachine\My, which works in
+# every kind of session (over SSH the user's DPAPI key store is not available, so signtool finds no usable key there).
+# Otherwise into the current user's store. Remove-SigningCert undoes it, including the machine key container.
+function Import-SigningCert($pfxPath, $plainPw) {
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltinRole]::Administrator)
+    if ($admin) {
+        $F = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]
+        $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($pfxPath, $plainPw, ($F::MachineKeySet -bor $F::PersistKeySet))
+        $st = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', 'LocalMachine'); $st.Open('ReadWrite'); $st.Add($c); $st.Close()
+        return @{ Cert = $c; Machine = $true }
+    }
+    $c = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $plainPw -AsPlainText -Force)
+    if (-not $c -or -not $c.Thumbprint) { throw 'could not import the signing certificate' }
+    return @{ Cert = $c; Machine = $false }
+}
+function Remove-SigningCert($imp) {
+    if (-not $imp) { return }
+    $loc = if ($imp.Machine) { 'LocalMachine' } else { 'CurrentUser' }
+    $st = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', $loc); $st.Open('ReadWrite'); $st.Remove($imp.Cert); $st.Close()
+    if ($imp.Machine) { try { $imp.Cert.PrivateKey.PersistKeyInCsp = $false; $imp.Cert.PrivateKey.Clear() } catch { } }
+}
+function Sign-File($path) {
+    $storeArgs = if ($signImported.Machine) { @('/sm', '/s', 'My') } else { @() }
+    $common = @('sign') + $storeArgs + @('/fd', 'SHA256', '/sha1', $signImported.Cert.Thumbprint, '/d', 'Adam')
+    & $signtool.FullName @common '/tr' $TimestampUrl '/td' 'SHA256' $path 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "no timestamp for $path (is $TimestampUrl reachable?): signing without one"
+        & $signtool.FullName @common $path 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "signing failed: $path" }
+    }
+}
 
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -198,9 +263,50 @@ try {
 
     # ── 6. Installer ─────────────────────────────────────────────────────────
     Write-Host '[6/6] electron-builder --win'
+    $builderArgs = @()
+    if ($Sign) {
+        $signImported = Import-SigningCert $Pfx $signPlain
+        # Our own binaries are signed here; electron-builder signs the app exe, the uninstaller and the installer.
+        foreach ($f in "$Out\engine.exe", "$Out\libdrm_client.dll", "$Out\libhybris-core.dll", "$Electron\native\composition-backdrop.dll") {
+            if (Test-Path $f) { Write-Host "  signing $(Split-Path $f -Leaf)"; Sign-File $f }
+        }
+        $env:ADAM_SIGNTOOL = $signtool.FullName
+        $env:ADAM_SIGN_THUMBPRINT = $signImported.Cert.Thumbprint
+        $env:ADAM_SIGN_MACHINE = if ($signImported.Machine) { '1' } else { '' }
+        $env:ADAM_SIGN_TIMESTAMP = $TimestampUrl
+        $env:CSC_KEY_PASSWORD = $signPlain
+        @'
+const { execFileSync } = require('child_process');
+module.exports = async (config) => {
+    const run = (extra) => execFileSync(process.env.ADAM_SIGNTOOL, ['sign', ...(process.env.ADAM_SIGN_MACHINE === '1' ? ['/sm', '/s', 'My'] : []), '/fd', 'SHA256', '/sha1', process.env.ADAM_SIGN_THUMBPRINT, '/d', 'Adam', ...extra, config.path], { stdio: 'pipe' });
+    try { run(['/tr', process.env.ADAM_SIGN_TIMESTAMP, '/td', 'SHA256']); }
+    catch { run([]); } // no timestamp server reachable: valid for the certificate's lifetime
+};
+'@ | Set-Content $SignHook -Encoding utf8
+        @'
+const fs = require('fs');
+const [,, out, hook, pfx] = process.argv;
+const b = JSON.parse(fs.readFileSync('package.json', 'utf8')).build;
+b.win = { ...b.win, signtoolOptions: { certificateFile: pfx, sign: hook, signingHashAlgorithms: ['sha256'] } };
+fs.writeFileSync(out, JSON.stringify(b, null, 2));
+'@ | Set-Content "$Electron\dist\gen-sign-config.cjs" -Encoding utf8
+        node "$Electron\dist\gen-sign-config.cjs" $SignCfg $SignHook $Pfx
+        if ($LASTEXITCODE -ne 0) { throw 'could not generate the signing config' }
+        $builderArgs = @('--config', $SignCfg)
+    }
     # Build stamp (channel, commit); without bash the app reports its channel as "unknown".
     if (Get-Command bash -ErrorAction SilentlyContinue) { bash "$PSScriptRoot/stamp-build.sh" } else { Write-Warning 'bash not found: no build stamp' }
-    npx electron-builder --win nsis
+    npx electron-builder --win nsis @builderArgs
     if ($LASTEXITCODE -ne 0) { throw 'electron-builder failed' }
-} finally { Pop-Location; Restore-QSo }
+} finally {
+    Pop-Location; Restore-QSo
+    Remove-Item Env:\CSC_KEY_PASSWORD, Env:\ADAM_SIGNTOOL, Env:\ADAM_SIGN_THUMBPRINT, Env:\ADAM_SIGN_TIMESTAMP, Env:\ADAM_SIGN_MACHINE -ErrorAction SilentlyContinue
+    Remove-SigningCert $signImported
+    Remove-Item $SignCfg, $SignHook, "$Electron\dist\gen-sign-config.cjs" -Force -ErrorAction SilentlyContinue
+    $signPlain = ''
+}
 Write-Host "Done: $Electron\dist\adam-setup-$Version.exe"
+if ($Sign) {
+    $sig = Get-AuthenticodeSignature "$Electron\dist\adam-setup-$Version.exe"
+    Write-Host "Signature: $($sig.Status) by $($sig.SignerCertificate.Subject)  (NotTrusted is expected until the .cer is trusted on the machine)"
+}
