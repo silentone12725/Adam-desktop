@@ -3178,6 +3178,82 @@ ${ALL_SVG} { opacity:0 !important; }
     });
   }, 6e3);
 
+  // src/engine/settings-data.js
+  var WHAT_IS_DELETED = [
+    "Your Adam settings and the Apple Music sign-in, including the saved session and device identity",
+    "Cached and pre-downloaded audio, other caches and logs",
+    "Adam will then close; it starts fresh, signed out, the next time you open it"
+  ];
+  var WHAT_STAYS = "Music you exported or downloaded to your own folders is not touched, and nothing in your Apple Music account changes.";
+  function confirmButton(text, danger) {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.style.cssText = FF + "padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? "#ff453a;background:#ff453a;color:#fff;" : "rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);");
+    return b;
+  }
+  function buildDataSection() {
+    const { wrap, body } = makeSection("Your data");
+    const open = makeBtn("Delete all Adam data\u2026");
+    body.appendChild(makeRow(
+      "Delete all Adam data",
+      open,
+      "Removes your settings, sign-in and caches from this computer. Do this before uninstalling if you want nothing left behind.",
+      true
+    ));
+    const panel = document.createElement("div");
+    panel.style.cssText = "display:none;padding:4px 0 14px;";
+    const intro = document.createElement("div");
+    intro.textContent = "This permanently deletes:";
+    intro.style.cssText = FF + "font-size:12.5px;color:rgba(255,255,255,0.85);margin-bottom:6px;";
+    const list = document.createElement("ul");
+    list.style.cssText = FF + "margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);";
+    for (const t2 of WHAT_IS_DELETED) {
+      const li = document.createElement("li");
+      li.textContent = t2;
+      list.appendChild(li);
+    }
+    const stays = document.createElement("div");
+    stays.textContent = WHAT_STAYS;
+    stays.style.cssText = FF + "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-bottom:12px;";
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.style.cssText = FF + "font-size:12px;min-height:16px;color:#ff453a;margin-bottom:8px;";
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:10px;";
+    const cancel = confirmButton("Cancel", false);
+    const go = confirmButton("Delete and quit", true);
+    row.append(cancel, go);
+    panel.append(intro, list, stays, status, row);
+    body.appendChild(panel);
+    const close = () => {
+      panel.style.display = "none";
+      open.style.display = "";
+      status.textContent = "";
+    };
+    open.onclick = () => {
+      panel.style.display = "block";
+      open.style.display = "none";
+      cancel.focus();
+    };
+    cancel.onclick = close;
+    go.onclick = async () => {
+      go.disabled = cancel.disabled = true;
+      status.style.color = "rgba(255,255,255,0.7)";
+      status.textContent = "Deleting\u2026 Adam will close.";
+      let res = null;
+      try {
+        res = await window.adamBridge.deleteAllData("DELETE");
+      } catch {
+        res = null;
+      }
+      if (res?.ok) return;
+      go.disabled = cancel.disabled = false;
+      status.style.color = "#ff453a";
+      status.textContent = res?.error === "no data found" ? "There is no Adam data on this computer." : "Nothing was deleted: " + (res?.error || "the request failed") + ".";
+    };
+    return wrap;
+  }
+
   // src/engine-playback.js
   var _rendererMprisStatus = null;
   var _accountSheetInstance = null;
@@ -12454,6 +12530,7 @@ ${ALL_SVG} { opacity:0 !important; }
         return;
       }
       dlg.appendChild(privacyWrap);
+      dlg.appendChild(buildDataSection());
     }
     const COG_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:17%"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.05-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.03-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`;
     const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:19%"><path d="M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z"/></svg>`;

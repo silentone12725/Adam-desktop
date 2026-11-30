@@ -55,6 +55,7 @@ import { _adamRenderAcrylicControls, _adamRenderPaletteEditor } from './engine/s
 import './engine/downloads-panel.js';
 import './engine/downloads-menu.js';
 import { buildTelemetrySection } from './engine/telemetry-ui.js';
+import { buildDataSection } from './engine/settings-data.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -10340,6 +10341,7 @@ window.adamGetQueueInfo = function () {
         const privacyWrap = await buildTelemetrySection();
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
         dlg.appendChild(privacyWrap);
+        dlg.appendChild(buildDataSection());
     }
 
     // ── Settings cog + downloads button next to account row ───────────────

@@ -92,6 +92,7 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     getThemeInfo:      ()         => ipcRenderer.invoke('theme:get-info'),
     getTelemetry:        ()      => ipcRenderer.invoke('telemetry:describe'),
     setTelemetryConsent: (granted) => ipcRenderer.invoke('telemetry:set-consent', granted),
+    deleteAllData:       (token)   => ipcRenderer.invoke('app:delete-all-data', token),
     setThemeMode:      (m)        => ipcRenderer.send('theme:set-mode', m),
     setThemePalette:   (k, v)     => ipcRenderer.send('theme:set-palette', k, v),
     resetThemePalette: ()         => ipcRenderer.invoke('theme:reset-palette'),

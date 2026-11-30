@@ -55,6 +55,7 @@ import { registerListenBrainzIpc } from './ipc-listenbrainz.mjs';
 import { registerMprisIpc } from './ipc-mpris.mjs';
 import { registerMiscIpc } from './ipc-misc.mjs';
 import { registerTelemetryIpc } from './ipc-telemetry.mjs';
+import { registerWipeIpc } from './ipc-wipe.mjs';
 import { createLoopbackPin, readFingerprintFile, readPemFile, FINGERPRINT_FILE, PEM_FILE } from './loopback-pin.mjs';
 import { onceFromSender } from './once-from-sender.mjs';
 
@@ -1933,6 +1934,10 @@ registerViewIpc({
     applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
 registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
+registerWipeIpc({
+    configDir: CONFIG_DIR, engineRequest, stopEngine, releaseResources,
+    markQuitting: () => { isQuitting = true; }, exitApp: () => app.exit(0),
+});
 // ── Acrylic window (Windows) ─────────────────────────────────────────────────
 // The windows that carry the acrylic: the main window and the mini player share the one setting.
 const _acrylicWindows = () => [win, miniWin].filter(w => w && !w.isDestroyed());
