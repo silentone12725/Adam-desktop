@@ -33,7 +33,6 @@ import (
 	"engine/core/pipeline"
 	"engine/core/tracer"
 	"engine/internal/vlog"
-	"engine/utils/ampapi"
 	"engine/utils/mvlabel"
 )
 
@@ -114,14 +113,14 @@ func (p *appleMusicProvider) openSong(ctx context.Context, req media.OpenRequest
 	token := strings.TrimPrefix(req.Token, "Bearer ")
 	if token == "" {
 		var err error
-		token, err = ampapi.GetToken()
+		token, err = getToken()
 		if err != nil {
 			return nil, fmt.Errorf("auto-fetch developer token: %w", err)
 		}
 	}
 	tr := tracer.FromContext(ctx)
 	tr.RecordCatalogFetchStart()
-	song, err := ampapi.GetSongRespContext(ctx, req.Storefront, req.AssetID, req.Language, token)
+	song, err := getSongResp(ctx, req.Storefront, req.AssetID, req.Language, token)
 	tr.RecordCatalogFetchEnd()
 	if err != nil {
 		return nil, fmt.Errorf("song %s not found in %s: %w", req.AssetID, req.Storefront, err)
@@ -253,13 +252,13 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 	token := strings.TrimPrefix(req.Token, "Bearer ")
 	if token == "" {
 		var err error
-		token, err = ampapi.GetToken()
+		token, err = getToken()
 		if err != nil {
 			return nil, fmt.Errorf("auto-fetch developer token: %w", err)
 		}
 	}
 
-	mv, err := ampapi.GetMusicVideoRespContext(ctx, req.Storefront, req.AssetID, req.Language, token)
+	mv, err := getMusicVideoResp(ctx, req.Storefront, req.AssetID, req.Language, token)
 	if err != nil {
 		return nil, fmt.Errorf("MV catalog lookup %s/%s: %w", req.Storefront, req.AssetID, err)
 	}
