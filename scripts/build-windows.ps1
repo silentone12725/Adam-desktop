@@ -26,6 +26,12 @@
   name and tamper protection, but Windows and SmartScreen show it as untrusted on any machine that has not installed
   the matching .cer; only a certificate from a public authority clears the SmartScreen warning.
 
+  Release decision (checked on the Windows VM with downloaded-file marking): signing the .exe with the self-issued
+  certificate changes nothing for an ordinary user. SmartScreen's "Windows protected your PC" page and "Unknown
+  publisher" appear for the unsigned and the signed installer alike; "Silent One" is shown only on a machine that has
+  imported the certificate as a trusted root. So the .exe release is NOT signed until a certificate from a public
+  authority exists; only the MSIX has to be signed (build-msix.ps1). The options above stay for that day and for testing.
+
   Prerequisites: MSYS2 UCRT64 (gcc, make, openssl) on PATH, Go, Node, a 64-bit VLC 3.x install,
   and git (to fetch the libvlc headers, which the VLC installer does not ship).
 
