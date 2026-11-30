@@ -91,3 +91,27 @@ func TestPublishLoopbackCertFailsOnAMissingDirectory(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+// Electron's main-process TLS stack accepts a self-signed certificate as a trust anchor only when it is a CA, so
+// the loopback certificate is one, limited to path length 0 so it can issue nothing below itself.
+func TestLoopbackCertIsASelfSignedCAWithPathLengthZero(t *testing.T) {
+	cfg, err := loopbackTLSConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(cfg.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cert.IsCA || cert.MaxPathLen != 0 || !cert.MaxPathLenZero {
+		t.Fatalf("IsCA=%v MaxPathLen=%d MaxPathLenZero=%v, want a CA with path length 0", cert.IsCA, cert.MaxPathLen, cert.MaxPathLenZero)
+	}
+	if cert.KeyUsage&x509.KeyUsageCertSign == 0 {
+		t.Fatal("certificate lacks KeyUsageCertSign")
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, DNSName: "localhost", KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}); err != nil {
+		t.Fatalf("the certificate does not verify against itself as the only root: %v", err)
+	}
+}
