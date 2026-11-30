@@ -4,38 +4,68 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+#endif
 #include "../private_file.h"
 
+/* A fresh private directory for the test: mkdtemp where it exists, GetTempPath + _mkdir on Windows. */
+static int make_temp_dir(char *dir, size_t n)
+{
+#ifdef _WIN32
+    char base[MAX_PATH];
+    DWORD len = GetTempPathA(sizeof(base), base);
+    if (len == 0 || len >= sizeof(base)) return 0;
+    snprintf(dir, n, "%sadam-private-file-%lu", base, (unsigned long)GetCurrentProcessId());
+    return _mkdir(dir) == 0 || (access(dir, 0) == 0);
+#else
+    snprintf(dir, n, "/tmp/adam-private-file-XXXXXX");
+    return mkdtemp(dir) != NULL;
+#endif
+}
+
+#ifndef _WIN32
 static mode_t mode_of(const char *path)
 {
     struct stat st;
     assert(stat(path, &st) == 0);
     return st.st_mode & 0777;
 }
+#endif
 
 int main(void)
 {
-    char dir[] = "/tmp/adam-private-file-XXXXXX";
-    assert(mkdtemp(dir));
-    char buf[256];
+    char dir[300];
+    assert(make_temp_dir(dir, sizeof(dir)));
+    char buf[512];
 
-    /* A new file is created owner-only, whatever the umask. */
+    /* A new file is created owner-only, whatever the umask. (Windows has no POSIX mode bits: only the file
+     * handling is checked there.) */
+#ifndef _WIN32
     umask(0);
+#endif
     const char *p = adam_join_path(buf, sizeof(buf), dir, "/MUSIC_TOKEN");
     assert(p);
     FILE *fp = adam_open_private(p);
     assert(fp);
     fputs("secret", fp);
     fclose(fp);
+#ifndef _WIN32
     assert(mode_of(p) == 0600);
+#endif
 
     /* A file an earlier version left at 0644 is brought down to 0600 and truncated. */
+#ifndef _WIN32
     assert(chmod(p, 0644) == 0);
+#endif
     fp = adam_open_private(p);
     assert(fp);
     fputs("x", fp);
     fclose(fp);
+#ifndef _WIN32
     assert(mode_of(p) == 0600);
+#endif
     fp = fopen(p, "r");
     assert(fp);
     char got[16] = {0};

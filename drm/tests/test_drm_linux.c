@@ -6,6 +6,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+#endif
+
+/* A fresh directory for one test: mkdtemp where it exists, GetTempPath + _mkdir on Windows (mingw has no mkdtemp). */
+static int make_temp_dir(char *dir, size_t n)
+{
+#ifdef _WIN32
+    static int seq;
+    char base[MAX_PATH];
+    DWORD len = GetTempPathA(sizeof base, base);
+    if (len == 0 || len >= sizeof base) return 0;
+    snprintf(dir, n, "%sdrmtest-%lu-%d", base, (unsigned long)GetCurrentProcessId(), ++seq);
+    return _mkdir(dir) == 0;
+#else
+    snprintf(dir, n, "/tmp/drmtestXXXXXX");
+    return mkdtemp(dir) != NULL;
+#endif
+}
 
 char *drm_get_account(void);
 int drm_init(const struct drm_config *cfg);
@@ -23,8 +43,8 @@ static void write_file(const char *dir, const char *name, const char *body, size
 
 static void test_account_json_escaped(void)
 {
-    char dir[] = "/tmp/drmtestXXXXXX";
-    assert(mkdtemp(dir));
+    char dir[300];
+    assert(make_temp_dir(dir, sizeof dir));
     write_file(dir, "MUSIC_TOKEN", "ab\"c\\d\n", 7);
     write_file(dir, "STOREFRONT_ID", "us\n", 3);
     struct drm_config cfg;
@@ -41,8 +61,8 @@ static void test_account_json_escaped(void)
 
 static void test_oversized_file_rejected(void)
 {
-    char dir[] = "/tmp/drmtestXXXXXX";
-    assert(mkdtemp(dir));
+    char dir[300];
+    assert(make_temp_dir(dir, sizeof dir));
     char *big = malloc(70000);
     memset(big, 'a', 70000);
     write_file(dir, "MUSIC_TOKEN", big, 70000);
