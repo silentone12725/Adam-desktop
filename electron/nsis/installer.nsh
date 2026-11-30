@@ -11,8 +11,12 @@
 ; (--updated) or /KEEPDATA; a silent uninstall deletes unless /KEEPDATA is given.
 !include nsDialogs.nsh
 !include LogicLib.nsh
+; The variables and un.* functions exist only in the pass that builds the uninstaller: in the installer pass NSIS
+; warns about unused variables and uninstaller code, and electron-builder treats warnings as errors.
+!ifdef BUILD_UNINSTALLER
 Var AdamDeleteData
 Var AdamDataCheck
+!endif
 
 !macro customUnWelcomePage
   !insertmacro MUI_UNPAGE_WELCOME
@@ -20,6 +24,8 @@ Var AdamDataCheck
 !macroend
 
 !macro customUnInit
+  ; Expanded inside un.onInit, after the StdUtils plugin is loaded, so ${isUpdated} is usable here (not in the
+  ; functions below, which are compiled while this file is included).
   StrCpy $AdamDeleteData 1
   ${GetParameters} $R0
   ClearErrors
@@ -27,11 +33,14 @@ Var AdamDataCheck
   ${IfNot} ${Errors}
     StrCpy $AdamDeleteData 0
   ${EndIf}
+  ${If} ${isUpdated}
+    StrCpy $AdamDeleteData 0
+  ${EndIf}
 !macroend
 
+!ifdef BUILD_UNINSTALLER
 Function un.AdamDataPage
-  ${If} ${isUpdated}
-  ${OrIf} ${Silent}
+  ${If} ${Silent}
   ${OrIf} $AdamDeleteData == 0
     Abort
   ${EndIf}
@@ -58,6 +67,7 @@ Function un.AdamDataPageLeave
     StrCpy $AdamDeleteData 0
   ${EndIf}
 FunctionEnd
+!endif
 
 !macro AdamScheme SCHEME
   Push $0
