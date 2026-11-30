@@ -1933,10 +1933,10 @@ registerViewIpc({
     applyTweak, resolveThemeModeLocal: _resolveThemeMode,
     applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
-registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
+const telemetryControl = registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
 registerWipeIpc({
     configDir: CONFIG_DIR, engineRequest, stopEngine, releaseResources,
-    markQuitting: () => { isQuitting = true; }, exitApp: () => app.exit(0),
+    markQuitting: () => { isQuitting = true; }, exitApp: () => app.exit(0), getWin: () => win, forgetTelemetry: telemetryControl.forget,
 });
 // ── Acrylic window (Windows) ─────────────────────────────────────────────────
 // The windows that carry the acrylic: the main window and the mini player share the one setting.

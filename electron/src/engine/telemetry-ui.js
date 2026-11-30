@@ -3,9 +3,9 @@
 // the main process would send, so what the user reviews is what is transmitted.
 import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
 
-const MINIMAL_LINE = 'App version and channel, OS and distro, CPU, memory, graphics vendor, screen, whether lossless is on, and a one-way device id. Leaves out: user id, connection speed, language and install type.';
+const MINIMAL_LINE = 'App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.';
 const FULL_LINE = 'Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.';
-const NEVER_LINE = 'Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine or user name.';
+const NEVER_LINE = 'Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.';
 const FOCUS_CSS = '.adam-tel-focus:focus-visible{outline:2px solid #fc3c44;outline-offset:2px;border-radius:6px}';
 
 function ensureFocusStyle() {
@@ -109,7 +109,7 @@ export async function maybeShowTelemetryConsent() {
     h.style.cssText = 'font-size:18px;font-weight:700;margin-bottom:8px;';
     const intro = document.createElement('div');
     intro.id = 'adam-tel-intro';
-    intro.textContent = 'Share anonymous statistics once a day so we can count how many people use Adam and what hardware to optimise for. Nothing is sent until you choose: pick one of the two options below, or say no thanks.';
+    intro.textContent = 'Share statistics once a day so we can count how many devices use Adam and what hardware to optimise for. They are tied to a one-way device id, not to your name or account. Nothing is sent until you choose: pick one of the two options below, or say no thanks.';
     intro.style.cssText = 'font-size:12.5px;line-height:1.5;color:rgba(255,255,255,0.68);margin-bottom:14px;';
 
     const row = document.createElement('div');
@@ -219,7 +219,7 @@ export async function buildTelemetrySection() {
         if (pre.style.display === 'none') { await refresh(); pre.style.display = 'block'; view.textContent = 'Hide data'; }
         else { pre.style.display = 'none'; view.textContent = 'Show data'; }
     };
-    const row = makeRow('What would be sent', view, info.lastPingAt ? `Last sent ${new Date(info.lastPingAt).toLocaleString()}` : 'Nothing has been sent yet', true);
+    const row = makeRow('What would be sent', view, info.lastPingAt ? `Last sent ${new Date(info.lastPingAt).toLocaleString()}` : 'Nothing sent yet at this setting', true);
     body.appendChild(row);
     body.appendChild(pre);
     return wrap;

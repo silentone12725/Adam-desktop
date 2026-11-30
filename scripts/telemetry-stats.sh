@@ -23,7 +23,7 @@ for title, key in (("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byE
     print(f"\n{title}")
     for r in rows:
         print(f"  {str(r['k']):<24}{r['n']:>6}")
-for title, key in (("New devices per day", "newDevicesByDay"), ("Devices active per day", "dailyActiveByDay")):
+for title, key in (("New devices per day", "newDevicesByDay"), ("Devices last seen per day (each device counts on its latest day only)", "lastSeenByDay")):
     rows = d.get(key) or []
     if rows:
         print(f"\n{title}")
@@ -40,4 +40,5 @@ if lim:
     print(f"\nLimits: proof-of-work {lim.get('powBits')} bits, new devices today {lim.get('newDevicesToday')} of {lim.get('maxNewDevicesPerDay')}, paused: {lim.get('paused')}")
 PY
 )
-curl -fsS -H "Authorization: Bearer $STATS_KEY" "$TELEMETRY_URL/v1/stats" | python3 -c "$py"
+# The key goes to curl on stdin, not on its command line, so other local users cannot read it from the process list.
+printf 'header = "Authorization: Bearer %s"\n' "$STATS_KEY" | curl -fsS -K - "$TELEMETRY_URL/v1/stats" | python3 -c "$py"

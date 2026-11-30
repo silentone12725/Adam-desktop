@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fake } from './helpers/electron-stub.mjs';
 
-const { registerWipeIpc, startHelper, CONFIRM_TOKEN } = await import('../ipc-wipe.mjs');
+const { registerWipeIpc, startHelper, confirmNative, CONFIRM_TOKEN } = await import('../ipc-wipe.mjs');
 
 let steps, exits, started;
 function setup(over = {}) {
@@ -22,6 +22,8 @@ function setup(over = {}) {
         pid: 4242,
         plan: () => ({ targets: ['/home/dev/.config/adam', '/home/dev/.cache/adam'], refused: [] }),
         start: (o) => { steps.push('start'); started.push(o); return '/tmp/x'; },
+        confirm: async () => true,
+        forgetTelemetry: async () => { steps.push('forget-telemetry'); },
         ...over,
     });
 }
@@ -44,12 +46,12 @@ test('the channel is a handle registered once, and the page cannot supply paths'
     assert.deepEqual(started[0].targets, ['/home/dev/.config/adam', '/home/dev/.cache/adam'], 'targets come from the plan only');
 });
 
-test('signs out, stops the engine, releases resources, starts the helper, then exits shortly after answering', async () => {
+test('starts the helper first, then signs out, stops the engine, releases resources and exits shortly after answering', async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     setup();
     const res = await fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN);
     assert.deepEqual(res, { ok: true, count: 2 });
-    assert.deepEqual(steps, ['POST /api/v1/drm/logout', 'stop', 'quitting', 'release', 'start']);
+    assert.deepEqual(steps, ['start', 'forget-telemetry', 'POST /api/v1/drm/logout', 'stop', 'quitting', 'release']);
     assert.equal(started[0].pid, 4242);
     assert.equal(exits, 0, 'the answer is delivered before the app exits');
     mock.timers.tick(300);
@@ -101,6 +103,55 @@ test('a hung engine does not block forever', async () => {
     const p = fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN);
     for (let i = 0; i < 20; i++) { await Promise.resolve(); mock.timers.tick(1000); }
     assert.equal((await p).ok, true);
+});
+
+test('a page script cannot delete anything on its own: without the native confirmation nothing is started or stopped', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    for (const confirm of [async () => false, async () => { throw new Error('dialog failed'); }]) {
+        fake.ipc.reset();
+        setup({ confirm });
+        assert.deepEqual(await fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN), { ok: false, error: 'cancelled' });
+        assert.deepEqual(steps, []);
+        assert.equal(started.length, 0);
+        mock.timers.tick(1000);
+        assert.equal(exits, 0);
+    }
+    // cancelling frees the handler: the user can try again
+    fake.ipc.reset();
+    setup();
+    assert.equal((await fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN)).ok, true);
+});
+
+test('a second request while the native dialog is open is refused instead of opening another dialog', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    let release; let opened = 0;
+    setup({ confirm: () => { opened++; return new Promise((r) => { release = r; }); } });
+    const first = fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN);
+    await Promise.resolve();
+    assert.deepEqual(await fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN), { ok: false, error: 'already running' });
+    assert.equal(opened, 1);
+    release(false);
+    assert.deepEqual(await first, { ok: false, error: 'cancelled' });
+});
+
+test('a failing shutdown step after the helper started still quits the app', async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    setup({ releaseResources: () => { throw new Error('boom'); } });
+    assert.equal((await fake.ipc.call('app:delete-all-data', CONFIRM_TOKEN)).ok, true);
+    mock.timers.tick(300);
+    assert.equal(exits, 1);
+});
+
+test('confirmNative: only the explicit Delete and quit button confirms, and the dialog names every folder', async () => {
+    let seen;
+    const ask = (response) => async (win, opts) => { seen = { win, opts }; return { response }; };
+    const targets = ['/home/dev/.config/adam', '/home/dev/.cache/adam'];
+    assert.equal(await confirmNative({ targets, showMessageBox: ask(1) }), true);
+    assert.equal(seen.opts.buttons[1], 'Delete and quit');
+    assert.equal(seen.opts.defaultId, 0, 'Enter must not confirm');
+    assert.equal(seen.opts.cancelId, 0, 'Escape and closing the dialog cancel');
+    for (const t of targets) assert.ok(seen.opts.detail.includes(t));
+    for (const r of [0, 2, undefined, -1]) assert.equal(await confirmNative({ targets, showMessageBox: ask(r) }), false);
 });
 
 test('startHelper copies the helper and the job to a private folder and starts it detached in node mode', () => {

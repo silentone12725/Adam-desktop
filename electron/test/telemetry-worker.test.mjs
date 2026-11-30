@@ -21,6 +21,7 @@ function fakeEnv(vars = {}) {
     };
     const run = (sql, args) => {
         if (/^SELECT last_seen, payload FROM devices/.test(sql)) { const d = devices.get(args[0]); return { first: d ? { last_seen: d.last_seen, payload: d.payload } : null }; }
+        if (/^SELECT 1 AS x FROM users WHERE user_id/.test(sql)) return { first: users.has(args[0]) ? { x: 1 } : null };
         if (/^SELECT new_devices FROM daily_counts/.test(sql)) return { first: daily.has(args[0]) ? { new_devices: daily.get(args[0]) } : null };
         if (/^SELECT COUNT\(\*\) AS n FROM devices/.test(sql)) return { first: { n: parsed().filter((d) => d.last_seen >= args[0]).length } };
         if (/^SELECT COUNT\(\*\) AS n FROM users/.test(sql)) return { first: { n: users.size } };
@@ -219,8 +220,8 @@ test('a POST must be JSON and carry the app header (a cross-site "simple" reques
     assert.equal(devices.size, 1);
 });
 
-test('the challenge advertises the configured difficulty, clamped, defaulting to 18', async () => {
-    for (const [var_, bits] of [['8', 8], ['20', 20], ['2', 8], ['99', 28], ['abc', 18], [undefined, 18]]) {
+test('the challenge advertises the configured difficulty, clamped to what the app can solve (24), defaulting to 18 when unset or empty', async () => {
+    for (const [var_, bits] of [['8', 8], ['20', 20], ['2', 8], ['99', 24], ['26', 24], ['abc', 18], ['', 18], ['  ', 18], [undefined, 18]]) {
         const { env } = fakeEnv({ POW_BITS: var_ });
         const body = await (await get(env, '/v1/challenge')).json();
         assert.equal(body.bits, bits, String(var_));
@@ -359,7 +360,7 @@ test('stats show new devices per day, daily activity, the largest identical-payl
     await post(env, '/v1/ping', full({ level: 'minimal', deviceId: hex('d'), cpu: { model: 'Intel', cores: 4 } }));
     const stats = await (await get(env, '/v1/stats', { authorization: 'Bearer key' })).json();
     assert.deepEqual(stats.newDevicesByDay, [{ day: '2026-11-30', n: 4 }]);
-    assert.deepEqual(stats.dailyActiveByDay, [{ day: '2026-11-30', n: 4 }]);
+    assert.deepEqual(stats.lastSeenByDay, [{ day: '2026-11-30', n: 4 }]);
     assert.equal(stats.topPayloadGroups[0].count, 3);
     assert.match(stats.topPayloadGroups[0].id, /^[0-9a-f]{12}$/);
     assert.deepEqual(stats.topPayloadGroups[0].sample, { platform: 'linux', version: '1.5.0', cpu: 'AMD Ryzen', level: 'minimal' });
@@ -391,4 +392,77 @@ test('an unknown route is a 404 JSON answer', async () => {
     const { env } = fakeEnv();
     assert.equal((await get(env, '/v1/nope')).status, 404);
     assert.equal((await worker.fetch(new Request(`${URL_BASE}/v1/ping`), env)).status, 404, 'GET on a POST route');
+});
+
+test('another OS user on the same machine is recorded even when the device payload is identical (replay window)', async () => {
+    const { env, devices, users } = fakeEnv();
+    assert.equal((await post(env, '/v1/ping', full({ userId: hex('b') }))).status, 200);
+    const second = await post(env, '/v1/ping', full({ userId: hex('c') }));
+    assert.equal(second.status, 200);
+    assert.notDeepEqual(await second.json(), { ok: true, unchanged: true });
+    assert.equal(devices.size, 1, 'still one device');
+    assert.equal(users.size, 2, 'two OS users');
+    // the same user again inside the window is a replay
+    assert.deepEqual(await (await post(env, '/v1/ping', full({ userId: hex('c') }))).json(), { ok: true, unchanged: true });
+});
+
+test('an empty MAX_NEW_DEVICES_PER_DAY means the default, not zero', async () => {
+    for (const v of ['', '   ', undefined]) {
+        const { env, devices } = fakeEnv({ MAX_NEW_DEVICES_PER_DAY: v });
+        assert.equal((await post(env, '/v1/ping', full())).status, 200, JSON.stringify(v));
+        assert.equal(devices.size, 1);
+    }
+});
+
+test('field values are checked by type, enum and range: numbers in string fields, wrong enums and markup are dropped', async () => {
+    const { env, devices } = fakeEnv();
+    const bad = full({
+        app: { version: 1e308, channel: '<script>', installKind: 'appimage' },
+        os: { platform: 'plan9', release: '6.7<b>', arch: 'x64', distro: 'arch', desktop: 'ubuntu:GNOME', sessionType: 'wayland' },
+        cpu: { model: 'AMD Ryzen', cores: '16' },
+        display: { count: 1, width: 1e9, height: 1440, scale: 100 },
+        engine: { mode: 'quantum' },
+    });
+    assert.equal((await post(env, '/v1/ping', bad)).status, 200);
+    const row = JSON.parse([...devices.values()][0].payload);
+    assert.equal(row.app.version, undefined, 'a number is not a version');
+    assert.equal(row.app.channel, undefined);
+    assert.equal(row.os.platform, undefined);
+    assert.equal(row.os.release, undefined, 'markup is dropped');
+    assert.equal(row.os.desktop, 'ubuntu:GNOME');
+    assert.equal(row.cpu.cores, undefined, 'a string is not a core count');
+    assert.equal(row.display.width, undefined);
+    assert.equal(row.display.scale, undefined);
+    assert.equal(row.display.height, 1440);
+    assert.equal(row.engine.mode, undefined);
+});
+
+test('an unexpected failure (a missing secret) is a JSON 503, not a platform error page', async () => {
+    const { env } = fakeEnv({ PEPPER: undefined });
+    const res = await get(env, '/v1/challenge');
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: 'unavailable' });
+});
+
+test('a chunked body over the cap is refused while it is read, whatever its content-length says', async () => {
+    const { env, devices } = fakeEnv();
+    const { challenge, bits } = await (await get(env, '/v1/challenge')).json();
+    const counter = await solvePow({ challenge, deviceId: hex('a'), bits, now: () => 0 });
+    const big = JSON.stringify({ ...full(), pow: { challenge, counter }, pad: 'x'.repeat(10_000) });
+    const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(big.slice(0, 5000))); c.enqueue(new TextEncoder().encode(big.slice(5000))); c.close(); } });
+    const res = await worker.fetch(new Request(URL_BASE + '/v1/ping', { method: 'POST', headers: APP_HEADERS, body: stream, duplex: 'half' }), env);
+    assert.equal(res.status, 400);
+    assert.equal(devices.size, 0);
+});
+
+test('IPv6 addresses share one rate-limit key per /64', async () => {
+    const keys = [];
+    const { env } = fakeEnv();
+    env.RL = { limit: async ({ key }) => { keys.push(key); return { success: true }; } };
+    for (const ip of ['2001:db8:1:2:aaaa:bbbb:cccc:dddd', '2001:db8:1:2:1111:2222:3333:4444', '203.0.113.9']) {
+        await worker.fetch(new Request(URL_BASE + '/v1/probe', { headers: { 'cf-connecting-ip': ip } }), env);
+    }
+    assert.equal(keys[0], keys[1]);
+    assert.equal(keys[0], '2001:db8:1:2');
+    assert.equal(keys[2], '203.0.113.9');
 });

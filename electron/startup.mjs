@@ -110,6 +110,8 @@ export function unitText(args) {
         `ExecStart=${args.map(systemdArg).join(' ')}`,
         'Restart=on-failure',
         'RestartSec=5',
+        // "Delete all Adam data" leaves a detached helper that outlives Adam: do not kill it when the service ends.
+        'KillMode=process',
         '',
         '[Install]',
         'WantedBy=graphical-session.target',

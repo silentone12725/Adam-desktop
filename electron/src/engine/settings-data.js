@@ -6,9 +6,9 @@ import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
 const WHAT_IS_DELETED = [
     'Your Adam settings and the Apple Music sign-in, including the saved session and device identity',
     'Cached and pre-downloaded audio, other caches and logs',
-    'Adam will then close; it starts fresh, signed out, the next time you open it',
 ];
-const WHAT_STAYS = 'Music you exported or downloaded to your own folders is not touched, and nothing in your Apple Music account changes.';
+const AFTER = 'Adam closes when this is done and starts fresh, signed out, the next time you open it.';
+const WHAT_STAYS = 'Music you exported or downloaded to your own folders is not touched, and nothing in your Apple Music account changes. Launch at login and link associations are not removed: turn those off in Settings first if you want them gone.';
 
 function confirmButton(text, danger) {
     const b = document.createElement('button');
@@ -23,7 +23,7 @@ export function buildDataSection() {
 
     const open = makeBtn('Delete all Adam data…');
     body.appendChild(makeRow('Delete all Adam data', open,
-        'Removes your settings, sign-in and caches from this computer. Do this before uninstalling if you want nothing left behind.', true));
+        'Removes Adam\'s settings, sign-in, caches and logs from this computer. Do this before uninstalling if you want your data gone.', true));
 
     const panel = document.createElement('div');
     panel.style.cssText = 'display:none;padding:4px 0 14px;';
@@ -34,7 +34,7 @@ export function buildDataSection() {
     list.style.cssText = FF + 'margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);';
     for (const t of WHAT_IS_DELETED) { const li = document.createElement('li'); li.textContent = t; list.appendChild(li); }
     const stays = document.createElement('div');
-    stays.textContent = WHAT_STAYS;
+    stays.textContent = AFTER + ' ' + WHAT_STAYS;
     stays.style.cssText = FF + 'font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-bottom:12px;';
     const status = document.createElement('div');
     status.setAttribute('role', 'status');

@@ -30,6 +30,14 @@ const REPLAY_WINDOW = 6 * 3600; // an identical ping for the same device inside 
 const DEFAULT_POW_BITS = 18;
 const DEFAULT_MAX_NEW_DEVICES = 10000; // free D1 allows 100k rows written a day; a new device costs about 5
 const BUCKETS = { ramGB: ['4', '8', '16', '32', '64', '64+'], downMbps: ['<5', '5-25', '25-100', '100-500', '500+'] };
+const ENUMS = {
+  channel: ['nightly', 'release', 'dev', 'unknown'],
+  platform: ['linux', 'win32', 'darwin'],
+  sessionType: ['x11', 'wayland', 'tty', 'unspecified'],
+  mode: ['lossless', 'aac', 'unavailable'],
+};
+// Numbers only where the client sends numbers, inside the range the client allows; everywhere else a string is required.
+const NUMERIC = { cores: [1, 1024], count: [0, 32], width: [1, 16384], height: [1, 16384], scale: [0.25, 8] };
 
 // Constant-time string comparison: both sides are HMACed first so the length is not leaked either.
 async function safeEqual(a, b) {
@@ -47,11 +55,14 @@ const json = (body, status = 200, extra = {}) =>
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+// An unset or empty variable means "use the default" (Number('') is 0, which would silently reject every new device).
 function intVar(value, fallback, min, max) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
   const n = Number(value);
   return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
-const powBits = (env) => intVar(env.POW_BITS, DEFAULT_POW_BITS, 8, 28);
+// 24 is the most the app will solve (electron/telemetry.mjs refuses more), so a higher setting would fail every ping.
+const powBits = (env) => intVar(env.POW_BITS, DEFAULT_POW_BITS, 8, 24);
 
 function leadingZeroBits(bytes) {
   let bits = 0;
@@ -107,7 +118,7 @@ async function rehash(pepper, value) {
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Re-validates the shape; the client already allowlists, but the server trusts nothing.
+// Re-validates the shape: only known keys, the right type for each, enums and buckets checked, ranges for numbers.
 function validate(p) {
   if (!p || typeof p !== 'object' || p.schema !== SCHEMA) return null;
   const level = p.level === undefined ? 'standard' : p.level; // clients from before levels existed sent the full payload
@@ -123,9 +134,14 @@ function validate(p) {
     const out = {};
     for (const [k, v] of Object.entries(src)) {
       if (!keys.includes(k)) continue;
-      if (BUCKETS[k] && !BUCKETS[k].includes(v)) continue;
-      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
-      else if (typeof v === 'string' && v.length <= 64 && /^[\x20-\x7E]+$/.test(v)) out[k] = v;
+      if (NUMERIC[k]) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= NUMERIC[k][0] && v <= NUMERIC[k][1]) out[k] = v;
+        continue;
+      }
+      if (typeof v !== 'string' || v.length === 0 || v.length > 64) continue;
+      if (BUCKETS[k]) { if (BUCKETS[k].includes(v)) out[k] = v; continue; }
+      if (ENUMS[k]) { if (ENUMS[k].includes(v)) out[k] = v; continue; }
+      if (/^[\x20-\x7E]+$/.test(v) && !/[<>]/.test(v)) out[k] = v;
     }
     clean[section] = out;
   }
@@ -134,13 +150,25 @@ function validate(p) {
 
 async function readJson(request) {
   if (Number(request.headers.get('content-length')) > MAX_BODY) return null;
-  const text = await request.text();
-  if (text.length > MAX_BODY) return null;
-  try { return JSON.parse(text); } catch { return null; }
+  // Read at most MAX_BODY bytes: a chunked body has no content-length, so the cap is enforced while reading.
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_BODY) { await reader.cancel(); return null; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.length; }
+  try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
 }
 
-export default {
-  async fetch(request, env) {
+async function handle(request, env) {
     const url = new URL(request.url);
 
     // No browser traffic at all: this is an app endpoint, so there are no CORS headers and no preflight answers.
@@ -149,7 +177,9 @@ export default {
 
     // Abuse limit: a Cloudflare rate limiter bound as RL (wrangler.toml). The client address is only the limiter's key
     // for this request; it is not stored or logged. Cloudflare's limiter is approximate and counts per location.
-    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    // An IPv6 user holds a whole /64, so the limiter keys on the first four groups, not the full address.
+    const rawIp = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    const ip = rawIp.includes(':') ? rawIp.split(':').slice(0, 4).join(':') : rawIp;
     if (env.RL) {
       const { success } = await env.RL.limit({ key: ip });
       if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
@@ -175,10 +205,15 @@ export default {
       const deviceId = await rehash(env.PEPPER, `d:${raw.deviceId}`);
       const now = Math.floor(Date.now() / 1000);
       const payload = JSON.stringify(clean);
+      const userId = clean.level === 'standard' ? await rehash(env.PEPPER, `u:${raw.userId}`) : null;
       const existing = await env.DB.prepare('SELECT last_seen, payload FROM devices WHERE device_id = ?1').bind(deviceId).first();
       // Replaying one valid ping must not burn the daily D1 write budget: an identical payload for a device that
-      // reported in the last few hours is acknowledged without a write.
-      if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload) return json({ ok: true, unchanged: true });
+      // reported in the last few hours is acknowledged without a write. A different OS user on the same machine has
+      // the same payload but needs its own row, so a standard ping is only skipped when that user is already recorded.
+      if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload) {
+        const known = userId === null || await env.DB.prepare('SELECT 1 AS x FROM users WHERE user_id = ?1').bind(userId).first();
+        if (known) return json({ ok: true, unchanged: true });
+      }
       const statements = [];
       if (!existing) {
         const day = new Date(now * 1000).toISOString().slice(0, 10);
@@ -192,8 +227,7 @@ export default {
           .bind(deviceId, now, payload),
       );
       // A minimal ping carries no user id, so no users row is written for it.
-      if (clean.level === 'standard') {
-        const userId = await rehash(env.PEPPER, `u:${raw.userId}`);
+      if (userId !== null) {
         statements.push(env.DB.prepare('INSERT INTO users (user_id, device_id, last_seen) VALUES (?1, ?2, ?3) ON CONFLICT(user_id) DO UPDATE SET last_seen = ?3')
           .bind(userId, deviceId, now));
       }
@@ -250,13 +284,24 @@ export default {
         // known for standard devices only, so those figures undercount by the minimal share.
         byLevel: (await env.DB.prepare("SELECT COALESCE(json_extract(payload, '$.level'), 'standard') AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY k").bind(now - 30 * 86400).all()).results,
         newDevicesByDay: (await env.DB.prepare('SELECT day, new_devices AS n FROM daily_counts WHERE day >= ?1 ORDER BY day').bind(dayOf(now - 14 * 86400)).all()).results,
-        dailyActiveByDay: (await env.DB.prepare("SELECT date(last_seen, 'unixepoch') AS day, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY day ORDER BY day").bind(now - 14 * 86400).all()).results,
+        lastSeenByDay: (await env.DB.prepare("SELECT date(last_seen, 'unixepoch') AS day, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY day ORDER BY day").bind(now - 14 * 86400).all()).results,
         topPayloadGroups: groups,
         limits: { powBits: powBits(env), maxNewDevicesPerDay: intVar(env.MAX_NEW_DEVICES_PER_DAY, DEFAULT_MAX_NEW_DEVICES, 0, 1e9), newDevicesToday: today, paused: env.PAUSED === '1' },
       });
     }
 
     return json({ error: 'not found' }, 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await handle(request, env);
+    } catch (e) {
+      // A missing secret or a database error: answer in JSON, and say nothing about the cause.
+      console.error('[telemetry] unhandled', e?.message);
+      return json({ error: 'unavailable' }, 503, { 'retry-after': '300' });
+    }
   },
 
   async scheduled(_event, env) {

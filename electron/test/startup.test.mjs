@@ -207,6 +207,7 @@ test('the unit text and its ExecStart round-trip, and % and $ are escaped', () =
     const text = unitText(['/opt/adam/adam', '--no-sandbox', '--hidden']);
     assert.match(text, /^\[Unit\]\nDescription=Adam \(Apple Music\) at login\nAfter=graphical-session.target\nPartOf=graphical-session.target\n/);
     assert.match(text, /\[Install\]\nWantedBy=graphical-session.target\n$/);
+    assert.match(text, /^KillMode=process$/m, 'a detached wipe helper must outlive the service');
     assert.deepEqual(parseUnit(text), { exec: '/opt/adam/adam --no-sandbox', hidden: true });
     assert.equal(systemdArg('/home/u/My Apps/Adam.AppImage'), '"/home/u/My Apps/Adam.AppImage"');
     assert.equal(systemdArg('/p/100%/a$b'), '/p/100%%/a$$b');

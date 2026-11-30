@@ -64,7 +64,8 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
         userAgent: `Adam/${buildInfo.version ?? 'unknown'} telemetry`,
         identity: () => ({
             machineId: readMachineId({ platform: process.platform, readFileSync, execFileSync }),
-            username: os.userInfo().username,
+            // userInfo() throws when the account has no passwd entry (some containers); the ids then rest on the machine id.
+            username: (() => { try { return os.userInfo().username; } catch { return ''; } })(),
         }),
         log: (...a) => console.warn(...a),
     });
@@ -83,4 +84,7 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
         setTimeout(() => void telemetry.maybePing(), 60_000).unref?.();
         setInterval(() => void telemetry.maybePing(), 6 * 60 * 60 * 1000).unref?.();
     }
+
+    // For "Delete all Adam data": the server keeps no row for a device whose data was just erased. Best effort.
+    return { forget: () => (telemetry.available ? telemetry.forget() : Promise.resolve()) };
 }

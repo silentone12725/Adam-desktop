@@ -33,7 +33,7 @@ test('the confirmation says what is removed, that Adam quits and that exported m
     assert.match(t, /permanently deletes/i);
     assert.match(t, /sign-in/i);
     assert.match(t, /caches and logs/i);
-    assert.match(t, /Adam will then close/i);
+    assert.match(t, /Adam closes when this is done/i);
     assert.match(t, /not touched/i);
     assert.ok(byText('Cancel'));
     assert.ok(byText('Delete and quit'));

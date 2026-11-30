@@ -136,7 +136,7 @@ const printable = (max) => str(max, /^[\x20-\x7E]+$/);
 
 const SPEC = {
     app: { version: ident(32), channel: oneOf(['nightly', 'release', 'dev', 'unknown']), installKind: ident(24) },
-    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: ident(48), sessionType: oneOf(['x11', 'wayland', 'tty', 'unspecified']) },
+    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/), sessionType: oneOf(['x11', 'wayland', 'tty', 'unspecified']) },
     cpu: { model: printable(64), cores: int(1024) },
     memory: { ramGB: oneOf(['4', '8', '16', '32', '64', '64+']) },
     gpu: { vendor: ident(48) },
@@ -320,13 +320,19 @@ export function createTelemetry(d) {
                     if (!challenge) { log('[telemetry] no usable proof-of-work challenge'); return false; }
                     const counter = await solvePow({ challenge: challenge.challenge, deviceId: ping.deviceId, bits: challenge.bits, now });
                     if (counter === null) { log('[telemetry] proof of work not solved in time'); return false; }
+                    // The probe and the proof of work take seconds: the user may have opted out or lowered the level
+                    // meanwhile, and a ping sent now would recreate what forget() just deleted.
+                    if (!isGranted(state()) || levelOf(state()) !== level) { log('[telemetry] consent changed while preparing; ping dropped'); return false; }
                     const res = await d.fetch(`${endpoint}/v1/ping`, {
                         method: 'POST', headers: jsonHeaders,
                         body: JSON.stringify({ ...ping, pow: { challenge: challenge.challenge, counter } }), signal: AbortSignal.timeout(10000),
                     });
                     res.body?.cancel?.().catch?.(() => {});
-                    if (res.ok) update({ lastPingAt: now() });
-                    else log('[telemetry] ping rejected', res.status);
+                    if (res.ok) {
+                        // Opted out (or lowered the level) while the request was in flight: the row it just wrote has to go.
+                        if (!isGranted(state()) || levelOf(state()) !== level) { await this.forget(); return false; }
+                        update({ lastPingAt: now() });
+                    } else log('[telemetry] ping rejected', res.status);
                     return res.ok;
                 } catch (e) { log('[telemetry] ping failed:', e?.message); return false; }
                 finally { inFlight = null; }

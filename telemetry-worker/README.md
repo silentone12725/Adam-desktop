@@ -34,7 +34,7 @@ raw machine id or user name. The server does not store the request IP, headers o
 
 ## Counting a device once
 
-`deviceId = HMAC-SHA256(salt, "device:" + machineId)`, where `machineId` is `/etc/machine-id` (Linux) or the registry
+`deviceId = HMAC-SHA256(salt, "device:m:" + machineId)`, where `machineId` is `/etc/machine-id` (Linux) or the registry
 `MachineGuid` (Windows): a random value the OS creates when it is installed. Reinstalling Adam, or updating it, keeps
 the same id, so the device is not counted twice. `userId` also mixes in the OS user name, so two people sharing a
 machine count as two users but one device. The server hashes both again with a secret pepper before storing them.
@@ -45,7 +45,7 @@ which wiping that folder resets.
 
 ## Consent and opt-out
 
-- The decision (`declined`, or `granted` with `level` `standard` or `minimal`) is stored in the prefs file under `telemetry` (main-owned; the page cannot write it). An older stored decision without a level is Full.
+- The decision (`declined`, or `granted` with `level` `standard` or `minimal`) is stored in the prefs file under `telemetry` (only the telemetry IPC writes it; the generic pref writer refuses it). An older stored decision without a level is Full.
 - Going from Full to Minimal, or to Off, asks the server to delete that device and user (`POST /v1/forget`); a minimal ping then recreates the device row. Going up a level just sends a new ping.
 - `CONSENT_VERSION` in `telemetry.mjs` must be bumped whenever a field is added; everyone is then asked again.
 - Updating from a release that had no telemetry: the prefs file has no `telemetry` decision, so the popup is shown on the first launch after the
@@ -103,11 +103,11 @@ costly, bounded and visible; none of them can prove that a device is a real pers
 | Database bloat | Strict field allowlist and value shapes; one row per device; 4 KB body cap; retention job deletes rows older than 400 days (devices, users and daily counts). |
 | Brute-forcing the stats key | 256-bit random key, constant-time comparison, and a separate `RL_AUTH` limiter of 5 attempts per 60 s per address on `/v1/stats`. |
 | Denial of service and cost | Rate limiter `RL` (20 requests per 60 s per address, every route); proof of work and the browser filter run before any I/O; `PAUSED=1` stops all ping writes without touching D1; `POW_BITS` can be raised without an app update (the app solves whatever the challenge says, up to 24 bits). **Accepted:** a volumetric flood can still use up the free plan's 100,000 requests a day (see below). |
-| Fake field values | Values are validated by shape and bucket; unknown keys are dropped; the server never trusts the client's allowlist. |
+| Fake field values | Values are validated by shape and bucket; unknown keys are dropped; the server re-checks each field's type, enum or bucket and number range instead of trusting the client. |
 | Clock and ordering abuse | Server time is used for everything; a challenge stamped more than 60 s in the future or older than 10 minutes is refused. |
-| The operator cannot see an attack | `/v1/stats` (behind the key) reports new devices per day, devices active per day, the five largest groups of identical configurations and the live limits; `scripts/telemetry-stats.sh` prints them. |
+| The operator cannot see an attack | `/v1/stats` (behind the key) reports new devices per day, devices last seen per day, the five largest groups of identical configurations and the live limits; `scripts/telemetry-stats.sh` prints them. |
 
-Operator knobs live in `wrangler.toml` `[vars]`: `POW_BITS` (8-28), `MAX_NEW_DEVICES_PER_DAY` and `PAUSED`. Change one and
+Operator knobs live in `wrangler.toml` `[vars]`: `POW_BITS` (8-24), `MAX_NEW_DEVICES_PER_DAY` and `PAUSED`. Change one and
 run `npx wrangler deploy`. To react to an attack: raise `POW_BITS` (20 or 22), lower the cap, or set `PAUSED = "1"`.
 
 ### What the research changed (Cloudflare documentation, checked while building this)

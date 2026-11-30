@@ -3,7 +3,7 @@ main = "worker.js"
 compatibility_date = "2025-01-01"
 
 # Operator knobs (change, then `npx wrangler deploy`):
-#  POW_BITS                  proof-of-work difficulty the app must meet (leading zero bits, 8-28); raise it during an attack
+#  POW_BITS                  proof-of-work difficulty the app must meet (leading zero bits, 8-24); raise it during an attack
 #  MAX_NEW_DEVICES_PER_DAY   cap on devices seen for the first time per UTC day (existing devices keep updating)
 #  PAUSED                    "1" makes /v1/ping answer 503 without touching the database (kill switch)
 [vars]

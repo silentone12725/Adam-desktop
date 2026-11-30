@@ -2958,9 +2958,9 @@ ${ALL_SVG} { opacity:0 !important; }
   }).observe(document.body, { childList: true });
 
   // src/engine/telemetry-ui.js
-  var MINIMAL_LINE = "App version and channel, OS and distro, CPU, memory, graphics vendor, screen, whether lossless is on, and a one-way device id. Leaves out: user id, connection speed, language and install type.";
+  var MINIMAL_LINE = "App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.";
   var FULL_LINE = "Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.";
-  var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine or user name.";
+  var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.";
   var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:2px solid #fc3c44;outline-offset:2px;border-radius:6px}";
   function ensureFocusStyle() {
     if (document.getElementById("adam-telemetry-style")) return;
@@ -3056,7 +3056,7 @@ ${ALL_SVG} { opacity:0 !important; }
     h.style.cssText = "font-size:18px;font-weight:700;margin-bottom:8px;";
     const intro = document.createElement("div");
     intro.id = "adam-tel-intro";
-    intro.textContent = "Share anonymous statistics once a day so we can count how many people use Adam and what hardware to optimise for. Nothing is sent until you choose: pick one of the two options below, or say no thanks.";
+    intro.textContent = "Share statistics once a day so we can count how many devices use Adam and what hardware to optimise for. They are tied to a one-way device id, not to your name or account. Nothing is sent until you choose: pick one of the two options below, or say no thanks.";
     intro.style.cssText = "font-size:12.5px;line-height:1.5;color:rgba(255,255,255,0.68);margin-bottom:14px;";
     const row = document.createElement("div");
     row.style.cssText = "display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;";
@@ -3168,7 +3168,7 @@ ${ALL_SVG} { opacity:0 !important; }
         view.textContent = "Show data";
       }
     };
-    const row = makeRow("What would be sent", view, info.lastPingAt ? `Last sent ${new Date(info.lastPingAt).toLocaleString()}` : "Nothing has been sent yet", true);
+    const row = makeRow("What would be sent", view, info.lastPingAt ? `Last sent ${new Date(info.lastPingAt).toLocaleString()}` : "Nothing sent yet at this setting", true);
     body.appendChild(row);
     body.appendChild(pre);
     return wrap;
@@ -3181,10 +3181,10 @@ ${ALL_SVG} { opacity:0 !important; }
   // src/engine/settings-data.js
   var WHAT_IS_DELETED = [
     "Your Adam settings and the Apple Music sign-in, including the saved session and device identity",
-    "Cached and pre-downloaded audio, other caches and logs",
-    "Adam will then close; it starts fresh, signed out, the next time you open it"
+    "Cached and pre-downloaded audio, other caches and logs"
   ];
-  var WHAT_STAYS = "Music you exported or downloaded to your own folders is not touched, and nothing in your Apple Music account changes.";
+  var AFTER = "Adam closes when this is done and starts fresh, signed out, the next time you open it.";
+  var WHAT_STAYS = "Music you exported or downloaded to your own folders is not touched, and nothing in your Apple Music account changes. Launch at login and link associations are not removed: turn those off in Settings first if you want them gone.";
   function confirmButton(text, danger) {
     const b = document.createElement("button");
     b.textContent = text;
@@ -3197,7 +3197,7 @@ ${ALL_SVG} { opacity:0 !important; }
     body.appendChild(makeRow(
       "Delete all Adam data",
       open,
-      "Removes your settings, sign-in and caches from this computer. Do this before uninstalling if you want nothing left behind.",
+      "Removes Adam's settings, sign-in, caches and logs from this computer. Do this before uninstalling if you want your data gone.",
       true
     ));
     const panel = document.createElement("div");
@@ -3213,7 +3213,7 @@ ${ALL_SVG} { opacity:0 !important; }
       list.appendChild(li);
     }
     const stays = document.createElement("div");
-    stays.textContent = WHAT_STAYS;
+    stays.textContent = AFTER + " " + WHAT_STAYS;
     stays.style.cssText = FF + "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-bottom:12px;";
     const status = document.createElement("div");
     status.setAttribute("role", "status");

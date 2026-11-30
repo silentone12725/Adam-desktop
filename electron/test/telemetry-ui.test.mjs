@@ -245,7 +245,7 @@ test('each option says, right under its button, what it sends and what it leaves
     const full = byText('Share full stats'), minimal = byText('Share minimal stats');
     assert.equal(caption(full).parentNode, full.parentNode, 'the caption is in the same column as its button');
     assert.equal(caption(minimal).parentNode, minimal.parentNode);
-    assert.match(caption(minimal).textContent, /App version and channel, OS and distro, CPU, memory, graphics vendor, screen, whether lossless is on, and a one-way device id/);
+    assert.match(caption(minimal).textContent, /App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id/);
     assert.match(caption(minimal).textContent, /Leaves out: user id, connection speed, language and install type/);
     assert.match(caption(full).textContent, /Everything in Minimal, plus a one-way OS-user id, your connection-speed range.*interface language and how Adam was installed/);
     assert.match(env.document.body.textContent, /Never sent:.*Apple account.*listening history/);
@@ -298,7 +298,7 @@ test('Settings: "Show data" shows the selected level, follows a change, and says
         setTelemetryConsent: async (v) => { level = v === false ? null : v; return true; },
     };
     const wrap = await mod.buildTelemetrySection();
-    assert.match(wrap.textContent, /Nothing has been sent yet/);
+    assert.match(wrap.textContent, /Nothing sent yet at this setting/);
     const show = wrap.querySelectorAll('button').find((b) => b.textContent === 'Show data');
     const pre = wrap.querySelector('pre');
     show.click(); await tick();

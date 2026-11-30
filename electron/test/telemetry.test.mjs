@@ -575,3 +575,42 @@ test('forget carries the app headers too', async () => {
     assert.equal(c.init.headers['x-adam-telemetry'], '1');
     assert.equal(c.init.headers['content-type'], 'application/json');
 });
+
+test('opting out while the ping is being prepared drops the ping and deletes nothing that was never written', async () => {
+    let h;
+    let optOut;
+    // The challenge request is where the app waits on the network: the user opts out during it.
+    h = harness({ challenge: undefined });
+    h.t.setConsent(true);
+    const realCalls = h.calls;
+    const original = h.calls.push.bind(h.calls);
+    realCalls.push = (c) => { if (c.url.endsWith('/v1/challenge')) optOut = h.t.setConsent(false); return original(c); };
+    assert.equal(await h.t.maybePing(), false);
+    await optOut;
+    assert.equal(realCalls.filter((c) => c.url.endsWith('/v1/ping')).length, 0, 'no ping may be sent after the opt-out');
+    assert.ok(realCalls.some((c) => c.url.endsWith('/v1/forget')), 'the opt-out still asks the server to forget');
+    assert.equal(h.prefs.telemetry.consent.decision, 'declined');
+});
+
+test('opting out while the ping request is in flight asks the server to delete the row it just wrote', async () => {
+    let h;
+    let optOut;
+    h = harness({
+        respond: (url) => {
+            if (url.endsWith('/v1/ping')) optOut = h.t.setConsent(false); // the decision is made while the POST is outstanding
+            return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(PROBE_BYTES) };
+        },
+    });
+    h.t.setConsent(true);
+    assert.equal(await h.t.maybePing(), false, 'a ping that raced an opt-out does not count as sent');
+    await optOut;
+    const forgets = h.calls.filter((c) => c.url.endsWith('/v1/forget'));
+    assert.ok(forgets.length >= 1);
+    assert.equal(h.prefs.telemetry.lastPingAt, undefined, 'no "last sent" time is recorded');
+});
+
+test('XDG_CURRENT_DESKTOP values with a colon (ubuntu:GNOME) are kept', () => {
+    const ping = buildPing({ ...deriveIds({ machineId: MID, username: 'u' }), os: { platform: 'linux', desktop: 'ubuntu:GNOME' } });
+    assert.equal(ping.os.desktop, 'ubuntu:GNOME');
+    assert.equal(buildPing({ ...deriveIds({ machineId: MID, username: 'u' }), os: { desktop: '../etc' } }).os.desktop, undefined);
+});
