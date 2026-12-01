@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <stdio.h>
+#include "probe_paths.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
@@ -316,8 +317,8 @@ typedef struct { void *obj; void *ctrl; } sp_t;
 int main(void)
 {
     struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = crash; sa.sa_flags = SA_SIGINFO; sigaction(SIGSEGV, &sa, NULL); sigaction(SIGABRT, &sa, NULL); sigaction(SIGILL, &sa, NULL);
-    const char *res = "/home/daksh/Git Projects/apple-music-linux/electron/dist/resources";
-    const char *lib = "/home/daksh/Git Projects/apple-music-linux/drm/rootfs-6.5.2/system/lib64";
+    char res_[512]; const char *res = probe_path(res_, sizeof res_, "electron/dist/resources");
+    char lib_[512]; const char *lib = probe_path(lib_, sizeof lib_, "drm/rootfs-6.5.2/system/lib64");
     char p[512]; snprintf(p, sizeof p, "%s/hybris-linker", res);
     setenv("HYBRIS_LINKER_DIR", p, 1); setenv("HYBRIS_LD_LIBRARY_PATH", lib, 1); setenv("HYBRIS_ANDROID_LIB64", lib, 1);
     setenv("ANDROID_ROOT", "/tmp/amskit-probe", 0); setenv("ANDROID_DATA", "/tmp/amskit-probe/data", 0);

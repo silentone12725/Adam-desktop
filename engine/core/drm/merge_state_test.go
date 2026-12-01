@@ -17,7 +17,7 @@ func TestMergeKeepsPendingChallengeAcrossUnrelatedUpdates(t *testing.T) {
 	if got := m.Status(); got.Challenge == nil || got.State.Authentication != AuthChallenging {
 		t.Fatalf("challenge lost after unrelated update: %+v", got)
 	}
-	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthLoggedIn}})
+	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedIn}})
 	if m.Status().Challenge != nil {
 		t.Fatal("challenge should clear once authentication moves on")
 	}

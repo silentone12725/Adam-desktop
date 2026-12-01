@@ -12,6 +12,13 @@ import (
 	"engine/utils/lyrics"
 )
 
+// registerMetadataRoutes wires track metadata, artwork, and lyrics.
+func (s *APIServer) registerMetadataRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/metadata/{id}", cors(s.handleMetadata))
+	mux.HandleFunc("GET /api/v1/artwork/{id}", cors(s.handleArtwork))
+	mux.HandleFunc("GET /api/v1/lyrics/{id}", cors(s.handleLyrics))
+}
+
 func (s *APIServer) handleMetadata(w http.ResponseWriter, r *http.Request) {
 	sf, id, ok := s.catalogParams(w, r)
 	if !ok {
@@ -108,12 +115,22 @@ func (s *APIServer) handleArtwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	imgResp, err := artworkClient.Get(fmtArtworkURL(rawURL, size))
+	imgReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, fmtArtworkURL(rawURL, size), nil)
+	if err != nil {
+		http.Error(w, "artwork fetch failed", http.StatusBadGateway)
+		return
+	}
+	imgResp, err := artworkClient.Do(imgReq)
 	if err != nil {
 		http.Error(w, "artwork fetch failed", http.StatusBadGateway)
 		return
 	}
 	defer imgResp.Body.Close()
+	// An error page from the CDN must not be served as the image with a day's cache lifetime.
+	if imgResp.StatusCode != http.StatusOK {
+		http.Error(w, "artwork not available", http.StatusBadGateway)
+		return
+	}
 	w.Header().Set("Content-Type", imgResp.Header.Get("Content-Type"))
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	io.Copy(w, imgResp.Body) //nolint:errcheck

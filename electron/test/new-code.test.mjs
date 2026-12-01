@@ -11,10 +11,18 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
+import { _xfAreSequential } from '../src/engine/crossfade-eligibility.js';
+import { _hotkeyNormalize } from '../src/engine/hotkeys-util.js';
+import { _scFindBox, _scFindPath, _scParseLoudnessBase } from '../src/engine/soundcheck-mp4.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const PB  = readFileSync(path.join(dir, '..', 'src', 'engine-playback.js'), 'utf8');
 const MAIN = readFileSync(path.join(dir, '..', 'main.mjs'), 'utf8');
+// These three were extracted out of main.mjs into their own IPC modules (ipc-lastfm.mjs,
+// ipc-discord.mjs, ipc-listenbrainz.mjs) alongside the lastfm:*/discord:*/lb:* channels.
+const IPC_LASTFM = readFileSync(path.join(dir, '..', 'ipc-lastfm.mjs'), 'utf8');
+const IPC_DISCORD = readFileSync(path.join(dir, '..', 'ipc-discord.mjs'), 'utf8');
+const IPC_LB = readFileSync(path.join(dir, '..', 'ipc-listenbrainz.mjs'), 'utf8');
 
 // Extract a `function NAME(...) {...}` by brace-matching from the source.
 function extractFn(src, name) {
@@ -31,31 +39,36 @@ function extractFn(src, name) {
 }
 
 // Build a sandbox with the given prelude + extracted functions, return the context.
-function sandbox(prelude, fnNames, src) {
+// `extra` injects already-imported real functions directly (for functions that were
+// extracted out of engine-playback.js into their own module — tested directly there,
+// but still needed here as a dependency of a function that stays inline).
+function sandbox(prelude, fnNames, src, extra = {}) {
     const code = prelude + '\n' + fnNames.map(n => extractFn(src, n)).join('\n');
-    const ctx = { crypto, Buffer, DataView, Uint8Array, Float32Array, String, Math, Number, console };
+    const ctx = { crypto, Buffer, DataView, Uint8Array, Float32Array, String, Math, Number, console, ...extra };
     vm.createContext(ctx);
     vm.runInContext(code + '\n;globalThis.__ok=true;', ctx);
     return ctx;
 }
 
 // ── _xfAreSequential ──────────────────────────────────────────────────────────
+// Extracted to src/engine/crossfade-eligibility.js — imported and called directly.
 test('_xfAreSequential: consecutive same-album tracks are sequential', () => {
-    const ctx = sandbox('', ['_xfAreSequential'], PB);
     const A = { albumName: 'X', artistName: 'Q', discNumber: 1, trackNumber: 3 };
     const B = { albumName: 'X', artistName: 'Q', discNumber: 1, trackNumber: 4 };
-    assert.equal(ctx._xfAreSequential(A, B), true);
-    assert.equal(ctx._xfAreSequential(A, { ...B, albumName: 'Y' }), false, 'different album');
-    assert.equal(ctx._xfAreSequential(A, { ...B, trackNumber: 5 }), false, 'gap >1');
-    assert.equal(ctx._xfAreSequential(A, { ...B, artistName: 'Z' }), false, 'different artist');
-    assert.equal(ctx._xfAreSequential(A, { ...B, trackNumber: undefined }), false, 'missing track#');
-    assert.equal(ctx._xfAreSequential(null, B), false);
+    assert.equal(_xfAreSequential(A, B), true);
+    assert.equal(_xfAreSequential(A, { ...B, albumName: 'Y' }), false, 'different album');
+    assert.equal(_xfAreSequential(A, { ...B, trackNumber: 5 }), false, 'gap >1');
+    assert.equal(_xfAreSequential(A, { ...B, artistName: 'Z' }), false, 'different artist');
+    assert.equal(_xfAreSequential(A, { ...B, trackNumber: undefined }), false, 'missing track#');
+    assert.equal(_xfAreSequential(null, B), false);
 });
 
 // ── _hotkeyActionFor ──────────────────────────────────────────────────────────
+// _hotkeyActionFor itself stays inline (it reads the live _hotkeyBindings module state);
+// _hotkeyNormalize moved to src/engine/hotkeys-util.js — injected as a real import.
 test('_hotkeyActionFor: matches bindings case-insensitively', () => {
     const ctx = sandbox("let _hotkeyBindings={playPause:' ',love:'l',seekForward:'ArrowRight'};",
-        ['_hotkeyNormalize', '_hotkeyActionFor'], PB);
+        ['_hotkeyActionFor'], PB, { _hotkeyNormalize });
     assert.equal(ctx._hotkeyActionFor(' '), 'playPause');
     assert.equal(ctx._hotkeyActionFor('L'), 'love', 'letter case-insensitive');
     assert.equal(ctx._hotkeyActionFor('l'), 'love');
@@ -80,8 +93,9 @@ test('_xfAnalyzeEnding: abrupt ending → long fade, fade-out → short', () => 
 });
 
 // ── _scFindBox / _scParseLoudnessBase (ludt loudness parse) ───────────────────
+// All three extracted to src/engine/soundcheck-mp4.js — imported and called directly.
 test('ludt parser: extracts program loudness (V/4 − 57.75)', () => {
-    const ctx = sandbox('', ['_scFindBox', '_scFindPath', '_scParseLoudnessBase'], PB);
+    const ctx = { _scFindBox, _scFindPath, _scParseLoudnessBase };
     // Build moov > udta > ludt > tlou with methodValue=167 → -16.0 LKFS.
     const box = (type, payload) => {
         const size = 8 + payload.length;
@@ -107,7 +121,7 @@ test('ludt parser: extracts program loudness (V/4 − 57.75)', () => {
 });
 
 test('ludt parser: 64-bit largesize near EOF does not throw', () => {
-    const ctx = sandbox('', ['_scFindBox'], PB);
+    const ctx = { _scFindBox };
     // A box header claiming size===1 (64-bit) but truncated before the largesize.
     const b = new Uint8Array([0, 0, 0, 1, 0x6c, 0x75, 0x64, 0x74]); // size=1, 'ludt', nothing after
     const dv = new DataView(b.buffer);
@@ -117,7 +131,7 @@ test('ludt parser: 64-bit largesize near EOF does not throw', () => {
 
 // ── _lastfmSign (Last.fm api_sig algorithm) ───────────────────────────────────
 test('_lastfmSign: sorted, secret-suffixed md5; excludes format/callback', () => {
-    const ctx = sandbox('', ['_lastfmSign'], MAIN);
+    const ctx = sandbox('', ['_lastfmSign'], IPC_LASTFM);
     const sig = (p, s) => ctx._lastfmSign(p, s);
     // Independent reference implementation of the documented algorithm.
     const ref = (p, s) => {
@@ -137,7 +151,7 @@ test('_lastfmSign: sorted, secret-suffixed md5; excludes format/callback', () =>
 
 // ── _discordEncode (Discord IPC framing) ──────────────────────────────────────
 test('_discordEncode: [op LE][len LE][json]', () => {
-    const ctx = sandbox('', ['_discordEncode'], MAIN);
+    const ctx = sandbox('', ['_discordEncode'], IPC_DISCORD);
     const payload = { v: 1, client_id: '123' };
     const frame = ctx._discordEncode(0, payload);
     assert.ok(Buffer.isBuffer(frame));
@@ -150,7 +164,7 @@ test('_discordEncode: [op LE][len LE][json]', () => {
 
 // ── _lbTrackMeta (ListenBrainz payload) ───────────────────────────────────────
 test('_lbTrackMeta: maps fields; release only when present', () => {
-    const ctx = sandbox('', ['_lbTrackMeta'], MAIN);
+    const ctx = sandbox('', ['_lbTrackMeta'], IPC_LB);
     // JSON-normalize: the object is built in the VM realm, so its prototype differs
     // from the test realm's — compare structure, not prototype identity.
     const norm = (o) => JSON.parse(JSON.stringify(o));

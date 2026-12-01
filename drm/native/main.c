@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -34,6 +35,7 @@ static inline int hybris_windows_setenv(const char *name, const char *value,
 #include "cJSON.h"
 #include "music_token_request.h"
 #include "subscription_status.h"
+#include "../private_file.h"
 
 struct shared_ptr apInf;
 uint8_t leaseMgr[16];
@@ -73,12 +75,20 @@ void          *g_drm_state_ud = NULL;
  *         RECOVERY  FAILED  STOPPED
  * In library mode, also fires g_drm_state_cb if set.
  */
+/* base_dir + name in the caller's buffer, for files the wrapper touches itself. NULL when it does not fit (reported):
+ * a truncated path would name a different file, so nothing is read, written or removed. */
+static const char *base_path(char *buf, size_t n, const char *name) {
+    const char *r = adam_join_path(buf, n, args_info.base_dir_arg, name);
+    if (!r) fprintf(stderr, "[!] base_path: the base directory is too long for %s, skipping\n", name);
+    return r;
+}
+
 static void write_drm_state(const char *state) {
     if (g_drm_state_cb) g_drm_state_cb(state, g_drm_state_ud);
     if (!args_info.base_dir_arg) return;
-    char path[512];
-    snprintf(path, sizeof(path), "%s/drm-state", args_info.base_dir_arg);
-    FILE *fp = fopen(path, "w");
+    char path[1100];
+    if (!base_path(path, sizeof(path), "/drm-state")) return;
+    FILE *fp = adam_open_private(path);
     if (!fp) return;
     fprintf(fp, "%s\n", state);
     fclose(fp);
@@ -97,11 +107,6 @@ static char *base_dir_join(const char *name) {
     char *r = malloc(n);
     if (r) snprintf(r, n, "%s%s", base, name);
     return r ? r : "";
-}
-
-static const char *base_path(char *buf, size_t n, const char *name) {
-    snprintf(buf, n, "%s%s", args_info.base_dir_arg ? args_info.base_dir_arg : "", name);
-    return buf;
 }
 
 /* Strings handed to Apple's libraries through new_std_string() are not copied: the std::string points at the buffer, so a
@@ -149,6 +154,11 @@ static void __attribute__((sysv_abi)) dialogHandler(int64_t j, struct shared_ptr
     /* The library keeps this response (and its control block) after the handler returns and processes it on another
      * thread, so it must not live on this stack frame. Never freed: the library holds shared references. */
     unsigned char *const ptr = calloc(1, 72);
+    if (!ptr) {
+        /* No lock is held here (g_last_dialog_lock was released above). */
+        fprintf(stderr, "[!] dialogHandler: out of memory, not answering\n");
+        return;
+    }
     *(void **)(ptr) =
         &_ZTVNSt6__ndk120__shared_ptr_emplaceIN17storeservicescore22ProtocolDialogResponseENS_9allocatorIS2_EEEE +
         2;
@@ -201,10 +211,24 @@ static void __attribute__((sysv_abi)) dialogHandler(int64_t j, struct shared_ptr
         write_drm_state("WAITING_DIALOG");
         g_drm_auth_cb(type_buf, choice, sizeof(choice), g_drm_auth_ud);
 
-        /* Reply is a decimal button index ("0", "1", "2"). Default to 0. */
+        /* Reply is a decimal button index ("0", "1", "2"). An empty reply means nobody answered (cancelled,
+         * timed out, shut down): dismiss with a Cancel-like button rather than the first one, which can be
+         * "Text code" and would send an SMS nobody asked for. */
         if (choice[0] >= '0' && choice[0] <= '9') {
             int idx = choice[0] - '0';
             chosen_idx = (idx < btn_count) ? idx : 0;
+        } else {
+            chosen_idx = btn_count - 1; /* no Cancel-like title: the last button is the dismissal in Apple's menus */
+            int i = 0;
+            for (struct shared_ptr *b = butVec->begin; b != butVec->end; ++b, ++i) {
+                const char *bt = std_string_data(_ZNK17storeservicescore14ProtocolButton5titleEv(b->obj));
+                if (bt && (strcasecmp(bt, "Cancel") == 0 || strcasecmp(bt, "Not Now") == 0 ||
+                           strcasecmp(bt, "Close") == 0 || strcasecmp(bt, "Dismiss") == 0)) {
+                    chosen_idx = i;
+                    break;
+                }
+            }
+            fprintf(stderr, "[.] dialogHandler: no answer, dismissing with button %d\n", chosen_idx);
         }
 
         struct shared_ptr *picked = (struct shared_ptr *)butVec->begin + chosen_idx;
@@ -302,6 +326,11 @@ static void __attribute__((sysv_abi)) credentialHandler(struct shared_ptr *credR
     }
 
     uint8_t *const ptr = malloc(80);
+    if (!ptr) {
+        /* No lock is held in this handler. */
+        fprintf(stderr, "[!] credentialHandler: out of memory, not answering\n");
+        return;
+    }
     memset(ptr + 8, 0, 16);
     *(void **)(ptr) =
         &_ZTVNSt6__ndk120__shared_ptr_emplaceIN17storeservicescore19CredentialsResponseENS_9allocatorIS2_EEEE +
@@ -534,8 +563,10 @@ uint8_t login(struct shared_ptr reqCtx) {
         /* Only a successful sign-in replaces the old tokens: a wrong password must not sign the
          * existing session out. */
         char p[1100];
-        remove(base_path(p, sizeof(p), "/STOREFRONT_ID"));
-        remove(base_path(p, sizeof(p), "/MUSIC_TOKEN"));
+        const char *sf = base_path(p, sizeof(p), "/STOREFRONT_ID");
+        if (sf) remove(sf);
+        const char *mt = base_path(p, sizeof(p), "/MUSIC_TOKEN");
+        if (mt) remove(mt);
     }
     return respType == 6;
     // struct shared_ptr subStatMgr;
@@ -675,6 +706,7 @@ int is_preshare_ctx_ready(void) {
 
 char* get_account_storefront_id(struct shared_ptr reqCtx) {
     union std_string *region = malloc(sizeof(union std_string));
+    if (!region) return NULL;
     struct shared_ptr urlbag = {.obj = 0x0, .ctrl_blk = 0x0};
     _ZNK17storeservicescore14RequestContext20storeFrontIdentifierERKNSt6__ndk110shared_ptrINS_6URLBagEEE(region, reqCtx.obj, &urlbag);
     const char *region_str = std_string_data(region);
@@ -688,7 +720,9 @@ char* get_account_storefront_id(struct shared_ptr reqCtx) {
 
 void write_storefront_id(void) {
     char p[1100];
-    FILE *fp = fopen(base_path(p, sizeof(p), "/STOREFRONT_ID"), "w");
+    const char *path = base_path(p, sizeof(p), "/STOREFRONT_ID");
+    if (!path) return;
+    FILE *fp = adam_open_private(path);
     if (!fp) return;
     DRM_DEBUG("[+] StoreFront ID: %s\n", g_storefront_id);
     fprintf(fp, "%s", g_storefront_id);
@@ -822,8 +856,10 @@ char* get_dev_token(struct shared_ptr reqCtx) {
 void write_music_token(void) {
     if (!g_music_token || !g_music_token[0]) return;
     char p[1100];
-    FILE *fp = fopen(base_path(p, sizeof(p), "/MUSIC_TOKEN"), "w");
-    if (!fp) { perror("[!] write_music_token: fopen"); return; }
+    const char *path = base_path(p, sizeof(p), "/MUSIC_TOKEN");
+    if (!path) return;
+    FILE *fp = adam_open_private(path);
+    if (!fp) { perror("[!] write_music_token: open"); return; }
     DRM_DEBUG("[+] Music-Token: %.14s...\n", g_music_token);
     fprintf(fp, "%s", g_music_token);
     fclose(fp);

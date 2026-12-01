@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <stdio.h>
+#include "probe_paths.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
@@ -119,8 +120,8 @@ struct T { const char *name; int (*fn)(void); } tests[] = {
 
 int main(void)
 {
-    const char *res = "/home/daksh/Git Projects/apple-music-linux/electron/dist/resources";
-    const char *dir = "/home/daksh/Git Projects/apple-music-linux/drm/rootfs-6.5.2/system/lib64";
+    char res_[512]; const char *res = probe_path(res_, sizeof res_, "electron/dist/resources");
+    char dir_[512]; const char *dir = probe_path(dir_, sizeof dir_, "drm/rootfs-6.5.2/system/lib64");
     char p[512]; snprintf(p, sizeof p, "%s/hybris-linker", res);
     setenv("HYBRIS_LINKER_DIR", p, 1); setenv("HYBRIS_LD_LIBRARY_PATH", dir, 1); setenv("HYBRIS_ANDROID_LIB64", dir, 1);
     setenv("ANDROID_ROOT", "/tmp/amskit-probe", 0); setenv("ANDROID_DATA", "/tmp/amskit-probe/data", 0);

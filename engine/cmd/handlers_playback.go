@@ -22,6 +22,18 @@ import (
 	"engine/internal/vlog"
 )
 
+// registerPlaybackRoutes wires session creation, streaming, and context signalling.
+func (s *APIServer) registerPlaybackRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/playback", cors(s.handleCreatePlayback))
+	mux.HandleFunc("GET /api/v1/playback/{id}/audio", cors(s.handlePlaybackAudio))
+	mux.HandleFunc("POST /api/v1/playback/{id}/precache", cors(s.handlePlaybackPrecache))
+	mux.HandleFunc("POST /api/v1/playback/{id}/touch", cors(s.handlePlaybackTouch))
+	mux.HandleFunc("DELETE /api/v1/playback/{id}", cors(s.handleDeletePlayback))
+
+	// Playback context — renderer signals user intent; scheduler decides what to warm.
+	mux.HandleFunc("PUT /api/v1/playback/context", cors(s.handlePlaybackContext))
+}
+
 // parseRangeStart extracts the start offset from an HTTP Range header value.
 // Handles "bytes=X-" and "bytes=X-Y". Returns 0 for unrecognised formats.
 func parseRangeStart(rangeHdr string) int64 {

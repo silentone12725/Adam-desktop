@@ -6,6 +6,69 @@
 ;    as a choice. Windows decides the final default; pick Adam there if it is not already used.
 ;  - Uninstall removes only the protocol keys that still point at this install.
 
+; Uninstall: a page with a check box decides whether the per-user data (settings, DRM session, web sign-in, caches)
+; goes with the app. It is checked by default, as before. It is not shown for a silent uninstall, an update
+; (--updated) or /KEEPDATA; a silent uninstall deletes unless /KEEPDATA is given.
+!include nsDialogs.nsh
+!include LogicLib.nsh
+; The variables and un.* functions exist only in the pass that builds the uninstaller: in the installer pass NSIS
+; warns about unused variables and uninstaller code, and electron-builder treats warnings as errors.
+!ifdef BUILD_UNINSTALLER
+Var AdamDeleteData
+Var AdamDataCheck
+!endif
+
+!macro customUnWelcomePage
+  !insertmacro MUI_UNPAGE_WELCOME
+  UninstPage custom un.AdamDataPage un.AdamDataPageLeave
+!macroend
+
+!macro customUnInit
+  ; Expanded inside un.onInit, after the StdUtils plugin is loaded, so ${isUpdated} is usable here (not in the
+  ; functions below, which are compiled while this file is included).
+  StrCpy $AdamDeleteData 1
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/KEEPDATA" $R1
+  ${IfNot} ${Errors}
+    StrCpy $AdamDeleteData 0
+  ${EndIf}
+  ${If} ${isUpdated}
+    StrCpy $AdamDeleteData 0
+  ${EndIf}
+!macroend
+
+!ifdef BUILD_UNINSTALLER
+Function un.AdamDataPage
+  ${If} ${Silent}
+  ${OrIf} $AdamDeleteData == 0
+    Abort
+  ${EndIf}
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 24u "Adam is about to be removed from this computer."
+  Pop $0
+  ${NSD_CreateCheckbox} 0 32u 100% 12u "Also delete my settings, Apple Music sign-in and caches"
+  Pop $AdamDataCheck
+  ${NSD_Check} $AdamDataCheck
+  ${NSD_CreateLabel} 12u 48u 95% 36u "Leave this unchecked to keep them for a later reinstall. They are per-user folders in %APPDATA%\adam and %LOCALAPPDATA%\adam; you can delete them by hand at any time."
+  Pop $0
+  nsDialogs::Show
+FunctionEnd
+
+Function un.AdamDataPageLeave
+  ${NSD_GetState} $AdamDataCheck $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AdamDeleteData 1
+  ${Else}
+    StrCpy $AdamDeleteData 0
+  ${EndIf}
+FunctionEnd
+!endif
+
 !macro AdamScheme SCHEME
   Push $0
   ClearErrors
@@ -66,6 +129,21 @@
 !macroend
 
 !macro customUnInstall
+  ; Settings, the DRM session and its token, the web sign-in and the caches are per-user folders, even for an
+  ; all-users install. They are removed unless the user unchecked the box on the uninstall page, or started the
+  ; uninstaller with /KEEPDATA. An update (--updated) always keeps them.
+  ${If} $AdamDeleteData == 1
+  ${AndIfNot} ${isUpdated}
+    ${If} $installMode == "all"
+      SetShellVarContext current
+    ${EndIf}
+    RMDir /r "$APPDATA\adam"
+    RMDir /r "$LOCALAPPDATA\adam"
+    RMDir /r "$LOCALAPPDATA\adam-updater"
+    ${If} $installMode == "all"
+      SetShellVarContext all
+    ${EndIf}
+  ${EndIf}
   !insertmacro AdamSchemeRemove "music"
   !insertmacro AdamSchemeRemove "musics"
   !insertmacro AdamSchemeRemove "itms"

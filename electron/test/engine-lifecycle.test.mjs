@@ -31,7 +31,7 @@ test('concurrent starts share one preparation and one child', async () => {
     const proc = fakeChild();
     const lifecycle = createEngineLifecycle({
         prepare: async () => { prepareCount++; await wait(10); },
-        spawn: () => { spawnCount++; return proc; }, log: noop,
+        spawn: () => { spawnCount++; return proc; }, log: noop, plat: 'linux', // SIGTERM is the Linux request; Windows has its own test
     });
     await Promise.all([lifecycle.start(), lifecycle.start(), lifecycle.start()]);
     assert.equal(prepareCount, 1);
@@ -111,7 +111,7 @@ test('shutdown waits for SIGTERM and escalates only for an unresponsive child', 
         }
     };
     const lifecycle = createEngineLifecycle({
-        prepare: async () => {}, spawn: () => proc, log: noop, killDelay: 5,
+        prepare: async () => {}, spawn: () => proc, log: noop, killDelay: 5, plat: 'linux',
     });
     await lifecycle.start();
     await lifecycle.stop();
@@ -245,4 +245,51 @@ test('recovery skips the ownership check when the recorded engine is gone', asyn
         assert.equal(queried, false, 'a dead pid must not start a PowerShell query');
         assert.equal(readFileSync(lockPath, 'utf8'), '4242\n');
     } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('the engine is asked to stop by closing its stdin, and Windows is not killed first', async () => {
+    const make = () => {
+        const proc = fakeChild();
+        proc.stdinEnded = 0;
+        proc.stdin = { end: () => { proc.stdinEnded++; } };
+        return proc;
+    };
+    const linux = make();
+    const l1 = createEngineLifecycle({ prepare: async () => {}, spawn: () => linux, log: noop, plat: 'linux' });
+    await l1.start(); await l1.stop();
+    assert.equal(linux.stdinEnded, 1);
+    assert.deepEqual(linux.signals, ['SIGTERM']);
+
+    const win = make();
+    win.kill = signal => { win.signals.push(signal); win.signalCode = signal; win.emit('exit', null, signal); win.emit('close', null, signal); };
+    const l2 = createEngineLifecycle({ prepare: async () => {}, spawn: () => win, log: noop, plat: 'win32', killDelay: 20 });
+    await l2.start();
+    const stopping = l2.stop();
+    await wait(5);
+    assert.equal(win.stdinEnded, 1);
+    assert.deepEqual(win.signals, [], 'no kill while the engine can still exit on its own');
+    await stopping;
+    assert.deepEqual(win.signals, ['SIGKILL'], 'killed only after the grace period');
+
+    const polite = make();
+    const l3 = createEngineLifecycle({ prepare: async () => {}, spawn: () => polite, log: noop, plat: 'win32', killDelay: 50 });
+    await l3.start();
+    const s3 = l3.stop();
+    polite.emit('exit', 0, null); polite.emit('close', 0, null); // the engine leaves by itself
+    await s3;
+    assert.deepEqual(polite.signals, []);
+});
+
+test('onExit runs once the child has closed, so partial output lines can be flushed', async () => {
+    const proc = fakeChild();
+    const events = [];
+    const lifecycle = createEngineLifecycle({
+        prepare: async () => {}, spawn: () => proc, log: noop,
+        onOutput: d => events.push(['out', String(d)]), onExit: () => events.push(['exit']),
+    });
+    await lifecycle.start();
+    proc.stdout.emit('data', Buffer.from('tail'));
+    proc.emit('close', 0, null);
+    assert.deepEqual(events, [['out', 'tail'], ['exit']]);
+    await lifecycle.stop();
 });

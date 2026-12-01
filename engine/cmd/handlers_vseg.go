@@ -38,6 +38,15 @@ import (
 	"engine/utils/aacstream"
 )
 
+// registerVsegRoutes wires the segmented-video endpoints.
+func (s *APIServer) registerVsegRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/init", cors(s.handlePlaybackVsegInit))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", cors(s.handlePlaybackVsegSeg))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/manifest", cors(s.handlePlaybackVsegManifest))
+	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seek", cors(s.handlePlaybackVsegSeek))
+	mux.HandleFunc("DELETE /api/v1/playback/{id}/vseg", cors(s.handlePlaybackVsegStop))
+}
+
 // vsegSession holds the per-producer state for one segmented video producer.
 type vsegSession struct {
 	spw    *diskcache.StreamingPutWriter
@@ -158,8 +167,9 @@ func (s *APIServer) ensureVsegSession(id, assetID string) (*vsegSession, error) 
 
 	actual, loaded := s.vsegStates.LoadOrStore(id, state)
 	if loaded {
-		// Another goroutine stored a state first; discard ours.
-		cancel()
+		// Another goroutine stored a state first; discard ours. base.cancel also releases the reader pin taken
+		// for it, which a plain cancel would leave holding the cache file open.
+		base.cancel()
 		spw.Discard()
 		existing := actual.(*vsegState)
 		existing.mu.Lock()
@@ -708,6 +718,9 @@ func (s *APIServer) handlePlaybackVsegSeg(w http.ResponseWriter, r *http.Request
 	buf := make([]byte, 32<<10)
 
 	for {
+		if ctx.Err() != nil {
+			return // the client is gone: stop copying a fragment nobody will receive
+		}
 		// Order matters: read the frontier BEFORE the limit. If the limit is unknown at
 		// this point, any moof inside the bytes we are about to send would already have
 		// been indexed (the frontier is capped at what the indexer has parsed).

@@ -6,6 +6,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=for-the-badge)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-blue?style=for-the-badge)](https://github.com/silentone12725/apple-music-linux/releases/latest)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/tY4v52KpVV)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/silentone0725)
 
 An Apple Music desktop client for Linux and Windows — lossless audio on Linux, music videos, downloads, and a native-feeling UI.
 
@@ -84,6 +85,7 @@ An Apple Music desktop client for Linux and Windows — lossless audio on Linux,
 
 - **Media keys** — hardware play/pause, next, and previous keys work even when the window is in the background (includes Bluetooth AVRCP)
 - **System tray** — minimize to tray; playback controls in the right-click menu
+- **Launch at login** — optional, under Settings → Startup (off by default), with *Start minimised* to begin in the tray. It works on every Linux session, see [Launch at login and the system tray](#launch-at-login-and-the-system-tray); on Windows it uses the Run key (or a Startup shortcut in the MSIX)
 - **Mini player** — a small always-on-top now-playing window
 - **Discord Rich Presence**, **Last.fm** and **ListenBrainz** scrobbling
 - **Wayland + X11** — tested on Hyprland, KDE Plasma, GNOME, and Sway
@@ -145,11 +147,49 @@ This installs to `~/.local/lib/adam` and adds a launcher to `~/.local/bin`. A de
 ./adam.run --system       # install system-wide to /opt/ (needs sudo)
 ./adam.run --force        # overwrite an existing installation
 ./adam.run --no-lossless  # skip the FairPlay library download (lossless stays off)
-./adam.run --uninstall    # remove the installation
+./adam.run --tray-support # install the system-tray package for this desktop if it has none (see below)
+./adam.run --no-tray-check # skip the system-tray check
+./adam.run --uninstall    # remove the installation and all your data (see Uninstalling below)
+./adam.run --uninstall --keep-data  # remove the program, keep your settings and sign-in
 ./adam.run --help         # show all options
 ```
 
 After install, launch from your app menu or run `adam` in a terminal.
+
+### Uninstalling, and what is deleted
+
+A normal uninstall leaves nothing of yours behind: your settings, the **DRM session** (its token and account files), the **web sign-in** (the Electron session and its cookies), the saved credentials, every cache and log, the launch-at-login entry, and the link types Adam was made the handler of. To keep them (for a reinstall or for testing) use the keep option.
+
+| Install | Remove everything | Keep settings and sign-in |
+|---|---|---|
+| Linux `.run` | `./adam.run --uninstall` | `./adam.run --uninstall --keep-data` |
+| Windows installer (exe) | Settings → Apps, or `"%LOCALAPPDATA%\Programs\Adam\Uninstall Adam.exe" /currentuser` | add `/S /KEEPDATA` to that command |
+| Windows MSIX | run `adam.exe --purge-data` first, then remove the app in Settings → Apps | just remove the app |
+| Any install | `adam --purge-data` deletes the data and switches off launch at login (refused while Adam is running) | |
+
+An update never deletes your data. On Linux the data is `~/.config/adam` and `~/.cache/adam` (and the old `~/.config/apple-music-linux` if present); on Windows it is `%APPDATA%\adam` and `%LOCALAPPDATA%\adam`. A removed MSIX leaves that data behind because a package runs no code when it is uninstalled, which is why `--purge-data` exists.
+
+### Launch at login and the system tray
+
+**Launch at login** (Settings → Startup) picks the mechanism your session actually runs, so it works on every desktop:
+
+| Session | What Adam writes | Why |
+|---|---|---|
+| GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, Budgie, Deepin, COSMIC … | `~/.config/autostart/adam.desktop` | these run XDG autostart themselves |
+| Hyprland with uwsm, niri (`niri-session`), any session that activates `xdg-desktop-autostart.target` | the same `adam.desktop` | systemd turns it into a service |
+| A plain Hyprland, Sway, river or similar session that starts `graphical-session.target` | `~/.config/systemd/user/adam-autostart.service`, enabled | these do not run autostart entries, and this edits no dotfile |
+| i3, bspwm, labwc … with no systemd session | a marked block in the compositor's config (`exec`, `exec-once`, `spawn-at-startup` …) | nothing else would start it |
+
+Settings shows which one is in use. Turning the toggle off removes it again, including the config block, and the entry is read back from the system, so one you remove yourself shows as off. A config that is a symlink (dotfiles in a repo) is written through the link; a Hyprland setup with a Lua config next to `hyprland.conf` is not edited. The Flatpak build cannot do this from inside its sandbox and says so.
+
+**Start minimised** starts in the tray without showing the window. Adam's tray icon needs a StatusNotifier host:
+
+- built in: KDE Plasma, MATE, Cinnamon, LXQt, Budgie, Deepin, COSMIC, Xfce
+- GNOME: the *AppIndicator and KStatusNotifierItem Support* extension (`gnome-shell-extension-appindicator`, then `gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com` and log in again)
+- Hyprland, Sway, river, niri, labwc …: a bar with a tray module, for example `waybar` with its `tray` module
+- X11 with i3, polybar, tint2 …: Electron falls back to the XEmbed tray these bars provide; `snixembed` bridges a bar that only speaks StatusNotifier
+
+When there is no tray, a minimised start puts the window in the taskbar instead of hiding it where it cannot be found, and Settings shows the package for your distribution (pacman, apt, dnf or zypper). The `.run` installer offers the same package when it sees no tray on GNOME or a bare Wayland compositor, and installs nothing unless you answer yes or pass `--tray-support`.
 
 ### Lossless (ALAC) and the FairPlay libraries
 
@@ -218,7 +258,7 @@ Windows integration:
 
 - **Media controls** — the Windows media overlay, lock screen and hardware media keys show the current track and drive play/pause/next/previous/seek (SMTC).
 - **Taskbar** — thumbnail buttons (previous, play/pause, next), playback progress on the taskbar icon, and jump-list tasks.
-- **Startup** — optional *Launch at login* in the tray menu (starts hidden in the tray) and the `adam://` link handler.
+- **Startup** — *Launch at login* and *Start minimised* under Settings → Startup (both off by default; minimised starts hidden in the tray), and the `adam://` link handler.
 - **Discord Rich Presence** over the Windows named pipe.
 
 > [!NOTE]
@@ -233,11 +273,11 @@ The system tray requires the [AppIndicator extension](https://extensions.gnome.o
 Adam opens Apple Music links from other apps and from the command line (`adam <link>`):
 
 - **`adam://`** links always work: `adam://song/<id>`, `adam://album/<id>`, `adam://playlist/<id>`, `adam://play/<s|a|p|r>/<id>`, `adam://open/<s|a|p|r>/<id>` (add `?sf=us` for a storefront), or `adam://music.apple.com/...` with any Apple Music path.
-- **Apple Music URLs** (`https://music.apple.com/...` on any Apple Music host, including legacy `itunes.apple.com` links and `?i=` song links) play when they point at a song, album, playlist, artist or music video, and open in the app for any other page (browse, radio, search, curators, library, stations).
-- **Apple's own schemes** are the ones the Apple Music app registers (full list below). **Adam claims none of them until you turn them on in Settings → Links**, one by one, because claiming a scheme takes it away from whatever handles it now. `daap://` (shared iTunes libraries) and `itpc://` (podcast subscriptions) cannot be played in a web client, so Adam shows a notice for them.
+- **Apple Music URLs** (`https://music.apple.com/...` on any Apple Music host, including legacy `itunes.apple.com` links and `?i=` song links) open that page in the app, whether it is a song, album, playlist, artist, music video or any other page (browse, radio, search, curators, library, stations), the way Apple's own app does. Only `adam://play/...` and `adam://<type>/<id>` start playing.
+- **Apple's own schemes** are the ones the Apple Music app registers (full list below). **On Linux Adam claims none of them until you turn them on in Settings → Links**, one by one, because claiming a scheme takes it away from whatever handles it now. On Windows there is no such setting: pick Adam under Settings → Apps → Default apps (see the Windows notes below). `daap://` (shared iTunes libraries) and `itpc://` (podcast subscriptions) cannot be played in a web client, so Adam shows a notice for them.
 
 <details>
-<summary>The 24 schemes Settings → Links can claim</summary>
+<summary>The 24 schemes Adam can claim (Settings → Links on Linux)</summary>
 
 `music://` `musics://` `itms://` `itmss://` `itunes://` `itals://` `italss://` `itvls://` `itvlss://` `itsradio://` `itunesradio://` `daap://` `itpc://` and the Windows `itunes.assocprotocol.*` aliases.
 
@@ -321,7 +361,7 @@ This is the `nightly` branch: the next release's code plus the Windows DRM runti
 ### What a nightly has that the release does not
 
 - The Windows DRM runtime (`libdrm_client.dll`, `libhybris-core.dll` and the Windows `hybris-linker\q.so`), so ALAC plays on Windows after the Apple Account sign-in (Settings → Account → Sign In…).
-- Windows link types: the installer lists Adam under Settings → Apps → Default apps → *Choose defaults by link type* for `adam://` and the Apple Music schemes (`music://`, `musics://`, `itms://`, `itmss://`, `itunes://`, `itals://`, `italss://`, `itvls://`, `itvlss://`, `itsradio://`, `itunesradio://`, `daap://`, `itpc://` and the `itunes.assocprotocol.*` aliases). Windows does not let an app take a link type silently, so pick Adam there; Settings → Links in the app also registers the ones you turn on.
+- Windows link types: the installer lists Adam under Settings → Apps → Default apps → *Choose defaults by link type* for `adam://` and the Apple Music schemes (`music://`, `musics://`, `itms://`, `itmss://`, `itunes://`, `itals://`, `italss://`, `itvls://`, `itvlss://`, `itsradio://`, `itunesradio://`, `daap://`, `itpc://` and the `itunes.assocprotocol.*` aliases). Windows does not let an app take a link type silently, so pick Adam there. The app's Settings has no Links section on Windows.
 - Apple's Android FairPlay libraries are downloaded by the app on its first launch (pinned and SHA-256 checked, see `drm/fairplay-libs.lock`); nothing to install by hand. The Linux `.run` and AppImage already do the same.
 
 ### Linux
@@ -482,6 +522,8 @@ See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 ## Community
 
 Questions, bug reports, feature requests and polls live on the [Adam Discord server](https://discord.gg/tY4v52KpVV).
+
+Adam is free and developed in spare time. If it's useful to you, you can [buy me a coffee on Ko-fi](https://ko-fi.com/silentone0725).
 
 ## References
 

@@ -52,7 +52,7 @@ test('promptAction: a sign-in that fails while the code is being asked for goes 
 
 test('promptAction: a cancelled sign-in (signed out, no failure) never reopens the sheet', async () => {
     const { promptAction } = await import('../../src/engine/verification-code.js');
-    const out = { state: { authentication: 'logged_out' }, message: 'sign-in cancelled' };
+    const out = { state: { authentication: 'signed_out' }, message: 'sign-in cancelled' };
     assert.equal(promptAction(out, { open: true, view: 'signin' }), 'none');
     assert.equal(promptAction(out, { open: false, view: null }), 'none');
 });

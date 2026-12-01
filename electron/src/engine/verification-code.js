@@ -32,7 +32,7 @@ export function spreadDigits(current, index, text) {
  */
 export function promptAction(snap, { open, view = null, submittedId = null, dismissedId = null, challengeId = null }) {
     const st = snap?.state ?? {};
-    if (st.fairplay === 'ready' || snap?.capabilities?.cbcs === true || st.authentication === 'logged_in') {
+    if (st.fairplay === 'ready' || snap?.capabilities?.cbcs === true || st.authentication === 'signed_in') {
         return open ? 'close' : 'none';
     }
     const ch = snap?.challenge;

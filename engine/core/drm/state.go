@@ -9,7 +9,15 @@ import (
 // DRMState is a multi-dimensional snapshot of the DRM subsystem.
 // Every axis is an independent state dimension.
 // The manager may be Ready while the process is Stopped (lazy start);
-// FairPlay may be Initializing while Authentication is LoggedIn.
+// FairPlay may be Initializing while Authentication is SignedIn.
+//
+// Vocabulary, kept apart on purpose:
+//   - "signed in" / "signed out" / "signing in" describe the ACCOUNT (Authentication only).
+//   - "ready" describes a SERVICE that can do its job: the manager (Manager) or FairPlay decryption
+//     (FairPlay). FairPlay is ready only once the account is signed in AND the library loaded, so a
+//     signed-in account does not imply ready, and lossless needs both.
+//
+// No axis uses the other's word; TestStateVocabulariesDoNotOverlap keeps it that way.
 //
 // CapabilityState is NOT embedded here. Capabilities are derived properties
 // (FairPlay ready + subscription tier), not state transitions. They belong
@@ -83,15 +91,15 @@ type AuthState int
 
 const (
 	AuthUnknown AuthState = iota
-	AuthLoggedOut
-	AuthLoggingIn
+	AuthSignedOut
+	AuthSigningIn
 	AuthChallenging // waiting for AuthChallenge reply
-	AuthLoggedIn
+	AuthSignedIn
 	AuthFailed
 )
 
 func (s AuthState) String() string {
-	return [...]string{"unknown", "logged_out", "logging_in", "challenging", "logged_in", "failed"}[s]
+	return [...]string{"unknown", "signed_out", "signing_in", "challenging", "signed_in", "failed"}[s]
 }
 
 func (s AuthState) MarshalJSON() ([]byte, error) { return json.Marshal(s.String()) }
@@ -196,11 +204,11 @@ type DRMSnapshot struct {
 // strings to {BaseDir}/drm-state.
 var stateFileStrings = map[string]stateFileResult{
 	"STARTING":              {Process: ProcessStarting, FairPlay: FairPlayUnknown},
-	"LOGIN":                 {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthLoggingIn},
+	"LOGIN":                 {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthSigningIn},
 	"WAITING_2FA":           {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthChallenging},
 	"WAITING_DIALOG":        {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthChallenging},
-	"INITIALIZING_FAIRPLAY": {Process: ProcessRunning, FairPlay: FairPlayInitializing, Auth: AuthLoggedIn},
-	"RUNNING":               {Process: ProcessRunning, FairPlay: FairPlayReady, Auth: AuthLoggedIn, Recovery: RecoveryIdle},
+	"INITIALIZING_FAIRPLAY": {Process: ProcessRunning, FairPlay: FairPlayInitializing, Auth: AuthSignedIn},
+	"RUNNING":               {Process: ProcessRunning, FairPlay: FairPlayReady, Auth: AuthSignedIn, Recovery: RecoveryIdle},
 	"RECOVERY":              {Process: ProcessRunning, FairPlay: FairPlayReady, Recovery: RecoveryRefreshing},
 	"FAILED":                {Process: ProcessFailed},
 	"STOPPED":               {Process: ProcessStopped},
@@ -236,7 +244,7 @@ func SnapshotForStateString(state string, hybrisReady bool) DRMSnapshot {
 			fp = FairPlayUnknown
 		}
 	}
-	if auth != AuthLoggedIn || !hybrisReady {
+	if auth != AuthSignedIn || !hybrisReady {
 		auth = 0
 	}
 	return DRMSnapshot{

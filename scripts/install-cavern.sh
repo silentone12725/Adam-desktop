@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Pinned Cavern commit. To bump: `git ls-remote https://github.com/VoidXH/Cavern HEAD`, review the diff, paste the sha here.
+CAVERN_COMMIT=42c5850c3ead324e303c87e8e6d99142851e3b17
+
 echo "=== Cavern JOC Installer for Adam ==="
 echo ""
 
@@ -23,7 +26,7 @@ fi
 if ! command -v dotnet &>/dev/null; then
     echo "Installing .NET SDK..."
     case $PKG in
-        pacman)  sudo pacman -Sy --noconfirm dotnet-sdk ;;
+        pacman)  sudo pacman -S --needed --noconfirm dotnet-sdk ;;
         apt)     sudo apt-get install -y dotnet-sdk-8.0 ;;
         dnf)     sudo dnf install -y dotnet-sdk-8.0 ;;
         zypper)  sudo zypper install -y dotnet-sdk-8.0 ;;
@@ -33,23 +36,28 @@ else
 fi
 
 # ── Clone Cavern ───────────────────────────────────────────────────────────────
+# A private directory: fixed names in /tmp would let another local user pre-create them and have their
+# binary installed by the sudo step below.
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 echo "Cloning Cavern repository..."
-rm -rf /tmp/Cavern
-git clone --depth=1 https://github.com/VoidXH/Cavern /tmp/Cavern
+git init -q "$WORK/Cavern"
+git -C "$WORK/Cavern" fetch -q --depth=1 https://github.com/VoidXH/Cavern "$CAVERN_COMMIT"
+git -C "$WORK/Cavern" checkout -q FETCH_HEAD
 
 # ── Build CavernPipeServer ─────────────────────────────────────────────────────
 echo "Building CavernPipeServer (Release, linux-x64, self-contained)..."
-dotnet publish /tmp/Cavern/CavernSamples/CavernPipeServer.Multiplatform \
+dotnet publish "$WORK/Cavern/CavernSamples/CavernPipeServer.Multiplatform" \
     --configuration Release \
     --runtime linux-x64 \
     --self-contained true \
     -p:PublishSingleFile=true \
-    --output /tmp/cavern-publish
+    --output "$WORK/publish"
 
 # Find the binary (self-contained publish names it after the project)
 BINARY=""
-for candidate in /tmp/cavern-publish/CavernPipeServer \
-                 /tmp/cavern-publish/CavernPipeServer.Multiplatform; do
+for candidate in "$WORK/publish/CavernPipeServer" \
+                 "$WORK/publish/CavernPipeServer.Multiplatform"; do
     if [ -f "$candidate" ] && [ -x "$candidate" ]; then
         BINARY="$candidate"
         break
@@ -58,14 +66,14 @@ done
 
 if [ -z "$BINARY" ]; then
     # Fallback: any executable that isn't a .pdb/.json/.so
-    BINARY=$(find /tmp/cavern-publish -maxdepth 1 -type f -perm /111 \
+    BINARY=$(find "$WORK/publish" -maxdepth 1 -type f -perm /111 \
         ! -name "*.pdb" ! -name "*.json" ! -name "*.so" ! -name "*.dylib" \
         | head -1)
 fi
 
 if [ -z "$BINARY" ] || [ ! -f "$BINARY" ]; then
-    echo "ERROR: Could not locate built binary in /tmp/cavern-publish"
-    ls /tmp/cavern-publish/ 2>/dev/null || true
+    echo "ERROR: Could not locate built binary in $WORK/publish"
+    ls "$WORK/publish/" 2>/dev/null || true
     exit 1
 fi
 
@@ -84,7 +92,7 @@ fi
 
 # ── Clean up ───────────────────────────────────────────────────────────────────
 echo "Cleaning up build artifacts..."
-rm -rf /tmp/Cavern /tmp/cavern-publish
+rm -rf "$WORK"
 
 echo ""
 echo "DONE!"

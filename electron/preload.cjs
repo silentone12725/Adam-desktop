@@ -90,6 +90,9 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     setBgBlur:      (b)         => ipcRenderer.send('view:bg-blur', b),
     setTweak:       (k, v)      => ipcRenderer.send('view:tweak', k, v),
     getThemeInfo:      ()         => ipcRenderer.invoke('theme:get-info'),
+    getTelemetry:        ()      => ipcRenderer.invoke('telemetry:describe'),
+    setTelemetryConsent: (granted) => ipcRenderer.invoke('telemetry:set-consent', granted),
+    deleteAllData:       (token)   => ipcRenderer.invoke('app:delete-all-data', token),
     setThemeMode:      (m)        => ipcRenderer.send('theme:set-mode', m),
     setThemePalette:   (k, v)     => ipcRenderer.send('theme:set-palette', k, v),
     resetThemePalette: ()         => ipcRenderer.invoke('theme:reset-palette'),
@@ -109,6 +112,8 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     mediaCmd:       (c)         => ipcRenderer.send('media:cmd', c),
     authState:      (v)         => ipcRenderer.send('app:auth-state', v === true),
     appRestart:     ()          => ipcRenderer.send('app:restart'),
+    startupGet:     ()          => ipcRenderer.invoke('startup:get'),
+    startupSet:     (k, on)     => ipcRenderer.invoke('startup:set', k, on),
     linksGet:       ()          => ipcRenderer.invoke('links:get'),
     linksSet:       (s, on)     => ipcRenderer.invoke('links:set', s, on),
     // Encrypted per-key store (backed by safeStorage in main process)

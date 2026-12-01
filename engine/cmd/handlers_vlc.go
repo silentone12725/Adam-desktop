@@ -14,6 +14,17 @@ import (
 	"engine/internal/vlog"
 )
 
+// registerVLCRoutes wires the libvlc-backed playback control endpoints.
+func (s *APIServer) registerVLCRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /api/v1/vlc/load", cors(s.handleVLCLoad))
+	mux.HandleFunc("POST /api/v1/vlc/pause", cors(s.handleVLCPause))
+	mux.HandleFunc("POST /api/v1/vlc/resume", cors(s.handleVLCResume))
+	mux.HandleFunc("POST /api/v1/vlc/stop", cors(s.handleVLCStop))
+	mux.HandleFunc("GET /api/v1/vlc/time", cors(s.handleVLCTime))
+	mux.HandleFunc("POST /api/v1/vlc/seek", cors(s.handleVLCSeek))
+	mux.HandleFunc("POST /api/v1/vlc/volume", cors(s.handleVLCVolume))
+}
+
 // alacCacheVersion is bumped whenever a bug fix changes which bytes are written
 // to the ALAC disk cache. On mismatch, all *-alac.m4a files are deleted so VLC
 // never replays a fragment-0 that was written by the old, broken key path.
@@ -42,7 +53,7 @@ func invalidateALACCacheIfStale(cacheDir string) {
 	if deleted > 0 {
 		log.Printf("[vlc] invalidated %d stale ALAC cache file(s) (FairPlay key fix)", deleted)
 	}
-	_ = os.WriteFile(verFile, []byte(alacCacheVersion), 0o644)
+	_ = os.WriteFile(verFile, []byte(alacCacheVersion), 0o600)
 }
 
 // errLoadAbandoned marks a load whose request was cancelled before it reached the player.
@@ -107,7 +118,7 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		log.Printf("[vlc] load url=%s startMs=%d (no disk cache)", url, req.StartMs)
 		return s.vlcPlayer.Load(url)
 	})
-	if !loaded || err == errLoadAbandoned {
+	if !loaded || errors.Is(err, errLoadAbandoned) {
 		if src != nil {
 			src.Abort()
 			src.Close()
@@ -120,6 +131,8 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		// The player never took the track: do not keep the other downloads parked for it.
+		s.alac.done(req.SessionID)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -204,6 +217,8 @@ func (s *APIServer) handleVLCStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "libvlc not available", http.StatusServiceUnavailable)
 		return
 	}
+	// A load still opening its source must not start playing after this stop: it becomes stale.
+	s.vlcLoads.begin()
 	s.vlcGate.clear()
 	s.vlcPlayer.Stop()
 	w.WriteHeader(http.StatusOK)

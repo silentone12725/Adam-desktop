@@ -10,6 +10,7 @@ package hls
 import (
 	"bytes"
 	"context"
+	"engine/internal/safehttp"
 	"fmt"
 	"io"
 	"log"
@@ -490,25 +491,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		log.Printf("[hls] URLsFrom startSec=%.3f → fallback AllURLs (nDurations=%d)", startSec, len(m.SegmentDurations))
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		// Target at/after the last segment: start from the last one, and keep
-		// cumulative equal to that segment's start (the step-back below relies on it).
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:min(idx, len(m.SegmentDurations))] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	// Step back one segment so the TFDT offset (segment boundary vs. HLS timestamp
 	// discrepancy) does not push the first decoded frame past seekSec. One segment
 	// of overlap also gives the decoder keyframe context before the target point.
@@ -525,7 +508,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		startSec, len(m.SegmentURLs), len(m.SegmentDurations), idx, cumulative,
 		func() string {
 			if len(out) > 1 {
-				return out[1]
+				return safehttp.RedactURL(out[1])
 			}
 			return "(none)"
 		}())
@@ -539,23 +522,7 @@ func (m *Media) URLsFromExact(startSec float64) (urls []string, actualStart floa
 	if len(m.SegmentDurations) == 0 || startSec <= 0 {
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	out := make([]string, 0, 1+(len(m.SegmentURLs)-idx))
 	if m.InitURL != "" {
 		out = append(out, m.InitURL)
@@ -576,8 +543,16 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 	if startSec < 0 {
 		startSec = 0
 	}
-	var cumulative float64
-	for i, d := range m.SegmentDurations {
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
+	return idx, cumulative, true
+}
+
+// segmentIndexFor finds the lowest-indexed segment whose cumulative duration does not
+// yet exceed startSec (the shared rule behind URLsFrom, URLsFromExact and SegmentFor).
+// If startSec reaches or exceeds the playlist length, idx caps at the last URL (nURLs-1)
+// and cumulative is recomputed as that segment's own start time.
+func segmentIndexFor(durations []float64, nURLs int, startSec float64) (idx int, cumulative float64) {
+	for i, d := range durations {
 		if cumulative+d > startSec {
 			idx = i
 			break
@@ -585,14 +560,14 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 		cumulative += d
 		idx = i + 1
 	}
-	if idx >= len(m.SegmentURLs) {
-		idx = len(m.SegmentURLs) - 1
+	if idx >= nURLs {
+		idx = max(0, nURLs-1)
 		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
+		for _, d := range durations[:min(idx, len(durations))] {
 			cumulative += d
 		}
 	}
-	return idx, cumulative, true
+	return idx, cumulative
 }
 
 // CumulativeSegmentTimes returns the presentation start time of each segment.
@@ -642,7 +617,7 @@ func parseMedia(rawURL string, body []byte) (*Media, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -801,7 +776,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -822,7 +797,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		}
 		if med.FileURL == "" {
 			if seg.Limit <= 0 {
-				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", rawURL)
+				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", safehttp.RedactURL(rawURL))
 			}
 			u, err := base.Parse(seg.URI)
 			if err != nil {
@@ -839,7 +814,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 	}
 
 	if med.FileURL == "" {
-		return nil, fmt.Errorf("cbcs: no segments in playlist %s", rawURL)
+		return nil, fmt.Errorf("cbcs: no segments in playlist %s", safehttp.RedactURL(rawURL))
 	}
 	return med, nil
 }
@@ -876,7 +851,8 @@ func fetch(ctx context.Context, rawURL string) ([]byte, error) {
 // READ_TIMEOUT 2 s, then retry). 15 s is a conservative equivalent that still
 // bounds the hang, matching the pattern already used for artwork in apiserver.go.
 var playlistClient = &http.Client{
-	Timeout: 15 * time.Second,
+	Timeout:       15 * time.Second,
+	CheckRedirect: safehttp.CheckRedirect,
 	Transport: &http.Transport{
 		MaxIdleConns:        20,
 		IdleConnTimeout:     30 * time.Second,
@@ -899,9 +875,19 @@ func fetchWithHeaders(ctx context.Context, rawURL string, headers map[string]str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, rawURL)
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, safehttp.RedactURL(rawURL))
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // 1 MB cap for HLS playlist
+	// A 1 MB cap for a playlist. Reading one byte past it tells a playlist that is too large from one that ends
+	// there: cutting it off silently would parse as a shorter track instead of failing.
+	const maxPlaylist = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylist+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxPlaylist {
+		return nil, fmt.Errorf("playlist at %s is larger than %d bytes", safehttp.RedactURL(rawURL), maxPlaylist)
+	}
+	return body, nil
 }
 
 // OpenMasterAuth is like OpenMaster but adds Apple Music auth headers.

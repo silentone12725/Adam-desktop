@@ -5,6 +5,7 @@
 // parseLink() returns one of
 //   { kind: 'intent',   intent: { type, id, sf } }   play/open one catalog item (handled by the page)
 //   { kind: 'navigate', url }                         any other music.apple.com page (browse, radio, search…)
+//                                                     (+ storefrontDefaulted when the link named no country: see withStorefront)
 //   { kind: 'unsupported', reason, scheme }           a scheme Apple Music registers but a web client can't act on
 //   null                                              not a link we handle
 
@@ -116,7 +117,9 @@ function fromOwnUrl(u) {
         const id = parts[1] || '';
         if (!type || !validId(type, id)) return null;
         if (host === 'play' && type !== 'station') return intent(type, id, sf);
-        return navigate(`/${sf || 'us'}/${type}/${id}`);
+        const link = navigate(`/${sf || 'us'}/${type}/${id}`);
+        // No country in the link: "us" is only a placeholder, and the window swaps in the storefront it is on.
+        return sf ? link : { ...link, storefrontDefaulted: true };
     }
     // adam://<type>/<id> — hostname is the type
     if (TYPES.has(host)) {
@@ -147,3 +150,39 @@ export function parseLink(raw) {
 
 // True for a command-line argument that is a link we handle.
 export const isLinkArg = (a) => parseLink(a) !== null;
+
+// Only adam://play/<code>/<id> and adam://<type>/<id> start playback. Every other link (Apple's "Open in Music" button,
+// an Apple Music URL, adam://music.apple.com/…) opens the item's page, as Apple's own app does.
+export function playsOnOpen(raw) {
+    let u;
+    try { u = new URL(String(raw).trim()); } catch { return false; }
+    const host = u.hostname.toLowerCase();
+    return u.protocol === `${OWN_SCHEME}:` && (host === 'play' || TYPES.has(host));
+}
+
+// The storefront of a music.apple.com page URL (the first path segment, like "in" or "tw"), or null.
+export function storefrontOf(url) {
+    try {
+        const u = new URL(String(url));
+        if (u.protocol !== 'https:' || !APPLE_HOSTS.has(u.hostname.toLowerCase())) return null;
+        const first = u.pathname.split('/').filter(Boolean)[0] || '';
+        return STOREFRONT.test(first) ? first.toLowerCase() : null;
+    } catch { return null; }
+}
+
+// The music.apple.com page of a catalog item. A link without a storefront keeps the one the window is on
+// (`current`), so Apple does not offer to switch country; "us" is only the last resort.
+export const intentPageUrl = ({ type, id, sf }, current = null) => `https://music.apple.com/${sf || current || 'us'}/${type}/${id}`;
+
+// The URL with its storefront (the first path segment) replaced by `sf`; unchanged when there is none to swap or no sf.
+export function withStorefront(url, sf) {
+    if (!sf || !STOREFRONT.test(sf)) return url;
+    try {
+        const u = new URL(url);
+        const parts = u.pathname.split('/');
+        if (!STOREFRONT.test(parts[1] || '')) return url;
+        parts[1] = sf.toLowerCase();
+        u.pathname = parts.join('/');
+        return u.href;
+    } catch { return url; }
+}

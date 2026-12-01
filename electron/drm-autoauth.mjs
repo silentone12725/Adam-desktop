@@ -44,8 +44,8 @@ export async function autoAuthenticate({ request, creds, forget, dropPassword = 
         const at = Date.parse(snap.timestamp ?? '');
         if (Number.isFinite(at) && at < sentAt - 1000) continue;
         const auth = snap.state?.authentication;
-        if (auth === 'logged_in' || snap.state?.fairplay === 'ready') return 'signed-in';
-        if (auth === 'logged_out' && /cancel/i.test(String(snap.message ?? ''))) {
+        if (auth === 'signed_in' || snap.state?.fairplay === 'ready') return 'signed-in';
+        if (auth === 'signed_out' && /cancel/i.test(String(snap.message ?? ''))) {
             // Apple wanted a verification code and nobody launched this sign-in: the engine ended it quietly, with no
             // prompt. The password would ask again on every launch, so drop it; the email stays to pre-fill the form.
             await dropPassword();
@@ -58,7 +58,10 @@ export async function autoAuthenticate({ request, creds, forget, dropPassword = 
             return 'needs-code';
         }
         if (auth === 'failed') {
-            if (String(snap.message ?? '').includes(SETUP_PREFIX)) return 'kept';
+            // The engine strips SETUP_PREFIX from the message it publishes and classifies the failure instead; a timeout
+            // says nothing about the password either, so both keep what was saved.
+            const kind = snap.failure?.kind;
+            if (kind === 'setup' || kind === 'timeout' || String(snap.message ?? '').includes(SETUP_PREFIX)) return 'kept';
             await forget();
             return 'rejected';
         }
