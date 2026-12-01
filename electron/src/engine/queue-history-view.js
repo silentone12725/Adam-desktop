@@ -24,26 +24,54 @@ export function _histInjectStyles() {
     const s = document.createElement('style');
     s.id = 'adam-hist-css';
     s.textContent = `
-#adam-history-section {
-    border-bottom: 1px solid var(--separator, rgba(128,128,128,.18));
-    padding-bottom: 8px;
-    margin-bottom: 4px;
-}
-.adam-hs-header {
+.side-panel[data-adam-queue-view]:not([hidden]):not([inert]):not([aria-hidden="true"]) {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px var(--side-panel-horizontal-padding, 20px) 8px;
+    flex-direction: column;
 }
-.adam-hs-title {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: normal;
-    text-transform: none;
-    opacity: 1;
+.side-panel[data-adam-queue-view] > .side-panel-header-wrapper { flex: 0 0 auto; }
+.adam-queue-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px 20px 12px;
+    flex: 0 0 auto;
+    z-index: 7;
 }
-.adam-hs-list { padding-bottom: 4px; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
+.adam-queue-tabs button {
+    flex: 1;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.adam-queue-tabs button[aria-selected="true"] { background: rgba(128,128,128,.2); }
+.adam-queue-tabs button:focus-visible { outline: 2px solid currentColor !important; outline-offset: -2px; }
+.side-panel[data-adam-queue-view] > .side-panel-content {
+    flex: 1;
+    min-height: 0;
+    height: auto !important;
+}
+.side-panel[data-adam-queue-view="history"] > .side-panel-content,
+.side-panel[data-adam-queue-view="history"] > .side-panel-empty,
+.side-panel[data-adam-queue-view="history"] .side-panel-controls { display: none !important; }
+#adam-history-section {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-bottom: 16px;
+}
+#adam-history-section[hidden] { display: none !important; }
+.adam-hs-list { padding-bottom: 4px; }
 .adam-hs-item {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -54,6 +82,7 @@ export function _histInjectStyles() {
     transition: background .12s;
     box-sizing: border-box;
 }
+.adam-hs-item:focus-visible { outline: 2px solid currentColor !important; outline-offset: -2px; }
 .adam-hs-item:hover { background: var(--systemFillTertiary, rgba(128,128,128,.14)); }
 .adam-hs-art {
     width: 40px;

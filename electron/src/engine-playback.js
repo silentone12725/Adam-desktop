@@ -5252,7 +5252,10 @@ function _histPush(item) {
         catalogId:  item.playParams?.catalogId  || item.attributes?.playParams?.catalogId || item.id,
         ts:         Date.now(),
     };
-    if (!entry.name || _queueHistory[0]?.id === entry.id) return;
+    if (!entry.name || !entry.catalogId) return;
+    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
+    if (_queueHistory[0] && same(_queueHistory[0])) return; // the track playing again straight away is not a new entry
+    _queueHistory = _queueHistory.filter(h => !same(h));
     _queueHistory.unshift(entry);
     if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
     _histSaveAsync();
@@ -6097,51 +6100,93 @@ function _broadcastNowPlaying() {
 function _histRender() {
     const section = document.getElementById('adam-history-section');
     if (!section) return;
-    if (_queueHistory.length === 0) { section.style.display = 'none'; return; }
-    section.style.display = '';
+    if (_queueHistory.length === 0) {
+        section.textContent = _t('queueEmpty');
+        return;
+    }
     // Use data attrs — inline onclick is blocked by Apple Music's CSP.
     // Event delegation listener lives on the section div (set once in _histInject).
     section.innerHTML = `
-        <div class="adam-hs-header">
-            <span class="adam-hs-title">History</span>
-        </div>
         <div class="adam-hs-list">
         ${_queueHistory.slice(0, 30).map(h => `
-            <div class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
+            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
                 ${h.artworkUrl
-                    ? `<img class="adam-hs-art" src="${_histEscape(h.artworkUrl)}" loading="lazy">`
+                    ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">`
                     : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
                 <div class="adam-hs-meta">
                     <div class="adam-hs-name">${_histEscape(h.name)}</div>
                     <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
                 </div>
                 ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ''}
-            </div>`).join('')}
+            </button>`).join('')}
         </div>`;
 }
+
 
 let _histEnabled = true;
 
 function _histInject() {
-    const panel = document.querySelector('.side-panel');
+    // Lyrics and queue share .side-panel; only the queue button identifies its own panel.
+    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute('aria-controls');
+    const panel = panelId ? document.getElementById(panelId) : null;
+    const existing = document.getElementById('adam-history-section');
+    if (existing && (existing.parentElement !== panel || !_histEnabled)) existing.remove();
     if (!panel) return;
-    // Remove section if history was disabled.
     if (!_histEnabled) {
-        panel.querySelector('#adam-history-section')?.remove();
+        panel.querySelector('.adam-queue-tabs')?.remove();
+        delete panel.dataset.adamQueueView;
         return;
     }
-    // Guard: do NOT call _histRender() here — that triggers another mutation,
-    // which re-fires this observer, causing an infinite loop.
     if (panel.querySelector('#adam-history-section')) return;
     const div = document.createElement('div');
     div.id = 'adam-history-section';
-    // Event delegation: set once on the container div, survives innerHTML updates.
-    // Inline onclick is blocked by Apple Music's CSP — data attrs + delegation is the fix.
+    div.hidden = true;
     div.addEventListener('click', (e) => {
         const item = e.target.closest('.adam-hs-item');
         if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
     });
-    panel.prepend(div);
+    const tabs = document.createElement('div');
+    tabs.className = 'adam-queue-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', _t('queueNext'));
+    const header = panel.querySelector('.side-panel-header-wrapper');
+    div.setAttribute('role', 'tabpanel');
+    for (const [view, label] of [['queue', _t('queueNext')], ['history', _t('queueHistory')]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.dataset.view = view;
+        button.id = `adam-queue-tab-${view}`;
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(view === 'queue'));
+        // Apple's own queue content is never given attributes: only our history panel is wired to its tab.
+        if (view === 'history') { button.setAttribute('aria-controls', div.id); div.setAttribute('aria-labelledby', button.id); }
+        button.tabIndex = view === 'queue' ? 0 : -1;
+        button.addEventListener('click', () => {
+            panel.dataset.adamQueueView = view;
+            div.hidden = view !== 'history';
+            for (const tab of tabs.children) {
+                tab.setAttribute('aria-selected', String(tab === button));
+                tab.tabIndex = tab === button ? 0 : -1;
+            }
+        });
+        tabs.appendChild(button);
+    }
+    tabs.addEventListener('keydown', (event) => {
+        const buttons = [...tabs.children];
+        const index = buttons.indexOf(event.target);
+        const rtl = getComputedStyle(tabs).direction === 'rtl';
+        const step = event.key === 'ArrowRight' ? (rtl ? -1 : 1) : event.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
+        const target = event.key === 'Home' ? buttons[0] : event.key === 'End' ? buttons.at(-1)
+            : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
+        if (!target) return;
+        event.preventDefault();
+        target.click();
+        target.focus();
+    });
+    panel.dataset.adamQueueView = 'queue';
+    if (header) header.after(tabs); else panel.prepend(tabs);
+    panel.appendChild(div);
     _histRender();
 }
 
