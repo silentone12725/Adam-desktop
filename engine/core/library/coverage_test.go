@@ -48,7 +48,7 @@ func fullPayload() IngestPayload {
 }
 
 func TestIngestStoresEverythingAndResolvesCatalogIDs(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	s.Ingest(fullPayload())
 
 	songs, albums, playlists, at := s.Stats()
@@ -78,7 +78,7 @@ func TestIngestStoresEverythingAndResolvesCatalogIDs(t *testing.T) {
 }
 
 func TestIngestReplacesPreviousContents(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	s.Ingest(fullPayload())
 	s.Ingest(IngestPayload{Songs: []amItem{song("l.9", "900", "al.Z", 1, 1)}})
 	songs, albums, playlists, _ := s.Stats()
@@ -91,7 +91,7 @@ func TestIngestReplacesPreviousContents(t *testing.T) {
 }
 
 func TestEmptyIngestKeepsAPopulatedLibrary(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	s.Ingest(fullPayload())
 	s.Ingest(IngestPayload{})
 	if songs, _, _, _ := s.Stats(); songs != 5 {
@@ -100,7 +100,7 @@ func TestEmptyIngestKeepsAPopulatedLibrary(t *testing.T) {
 }
 
 func TestEmptyIngestIntoEmptyStoreMarksItSynced(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	if !s.NeedsSync() {
 		t.Fatal("a never-synced store needs a sync")
 	}
@@ -110,8 +110,17 @@ func TestEmptyIngestIntoEmptyStoreMarksItSynced(t *testing.T) {
 	}
 }
 
-func TestNeedsSyncExpiresAfterAWindow(t *testing.T) {
+// tempStore is a store on a private directory. Ingest saves in the background, so the store's saves are waited for
+// before the directory is removed (cleanups run last-in first-out: this one runs before TempDir's RemoveAll).
+func tempStore(t *testing.T) *Store {
+	t.Helper()
 	s := New(t.TempDir())
+	t.Cleanup(s.bg.Wait)
+	return s
+}
+
+func TestNeedsSyncExpiresAfterAWindow(t *testing.T) {
+	s := tempStore(t)
 	s.Ingest(fullPayload())
 	if s.NeedsSync() {
 		t.Fatal("a fresh sync is current")
@@ -132,7 +141,7 @@ func TestNeedsSyncExpiresAfterAWindow(t *testing.T) {
 }
 
 func TestSetPlaylistTracksReplacesAndClears(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	s.SetPlaylistTracks("p.9", []PlaylistTrack{{"a", "1"}, {"b", "2"}, {"c", "3"}})
 	got := s.PlaylistTracks("p.9")
 	if len(got) != 3 || got[0].LibraryID != "a" || got[2].CatalogID != "3" {
@@ -154,7 +163,7 @@ func TestSetPlaylistTracksReplacesAndClears(t *testing.T) {
 }
 
 func TestQueriesOnUnknownIDsAndNilStore(t *testing.T) {
-	s := New(t.TempDir())
+	s := tempStore(t)
 	if s.PlaylistTracks("nope") != nil || s.SongsByAlbum("nope") != nil || s.SongsByAlbum("") != nil {
 		t.Fatal("unknown ids give nil")
 	}
@@ -172,6 +181,7 @@ func TestQueriesOnUnknownIDsAndNilStore(t *testing.T) {
 func TestIngestPersistsAcrossRestartAndTolerantOfConcurrentReads(t *testing.T) {
 	dir := t.TempDir()
 	s := New(dir)
+	t.Cleanup(s.bg.Wait) // Ingest saves in the background; it must finish before the temp dir is removed
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	for i := 0; i < 3; i++ {
@@ -197,6 +207,7 @@ func TestIngestPersistsAcrossRestartAndTolerantOfConcurrentReads(t *testing.T) {
 	wg.Wait()
 	s.save()
 	again := New(dir)
+	t.Cleanup(again.bg.Wait)
 	if songs, _, _, _ := again.Stats(); songs != 5 {
 		t.Fatalf("after a restart %d songs, want 5", songs)
 	}
