@@ -27,6 +27,8 @@ export function fakeGitHub(init = {}) {
             if (path === '') return { ok: true, data: s.settings };
             const m = /^\/rulesets\/(\d+)$/.exec(path);
             if (m) return { ok: true, data: s.rulesets.find((r) => r.id === Number(m[1])) };
+            const one = /^\/issues\/(\d+)$/.exec(path);
+            if (one) { const i = find(Number(one[1])); return i ? { ok: true, data: i } : { ok: false, status: 404, error: 'HTTP 404' }; }
             return { ok: false, status: 404, error: 'HTTP 404' };
         },
         paginate(path) {

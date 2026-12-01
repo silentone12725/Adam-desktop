@@ -33,12 +33,16 @@ concurrency:
 
 jobs:
   reconcile:
-    if: github.repository == 'silentone12725/apple-music-linux'
+    if: github.repository_owner == 'silentone12725'
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          # Always run the default branch's script and release manifest, whatever event started the run (a push to
+          # nightly or a release tag would otherwise run its own copy). History for both branches still comes from
+          # fetch-depth 0.
+          ref: ${{ github.event.repository.default_branch || 'main' }}
           fetch-depth: 0
       - name: Reconcile issues
         run: node .github/scripts/reconcile.mjs

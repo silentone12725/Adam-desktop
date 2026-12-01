@@ -187,6 +187,8 @@ export async function reconcile({ client, git, refs = { main: 'origin/main', nig
         actions.push(desc);
         if (dryRun) return true;
         const r = fn();
+        // A label someone else already removed is the state we wanted, not a failure.
+        if (!r.ok && r.status === 404 && /: remove /.test(desc)) return true;
         if (!r.ok) failures.push(`${desc}: ${r.error || r.status}`);
         return r.ok;
     };
@@ -201,6 +203,10 @@ export async function reconcile({ client, git, refs = { main: 'origin/main', nig
             else if (mine.body !== p.comment) doIt(`#${p.number}: update tracking comment`, () => client.patch(`/issues/comments/${mine.id}`, { body: p.comment }));
         }
         if (p.close) {
+            // The plan was computed from a snapshot: someone may have closed or reopened the issue since. Look again.
+            const now = dryRun ? { ok: true, data: { state: 'open' } } : client.get(`/issues/${p.number}`);
+            if (!now.ok) { failures.push(`#${p.number}: could not re-read before closing`); continue; }
+            if (now.data?.state !== 'open') continue;
             const closed = doIt(`#${p.number}: close (fixed in release)`, () => client.patch(`/issues/${p.number}`, { state: 'closed', state_reason: 'completed' }));
             if (closed) doIt(`#${p.number}: add ${p.afterClose.join(', ')}`, () => client.post(`/issues/${p.number}/labels`, { labels: p.afterClose }));
         }

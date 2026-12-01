@@ -60,7 +60,29 @@ export function createGit(cwd) {
         return p.every((path) => entry(rParent, path) === entry(x, path) && entry(r, path) === entry(xParent, path));
     }
 
-    const message = (sha) => run(['log', '-1', '--format=%B', sha]);
+    // Commit messages that contain "This reverts commit", for the whole history of `candidate`, from ONE git process (a
+    // process per commit made a long range cost thousands of spawns). Cached per candidate: a run asks for it per fix.
+    const revertMessageCache = new Map();
+    const revertMessages = (candidate) => {
+        if (!revertMessageCache.has(candidate)) {
+            const raw = run(['log', '--format=%H%x00%B%x1e', '--fixed-strings', '--grep=This reverts commit', candidate]);
+            const map = new Map();
+            for (const rec of raw.split('\x1e')) {
+                const at = rec.indexOf('\0');
+                if (at > 0) map.set(rec.slice(0, at).trim(), rec.slice(at + 1));
+            }
+            revertMessageCache.set(candidate, map);
+        }
+        return revertMessageCache.get(candidate);
+    };
+    const orderCache = new Map();
+    const historyOrder = (candidate) => {
+        if (!orderCache.has(candidate)) {
+            const list = out('rev-list', '--topo-order', '--reverse', candidate).split('\n').filter(Boolean);
+            orderCache.set(candidate, { list, index: new Map(list.map((c, i) => [c, i])) });
+        }
+        return orderCache.get(candidate);
+    };
     const rangeOrdered = (from, to) => out('rev-list', '--topo-order', '--reverse', `${from}..${to}`).split('\n').filter(Boolean);
 
     // Does `candidate` contain the fix, either as the original commit or as a `git cherry-pick -x` replacement?
@@ -85,11 +107,13 @@ export function createGit(cwd) {
         const first = unit[0], last = unit[unit.length - 1];
         const inRange = new Set();
         for (const u of unit) for (const c of rangeOrdered(u, candidate)) inRange.add(c);
-        const order = out('rev-list', '--topo-order', '--reverse', candidate).split('\n').filter((c) => inRange.has(c));
+        const history = historyOrder(candidate);
+        const order = history.list.filter((c) => inRange.has(c));
 
         const edges = [];
-        for (const c of order) {
-            for (const abbr of parseRevertedCommits(message(c))) {
+        for (const [c, text] of revertMessages(candidate)) {
+            if (!inRange.has(c)) continue;
+            for (const abbr of parseRevertedCommits(text)) {
                 const to = resolve(abbr);
                 if (to) edges.push({ from: c, to });
             }
@@ -98,11 +122,13 @@ export function createGit(cwd) {
 
         // Edges that matter: those reachable backwards from the fix unit (reverts, reverts of reverts, ...).
         const relevantTargets = new Set(unit);
+        const picked = new Set();
         const relevant = [];
         for (let grew = true; grew;) {
             grew = false;
             for (const e of edges) {
-                if (relevantTargets.has(e.to) && !relevant.includes(e)) {
+                if (relevantTargets.has(e.to) && !picked.has(e)) {
+                    picked.add(e);
                     relevant.push(e);
                     if (!relevantTargets.has(e.from)) { relevantTargets.add(e.from); grew = true; }
                 }
@@ -114,7 +140,7 @@ export function createGit(cwd) {
         if ([...verified.values()].some((v) => !v)) return UNK; // an unverified edge never cancels and never restores
 
         // Newest first: a revert is effective unless a later effective revert targets it.
-        const sources = [...new Set(relevant.map((e) => e.from))].sort((a, b) => order.indexOf(b) - order.indexOf(a));
+        const sources = [...new Set(relevant.map((e) => e.from))].sort((a, b) => history.index.get(b) - history.index.get(a));
         const effective = new Map();
         for (const r of sources) {
             effective.set(r, !relevant.some((e) => e.to === r && effective.get(e.from) === true));

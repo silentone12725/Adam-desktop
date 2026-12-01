@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   scope:
-    if: github.repository == 'silentone12725/apple-music-linux'
+    if: github.repository_owner == 'silentone12725'
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

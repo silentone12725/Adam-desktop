@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseReferences, parseRevertedPrs, parseRevertedCommits } from '../../../.github/scripts/parse-refs.mjs';
 
-const REPO = 'silentone12725/apple-music-linux';
+const REPO = 'silentone12725/Adam-desktop';
 const links = (body) => parseReferences(body, REPO).map((r) => `${r.kind}:${r.number}`);
 
 const FIX_WORDS = ['close', 'closes', 'closed', 'fix', 'fixes', 'fixed', 'resolve', 'resolves', 'resolved'];

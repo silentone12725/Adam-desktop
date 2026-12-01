@@ -4,7 +4,7 @@
 
 Please report security problems **privately**, not in a public issue or on Discord:
 
-- Use GitHub's private vulnerability reporting: <https://github.com/silentone12725/apple-music-linux/security/advisories/new>
+- Use GitHub's private vulnerability reporting: <https://github.com/silentone12725/Adam-desktop/security/advisories/new>
 
 Include what you found, how to reproduce it, and the Adam version. You will get an acknowledgement, and we will agree on a disclosure date with you before anything is published.
 
