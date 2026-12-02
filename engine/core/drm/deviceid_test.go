@@ -92,3 +92,64 @@ func TestDeviceInfoPinsTheEnglishLocale(t *testing.T) {
 		t.Fatalf("device info %q no longer pins the English locale: update ClassifySignInError and the account sheet's isWrongPasswordDialog, whose matching depends on it", info)
 	}
 }
+
+func TestDeviceProfileSelectsTheModelAndNothingElse(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(deviceProfileEnv, "")
+	def, err := DeviceInfo(dir)
+	if err != nil || !strings.HasPrefix(def, deviceInfoPrefix) {
+		t.Fatalf("default device string %q (%v) must keep the Samsung S9 prefix", def, err)
+	}
+	id := strings.TrimPrefix(def, deviceInfoPrefix)
+
+	for _, tc := range []struct{ value, model string }{
+		{"pixel-8", "Google Pixel 8"},
+		{"PIXEL-8", "Google Pixel 8"},        // preset names ignore case
+		{"Google Pixel 9", "Google Pixel 9"}, // a free-form model
+		{"bad/model", defaultDeviceModel},    // the field separator is refused
+		{"", defaultDeviceModel},
+		{strings.Repeat("a", 41), defaultDeviceModel},
+		{"  samsung-s9  ", defaultDeviceModel},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, deviceProfileFile), []byte(tc.value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := DeviceInfo(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields := strings.Split(info, "/")
+		if len(fields) != 9 || fields[4] != tc.model {
+			t.Fatalf("profile %q gave %q, want model %q in a 9-field string", tc.value, info, tc.model)
+		}
+		if fields[8] != id || fields[0] != "Music" || fields[2] != "Android" || fields[6] != "en-US" || fields[7] != "en-US" {
+			t.Fatalf("profile %q changed another field or the Android ID: %q", tc.value, info)
+		}
+	}
+}
+
+func TestDeviceProfileEnvOverridesTheFileAndForgetDeviceKeepsIt(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, deviceProfileFile), []byte("galaxy-s23\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(deviceProfileEnv, "pixel-8")
+	if m := deviceModel(dir); m != "Google Pixel 8" {
+		t.Fatalf("env gave %q, want the environment to win over the file", m)
+	}
+	t.Setenv(deviceProfileEnv, "")
+	if m := deviceModel(dir); m != "Samsung SM-S911B" {
+		t.Fatalf("file gave %q", m)
+	}
+	s := &SessionManager{baseDir: dir}
+	for _, p := range s.deviceFiles() {
+		if filepath.Base(p) == deviceProfileFile {
+			t.Fatal("device-profile must survive Forget This Device")
+		}
+	}
+	for name, model := range deviceProfiles {
+		if !modelRe.MatchString(model) || strings.Contains(model, "/") {
+			t.Fatalf("preset %q has an unusable model %q", name, model)
+		}
+	}
+}

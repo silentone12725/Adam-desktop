@@ -19,7 +19,46 @@ const (
 	deviceInfoPrefix = "Music/4.9/Android/10/Samsung S9/7663313/en-US/en-US/"
 	legacyAndroidID  = "dc28071e981c439e"
 	deviceIDFile     = "device-id"
+
+	// deviceProfileFile holds the device profile this install presents (a preset name or a model text); it is not
+	// a device file, so Forget This Device keeps it. ADAM_DEVICE_PROFILE overrides it.
+	deviceProfileFile  = "device-profile"
+	deviceProfileEnv   = "ADAM_DEVICE_PROFILE"
+	defaultDeviceModel = "Samsung S9"
 )
+
+// deviceProfiles are named shortcuts for the model field of the device string, so a user can move to another
+// identity from a file or an environment variable if Apple stops accepting the current one. Only the default has
+// been used with Apple; the others are untested. The model text is "Manufacturer Model" like Apple's own device
+// list shows it. It must never contain "/" (the field separator).
+var deviceProfiles = map[string]string{
+	"samsung-s9":   defaultDeviceModel,
+	"pixel-8":      "Google Pixel 8",
+	"galaxy-s23":   "Samsung SM-S911B",
+	"oneplus-11":   "OnePlus CPH2449",
+	"moto-edge-40": "motorola XT2303-2",
+}
+
+// modelRe limits a free-form model to what an Android Build.MODEL looks like, with no field separator.
+var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$`)
+
+// deviceModel resolves the model field: ADAM_DEVICE_PROFILE, else baseDir/device-profile, else the default. The
+// value is a preset name or a model text; anything else falls back to the default.
+func deviceModel(baseDir string) string {
+	v := strings.TrimSpace(os.Getenv(deviceProfileEnv))
+	if v == "" {
+		if b, err := os.ReadFile(filepath.Join(baseDir, deviceProfileFile)); err == nil {
+			v = strings.TrimSpace(string(b))
+		}
+	}
+	if m, ok := deviceProfiles[strings.ToLower(v)]; ok {
+		return m
+	}
+	if modelRe.MatchString(v) {
+		return v
+	}
+	return defaultDeviceModel
+}
 
 var androidIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
@@ -36,7 +75,7 @@ func DeviceInfo(baseDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return deviceInfoPrefix + id, nil
+	return strings.Replace(deviceInfoPrefix, defaultDeviceModel, deviceModel(baseDir), 1) + id, nil
 }
 
 func androidID(baseDir string) (string, error) {

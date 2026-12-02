@@ -768,7 +768,15 @@ char *get_music_user_token(char *guid, char *authToken, struct shared_ptr reqCtx
     union std_string bundleIdValue = new_std_string("com.apple.android.music");
     _ZN13mediaplatform11HTTPMessage9setHeaderERKNSt6__ndk112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEES9_(httpMessage.obj, &bundleIdHeader, &bundleIdValue);
     union std_string bundleVersionHeader = new_std_string("X-Apple-Requesting-Bundle-Version");
-    union std_string bundleVersionValue = new_std_string("Music/4.9 Android/10 model/Samsung S9 build/7663313 (dt:66)");
+    /* The same device fields the Android libraries were given (device_infos), so the header and the session
+     * name one device. With the default device string this is exactly
+     * "Music/4.9 Android/10 model/Samsung S9 build/7663313 (dt:66)". */
+    char bundleVersion[256];
+    snprintf(bundleVersion, sizeof(bundleVersion), "%s/%s %s/%s model/%s build/%s (dt:66)",
+             device_infos[0] ? device_infos[0] : "Music", device_infos[1] ? device_infos[1] : "4.9",
+             device_infos[2] ? device_infos[2] : "Android", device_infos[3] ? device_infos[3] : "10",
+             device_infos[4] ? device_infos[4] : "Samsung S9", device_infos[5] ? device_infos[5] : "7663313");
+    union std_string bundleVersionValue = new_std_string(bundleVersion);
     _ZN13mediaplatform11HTTPMessage9setHeaderERKNSt6__ndk112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEES9_(httpMessage.obj, &bundleVersionHeader, &bundleVersionValue);
     /* The assertion is a JWT that can exceed any fixed buffer; serialise it with cJSON (PR #1). */
     char *body = drm_music_token_request(guid, authToken, getCurrentTimeMillis());
