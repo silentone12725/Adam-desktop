@@ -233,3 +233,45 @@ test('cancelling later challenges does not forget earlier dismissed challenges',
     sheet.onSnapshot(wrongPasswordSnap(40));
     assert.equal(dlg().open, false);
 });
+
+test('the sign-in form shows which device Apple will see, with a Change link', async () => {
+    const asked = [];
+    const { sheet, dlg } = setup({ deviceLabel: async () => 'Google Pixel 8 (Android 14)', onChangeDevice: () => asked.push('change') });
+    await sheet.openSignIn();
+    await tick(); await tick();
+    assert.match(dlg().textContent, /Device: Google Pixel 8 \(Android 14\)/);
+    const change = dlg().find(e => e.tag === 'button' && /Change/.test(e.textContent));
+    assert.equal(change.length, 1);
+    change[0].click();
+    assert.deepEqual(asked, ['change']);
+});
+
+test('no device line when the engine cannot say, and none when no Change handler is given', async () => {
+    let r = setup({ deviceLabel: async () => '' });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.doesNotMatch(r.dlg().textContent, /Device:/);
+    r = setup({ deviceLabel: async () => { throw new Error('down'); } });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.doesNotMatch(r.dlg().textContent, /Device:/);
+    r = setup({ deviceLabel: async () => 'Samsung S9 (Android 10)' });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.match(r.dlg().textContent, /Device: Samsung S9/);
+    assert.equal(r.dlg().find(e => e.tag === 'button' && /Change/.test(e.textContent)).length, 0);
+});
+
+test('a late device label does not appear on another view', async () => {
+    let release;
+    const { sheet, dlg } = setup({ deviceLabel: () => new Promise((res) => { release = res; }) });
+    await sheet.openSignIn();
+    sheet.close();
+    release('Late Device (Android 1)');
+    await tick(); await tick();
+    assert.doesNotMatch(dlg().textContent, /Late Device/);
+});
+
+test('the device line text is plain text, never markup', async () => {
+    const { sheet, dlg } = setup({ deviceLabel: async () => '<img src=x onerror=alert(1)> (Android 1)' });
+    await sheet.openSignIn(); await tick(); await tick();
+    assert.equal(dlg().find(e => e.tag === 'img').length, 0);
+    assert.match(dlg().textContent, /Device: <img src=x/);
+});

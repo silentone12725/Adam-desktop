@@ -495,6 +495,7 @@ type APIServer struct {
 	libStore    *library.Store      // local library metadata cache (songs, playlists)
 	vlcPlayer   *vlc.Player         // nil when libvlc is not available
 	vlcGate     vlcGate             // session that currently owns vlcPlayer
+	identity    identityAPI         // device identity store and the token its changes need
 	vlcLoads    loadOrder           // keeps /vlc/load requests in arrival order
 
 	tokenMu     sync.RWMutex
@@ -979,7 +980,7 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "https://music.apple.com")
 	}
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control, X-Adam-Identity-Token")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Type, Content-Length")
 	if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 		w.Header().Set("Access-Control-Allow-Private-Network", "true")

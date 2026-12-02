@@ -2,6 +2,20 @@
 
 Unreleased changes, one entry per nightly build, newest first. Each entry is also posted on its own in the nightly channel on Discord, separate from the download announcement. Add the new entry at the top before publishing a nightly.
 
+# Nightly: unreleased changes (2026-12-02)
+
+### Device identity
+- **Settings → Device identity** chooses which Android device Apple sees when you sign in for lossless: the default Samsung S9 or one of five others (Google Pixel 8, OnePlus CPH2449, motorola edge 40, Xiaomi 2211133G, Nothing A065), each with its own Android release. Only the default has been used with Apple; the others are untested.
+- It can only be changed while signed out. While you are signed in, signing in or waiting for a code, the dropdown is greyed out and the engine refuses the change. Switching says what it costs: nothing if this computer never signed in on the identity, otherwise the current identity (Android ID and Apple's device records) is erased and a new one is created, which Apple counts as a new device and asks for a verification code.
+- **Save current…**, **Switch…**, **Delete…** (final, with an offer to export first) and up to ten saved identities. **Export…** writes an encrypted zip (a readable manifest plus an AES-256-GCM encrypted payload, key from a passphrase of at least 10 characters) and **Import…** adds one to the saved list. Import checks the file strictly (size, exact entries, no paths, bounded sizes, authenticated manifest) and throttles wrong passphrases.
+- The sign-in sheet shows "Device: …" with a link to the setting. The same choice can still be made by hand with `ADAM_DEVICE_PROFILE` or a `device-profile` file.
+- Fixed a stale comment: a plain sign-out keeps the device identity; only Forget This Device removes it.
+
+### Playback and sign-in
+- **Up Next has a History tab** beside Playing Next, with your last 30 songs; a track played again moves to the top.
+- Lossless: the first content key after several prefetch segments is now honoured, and later unknown key tags are ignored (a fix for sign-in and silence at about 30 seconds).
+- Sign-in: Retry and Cancel on Apple's wrong-password dialog now work when the failure event arrives before the response, and a new challenge is shown ahead of a failure that belongs to the old one.
+
 # Nightly: unreleased changes (2026-11-30)
 
 ### Privacy

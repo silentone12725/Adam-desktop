@@ -49,16 +49,22 @@ var deviceProfiles = map[string]deviceProfile{
 // modelRe limits a free-form model to what an Android Build.MODEL looks like, with no field separator.
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$`)
 
+// deviceProfileValue is the raw profile setting: ADAM_DEVICE_PROFILE (fromEnv), else baseDir/device-profile.
+func deviceProfileValue(baseDir string) (value string, fromEnv bool) {
+	if v := strings.TrimSpace(os.Getenv(deviceProfileEnv)); v != "" {
+		return v, true
+	}
+	if b, err := os.ReadFile(filepath.Join(baseDir, deviceProfileFile)); err == nil {
+		return strings.TrimSpace(string(b)), false
+	}
+	return "", false
+}
+
 // deviceProfileOf resolves the profile: ADAM_DEVICE_PROFILE, else baseDir/device-profile, else the default. The
 // value is a preset name or a model text (which keeps the default Android release); anything else falls back to
 // the default.
 func deviceProfileOf(baseDir string) deviceProfile {
-	v := strings.TrimSpace(os.Getenv(deviceProfileEnv))
-	if v == "" {
-		if b, err := os.ReadFile(filepath.Join(baseDir, deviceProfileFile)); err == nil {
-			v = strings.TrimSpace(string(b))
-		}
-	}
+	v, _ := deviceProfileValue(baseDir)
 	if p, ok := deviceProfiles[strings.ToLower(v)]; ok {
 		return p
 	}

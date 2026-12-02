@@ -317,22 +317,21 @@ This authenticates the FairPlay layer. Without it, playback falls back to AAC 25
 
 The **Engine Status** section in Settings shows whether the DRM layer is ready (DRM process, FairPlay, session, backend). On Linux, if it is not, playback falls back to AAC 256 kbps and music videos are unavailable.
 
-### Device identity (advanced)
+### Device identity
 
-Apple lists each lossless sign-in under *Manage Devices* as an Android device, and a device it has not seen before takes one of a limited number of slots (about ten), so stale entries are worth removing there. Each install has its own random Android ID (`device-id` in the DRM data folder). A plain sign-out keeps it, so signing in again does not add a device; only **Forget This Device** removes it and gives the install a new one. Music videos and AAC use a separate Widevine identity (`~/.config/adam/adamplay/`), which is why a second, generic Google entry can appear.
+Apple lists each lossless sign-in under *Manage Devices* as an Android device, and a device it has not seen before takes one of a limited number of slots (about ten), so stale entries are worth removing there. **Settings → Device identity** chooses which Android device Apple sees, and keeps, exports and imports identities.
 
-By default the model Apple sees is the shared "Samsung S9" string. If Apple ever stops accepting it, a **device profile** swaps the model and Android release without touching the Android ID or anything else. Put one of these names in a file called `device-profile` in the DRM data folder (`~/.config/adam/drm/files/`), or set `ADAM_DEVICE_PROFILE`, which takes priority, and restart the engine:
+An identity is the model and Android release shown to Apple, a random Android ID and Apple's device records. Music videos and AAC use a separate Widevine identity (`~/.config/adam/adamplay/`), which is why a second, generic Google entry can appear.
 
-| Profile | Device string | Android |
-|---|---|---|
-| `samsung-s9` (default) | Samsung S9 | 10 |
-| `pixel-8` | Google Pixel 8 | 14 |
-| `oneplus-11` | OnePlus CPH2449 | 14 |
-| `moto-edge-40` | motorola edge 40 | 14 |
-| `xiaomi-13` | Xiaomi 2211133G | 13 |
-| `nothing-2` | Nothing A065 | 13 |
+- **Device model dropdown.** The default is the shared "Samsung S9" string. The other choices are Google Pixel 8, OnePlus CPH2449, motorola edge 40, Xiaomi 2211133G and Nothing A065, each with the Android release that device runs. Only the default has been used with Apple; the others are untested, so try one on a scratch profile (`ADAM_DEV_HOME`) first.
+- **Only while signed out.** Once you are signed in, signing in or waiting for a code, the dropdown and **Apply…** are greyed out ("Sign out to change the device identity"), and the engine refuses the change as well. A plain sign-out keeps the identity, so signing in again adds no device.
+- **What a change costs.** If this computer never signed in on the current identity, changing it has no consequences. If it did, the current identity (its Android ID and Apple's device records) is erased and a new one is created: Apple treats the computer as a new device, lists it among your devices and asks for a verification code. Adam says so before you confirm and offers **Save current, then switch**.
+- **Saved identities.** *Save current…* keeps the identity under a name (up to ten; it works while signed in), and *Switch…* brings one back with its Android ID and records. *Delete…* is final, so it offers to export first.
+- **Export and import.** *Export…* writes an encrypted `.zip` and *Import…* adds one to the saved list; it never replaces the identity in use. Only import identities you exported yourself.
 
-A plain model text such as `Google Pixel 9` also works (letters, digits, space, `.`, `_`, `-`; it keeps Android 10). Anything invalid falls back to the default. Only the default has been used with Apple: the other profiles are untested, so try one on a scratch profile (`ADAM_DEV_HOME`) before relying on it. `Forget This Device` keeps the profile.
+The export is a plain zip with two entries: `manifest.json` (readable: format version 1, label, profile, model, Android release, creation time, a SHA-256 per file, and the key-derivation and cipher parameters) and `identity.enc`, an AES-256-GCM encrypted inner zip of the identity files. The key comes from the passphrase (at least 10 characters) through PBKDF2-SHA256 with 600,000 iterations, and the exact manifest bytes are the authenticated data, so editing the manifest breaks decryption. Import accepts nothing else: the file is at most 256 KiB, has exactly those two entries with plain names (no folders, symlinks, extra fields or comments), is bounded in size and compression ratio, is parsed only by Go's standard zip reader, and a wrong passphrase and a damaged file give the same error. Failed passphrases are throttled.
+
+**Advanced.** The same setting can be made by hand: put a profile name (`samsung-s9`, `pixel-8`, `oneplus-11`, `moto-edge-40`, `xiaomi-13`, `nothing-2`) or a plain model text in a file called `device-profile` in `~/.config/adam/drm/files/`, or set `ADAM_DEVICE_PROFILE`, which wins over the file and greys the dropdown out. "Forget This Device" gives the install a new Android ID and keeps the profile.
 
 ## Dev
 
@@ -386,7 +385,7 @@ This is the `nightly` branch: the next release's code plus the Windows DRM runti
 - The Windows DRM runtime (`libdrm_client.dll`, `libhybris-core.dll` and the Windows `hybris-linker\q.so`), so ALAC plays on Windows after the Apple Account sign-in (Settings → Account → Sign In…).
 - Windows link types: the installer lists Adam under Settings → Apps → Default apps → *Choose defaults by link type* for `adam://` and the Apple Music schemes (`music://`, `musics://`, `itms://`, `itmss://`, `itunes://`, `itals://`, `italss://`, `itvls://`, `itvlss://`, `itsradio://`, `itunesradio://`, `daap://`, `itpc://` and the `itunes.assocprotocol.*` aliases). Windows does not let an app take a link type silently, so pick Adam there. The app's Settings has no Links section on Windows.
 - Apple's Android FairPlay libraries are downloaded by the app on its first launch (pinned and SHA-256 checked, see `drm/fairplay-libs.lock`); nothing to install by hand. The Linux `.run` and AppImage already do the same.
-- Everything that is not released yet, in [`NIGHTLY_CHANGELOG.md`](NIGHTLY_CHANGELOG.md): the opt-in usage statistics and *Delete all Adam data…* above, pinned local TLS, the selectable [device profile](#device-identity-advanced), the uninstaller prompt that lets you keep your data on Windows and Linux, and launch at login on every Linux session.
+- Everything that is not released yet, in [`NIGHTLY_CHANGELOG.md`](NIGHTLY_CHANGELOG.md): the opt-in usage statistics and *Delete all Adam data…* above, pinned local TLS, the selectable [device profile](#device-identity), the uninstaller prompt that lets you keep your data on Windows and Linux, and launch at login on every Linux session.
 
 ### Linux
 

@@ -21,6 +21,7 @@ func (s *APIServer) registerDRMRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/drm/logout", cors(s.handleDRMLogout))
 	mux.HandleFunc("DELETE /api/v1/drm/session", cors(s.handleDRMClearSession))
 	mux.HandleFunc("POST /api/v1/drm/forget-device", cors(s.handleDRMForgetDevice))
+	s.registerIdentityRoutes(mux)
 }
 
 // drmStatusResponse embeds the DRM snapshot and adds backend-selection info

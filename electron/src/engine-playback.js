@@ -56,6 +56,7 @@ import './engine/downloads-panel.js';
 import './engine/downloads-menu.js';
 import { buildTelemetrySection } from './engine/telemetry-ui.js';
 import { buildDataSection } from './engine/settings-data.js';
+import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -71,6 +72,14 @@ let _pendingCredentials = null; // kept until Apple accepts the sign-in, then sa
 let _credentialChallengeShown = false; // a credentials challenge is on screen: Settings is opened once for it
 function _accountSheet() {
     return _accountSheetInstance ??= createAccountSheet({
+        deviceLabel: () => fetchDeviceLabel({ engine: ENGINE }),
+        onChangeDevice: () => {
+            // The sheet sits over Settings: close it and bring the device model dropdown into view.
+            _accountSheetInstance?.close();
+            const select = document.getElementById('adam-identity-select');
+            select?.scrollIntoView?.({ block: 'center' });
+            select?.focus?.();
+        },
         savedEmail: () => window.adamBridge?.drmSavedEmail?.() ?? '',
         openUrl: (url) => window.adamBridge?.openExternal?.(url),
         signIn: async (email, password, remember) => {
@@ -10353,17 +10362,19 @@ window.adamGetQueueInfo = function () {
         const drmAvailable = drm?.available !== false;
 
         // Build all async sections in parallel now that we have prefs.
-        const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap] = await Promise.all([
+        const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
             _buildThemeSection(prefs),
             _buildCacheSection(),
             _buildPlaybackSection(prefs),
             _buildScrobbleSection().then(r => r.wrap),
             _buildHistorySection(),
             _buildLibrarySection(),
+            buildIdentitySection({ engine: ENGINE, bridge: window.adamBridge }),
         ]);
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
 
         dlg.appendChild(buildAccountSection(drm, openSettings));
+        dlg.appendChild(identityWrap);
         dlg.appendChild(_buildEngineStatusSection(drm));
         dlg.appendChild(_buildDisplaySection(prefs));
         dlg.appendChild(themeWrap);

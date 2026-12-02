@@ -31,6 +31,7 @@ const STYLE = `
 #adam-account .group button.eye svg{width:16px;height:16px}
 #adam-account .group input::placeholder{color:rgba(235,235,245,.3)}
 #adam-account .group input:disabled{color:rgba(255,255,255,.45)}
+#adam-account .note .link{background:none;border:0;padding:0 0 0 6px;font:inherit;color:#fc3c44;cursor:pointer}
 #adam-account .note{align-self:stretch;margin:8px 2px 0;font-size:11px;color:rgba(235,235,245,.38);text-align:left}
 #adam-account .msg{align-self:stretch;min-height:16px;margin:8px 0 0;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .msg.err{color:#ff6961}
@@ -105,7 +106,7 @@ function el(doc, tag, props = {}, ...children) {
  * snapshot; while the sheet is open it is polled, so an outcome whose event was missed (a dropped
  * event stream) still ends the "Signing In…" wait.
  */
-export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCancel = () => {}, fetchSnapshot = null, pollMs = 4000, savedEmail = async () => '', openUrl = () => {}, doc = globalThis.document }) {
+export function createAccountSheet({ deviceLabel = async () => '', onChangeDevice = null, signIn, submitCode, onDone = () => {}, onCancel = () => {}, fetchSnapshot = null, pollMs = 4000, savedEmail = async () => '', openUrl = () => {}, doc = globalThis.document }) {
     let dlg = null, view = null, busy = false, poll = null, remember = null;
     let challengeId = null, submittedId = null;
     const dismissedIds = new Set();
@@ -198,6 +199,18 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         remember = el(doc, 'input', { type: 'checkbox', id: 'adam-account-remember' });
         const rememberRow = el(doc, 'label', { class: 'remember', htmlFor: 'adam-account-remember' }, remember, ' Remember password on this computer');
         primary = button('Sign In', { isPrimary: true, onClick: submitSignIn });
+        // Which Android device Apple will see. Filled in once the engine answers; nothing is shown if it cannot say.
+        const deviceLine = el(doc, 'div', { class: 'note', id: 'adam-account-device' });
+        const myDeviceRevision = revision;
+        Promise.resolve().then(() => deviceLabel()).then((label) => {
+            if (!label || revision !== myDeviceRevision || view !== 'signin') return;
+            deviceLine.textContent = `Device: ${label}`;
+            if (onChangeDevice) {
+                const change = el(doc, 'button', { type: 'button', class: 'link' }, 'Change…');
+                change.addEventListener('click', () => onChangeDevice());
+                deviceLine.appendChild(change);
+            }
+        }).catch(() => {});
         render(
             [el(doc, 'h1', { id: 'adam-account-title' }, knownEmail ? 'Sign-In Required' : 'Sign in with your Apple Account'),
              el(doc, 'div', { class: 'sub' }, knownEmail
@@ -206,6 +219,7 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
             [el(doc, 'div', { class: 'group' }, email, el(doc, 'div', { class: 'pw' }, pass, eye)),
              rememberRow,
              el(doc, 'div', { class: 'note' }, 'Your password is sent only to Apple. Unless you tick the box, it is not kept on this computer.'),
+             deviceLine,
              msg],
             [button('Cancel', { onClick: cancel }), primary],
         );

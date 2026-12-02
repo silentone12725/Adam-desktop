@@ -811,6 +811,7 @@
 #adam-account .group button.eye svg{width:16px;height:16px}
 #adam-account .group input::placeholder{color:rgba(235,235,245,.3)}
 #adam-account .group input:disabled{color:rgba(255,255,255,.45)}
+#adam-account .note .link{background:none;border:0;padding:0 0 0 6px;font:inherit;color:#fc3c44;cursor:pointer}
 #adam-account .note{align-self:stretch;margin:8px 2px 0;font-size:11px;color:rgba(235,235,245,.38);text-align:left}
 #adam-account .msg{align-self:stretch;min-height:16px;margin:8px 0 0;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .msg.err{color:#ff6961}
@@ -869,7 +870,7 @@
     n.append(...children);
     return n;
   }
-  function createAccountSheet({ signIn, submitCode, onDone = () => {
+  function createAccountSheet({ deviceLabel = async () => "", onChangeDevice = null, signIn, submitCode, onDone = () => {
   }, onCancel = () => {
   }, fetchSnapshot = null, pollMs = 4e3, savedEmail = async () => "", openUrl = () => {
   }, doc = globalThis.document }) {
@@ -964,6 +965,18 @@
       remember = el(doc, "input", { type: "checkbox", id: "adam-account-remember" });
       const rememberRow = el(doc, "label", { class: "remember", htmlFor: "adam-account-remember" }, remember, " Remember password on this computer");
       primary = button("Sign In", { isPrimary: true, onClick: submitSignIn });
+      const deviceLine = el(doc, "div", { class: "note", id: "adam-account-device" });
+      const myDeviceRevision = revision;
+      Promise.resolve().then(() => deviceLabel()).then((label) => {
+        if (!label || revision !== myDeviceRevision || view !== "signin") return;
+        deviceLine.textContent = `Device: ${label}`;
+        if (onChangeDevice) {
+          const change = el(doc, "button", { type: "button", class: "link" }, "Change\u2026");
+          change.addEventListener("click", () => onChangeDevice());
+          deviceLine.appendChild(change);
+        }
+      }).catch(() => {
+      });
       render(
         [
           el(doc, "h1", { id: "adam-account-title" }, knownEmail ? "Sign-In Required" : "Sign in with your Apple Account"),
@@ -973,6 +986,7 @@
           el(doc, "div", { class: "group" }, email, el(doc, "div", { class: "pw" }, pass, eye)),
           rememberRow,
           el(doc, "div", { class: "note" }, "Your password is sent only to Apple. Unless you tick the box, it is not kept on this computer."),
+          deviceLine,
           msg
         ],
         [button("Cancel", { onClick: cancel }), primary]
@@ -2553,9 +2567,9 @@
     const artist = document.createElement("span");
     artist.className = "adam-dl-artist";
     artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
-    const pill = document.createElement("span");
-    pill.className = "adam-dl-pill adam-dl-pill-q";
-    metaRow.append(artist, pill);
+    const pill2 = document.createElement("span");
+    pill2.className = "adam-dl-pill adam-dl-pill-q";
+    metaRow.append(artist, pill2);
     const progRow = document.createElement("div");
     progRow.className = "adam-dl-prog-row";
     progRow.style.cssText = "display:flex;align-items:center;gap:8px;";
@@ -2677,7 +2691,7 @@
   function updateJobRow(row, job) {
     const name = row.querySelector(".adam-dl-name");
     const artist = row.querySelector(".adam-dl-artist");
-    const pill = row.querySelector(".adam-dl-pill");
+    const pill2 = row.querySelector(".adam-dl-pill");
     const fill = row.querySelector(".adam-dl-fill");
     const size = row.querySelector(".adam-dl-size");
     const artEl = row.querySelector(".adam-dl-art");
@@ -2690,9 +2704,9 @@
     const isTerminal = phase === "done" || phase === "failed" || phase === "cancelled";
     const isActive = phase === "downloading" || phase === "tagging" || phase === "moving" || phase === "resolving";
     _applyJobNameArtist(name, artist, hasTitle, job);
-    if (pill) {
-      pill.className = PILL_CLASS[phase] || "adam-dl-pill adam-dl-pill-q";
-      pill.textContent = PHASE_LABEL[phase] || phase;
+    if (pill2) {
+      pill2.className = PILL_CLASS[phase] || "adam-dl-pill adam-dl-pill-q";
+      pill2.textContent = PHASE_LABEL[phase] || phase;
     }
     _applyJobFill(fill, phase, isActive, isTerminal, job);
     _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job);
@@ -3416,6 +3430,472 @@ ${ALL_SVG} { opacity:0 !important; }
     return wrap;
   }
 
+  // src/engine/identity-settings.js
+  var ACCENT2 = "#fc3c44";
+  var TOKEN_HEADER = "X-Adam-Identity-Token";
+  var TEXT = {
+    locked: "Sign out to change the device identity.",
+    env: "Set by the ADAM_DEVICE_PROFILE environment variable, so it cannot be changed here.",
+    hint: "The Android device Apple sees when you sign in for lossless. Only the default has been tested with Apple.",
+    none: "You haven't signed in on this identity yet, so changing it has no consequences.",
+    erase: "This computer has signed in before. Changing the device identity erases the current identity (its Android ID and Apple's device records) and creates a new one. Apple will treat this computer as a new device, list it among your devices and ask for a verification code at the next sign-in. Save the current identity first if you may want it back.",
+    saved: "The current identity is saved, so you can switch back to it later from the saved list.",
+    same: "This is the identity in use.",
+    deleteWarning: "This can't be undone: the identity is removed from this computer. If you may want it back, export it first.",
+    exportNote: "Keep the passphrase: there is no way to recover it. Anyone with the file and the passphrase can use this identity.",
+    importNote: "Only import identities you exported yourself."
+  };
+  function describe(info) {
+    return info?.model ? `${info.model} (Android ${info.release})` : "";
+  }
+  function optionsFor(state) {
+    const out = state.presets.map((p) => ({ value: "preset:" + p.profile, label: describe(p) + (p.profile === "samsung-s9" ? " \xB7 default" : ""), group: "Devices" }));
+    if (state.active && !state.presets.some((p) => p.profile === state.active.profile)) {
+      out.push({ value: "custom", label: describe(state.active) + " \xB7 set by hand", group: "Devices" });
+    }
+    for (const s of state.saved) out.push({ value: "saved:" + s.id, label: `${s.label}: ${describe(s)}`, group: "Saved" });
+    return out;
+  }
+  function selectedValue(state) {
+    if (state.active.savedAs) return "saved:" + state.active.savedAs;
+    if (state.presets.some((p) => p.profile === state.active.profile)) return "preset:" + state.active.profile;
+    return "custom";
+  }
+  function consequenceFor(state, selected) {
+    if (selected === selectedValue(state)) return "same";
+    if (!state.active.registered) return "none";
+    if (state.active.savedAs) return "saved";
+    return "erase";
+  }
+  function viewModel(state, selected) {
+    const changeable = !state.locked && !state.active.fromEnv;
+    return {
+      selectDisabled: !changeable,
+      reason: state.locked ? TEXT.locked : state.active.fromEnv ? TEXT.env : "",
+      canApply: changeable && selected !== selectedValue(state) && selected !== "custom",
+      canSave: !state.active.savedAs && state.saved.length < state.maxSaved,
+      atLimit: state.saved.length >= state.maxSaved,
+      canSwitchSaved: changeable
+    };
+  }
+  function validLabel(s) {
+    const t2 = String(s ?? "").trim();
+    return [...t2].length >= 1 && [...t2].length <= 40 && /^[\p{L}\p{Nd} ._\-()'&+#@:]+$/u.test(t2) && !/ {2}/.test(t2);
+  }
+  function bytesToBase64(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    return btoa(s);
+  }
+  async function fetchDeviceLabel({ engine, fetchFn = fetch }) {
+    try {
+      const r = await fetchFn(`${engine.replace(/\/+$/, "")}/api/v1/drm/identity`, { signal: AbortSignal.timeout(4e3) });
+      if (!r.ok) return "";
+      const st = await r.json();
+      return describe(st?.active);
+    } catch {
+      return "";
+    }
+  }
+  function pill(text, danger) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.style.cssText = FF + "padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? `#ff453a;background:#ff453a;color:#fff;` : "rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);");
+    return b;
+  }
+  function accentPill(text) {
+    const b = pill(text, false);
+    b.style.background = ACCENT2;
+    b.style.borderColor = ACCENT2;
+    b.style.color = "#fff";
+    return b;
+  }
+  function textBlock(text, css) {
+    const d = document.createElement("div");
+    d.textContent = text;
+    d.style.cssText = FF + css;
+    return d;
+  }
+  function field(type, placeholder, label) {
+    const i = document.createElement("input");
+    i.type = type;
+    i.placeholder = placeholder;
+    i.setAttribute("aria-label", label);
+    if (type === "password") i.setAttribute("autocomplete", "new-password");
+    i.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;accent-color:" + ACCENT2 + ";";
+    return i;
+  }
+  var rowOf = (...kids) => {
+    const r = document.createElement("div");
+    r.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;";
+    r.append(...kids);
+    return r;
+  };
+  async function buildIdentitySection({ engine, bridge = globalThis.window?.adamBridge, fetchFn = fetch, onChanged = () => {
+  } }) {
+    const { wrap, body } = makeSection("Device identity");
+    const base = `${engine.replace(/\/+$/, "")}/api/v1/drm/identity`;
+    let state = null;
+    let selected = null;
+    let panel = null;
+    let note = null;
+    let busy = false;
+    let failedToLoad = false;
+    async function call(method, route, { json, raw } = {}) {
+      const headers = {};
+      if (method !== "GET") {
+        headers["Content-Type"] = "application/json";
+        headers[TOKEN_HEADER] = state?.token ?? "";
+      }
+      const r = await fetchFn(base + route, { method, headers, body: json === void 0 ? void 0 : JSON.stringify(json), signal: AbortSignal.timeout(9e4) });
+      if (!r.ok) {
+        const msg = (await r.text().catch(() => "") || "").trim();
+        throw new Error(r.status === 403 ? "This page is out of date. Close and reopen Settings, then try again." : msg || `The request failed (${r.status}).`);
+      }
+      return raw ? r.arrayBuffer() : r.json();
+    }
+    async function load() {
+      try {
+        state = await call("GET", "");
+        failedToLoad = false;
+      } catch {
+        failedToLoad = true;
+      }
+      selected = state ? selectedValue(state) : null;
+    }
+    function setNote(text, error = false) {
+      note = text ? { text, error } : null;
+    }
+    async function run(task, okText) {
+      if (busy) return false;
+      busy = true;
+      render();
+      try {
+        const res = await task();
+        if (res && typeof res === "object" && res.active) {
+          state = res;
+          selected = selectedValue(state);
+        }
+        setNote(okText ?? "", false);
+        panel = null;
+        return true;
+      } catch (e) {
+        setNote(String(e?.message || e), true);
+        return false;
+      } finally {
+        busy = false;
+        render();
+      }
+    }
+    function applyPanel() {
+      const vm = viewModel(state, selected);
+      const kind = consequenceFor(state, selected);
+      const box = document.createElement("div");
+      box.style.cssText = "padding:4px 0 14px;";
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", "Confirm the device identity change");
+      const target = optionsFor(state).find((o) => o.value === selected);
+      box.appendChild(textBlock(`Switch to ${target?.label ?? ""}?`, "font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;"));
+      box.appendChild(textBlock(TEXT[kind] ?? "", "font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);"));
+      const cancel = pill("Cancel");
+      cancel.onclick = () => {
+        panel = null;
+        render();
+      };
+      const [targetKind, targetValue] = String(selected).split(/:(.*)/s);
+      const request = (saveCurrentAs) => ({ kind: targetKind, value: targetValue, ...saveCurrentAs ? { saveCurrentAs } : {} });
+      const doApply = (saveAs, okText) => run(async () => call("POST", "/apply", { json: request(saveAs) }), okText);
+      const done = `Device identity changed to ${target?.label ?? ""}. ${state.active.registered ? "Sign in again to register it with Apple." : ""}`.trim();
+      if (kind === "erase") {
+        const name = field("text", "Name for the saved identity", "Name for the saved identity");
+        name.value = "Previous identity";
+        name.maxLength = 40;
+        const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
+        msg.setAttribute("role", "status");
+        const saveFirst = accentPill("Save current, then switch");
+        saveFirst.disabled = vm.atLimit;
+        saveFirst.onclick = () => {
+          if (!validLabel(name.value)) {
+            msg.textContent = "Use 1 to 40 letters, digits, spaces and . _ - ( ) ' & + # @ :";
+            return;
+          }
+          doApply(name.value.trim(), done);
+        };
+        const erase = pill("Switch without saving", true);
+        erase.onclick = () => doApply("", done);
+        box.append(name, msg);
+        if (vm.atLimit) box.appendChild(textBlock("You have reached the limit of saved identities. Delete one first, or switch without saving.", "font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;"));
+        box.appendChild(rowOf(cancel, saveFirst, erase));
+      } else {
+        const go = accentPill("Switch");
+        go.onclick = () => doApply("", done);
+        box.appendChild(rowOf(cancel, go));
+      }
+      return box;
+    }
+    function savePanel() {
+      const box = document.createElement("div");
+      box.style.cssText = "padding:4px 0 14px;";
+      box.appendChild(textBlock("Save the current identity so you can switch back to it later.", "font-size:12px;color:rgba(255,255,255,0.7);"));
+      const name = field("text", "Name", "Name for the saved identity");
+      name.maxLength = 40;
+      const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
+      msg.setAttribute("role", "status");
+      const cancel = pill("Cancel");
+      cancel.onclick = () => {
+        panel = null;
+        render();
+      };
+      const save = accentPill("Save");
+      save.onclick = () => {
+        if (!validLabel(name.value)) {
+          msg.textContent = "Use 1 to 40 letters, digits, spaces and . _ - ( ) ' & + # @ :";
+          return;
+        }
+        run(() => call("POST", "/save", { json: { label: name.value.trim() } }), `Saved \u201C${name.value.trim()}\u201D.`);
+      };
+      name.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") save.click();
+      });
+      box.append(name, msg, rowOf(cancel, save));
+      return box;
+    }
+    function exportPanel(p) {
+      const box = document.createElement("div");
+      box.style.cssText = "padding:4px 0 14px;";
+      box.appendChild(textBlock(`Export ${p.label ?? "the current identity"} as an encrypted zip file.`, "font-size:12px;color:rgba(255,255,255,0.7);"));
+      const label = p.source === "active" ? field("text", "Name stored in the file", "Name stored in the file") : null;
+      if (label) {
+        label.value = "My identity";
+        label.maxLength = 40;
+        box.appendChild(label);
+      }
+      const one = field("password", `Passphrase (at least ${state.minPassphrase} characters)`, "Passphrase");
+      const two = field("password", "Repeat the passphrase", "Repeat the passphrase");
+      const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
+      msg.setAttribute("role", "status");
+      const cancel = pill("Cancel");
+      cancel.onclick = () => {
+        one.value = two.value = "";
+        panel = null;
+        render();
+      };
+      const go = accentPill("Export\u2026");
+      go.onclick = async () => {
+        if (label && !validLabel(label.value)) {
+          msg.textContent = "Use 1 to 40 letters, digits, spaces and . _ - ( ) ' & + # @ :";
+          return;
+        }
+        if ([...one.value].length < state.minPassphrase) {
+          msg.textContent = `The passphrase needs at least ${state.minPassphrase} characters.`;
+          return;
+        }
+        if (one.value !== two.value) {
+          msg.textContent = "The two passphrases differ.";
+          return;
+        }
+        const pass = one.value;
+        one.value = two.value = "";
+        const fileLabel = label ? label.value.trim() : p.label;
+        await run(async () => {
+          const buf = await call("POST", "/export", { raw: true, json: { source: p.source, id: p.id, label: label ? label.value.trim() : void 0, passphrase: pass } });
+          const res = await bridge?.identitySaveFile?.(fileLabel, new Uint8Array(buf));
+          if (res?.canceled) throw new Error("Export cancelled. Nothing was saved.");
+          if (!res?.ok) throw new Error("The file could not be saved.");
+          return { exportedAs: res.name };
+        }, "Exported. " + TEXT.exportNote);
+      };
+      box.append(...[one, two, msg, textBlock(TEXT.exportNote, "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-top:4px;"), rowOf(cancel, go)]);
+      return box;
+    }
+    function importPanel(p) {
+      const box = document.createElement("div");
+      box.style.cssText = "padding:4px 0 14px;";
+      box.appendChild(textBlock("Enter the passphrase this identity was exported with.", "font-size:12px;color:rgba(255,255,255,0.7);"));
+      box.appendChild(textBlock(TEXT.importNote, "font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;"));
+      const pass = field("password", "Passphrase", "Passphrase");
+      const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
+      msg.setAttribute("role", "status");
+      const cancel = pill("Cancel");
+      cancel.onclick = () => {
+        pass.value = "";
+        panel = null;
+        render();
+      };
+      const go = accentPill("Import");
+      go.onclick = async () => {
+        if (!pass.value) {
+          msg.textContent = "Enter the passphrase.";
+          return;
+        }
+        const value = pass.value;
+        pass.value = "";
+        await run(() => call("POST", "/import", { json: { passphrase: value, data: bytesToBase64(p.bytes) } }), "Imported. It is in the saved list.");
+      };
+      pass.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") go.click();
+      });
+      box.append(pass, msg, rowOf(cancel, go));
+      return box;
+    }
+    function deletePanel(p) {
+      const box = document.createElement("div");
+      box.style.cssText = "padding:4px 0 14px;";
+      box.setAttribute("role", "alertdialog");
+      box.appendChild(textBlock(`Delete \u201C${p.label}\u201D?`, "font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;"));
+      box.appendChild(textBlock(TEXT.deleteWarning, "font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);"));
+      const cancel = pill("Cancel");
+      cancel.onclick = () => {
+        panel = null;
+        render();
+      };
+      const exp = accentPill("Export first\u2026");
+      exp.onclick = () => {
+        panel = { kind: "export", source: "saved", id: p.id, label: `\u201C${p.label}\u201D` };
+        render();
+      };
+      const del = pill("Delete", true);
+      del.onclick = () => run(() => call("POST", "/delete", { json: { id: p.id } }), `Deleted \u201C${p.label}\u201D.`);
+      box.appendChild(rowOf(cancel, exp, del));
+      return box;
+    }
+    function render() {
+      body.textContent = "";
+      if (!state) {
+        body.appendChild(makeRow(
+          "Device model",
+          textBlock(failedToLoad ? "Unavailable" : "Loading\u2026", "font-size:13px;color:rgba(255,255,255,0.5);"),
+          "The engine did not answer. Restart Adam and try again.",
+          true
+        ));
+        return;
+      }
+      const vm = viewModel(state, selected);
+      const select = document.createElement("select");
+      select.id = "adam-identity-select";
+      select.setAttribute("aria-label", "Device model");
+      select.style.cssText = FF + "min-width:230px;padding:6px 8px;border-radius:8px;font-size:13px;color-scheme:dark;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);accent-color:" + ACCENT2 + ";" + (vm.selectDisabled || busy ? "opacity:0.45;cursor:not-allowed;" : "cursor:pointer;");
+      const groups = {};
+      for (const o of optionsFor(state)) {
+        if (!groups[o.group]) {
+          groups[o.group] = document.createElement("optgroup");
+          groups[o.group].setAttribute("label", o.group);
+          select.appendChild(groups[o.group]);
+        }
+        const opt = document.createElement("option");
+        opt.value = o.value;
+        opt.textContent = o.label;
+        groups[o.group].appendChild(opt);
+      }
+      select.value = selected;
+      select.disabled = vm.selectDisabled || busy;
+      select.onchange = () => {
+        selected = select.value;
+        panel = null;
+        setNote("");
+        render();
+      };
+      const apply = makeBtn("Apply\u2026");
+      apply.disabled = !vm.canApply || busy;
+      apply.style.cssText += `background:${vm.canApply && !busy ? ACCENT2 : "rgba(255,255,255,0.12)"};color:${vm.canApply && !busy ? "#fff" : "rgba(255,255,255,0.4)"};` + (vm.canApply && !busy ? "" : "cursor:not-allowed;");
+      apply.onmouseenter = apply.onmouseleave = null;
+      apply.onclick = () => {
+        panel = { kind: "apply" };
+        setNote("");
+        render();
+      };
+      const ctl = document.createElement("div");
+      ctl.style.cssText = "display:flex;align-items:center;gap:8px;";
+      ctl.append(select, apply);
+      body.appendChild(makeRow("Device model", ctl, vm.reason || TEXT.hint, false));
+      if (state.saved.length) {
+        const list = document.createElement("div");
+        list.style.cssText = "padding:8px 0 4px;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+        list.appendChild(textBlock("Saved identities", "font-size:11px;font-weight:600;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;"));
+        for (const s of state.saved) {
+          const r = document.createElement("div");
+          r.style.cssText = "display:flex;align-items:center;gap:8px;padding:5px 0;flex-wrap:wrap;";
+          const name = textBlock(`${s.label}`, "flex:1;min-width:120px;font-size:13px;color:rgba(255,255,255,0.88);");
+          name.appendChild(textBlock(`${describe(s)}${state.active.savedAs === s.id ? " \xB7 in use" : ""}`, "font-size:11px;color:rgba(255,255,255,0.38);"));
+          const sw = pill("Switch\u2026");
+          sw.disabled = !vm.canSwitchSaved || state.active.savedAs === s.id || busy;
+          sw.onclick = () => {
+            selected = "saved:" + s.id;
+            panel = { kind: "apply" };
+            setNote("");
+            render();
+          };
+          const ex = pill("Export\u2026");
+          ex.disabled = busy;
+          ex.onclick = () => {
+            panel = { kind: "export", source: "saved", id: s.id, label: `\u201C${s.label}\u201D` };
+            setNote("");
+            render();
+          };
+          const de = pill("Delete\u2026");
+          de.disabled = busy;
+          de.onclick = () => {
+            panel = { kind: "delete", id: s.id, label: s.label };
+            setNote("");
+            render();
+          };
+          for (const b of [sw, ex, de]) if (b.disabled) b.style.opacity = "0.45";
+          r.append(name, sw, ex, de);
+          list.appendChild(r);
+        }
+        body.appendChild(list);
+      }
+      const actions = document.createElement("div");
+      actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;align-items:center;";
+      const save = pill("Save current\u2026");
+      save.disabled = !vm.canSave || busy;
+      save.onclick = () => {
+        panel = { kind: "save" };
+        setNote("");
+        render();
+      };
+      const exp = pill("Export current\u2026");
+      exp.disabled = busy;
+      exp.onclick = () => {
+        panel = { kind: "export", source: "active", label: "the current identity" };
+        setNote("");
+        render();
+      };
+      const imp = pill("Import\u2026");
+      imp.disabled = busy;
+      imp.onclick = async () => {
+        setNote("");
+        const res = await bridge?.identityOpenFile?.().catch(() => null);
+        if (res?.canceled) return;
+        if (!res?.ok) {
+          setNote(res?.error === "too-large" ? "That file is too large to be an identity." : res?.error === "invalid" ? "That file is not an identity export." : "The file could not be read.", true);
+          render();
+          return;
+        }
+        panel = { kind: "import", bytes: res.bytes };
+        render();
+      };
+      for (const b of [save, exp, imp]) if (b.disabled) b.style.opacity = "0.45";
+      actions.append(save, exp, imp);
+      if (vm.atLimit) actions.appendChild(textBlock(`Limit of ${state.maxSaved} saved identities reached.`, "font-size:11.5px;color:rgba(255,255,255,0.5);"));
+      body.appendChild(actions);
+      if (panel) {
+        const p = panel.kind === "apply" ? applyPanel() : panel.kind === "save" ? savePanel() : panel.kind === "export" ? exportPanel(panel) : panel.kind === "import" ? importPanel(panel) : deletePanel(panel);
+        body.appendChild(p);
+      }
+      if (note) {
+        const n = textBlock(note.text, `font-size:12px;line-height:1.5;padding:0 0 12px;color:${note.error ? "#ff453a" : "rgba(255,255,255,0.6)"};`);
+        n.setAttribute("role", "status");
+        body.appendChild(n);
+      }
+    }
+    await load();
+    render();
+    onChanged(state);
+    return wrap;
+  }
+
   // src/engine-playback.js
   var _rendererMprisStatus = null;
   var _accountSheetInstance = null;
@@ -3425,6 +3905,13 @@ ${ALL_SVG} { opacity:0 !important; }
   var _credentialChallengeShown = false;
   function _accountSheet() {
     return _accountSheetInstance ??= createAccountSheet({
+      deviceLabel: () => fetchDeviceLabel({ engine: ENGINE }),
+      onChangeDevice: () => {
+        _accountSheetInstance?.close();
+        const select = document.getElementById("adam-identity-select");
+        select?.scrollIntoView?.({ block: "center" });
+        select?.focus?.();
+      },
       savedEmail: () => window.adamBridge?.drmSavedEmail?.() ?? "",
       openUrl: (url) => window.adamBridge?.openExternal?.(url),
       signIn: async (email, password, remember) => {
@@ -12704,19 +13191,21 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       const drmSignedIn = losslessReady(drm);
       const drmAvailable = drm?.available !== false;
-      const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap] = await Promise.all([
+      const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
         _buildThemeSection(prefs),
         _buildCacheSection(),
         _buildPlaybackSection(prefs),
         _buildScrobbleSection().then((r) => r.wrap),
         _buildHistorySection(),
-        _buildLibrarySection()
+        _buildLibrarySection(),
+        buildIdentitySection({ engine: ENGINE, bridge: window.adamBridge })
       ]);
       if (myGen !== _settingsGen) {
         _restoreProxy();
         return;
       }
       dlg.appendChild(buildAccountSection(drm, openSettings));
+      dlg.appendChild(identityWrap);
       dlg.appendChild(_buildEngineStatusSection(drm));
       dlg.appendChild(_buildDisplaySection(prefs));
       dlg.appendChild(themeWrap);
