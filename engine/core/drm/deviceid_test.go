@@ -102,14 +102,15 @@ func TestDeviceProfileSelectsTheModelAndNothingElse(t *testing.T) {
 	}
 	id := strings.TrimPrefix(def, deviceInfoPrefix)
 
-	for _, tc := range []struct{ value, model string }{
-		{"pixel-8", "Google Pixel 8"},
-		{"PIXEL-8", "Google Pixel 8"},        // preset names ignore case
-		{"Google Pixel 9", "Google Pixel 9"}, // a free-form model
-		{"bad/model", defaultDeviceModel},    // the field separator is refused
-		{"", defaultDeviceModel},
-		{strings.Repeat("a", 41), defaultDeviceModel},
-		{"  samsung-s9  ", defaultDeviceModel},
+	for _, tc := range []struct{ value, release, model string }{
+		{"pixel-8", "14", "Google Pixel 8"},
+		{"PIXEL-8", "14", "Google Pixel 8"},        // preset names ignore case
+		{"nothing-2", "13", "Nothing A065"},        // each preset carries its own Android release
+		{"Google Pixel 9", "10", "Google Pixel 9"}, // a free-form model keeps the default release
+		{"bad/model", "10", defaultDeviceModel},    // the field separator is refused
+		{"", "10", defaultDeviceModel},
+		{strings.Repeat("a", 41), "10", defaultDeviceModel},
+		{"  samsung-s9  ", "10", defaultDeviceModel},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, deviceProfileFile), []byte(tc.value+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -119,10 +120,10 @@ func TestDeviceProfileSelectsTheModelAndNothingElse(t *testing.T) {
 			t.Fatal(err)
 		}
 		fields := strings.Split(info, "/")
-		if len(fields) != 9 || fields[4] != tc.model {
-			t.Fatalf("profile %q gave %q, want model %q in a 9-field string", tc.value, info, tc.model)
+		if len(fields) != 9 || fields[3] != tc.release || fields[4] != tc.model {
+			t.Fatalf("profile %q gave %q, want Android %s and model %q in a 9-field string", tc.value, info, tc.release, tc.model)
 		}
-		if fields[8] != id || fields[0] != "Music" || fields[2] != "Android" || fields[6] != "en-US" || fields[7] != "en-US" {
+		if fields[8] != id || fields[0] != "Music" || fields[1] != "4.9" || fields[2] != "Android" || fields[5] != "7663313" || fields[6] != "en-US" || fields[7] != "en-US" {
 			t.Fatalf("profile %q changed another field or the Android ID: %q", tc.value, info)
 		}
 	}
@@ -130,16 +131,16 @@ func TestDeviceProfileSelectsTheModelAndNothingElse(t *testing.T) {
 
 func TestDeviceProfileEnvOverridesTheFileAndForgetDeviceKeepsIt(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, deviceProfileFile), []byte("galaxy-s23\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, deviceProfileFile), []byte("oneplus-11\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv(deviceProfileEnv, "pixel-8")
-	if m := deviceModel(dir); m != "Google Pixel 8" {
-		t.Fatalf("env gave %q, want the environment to win over the file", m)
+	if p := deviceProfileOf(dir); p.model != "Google Pixel 8" {
+		t.Fatalf("env gave %+v, want the environment to win over the file", p)
 	}
 	t.Setenv(deviceProfileEnv, "")
-	if m := deviceModel(dir); m != "Samsung SM-S911B" {
-		t.Fatalf("file gave %q", m)
+	if p := deviceProfileOf(dir); p.model != "OnePlus CPH2449" {
+		t.Fatalf("file gave %+v", p)
 	}
 	s := &SessionManager{baseDir: dir}
 	for _, p := range s.deviceFiles() {
@@ -147,9 +148,16 @@ func TestDeviceProfileEnvOverridesTheFileAndForgetDeviceKeepsIt(t *testing.T) {
 			t.Fatal("device-profile must survive Forget This Device")
 		}
 	}
-	for name, model := range deviceProfiles {
-		if !modelRe.MatchString(model) || strings.Contains(model, "/") {
-			t.Fatalf("preset %q has an unusable model %q", name, model)
+}
+
+// Every preset must survive the 9-field split and the model pattern, and only the default may be Samsung.
+func TestDeviceProfilePresetsAreWellFormed(t *testing.T) {
+	for name, p := range deviceProfiles {
+		if !modelRe.MatchString(p.model) || strings.Contains(p.model, "/") || p.release == "" || strings.Contains(p.release, "/") {
+			t.Fatalf("preset %q is unusable: %+v", name, p)
+		}
+		if name != "samsung-s9" && strings.Contains(strings.ToLower(p.model), "samsung") {
+			t.Fatalf("preset %q is a Samsung identity; the Samsung S9 is only the default", name)
 		}
 	}
 }

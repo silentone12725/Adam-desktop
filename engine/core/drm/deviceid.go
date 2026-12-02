@@ -25,39 +25,47 @@ const (
 	deviceProfileFile  = "device-profile"
 	deviceProfileEnv   = "ADAM_DEVICE_PROFILE"
 	defaultDeviceModel = "Samsung S9"
+	// defaultAndroidRelease is the Android field of the default string.
+	defaultAndroidRelease = "10"
 )
 
-// deviceProfiles are named shortcuts for the model field of the device string, so a user can move to another
-// identity from a file or an environment variable if Apple stops accepting the current one. Only the default has
-// been used with Apple; the others are untested. The model text is "Manufacturer Model" like Apple's own device
-// list shows it. It must never contain "/" (the field separator).
-var deviceProfiles = map[string]string{
-	"samsung-s9":   defaultDeviceModel,
-	"pixel-8":      "Google Pixel 8",
-	"galaxy-s23":   "Samsung SM-S911B",
-	"oneplus-11":   "OnePlus CPH2449",
-	"moto-edge-40": "motorola XT2303-2",
+// deviceProfile is the part of the device string a profile changes: the Android release and the model field.
+type deviceProfile struct{ release, model string }
+
+// deviceProfiles are named shortcuts, so a user can move to another identity from a file or an environment
+// variable if Apple stops accepting the current one. Only the default (the Samsung one every install has used) has
+// been used with Apple; every other profile is untested. Models are the public Build.MODEL names from Google's
+// device catalog, written "Manufacturer Model" the way Apple's own device list shows them, with the Android release
+// that device shipped with or runs today. A model must never contain "/" (the field separator).
+var deviceProfiles = map[string]deviceProfile{
+	"samsung-s9":   {"10", defaultDeviceModel},
+	"pixel-8":      {"14", "Google Pixel 8"},
+	"oneplus-11":   {"14", "OnePlus CPH2449"},
+	"moto-edge-40": {"14", "motorola edge 40"},
+	"xiaomi-13":    {"13", "Xiaomi 2211133G"},
+	"nothing-2":    {"13", "Nothing A065"},
 }
 
 // modelRe limits a free-form model to what an Android Build.MODEL looks like, with no field separator.
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$`)
 
-// deviceModel resolves the model field: ADAM_DEVICE_PROFILE, else baseDir/device-profile, else the default. The
-// value is a preset name or a model text; anything else falls back to the default.
-func deviceModel(baseDir string) string {
+// deviceProfileOf resolves the profile: ADAM_DEVICE_PROFILE, else baseDir/device-profile, else the default. The
+// value is a preset name or a model text (which keeps the default Android release); anything else falls back to
+// the default.
+func deviceProfileOf(baseDir string) deviceProfile {
 	v := strings.TrimSpace(os.Getenv(deviceProfileEnv))
 	if v == "" {
 		if b, err := os.ReadFile(filepath.Join(baseDir, deviceProfileFile)); err == nil {
 			v = strings.TrimSpace(string(b))
 		}
 	}
-	if m, ok := deviceProfiles[strings.ToLower(v)]; ok {
-		return m
+	if p, ok := deviceProfiles[strings.ToLower(v)]; ok {
+		return p
 	}
 	if modelRe.MatchString(v) {
-		return v
+		return deviceProfile{defaultAndroidRelease, v}
 	}
-	return defaultDeviceModel
+	return deviceProfile{defaultAndroidRelease, defaultDeviceModel}
 }
 
 var androidIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
@@ -75,7 +83,11 @@ func DeviceInfo(baseDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return strings.Replace(deviceInfoPrefix, defaultDeviceModel, deviceModel(baseDir), 1) + id, nil
+	p := deviceProfileOf(baseDir)
+	if p.release == defaultAndroidRelease && p.model == defaultDeviceModel {
+		return deviceInfoPrefix + id, nil
+	}
+	return "Music/4.9/Android/" + p.release + "/" + p.model + "/7663313/en-US/en-US/" + id, nil
 }
 
 func androidID(baseDir string) (string, error) {
