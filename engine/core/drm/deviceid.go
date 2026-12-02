@@ -28,8 +28,9 @@ var androidIDRe = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // The Android ID is generated once (64 random bits, like a real Android ID) and
 // kept in baseDir/device-id. Apple ties a saved login to the ID it was created
 // with, so an install that already has a working session keeps the old shared
-// ID until its next logout (ClearSession removes the file), instead of being
-// signed out by the upgrade.
+// ID instead of being signed out by the upgrade. A plain sign-out keeps the file
+// (the account is signed out, the device stays known to Apple); only "Forget
+// This Device" removes it, and the next DeviceInfo call then generates a new ID.
 func DeviceInfo(baseDir string) (string, error) {
 	id, err := androidID(baseDir)
 	if err != nil {
