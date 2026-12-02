@@ -91,10 +91,16 @@ An Apple Music desktop client for Linux and Windows — lossless audio on Linux,
 - **Wayland + X11** — tested on Hyprland, KDE Plasma, GNOME, and Sway
 - **Windows** — media overlay, lock screen and hardware media keys (SMTC), taskbar buttons and jump list, launch at login, and Discord Rich Presence; see [Option D](#option-d--windows-installer-experimental)
 
+### Privacy & your data
+- **Usage statistics are optional and off until you answer.** After an update Adam asks once whether to share a daily ping so the project can count devices and see what hardware to optimise for. **Full** sends OS, hardware, screen, whether lossless is available, a connection-speed range, language, install type and a one-way user id. **Minimal** sends the same OS and hardware details without the user id, connection speed, language and install type. "No thanks" sends nothing. Settings → Privacy changes it at any time, shows the exact data, and asks the server to delete this device when you turn it off or go from Full to Minimal. The raw machine id never leaves your computer. The collector is a small Cloudflare Worker, see `telemetry-worker/`.
+- **Delete all Adam data** (Settings → Your data) confirms in a system dialog, then signs out, stops the engine, quits and removes your settings, Apple sign-in, DRM session, caches, logs and the updater cache. Music you exported is not touched; launch at login and link associations are not removed. See [Uninstalling](#uninstalling-and-what-is-deleted) for the uninstaller options.
+- **A rolling log** with tokens and local paths removed on a best-effort basis; review a log before you share it.
+- **Local connections are pinned.** Adam talks to its own engine over TLS and trusts only the engine's certificate, which can only vouch for `localhost`. Redirects never carry your Apple Music token to another host, and an https request is never downgraded to http.
+
 <details>
 <summary><b>Other</b></summary>
 
-- **Play History** — last 30 songs shown in the native Up Next panel; click any to replay; persists across restarts
+- **Play History** — a History tab beside Playing Next in the Up Next panel (last 30 songs, a track played again moves to the top); click any to replay; persists across restarts
 - Back / Forward navigation buttons in the sidebar header
 - Smart segment cache — tracks pre-warmed before you press play
 - Separate cache for music video segments (2 GiB by default, adjustable)
@@ -311,6 +317,23 @@ This authenticates the FairPlay layer. Without it, playback falls back to AAC 25
 
 The **Engine Status** section in Settings shows whether the DRM layer is ready (DRM process, FairPlay, session, backend). On Linux, if it is not, playback falls back to AAC 256 kbps and music videos are unavailable.
 
+### Device identity (advanced)
+
+Apple lists each lossless sign-in under *Manage Devices* as an Android device, and a device it has not seen before takes one of a limited number of slots (about ten), so stale entries are worth removing there. Each install has its own random Android ID (`device-id` in the DRM data folder). A plain sign-out keeps it, so signing in again does not add a device; only **Forget This Device** removes it and gives the install a new one. Music videos and AAC use a separate Widevine identity (`~/.config/adam/adamplay/`), which is why a second, generic Google entry can appear.
+
+By default the model Apple sees is the shared "Samsung S9" string. If Apple ever stops accepting it, a **device profile** swaps the model and Android release without touching the Android ID or anything else. Put one of these names in a file called `device-profile` in the DRM data folder (`~/.config/adam/drm/files/`), or set `ADAM_DEVICE_PROFILE`, which takes priority, and restart the engine:
+
+| Profile | Device string | Android |
+|---|---|---|
+| `samsung-s9` (default) | Samsung S9 | 10 |
+| `pixel-8` | Google Pixel 8 | 14 |
+| `oneplus-11` | OnePlus CPH2449 | 14 |
+| `moto-edge-40` | motorola edge 40 | 14 |
+| `xiaomi-13` | Xiaomi 2211133G | 13 |
+| `nothing-2` | Nothing A065 | 13 |
+
+A plain model text such as `Google Pixel 9` also works (letters, digits, space, `.`, `_`, `-`; it keeps Android 10). Anything invalid falls back to the default. Only the default has been used with Apple: the other profiles are untested, so try one on a scratch profile (`ADAM_DEV_HOME`) before relying on it. `Forget This Device` keeps the profile.
+
 ## Dev
 
 The bundled FFmpeg (`third_party/ffmpeg`) is stored with [Git LFS](https://git-lfs.com), so install it before cloning.
@@ -363,6 +386,7 @@ This is the `nightly` branch: the next release's code plus the Windows DRM runti
 - The Windows DRM runtime (`libdrm_client.dll`, `libhybris-core.dll` and the Windows `hybris-linker\q.so`), so ALAC plays on Windows after the Apple Account sign-in (Settings → Account → Sign In…).
 - Windows link types: the installer lists Adam under Settings → Apps → Default apps → *Choose defaults by link type* for `adam://` and the Apple Music schemes (`music://`, `musics://`, `itms://`, `itmss://`, `itunes://`, `itals://`, `italss://`, `itvls://`, `itvlss://`, `itsradio://`, `itunesradio://`, `daap://`, `itpc://` and the `itunes.assocprotocol.*` aliases). Windows does not let an app take a link type silently, so pick Adam there. The app's Settings has no Links section on Windows.
 - Apple's Android FairPlay libraries are downloaded by the app on its first launch (pinned and SHA-256 checked, see `drm/fairplay-libs.lock`); nothing to install by hand. The Linux `.run` and AppImage already do the same.
+- Everything that is not released yet, in [`NIGHTLY_CHANGELOG.md`](NIGHTLY_CHANGELOG.md): the opt-in usage statistics and *Delete all Adam data…* above, pinned local TLS, the selectable [device profile](#device-identity-advanced), the uninstaller prompt that lets you keep your data on Windows and Linux, and launch at login on every Linux session.
 
 ### Linux
 
@@ -497,12 +521,14 @@ apple-music-linux/
 │   ├── stubs/                 Stand-ins for Android libraries Apple's code links but never calls
 │   ├── fairplay-libs.lock     Pinned sources + SHA-256 of Apple's libraries (fetched, never shipped)
 │   └── files/                 Your Apple session (never packaged or committed)
+├── telemetry-worker/          Cloudflare Worker that collects the opt-in usage statistics
 ├── flatpak/                   Flatpak manifest, desktop entry, metainfo and icon
 ├── third_party/               Prebuilt minimal FFmpeg (LGPL, Git LFS): ffmpeg/ for Linux, ffmpeg-win/ for Windows
 ├── scripts/                   build-installer.sh, build-flatpak.sh, build-engine.sh,
 │                              build-renderer.sh, bundle-vlc.sh, build-ffmpeg.sh, clean.sh,
 │                              build-windows.ps1, build-ffmpeg-windows.sh, check-glibc.sh,
-│                              repack-appimage.sh, install-cavern.sh, fetch-fairplay-libs.sh
+│                              repack-appimage.sh, install-cavern.sh, fetch-fairplay-libs.sh,
+│                              check-secrets.sh, telemetry-stats.sh
 ├── verification/              API schema, QA console, benchmark and test harnesses
 ├── releases/                  Release notes (one file per version)
 ├── assets/                    Screenshots and tray icon
