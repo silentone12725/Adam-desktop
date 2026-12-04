@@ -166,6 +166,7 @@ context.md
 
 # ── Docs (design notes, investigation logs — not part of the shipped product) ──
 docs/
+!engine-rs/docs/
 
 # ── Reverse-engineering tooling (APK/MSIX graph analysis) — local only ──
 .sentrux/
