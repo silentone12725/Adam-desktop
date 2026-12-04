@@ -5,6 +5,7 @@
 //! on OS threads, like Go's goroutines over `io.Pipe`), cancelled through [`context::Context`].
 //! Only the HTTP server layer is async; it hands work to these threads.
 
+pub mod config;
 pub mod context;
 pub mod media;
 pub mod mvlabel;
