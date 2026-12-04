@@ -77,7 +77,7 @@ func newSSEServer(t *testing.T) *sseServer {
 	epoch := newEpochManager()
 	s := &APIServer{events: newEventBus(epoch), epoch: epoch, lifecycle: newEngineLifecycle(epoch), shutdownCtx: ctx}
 	mux := http.NewServeMux()
-	s.registerSystemRoutes(mux)
+	s.registerSystemRoutes(newRouteTable(mux))
 	ts := httptest.NewServer(corsPreflightHandler(mux))
 	t.Cleanup(func() { cancel(); ts.Close() })
 	return &sseServer{s: s, url: ts.URL + "/api/v1/events", cancel: cancel}
@@ -284,7 +284,7 @@ func newLifecycleServer(t *testing.T, port int) *APIServer {
 	ctx, cancel := context.WithCancel(context.Background())
 	mux := http.NewServeMux()
 	s := &APIServer{port: port, shutdownCtx: ctx, shutdownStop: cancel}
-	s.registerSystemRoutes(mux)
+	s.registerSystemRoutes(newRouteTable(mux))
 	s.srv = &http.Server{Handler: corsPreflightHandler(mux)}
 	return s
 }

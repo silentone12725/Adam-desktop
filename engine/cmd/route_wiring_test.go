@@ -58,6 +58,12 @@ var wiredRoutes = []struct{ method, path, pattern string }{
 	{"POST", "/api/v1/drm/logout", "POST /api/v1/drm/logout"},
 	{"DELETE", "/api/v1/drm/session", "DELETE /api/v1/drm/session"},
 	{"POST", "/api/v1/drm/forget-device", "POST /api/v1/drm/forget-device"},
+	{"GET", "/api/v1/drm/identity", "GET /api/v1/drm/identity"},
+	{"POST", "/api/v1/drm/identity/apply", "POST /api/v1/drm/identity/apply"},
+	{"POST", "/api/v1/drm/identity/save", "POST /api/v1/drm/identity/save"},
+	{"POST", "/api/v1/drm/identity/delete", "POST /api/v1/drm/identity/delete"},
+	{"POST", "/api/v1/drm/identity/export", "POST /api/v1/drm/identity/export"},
+	{"POST", "/api/v1/drm/identity/import", "POST /api/v1/drm/identity/import"},
 
 	{"POST", "/api/v1/library/token", "POST /api/v1/library/token"},
 	{"POST", "/api/v1/library/sync", "POST /api/v1/library/sync"},
@@ -111,7 +117,7 @@ func TestRoutesRejectTheWrongMethod(t *testing.T) {
 func TestPprofIsRegisteredOnlyInDebugMode(t *testing.T) {
 	probe := func() string {
 		mux := http.NewServeMux()
-		(&APIServer{}).registerSystemRoutes(mux)
+		(&APIServer{}).registerSystemRoutes(newRouteTable(mux))
 		_, pattern := mux.Handler(httptest.NewRequest("GET", "/debug/pprof/cmdline", nil))
 		return pattern
 	}

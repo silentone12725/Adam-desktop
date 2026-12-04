@@ -11,13 +11,13 @@ import (
 )
 
 // registerExportRoutes wires the track/album/playlist export API.
-func (s *APIServer) registerExportRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/export", cors(s.handleExportCreate))
-	mux.HandleFunc("GET /api/v1/export", cors(s.handleExportList))
-	mux.HandleFunc("GET /api/v1/export/{id}", cors(s.handleExportGet))
-	mux.HandleFunc("DELETE /api/v1/export/{id}", cors(s.handleExportCancel))
-	mux.HandleFunc("POST /api/v1/export/{id}/retry", cors(s.handleExportRetry))
-	mux.HandleFunc("POST /api/v1/export/{id}/priority", cors(s.handleExportPriority))
+func (s *APIServer) registerExportRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/export", routeJSON, cors(s.handleExportCreate))
+	t.handleFunc("GET /api/v1/export", routeJSON, cors(s.handleExportList))
+	t.handleFunc("GET /api/v1/export/{id}", routeJSON, cors(s.handleExportGet))
+	t.handleFunc("DELETE /api/v1/export/{id}", routeJSON, cors(s.handleExportCancel))
+	t.handleFunc("POST /api/v1/export/{id}/retry", routeJSON, cors(s.handleExportRetry))
+	t.handleFunc("POST /api/v1/export/{id}/priority", routeJSON, cors(s.handleExportPriority))
 }
 
 // downgradeExportCapabilities drops the content variants an export cannot decrypt right now. Lossless

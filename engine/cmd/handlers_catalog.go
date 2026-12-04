@@ -10,10 +10,10 @@ import (
 )
 
 // registerCatalogRoutes wires the catalog album/playlist/artist proxy endpoints.
-func (s *APIServer) registerCatalogRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/catalog/albums/{id}", cors(s.handleCatalogAlbum))
-	mux.HandleFunc("GET /api/v1/catalog/playlists/{id}", cors(s.handleCatalogPlaylist))
-	mux.HandleFunc("GET /api/v1/catalog/artists/{id}", cors(s.handleCatalogArtist))
+func (s *APIServer) registerCatalogRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/catalog/albums/{id}", routeJSON, cors(s.handleCatalogAlbum))
+	t.handleFunc("GET /api/v1/catalog/playlists/{id}", routeJSON, cors(s.handleCatalogPlaylist))
+	t.handleFunc("GET /api/v1/catalog/artists/{id}", routeJSON, cors(s.handleCatalogArtist))
 }
 
 func (s *APIServer) handleCatalogAlbum(w http.ResponseWriter, r *http.Request) {
