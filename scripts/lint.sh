@@ -24,6 +24,14 @@ if command -v staticcheck >/dev/null 2>&1; then run staticcheck ./...
 elif [ -x "$(go env GOPATH)/bin/staticcheck" ]; then run "$(go env GOPATH)/bin/staticcheck" ./...
 else echo "staticcheck not installed: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2"; fail=1; fi
 
+step "Rust: fmt + clippy (engine-rs/)"
+if command -v cargo >/dev/null 2>&1; then
+    cd "$repo/engine-rs"
+    [ "$fix" = 1 ] && cargo fmt
+    run cargo fmt --check
+    run cargo clippy --workspace --all-targets -- -D warnings
+else echo "cargo not installed: skipping engine-rs checks"; fi
+
 step "C: clang-format (drm/, own sources only)"
 if command -v clang-format >/dev/null 2>&1; then
     if [ "$fix" = 1 ]; then make -s -C "$repo/drm" format; fi

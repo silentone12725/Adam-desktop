@@ -1,0 +1,130 @@
+//! Port of engine/cmd: the `engine-rs` binary. Only argument parsing exists so far.
+
+use std::process::ExitCode;
+
+const USAGE: &str = "Usage of engine:\n  -api int\n    \tStart local HTTP API server on given port (e.g. --api 20025)";
+
+/// Outcome of parsing the command line, mirroring Go's `flag` package behaviour for `--api`.
+#[derive(Debug, PartialEq, Eq)]
+enum Parsed {
+    Port(i64),
+    Help,
+    Error(String),
+}
+
+/// Parse an integer like Go's `strconv.ParseInt(s, 0, 64)`: optional sign, base prefixes, `_` after a prefix.
+fn parse_go_int(s: &str) -> Option<i64> {
+    let (neg, rest) = match s.as_bytes().first()? {
+        b'-' => (true, &s[1..]),
+        b'+' => (false, &s[1..]),
+        _ => (false, s),
+    };
+    let (radix, digits, prefixed) = match rest.get(..2) {
+        Some("0x" | "0X") => (16, &rest[2..], true),
+        Some("0b" | "0B") => (2, &rest[2..], true),
+        Some("0o" | "0O") => (8, &rest[2..], true),
+        _ if rest.len() > 1 && rest.starts_with('0') => (8, &rest[1..], true),
+        _ => (10, rest, false),
+    };
+    if digits.is_empty() || digits.starts_with('_') || digits.ends_with('_') || digits.contains("__") {
+        return None;
+    }
+    if !prefixed && digits.contains('_') {
+        return None; // Go only allows underscores with a base prefix
+    }
+    let clean: String = digits.chars().filter(|c| *c != '_').collect();
+    let v = i128::from_str_radix(&clean, radix).ok()?;
+    i64::try_from(if neg { -v } else { v }).ok()
+}
+
+/// Go's flag package accepts `-api`, `--api`, `-api=N` and `--api=N`; parsing stops at the first non-flag.
+fn parse(args: &[String]) -> Parsed {
+    let mut port = 0;
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        i += 1;
+        if a == "-" || a == "--" || !a.starts_with('-') {
+            break;
+        }
+        let body = a.trim_start_matches('-');
+        if a.starts_with("---") || body.starts_with('=') {
+            return Parsed::Error(format!("bad flag syntax: {a}"));
+        }
+        let (name, inline) = match body.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_string())),
+            None => (body, None),
+        };
+        if name == "h" || name == "help" {
+            return Parsed::Help;
+        }
+        if name != "api" {
+            return Parsed::Error(format!("flag provided but not defined: -{name}"));
+        }
+        let value = match inline {
+            Some(v) => v,
+            None => match args.get(i) {
+                Some(v) => {
+                    i += 1;
+                    v.clone()
+                }
+                None => return Parsed::Error("flag needs an argument: -api".to_string()),
+            },
+        };
+        match parse_go_int(&value) {
+            Some(n) => port = n,
+            None => return Parsed::Error(format!("invalid value \"{value}\" for flag -api: parse error")),
+        }
+    }
+    Parsed::Port(port)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match parse(&args) {
+        // Go: flag.ExitOnError prints the error and usage, exit 2.
+        Parsed::Error(msg) => {
+            eprintln!("{msg}\n{USAGE}");
+            ExitCode::from(2)
+        }
+        // Go: -h prints usage and exits 0.
+        Parsed::Help => {
+            eprintln!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        Parsed::Port(p) if p > 0 => {
+            eprintln!("engine-rs: not implemented (would serve the API on port {p})");
+            ExitCode::SUCCESS
+        }
+        // Go: slog.Error("Usage: engine --api <port>"); os.Exit(1)
+        Parsed::Port(_) => {
+            eprintln!("ERROR Usage: engine --api <port>");
+            ExitCode::from(1)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(a: &[&str]) -> Parsed {
+        parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn parses_port_forms() {
+        assert_eq!(p(&["--api", "20030"]), Parsed::Port(20030));
+        assert_eq!(p(&["-api=20030"]), Parsed::Port(20030));
+        assert_eq!(p(&[]), Parsed::Port(0));
+        assert_eq!(p(&["--api", "0x10"]), Parsed::Port(16));
+    }
+
+    #[test]
+    fn rejects_bad_input() {
+        assert!(matches!(p(&["--api", "x"]), Parsed::Error(_)));
+        assert!(matches!(p(&["--api"]), Parsed::Error(_)));
+        assert!(matches!(p(&["--nope"]), Parsed::Error(_)));
+        assert_eq!(p(&["-h"]), Parsed::Help);
+    }
+}

@@ -45,6 +45,54 @@ jobs:
         run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
       - run: go test ./...
 
+  engine-rs:
+    name: Rust engine
+    if: >-
+      ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
+      && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            engine-rs/target
+          key: engine-rs-${{ runner.os }}-${{ hashFiles('engine-rs/**/Cargo.toml', 'engine-rs/rust-toolchain.toml') }}
+          restore-keys: engine-rs-${{ runner.os }}-
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  engine-rs-windows:
+    name: Rust engine (Windows)
+    if: >-
+      ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
+      && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: engine-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\registry
+            ~\.cargo\git
+            engine-rs\target
+          key: engine-rs-${{ runner.os }}-${{ hashFiles('engine-rs/**/Cargo.toml', 'engine-rs/rust-toolchain.toml') }}
+          restore-keys: engine-rs-${{ runner.os }}-
+      - run: cargo test --workspace
+
   electron:
     name: Electron app
     if: >-

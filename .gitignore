@@ -198,6 +198,8 @@ drm/*.o
 
 # ── Windows composition backdrop: built by electron/native/build-composition-backdrop.cmd ──
 electron/native/*.dll
+# ── Rust engine port ──
+engine-rs/target/
 electron/native/*.obj
 electron/native/*.lib
 electron/native/*.exp
