@@ -1,9 +1,6 @@
-//! Will port engine/internal/ring, randid, vlog; core/media, core/pipeline, core/tracer; utils/config, utils/mvlabel.
+//! Port of engine/internal/{ring,vlog}, utils/mvlabel (the small shared cells).
+//! Still to come here: randid, core/media, core/pipeline, core/tracer, utils/config.
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+pub mod mvlabel;
+pub mod ring;
+pub mod vlog;
