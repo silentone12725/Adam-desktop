@@ -1,0 +1,8 @@
+[
+  {
+    "method": "ANY",
+    "path": "/fonts/",
+    "class": "static",
+    "mutating": true
+  }
+]

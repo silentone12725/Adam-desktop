@@ -47,7 +47,7 @@ func newIdentityRig(t *testing.T) *identityRig {
 		drm.RestartPolicy{StartupTimeout: time.Second, AuthTimeout: time.Second})
 	s := &APIServer{dm: m}
 	mux := http.NewServeMux()
-	s.registerIdentityRoutes(mux)
+	s.registerIdentityRoutes(newRouteTable(mux))
 	return &identityRig{t: t, s: s, mux: mux, base: base, stub: stub}
 }
 
@@ -323,7 +323,7 @@ func TestIdentityExportImportOverHTTP(t *testing.T) {
 func TestIdentityRoutesAnswer503WithoutDRM(t *testing.T) {
 	s := &APIServer{}
 	mux := http.NewServeMux()
-	s.registerIdentityRoutes(mux)
+	s.registerIdentityRoutes(newRouteTable(mux))
 	for _, c := range []struct{ m, p string }{{"GET", "/api/v1/drm/identity"}, {"POST", "/api/v1/drm/identity/apply"}} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(c.m, c.p, strings.NewReader("{}")))

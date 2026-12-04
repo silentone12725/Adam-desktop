@@ -13,8 +13,8 @@ package main
 // Router architecture: this file owns the http.ServeMux, the server lifecycle, and the
 // cross-cutting concerns (CORS/origin checks, the SSE event bus, the engine epoch). It
 // registers no routes of its own. Each feature registers its own routes next to its
-// handlers, as a registerXRoutes(mux) method on *APIServer in its handlers_*.go file —
-// NewAPIServer below just calls each one. To find a route, grep handlers_*.go for its
+// handlers, as a registerXRoutes(t *routeTable) method on *APIServer in its handlers_*.go file —
+// registerRoutes (routes.go) just calls each one. To find a route, grep handlers_*.go for its
 // path; to add one, add it to the matching file's register func (or a new file + func,
 // called from NewAPIServer, for a new feature).
 //
@@ -718,35 +718,23 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	}, export.Options{Cache: exportCache, FloorBps: int64(cfg.ExportFloorKbps) << 10, OutputRoots: exportRoots(), MoreRoots: pickedExportRoots})
 
 	mux := http.NewServeMux()
+	table := newRouteTable(mux)
 
-	// Bundled fonts — served from fonts/ next to the engine binary so the
-	// webview can load SF Pro via @font-face without depending on system fonts.
+	fontsDir := ""
 	if exe, err := os.Executable(); err == nil {
-		fontsDir := filepath.Join(filepath.Dir(exe), "fonts")
-		mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.FileServer(http.Dir(fontsDir))))
+		fontsDir = filepath.Join(filepath.Dir(exe), "fonts")
 	}
-
-	// Route registration lives beside each feature's handlers (registerXRoutes in
-	// handlers_*.go), not inline here — this is the one place that wires them together.
-	s.registerSystemRoutes(mux)
-	s.registerPlaybackRoutes(mux)
-	s.registerVsegRoutes(mux)
-	s.registerCacheRoutes(mux)
-	s.registerJobsRoutes(mux)
-	s.registerMetadataRoutes(mux)
-	s.registerAudioAnalysisRoutes(mux)
-	s.registerExportRoutes(mux)
-	s.registerDRMRoutes(mux)
-	s.registerLibraryRoutes(mux)
-	s.registerCatalogRoutes(mux)
-	s.registerRecommendationsRoutes(mux)
 
 	// VLC player — libvlc-backed playback for ALAC/Atmos that the browser cannot decode.
 	// Routes are no-ops when libvlc is not installed; frontend falls back to MSE.
+	// The VLC handlers read s.vlcPlayer per request, so registration order does not matter.
 	vlcStart := time.Now()
 	s.vlcPlayer, _ = vlc.New() // nil if libvlc unavailable
 	vlcSetup := time.Since(vlcStart)
-	s.registerVLCRoutes(mux)
+
+	// Every route goes through the route table (registerRoutes), which records it
+	// for the checked-in inventory in verification/routes.
+	s.registerRoutes(table, fontsDir)
 
 	// Wrap the mux so that every OPTIONS request is handled before route
 	// matching.  Go 1.22+ method-prefixed routes ("GET /path") never match

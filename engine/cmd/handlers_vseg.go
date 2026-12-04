@@ -39,12 +39,12 @@ import (
 )
 
 // registerVsegRoutes wires the segmented-video endpoints.
-func (s *APIServer) registerVsegRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/init", cors(s.handlePlaybackVsegInit))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", cors(s.handlePlaybackVsegSeg))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/manifest", cors(s.handlePlaybackVsegManifest))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seek", cors(s.handlePlaybackVsegSeek))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}/vseg", cors(s.handlePlaybackVsegStop))
+func (s *APIServer) registerVsegRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/init", routeStream, cors(s.handlePlaybackVsegInit))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", routeStream, cors(s.handlePlaybackVsegSeg))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/manifest", routeJSON, cors(s.handlePlaybackVsegManifest))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seek", routeJSON, cors(s.handlePlaybackVsegSeek))
+	t.handleFunc("DELETE /api/v1/playback/{id}/vseg", routeJSON, cors(s.handlePlaybackVsegStop))
 }
 
 // vsegSession holds the per-producer state for one segmented video producer.

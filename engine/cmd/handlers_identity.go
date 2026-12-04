@@ -74,13 +74,13 @@ func (a *identityAPI) valid(t string) bool {
 	return ok
 }
 
-func (s *APIServer) registerIdentityRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/drm/identity", cors(s.handleIdentityState))
-	mux.HandleFunc("POST /api/v1/drm/identity/apply", cors(s.handleIdentityApply))
-	mux.HandleFunc("POST /api/v1/drm/identity/save", cors(s.handleIdentitySave))
-	mux.HandleFunc("POST /api/v1/drm/identity/delete", cors(s.handleIdentityDelete))
-	mux.HandleFunc("POST /api/v1/drm/identity/export", cors(s.handleIdentityExport))
-	mux.HandleFunc("POST /api/v1/drm/identity/import", cors(s.handleIdentityImport))
+func (s *APIServer) registerIdentityRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/drm/identity", routeJSON, cors(s.handleIdentityState))
+	t.handleFunc("POST /api/v1/drm/identity/apply", routeJSON, cors(s.handleIdentityApply))
+	t.handleFunc("POST /api/v1/drm/identity/save", routeJSON, cors(s.handleIdentitySave))
+	t.handleFunc("POST /api/v1/drm/identity/delete", routeJSON, cors(s.handleIdentityDelete))
+	t.handleFunc("POST /api/v1/drm/identity/export", routeStream, cors(s.handleIdentityExport))
+	t.handleFunc("POST /api/v1/drm/identity/import", routeJSON, cors(s.handleIdentityImport))
 }
 
 type identityState struct {

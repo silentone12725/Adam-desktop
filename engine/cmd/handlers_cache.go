@@ -9,13 +9,13 @@ import (
 )
 
 // registerCacheRoutes wires disk-cache config/stats and MV-cache endpoints.
-func (s *APIServer) registerCacheRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("PUT /api/v1/cache/config", cors(s.handleCacheConfig))
-	mux.HandleFunc("GET /api/v1/cache/stats", cors(s.handleCacheStats))
-	mux.HandleFunc("DELETE /api/v1/cache/playback", cors(s.handleCachePlaybackDelete))
-	mux.HandleFunc("GET /api/v1/cache/mv", cors(s.handleMVCacheGet))
-	mux.HandleFunc("PUT /api/v1/cache/mv", cors(s.handleMVCachePut))
-	mux.HandleFunc("DELETE /api/v1/cache/mv", cors(s.handleMVCacheClear))
+func (s *APIServer) registerCacheRoutes(t *routeTable) {
+	t.handleFunc("PUT /api/v1/cache/config", routeJSON, cors(s.handleCacheConfig))
+	t.handleFunc("GET /api/v1/cache/stats", routeJSON, cors(s.handleCacheStats))
+	t.handleFunc("DELETE /api/v1/cache/playback", routeJSON, cors(s.handleCachePlaybackDelete))
+	t.handleFunc("GET /api/v1/cache/mv", routeJSON, cors(s.handleMVCacheGet))
+	t.handleFunc("PUT /api/v1/cache/mv", routeJSON, cors(s.handleMVCachePut))
+	t.handleFunc("DELETE /api/v1/cache/mv", routeJSON, cors(s.handleMVCacheClear))
 }
 
 func (s *APIServer) handleCacheConfig(w http.ResponseWriter, r *http.Request) {

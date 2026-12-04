@@ -48,18 +48,7 @@ func serveAPI(s *APIServer, method, target, body string) *httptest.ResponseRecor
 	return rec
 }
 
+// registerAllRoutes registers every API route (no fonts) on mux through the production table.
 func registerAllRoutes(s *APIServer, mux *http.ServeMux) {
-	s.registerSystemRoutes(mux)
-	s.registerPlaybackRoutes(mux)
-	s.registerVsegRoutes(mux)
-	s.registerCacheRoutes(mux)
-	s.registerJobsRoutes(mux)
-	s.registerMetadataRoutes(mux)
-	s.registerAudioAnalysisRoutes(mux)
-	s.registerExportRoutes(mux)
-	s.registerDRMRoutes(mux)
-	s.registerLibraryRoutes(mux)
-	s.registerCatalogRoutes(mux)
-	s.registerRecommendationsRoutes(mux)
-	s.registerVLCRoutes(mux)
+	s.registerRoutes(newRouteTable(mux), "")
 }
