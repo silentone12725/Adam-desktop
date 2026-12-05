@@ -375,6 +375,7 @@ engine/core/drm	TestClearSessionKeepsDeviceIdentity	Test	engine/core/drm/web_ses
 engine/core/drm	TestClearSessionLeavesNoLogoutMarker	Test	engine/core/drm/web_session_test.go	46	0	-
 engine/core/drm	TestCompatBundleWrite	Test	engine/core/drm/compat_bundle_test.go	154	0	-
 engine/core/drm	TestCompatIdentityWrite	Test	engine/core/drm/compat_identity_test.go	70	0	-
+engine/core/drm	TestCompatStateWrite	Test	engine/core/drm/compat_state_test.go	15	0	-
 engine/core/drm	TestCompatWrite	Test	engine/core/drm/compat_test.go	53	0	-
 engine/core/drm	TestCompletePendingLogoutFinishesAnInterruptedLogout	Test	engine/core/drm/web_session_test.go	61	0	-
 engine/core/drm	TestCompletePendingLogoutHonoursTheScope	Test	engine/core/drm/logout_test.go	170	0	-
@@ -624,6 +625,7 @@ engine/core/fairplay	TestCBCSSource_CancelDuringRetryBackoff	Test	engine/core/fa
 engine/core/fairplay	TestCBCSSource_HTTP404IsError	Test	engine/core/fairplay/cbcs_test.go	260	0	-
 engine/core/fairplay	TestCBCSSource_RetryOnHTTPFailure	Test	engine/core/fairplay/cbcs_test.go	169	0	-
 engine/core/fairplay	TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext	Test	engine/core/fairplay/cbcs_pipeline_test.go	328	0	-
+engine/core/fairplay	TestCompatCBCSWrite	Test	engine/core/fairplay/compat_test.go	214	0	-
 engine/core/fairplay	TestDecryptStage_Integration	Test	engine/core/fairplay/fairplay_test.go	72	0	-
 engine/core/fairplay	TestDecryptorErrorPropagation	Test	engine/core/fairplay/license_cache_test.go	45	0	-
 engine/core/fairplay	TestEffectiveKeyURI	Test	engine/core/fairplay/cbcs_keys_test.go	11	0	-
@@ -970,7 +972,9 @@ engine/utils/aacstream	TestStableCacheKey	Test	engine/utils/aacstream/stablekey_
 engine/utils/aacstream	TestStableCacheKeyKeepsByteRange	Test	engine/utils/aacstream/segment_fetch_test.go	13	0	-
 engine/utils/aacstream	TestWaitBackgroundHonoursCancellation	Test	engine/utils/aacstream/priority_test.go	76	0	-
 engine/utils/aacstream	TestWarmLicensePoolDoesNotFailWithoutANetwork	Test	engine/utils/aacstream/aacstream_license_test.go	244	0	-
+engine/utils/aacstream/cdm	TestCompatCDMWrite	Test	engine/utils/aacstream/cdm/compat_test.go	27	0	-
 engine/utils/aacstream/cdm	TestCorruptIdentityFallsThroughToTheNextSource	Test	engine/utils/aacstream/cdm/identity_test.go	263	0	-
+engine/utils/aacstream/cdm	TestDumpWidevineDescriptor	Test	engine/utils/aacstream/cdm/descriptor_dump_test.go	17	0	-
 engine/utils/aacstream/cdm	TestGenerateIdentityProducesValidStructures	Test	engine/utils/aacstream/cdm/identity_test.go	33	0	-
 engine/utils/aacstream/cdm	TestGenerateIdentityTwoCallsProduceDifferentKeys	Test	engine/utils/aacstream/cdm/identity_test.go	100	0	-
 engine/utils/aacstream/cdm	TestGetLicenseKeysDecryptsContentKeys	Test	engine/utils/aacstream/cdm/cdm_license_test.go	269	0	-
@@ -987,6 +991,7 @@ engine/utils/aacstream/cdm	TestNewCDMRejectsBadInput	Test	engine/utils/aacstream
 engine/utils/aacstream/cdm	TestNewDefaultCDMUsesTheSelectedIdentity	Test	engine/utils/aacstream/cdm/cdm_license_test.go	93	0	-
 engine/utils/aacstream/cdm	TestPersistIdentityReportsEachFailingStep	Test	engine/utils/aacstream/cdm/cdm_error_paths_test.go	31	0	-
 engine/utils/aacstream/cdm	TestPrivacyModeEncryptsTheClientID	Test	engine/utils/aacstream/cdm/cdm_license_test.go	167	0	-
+engine/utils/aacstream/cdm	TestRustCDMOpens	Test	engine/utils/aacstream/cdm/compat_test.go	100	0	-
 engine/utils/aacstream/cdm	TestSessionIDShapeAndUniqueness	Test	engine/utils/aacstream/cdm/cdm_license_test.go	107	0	-
 engine/utils/aacstream/cdm	TestValidKey	Test	engine/utils/aacstream/cdm/identity_test.go	291	0	-
 engine/utils/aacstream/cdm	TestWriteFileAtomic	Test	engine/utils/aacstream/cdm/identity_test.go	175	0	-

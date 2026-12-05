@@ -1,9 +1,8 @@
-//! Will port engine/utils/aacstream, including the Widevine cdm.
+//! Port of `engine/utils/aacstream` (the AAC and music-video pipeline) and its Widevine CDM. The pieces land in
+//! chunks; each is checked against Go.
+
+pub mod wv;
+pub mod wvkey;
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod wvkey_tests;

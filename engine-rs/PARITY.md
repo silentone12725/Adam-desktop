@@ -28,10 +28,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 138 | 8 | 24 | 106 | 0 |
+| engine/core/drm | 139 | 9 | 24 | 106 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
-| engine/core/fairplay | 42 | 16 | 18 | 8 | 0 |
+| engine/core/fairplay | 43 | 17 | 18 | 8 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
 | engine/core/hls | 39 | 0 | 34 | 3 | 2 |
 | engine/core/library | 26 | 26 | 0 | 0 | 0 |
@@ -48,13 +48,13 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/safehttp | 5 | 0 | 4 | 1 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
-| engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
-| engine/utils/aacstream/wvkey | 4 | 4 | 0 | 0 | 0 |
+| engine/utils/aacstream/cdm | 24 | 0 | 20 | 4 | 0 |
+| engine/utils/aacstream/wvkey | 4 | 0 | 4 | 0 | 0 |
 | engine/utils/alacstream | 28 | 1 | 26 | 1 | 0 |
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1060 | 678 | 224 | 152 | 6 |
+| **all** | 1065 | 655 | 248 | 156 | 6 |
 
 ## Ledger
 
@@ -437,6 +437,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestClearSessionLeavesNoLogoutMarker | Test | engine/core/drm/web_session_test.go:46 | every recorded clear leaves the directory without a logout marker, compared file by file with Go's | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestCompatBundleWrite | Test | engine/core/drm/compat_bundle_test.go:154 | Go writes the bundle fixture the Rust test replays | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
 | engine/core/drm | TestCompatIdentityWrite | Test | engine/core/drm/compat_identity_test.go:70 | Go writes the identity and labels fixtures the Rust tests replay | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation;tests::labels_agree_with_go |  |
+| engine/core/drm | TestCompatStateWrite | Test | engine/core/drm/compat_state_test.go:15 |  | open |  |  |
 | engine/core/drm | TestCompatWrite | Test | engine/core/drm/compat_test.go:53 | Go writes the deviceinfo and classify fixtures the two Rust tests replay | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go |  |
 | engine/core/drm | TestCompletePendingLogoutFinishesAnInterruptedLogout | Test | engine/core/drm/web_session_test.go:61 | recorded directories with a marker or backstops are finished by complete, compared file by file | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestCompletePendingLogoutHonoursTheScope | Test | engine/core/drm/logout_test.go:170 | device markers remove the device files and account markers keep them, in recorded directories | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
@@ -686,6 +687,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/fairplay | TestCBCSSource_HTTP404IsError | Test | engine/core/fairplay/cbcs_test.go:260 | TestCBCSSource_HTTP404IsError verifies that a 404 response is treated as a | ported | cbcs_tests::a_404_is_an_error_that_says_so |  |
 | engine/core/fairplay | TestCBCSSource_RetryOnHTTPFailure | Test | engine/core/fairplay/cbcs_test.go:169 | TestCBCSSource_RetryOnHTTPFailure verifies that Stream retries up to 3 times | ported | cbcs_tests::a_failing_download_is_attempted_exactly_three_times |  |
 | engine/core/fairplay | TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext | Test | engine/core/fairplay/cbcs_pipeline_test.go:328 | the unknown-key case fails with the same output prefix | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
+| engine/core/fairplay | TestCompatCBCSWrite | Test | engine/core/fairplay/compat_test.go:214 |  | open |  |  |
 | engine/core/fairplay | TestDecryptStage_Integration | Test | engine/core/fairplay/fairplay_test.go:72 |  | open |  |  |
 | engine/core/fairplay | TestDecryptorErrorPropagation | Test | engine/core/fairplay/license_cache_test.go:45 | TestDecryptorErrorPropagation checks that io.Reader error plumbing does not | open |  |  |
 | engine/core/fairplay | TestEffectiveKeyURI | Test | engine/core/fairplay/cbcs_keys_test.go:11 |  | ported | cbcs_tests::effective_key_uri_is_the_last_declared_key |  |
@@ -1032,31 +1034,34 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | TestStableCacheKeyKeepsByteRange | Test | engine/utils/aacstream/segment_fetch_test.go:13 |  | open |  |  |
 | engine/utils/aacstream | TestWaitBackgroundHonoursCancellation | Test | engine/utils/aacstream/priority_test.go:76 |  | open |  |  |
 | engine/utils/aacstream | TestWarmLicensePoolDoesNotFailWithoutANetwork | Test | engine/utils/aacstream/aacstream_license_test.go:244 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestCorruptIdentityFallsThroughToTheNextSource | Test | engine/utils/aacstream/cdm/identity_test.go:263 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestGenerateIdentityProducesValidStructures | Test | engine/utils/aacstream/cdm/identity_test.go:33 | TestGenerateIdentityProducesValidStructures verifies that generateIdentity returns | open |  |  |
-| engine/utils/aacstream/cdm | TestGenerateIdentityTwoCallsProduceDifferentKeys | Test | engine/utils/aacstream/cdm/identity_test.go:100 | TestGenerateIdentityTwoCallsProduceDifferentKeys verifies that each call generates | open |  |  |
-| engine/utils/aacstream/cdm | TestGetLicenseKeysDecryptsContentKeys | Test | engine/utils/aacstream/cdm/cdm_license_test.go:269 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestGetLicenseKeysRejectsAnUnusableSessionKey | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:12 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestGetLicenseKeysRejectsHostileResponses | Test | engine/utils/aacstream/cdm/cdm_license_test.go:292 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestGetLicenseRequestIsSignedAndComplete | Test | engine/utils/aacstream/cdm/cdm_license_test.go:123 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestGetLicenseRequestRejectsACorruptClientID | Test | engine/utils/aacstream/cdm/cdm_license_test.go:156 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestInitConstantsConcurrentCallersAgree | Test | engine/utils/aacstream/cdm/identity_test.go:232 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestInitConstantsGeneratesAndPersistsOnFirstRun | Test | engine/utils/aacstream/cdm/identity_test.go:116 | TestInitConstantsGeneratesAndPersistsOnFirstRun verifies that when no identity | open |  |  |
-| engine/utils/aacstream/cdm | TestInitConstantsLoadsPersistedIdentityOnSecondRun | Test | engine/utils/aacstream/cdm/identity_test.go:153 | TestInitConstantsLoadsPersistedIdentityOnSecondRun verifies that a second | open |  |  |
-| engine/utils/aacstream/cdm | TestInitConstantsMigratesLegacyIdentityAndDoesNotGenerate | Test | engine/utils/aacstream/cdm/identity_test.go:199 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestInitConstantsPrefersConfiguredIdentity | Test | engine/utils/aacstream/cdm/identity_test.go:16 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestNewCDMRejectsBadInput | Test | engine/utils/aacstream/cdm/cdm_license_test.go:64 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestNewDefaultCDMUsesTheSelectedIdentity | Test | engine/utils/aacstream/cdm/cdm_license_test.go:93 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestPersistIdentityReportsEachFailingStep | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:31 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestPrivacyModeEncryptsTheClientID | Test | engine/utils/aacstream/cdm/cdm_license_test.go:167 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestSessionIDShapeAndUniqueness | Test | engine/utils/aacstream/cdm/cdm_license_test.go:107 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestValidKey | Test | engine/utils/aacstream/cdm/identity_test.go:291 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestWriteFileAtomic | Test | engine/utils/aacstream/cdm/identity_test.go:175 |  | open |  |  |
-| engine/utils/aacstream/cdm | TestWriteFileAtomicLeavesNoTempFileWhenTheRenameFails | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:78 |  | open |  |  |
-| engine/utils/aacstream/wvkey | TestGetKeyPostsTheRequestWithoutHooks | Test | engine/utils/aacstream/wvkey/key_test.go:132 |  | open |  |  |
-| engine/utils/aacstream/wvkey | TestGetKeyPropagatesServerAndHookFailures | Test | engine/utils/aacstream/wvkey/key_test.go:150 |  | open |  |  |
-| engine/utils/aacstream/wvkey | TestGetKeyRejectsBadInit | Test | engine/utils/aacstream/wvkey/key_test.go:95 |  | open |  |  |
-| engine/utils/aacstream/wvkey | TestGetKeyUsesTheHooksAndReturnsTheContentKey | Test | engine/utils/aacstream/wvkey/key_test.go:106 |  | open |  |  |
+| engine/utils/aacstream/cdm | TestCompatCDMWrite | Test | engine/utils/aacstream/cdm/compat_test.go:27 | Go writes the CDM fixture the Rust test replays | covered-by-another-test | wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open |  |
+| engine/utils/aacstream/cdm | TestCorruptIdentityFallsThroughToTheNextSource | Test | engine/utils/aacstream/cdm/identity_test.go:263 |  | ported | wv::identity_tests::a_corrupt_identity_falls_through_to_the_next_source |  |
+| engine/utils/aacstream/cdm | TestDumpWidevineDescriptor | Test | engine/utils/aacstream/cdm/descriptor_dump_test.go:17 | Go writes the descriptor the Rust build generates its messages from; decoding Go's requests and licences exercises it | covered-by-another-test | wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open |  |
+| engine/utils/aacstream/cdm | TestGenerateIdentityProducesValidStructures | Test | engine/utils/aacstream/cdm/identity_test.go:33 | TestGenerateIdentityProducesValidStructures verifies that generateIdentity returns | ported | wv::identity_tests::a_generated_identity_is_a_valid_key_and_a_well_formed_client_id |  |
+| engine/utils/aacstream/cdm | TestGenerateIdentityTwoCallsProduceDifferentKeys | Test | engine/utils/aacstream/cdm/identity_test.go:100 | TestGenerateIdentityTwoCallsProduceDifferentKeys verifies that each call generates | ported | wv::identity_tests::two_generated_identities_differ |  |
+| engine/utils/aacstream/cdm | TestGetLicenseKeysDecryptsContentKeys | Test | engine/utils/aacstream/cdm/cdm_license_test.go:269 |  | ported | wv::cdm_tests::content_keys_decrypt_and_short_keys_lose_their_padding |  |
+| engine/utils/aacstream/cdm | TestGetLicenseKeysRejectsAnUnusableSessionKey | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:12 |  | ported | wv::cdm_tests::an_unusable_session_key_is_an_error |  |
+| engine/utils/aacstream/cdm | TestGetLicenseKeysRejectsHostileResponses | Test | engine/utils/aacstream/cdm/cdm_license_test.go:292 |  | ported | wv::cdm_tests::hostile_responses_are_errors_not_panics |  |
+| engine/utils/aacstream/cdm | TestGetLicenseRequestIsSignedAndComplete | Test | engine/utils/aacstream/cdm/cdm_license_test.go:123 |  | ported | wv::cdm_tests::the_request_is_signed_and_complete |  |
+| engine/utils/aacstream/cdm | TestGetLicenseRequestRejectsACorruptClientID | Test | engine/utils/aacstream/cdm/cdm_license_test.go:156 |  | ported | wv::cdm_tests::a_corrupt_client_id_is_an_error |  |
+| engine/utils/aacstream/cdm | TestInitConstantsConcurrentCallersAgree | Test | engine/utils/aacstream/cdm/identity_test.go:232 |  | ported | wv::identity_tests::concurrent_callers_agree_on_the_stored_identity |  |
+| engine/utils/aacstream/cdm | TestInitConstantsGeneratesAndPersistsOnFirstRun | Test | engine/utils/aacstream/cdm/identity_test.go:116 | TestInitConstantsGeneratesAndPersistsOnFirstRun verifies that when no identity | ported | wv::identity_tests::the_first_run_generates_and_persists_when_asked_and_the_second_loads_it |  |
+| engine/utils/aacstream/cdm | TestInitConstantsLoadsPersistedIdentityOnSecondRun | Test | engine/utils/aacstream/cdm/identity_test.go:153 | a second call loads what the first one wrote | covered-by-another-test | wv::identity_tests::the_first_run_generates_and_persists_when_asked_and_the_second_loads_it |  |
+| engine/utils/aacstream/cdm | TestInitConstantsMigratesLegacyIdentityAndDoesNotGenerate | Test | engine/utils/aacstream/cdm/identity_test.go:199 |  | ported | wv::identity_tests::a_legacy_identity_is_migrated_and_nothing_is_generated_unasked |  |
+| engine/utils/aacstream/cdm | TestInitConstantsPrefersConfiguredIdentity | Test | engine/utils/aacstream/cdm/identity_test.go:16 |  | ported | wv::identity_tests::the_configured_identity_is_preferred_to_the_built_in_one |  |
+| engine/utils/aacstream/cdm | TestNewCDMRejectsBadInput | Test | engine/utils/aacstream/cdm/cdm_license_test.go:64 |  | ported | wv::cdm_tests::new_cdm_rejects_bad_input |  |
+| engine/utils/aacstream/cdm | TestNewDefaultCDMUsesTheSelectedIdentity | Test | engine/utils/aacstream/cdm/cdm_license_test.go:93 |  | ported | wv::cdm_tests::the_default_cdm_uses_the_selected_identity |  |
+| engine/utils/aacstream/cdm | TestPersistIdentityReportsEachFailingStep | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:31 |  | ported | wv::identity_tests::persisting_reports_each_failing_step |  |
+| engine/utils/aacstream/cdm | TestPrivacyModeEncryptsTheClientID | Test | engine/utils/aacstream/cdm/cdm_license_test.go:167 |  | ported | wv::cdm_tests::privacy_mode_encrypts_the_client_id |  |
+| engine/utils/aacstream/cdm | TestRustCDMOpens | Test | engine/utils/aacstream/cdm/compat_test.go:100 | Go verifies and opens what the Rust test wrote | covered-by-another-test | wv::cdm_tests::rust_requests_and_licences_open_in_go |  |
+| engine/utils/aacstream/cdm | TestSessionIDShapeAndUniqueness | Test | engine/utils/aacstream/cdm/cdm_license_test.go:107 |  | ported | wv::cdm_tests::session_ids_have_the_expected_shape_and_differ |  |
+| engine/utils/aacstream/cdm | TestValidKey | Test | engine/utils/aacstream/cdm/identity_test.go:291 |  | ported | wv::identity_tests::valid_key_accepts_only_parseable_rsa_keys |  |
+| engine/utils/aacstream/cdm | TestWriteFileAtomic | Test | engine/utils/aacstream/cdm/identity_test.go:175 |  | ported | wv::identity_tests::files_are_replaced_atomically_with_the_right_mode_and_no_temp_left |  |
+| engine/utils/aacstream/cdm | TestWriteFileAtomicLeavesNoTempFileWhenTheRenameFails | Test | engine/utils/aacstream/cdm/cdm_error_paths_test.go:78 |  | ported | wv::identity_tests::a_failed_rename_leaves_no_temp_file |  |
+| engine/utils/aacstream/wvkey | TestGetKeyPostsTheRequestWithoutHooks | Test | engine/utils/aacstream/wvkey/key_test.go:132 |  | ported | wvkey_tests::without_hooks_the_request_is_posted_and_the_zero_iv_is_used |  |
+| engine/utils/aacstream/wvkey | TestGetKeyPropagatesServerAndHookFailures | Test | engine/utils/aacstream/wvkey/key_test.go:150 |  | ported | wvkey_tests::server_and_hook_failures_propagate |  |
+| engine/utils/aacstream/wvkey | TestGetKeyRejectsBadInit | Test | engine/utils/aacstream/wvkey/key_test.go:95 |  | ported | wvkey_tests::a_bad_init_is_an_error |  |
+| engine/utils/aacstream/wvkey | TestGetKeyUsesTheHooksAndReturnsTheContentKey | Test | engine/utils/aacstream/wvkey/key_test.go:106 |  | ported | wvkey_tests::the_hooks_are_used_and_the_content_key_comes_back |  |
 | engine/utils/alacstream | TestCbcsDecryptSampleFullSampleALAC | Test | engine/utils/alacstream/decrypt_sample_test.go:69 | ALAC: whole-sample encryption (pattern 0:0), no subsamples; the tail that is | ported | tests::cbcs_decrypt_sample_full_sample_alac |  |
 | engine/utils/alacstream | TestCbcsDecryptSampleRejectsOversizedSubsample | Test | engine/utils/alacstream/decrypt_bounds_test.go:13 | A senc subsample that claims more protected bytes than the sample holds | ported | tests::cbcs_decrypt_sample_rejects_an_oversized_subsample |  |
 | engine/utils/alacstream | TestCbcsDecryptSampleStripePatternWithSubsamples | Test | engine/utils/alacstream/decrypt_sample_test.go:88 | Video: 1:9 stripe pattern inside protected subsamples, clear headers between. | ported | tests::cbcs_decrypt_sample_stripe_pattern_with_subsamples |  |
