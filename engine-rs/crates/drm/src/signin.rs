@@ -11,6 +11,19 @@ use time::OffsetDateTime;
 /// `SetupErrorPrefix`: an installation problem (missing libraries) rather than the account.
 pub const SETUP_ERROR_PREFIX: &str = "FairPlay setup: ";
 
+/// `ErrSignInCancelled`: a sign-in ended because no verification code was given (the user cancelled, or the wait ran
+/// out). It is not a failure of the account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SignInCancelled;
+
+impl std::fmt::Display for SignInCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("sign-in cancelled")
+    }
+}
+
+impl std::error::Error for SignInCancelled {}
+
 /// `IsSetupError`.
 pub fn is_setup_error(msg: &str) -> bool {
     msg.contains(SETUP_ERROR_PREFIX)
@@ -270,4 +283,18 @@ fn write_private(path: &Path, b: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     o.open(path)?.write_all(b)
+}
+
+/// `setupError`: a sign-in failure about this installation (missing libraries) rather than the account. The app keeps a
+/// saved password through such a failure, because retrying with it later can work.
+pub fn setup_error(msg: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::anyhow!("{SETUP_ERROR_PREFIX}{msg}")
+}
+
+/// `verificationDigits`: keeps only the digits of a typed verification code, so "123 456", "123-456" and a pasted code with
+/// a trailing newline all reach Apple as "123456".
+pub fn verification_digits(code: &str) -> String {
+    code.chars()
+        .filter(|c| bad_apple_core::gounicode::is_digit(*c))
+        .collect()
 }

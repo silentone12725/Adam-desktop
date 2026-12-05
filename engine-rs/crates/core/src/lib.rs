@@ -5,6 +5,7 @@
 //! on OS threads, like Go's goroutines over `io.Pipe`), cancelled through [`context::Context`].
 //! Only the HTTP server layer is async; it hands work to these threads.
 
+pub mod cbcs;
 pub mod config;
 pub mod context;
 pub mod gojson;
@@ -49,6 +50,12 @@ impl std::error::Error for Wrapped {
         let e: &(dyn std::error::Error + Send + Sync + 'static) = self.source.as_ref();
         Some(e)
     }
+}
+
+/// An error whose text is `text` and whose cause is `source`, for a sentinel wrapped with detail:
+/// `fmt.Errorf("%w: %v", sentinel, detail)` reads `sentinel: detail` and still answers [`is`] for the sentinel.
+pub fn with_text(text: String, source: anyhow::Error) -> anyhow::Error {
+    Wrapped { text, source }.into()
 }
 
 /// `fmt.Errorf("{prefix}: %w", err)`.

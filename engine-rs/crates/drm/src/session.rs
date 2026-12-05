@@ -267,6 +267,16 @@ impl SessionManager {
         false
     }
 
+    /// `SignInPausedUntil`: when sign-ins resume; `None` means they are not paused.
+    pub fn sign_in_paused_until(&self) -> Option<time::OffsetDateTime> {
+        crate::signin::PauseFile::new(&self.base_dir).paused_until(time::OffsetDateTime::now_utc())
+    }
+
+    /// `NoteSignInOutcome`: records how a sign-in ended (only rejections count).
+    pub fn note_sign_in_outcome(&self, success: bool, f: &crate::signin::SignInFailure) {
+        crate::signin::PauseFile::new(&self.base_dir).note_outcome(success, f, time::OffsetDateTime::now_utc());
+    }
+
     /// `SessionInfo`: the cached storefront ID and music token; `None` if either is missing or empty.
     pub fn session_info(&self) -> Option<SessionInfo> {
         let (sf, mt) = (self.read_storefront_id(), self.read_music_token());
@@ -352,7 +362,7 @@ impl SessionManager {
 
     /// Whether any sign-out request is on disk. A read error counts as pending: no session may be used while that is
     /// unknown.
-    fn has_pending(&self) -> bool {
+    pub(crate) fn has_pending(&self) -> bool {
         if self.lock().unsynced {
             return true;
         }
@@ -469,7 +479,7 @@ impl SessionManager {
 
     /// Completes every sign-out request on disk: delete the merged scope, remove the consumed request files, sync. A
     /// request written while a pass runs has a new name and is picked up by the next round.
-    fn run_pending_pass(&self) -> io::Result<()> {
+    pub(crate) fn run_pending_pass(&self) -> io::Result<()> {
         for _ in 0..8 {
             let p = self.pending()?;
             if !p.any() {

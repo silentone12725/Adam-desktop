@@ -2,7 +2,6 @@
 //! only needs what these traits name: a licence for an encrypted playlist, the sources that read a playlist's
 //! segments, and the CBCS key warm-up.
 
-use std::io::{Read, Write};
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -33,13 +32,7 @@ impl std::fmt::Display for LicenceRefused {
 
 impl std::error::Error for LicenceRefused {}
 
-/// A connection to the in-process DRM backend's CBCS service (`net.Conn`).
-pub trait Conn: Read + Write + Send {}
-
-/// `fairplay.CBCSDialer`: opens a FairPlay decryption connection for each stream attempt.
-pub trait CbcsDialer: Send + Sync {
-    fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn Conn>>;
-}
+pub use bad_apple_core::cbcs::{CbcsDialer, Conn};
 
 /// What the Apple provider uses of the FairPlay package.
 pub trait FairPlay: Send + Sync {

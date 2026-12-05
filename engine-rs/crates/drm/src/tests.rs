@@ -804,3 +804,144 @@ fn passphrases_are_checked_and_failures_are_throttled() {
         "too many failed attempts; wait a minute and try again"
     );
 }
+
+// ── state vocabulary ──
+
+use crate::backend::{AuthChallenge, AuthChallengeType, Credentials};
+use crate::state::*;
+
+#[test]
+fn state_strings_and_snapshots_agree_with_go() {
+    let epoch = time::macros::datetime!(0001-01-01 00:00 UTC);
+    for c in gz_lines("state.jsonl.gz") {
+        match s(&c["kind"]) {
+            "state" => {
+                let snap = snapshot_for_state_string(s(&c["name"]), c["ready"].as_bool().unwrap(), epoch);
+                let want: Value = serde_json::from_str(s(&c["json"])).unwrap();
+                assert_eq!(serde_json::to_value(&snap).unwrap(), want, "{c}");
+                let p = parse_state_file(s(&c["name"]));
+                let ix = |v: Value| v.as_u64().unwrap();
+                let parsed = c["parsed"].as_array().unwrap();
+                let (process, fairplay, auth, recovery) = (
+                    ix(parsed[0].clone()),
+                    ix(parsed[1].clone()),
+                    ix(parsed[2].clone()),
+                    ix(parsed[3].clone()),
+                );
+                let name_of = |axis: &str, i: u64| -> String {
+                    let names: &[&str] = match axis {
+                        "process" => &["unknown", "stopped", "starting", "running", "failed"],
+                        "fairplay" => &["unknown", "initializing", "ready", "failed"],
+                        "auth" => &[
+                            "unknown",
+                            "signed_out",
+                            "signing_in",
+                            "challenging",
+                            "signed_in",
+                            "failed",
+                        ],
+                        _ => &["unknown", "idle", "scheduled", "refreshing", "failed"],
+                    };
+                    names[i as usize].to_string()
+                };
+                assert_eq!(
+                    (
+                        p.process.as_str().to_string(),
+                        p.fairplay.as_str().to_string(),
+                        p.auth.as_str().to_string(),
+                        p.recovery.as_str().to_string()
+                    ),
+                    (
+                        name_of("process", process),
+                        name_of("fairplay", fairplay),
+                        name_of("auth", auth),
+                        name_of("recovery", recovery)
+                    ),
+                    "{c}"
+                );
+            }
+            _ => {
+                let i: Value = serde_json::from_str(s(&c["in"])).unwrap();
+                // rebuild the snapshot from the recorded input
+                let ax = |key: &str, n: usize| i[key].as_u64().unwrap() as usize % n;
+                let mut snap = DrmSnapshot::default();
+                use {
+                    AuthState as A, FairPlayState as F, ManagerState as M, ProcessState as P, RecoveryState as R,
+                    SessionState as S,
+                };
+                snap.state = DrmState {
+                    manager: [
+                        M::Unknown,
+                        M::Disabled,
+                        M::Initializing,
+                        M::Ready,
+                        M::ShuttingDown,
+                        M::Failed,
+                    ][ax("manager", 6)],
+                    process: [P::Unknown, P::Stopped, P::Starting, P::Running, P::Failed][ax("process", 5)],
+                    authentication: [
+                        A::Unknown,
+                        A::SignedOut,
+                        A::SigningIn,
+                        A::Challenging,
+                        A::SignedIn,
+                        A::Failed,
+                    ][ax("auth", 6)],
+                    fairplay: [F::Unknown, F::Initializing, F::Ready, F::Failed][ax("fairplay", 4)],
+                    session: [S::Unknown, S::Empty, S::Valid, S::Expired][ax("session", 4)],
+                    recovery: [R::Unknown, R::Idle, R::Scheduled, R::Refreshing, R::Failed][ax("recovery", 5)],
+                };
+                let caps = i["caps"].as_array().unwrap();
+                snap.capabilities = CapabilityState {
+                    cbcs: caps[0].as_bool().unwrap(),
+                    alac: caps[1].as_bool().unwrap(),
+                    atmos: caps[2].as_bool().unwrap(),
+                    hi_res: caps[3].as_bool().unwrap(),
+                };
+                snap.message = s(&i["message"]).to_string();
+                if let Some(ch) = i["challenge"].as_object() {
+                    snap.challenge = Some(AuthChallenge {
+                        id: ch.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
+                        kind: match ch["type"].as_str().unwrap_or("credentials") {
+                            "two_factor" => AuthChallengeType::TwoFactor,
+                            "device_approval" => AuthChallengeType::DeviceApproval,
+                            "dialog_choice" => AuthChallengeType::DialogChoice,
+                            _ => AuthChallengeType::Credentials,
+                        },
+                        title: ch.get("title").and_then(|v| v.as_str()).unwrap_or("").into(),
+                        description: ch.get("description").and_then(|v| v.as_str()).unwrap_or("").into(),
+                        metadata: ch
+                            .get("metadata")
+                            .and_then(|v| v.as_object())
+                            .map(|m| m.iter().map(|(k, v)| (k.clone(), s(v).to_string())).collect())
+                            .unwrap_or_default(),
+                    });
+                }
+                if let Some(f) = i["failure"].as_object() {
+                    let kind = match f["kind"].as_str().unwrap() {
+                        "locked" => crate::signin::FailureKind::Locked,
+                        "timeout" => crate::signin::FailureKind::Timeout,
+                        _ => crate::signin::FailureKind::Unknown,
+                    };
+                    snap.failure = Some(crate::signin::SignInFailure {
+                        kind,
+                        message: s(&f["message"]).into(),
+                        url: f.get("url").and_then(|u| u.as_str()).unwrap_or("").into(),
+                    });
+                }
+                let want: Value = serde_json::from_str(s(&c["json"])).unwrap();
+                assert_eq!(serde_json::to_value(&snap).unwrap(), want, "{c}");
+            }
+        }
+    }
+}
+
+#[test]
+fn credentials_never_print_the_password() {
+    let c = Credentials {
+        email: "a@b.test".into(),
+        password: "hunter2".into(),
+        unattended: false,
+    };
+    assert!(!format!("{c:?}").contains("hunter2"));
+}
