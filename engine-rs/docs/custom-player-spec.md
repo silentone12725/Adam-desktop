@@ -166,16 +166,58 @@ of FFmpeg's codecs. Its sibling codecs carry specific, checkable bit-exactness c
 315 libvpx VP9 vectors, 147/147 JCT-VC HEVC streams, FFmpeg itself for H.264/MP3, and so on), which is a real signal of
 engineering rigor — but the project's own marketing copy ("819,521 Active Installs," "Build the new internet," a linked
 "sovereign distributed cloud" product) is the kind of language that should be weighed against, not taken as, evidence; a
-crate two and a half weeks old with a single dominant contributor is not yet "maintained" by any track-record definition,
-whatever its test suite claims. **Decision: do not pick between these from their README claims.** Phase 1 (§9) already
-requires PCM-equals-ffmpeg byte-for-byte on every fixture, for whichever decoder is wired up; run that gate against
-**both** `symphonia-codec-alac` and `rff-codec-alac` before picking one. If `rff-codec-alac` passes it clean, it wins by
-default — it closes the MPL-2.0 question entirely and its multichannel support is the real thing this project needs, not
-a remap bolted onto a decoder that was never tested past 5.1. If it fails or its project disappears before this phase
-starts, fall back to Symphonia (MPL-2.0 approval needed) or the vendored-and-fixed `alac` 0.5.0 (no licence question, 3–5
-extra days to fix its 6.1 failure and add a channel-order table). `soundkit-alac` (10 downloads total) and
-`backspin-lossless-decoders` (2 downloads, and actually a C-source crate with Rust bindings, not pure Rust despite its
-pitch) were also found and ruled out on maturity alone — too new to call "maintained" in any sense that matters here.
+crate (707 downloads as of 2026-12-06, still effectively all from its own project, three weeks old) with a single
+dominant contributor is not yet "maintained" by any track-record definition, whatever its test suite claims.
+
+**Round 2 (2026-12-06), per your "D1 find more mature and tested": two more candidates were checked properly, not by
+download count alone.**
+
+*Symphonia's ALAC codec specifically* (not "Symphonia the project is big," which was the weaker argument made above) has
+its own, checkable history: added in commit `6e4653c` ("alac: Implement decoder," v0.5.0, November 2021 — closing issue
+#32, a feature request that sat open for months until the maintainer wrote it himself after a would-be contributor in
+issue #60 didn't finish it), then hardened by real bugs found through dedicated fuzzing over the following four years —
+`93b20ff` ("fuzz: Expand fuzzing coverage and fix FLAC & ALAC OOM/panic bugs," #442), `bed61c7` ("alac: Validate
+mid_side_shift to not overflow," #341) — and compatibility-hardened for exactly the cookie-wrapping shape this spec's §2
+cares about (`0056feb`, "alac: Support magic cookies preceeded by FRMA and ALAC atoms"; `83cfad8`, "alac: Populate
+missing codec parameter fields from magic cookie"). The project also ships `symphonia-check`, a standing tool that
+decodes a file with Symphonia and diffs it against ffmpeg's own decode — the exact oracle comparison §9 already requires
+us to build, already in routine use upstream. That is four years of real-world mileage, fuzz-found-and-fixed bugs, and
+field-driven compatibility fixes for our specific container shape — a genuine maturity signal for the *codec*, not just
+the project's download count. The MPL-2.0 licensing question is unchanged by this.
+
+*FFmpeg's own native ALAC decoder (`libavcodec`), via FFI*, is more mature and tested than either Rust option by a wide
+margin — it is one of the most widely deployed, longest-running ALAC decoders in existence (15+ years, used by VLC
+itself, among thousands of other tools), which is what "more mature and tested" means taken at face value. Two Rust
+binding candidates: `ffmpeg-next`/`ffmpeg-sys-next` (WTFPL, 9.6M+ downloads, but the binding itself is explicitly
+"maintenance-mode only" per its own README — a large, broad API surface we would use a sliver of) and `rsmpeg` (MIT,
+877 GitHub stars, 337K downloads, actively maintained, tracks FFmpeg 6.*/7.*). Either requires linking the actual FFmpeg C
+library (`unsafe` FFI — the same category this project already carries for `drm-sys`/`vlc-sys`, not a new one) and raises
+a licensing question `deny.toml` does not currently answer: FFmpeg's base build (no `--enable-gpl` components) is
+LGPL-2.1, and `libavcodec`'s ALAC decoder is a native FFmpeg decoder, not a wrapped GPL dependency, so a minimal
+ALAC-only FFmpeg build stays LGPL-2.1 — the same license libvlc already carries, which this codebase already consumes by
+dynamic linking (see CLAUDE.md's "Windows engine with ALAC/DRM" and `scripts/build-ffmpeg.sh`, which already builds a
+minimal custom FFmpeg for other purposes). Dynamic linking to an LGPL library, with no static bundling of the LGPL'd
+object code, is the safe-harbor case LGPL is designed for, and there's a precedent already in this exact codebase for it.
+
+**Decision, unchanged in shape, updated in substance:** still not picked from README claims — the Phase 1 gate (§9),
+PCM-equals-ffmpeg byte-for-byte on every fixture, still decides. But the field of real candidates for that gate is now
+three, not two, and the two Rust-only options both have genuine maturity evidence behind them (not just adoption
+numbers): run the gate against `symphonia-codec-alac` (pure Rust, no `unsafe`, 4-year track record, MPL-2.0) and, **pending
+your approval of an LGPL-2.1 entry in `deny.toml`**, FFmpeg's native decoder via `rsmpeg` (the actively-maintained,
+narrower-surface binding of the two FFI options; prefer a thin hand-written wrapper around `ffmpeg-sys-next`'s raw
+bindings over pulling in `rsmpeg`'s or `ffmpeg-next`'s full high-level API, matching this project's existing `-sys` +
+hand-written-safe-wrapper pattern for `drm-sys`/`vlc-sys`). `rff-codec-alac` drops from primary candidate to a fallback
+kept only as an Apache-2.0, no-licence-question tie-breaker if both of the above are rejected or fail the gate — it is
+the least mature of the three real options, not the frontrunner it looked like before this round of research. Vendoring
+and fixing `alac` 0.5.0 remains the last-resort fallback (no licence question, 3–5 days to fix its 6.1 failure and add a
+channel-order table). `soundkit-alac` (10 downloads) and `backspin-lossless-decoders` (2 downloads, C source with Rust
+bindings, not pure Rust despite its pitch) were checked again and ruled out on maturity alone, unchanged from before.
+
+**Open question back to you:** will an LGPL-2.1 entry in `deny.toml` be approved for a minimal, dynamically-linked
+FFmpeg ALAC decoder, on the same basis libvlc is already allowed? If yes, FFmpeg-via-`rsmpeg` enters the Phase 1 gate
+alongside Symphonia (both real, both mature, decided by the byte-exact test, not preference). If no, the gate runs
+Symphonia against `rff-codec-alac` as originally planned, with Symphonia now the better-evidenced of the two and the
+likely winner on maturity grounds if both pass — though still decided by the gate, not by this writeup.
 
 Whichever wins, it sits behind `catch_unwind` around every decode call, a fuzz target over the packet iterator, and this
 trait, so the rest of the spec past this point is decoder-agnostic:
@@ -410,15 +452,15 @@ explicit state transition (§5) rather than left as an implementation detail: it
 | `adam-sink-wasapi` | §7.2 | allowed, audited |
 | `adam-sink-pipewire` | §7.3, cargo-feature-gated | allowed, audited |
 
-## 11. Decisions (resolved 2026-12-05, except D7)
+## 11. Decisions (resolved 2026-12-05, D1 updated and D5 confirmed final 2026-12-06, except D7)
 
 | # | Decision | Resolution |
 |---|---|---|
-| D1 | Decoder | **Not picked by preference — picked by §9's gate.** Run the fixture suite against both `symphonia-codec-alac` (MPL-2.0, mature, needs a `deny.toml` exception) and `rff-codec-alac` (Apache-2.0, already allowed, built for multichannel, but 2.5 weeks old and unproven); whichever passes byte-exact wins, Apache-2.0 breaking the tie if both pass. Fallback: vendor/fix `alac` 0.5.0. Full comparison in §3.1. |
+| D1 | Decoder | **Still picked by §9's gate, not preference — but the field changed 2026-12-06 per "find more mature and tested."** `symphonia-codec-alac`'s ALAC code specifically (not just the project) has 4 years of history, real fuzz-found-and-fixed bugs, and compatibility fixes for our exact cookie-wrapping shape — genuine maturity evidence, MPL-2.0 exception still needed. FFmpeg's native decoder via FFI (`rsmpeg`, MIT binding) is more mature still (15+ years, the most battle-tested ALAC decoder that exists) but needs an **LGPL-2.1 `deny.toml` entry — open question, your call**, on the same dynamic-linking basis libvlc is already allowed under. `rff-codec-alac` (707 downloads, 3 weeks old) demoted to tie-breaker fallback, no longer the frontrunner. Run the gate against Symphonia and, if LGPL-2.1 is approved, FFmpeg-via-`rsmpeg`; otherwise against Symphonia and `rff-codec-alac` as originally planned. Full comparison in §3.1. |
 | D2 | Touch the VLC route layer | **Authorized by the user, 2026-12-05.** CLAUDE.md's "stop and ask" is otherwise unchanged for anything outside this spec. |
 | D3 | Linux + PipeWire: free a held device how | **Session-scoped only, via PipeWire's own runtime client API** (not a config-file edit); the prior node state is restored explicitly in the engine's existing shutdown path, never left to outlive the process. Detail in §7.1. |
 | D4 | Volume while direct | **A real dB-linear volume curve (§6.1), not a lock.** Unity (no-op, not "multiply by 1.0") only at 100%; the status route appends `, software volume applied` below that so the label stays honest without disabling the feature. |
-| D5 | Windows exclusive mode | **Wanted, with the unavoidable cost minimized, not avoided.** Checked against Microsoft's own documentation: no WASAPI mode gives format-exact unmixed PCM without seizing the device — this is confirmed platform behaviour, not a gap. Mitigation: release the exclusive stream on `pause()` and on focus loss, not only on `stop()` (§7.2.1). |
+| D5 | Windows exclusive mode | **Confirmed final, 2026-12-06 ("use the recommended").** Checked against Microsoft's own documentation: no WASAPI mode gives format-exact unmixed PCM without seizing the device — confirmed platform behaviour, not a gap, so there is no "other way that doesn't do that." §7.2.1's mitigation (release the exclusive stream on `pause()` and on focus loss, not only on `stop()`) is Microsoft's own stated best practice for this exact situation, adopted exactly as documented, not a weaker approximation of it. No open question remains on D5. |
 | D6 | Rate change between tracks | **An explicit `Paused` state during the switch (§5/§8), not a hidden stall** — a `FormatChanging` event the UI can show, routed through the same pause/resume path a user-initiated pause already uses. |
 | D7 | Which hardware you will spike §9 on (DAC model, OS, PipeWire-or-plain-ALSA) | **Open.** A contributor, not necessarily you, will run the hardware test — required before §7.1/§7.2 are considered done; which contributor and which hardware is still unspecified. |
 
