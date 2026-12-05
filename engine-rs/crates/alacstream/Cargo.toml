@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bad-apple-core = { path = "../core" }
 bad-apple-mp4 = { path = "../mp4" }
 
 [dev-dependencies]

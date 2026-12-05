@@ -1,5 +1,5 @@
 use super::*;
-use bad_apple_mp4::{AudioSampleEntry, decode_box};
+use bad_apple_mp4::{AudioSampleEntry, Fragment, decode_box};
 use flate2::read::GzDecoder;
 use serde_json::Value;
 use std::io::{BufRead, Cursor};
@@ -191,6 +191,161 @@ fn transform_init_agrees_with_go() {
         bad.len(),
         cases.len(),
         bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
+fn fnv64(b: &[u8]) -> String {
+    let mut h = 14695981039346656037u64;
+    for &c in b {
+        h = (h ^ u64::from(c)).wrapping_mul(1099511628211);
+    }
+    format!("{}:{:x}", b.len(), h)
+}
+
+fn enc(f: &mut Fragment) -> (String, bool) {
+    match f.encode_to_vec() {
+        Ok(b) => (fnv64(&b), false),
+        Err(_) => (String::new(), true),
+    }
+}
+
+/// Go's ReadNextFragment, GetFullSamples, Encode and RemoveEncryptionBoxes on 1,800 generated fragments of one
+/// to eleven runs (the ALAC shape), with encryption boxes, stray boxes, a second fragment, flipped bytes and cuts.
+#[test]
+fn fragments_agree_with_go() {
+    let cases = load("fragments");
+    assert!(cases.len() > 1500, "fixture truncated: {}", cases.len());
+    let (mut bad, mut ok_frags, mut ok_samples) = (Vec::new(), 0, 0);
+    for c in &cases {
+        let input = unb64(&c["in"]);
+        let offset = c["offset"].as_u64().unwrap();
+        let tag = format!("{}@{offset}", hex(&input[..input.len().min(20)]));
+        let read = |input: &[u8]| read_next_fragment(&mut Cursor::new(input), offset);
+        let (kind, new_off) = match read(&input) {
+            Ok((Some(_), o)) => ("ok", o),
+            Ok((None, o)) => ("none", o),
+            Err((Error::Eof, o)) => ("error-eof", o),
+            Err((Error::UnexpectedEof, o)) => ("error-unexpected-eof", o),
+            Err((Error::Msg(_), o)) => ("error", o),
+        };
+        if kind != c["read"].as_str().unwrap() || new_off != c["new_off"].as_u64().unwrap() {
+            bad.push(format!(
+                "{tag}: read rust {kind}@{new_off}, go {}@{}",
+                c["read"], c["new_off"]
+            ));
+            continue;
+        }
+        if kind != "ok" {
+            continue;
+        }
+        ok_frags += 1;
+        let fresh = || read(&input).unwrap().0.unwrap();
+        let mut f = fresh();
+        if f.children.len() as u64 != c["n_children"].as_u64().unwrap_or(0) {
+            bad.push(format!("{tag}: {} children, go {}", f.children.len(), c["n_children"]));
+            continue;
+        }
+        let (e, err) = enc(&mut f);
+        if err != c["pre_err"].as_bool().unwrap_or(false) || (!err && e != c["pre_enc"].as_str().unwrap_or("")) {
+            bad.push(format!("{tag}: encode rust err={err}, go err={}", c["pre_err"]));
+            continue;
+        }
+        let track_id = fresh()
+            .moof()
+            .and_then(|m| m.traf())
+            .and_then(|t| t.tfhd())
+            .map_or(1, |t| t.track_id);
+        for set in c["samples"].as_array().unwrap() {
+            let trex_id = set["trex"].as_i64().unwrap();
+            if set["beyond"].as_bool().unwrap_or(false) {
+                // The fork read past the mdat's data into spare capacity here; this port refuses that.
+                continue;
+            }
+            let _ = track_id;
+            let mut f = fresh();
+            let trex = (trex_id >= 0).then(|| bad_apple_mp4::Trex {
+                default_sample_duration: 1024,
+                default_sample_size: 16,
+                ..bad_apple_mp4::Trex::create(trex_id as u32)
+            });
+            let got = f.get_full_samples(trex.as_ref());
+            let want_err = set["err"].as_bool().unwrap();
+            match (&got, want_err) {
+                (Err(_), true) => {}
+                (Ok(samples), false) => {
+                    let want = set["samples"].as_array().cloned().unwrap_or_default();
+                    let mdat = &f.mdat().unwrap().data;
+                    let mine: Vec<Value> = samples
+                        .iter()
+                        .map(|s| serde_json::json!({"Flags": s.sample.flags, "Dur": s.sample.dur, "Size": s.sample.size, "Cto": s.sample.composition_time_offset, "Time": s.decode_time, "Data": fnv64(&mdat[s.data.clone()])}))
+                        .collect();
+                    if mine != want {
+                        bad.push(format!(
+                            "{tag}: samples differ (trex {trex_id}): rust {} go {}",
+                            mine.len(),
+                            want.len()
+                        ));
+                        continue;
+                    }
+                    ok_samples += 1;
+                }
+                _ => {
+                    bad.push(format!(
+                        "{tag}: get_full_samples(trex {trex_id}) rust err={:?} go err={want_err}",
+                        got.as_ref().err()
+                    ));
+                    continue;
+                }
+            }
+            let (e, err) = enc(&mut f);
+            if err != set["post_err"].as_bool().unwrap_or(false)
+                || (!err && e != set["post_enc"].as_str().unwrap_or(""))
+            {
+                bad.push(format!(
+                    "{tag}: encode after samples rust err={err}, go err={}",
+                    set["post_err"]
+                ));
+            }
+        }
+        // Removing the encryption boxes, as DecryptFragment does.
+        let w = &c["removed"];
+        let mut f = fresh();
+        let (mut removed, mut pssh_size) = (0u64, 0u64);
+        if let Some(moof) = f.moof_mut() {
+            for traf in moof.trafs_mut() {
+                removed += traf.remove_encryption_boxes();
+            }
+            pssh_size = moof.remove_psshs().1;
+            removed += pssh_size;
+            for traf in moof.trafs_mut() {
+                for trun in traf.truns_mut() {
+                    trun.data_offset = trun.data_offset.wrapping_sub(removed as i32);
+                }
+            }
+        }
+        let (e, err) = enc(&mut f);
+        let want_err = w["err"].as_bool().unwrap();
+        if w["bytes"].as_u64().unwrap_or(0) != removed && !want_err
+            || w["pssh_size"].as_u64().unwrap_or(0) != pssh_size && !want_err
+            || err != want_err
+            || (!err && e != w["enc"].as_str().unwrap_or(""))
+        {
+            bad.push(format!(
+                "{tag}: removing encryption boxes: rust removed {removed} err={err}, go removed {} err={want_err}",
+                w["bytes"]
+            ));
+        }
+    }
+    assert!(
+        ok_frags > 500 && ok_samples > 1000,
+        "too few fragments ({ok_frags}) or sample sets ({ok_samples}) compared"
+    );
+    assert!(
+        bad.is_empty(),
+        "{} of {} cases differ; first ones:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
     );
 }
 

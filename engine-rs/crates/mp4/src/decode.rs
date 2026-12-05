@@ -52,6 +52,12 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
         b"sgpd" => crate::Sgpd::decode(sr).map(Box::Sgpd),
         b"saiz" => crate::Saiz::decode(h, sr).map(Box::Saiz),
         b"saio" => crate::Saio::decode(h, sr).map(Box::Saio),
+        b"moof" => crate::Moof::decode(h, start_pos, sr).map(Box::Moof),
+        b"mfhd" => crate::Mfhd::decode(sr).map(Box::Mfhd),
+        b"traf" => crate::Traf::decode(h, start_pos, sr).map(Box::Traf),
+        b"tfhd" => crate::Tfhd::decode(sr).map(Box::Tfhd),
+        b"tfdt" => crate::Tfdt::decode(sr).map(Box::Tfdt),
+        b"trun" => crate::Trun::decode(h, sr).map(Box::Trun),
         b"senc" => crate::Senc::decode(h, start_pos, sr).map(Box::Senc),
         n if AUDIO_ENTRIES.contains(&n) => AudioSampleEntry::decode(h, start_pos, sr).map(Box::Audio),
         _ => {

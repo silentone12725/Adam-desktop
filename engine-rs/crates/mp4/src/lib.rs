@@ -8,6 +8,7 @@
 
 mod crypto;
 mod decode;
+mod frag;
 mod framing;
 mod init;
 mod sr;
@@ -17,6 +18,13 @@ pub use crypto::{
     SubSamplePattern, Tenc, USE_SUB_SAMPLE_ENCRYPTION, decrypt_init,
 };
 pub use decode::decode_box;
+pub use frag::{
+    Fragment, FullSample, Mfhd, Moof, SYNC_SAMPLE_FLAGS, Sample, TFHD_BASE_DATA_OFFSET_PRESENT,
+    TFHD_DEFAULT_BASE_IS_MOOF, TFHD_DEFAULT_SAMPLE_DURATION_PRESENT, TFHD_DEFAULT_SAMPLE_FLAGS_PRESENT,
+    TFHD_DEFAULT_SAMPLE_SIZE_PRESENT, TFHD_SAMPLE_DESCRIPTION_INDEX_PRESENT, TRUN_DATA_OFFSET_PRESENT,
+    TRUN_FIRST_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_COMPOSITION_TIME_OFFSET_PRESENT, TRUN_SAMPLE_DURATION_PRESENT,
+    TRUN_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_SIZE_PRESENT, Tfdt, Tfhd, Traf, Trun,
+};
 pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Unknown, decode_header, read_full};
 pub use init::{
     AudioSampleEntry, InitSegment, Mdhd, Mdia, Minf, Moov, Mvex, Mvhd, Stbl, Stsd, Tkhd, Trak, Trex, create_empty_trak,
@@ -58,6 +66,12 @@ pub enum Box {
     Saiz(Saiz),
     Saio(Saio),
     Senc(Senc),
+    Moof(Moof),
+    Mfhd(Mfhd),
+    Traf(Traf),
+    Tfhd(Tfhd),
+    Tfdt(Tfdt),
+    Trun(Trun),
 }
 
 impl Box {
@@ -91,6 +105,12 @@ impl Box {
             Box::Saiz(_) => Fourcc(*b"saiz"),
             Box::Saio(_) => Fourcc(*b"saio"),
             Box::Senc(_) => Fourcc(*b"senc"),
+            Box::Moof(_) => Fourcc(*b"moof"),
+            Box::Mfhd(_) => Fourcc(*b"mfhd"),
+            Box::Traf(_) => Fourcc(*b"traf"),
+            Box::Tfhd(_) => Fourcc(*b"tfhd"),
+            Box::Tfdt(_) => Fourcc(*b"tfdt"),
+            Box::Trun(_) => Fourcc(*b"trun"),
         }
     }
 
@@ -124,6 +144,12 @@ impl Box {
             Box::Saiz(b) => b.size(),
             Box::Saio(b) => b.size(),
             Box::Senc(b) => b.size(),
+            Box::Moof(b) => b.size(),
+            Box::Mfhd(b) => b.size(),
+            Box::Traf(b) => b.size(),
+            Box::Tfhd(b) => b.size(),
+            Box::Tfdt(b) => b.size(),
+            Box::Trun(b) => b.size(),
         }
     }
 
@@ -157,6 +183,12 @@ impl Box {
             Box::Saiz(b) => b.encode(out),
             Box::Saio(b) => b.encode(out),
             Box::Senc(b) => b.encode(out),
+            Box::Moof(b) => b.encode(out),
+            Box::Mfhd(b) => b.encode(out),
+            Box::Traf(b) => b.encode(out),
+            Box::Tfhd(b) => b.encode(out),
+            Box::Tfdt(b) => b.encode(out),
+            Box::Trun(b) => b.encode(out),
         }
     }
 

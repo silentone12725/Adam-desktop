@@ -700,6 +700,366 @@ func encryptedInits() [][]byte {
 	return out
 }
 
+// ── fragments ───────────────────────────────────────────────────────────────────────────────
+
+func genTfhd(r *rand.Rand, trackID uint32) []byte {
+	flags := uint32(0x20000)
+	b := be32(trackID)
+	if r.Intn(5) == 0 {
+		flags |= 1
+		b = cat(b, be64(uint64(r.Intn(100))))
+	}
+	if r.Intn(3) == 0 {
+		flags |= 2
+		b = cat(b, be32(1))
+	}
+	if r.Intn(2) == 0 {
+		flags |= 8
+		b = cat(b, be32(uint32(1024*(1+r.Intn(4)))))
+	}
+	if r.Intn(3) == 0 {
+		flags |= 0x10
+		b = cat(b, be32(uint32(4*(1+r.Intn(8)))))
+	}
+	if r.Intn(3) == 0 {
+		flags |= 0x20
+		b = cat(b, be32(0x02000000))
+	}
+	return rawBox("tfhd", cat(vf(0, flags), b))
+}
+
+type trunSpec struct {
+	flags   uint32
+	version byte
+	samples [][4]uint32 // flags, dur, size, cto
+	first   uint32
+}
+
+func genTrun(r *rand.Rand, tfhdHasSize bool) trunSpec {
+	t := trunSpec{version: byte(r.Intn(2)), flags: 1}
+	if r.Intn(4) == 0 {
+		t.flags |= 4
+		t.first = 0x02000000
+	}
+	if r.Intn(2) == 0 {
+		t.flags |= 0x100
+	}
+	if r.Intn(4) != 0 || !tfhdHasSize {
+		t.flags |= 0x200
+	}
+	if r.Intn(3) == 0 {
+		t.flags |= 0x400
+	}
+	if r.Intn(4) == 0 {
+		t.flags |= 0x800
+	}
+	if r.Intn(10) == 0 {
+		t.flags &^= 1
+	}
+	n := r.Intn(18)
+	if r.Intn(4) == 0 {
+		n = 16
+	}
+	for i := 0; i < n; i++ {
+		t.samples = append(t.samples, [4]uint32{uint32(r.Intn(2)) * 0x02000000, uint32(1024 * (1 + r.Intn(3))), uint32(8 * (1 + r.Intn(6))), uint32(r.Intn(3))})
+	}
+	return t
+}
+
+func (t trunSpec) bytes(dataOffset int32) []byte {
+	b := cat(vf(t.version, t.flags), be32(uint32(len(t.samples))))
+	if t.flags&1 != 0 {
+		b = cat(b, be32(uint32(dataOffset)))
+	}
+	if t.flags&4 != 0 {
+		b = cat(b, be32(t.first))
+	}
+	for _, s := range t.samples {
+		if t.flags&0x100 != 0 {
+			b = cat(b, be32(s[1]))
+		}
+		if t.flags&0x200 != 0 {
+			b = cat(b, be32(s[2]))
+		}
+		if t.flags&0x400 != 0 {
+			b = cat(b, be32(s[0]))
+		}
+		if t.flags&0x800 != 0 {
+			b = cat(b, be32(s[3]))
+		}
+	}
+	return rawBox("trun", b)
+}
+
+func (t trunSpec) dataSize(defSize uint32) int {
+	n := 0
+	for _, s := range t.samples {
+		if t.flags&0x200 != 0 {
+			n += int(s[2])
+		} else {
+			n += int(defSize)
+		}
+	}
+	return n
+}
+
+// genFragment is a moof (mfhd, one traf with tfhd, tfdt, runs and maybe encryption boxes, maybe a pssh) and an mdat.
+func genFragment(r *rand.Rand) []byte {
+	trackID := uint32(1 + r.Intn(2))
+	tfhd := genTfhd(r, trackID)
+	tfhdHasSize := binary.BigEndian.Uint32(tfhd[8:])&0x10 != 0
+	var defSize uint32
+	if tfhdHasSize {
+		// the default size field is the last-but-optional one; recover it by parsing the flags again
+		flags := binary.BigEndian.Uint32(tfhd[8:]) & 0xffffff
+		off := 16
+		if flags&1 != 0 {
+			off += 8
+		}
+		if flags&2 != 0 {
+			off += 4
+		}
+		if flags&8 != 0 {
+			off += 4
+		}
+		defSize = binary.BigEndian.Uint32(tfhd[off:])
+	}
+	nTruns := []int{1, 1, 1, 2, 3, 11}[r.Intn(6)]
+	var truns []trunSpec
+	for i := 0; i < nTruns; i++ {
+		truns = append(truns, genTrun(r, tfhdHasSize))
+	}
+	tfdt := rawBox("tfdt", cat(vf(0, 0), be32(uint32(r.Intn(1e6)))))
+	if r.Intn(3) == 0 {
+		tfdt = rawBox("tfdt", cat(vf(1, 0), be64(uint64(r.Int63n(1<<40)))))
+	}
+	extras := [][]byte{}
+	if r.Intn(2) == 0 {
+		extras = append(extras, genSaiz(r), genSaio(r), genSenc(r))
+	}
+	if r.Intn(3) == 0 {
+		extras = append(extras, genSbgp(r), genSgpd(r))
+	}
+	build := func(off int32) []byte {
+		traf := cat(tfhd, tfdt)
+		o := off
+		for _, t := range truns {
+			traf = cat(traf, t.bytes(o))
+			o += int32(t.dataSize(defSize))
+		}
+		for _, e := range extras {
+			traf = cat(traf, e)
+		}
+		moof := cat(rawBox("mfhd", cat(vf(0, 0), be32(uint32(1+r.Intn(1000))))), rawBox("traf", traf))
+		if r.Intn(4) == 0 {
+			moof = cat(moof, genPssh(r))
+		}
+		return rawBox("moof", moof)
+	}
+	seed := r.Int63()
+	r2 := rand.New(rand.NewSource(seed))
+	_ = r2
+	probe := build(0)
+	moofSize := int32(len(probe))
+	// Rebuild with the real offsets; the random mfhd/pssh draws differ but the length is the same for mfhd, and a
+	// pssh changes it, so measure again until stable.
+	for i := 0; i < 3; i++ {
+		b := build(moofSize + 8)
+		if int32(len(b)) == moofSize {
+			probe = b
+			break
+		}
+		moofSize = int32(len(b))
+		probe = b
+	}
+	total := 0
+	for _, t := range truns {
+		total += t.dataSize(defSize)
+	}
+	total += r.Intn(8) - 2
+	if total < 0 {
+		total = 0
+	}
+	mdat := rawBox("mdat", randPayload(r, 0)[:0:0])
+	data := make([]byte, total)
+	r.Read(data)
+	mdat = rawBox("mdat", data)
+	out := cat(probe, mdat)
+	if r.Intn(6) == 0 {
+		out = cat(rawBox("free", []byte{1, 2, 3}), out)
+	}
+	if r.Intn(8) == 0 {
+		out = cat(rawBox("zzzz", []byte{9}), out)
+	}
+	if r.Intn(10) == 0 {
+		out = cat(out, genFragment(r))
+	}
+	return out
+}
+
+type sampleRec struct {
+	Flags, Dur, Size uint32
+	Cto              int32
+	Time             uint64
+	Data             string
+}
+
+type fragCase struct {
+	In      string      `json:"in"`
+	Offset  uint64      `json:"offset"`
+	Read    string      `json:"read"` // ok | none | error-eof | error-unexpected-eof | error
+	NewOff  uint64      `json:"new_off"`
+	NChild  int         `json:"n_children,omitempty"`
+	PreEnc  string      `json:"pre_enc,omitempty"`
+	PreErr  bool        `json:"pre_err,omitempty"`
+	Samples []sampleSet `json:"samples,omitempty"`
+	Removed *removedRec `json:"removed,omitempty"`
+}
+
+type sampleSet struct {
+	Trex    int         `json:"trex"` // -1 none, else the track ID
+	Err     bool        `json:"err"`
+	Beyond  bool        `json:"beyond,omitempty"` // a sample reaches past the mdat data, into spare capacity (zeros in the fork)
+	Samples []sampleRec `json:"samples,omitempty"`
+	PostEnc string      `json:"post_enc,omitempty"`
+	PostErr bool        `json:"post_err,omitempty"`
+}
+
+type removedRec struct {
+	Bytes    uint64 `json:"bytes"`
+	PsshSize uint64 `json:"pssh_size"`
+	Enc      string `json:"enc,omitempty"`
+	Err      bool   `json:"err"`
+}
+
+// fnv64 is a short stand-in for a sample's bytes.
+func fnv64(b []byte) string {
+	h := uint64(14695981039346656037)
+	for _, c := range b {
+		h = (h ^ uint64(c)) * 1099511628211
+	}
+	return fmt.Sprintf("%d:%x", len(b), h)
+}
+
+func safe(f func()) (panicked bool) {
+	defer func() {
+		if recover() != nil {
+			panicked = true
+		}
+	}()
+	f()
+	return false
+}
+
+func recordFragment(in []byte, offset uint64) fragCase {
+	c := fragCase{In: base64.StdEncoding.EncodeToString(in), Offset: offset}
+	read := func() (*mp4.Fragment, uint64, error) { return ReadNextFragment(bytes.NewReader(in), offset) }
+	frag, off, err := read()
+	c.NewOff = off
+	switch {
+	case err == io.EOF:
+		c.Read = "error-eof"
+		return c
+	case err != nil && errors.Is(err, io.ErrUnexpectedEOF):
+		c.Read = "error-unexpected-eof"
+		return c
+	case err != nil:
+		c.Read = "error"
+		return c
+	case frag == nil:
+		c.Read = "none"
+		return c
+	}
+	c.Read = "ok"
+	c.NChild = len(frag.Children)
+	enc := func(f *mp4.Fragment) (string, bool) {
+		var out string
+		var failed bool
+		if safe(func() {
+			var b bytes.Buffer
+			if err := f.Encode(&b); err != nil {
+				failed = true
+			} else {
+				out = fnv64(b.Bytes())
+			}
+		}) {
+			return "", true
+		}
+		return out, failed
+	}
+	f0, _, _ := read()
+	c.PreEnc, c.PreErr = enc(f0)
+
+	var trackID uint32 = 1
+	if f1, _, _ := read(); f1.Moof != nil && f1.Moof.Traf != nil && f1.Moof.Traf.Tfhd != nil {
+		trackID = f1.Moof.Traf.Tfhd.TrackID
+	}
+	for _, trexID := range []int{-1, int(trackID), 7} {
+		f, _, _ := read()
+		set := sampleSet{Trex: trexID}
+		var trex *mp4.TrexBox
+		if trexID >= 0 {
+			trex = mp4.CreateTrex(uint32(trexID))
+			trex.DefaultSampleDuration, trex.DefaultSampleSize = 1024, 16
+		}
+		var samples []mp4.FullSample
+		var gerr error
+		if safe(func() { samples, gerr = f.GetFullSamples(trex) }) || gerr != nil {
+			set.Err = true
+		} else {
+			for _, s := range samples {
+				if f.Mdat != nil && cap(f.Mdat.Data)-cap(s.Data)+len(s.Data) > len(f.Mdat.Data) {
+					set.Beyond = true
+				}
+				set.Samples = append(set.Samples, sampleRec{s.Flags, s.Dur, s.Size, s.CompositionTimeOffset, s.DecodeTime, fnv64(s.Data)})
+			}
+		}
+		set.PostEnc, set.PostErr = enc(f)
+		c.Samples = append(c.Samples, set)
+	}
+
+	f, _, _ := read()
+	rec := &removedRec{}
+	if safe(func() {
+		moof := f.Moof
+		var removed uint64
+		for _, traf := range moof.Trafs {
+			removed += traf.RemoveEncryptionBoxes()
+		}
+		_, rec.PsshSize = moof.RemovePsshs()
+		removed += rec.PsshSize
+		rec.Bytes = removed
+		for _, traf := range moof.Trafs {
+			for _, trun := range traf.Truns {
+				trun.DataOffset -= int32(removed)
+			}
+		}
+	}) {
+		rec.Err = true
+	} else {
+		rec.Enc, rec.Err = enc(f)
+	}
+	c.Removed = rec
+	return c
+}
+
+func fragmentStreams() [][]byte {
+	r := rand.New(rand.NewSource(20260406))
+	var out [][]byte
+	for i := 0; i < 450; i++ {
+		b := genFragment(r)
+		out = append(out, b)
+		if len(b) > 12 {
+			d := append([]byte(nil), b...)
+			if p := r.Intn(len(d)); !growsACount(b, p, byte(r.Intn(256))) {
+				d[p] = byte(r.Intn(256))
+			}
+			out = append(out, d, b[:r.Intn(len(b))])
+		}
+	}
+	return out
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -738,4 +1098,13 @@ func TestMP4CompatWrite(t *testing.T) {
 		}
 	}
 	gzJSONL(t, "transform", tr)
+
+	var fr []any
+	for i, b := range fragmentStreams() {
+		fr = append(fr, recordFragment(b, 0))
+		if i%3 == 0 { // the undamaged ones, read from a later position in a stream
+			fr = append(fr, recordFragment(b, 1000))
+		}
+	}
+	gzJSONL(t, "fragments", fr)
 }

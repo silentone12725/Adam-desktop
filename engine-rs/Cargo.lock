@@ -6,6 +6,7 @@ version = 4
 name = "bad-apple-alacstream"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-core",
  "bad-apple-mp4",
  "base64 0.22.1",
  "flate2",

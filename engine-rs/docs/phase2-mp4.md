@@ -47,3 +47,15 @@ strict size checks. For a top-level `trak`, `mdia`, `minf`, `stbl`, `stsd`, `mve
 children of a top-level sample entry) it instead reads children straight from the stream, which is more forgiving
 about a short or oversized body. The engine meets those boxes only inside `moov` (or `moof`, checked in chunk 4),
 so this port has the strict slice path only, and the oracle wraps `sinf` the way a stream has it.
+
+## Chunk 4 notes: fragments
+
+- `uuid`, `emsg` and `prft` boxes stay raw bytes (no engine path reads them); a PIFF `senc` inside a `uuid` box is
+  not recognised.
+- The fork slices sample data with `mdat.Data[lo:hi]`, which Go allows up to the slice's *capacity*, so a sample
+  that runs past the end of the `mdat` data reads spare zeroed capacity instead of failing. This port fails.
+  The oracle marks such cases and the test skips them.
+- `trun` and `moof` encoding where the fork panics (a `trun` with a data-offset flag and a zero offset, a `moof`
+  without a `traf`) return an error here.
+- `Fragment::encode` sets a single run's data offset to the size of the `moof` plus the `mdat` header, and leaves
+  several runs (the 11-run ALAC shape) alone, as the fork does.

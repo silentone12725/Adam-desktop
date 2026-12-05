@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 
-use bad_apple_mp4::{Box, DecryptTrackInfo, Error, InitSegment, Mvex, Trex, decrypt_init};
+use bad_apple_mp4::{Box, DecryptTrackInfo, Error, Fragment, InitSegment, Mvex, Trex, decrypt_init};
 
 /// Removes what is known to upset downstream players and muxers from an init segment.
 ///
@@ -85,6 +85,42 @@ pub fn read_init_segment(r: &mut impl Read) -> Result<(InitSegment, u64), (Error
         ));
     }
     Ok((init, offset))
+}
+
+/// Reads the next fragment: `moof` (and `emsg`, `prft`) boxes up to and including the `mdat`. `Ok((None, _))` is a
+/// clean end of the stream; a `moof` with no `mdat` after it means the stream was cut, not finished. Other boxes
+/// in between are ignored. Returns the offset after what was read, also with an error.
+pub fn read_next_fragment(r: &mut impl Read, mut offset: u64) -> Result<(Option<Fragment>, u64), (Error, u64)> {
+    let mut frag = Fragment::new();
+    loop {
+        let b = match bad_apple_mp4::decode_box(offset, r) {
+            Err(Error::Eof) => {
+                if !frag.children.is_empty() {
+                    return Err((Error::UnexpectedEof, offset));
+                }
+                return Ok((None, offset));
+            }
+            Err(e) => return Err((e, offset)),
+            Ok(b) => b,
+        };
+        offset += b.size();
+        match &b {
+            Box::Moof(_) => frag.add_child(b),
+            Box::Mdat(_) => {
+                frag.add_child(b);
+                break;
+            }
+            b if matches!(&b.typ().0, b"emsg" | b"prft") => frag.add_child(b.clone()),
+            b => bad_apple_core::vlog!("[WARN] ignoring box mid-stream type={}", b.typ()),
+        }
+    }
+    if frag.moof().is_none() {
+        return Err((
+            Error::Msg(format!("mdat without a preceding moof (box ends @ offset {offset})")),
+            offset,
+        ));
+    }
+    Ok((Some(frag), offset))
 }
 
 /// `FilterSbgpSgpd`: the children without the encryption-related `sbgp` and `sgpd` (grouping type `seam` or
