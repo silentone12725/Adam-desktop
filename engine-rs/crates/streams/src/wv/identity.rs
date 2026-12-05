@@ -132,8 +132,16 @@ pub fn persist_identity(dir: &Path, key: &str, cid: &[u8]) -> std::io::Result<()
 
 /// `InitConstants`: selects the identity and makes it the default.
 pub fn init_constants() -> Identity {
+    #[cfg(test)]
+    if let Some(l) = LOCATIONS_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return init_constants_in(&l);
+    }
     init_constants_in(&Locations::from_env())
 }
+
+/// Tests point the environment-driven selection at a directory of their own (the environment is process-wide).
+#[cfg(test)]
+pub(crate) static LOCATIONS_OVERRIDE: Mutex<Option<Locations>> = Mutex::new(None);
 
 pub fn init_constants_in(loc: &Locations) -> Identity {
     let _g = INIT.lock().unwrap_or_else(|e| e.into_inner());

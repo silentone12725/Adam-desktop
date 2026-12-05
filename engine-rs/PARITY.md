@@ -47,14 +47,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
 | engine/internal/safehttp | 5 | 0 | 4 | 1 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
-| engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
+| engine/utils/aacstream | 87 | 49 | 0 | 38 | 0 |
 | engine/utils/aacstream/cdm | 24 | 0 | 20 | 4 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 0 | 4 | 0 | 0 |
 | engine/utils/alacstream | 28 | 1 | 26 | 1 | 0 |
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1065 | 655 | 248 | 156 | 6 |
+| **all** | 1065 | 617 | 248 | 194 | 6 |
 
 ## Ledger
 
@@ -949,19 +949,19 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/vlog | TestPrintfIsSilentUnlessEnabled | Test | engine/internal/vlog/vlog_test.go:20 |  | open |  |  |
 | engine/utils/aacstream | BenchmarkImprovement07_PerFragmentLogging | Benchmark | engine/utils/aacstream/improvements_decision_test.go:159 | ── #7 Per-fragment debug logging overhead ── | open |  |  |
 | engine/utils/aacstream | FuzzMVLiveIndex | Fuzz | engine/utils/aacstream/mvindex_fuzz_test.go:19 | FuzzMVLiveIndex feeds arbitrary bytes (as FFmpeg output would arrive, split | open |  |  |
-| engine/utils/aacstream | TestAcquireKeyCollapsesConcurrentRequests | Test | engine/utils/aacstream/aacstream_license_test.go:194 |  | open |  |  |
-| engine/utils/aacstream | TestAcquireKeyDoesNotCacheFailures | Test | engine/utils/aacstream/aacstream_license_test.go:172 |  | open |  |  |
-| engine/utils/aacstream | TestAcquireKeyFetchesCachesAndRefreshes | Test | engine/utils/aacstream/aacstream_license_test.go:150 |  | open |  |  |
-| engine/utils/aacstream | TestAcquireKeyWaiterStopsWhenItsContextEnds | Test | engine/utils/aacstream/aacstream_license_test.go:223 |  | open |  |  |
-| engine/utils/aacstream | TestAfterRequestAcceptsValidResponse | Test | engine/utils/aacstream/ckc_test.go:31 |  | open |  |  |
-| engine/utils/aacstream | TestAfterRequestMarksARefusedLicence | Test | engine/utils/aacstream/aacstream_test.go:61 | A refused licence is reported with a sentinel so callers can tell a refusal from a request that failed in transit, | open |  |  |
-| engine/utils/aacstream | TestAfterRequestRejectsErrorCode | Test | engine/utils/aacstream/ckc_test.go:13 |  | open |  |  |
+| engine/utils/aacstream | TestAcquireKeyCollapsesConcurrentRequests | Test | engine/utils/aacstream/aacstream_license_test.go:194 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::simultaneous_opens_of_one_track_ask_apple_once |  |
+| engine/utils/aacstream | TestAcquireKeyDoesNotCacheFailures | Test | engine/utils/aacstream/aacstream_license_test.go:172 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::failures_are_not_cached |  |
+| engine/utils/aacstream | TestAcquireKeyFetchesCachesAndRefreshes | Test | engine/utils/aacstream/aacstream_license_test.go:150 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_key_is_fetched_cached_refreshed_and_refetched_after_invalidation |  |
+| engine/utils/aacstream | TestAcquireKeyWaiterStopsWhenItsContextEnds | Test | engine/utils/aacstream/aacstream_license_test.go:223 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_waiter_stops_when_its_own_context_ends |  |
+| engine/utils/aacstream | TestAfterRequestAcceptsValidResponse | Test | engine/utils/aacstream/ckc_test.go:31 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted |  |
+| engine/utils/aacstream | TestAfterRequestMarksARefusedLicence | Test | engine/utils/aacstream/aacstream_test.go:61 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_refused_licence_is_marked_and_keeps_its_message |  |
+| engine/utils/aacstream | TestAfterRequestRejectsErrorCode | Test | engine/utils/aacstream/ckc_test.go:13 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted |  |
 | engine/utils/aacstream | TestAudioTimescale | Test | engine/utils/aacstream/stream_fmp4_test.go:97 |  | open |  |  |
-| engine/utils/aacstream | TestAutoInvalidateOnDecryptFailure | Test | engine/utils/aacstream/key_cache_test.go:87 | TestAutoInvalidateOnDecryptFailure simulates the fairplayDecryptor.Decrypt path: | open |  |  |
-| engine/utils/aacstream | TestBeforeRequestSendsTrackParams | Test | engine/utils/aacstream/license_request_test.go:14 |  | open |  |  |
-| engine/utils/aacstream | TestBeforeRequestWithoutParamsErrors | Test | engine/utils/aacstream/license_request_test.go:31 |  | open |  |  |
-| engine/utils/aacstream | TestCacheKeyFor_Deterministic | Test | engine/utils/aacstream/key_cache_test.go:12 |  | open |  |  |
-| engine/utils/aacstream | TestCacheKeyFor_Distinct | Test | engine/utils/aacstream/key_cache_test.go:20 |  | open |  |  |
+| engine/utils/aacstream | TestAutoInvalidateOnDecryptFailure | Test | engine/utils/aacstream/key_cache_test.go:87 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it |  |
+| engine/utils/aacstream | TestBeforeRequestSendsTrackParams | Test | engine/utils/aacstream/license_request_test.go:14 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_licence_request_carries_the_track_parameters |  |
+| engine/utils/aacstream | TestBeforeRequestWithoutParamsErrors | Test | engine/utils/aacstream/license_request_test.go:31 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_request_without_parameters_is_an_error |  |
+| engine/utils/aacstream | TestCacheKeyFor_Deterministic | Test | engine/utils/aacstream/key_cache_test.go:12 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::cache_keys_are_deterministic_and_distinct |  |
+| engine/utils/aacstream | TestCacheKeyFor_Distinct | Test | engine/utils/aacstream/key_cache_test.go:20 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::cache_keys_are_deterministic_and_distinct |  |
 | engine/utils/aacstream | TestDecryptMP4StreamingErrors | Test | engine/utils/aacstream/stream_fmp4_test.go:302 |  | open |  |  |
 | engine/utils/aacstream | TestDecryptMP4StreamingLeavesVideoFragmentsUntouched | Test | engine/utils/aacstream/stream_fmp4_test.go:270 |  | open |  |  |
 | engine/utils/aacstream | TestDecryptMP4StreamingPassesUnencryptedAudioThrough | Test | engine/utils/aacstream/stream_fmp4_test.go:246 |  | open |  |  |
@@ -976,25 +976,25 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | TestDownloadSegmentsParallelStopsOnAWriterError | Test | engine/utils/aacstream/cache_disk_test.go:267 |  | open |  |  |
 | engine/utils/aacstream | TestFetchSegmentRejects200ForRange | Test | engine/utils/aacstream/segment_fetch_test.go:27 | A CDN that ignores Range returns the whole file with 200; that must not be | open |  |  |
 | engine/utils/aacstream | TestFragDurationTicks | Test | engine/utils/aacstream/stream_fmp4_test.go:114 |  | open |  |  |
-| engine/utils/aacstream | TestGetPSSHPreservesPaddedAndUnpaddedKID | Test | engine/utils/aacstream/aacstream_test.go:16 |  | open |  |  |
-| engine/utils/aacstream | TestGetPSSHRejectsInvalidKIDLength | Test | engine/utils/aacstream/aacstream_test.go:52 |  | open |  |  |
-| engine/utils/aacstream | TestGlobalCachesAndClear | Test | engine/utils/aacstream/cache_disk_test.go:147 |  | open |  |  |
-| engine/utils/aacstream | TestHelperDoesNothing | Test | engine/utils/aacstream/lazyinit_test.go:31 |  | open |  |  |
-| engine/utils/aacstream | TestHoldBackgroundIsBoundedAndNests | Test | engine/utils/aacstream/priority_test.go:52 |  | open |  |  |
-| engine/utils/aacstream | TestHoldBackgroundParksBackgroundButNotPriority | Test | engine/utils/aacstream/priority_test.go:20 |  | open |  |  |
-| engine/utils/aacstream | TestImportHasNoFilesystemSideEffects | Test | engine/utils/aacstream/lazyinit_test.go:13 | Importing the package must not create directories or read the user's files. The | open |  |  |
+| engine/utils/aacstream | TestGetPSSHPreservesPaddedAndUnpaddedKID | Test | engine/utils/aacstream/aacstream_test.go:16 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_pssh_keeps_padded_and_unpadded_key_ids |  |
+| engine/utils/aacstream | TestGetPSSHRejectsInvalidKIDLength | Test | engine/utils/aacstream/aacstream_test.go:52 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_key_id_of_the_wrong_length_is_refused_and_the_placeholder_becomes_zeros |  |
+| engine/utils/aacstream | TestGlobalCachesAndClear | Test | engine/utils/aacstream/cache_disk_test.go:147 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_global_caches_work_and_clearing_one_leaves_the_other |  |
+| engine/utils/aacstream | TestHelperDoesNothing | Test | engine/utils/aacstream/lazyinit_test.go:31 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used |  |
+| engine/utils/aacstream | TestHoldBackgroundIsBoundedAndNests | Test | engine/utils/aacstream/priority_test.go:52 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::holds_are_bounded_and_nest |  |
+| engine/utils/aacstream | TestHoldBackgroundParksBackgroundButNotPriority | Test | engine/utils/aacstream/priority_test.go:20 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_hold_parks_background_downloads_but_not_priority_ones |  |
+| engine/utils/aacstream | TestImportHasNoFilesystemSideEffects | Test | engine/utils/aacstream/lazyinit_test.go:13 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used |  |
 | engine/utils/aacstream | TestImprovement01_StreamsSeg0BeforeLaterSegmentsFinish | Test | engine/utils/aacstream/improvements_decision_test.go:30 | ── #1 Stream segment 0 immediately (already wired via DownloadMVSegmentsStreaming) ── | open |  |  |
 | engine/utils/aacstream | TestImprovement05_ArbitraryChunkBoundariesReassemble | Test | engine/utils/aacstream/improvements_decision_test.go:85 | ── #5 Arbitrary HTTP/pipe chunk boundaries are safe for a length-prefixed fMP4 ── | open |  |  |
 | engine/utils/aacstream | TestImprovement06_MoofByteOffsetIndexBuildable | Test | engine/utils/aacstream/improvements_decision_test.go:116 | ── #6 A time→byte-offset seek index is buildable from the remuxed stream ── | open |  |  |
-| engine/utils/aacstream | TestInvalidateKey_Idempotent | Test | engine/utils/aacstream/key_cache_test.go:56 |  | open |  |  |
-| engine/utils/aacstream | TestInvalidateKey_NoOpWhenAbsent | Test | engine/utils/aacstream/key_cache_test.go:51 |  | open |  |  |
-| engine/utils/aacstream | TestInvalidateKey_RemovesFromCache | Test | engine/utils/aacstream/key_cache_test.go:37 |  | open |  |  |
+| engine/utils/aacstream | TestInvalidateKey_Idempotent | Test | engine/utils/aacstream/key_cache_test.go:56 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent |  |
+| engine/utils/aacstream | TestInvalidateKey_NoOpWhenAbsent | Test | engine/utils/aacstream/key_cache_test.go:51 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent |  |
+| engine/utils/aacstream | TestInvalidateKey_RemovesFromCache | Test | engine/utils/aacstream/key_cache_test.go:37 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent |  |
 | engine/utils/aacstream | TestIsNoSencBox | Test | engine/utils/aacstream/stream_fmp4_test.go:407 |  | open |  |  |
-| engine/utils/aacstream | TestKeyCache_ConcurrentSafe | Test | engine/utils/aacstream/key_cache_test.go:109 |  | open |  |  |
-| engine/utils/aacstream | TestKeyCache_StoreAndLoad | Test | engine/utils/aacstream/key_cache_test.go:67 |  | open |  |  |
-| engine/utils/aacstream | TestKeyLRUEvictsLeastRecentlyUsed | Test | engine/utils/aacstream/keycache_test.go:9 |  | open |  |  |
-| engine/utils/aacstream | TestKeyLRUStaysBoundedUnderConcurrentUse | Test | engine/utils/aacstream/keycache_test.go:45 |  | open |  |  |
-| engine/utils/aacstream | TestKeyLRUStoreReplacesAndDeleteRemoves | Test | engine/utils/aacstream/keycache_test.go:31 |  | open |  |  |
+| engine/utils/aacstream | TestKeyCache_ConcurrentSafe | Test | engine/utils/aacstream/key_cache_test.go:109 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_key_cache_is_safe_under_concurrency |  |
+| engine/utils/aacstream | TestKeyCache_StoreAndLoad | Test | engine/utils/aacstream/key_cache_test.go:67 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it |  |
+| engine/utils/aacstream | TestKeyLRUEvictsLeastRecentlyUsed | Test | engine/utils/aacstream/keycache_test.go:9 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_key_lru_evicts_the_least_recently_used |  |
+| engine/utils/aacstream | TestKeyLRUStaysBoundedUnderConcurrentUse | Test | engine/utils/aacstream/keycache_test.go:45 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_key_lru_stays_bounded_under_concurrent_use |  |
+| engine/utils/aacstream | TestKeyLRUStoreReplacesAndDeleteRemoves | Test | engine/utils/aacstream/keycache_test.go:31 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_key_lru_replaces_and_deletes |  |
 | engine/utils/aacstream | TestKickMVSegmentBackgroundCachesAndDeduplicates | Test | engine/utils/aacstream/cache_disk_test.go:276 |  | open |  |  |
 | engine/utils/aacstream | TestKickMVSegmentBackgroundIgnoresBadResponses | Test | engine/utils/aacstream/cache_disk_test.go:304 |  | open |  |  |
 | engine/utils/aacstream | TestLicenseClientUsesTheSafeRedirectPolicy | Test | engine/utils/aacstream/license_client_test.go:9 |  | open |  |  |
@@ -1023,17 +1023,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | TestPlanDirectSeekPicksTargetFragment | Test | engine/utils/aacstream/direct_test.go:87 |  | open |  |  |
 | engine/utils/aacstream | TestReadInitSegment | Test | engine/utils/aacstream/stream_fmp4_test.go:195 |  | open |  |  |
 | engine/utils/aacstream | TestReadNextFragment | Test | engine/utils/aacstream/stream_fmp4_test.go:221 |  | open |  |  |
-| engine/utils/aacstream | TestRetryHelpers | Test | engine/utils/aacstream/aacstream_license_test.go:253 |  | open |  |  |
-| engine/utils/aacstream | TestSegmentCacheDetectsCorruption | Test | engine/utils/aacstream/cache_disk_test.go:59 |  | open |  |  |
-| engine/utils/aacstream | TestSegmentCacheDisabledAtZero | Test | engine/utils/aacstream/cache_disk_test.go:47 |  | open |  |  |
-| engine/utils/aacstream | TestSegmentCacheEvictsLeastRecentlyUsed | Test | engine/utils/aacstream/cache_disk_test.go:87 |  | open |  |  |
-| engine/utils/aacstream | TestSegmentCacheRoundTripAndCounters | Test | engine/utils/aacstream/cache_disk_test.go:24 |  | open |  |  |
-| engine/utils/aacstream | TestSegmentCacheWarmFromDisk | Test | engine/utils/aacstream/cache_disk_test.go:112 |  | open |  |  |
-| engine/utils/aacstream | TestSetMaxBytesClampsNegative | Test | engine/utils/aacstream/cache_setmax_test.go:5 |  | open |  |  |
-| engine/utils/aacstream | TestStableCacheKey | Test | engine/utils/aacstream/stablekey_test.go:8 | TestStableCacheKey verifies the download cache key is stable across Apple's | open |  |  |
-| engine/utils/aacstream | TestStableCacheKeyKeepsByteRange | Test | engine/utils/aacstream/segment_fetch_test.go:13 |  | open |  |  |
-| engine/utils/aacstream | TestWaitBackgroundHonoursCancellation | Test | engine/utils/aacstream/priority_test.go:76 |  | open |  |  |
-| engine/utils/aacstream | TestWarmLicensePoolDoesNotFailWithoutANetwork | Test | engine/utils/aacstream/aacstream_license_test.go:244 |  | open |  |  |
+| engine/utils/aacstream | TestRetryHelpers | Test | engine/utils/aacstream/aacstream_license_test.go:253 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_retry_helpers_stop_when_they_should |  |
+| engine/utils/aacstream | TestSegmentCacheDetectsCorruption | Test | engine/utils/aacstream/cache_disk_test.go:59 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::corruption_is_a_miss_and_the_file_is_deleted |  |
+| engine/utils/aacstream | TestSegmentCacheDisabledAtZero | Test | engine/utils/aacstream/cache_disk_test.go:47 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_zero_size_cache_stores_and_indexes_nothing |  |
+| engine/utils/aacstream | TestSegmentCacheEvictsLeastRecentlyUsed | Test | engine/utils/aacstream/cache_disk_test.go:87 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_least_recently_used_entry_is_evicted |  |
+| engine/utils/aacstream | TestSegmentCacheRoundTripAndCounters | Test | engine/utils/aacstream/cache_disk_test.go:24 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_segment_cache_round_trips_and_counts |  |
+| engine/utils/aacstream | TestSegmentCacheWarmFromDisk | Test | engine/utils/aacstream/cache_disk_test.go:112 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_restart_reindexes_the_files_and_removes_old_temp_files |  |
+| engine/utils/aacstream | TestSetMaxBytesClampsNegative | Test | engine/utils/aacstream/cache_setmax_test.go:5 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::a_negative_mv_cache_size_disables_it |  |
+| engine/utils/aacstream | TestStableCacheKey | Test | engine/utils/aacstream/stablekey_test.go:8 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges |  |
+| engine/utils/aacstream | TestStableCacheKeyKeepsByteRange | Test | engine/utils/aacstream/segment_fetch_test.go:13 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges |  |
+| engine/utils/aacstream | TestWaitBackgroundHonoursCancellation | Test | engine/utils/aacstream/priority_test.go:76 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::waiting_honours_cancellation |  |
+| engine/utils/aacstream | TestWarmLicensePoolDoesNotFailWithoutANetwork | Test | engine/utils/aacstream/aacstream_license_test.go:244 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::warming_the_pool_never_fails |  |
 | engine/utils/aacstream/cdm | TestCompatCDMWrite | Test | engine/utils/aacstream/cdm/compat_test.go:27 | Go writes the CDM fixture the Rust test replays | covered-by-another-test | wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open |  |
 | engine/utils/aacstream/cdm | TestCorruptIdentityFallsThroughToTheNextSource | Test | engine/utils/aacstream/cdm/identity_test.go:263 |  | ported | wv::identity_tests::a_corrupt_identity_falls_through_to_the_next_source |  |
 | engine/utils/aacstream/cdm | TestDumpWidevineDescriptor | Test | engine/utils/aacstream/cdm/descriptor_dump_test.go:17 | Go writes the descriptor the Rust build generates its messages from; decoding Go's requests and licences exercises it | covered-by-another-test | wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open |  |

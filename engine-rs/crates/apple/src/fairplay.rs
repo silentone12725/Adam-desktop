@@ -20,17 +20,8 @@ pub struct LicenseRequest {
 }
 
 /// `fairplay.ErrLicenceRefused`: the licence server refused the key. A video that fails with it is retried on a
-/// lower tier; look for it with [`bad_apple_core::is`].
-#[derive(Debug)]
-pub struct LicenceRefused;
-
-impl std::fmt::Display for LicenceRefused {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("licence refused")
-    }
-}
-
-impl std::error::Error for LicenceRefused {}
+/// lower tier; look for it with [`bad_apple_core::is`]. The type lives in `bad-apple-core` so the streams crate can produce it.
+pub use bad_apple_core::LicenceRefused;
 
 pub use bad_apple_core::cbcs::{CbcsDialer, Conn};
 

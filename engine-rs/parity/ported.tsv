@@ -405,3 +405,41 @@ engine/utils/aacstream/wvkey	TestGetKeyRejectsBadInit	ported	wvkey_tests::a_bad_
 engine/utils/aacstream/wvkey	TestGetKeyUsesTheHooksAndReturnsTheContentKey	ported	wvkey_tests::the_hooks_are_used_and_the_content_key_comes_back	
 engine/utils/aacstream/wvkey	TestGetKeyPostsTheRequestWithoutHooks	ported	wvkey_tests::without_hooks_the_request_is_posted_and_the_zero_iv_is_used	
 engine/utils/aacstream/wvkey	TestGetKeyPropagatesServerAndHookFailures	ported	wvkey_tests::server_and_hook_failures_propagate	
+engine/utils/aacstream	TestKeyLRUEvictsLeastRecentlyUsed	covered-by-another-test	aacstream::tests::the_key_lru_evicts_the_least_recently_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyLRUStoreReplacesAndDeleteRemoves	covered-by-another-test	aacstream::tests::the_key_lru_replaces_and_deletes	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyLRUStaysBoundedUnderConcurrentUse	covered-by-another-test	aacstream::tests::the_key_lru_stays_bounded_under_concurrent_use	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestCacheKeyFor_Distinct	covered-by-another-test	aacstream::tests::cache_keys_are_deterministic_and_distinct	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestCacheKeyFor_Deterministic	covered-by-another-test	aacstream::tests::cache_keys_are_deterministic_and_distinct	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_RemovesFromCache	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_NoOpWhenAbsent	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_Idempotent	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyCache_StoreAndLoad	covered-by-another-test	aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAutoInvalidateOnDecryptFailure	covered-by-another-test	aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyCache_ConcurrentSafe	covered-by-another-test	aacstream::tests::the_key_cache_is_safe_under_concurrency	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHoldBackgroundParksBackgroundButNotPriority	covered-by-another-test	aacstream::tests::a_hold_parks_background_downloads_but_not_priority_ones	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHoldBackgroundIsBoundedAndNests	covered-by-another-test	aacstream::tests::holds_are_bounded_and_nest	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestWaitBackgroundHonoursCancellation	covered-by-another-test	aacstream::tests::waiting_honours_cancellation	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheRoundTripAndCounters	covered-by-another-test	aacstream::tests::the_segment_cache_round_trips_and_counts	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheDisabledAtZero	covered-by-another-test	aacstream::tests::a_zero_size_cache_stores_and_indexes_nothing	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheDetectsCorruption	covered-by-another-test	aacstream::tests::corruption_is_a_miss_and_the_file_is_deleted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheEvictsLeastRecentlyUsed	covered-by-another-test	aacstream::tests::the_least_recently_used_entry_is_evicted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheWarmFromDisk	covered-by-another-test	aacstream::tests::a_restart_reindexes_the_files_and_removes_old_temp_files	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGlobalCachesAndClear	covered-by-another-test	aacstream::tests::the_global_caches_work_and_clearing_one_leaves_the_other	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSetMaxBytesClampsNegative	covered-by-another-test	aacstream::tests::a_negative_mv_cache_size_disables_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestImportHasNoFilesystemSideEffects	covered-by-another-test	aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHelperDoesNothing	covered-by-another-test	aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestStableCacheKey	covered-by-another-test	aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestStableCacheKeyKeepsByteRange	covered-by-another-test	aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGetPSSHPreservesPaddedAndUnpaddedKID	covered-by-another-test	aacstream::tests::the_pssh_keeps_padded_and_unpadded_key_ids	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGetPSSHRejectsInvalidKIDLength	covered-by-another-test	aacstream::tests::a_key_id_of_the_wrong_length_is_refused_and_the_placeholder_becomes_zeros	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestMarksARefusedLicence	covered-by-another-test	aacstream::tests::a_refused_licence_is_marked_and_keeps_its_message	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestRejectsErrorCode	covered-by-another-test	aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestAcceptsValidResponse	covered-by-another-test	aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestBeforeRequestSendsTrackParams	covered-by-another-test	aacstream::tests::the_licence_request_carries_the_track_parameters	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestBeforeRequestWithoutParamsErrors	covered-by-another-test	aacstream::tests::a_request_without_parameters_is_an_error	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyFetchesCachesAndRefreshes	covered-by-another-test	aacstream::tests::a_key_is_fetched_cached_refreshed_and_refetched_after_invalidation	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyDoesNotCacheFailures	covered-by-another-test	aacstream::tests::failures_are_not_cached	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyCollapsesConcurrentRequests	covered-by-another-test	aacstream::tests::simultaneous_opens_of_one_track_ask_apple_once	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyWaiterStopsWhenItsContextEnds	covered-by-another-test	aacstream::tests::a_waiter_stops_when_its_own_context_ends	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestWarmLicensePoolDoesNotFailWithoutANetwork	covered-by-another-test	aacstream::tests::warming_the_pool_never_fails	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestRetryHelpers	covered-by-another-test	aacstream::tests::the_retry_helpers_stop_when_they_should	behaviour ported from the Go test into the named Rust test

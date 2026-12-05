@@ -88,3 +88,17 @@ mod wrap_tests {
         assert!(!is::<std::fmt::Error>(&e));
     }
 }
+
+/// `aacstream.ErrLicenceRefused` (re-exported by `fairplay`): Apple's licence server answered with an error, refusing to
+/// grant the key (a quality tier this client may not play, say), as opposed to a request that failed in transit. Look for
+/// it with [`is`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LicenceRefused;
+
+impl std::fmt::Display for LicenceRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("error in license response")
+    }
+}
+
+impl std::error::Error for LicenceRefused {}
