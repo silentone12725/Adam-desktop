@@ -31,7 +31,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | 138 | 8 | 24 | 106 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
-| engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
+| engine/core/fairplay | 42 | 16 | 18 | 8 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
 | engine/core/hls | 39 | 0 | 34 | 3 | 2 |
 | engine/core/library | 26 | 26 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1060 | 704 | 206 | 144 | 6 |
+| **all** | 1060 | 678 | 224 | 152 | 6 |
 
 ## Ledger
 
@@ -677,18 +677,18 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/export | TestWindowsSafeName | Test | engine/core/export/template_test.go:21 |  | open |  |  |
 | engine/core/export | TestYearFromDate | Test | engine/core/export/export_test.go:238 |  | open |  |  |
 | engine/core/fairplay | TestAutoInvalidateOnDecryptFailure_Contract | Test | engine/core/fairplay/license_cache_test.go:33 | TestAutoInvalidateOnDecryptFailure_Contract documents the expected behaviour: | open |  |  |
-| engine/core/fairplay | TestCBCSIgnoresTagsAfterFirstContentKey | Test | engine/core/fairplay/cbcs_pipeline_test.go:310 | The first content key can arrive after several prefetch fragments. A later | open |  |  |
-| engine/core/fairplay | TestCBCSPipelineDecryptsPrefetchAndContentKeys | Test | engine/core/fairplay/cbcs_pipeline_test.go:262 |  | open |  |  |
-| engine/core/fairplay | TestCBCSSeekStartsMidTrackWithTheContentKey | Test | engine/core/fairplay/cbcs_pipeline_test.go:283 |  | open |  |  |
-| engine/core/fairplay | TestCBCSSourceFromPastEnd | Test | engine/core/fairplay/cbcs_keys_test.go:98 |  | open |  |  |
-| engine/core/fairplay | TestCBCSSource_CancelBeforeFirstAttempt | Test | engine/core/fairplay/cbcs_test.go:230 | TestCBCSSource_CancelBeforeFirstAttempt verifies that a pre-cancelled context | open |  |  |
-| engine/core/fairplay | TestCBCSSource_CancelDuringRetryBackoff | Test | engine/core/fairplay/cbcs_test.go:195 | TestCBCSSource_CancelDuringRetryBackoff verifies that cancelling the context | open |  |  |
-| engine/core/fairplay | TestCBCSSource_HTTP404IsError | Test | engine/core/fairplay/cbcs_test.go:260 | TestCBCSSource_HTTP404IsError verifies that a 404 response is treated as a | open |  |  |
-| engine/core/fairplay | TestCBCSSource_RetryOnHTTPFailure | Test | engine/core/fairplay/cbcs_test.go:169 | TestCBCSSource_RetryOnHTTPFailure verifies that Stream retries up to 3 times | open |  |  |
-| engine/core/fairplay | TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext | Test | engine/core/fairplay/cbcs_pipeline_test.go:328 | A key FairPlay cannot open must fail the stream, never pass ciphertext through. | open |  |  |
+| engine/core/fairplay | TestCBCSIgnoresTagsAfterFirstContentKey | Test | engine/core/fairplay/cbcs_pipeline_test.go:310 | the late-content-key case: later tags never reach the service | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
+| engine/core/fairplay | TestCBCSPipelineDecryptsPrefetchAndContentKeys | Test | engine/core/fairplay/cbcs_pipeline_test.go:262 | full stream through the prefetch and content keys: output bytes and keys opened equal Go's | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
+| engine/core/fairplay | TestCBCSSeekStartsMidTrackWithTheContentKey | Test | engine/core/fairplay/cbcs_pipeline_test.go:283 | seek cases: output bytes, actual start and keys opened equal Go's | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
+| engine/core/fairplay | TestCBCSSourceFromPastEnd | Test | engine/core/fairplay/cbcs_keys_test.go:98 |  | ported | cbcs_tests::a_seek_past_the_end_lands_on_the_last_segment |  |
+| engine/core/fairplay | TestCBCSSource_CancelBeforeFirstAttempt | Test | engine/core/fairplay/cbcs_test.go:230 | TestCBCSSource_CancelBeforeFirstAttempt verifies that a pre-cancelled context | ported | cbcs_tests::a_context_cancelled_before_the_first_attempt_ends_at_once |  |
+| engine/core/fairplay | TestCBCSSource_CancelDuringRetryBackoff | Test | engine/core/fairplay/cbcs_test.go:195 | TestCBCSSource_CancelDuringRetryBackoff verifies that cancelling the context | ported | cbcs_tests::cancelling_during_the_backoff_returns_promptly |  |
+| engine/core/fairplay | TestCBCSSource_HTTP404IsError | Test | engine/core/fairplay/cbcs_test.go:260 | TestCBCSSource_HTTP404IsError verifies that a 404 response is treated as a | ported | cbcs_tests::a_404_is_an_error_that_says_so |  |
+| engine/core/fairplay | TestCBCSSource_RetryOnHTTPFailure | Test | engine/core/fairplay/cbcs_test.go:169 | TestCBCSSource_RetryOnHTTPFailure verifies that Stream retries up to 3 times | ported | cbcs_tests::a_failing_download_is_attempted_exactly_three_times |  |
+| engine/core/fairplay | TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext | Test | engine/core/fairplay/cbcs_pipeline_test.go:328 | the unknown-key case fails with the same output prefix | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
 | engine/core/fairplay | TestDecryptStage_Integration | Test | engine/core/fairplay/fairplay_test.go:72 |  | open |  |  |
 | engine/core/fairplay | TestDecryptorErrorPropagation | Test | engine/core/fairplay/license_cache_test.go:45 | TestDecryptorErrorPropagation checks that io.Reader error plumbing does not | open |  |  |
-| engine/core/fairplay | TestEffectiveKeyURI | Test | engine/core/fairplay/cbcs_keys_test.go:11 |  | open |  |  |
+| engine/core/fairplay | TestEffectiveKeyURI | Test | engine/core/fairplay/cbcs_keys_test.go:11 |  | ported | cbcs_tests::effective_key_uri_is_the_last_declared_key |  |
 | engine/core/fairplay | TestFairplayDecryptorPassesClearFragmentsAndReportsGarbage | Test | engine/core/fairplay/license_wrappers_test.go:111 |  | open |  |  |
 | engine/core/fairplay | TestHLSMVVideoDirectSeekNeedsAnInitSegment | Test | engine/core/fairplay/license_wrappers_test.go:193 |  | open |  |  |
 | engine/core/fairplay | TestHLSMVVideoSourceStreamsSeeksAndTimes | Test | engine/core/fairplay/license_wrappers_test.go:166 |  | open |  |  |
@@ -698,25 +698,25 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/fairplay | TestLicenseRequest_Fields | Test | engine/core/fairplay/fairplay_test.go:24 |  | open |  |  |
 | engine/core/fairplay | TestNew_ReturnsProvider | Test | engine/core/fairplay/fairplay_test.go:17 |  | open |  |  |
 | engine/core/fairplay | TestPassthroughDecryptorKeepsEveryFragment | Test | engine/core/fairplay/license_wrappers_test.go:98 |  | open |  |  |
-| engine/core/fairplay | TestPatchAlacFragmentNormalisesTrackAndSequence | Test | engine/core/fairplay/cbcs_patch_test.go:79 | Apple's CDN varies TrackID and SampleDescriptionIndex between fragments, | open |  |  |
-| engine/core/fairplay | TestPatchAlacFragmentShiftsDataOffsetsWhenTfdtGrows | Test | engine/core/fairplay/cbcs_patch_test.go:59 | Upgrading tfdt to 64-bit grows the moof by 4 bytes; every trun's data offset | open |  |  |
-| engine/core/fairplay | TestPatchAlacFragmentSumsEveryTrun | Test | engine/core/fairplay/cbcs_patch_test.go:41 | ALAC moofs carry 11 truns (10×16 + 1×1 frames). The decode time must advance | open |  |  |
-| engine/core/fairplay | TestPatchAlacFragmentWithoutMoofIsANoOp | Test | engine/core/fairplay/cbcs_patch_test.go:91 |  | open |  |  |
-| engine/core/fairplay | TestPatchMoovDuration | Test | engine/core/fairplay/cbcs_patch_test.go:100 |  | open |  |  |
-| engine/core/fairplay | TestRefreshIfNeeded_IdleKeepsInProcessPipe | Test | engine/core/fairplay/drmconn_test.go:46 |  | open |  |  |
-| engine/core/fairplay | TestRefreshIfNeeded_IdleReconnectsSocketDialers | Test | engine/core/fairplay/drmconn_test.go:39 |  | open |  |  |
-| engine/core/fairplay | TestSendFragKeyArmsEachConnectionAfresh | Test | engine/core/fairplay/cbcs_keys_test.go:107 | The armed key belongs to one connection: a second run of the same source must handshake again. | open |  |  |
-| engine/core/fairplay | TestSendFragKeyStartsWithFragmentZeroKey | Test | engine/core/fairplay/cbcs_keys_test.go:49 |  | open |  |  |
-| engine/core/fairplay | TestSendKeyHandshakeBytes | Test | engine/core/fairplay/cbcs_keys_test.go:28 | A handshake on a fresh connection starts with the adamID length byte — | open |  |  |
+| engine/core/fairplay | TestPatchAlacFragmentNormalisesTrackAndSequence | Test | engine/core/fairplay/cbcs_patch_test.go:79 | tfhd track and sample description index and mfhd sequence: bytes equal Go's | covered-by-another-test | cbcs_tests::fragments_patch_the_way_go_patches_them |  |
+| engine/core/fairplay | TestPatchAlacFragmentShiftsDataOffsetsWhenTfdtGrows | Test | engine/core/fairplay/cbcs_patch_test.go:59 | tfdt v0 to v1 growth: patched bytes equal Go's | covered-by-another-test | cbcs_tests::fragments_patch_the_way_go_patches_them |  |
+| engine/core/fairplay | TestPatchAlacFragmentSumsEveryTrun | Test | engine/core/fairplay/cbcs_patch_test.go:41 | 400 recorded fragments incl. 11-run moofs: next decode time and bytes equal Go's | covered-by-another-test | cbcs_tests::fragments_patch_the_way_go_patches_them |  |
+| engine/core/fairplay | TestPatchAlacFragmentWithoutMoofIsANoOp | Test | engine/core/fairplay/cbcs_patch_test.go:91 |  | ported | cbcs_tests::patching_a_fragment_without_a_moof_changes_nothing |  |
+| engine/core/fairplay | TestPatchMoovDuration | Test | engine/core/fairplay/cbcs_patch_test.go:100 | 60 recorded init segments: patched bytes equal Go's | covered-by-another-test | cbcs_tests::the_moov_duration_is_patched_the_way_go_patches_it |  |
+| engine/core/fairplay | TestRefreshIfNeeded_IdleKeepsInProcessPipe | Test | engine/core/fairplay/drmconn_test.go:46 |  | ported | cbcs_tests::an_idle_in_process_pipe_is_kept |  |
+| engine/core/fairplay | TestRefreshIfNeeded_IdleReconnectsSocketDialers | Test | engine/core/fairplay/drmconn_test.go:39 |  | ported | cbcs_tests::an_idle_socket_connection_is_reconnected |  |
+| engine/core/fairplay | TestSendFragKeyArmsEachConnectionAfresh | Test | engine/core/fairplay/cbcs_keys_test.go:107 | The armed key belongs to one connection: a second run of the same source must handshake again. | ported | cbcs_tests::each_connection_is_armed_afresh |  |
+| engine/core/fairplay | TestSendFragKeyStartsWithFragmentZeroKey | Test | engine/core/fairplay/cbcs_keys_test.go:49 |  | ported | cbcs_tests::fragment_zero_sends_its_key_and_the_next_switches_away_from_the_sentinel |  |
+| engine/core/fairplay | TestSendKeyHandshakeBytes | Test | engine/core/fairplay/cbcs_keys_test.go:28 | A handshake on a fresh connection starts with the adamID length byte — | ported | cbcs_tests::a_handshake_is_the_wrappers_header_and_never_a_switch |  |
 | engine/core/fairplay | TestShouldEvictKey | Test | engine/core/fairplay/evict_test.go:11 |  | open |  |  |
 | engine/core/fairplay | TestShouldEvictKeyOnlyForDecryptFailures | Test | engine/core/fairplay/license_wrappers_test.go:43 |  | open |  |  |
 | engine/core/fairplay | TestSourcesStopOnCancel | Test | engine/core/fairplay/license_wrappers_test.go:204 |  | open |  |  |
-| engine/core/fairplay | TestStallDetector_ProgressResetsTimer | Test | engine/core/fairplay/cbcs_test.go:35 | TestStallDetector_ProgressResetsTimer verifies that reads of ≥256 bytes | open |  |  |
-| engine/core/fairplay | TestStallDetector_SmallReadsDoNotReset | Test | engine/core/fairplay/cbcs_test.go:123 | TestStallDetector_SmallReadsDoNotReset verifies that reads below the 256-byte | open |  |  |
-| engine/core/fairplay | TestStallDetector_TimerFires | Test | engine/core/fairplay/cbcs_test.go:61 | TestStallDetector_TimerFires verifies that the stall timer fires and cancels | open |  |  |
-| engine/core/fairplay | TestStallDetector_TimerNotStoppedOnEOF | Test | engine/core/fairplay/cbcs_test.go:90 | TestStallDetector_TimerNotStoppedOnEOF verifies the documented behavior: | open |  |  |
-| engine/core/fairplay | TestUpstreamKeyURIs | Test | engine/core/fairplay/cbcs_keys_test.go:78 | Like upstream, only the keys on segments 0 and 1 are used; later tags are ignored. | open |  |  |
-| engine/core/fairplay | TestWarmCBCSKeyOpensOnlyTrackKeys | Test | engine/core/fairplay/cbcs_patch_test.go:120 | WarmCBCSKey opens the track's key ahead of playback; the shared prefetch key | open |  |  |
+| engine/core/fairplay | TestStallDetector_ProgressResetsTimer | Test | engine/core/fairplay/cbcs_test.go:35 | TestStallDetector_ProgressResetsTimer verifies that reads of ≥256 bytes | ported | cbcs_tests::progress_restarts_the_stall_window |  |
+| engine/core/fairplay | TestStallDetector_SmallReadsDoNotReset | Test | engine/core/fairplay/cbcs_test.go:123 | TestStallDetector_SmallReadsDoNotReset verifies that reads below the 256-byte | ported | cbcs_tests::small_reads_do_not_restart_the_window |  |
+| engine/core/fairplay | TestStallDetector_TimerFires | Test | engine/core/fairplay/cbcs_test.go:61 | TestStallDetector_TimerFires verifies that the stall timer fires and cancels | ported | cbcs_tests::a_silent_body_times_out |  |
+| engine/core/fairplay | TestStallDetector_TimerNotStoppedOnEOF | Test | engine/core/fairplay/cbcs_test.go:90 | TestStallDetector_TimerNotStoppedOnEOF verifies the documented behavior: | ported | cbcs_tests::the_end_of_the_body_is_not_a_timeout |  |
+| engine/core/fairplay | TestUpstreamKeyURIs | Test | engine/core/fairplay/cbcs_keys_test.go:78 | Like upstream, only the keys on segments 0 and 1 are used; later tags are ignored. | ported | cbcs_tests::upstream_key_uris_ignore_tags_after_the_first_content_key |  |
+| engine/core/fairplay | TestWarmCBCSKeyOpensOnlyTrackKeys | Test | engine/core/fairplay/cbcs_patch_test.go:120 | WarmCBCSKey opens the track's key ahead of playback; the shared prefetch key | ported | cbcs_tests::warming_opens_only_track_keys |  |
 | engine/core/fairplay | TestWarmLicensePoolReturnsWhenCancelled | Test | engine/core/fairplay/license_wrappers_test.go:226 |  | open |  |  |
 | engine/core/ffmpeg | TestCollectWAVPathsNeedsAllEightChannels | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:317 |  | open |  |  |
 | engine/core/ffmpeg | TestEQFilterChainAndAppendEQ | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:97 |  | open |  |  |

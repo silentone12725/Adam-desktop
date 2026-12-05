@@ -324,6 +324,15 @@ impl Trun {
         self.flags & TRUN_SAMPLE_COMPOSITION_TIME_OFFSET_PRESENT != 0
     }
 
+    /// `Duration`: the decode time the run covers, from its per-sample durations or, when it has none, the default
+    /// times the sample count.
+    pub fn duration(&self, default_sample_duration: u32) -> u64 {
+        if !self.has_sample_duration() {
+            return u64::from(default_sample_duration) * u64::from(self.sample_count());
+        }
+        self.samples.iter().map(|s| u64::from(s.dur)).sum()
+    }
+
     pub fn sample_count(&self) -> u32 {
         self.samples.len() as u32
     }

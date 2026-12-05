@@ -112,6 +112,20 @@ version = "0.0.0"
 [[package]]
 name = "bad-apple-fairplay"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-alacstream",
+ "bad-apple-core",
+ "bad-apple-drm",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "aes",
+ "anyhow",
+ "base64 0.22.1",
+ "cbc",
+ "flate2",
+ "serde_json",
+]
 
 [[package]]
 name = "bad-apple-hls"

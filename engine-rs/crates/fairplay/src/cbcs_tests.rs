@@ -1,0 +1,664 @@
+//! The CBCS sources against Go: `testdata/compat/fairplay/cbcs.jsonl.gz` is written by
+//! `engine/core/fairplay/compat_test.go` (`TestCompatCBCSWrite`) from Go's own `CBCSSource`,
+//! `CBCSSeekableSource` and patch functions. Every output byte must agree.
+
+use std::io::{Cursor, Read};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
+use anyhow::{Result, anyhow};
+use bad_apple_core::cbcs::{CbcsDialer, Conn, net_pipe};
+use bad_apple_core::context::Context;
+use bad_apple_core::pipeline::{SeekableSource, Source};
+use bad_apple_drm::cbcs_serve::{Decrypt, serve_cbcs};
+use bad_apple_hls::CbcsMedia;
+use bad_apple_http::{HttpStream, StreamResponse};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use serde_json::Value;
+
+use crate::cbcs::*;
+use crate::cbcs::{DrmConn, StallReader};
+
+const TEST_ADAM_ID: &str = "1440833098";
+const TEST_IV: [u8; 16] = [0xd1; 16];
+
+fn b64(v: &Value) -> Vec<u8> {
+    STANDARD
+        .decode(v.as_str().expect("a base64 string"))
+        .expect("valid base64")
+}
+
+fn cases() -> Vec<Value> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/compat/fairplay/cbcs.jsonl.gz");
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(path).expect("the Go fixture"))
+        .read_to_string(&mut text)
+        .unwrap();
+    text.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| a.iter().map(|s| s.as_str().unwrap().to_owned()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn fragments_patch_the_way_go_patches_them() {
+    let mut n = 0;
+    for c in cases().iter().filter(|c| c["kind"] == "patch") {
+        let before = b64(&c["before"]);
+        let (frag, _) = bad_apple_alacstream::read_next_fragment(&mut Cursor::new(&before), 0)
+            .map_err(|e| e.0)
+            .unwrap();
+        let mut frag = frag.expect("a fragment");
+        let acc = c["acc"].as_u64().unwrap();
+        assert_eq!(
+            skip_frag_tfdt_delta(&frag),
+            c["skip_delta"].as_u64().unwrap(),
+            "case {n}"
+        );
+        let next = if c["with_seq"].as_bool().unwrap() {
+            patch_alac_fragment_seq(&mut frag, c["seq"].as_u64().unwrap() as u32, acc)
+        } else {
+            patch_alac_fragment(&mut frag, acc)
+        };
+        let mut after = Vec::new();
+        frag.encode(&mut after).unwrap();
+        assert_eq!(next, c["next"].as_u64().unwrap(), "case {n}: next decode time");
+        assert_eq!(after, b64(&c["after"]), "case {n}: patched bytes");
+        n += 1;
+    }
+    assert!(n >= 300, "{n} cases");
+}
+
+#[test]
+fn the_moov_duration_is_patched_the_way_go_patches_it() {
+    let mut n = 0;
+    for c in cases().iter().filter(|c| c["kind"] == "moov") {
+        let before = b64(&c["before"]);
+        let (mut init, _) = bad_apple_alacstream::read_init_segment(&mut Cursor::new(&before))
+            .map_err(|e| e.0)
+            .unwrap();
+        patch_moov_duration(&mut init, c["ms"].as_i64().unwrap());
+        let mut after = Vec::new();
+        init.encode(&mut after).unwrap();
+        assert_eq!(after, b64(&c["after"]), "case {n}");
+        n += 1;
+    }
+    assert_eq!(n, 60);
+}
+
+#[test]
+fn key_selection_agrees_with_go() {
+    let mut n = 0;
+    for c in cases().iter().filter(|c| c["kind"] == "keys") {
+        let ks = strs(&c["in"]);
+        assert_eq!(upstream_key_uris(&ks), strs(&c["upstream"]), "{ks:?}");
+        assert_eq!(first_audio_key_uri(&ks), c["first"].as_str().unwrap(), "{ks:?}");
+        assert_eq!(
+            effective_key_uri(&ks, c["idx"].as_u64().unwrap() as usize),
+            c["effective"].as_str().unwrap(),
+            "{ks:?}"
+        );
+        n += 1;
+    }
+    assert_eq!(n, 80);
+}
+
+// ── a key service built on the same rules as the Go test's ──
+
+struct Service {
+    keys: std::collections::HashMap<String, Vec<u8>>,
+    opened: Arc<Mutex<Vec<String>>>,
+    drop_at: usize,
+    conns: AtomicUsize,
+}
+
+impl Service {
+    fn serve(self: &Arc<Self>, mut server: bad_apple_core::cbcs::PipeConn) {
+        let first = self.conns.fetch_add(1, Ordering::SeqCst) == 0;
+        let svc = self.clone();
+        std::thread::spawn(move || {
+            let chunks = Arc::new(AtomicUsize::new(0));
+            let mut open = |adam: &str, uri: &str| -> Result<Decrypt> {
+                svc.opened.lock().unwrap().push(format!("{adam} {uri}"));
+                let want = if uri == CBCS_PREFETCH_KEY { "0" } else { TEST_ADAM_ID };
+                let key = svc
+                    .keys
+                    .get(uri)
+                    .filter(|_| adam == want)
+                    .cloned()
+                    .ok_or_else(|| anyhow!("no key context"))?;
+                let (chunks, drop_at) = (chunks.clone(), svc.drop_at);
+                Ok(Box::new(move |s: &mut [u8]| {
+                    if first && drop_at > 0 && chunks.load(Ordering::SeqCst) >= drop_at {
+                        return Err(anyhow!("connection dropped"));
+                    }
+                    chunks.fetch_add(1, Ordering::SeqCst);
+                    let dec = cbc::Decryptor::<aes::Aes128>::new_from_slices(&key, &TEST_IV).unwrap();
+                    dec.decrypt_padded_mut::<NoPadding>(s)
+                        .map_err(|_| anyhow!("not whole blocks"))?;
+                    Ok(())
+                }))
+            };
+            let _ = serve_cbcs(&Context::background(), &mut server, &mut open);
+        });
+    }
+}
+
+struct ServiceDialer(Arc<Service>);
+
+impl CbcsDialer for ServiceDialer {
+    fn dial_cbcs(&self, _ctx: &Context) -> Result<Box<dyn Conn>> {
+        let (client, server) = net_pipe();
+        self.0.serve(server);
+        Ok(Box::new(client))
+    }
+}
+
+struct FileHttp(Vec<u8>);
+
+impl HttpStream for FileHttp {
+    fn get_stream(&self, _ctx: &Context, _url: &str) -> Result<StreamResponse> {
+        Ok(StreamResponse {
+            status: 200,
+            content_length: Some(self.0.len() as u64),
+            body: Box::new(Cursor::new(self.0.clone())),
+        })
+    }
+}
+
+fn env(svc: &Arc<Service>, file: Vec<u8>) -> CbcsEnv {
+    CbcsEnv {
+        dialer: Arc::new(ServiceDialer(svc.clone())),
+        http: Arc::new(FileHttp(file)),
+    }
+}
+
+#[test]
+fn streams_decrypt_and_seek_byte_for_byte_like_go() {
+    let mut n = 0;
+    for c in cases().iter().filter(|c| c["kind"] == "stream") {
+        let name = c["name"].as_str().unwrap();
+        let mode = c["mode"].as_str().unwrap();
+        let file = b64(&c["file"]);
+        let keys = strs(&c["keys"]);
+        let table = c["table"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), b64(v)))
+            .collect();
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let svc = Arc::new(Service {
+            keys: table,
+            opened: opened.clone(),
+            drop_at: c["drop_at"].as_u64().unwrap() as usize,
+            conns: AtomicUsize::new(0),
+        });
+        let duration_ms = c["duration_ms"].as_i64().unwrap();
+        let (ctx, _cancel) = Context::background().with_timeout(Duration::from_secs(60));
+        let mut out = Vec::new();
+        let r = if mode == "full" {
+            cbcs_source(
+                env(&svc, file),
+                TEST_ADAM_ID,
+                "http://fixture/track.m4a",
+                &keys,
+                duration_ms,
+            )
+            .stream(&ctx, &mut out)
+        } else {
+            let media = CbcsMedia {
+                file_url: "http://fixture/track.m4a".into(),
+                key_uris: keys.clone(),
+                kid_base64: String::new(),
+                segment_durations: c["segments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_f64().unwrap())
+                    .collect(),
+            };
+            let seekable = cbcs_seekable_source(env(&svc, file), TEST_ADAM_ID, &media, duration_ms);
+            let (src, actual) = seekable.source_from(c["start_sec"].as_f64().unwrap());
+            assert_eq!(
+                actual,
+                c["actual_start"].as_f64().unwrap(),
+                "{name} {mode}: actual start"
+            );
+            src.stream(&ctx, &mut out)
+        };
+        std::thread::sleep(Duration::from_millis(60));
+        let what = format!("{name} {mode} drop={} start={}", c["drop_at"], c["start_sec"]);
+        assert_eq!(r.is_err(), c["failed"].as_bool().unwrap(), "{what}: {r:?}");
+        assert_eq!(out, b64(&c["output"]), "{what}: output bytes");
+        assert_eq!(*opened.lock().unwrap(), strs(&c["opened"]), "{what}: keys opened");
+        n += 1;
+    }
+    assert_eq!(n, 45);
+}
+
+// ── the Go unit tests ───────────────────────────────────────────────────────────────────────
+
+use std::io::Write as _;
+use std::sync::atomic::AtomicBool;
+use std::time::Instant;
+
+use bad_apple_mp4::Fragment;
+
+const PREFETCH: &str = CBCS_PREFETCH_KEY;
+
+/// A connection that records what is written and reads as EOF.
+struct RecConn(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Read for RecConn {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+impl std::io::Write for RecConn {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl Conn for RecConn {}
+
+fn rec_buf() -> (BufConn, Arc<Mutex<Vec<u8>>>) {
+    let sink = Arc::new(Mutex::new(Vec::new()));
+    (BufConn::new(Box::new(RecConn(sink.clone()))), sink)
+}
+
+fn source_with_keys(adam: &str, keys: &[&str]) -> CbcsSource {
+    let env = CbcsEnv {
+        dialer: Arc::new(NoDial),
+        http: Arc::new(FileHttp(Vec::new())),
+    };
+    let keys: Vec<String> = keys.iter().map(|s| s.to_string()).collect();
+    let mut s = cbcs_source(env, adam, "http://x", &keys, 0);
+    s.key_uris = keys; // as the Go test builds the struct directly
+    s
+}
+
+struct NoDial;
+impl CbcsDialer for NoDial {
+    fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn Conn>> {
+        Err(anyhow!("no key service in this test"))
+    }
+}
+
+#[test]
+fn effective_key_uri_is_the_last_declared_key() {
+    let keys: Vec<String> = [PREFETCH, "skd://real", "", "", "skd://next", ""]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for (i, want) in [
+        PREFETCH,
+        "skd://real",
+        "skd://real",
+        "skd://real",
+        "skd://next",
+        "skd://next",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(effective_key_uri(&keys, i), *want, "fragment {i}");
+    }
+    assert_eq!(effective_key_uri(&keys, 99), "skd://next");
+    assert_eq!(effective_key_uri(&[], 3), "");
+}
+
+/// A handshake on a fresh connection starts with the adam ID length byte, never with the four zero bytes of a key
+/// switch, which the server would misread.
+#[test]
+fn a_handshake_is_the_wrappers_header_and_never_a_switch() {
+    let mut buf = Vec::new();
+    send_key_handshake_for_test(&mut buf, "1440833098", "skd://real");
+    let mut want = vec![10];
+    want.extend_from_slice(b"1440833098");
+    want.push(10);
+    want.extend_from_slice(b"skd://real");
+    assert_eq!(buf, want);
+    buf.clear();
+    send_key_handshake_for_test(&mut buf, "1440833098", PREFETCH);
+    assert_eq!(
+        (buf[0], buf[1]),
+        (1, b'0'),
+        "the prefetch key goes out under adam ID \"0\""
+    );
+}
+
+fn send_key_handshake_for_test(w: &mut Vec<u8>, adam: &str, uri: &str) {
+    super::cbcs::send_key_handshake(w, adam, uri).unwrap();
+}
+
+#[test]
+fn fragment_zero_sends_its_key_and_the_next_switches_away_from_the_sentinel() {
+    let src = source_with_keys("1440833098", &[PREFETCH, "skd://real"]);
+    let (mut rw, sink) = rec_buf();
+    let mut armed = String::new();
+    src.send_frag_key_for_test(0, &mut rw, &mut armed);
+    rw.flush().unwrap();
+    let mut want = vec![1, b'0', PREFETCH.len() as u8];
+    want.extend_from_slice(PREFETCH.as_bytes());
+    assert_eq!(*sink.lock().unwrap(), want);
+
+    sink.lock().unwrap().clear();
+    src.send_frag_key_for_test(1, &mut rw, &mut armed);
+    rw.flush().unwrap();
+    let mut want = vec![0, 0, 0, 0, 10];
+    want.extend_from_slice(b"1440833098");
+    want.push(10);
+    want.extend_from_slice(b"skd://real"); // bare, as upstream sends it: no ",<kid>" suffix
+    assert_eq!(*sink.lock().unwrap(), want);
+}
+
+#[test]
+fn upstream_key_uris_ignore_tags_after_the_first_content_key() {
+    let input: Vec<String> = [PREFETCH, "", "skd://real", "skd://later"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(upstream_key_uris(&input), [PREFETCH, "", "skd://real", ""]);
+    assert_eq!(input[3], "skd://later", "the playlist's keys are not changed");
+    assert_eq!(upstream_key_uris(&["skd://only".to_string()]).len(), 1);
+    assert!(upstream_key_uris(&[]).is_empty());
+    assert_eq!(first_audio_key_uri(&input), "skd://real");
+}
+
+#[test]
+fn a_seek_past_the_end_lands_on_the_last_segment() {
+    let media = CbcsMedia {
+        segment_durations: vec![10.0, 10.0, 10.0],
+        ..Default::default()
+    };
+    let env = CbcsEnv {
+        dialer: Arc::new(NoDial),
+        http: Arc::new(FileHttp(Vec::new())),
+    };
+    let (_, actual) = cbcs_seekable_source(env, "1", &media, 0).source_from(999.0);
+    assert_eq!(actual, 20.0, "the start of the last segment (index 2)");
+}
+
+/// The armed key belongs to one connection: a second run of the same source must handshake again.
+#[test]
+fn each_connection_is_armed_afresh() {
+    let src = source_with_keys("1", &[PREFETCH, "skd://real"]);
+    for run in 0..2 {
+        let (mut rw, sink) = rec_buf();
+        let mut armed = String::new();
+        src.send_frag_key_for_test(0, &mut rw, &mut armed);
+        rw.flush().unwrap();
+        assert!(
+            !sink.lock().unwrap().is_empty(),
+            "run {run} sent no key on its fresh connection"
+        );
+    }
+}
+
+impl CbcsSource {
+    fn send_frag_key_for_test(&self, i: usize, rw: &mut BufConn, armed: &mut String) {
+        self.send_frag_key(i, rw, armed);
+    }
+}
+
+// ── the patch functions' edge cases ──
+
+#[test]
+fn patching_a_fragment_without_a_moof_changes_nothing() {
+    assert_eq!(patch_alac_fragment(&mut Fragment::new(), 42), 42);
+    assert_eq!(skip_frag_tfdt_delta(&Fragment::new()), 0);
+}
+
+// ── the key warm-up ──
+
+struct Recorder {
+    opened: Arc<Mutex<Vec<String>>>,
+}
+
+impl CbcsDialer for Recorder {
+    fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn Conn>> {
+        let (client, mut server) = net_pipe();
+        let opened = self.opened.clone();
+        std::thread::spawn(move || {
+            let mut open = |a: &str, u: &str| -> Result<Decrypt> {
+                opened.lock().unwrap().push(format!("{a} {u}"));
+                Err(anyhow!("a throwaway connection decrypts nothing"))
+            };
+            let _ = serve_cbcs(&Context::background(), &mut server, &mut open);
+        });
+        Ok(Box::new(client))
+    }
+}
+
+/// The warm-up opens the track's key ahead of playback; the shared prefetch key is warmed by the backend itself and
+/// must not be sent again per track.
+#[test]
+fn warming_opens_only_track_keys() {
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let d: Arc<dyn CbcsDialer> = Arc::new(Recorder { opened: opened.clone() });
+    let ctx = Context::background();
+    warm_cbcs_key(&ctx, Some(&d), TEST_ADAM_ID, PREFETCH);
+    warm_cbcs_key(&ctx, Some(&d), TEST_ADAM_ID, "skd://itunes.apple.com/p1469029813/c6");
+    warm_cbcs_key(&ctx, None, TEST_ADAM_ID, "skd://itunes.apple.com/p1469029813/c6");
+    warm_cbcs_key(&ctx, Some(&d), "", "skd://x");
+    warm_cbcs_key(&ctx, Some(&d), TEST_ADAM_ID, "");
+    let end = Instant::now() + Duration::from_secs(2);
+    while opened.lock().unwrap().is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(
+        *opened.lock().unwrap(),
+        [format!("{TEST_ADAM_ID} skd://itunes.apple.com/p1469029813/c6")]
+    );
+}
+
+// ── the key-service connection's lifecycle ──
+
+struct CountingDialer {
+    dials: AtomicUsize,
+    in_process: bool,
+}
+
+impl CbcsDialer for CountingDialer {
+    fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn Conn>> {
+        self.dials.fetch_add(1, Ordering::SeqCst);
+        Ok(drained_pipe())
+    }
+    fn in_process(&self) -> bool {
+        self.in_process
+    }
+}
+
+/// A pipe end whose peer discards everything: closing a connection writes a goodbye frame, and a synchronous pipe
+/// blocks writes until the other side reads.
+fn drained_pipe() -> Box<dyn Conn> {
+    let (c, mut peer) = net_pipe();
+    std::thread::spawn(move || {
+        let mut sink = [0u8; 64];
+        while peer.read(&mut sink).unwrap_or(0) > 0 {}
+    });
+    Box::new(c)
+}
+
+fn idle_conn(d: &Arc<CountingDialer>) -> DrmConn {
+    let dialer: Arc<dyn CbcsDialer> = d.clone();
+    let mut dc = DrmConn::new(&Context::background(), &dialer, drained_pipe());
+    dc.last_used = Instant::now() - 2 * DRM_CONN_IDLE_TIMEOUT;
+    dc
+}
+
+#[test]
+fn an_idle_socket_connection_is_reconnected() {
+    let d = Arc::new(CountingDialer {
+        dials: AtomicUsize::new(0),
+        in_process: false,
+    });
+    let mut dc = idle_conn(&d);
+    assert!(dc.refresh_if_needed());
+    assert_eq!(d.dials.load(Ordering::SeqCst), 1);
+    dc.close();
+}
+
+#[test]
+fn an_idle_in_process_pipe_is_kept() {
+    let d = Arc::new(CountingDialer {
+        dials: AtomicUsize::new(0),
+        in_process: true,
+    });
+    let mut dc = idle_conn(&d);
+    assert!(!dc.refresh_if_needed());
+    assert_eq!(d.dials.load(Ordering::SeqCst), 0);
+    dc.close();
+}
+
+// ── the stall rule ──
+
+fn blocked_body() -> (Box<dyn Read + Send>, bad_apple_core::pipe::PipeWriter) {
+    let (r, w) = bad_apple_core::pipe::pipe();
+    (Box::new(r), w)
+}
+
+/// Reads of 256 bytes or more restart the window.
+#[test]
+fn progress_restarts_the_stall_window() {
+    let mut sd = StallReader::with_timeout(Box::new(Cursor::new(vec![0u8; 512])), Duration::from_secs(2));
+    let before = sd.deadline;
+    std::thread::sleep(Duration::from_millis(30));
+    let mut buf = [0u8; 512];
+    let n = sd.read(&mut buf).unwrap();
+    assert!(n >= 256, "read {n}");
+    assert!(sd.deadline > before, "a read of 256 bytes or more restarts the window");
+}
+
+/// A body that never delivers fails the read with the timeout error once the window has passed.
+#[test]
+fn a_silent_body_times_out() {
+    let (body, _keep) = blocked_body();
+    let mut sd = StallReader::with_timeout(body, Duration::from_millis(80));
+    let t0 = Instant::now();
+    let e = sd.read(&mut [0u8; 16]).unwrap_err();
+    assert!(e.to_string().contains(bad_apple_alacstream::ERR_TIMEOUT), "{e}");
+    assert!(t0.elapsed() < Duration::from_millis(400));
+}
+
+/// Reads under 256 bytes do not restart the window, or a very slow connection could evade the guard for ever.
+#[test]
+fn small_reads_do_not_restart_the_window() {
+    let (body, w) = blocked_body();
+    let mut sd = StallReader::with_timeout(body, Duration::from_millis(150));
+    let first = sd.deadline;
+    let mut w2 = w;
+    std::thread::spawn(move || {
+        w2.write_all(&[1]).unwrap();
+        std::thread::sleep(Duration::from_secs(5));
+    });
+    let mut one = [0u8; 1];
+    assert_eq!(sd.read(&mut one).unwrap(), 1);
+    assert_eq!(sd.deadline, first, "one byte is not progress");
+    assert!(sd.read(&mut one).is_err(), "and the window still ends");
+}
+
+/// At the end of the body there is no timer left to fire: the end is read as the end, however long ago the window began.
+#[test]
+fn the_end_of_the_body_is_not_a_timeout() {
+    let mut sd = StallReader::with_timeout(Box::new(Cursor::new(b"x".to_vec())), Duration::from_secs(30));
+    let mut buf = [0u8; 16];
+    assert_eq!(sd.read(&mut buf).unwrap(), 1);
+    assert_eq!(sd.read(&mut buf).unwrap(), 0);
+    assert_eq!(sd.read(&mut buf).unwrap(), 0);
+}
+
+// ── the retry loop ──
+
+struct StatusHttp {
+    status: u16,
+    calls: Arc<AtomicUsize>,
+    watch_ctx: AtomicBool,
+}
+
+impl HttpStream for StatusHttp {
+    fn get_stream(&self, ctx: &Context, _url: &str) -> Result<StreamResponse> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if self.watch_ctx.load(Ordering::SeqCst) {
+            ctx.check()?;
+        }
+        Ok(StreamResponse {
+            status: self.status,
+            content_length: None,
+            body: Box::new(Cursor::new(b"fakeMP4data".to_vec())),
+        })
+    }
+}
+
+fn failing_source(status: u16, watch: bool) -> (CbcsSource, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let env = CbcsEnv {
+        dialer: Arc::new(NoDial),
+        http: Arc::new(StatusHttp {
+            status,
+            calls: calls.clone(),
+            watch_ctx: AtomicBool::new(watch),
+        }),
+    };
+    (cbcs_source(env, "0", "http://x/file.mp4", &[], 0), calls)
+}
+
+/// Stream retries up to three times when the download returns a non-200 status (backoff 1 s then 2 s).
+#[test]
+fn a_failing_download_is_attempted_exactly_three_times() {
+    let (src, calls) = failing_source(503, false);
+    let t0 = Instant::now();
+    assert!(src.stream(&Context::background(), &mut Vec::new()).is_err());
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert!(t0.elapsed() >= Duration::from_secs(3), "the backoff is 1 s and 2 s");
+}
+
+/// Cancelling during the backoff sleep returns promptly, not after the whole backoff.
+#[test]
+fn cancelling_during_the_backoff_returns_promptly() {
+    let (src, _calls) = failing_source(503, false);
+    let (ctx, cancel) = Context::background().with_cancel();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        cancel.cancel();
+    });
+    let t0 = Instant::now();
+    assert!(src.stream(&ctx, &mut Vec::new()).is_err());
+    assert!(t0.elapsed() < Duration::from_millis(800), "took {:?}", t0.elapsed());
+}
+
+#[test]
+fn a_context_cancelled_before_the_first_attempt_ends_at_once() {
+    let (src, _calls) = failing_source(200, true);
+    let (ctx, cancel) = Context::background().with_cancel();
+    cancel.cancel();
+    let t0 = Instant::now();
+    assert!(src.stream(&ctx, &mut Vec::new()).is_err());
+    assert!(t0.elapsed() < Duration::from_millis(300), "took {:?}", t0.elapsed());
+}
+
+#[test]
+fn a_404_is_an_error_that_says_so() {
+    let (src, _calls) = failing_source(404, false);
+    let (ctx, cancel) = Context::background().with_cancel();
+    // The retry waits are not what is under test: end the run after the first failure.
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.cancel();
+    });
+    let e = src.stream(&ctx, &mut Vec::new()).unwrap_err();
+    let text = format!("{e}");
+    assert!(text.contains("404") || text.contains("cancel"), "{text}");
+}

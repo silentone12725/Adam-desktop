@@ -21,6 +21,19 @@ pub struct HttpResponse {
     pub body: Box<dyn Read + Send>,
 }
 
+/// A response whose body is a long download: its status, the length the server declared (when it did) and a body.
+pub struct StreamResponse {
+    pub status: u16,
+    pub content_length: Option<u64>,
+    pub body: Box<dyn Read + Send>,
+}
+
+/// A client for long downloads (a whole encrypted track): no overall timeout, because the caller watches the body
+/// for stalls itself.
+pub trait HttpStream: Send + Sync {
+    fn get_stream(&self, ctx: &Context, url: &str) -> Result<StreamResponse>;
+}
+
 /// An HTTP GET client. The playlist functions are written against this so tests can serve fixtures.
 pub trait HttpGet: Send + Sync {
     fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse>;
@@ -67,6 +80,24 @@ impl Client {
         }
     }
 
+    /// The download client of `core/fairplay` (`cbcsHTTPClient`): no overall timeout, 30 s to connect, IPv4 only (Apple's
+    /// CDN publishes AAAA records that can resolve and still be unreachable). Compression is off: ureq is built
+    /// without it. A body read that never ends is bounded at an hour so a stalled connection cannot hold a thread
+    /// forever.
+    pub fn streaming() -> Client {
+        let config = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(None)
+            .timeout_recv_body(Some(Duration::from_secs(3600)))
+            .timeout_connect(Some(Duration::from_secs(30)))
+            .ip_family(ureq::config::IpFamily::Ipv4Only)
+            .build();
+        Client {
+            agent: ureq::Agent::new_with_config(config),
+        }
+    }
+
     /// The playlist client: 15 s overall, so a stalled CDN connection fails fast instead of hanging a session
     /// open past its caller's own deadline.
     pub fn playlist() -> Client {
@@ -94,7 +125,12 @@ fn is_redirect(status: u16) -> bool {
 
 impl Client {
     /// Follows redirects by Go's rules; runs on the worker thread.
-    fn fetch(&self, mut req: Req, url: &str, headers: &[(String, String)]) -> Result<(u16, Box<dyn Read + Send>)> {
+    fn fetch(
+        &self,
+        mut req: Req,
+        url: &str,
+        headers: &[(String, String)],
+    ) -> Result<(u16, Option<u64>, Box<dyn Read + Send>)> {
         let mut via: Vec<Hop> = Vec::new();
         let mut current = url.to_string();
         let mut headers = headers.to_vec();
@@ -153,14 +189,19 @@ impl Client {
                 }
                 continue;
             }
-            return Ok((status, Box::new(resp.into_body().into_reader())));
+            let content_length = resp
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok());
+            return Ok((status, content_length, Box::new(resp.into_body().into_reader())));
         }
     }
 }
 
 impl Client {
     /// Runs the request on a worker thread and waits for it or for the context, whichever ends first.
-    fn run(&self, ctx: &Context, req: Req, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
+    fn run(&self, ctx: &Context, req: Req, url: &str, headers: &[(&str, &str)]) -> Result<StreamResponse> {
         let verb = req.verb();
         ctx.check().map_err(|e| anyhow!("{verb} {:?}: {e}", redact_url(url)))?;
         let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
@@ -172,9 +213,10 @@ impl Client {
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(r) => {
-                    let (status, body) = r?;
-                    return Ok(HttpResponse {
+                    let (status, content_length, body) = r?;
+                    return Ok(StreamResponse {
                         status,
+                        content_length,
                         body: Box::new(Ctxed {
                             ctx: ctx.clone(),
                             inner: body,
@@ -196,13 +238,26 @@ impl Client {
 
 impl HttpGet for Client {
     fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
-        self.run(ctx, Req::Get, url, headers)
+        self.run(ctx, Req::Get, url, headers).map(|r| HttpResponse {
+            status: r.status,
+            body: r.body,
+        })
+    }
+}
+
+impl HttpStream for Client {
+    fn get_stream(&self, ctx: &Context, url: &str) -> Result<StreamResponse> {
+        self.run(ctx, Req::Get, url, &[])
     }
 }
 
 impl HttpClient for Client {
     fn post(&self, ctx: &Context, url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse> {
         self.run(ctx, Req::Post(body.to_vec()), url, headers)
+            .map(|r| HttpResponse {
+                status: r.status,
+                body: r.body,
+            })
     }
 }
 

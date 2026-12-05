@@ -13,6 +13,11 @@ pub trait Conn: Read + Write + Send {}
 /// `fairplay.CBCSDialer`: opens a FairPlay decryption connection for each stream attempt.
 pub trait CbcsDialer: Send + Sync {
     fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn Conn>>;
+    /// `inProcessDialer`: whether the connections are in-process pipes rather than sockets to another process. An
+    /// in-process pipe cannot go stale from idleness, so the decrypt loop never reconnects it for that.
+    fn in_process(&self) -> bool {
+        false
+    }
 }
 
 /// One end of [`net_pipe`]: Go's `net.Pipe` end. Writes block until the other end has read them. Dropping an end closes

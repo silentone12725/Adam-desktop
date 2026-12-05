@@ -1,9 +1,8 @@
-//! Will port engine/core/fairplay and engine/utils/alacstream.
+//! Port of `engine/core/fairplay`: the CBCS stream sources that download Apple's encrypted ALAC fMP4, decrypt each
+//! fragment through the in-process key service (`bad-apple-drm`'s `serve_cbcs`) and patch it into the playable fMP4 the
+//! player reads. Byte-exactness with Go matters here more than anywhere: this is the lossless path.
+
+pub mod cbcs;
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod cbcs_tests;

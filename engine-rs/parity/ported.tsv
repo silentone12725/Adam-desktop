@@ -351,3 +351,29 @@ engine/core/drm	TestWebSessionDoesNotAnswerForARunningSignIn	covered-by-another-
 engine/core/drm	TestWebTokenStartsTheBackendOnlyWhenSignedIn	covered-by-another-test	manager_tests::a_web_token_starts_the_backend_only_when_signed_in	behaviour ported from the Go test into the named Rust test
 engine/core/drm	TestWrongPasswordDialogNeverReportsSignedIn	covered-by-another-test	manager_tests::a_wrong_password_dialog_never_reports_signed_in	behaviour ported from the Go test into the named Rust test
 engine/core/drm	TestWrongVerificationCodeIsNotAWrongPassword	covered-by-another-test	manager_tests::a_wrong_verification_code_is_not_a_wrong_password	behaviour ported from the Go test into the named Rust test
+engine/core/fairplay	TestEffectiveKeyURI	ported	cbcs_tests::effective_key_uri_is_the_last_declared_key	
+engine/core/fairplay	TestSendKeyHandshakeBytes	ported	cbcs_tests::a_handshake_is_the_wrappers_header_and_never_a_switch	
+engine/core/fairplay	TestSendFragKeyStartsWithFragmentZeroKey	ported	cbcs_tests::fragment_zero_sends_its_key_and_the_next_switches_away_from_the_sentinel	
+engine/core/fairplay	TestUpstreamKeyURIs	ported	cbcs_tests::upstream_key_uris_ignore_tags_after_the_first_content_key	
+engine/core/fairplay	TestCBCSSourceFromPastEnd	ported	cbcs_tests::a_seek_past_the_end_lands_on_the_last_segment	
+engine/core/fairplay	TestSendFragKeyArmsEachConnectionAfresh	ported	cbcs_tests::each_connection_is_armed_afresh	
+engine/core/fairplay	TestPatchAlacFragmentWithoutMoofIsANoOp	ported	cbcs_tests::patching_a_fragment_without_a_moof_changes_nothing	
+engine/core/fairplay	TestWarmCBCSKeyOpensOnlyTrackKeys	ported	cbcs_tests::warming_opens_only_track_keys	
+engine/core/fairplay	TestStallDetector_ProgressResetsTimer	ported	cbcs_tests::progress_restarts_the_stall_window	
+engine/core/fairplay	TestStallDetector_TimerFires	ported	cbcs_tests::a_silent_body_times_out	
+engine/core/fairplay	TestStallDetector_TimerNotStoppedOnEOF	ported	cbcs_tests::the_end_of_the_body_is_not_a_timeout	
+engine/core/fairplay	TestStallDetector_SmallReadsDoNotReset	ported	cbcs_tests::small_reads_do_not_restart_the_window	
+engine/core/fairplay	TestCBCSSource_RetryOnHTTPFailure	ported	cbcs_tests::a_failing_download_is_attempted_exactly_three_times	
+engine/core/fairplay	TestCBCSSource_CancelDuringRetryBackoff	ported	cbcs_tests::cancelling_during_the_backoff_returns_promptly	
+engine/core/fairplay	TestCBCSSource_CancelBeforeFirstAttempt	ported	cbcs_tests::a_context_cancelled_before_the_first_attempt_ends_at_once	
+engine/core/fairplay	TestCBCSSource_HTTP404IsError	ported	cbcs_tests::a_404_is_an_error_that_says_so	
+engine/core/fairplay	TestRefreshIfNeeded_IdleReconnectsSocketDialers	ported	cbcs_tests::an_idle_socket_connection_is_reconnected	
+engine/core/fairplay	TestRefreshIfNeeded_IdleKeepsInProcessPipe	ported	cbcs_tests::an_idle_in_process_pipe_is_kept	
+engine/core/fairplay	TestCBCSPipelineDecryptsPrefetchAndContentKeys	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	full stream through the prefetch and content keys: output bytes and keys opened equal Go's
+engine/core/fairplay	TestCBCSSeekStartsMidTrackWithTheContentKey	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	seek cases: output bytes, actual start and keys opened equal Go's
+engine/core/fairplay	TestCBCSIgnoresTagsAfterFirstContentKey	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	the late-content-key case: later tags never reach the service
+engine/core/fairplay	TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	the unknown-key case fails with the same output prefix
+engine/core/fairplay	TestPatchAlacFragmentSumsEveryTrun	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	400 recorded fragments incl. 11-run moofs: next decode time and bytes equal Go's
+engine/core/fairplay	TestPatchAlacFragmentShiftsDataOffsetsWhenTfdtGrows	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	tfdt v0 to v1 growth: patched bytes equal Go's
+engine/core/fairplay	TestPatchAlacFragmentNormalisesTrackAndSequence	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	tfhd track and sample description index and mfhd sequence: bytes equal Go's
+engine/core/fairplay	TestPatchMoovDuration	covered-by-another-test	cbcs_tests::the_moov_duration_is_patched_the_way_go_patches_it	60 recorded init segments: patched bytes equal Go's

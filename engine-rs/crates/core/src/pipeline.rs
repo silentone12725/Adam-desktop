@@ -144,6 +144,14 @@ pub trait HeaderWriter: Write {
     fn set_header(&mut self, key: &str, value: &str);
 }
 
+/// Where a source reports response headers it learned while streaming (Go's `pipeline.HeaderWriter` on the
+/// destination writer). The server puts one in the context; a source that finds it calls it, for example with the
+/// `Content-Length` of a whole-file download.
+pub type HeaderFn = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct HeaderSink(pub HeaderFn);
+
 /// Wraps a [`Decryptor`] as a [`Stage`]; the only stage that creates or touches key material.
 pub fn decrypt_stage(dec: Arc<dyn Decryptor>) -> Arc<dyn Stage> {
     struct DecryptStage(Arc<dyn Decryptor>);
