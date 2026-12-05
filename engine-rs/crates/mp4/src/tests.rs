@@ -130,3 +130,53 @@ fn eof_is_only_clean_before_a_header() {
         Error::Eof
     );
 }
+
+/// Go's DecodeBox and Encode on 8,800 generated and damaged frma, schm, tenc, schi, sinf, pssh, sbgp, sgpd, saiz,
+/// saio and senc boxes: valid ones, flipped bytes, wrong sizes and cut short.
+#[test]
+fn encryption_boxes_agree_with_go() {
+    let cases = load("encboxes");
+    assert!(cases.len() > 8000, "fixture truncated: {}", cases.len());
+    let mut bad = Vec::new();
+    let (mut senc_parsed, mut decoded) = (0, 0);
+    for c in &cases {
+        check_stream(c, &mut bad);
+        decoded += usize::from(!c["boxes"].as_array().unwrap().is_empty());
+        let Some(parse) = c.get("parse").and_then(Value::as_array) else {
+            continue;
+        };
+        let input = unb64(&c["in"]);
+        for p in parse {
+            let iv = p["iv_size"].as_u64().unwrap() as u8;
+            let Ok(Box::Senc(mut senc)) = decode_box(0, &mut Cursor::new(&input)) else {
+                bad.push("senc: rust cannot decode what go parsed".into());
+                continue;
+            };
+            let was = senc.read_but_not_parsed();
+            let ok = senc.parse_read_box(iv).is_ok();
+            let out = Box::Senc(senc.clone())
+                .encode_to_vec()
+                .map(|b| b.iter().map(|x| format!("{x:02x}")).collect::<String>());
+            let good = was == p["was_unparsed"].as_bool().unwrap()
+                && ok == p["ok"].as_bool().unwrap()
+                && (!ok
+                    || (out.as_deref().ok() == p["out"].as_str()
+                        && senc.per_sample_iv_size() as u64 == p["got_iv_size"].as_u64().unwrap()));
+            if !good {
+                bad.push(format!("senc parse with iv size {iv}: rust ok={ok}, go ok={}", p["ok"]));
+            }
+            senc_parsed += usize::from(ok);
+        }
+    }
+    assert!(
+        decoded > 3000 && senc_parsed > 100,
+        "too few cases decoded ({decoded}) or parsed ({senc_parsed})"
+    );
+    assert!(
+        bad.is_empty(),
+        "{} of {} streams differ; first ones:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+    );
+}

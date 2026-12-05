@@ -42,6 +42,17 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
         b"stsd" => Stsd::decode(h, start_pos, sr).map(Box::Stsd),
         b"mvex" => crate::init::Mvex::decode(h, start_pos, sr).map(Box::Mvex),
         b"trex" => Trex::decode(sr).map(Box::Trex),
+        b"frma" => crate::Frma::decode(h, sr).map(Box::Frma),
+        b"schm" => crate::Schm::decode(h, sr).map(Box::Schm),
+        b"tenc" => crate::Tenc::decode(sr).map(Box::Tenc),
+        b"schi" => crate::Schi::decode(h, start_pos, sr).map(Box::Schi),
+        b"sinf" => crate::Sinf::decode(h, start_pos, sr).map(Box::Sinf),
+        b"pssh" => crate::Pssh::decode(sr).map(Box::Pssh),
+        b"sbgp" => crate::Sbgp::decode(h, sr).map(Box::Sbgp),
+        b"sgpd" => crate::Sgpd::decode(sr).map(Box::Sgpd),
+        b"saiz" => crate::Saiz::decode(h, sr).map(Box::Saiz),
+        b"saio" => crate::Saio::decode(h, sr).map(Box::Saio),
+        b"senc" => crate::Senc::decode(h, start_pos, sr).map(Box::Senc),
         n if AUDIO_ENTRIES.contains(&n) => AudioSampleEntry::decode(h, start_pos, sr).map(Box::Audio),
         _ => {
             let payload = sr.bytes(h.payload_len());

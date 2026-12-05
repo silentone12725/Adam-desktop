@@ -58,7 +58,7 @@ impl<'a> Sr<'a> {
         self.u16() as i16
     }
 
-    #[allow(dead_code)] // used by the encryption boxes
+    #[allow(dead_code)]
     pub fn u24(&mut self) -> u32 {
         self.take(3).map_or(0, |b| u32::from_be_bytes([0, b[0], b[1], b[2]]))
     }
@@ -85,6 +85,37 @@ impl<'a> Sr<'a> {
             return Vec::new();
         }
         self.take(n as usize).map(<[u8]>::to_vec).unwrap_or_default()
+    }
+
+    pub fn i64(&mut self) -> i64 {
+        self.u64() as i64
+    }
+
+    pub fn set_pos(&mut self, pos: usize) {
+        if pos > self.buf.len() {
+            self.err = true;
+        } else {
+            self.pos = pos;
+        }
+    }
+
+    /// `ReadZeroTerminatedString(max_len)`: up to `max_len` bytes, which must hold a zero.
+    pub fn zero_terminated(&mut self, max_len: u64) -> Vec<u8> {
+        if self.err {
+            return Vec::new();
+        }
+        let start = self.pos;
+        let max_pos = (start as u64).saturating_add(max_len).min(self.buf.len() as u64) as usize;
+        match self.buf[start..max_pos].iter().position(|&c| c == 0) {
+            Some(i) => {
+                self.pos = start + i + 1;
+                self.buf[start..start + i].to_vec()
+            }
+            None => {
+                self.err = true;
+                Vec::new()
+            }
+        }
     }
 
     pub fn skip(&mut self, n: usize) {

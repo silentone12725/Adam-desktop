@@ -119,6 +119,81 @@ fn init_segments_agree_with_go() {
     );
 }
 
+/// Go's `TransformInit` (DecryptInit plus dropping the encryption sample groups) on 1,800 init segments with
+/// `enca` entries, `sinf` boxes, sample groups and `pssh` boxes, damaged and not.
+#[test]
+fn transform_init_agrees_with_go() {
+    let cases = load("transform");
+    assert!(cases.len() > 1500, "fixture truncated: {}", cases.len());
+    let (mut bad, mut transformed) = (Vec::new(), 0);
+    for c in &cases {
+        let input = unb64(&c["in"]);
+        let Ok((mut init, _)) = read_init_segment(&mut Cursor::new(&input)) else {
+            assert!(
+                c.get("init").is_none() || c["init"].is_null(),
+                "go read an init segment that rust refused"
+            );
+            continue;
+        };
+        let _ = sanitize_init(Some(&mut init));
+        let Some(w) = c.get("init").filter(|w| !w.is_null()) else {
+            // Go stopped before TransformInit (no mvex to read); nothing to compare.
+            continue;
+        };
+        let (tracks, err) = transform_init(&mut init);
+        let want_err = w["err"].as_bool().unwrap();
+        if err.is_some() != want_err {
+            bad.push(format!(
+                "{}: err rust {err:?} go {want_err}",
+                hex(&input[..input.len().min(24)])
+            ));
+            continue;
+        }
+        if w["panic"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let want_tracks = w["tracks"].as_object().unwrap();
+        let mut got = serde_json::Map::new();
+        for (id, t) in &tracks {
+            let mut rec = serde_json::Map::new();
+            if let Some(s) = &t.sinf {
+                rec.insert(
+                    "sinf".into(),
+                    hex(&Box::Sinf(s.clone()).encode_to_vec().unwrap()).into(),
+                );
+            }
+            if let Some(x) = &t.trex {
+                rec.insert(
+                    "trex".into(),
+                    hex(&Box::Trex(x.clone()).encode_to_vec().unwrap()).into(),
+                );
+            }
+            got.insert(id.to_string(), rec.into());
+        }
+        let out = init.encode_to_vec().map(|o| hex(&o)).unwrap_or_default();
+        if serde_json::Value::Object(got.clone()) != serde_json::Value::Object(want_tracks.clone())
+            || out != w["out"].as_str().unwrap()
+        {
+            bad.push(format!(
+                "{}: tracks or encoded init differ (rust {} tracks, go {})",
+                hex(&input[..input.len().min(24)]),
+                got.len(),
+                want_tracks.len()
+            ));
+            continue;
+        }
+        transformed += usize::from(err.is_none());
+    }
+    assert!(transformed > 300, "too few transformed: {transformed}");
+    assert!(
+        bad.is_empty(),
+        "{} of {} cases differ; first ones:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
 // ── init_fragment_test.go ───────────────────────────────────────────────────────────────────
 
 fn audio_init(entries: &[&str]) -> InitSegment {
@@ -214,4 +289,66 @@ fn sanitize_init_collapses_duplicate_entries_and_adds_mvex() {
         sanitize_init(Some(&mut single)).is_ok() && single.moov().unwrap().mvex().is_some(),
         "a single entry is fine and keeps its mvex"
     );
+}
+
+fn empty_sbgp(group: &[u8; 4]) -> bad_apple_mp4::Sbgp {
+    bad_apple_mp4::Sbgp {
+        version: 0,
+        flags: 0,
+        grouping_type: bad_apple_mp4::Fourcc(*group),
+        grouping_type_parameter: 0,
+        sample_counts: Vec::new(),
+        group_description_indices: Vec::new(),
+    }
+}
+
+fn empty_sgpd(group: &[u8; 4]) -> bad_apple_mp4::Sgpd {
+    bad_apple_mp4::Sgpd {
+        version: 0,
+        flags: 0,
+        grouping_type: bad_apple_mp4::Fourcc(*group),
+        default_length: 0,
+        default_group_description_index: 0,
+        description_lengths: Vec::new(),
+        entries: Vec::new(),
+    }
+}
+
+#[test]
+fn filter_sbgp_sgpd_removes_only_encryption_groups() {
+    let (seam, seig, roll) = (empty_sbgp(b"seam"), empty_sbgp(b"seig"), empty_sbgp(b"roll"));
+    let (seig_sgpd, roll_sgpd) = (empty_sgpd(b"seig"), empty_sgpd(b"roll"));
+    let other = bad_apple_mp4::raw_box("stsz", &[0; 12]);
+    let want_removed = seam.size() + seig.size() + seig_sgpd.size();
+    let (out, removed) = filter_sbgp_sgpd(vec![
+        Box::Sbgp(seam),
+        Box::Sbgp(roll.clone()),
+        Box::Sbgp(seig),
+        Box::Sgpd(seig_sgpd),
+        Box::Sgpd(roll_sgpd.clone()),
+        other.clone(),
+    ]);
+    assert_eq!(out, vec![Box::Sbgp(roll), Box::Sgpd(roll_sgpd), other]);
+    assert_eq!(removed, want_removed);
+}
+
+#[test]
+fn transform_init_on_a_clear_init() {
+    let mut init = audio_init(&["alac"]);
+    let (tracks, err) = transform_init(&mut init);
+    assert!(err.is_none(), "{err:?}");
+    let id = init.moov().unwrap().trak().unwrap().tkhd().unwrap().track_id;
+    let ti = tracks.get(&id).expect("a clear track must be listed");
+    assert!(
+        ti.sinf.is_none(),
+        "a clear track must be listed without sinf: {tracks:?}"
+    );
+}
+
+/// `FilterSbgpSgpd(nil)` returns nothing and removes nothing.
+#[test]
+fn filter_sbgp_sgpd_empty() {
+    let (children, removed) = filter_sbgp_sgpd(Vec::new());
+    assert!(children.is_empty());
+    assert_eq!(removed, 0);
 }

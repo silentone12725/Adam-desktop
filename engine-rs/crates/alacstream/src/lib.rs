@@ -1,9 +1,10 @@
 //! ALAC fMP4 stream utilities, a port of Go `utils/alacstream`: reading the init segment and fragments,
 //! cleaning the init up for players, and the CBCS decryption exchange with the key service.
 
+use std::collections::HashMap;
 use std::io::Read;
 
-use bad_apple_mp4::{Box, Error, InitSegment, Moov, Mvex, Trex};
+use bad_apple_mp4::{Box, DecryptTrackInfo, Error, InitSegment, Mvex, Trex, decrypt_init};
 
 /// Removes what is known to upset downstream players and muxers from an init segment.
 ///
@@ -86,8 +87,43 @@ pub fn read_init_segment(r: &mut impl Read) -> Result<(InitSegment, u64), (Error
     Ok((init, offset))
 }
 
-#[allow(dead_code)]
-fn _uses(_: &Moov) {}
+/// `FilterSbgpSgpd`: the children without the encryption-related `sbgp` and `sgpd` (grouping type `seam` or
+/// `seig`), and how many bytes that removed. Others, such as `roll`, stay.
+pub fn filter_sbgp_sgpd(children: Vec<Box>) -> (Vec<Box>, u64) {
+    let mut removed = 0u64;
+    let mut kept = Vec::with_capacity(children.len());
+    for c in children {
+        let encryption_group = match &c {
+            Box::Sbgp(b) => matches!(&b.grouping_type.0, b"seam" | b"seig"),
+            Box::Sgpd(b) => matches!(&b.grouping_type.0, b"seam" | b"seig"),
+            _ => false,
+        };
+        if encryption_group {
+            removed += c.size();
+        } else {
+            kept.push(c);
+        }
+    }
+    (kept, removed)
+}
+
+/// `TransformInit`: the decryption info of every track by track ID, with the encryption-related boxes taken out
+/// of the init. On an error the tracks found so far come back with it.
+pub fn transform_init(init: &mut InitSegment) -> (HashMap<u32, DecryptTrackInfo>, Option<Error>) {
+    let (di, err) = decrypt_init(init);
+    let tracks: HashMap<u32, DecryptTrackInfo> = di.track_infos.into_iter().map(|t| (t.track_id, t)).collect();
+    if err.is_some() {
+        return (tracks, err);
+    }
+    if let Some(moov) = init.moov_mut() {
+        for trak in moov.traks_mut() {
+            if let Some(stbl) = trak.mdia_mut().and_then(|m| m.minf_mut()).and_then(|m| m.stbl_mut()) {
+                stbl.children = filter_sbgp_sgpd(std::mem::take(&mut stbl.children)).0;
+            }
+        }
+    }
+    (tracks, None)
+}
 
 #[cfg(test)]
 mod tests;

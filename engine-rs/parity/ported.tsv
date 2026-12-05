@@ -124,4 +124,7 @@ engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	ported	safeht
 engine/internal/safehttp	TestClientEndToEndStripsToken	ported	tests::a_cross_host_redirect_does_not_carry_the_token	Runs against two local servers through adam-http's client
 engine/utils/alacstream	TestSanitizeInitRejectsUnusableTracks	ported	tests::sanitize_init_rejects_unusable_tracks	
 engine/utils/alacstream	TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex	ported	tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex	
-engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go	Go records DecodeBox/Encode on 4,812 generated and damaged box streams and ReadInitSegment+SanitizeInit on 2,100 init segments; the Rust tests assert the same for each
+engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go	Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes and TransformInit on 1,800 encrypted init segments; the Rust tests assert the same for each
+engine/utils/alacstream	TestTransformInitOnAClearInit	ported	tests::transform_init_on_a_clear_init	
+engine/utils/alacstream	TestFilterSbgpSgpdRemovesOnlyEncryptionGroups	ported	tests::filter_sbgp_sgpd_removes_only_encryption_groups	
+engine/utils/alacstream	TestFilterSbgpSgpd_Empty	ported	tests::filter_sbgp_sgpd_empty	

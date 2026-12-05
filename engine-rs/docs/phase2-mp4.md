@@ -39,3 +39,11 @@ generated init segments); for a corrupt header or body *inside* such a leaf they
 differently, one erroring where the other carries on. The oracle therefore damages only boxes the port models.
 Apple's streams are well formed, and a damaged stream fails in either engine; a leaf gains a typed decoder here
 only if a later chunk needs to modify it.
+
+## Known limit: two decode paths in the fork
+
+`DecodeBox` reads a top-level `moov` and a sample entry's body into memory and decodes boxes from that slice, with
+strict size checks. For a top-level `trak`, `mdia`, `minf`, `stbl`, `stsd`, `mvex`, `sinf`, `schi` (and the
+children of a top-level sample entry) it instead reads children straight from the stream, which is more forgiving
+about a short or oversized body. The engine meets those boxes only inside `moov` (or `moof`, checked in chunk 4),
+so this port has the strict slice path only, and the oracle wraps `sinf` the way a stream has it.

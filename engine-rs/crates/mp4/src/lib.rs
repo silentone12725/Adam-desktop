@@ -6,11 +6,16 @@
 //! library (`utils/alacstream/mp4_compat_test.go`) checks every box type against it. Boxes the engine never
 //! touches stay raw bytes ([`Unknown`]).
 
+mod crypto;
 mod decode;
 mod framing;
 mod init;
 mod sr;
 
+pub use crypto::{
+    DecryptInfo, DecryptTrackInfo, Frma, Pssh, Saio, Saiz, SampleGroupEntry, Sbgp, Schi, Schm, Senc, Sgpd, Sinf,
+    SubSamplePattern, Tenc, USE_SUB_SAMPLE_ENCRYPTION, decrypt_init,
+};
 pub use decode::decode_box;
 pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Unknown, decode_header, read_full};
 pub use init::{
@@ -42,6 +47,17 @@ pub enum Box {
     Mvex(Mvex),
     Trex(Trex),
     Audio(AudioSampleEntry),
+    Frma(Frma),
+    Schm(Schm),
+    Tenc(Tenc),
+    Schi(Schi),
+    Sinf(Sinf),
+    Pssh(Pssh),
+    Sbgp(Sbgp),
+    Sgpd(Sgpd),
+    Saiz(Saiz),
+    Saio(Saio),
+    Senc(Senc),
 }
 
 impl Box {
@@ -64,6 +80,17 @@ impl Box {
             Box::Mvex(_) => Fourcc(*b"mvex"),
             Box::Trex(_) => Fourcc(*b"trex"),
             Box::Audio(b) => b.name,
+            Box::Frma(_) => Fourcc(*b"frma"),
+            Box::Schm(_) => Fourcc(*b"schm"),
+            Box::Tenc(_) => Fourcc(*b"tenc"),
+            Box::Schi(_) => Fourcc(*b"schi"),
+            Box::Sinf(_) => Fourcc(*b"sinf"),
+            Box::Pssh(_) => Fourcc(*b"pssh"),
+            Box::Sbgp(_) => Fourcc(*b"sbgp"),
+            Box::Sgpd(_) => Fourcc(*b"sgpd"),
+            Box::Saiz(_) => Fourcc(*b"saiz"),
+            Box::Saio(_) => Fourcc(*b"saio"),
+            Box::Senc(_) => Fourcc(*b"senc"),
         }
     }
 
@@ -86,6 +113,17 @@ impl Box {
             Box::Mvex(b) => b.size(),
             Box::Trex(b) => b.size(),
             Box::Audio(b) => b.size(),
+            Box::Frma(b) => b.size(),
+            Box::Schm(b) => b.size(),
+            Box::Tenc(b) => b.size(),
+            Box::Schi(b) => b.size(),
+            Box::Sinf(b) => b.size(),
+            Box::Pssh(b) => b.size(),
+            Box::Sbgp(b) => b.size(),
+            Box::Sgpd(b) => b.size(),
+            Box::Saiz(b) => b.size(),
+            Box::Saio(b) => b.size(),
+            Box::Senc(b) => b.size(),
         }
     }
 
@@ -108,6 +146,17 @@ impl Box {
             Box::Mvex(b) => b.encode(out),
             Box::Trex(b) => b.encode(out),
             Box::Audio(b) => b.encode(out),
+            Box::Frma(b) => b.encode(out),
+            Box::Schm(b) => b.encode(out),
+            Box::Tenc(b) => b.encode(out),
+            Box::Schi(b) => b.encode(out),
+            Box::Sinf(b) => b.encode(out),
+            Box::Pssh(b) => b.encode(out),
+            Box::Sbgp(b) => b.encode(out),
+            Box::Sgpd(b) => b.encode(out),
+            Box::Saiz(b) => b.encode(out),
+            Box::Saio(b) => b.encode(out),
+            Box::Senc(b) => b.encode(out),
         }
     }
 
