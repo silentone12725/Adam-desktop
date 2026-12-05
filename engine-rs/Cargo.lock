@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "bad-apple-alacstream"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-mp4",
+ "base64 0.22.1",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
 name = "bad-apple-ampapi"
 version = "0.0.0"
 

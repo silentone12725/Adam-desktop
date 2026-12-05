@@ -6,9 +6,17 @@
 //! library (`utils/alacstream/mp4_compat_test.go`) checks every box type against it. Boxes the engine never
 //! touches stay raw bytes ([`Unknown`]).
 
+mod decode;
 mod framing;
+mod init;
+mod sr;
 
-pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Unknown, decode_box, decode_header, read_full};
+pub use decode::decode_box;
+pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Unknown, decode_header, read_full};
+pub use init::{
+    AudioSampleEntry, InitSegment, Mdhd, Mdia, Minf, Moov, Mvex, Mvhd, Stbl, Stsd, Tkhd, Trak, Trex, create_empty_trak,
+    raw_box,
+};
 
 /// The size of a normal box header.
 pub const BOX_HEADER_SIZE: u64 = 8;
@@ -22,6 +30,18 @@ pub enum Box {
     Free(Free),
     Mdat(Mdat),
     Unknown(Unknown),
+    Moov(Moov),
+    Mvhd(Mvhd),
+    Trak(Trak),
+    Tkhd(Tkhd),
+    Mdia(Mdia),
+    Mdhd(Mdhd),
+    Minf(Minf),
+    Stbl(Stbl),
+    Stsd(Stsd),
+    Mvex(Mvex),
+    Trex(Trex),
+    Audio(AudioSampleEntry),
 }
 
 impl Box {
@@ -32,6 +52,18 @@ impl Box {
             Box::Free(b) => b.name,
             Box::Mdat(_) => Fourcc(*b"mdat"),
             Box::Unknown(b) => b.name,
+            Box::Moov(_) => Fourcc(*b"moov"),
+            Box::Mvhd(_) => Fourcc(*b"mvhd"),
+            Box::Trak(_) => Fourcc(*b"trak"),
+            Box::Tkhd(_) => Fourcc(*b"tkhd"),
+            Box::Mdia(_) => Fourcc(*b"mdia"),
+            Box::Mdhd(_) => Fourcc(*b"mdhd"),
+            Box::Minf(_) => Fourcc(*b"minf"),
+            Box::Stbl(_) => Fourcc(*b"stbl"),
+            Box::Stsd(_) => Fourcc(*b"stsd"),
+            Box::Mvex(_) => Fourcc(*b"mvex"),
+            Box::Trex(_) => Fourcc(*b"trex"),
+            Box::Audio(b) => b.name,
         }
     }
 
@@ -42,6 +74,18 @@ impl Box {
             Box::Free(b) => b.size(),
             Box::Mdat(b) => b.size(),
             Box::Unknown(b) => b.size,
+            Box::Moov(b) => b.size(),
+            Box::Mvhd(b) => b.size(),
+            Box::Trak(b) => b.size(),
+            Box::Tkhd(b) => b.size(),
+            Box::Mdia(b) => b.size(),
+            Box::Mdhd(b) => b.size(),
+            Box::Minf(b) => b.size(),
+            Box::Stbl(b) => b.size(),
+            Box::Stsd(b) => b.size(),
+            Box::Mvex(b) => b.size(),
+            Box::Trex(b) => b.size(),
+            Box::Audio(b) => b.size(),
         }
     }
 
@@ -52,6 +96,18 @@ impl Box {
             Box::Free(b) => b.encode(out),
             Box::Mdat(b) => b.encode(out),
             Box::Unknown(b) => b.encode(out),
+            Box::Moov(b) => b.encode(out),
+            Box::Mvhd(b) => b.encode(out),
+            Box::Trak(b) => b.encode(out),
+            Box::Tkhd(b) => b.encode(out),
+            Box::Mdia(b) => b.encode(out),
+            Box::Mdhd(b) => b.encode(out),
+            Box::Minf(b) => b.encode(out),
+            Box::Stbl(b) => b.encode(out),
+            Box::Stsd(b) => b.encode(out),
+            Box::Mvex(b) => b.encode(out),
+            Box::Trex(b) => b.encode(out),
+            Box::Audio(b) => b.encode(out),
         }
     }
 

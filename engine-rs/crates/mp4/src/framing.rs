@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::Read;
 
-use crate::{BOX_HEADER_SIZE, Box, LARGE_SIZE_LEN};
+use crate::{BOX_HEADER_SIZE, LARGE_SIZE_LEN};
 
 /// What the fork reports. `Eof` is a bare `io.EOF` (no byte of a header was there), `UnexpectedEof` an
 /// `io.ErrUnexpectedEOF`; callers treat the first as a clean end of stream.
@@ -111,7 +111,7 @@ pub fn decode_header(r: &mut impl Read) -> Result<Header, Error> {
 }
 
 /// `readBoxBody`: the box's payload, which must all be there.
-fn read_body(r: &mut impl Read, h: &Header) -> Result<Vec<u8>, Error> {
+pub(crate) fn read_body(r: &mut impl Read, h: &Header) -> Result<Vec<u8>, Error> {
     if h.hdrlen == h.size {
         return Ok(Vec::new());
     }
@@ -131,36 +131,8 @@ fn read_body(r: &mut impl Read, h: &Header) -> Result<Vec<u8>, Error> {
     Ok(body)
 }
 
-/// `mp4.DecodeBox`: reads one box that starts at `start_pos`.
-pub fn decode_box(start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
-    let h = decode_header(r)?;
-    let wrap = |e: Error| match e {
-        Error::Msg(m) => Error::Msg(format!("decode {} pos {start_pos}: {m}", h.name)),
-        e => e,
-    };
-    match &h.name.0 {
-        b"ftyp" => read_body(r, &h).map(|data| Box::Ftyp(Ftyp { data })),
-        b"free" | b"skip" => read_body(r, &h).map(|data| Box::Free(Free { name: h.name, data })),
-        b"mdat" => read_body(r, &h).map(|data| {
-            Box::Mdat(Mdat {
-                start_pos,
-                data,
-                large_size: h.hdrlen > BOX_HEADER_SIZE,
-            })
-        }),
-        _ => read_body(r, &h).map(|payload| {
-            Box::Unknown(Unknown {
-                name: h.name,
-                size: h.size,
-                payload,
-            })
-        }),
-    }
-    .map_err(wrap)
-}
-
 /// `EncodeHeader`: a 32-bit size and the type.
-fn encode_header(typ: Fourcc, size: u64, out: &mut Vec<u8>) -> Result<(), Error> {
+pub(crate) fn encode_header(typ: Fourcc, size: u64, out: &mut Vec<u8>) -> Result<(), Error> {
     if size >= 1 << 32 {
         return msg(format!("Box size {size} is too big for normal 4-byte size field"));
     }
@@ -170,7 +142,7 @@ fn encode_header(typ: Fourcc, size: u64, out: &mut Vec<u8>) -> Result<(), Error>
 }
 
 /// `EncodeHeaderWithSize`.
-fn encode_header_with_size(typ: Fourcc, size: u64, large: bool, out: &mut Vec<u8>) -> Result<(), Error> {
+pub(crate) fn encode_header_with_size(typ: Fourcc, size: u64, large: bool, out: &mut Vec<u8>) -> Result<(), Error> {
     if !large && size >= 1 << 32 {
         return msg(format!("Box size {size} is too big for normal 4-byte size field"));
     }

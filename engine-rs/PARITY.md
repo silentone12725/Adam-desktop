@@ -50,11 +50,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
 | engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 4 | 0 | 0 | 0 |
-| engine/utils/alacstream | 26 | 26 | 0 | 0 | 0 |
+| engine/utils/alacstream | 27 | 24 | 2 | 1 | 0 |
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1051 | 924 | 113 | 8 | 6 |
+| **all** | 1052 | 922 | 115 | 9 | 6 |
 
 ## Ledger
 
@@ -732,7 +732,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 | cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_master.rs, seeded the same way (about 520,000 runs, no crash); it also runs the selection functions on whatever parses | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
 | engine/core/hls | FuzzParseMedia | Fuzz | engine/core/hls/hls_fuzz_test.go:8 | cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_media.rs, seeded with the Go seeds and the playlist fixtures (about 470,000 runs, no crash); the seeds and every prefix of 600 recorded playlists also run as ordinary tests | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
 | engine/core/hls | TestCPCSummary | Test | engine/core/hls/hdcp_test.go:61 |  | ported | go_tests::cpc_summary_names_the_key_systems |  |
-| engine/core/hls | TestCompatWrite | Test | engine/core/hls/compat_test.go:387 | Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each | covered-by-another-test | tests::agrees_with_go_on_the_recorded_playlists |  |
+| engine/core/hls | TestCompatWrite | Test | engine/core/hls/compat_test.go:408 | Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each | covered-by-another-test | tests::agrees_with_go_on_the_recorded_playlists |  |
 | engine/core/hls | TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:379 |  | ported | go_tests::filter_keeps_streaming_key_delivery |  |
 | engine/core/hls | TestFilterStreamingKeyDelivery_NoKeysPassthrough | Test | engine/core/hls/hls_test.go:409 |  | ported | go_tests::filter_passes_through_a_playlist_with_no_keys |  |
 | engine/core/hls | TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:392 |  | ported | go_tests::filter_strips_non_streaming_key_delivery |  |
@@ -916,7 +916,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/appdir | TestResultIsCachedAndStable | Test | engine/internal/appdir/appdir_test.go:106 |  | ported | tests::result_is_cached_and_stable |  |
 | engine/internal/m3u8safe | TestDecodeFromMalformedMapDoesNotPanic | Test | engine/internal/m3u8safe/m3u8safe_test.go:8 |  | ported | m3u8::tests::a_malformed_map_is_an_error_not_a_panic |  |
 | engine/internal/m3u8safe | TestDecodeFromValid | Test | engine/internal/m3u8safe/m3u8safe_test.go:15 |  | ported | m3u8::tests::decodes_a_valid_playlist |  |
-| engine/internal/m3u8safe | TestScanCompatWrite | Test | engine/internal/m3u8safe/compat_test.go:43 | Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each | covered-by-another-test | goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus |  |
+| engine/internal/m3u8safe | TestScanCompatWrite | Test | engine/internal/m3u8safe/compat_test.go:45 | Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each | covered-by-another-test | goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus |  |
 | engine/internal/pq | TestCloseWakesAndDrains | Test | engine/internal/pq/pq_test.go:153 |  | ported | pq::tests::close_wakes_and_drains |  |
 | engine/internal/pq | TestConcurrentProducersConsumers | Test | engine/internal/pq/pq_test.go:177 |  | ported | pq::tests::concurrent_producers_and_consumers |  |
 | engine/internal/pq | TestDuplicatePushRejected | Test | engine/internal/pq/pq_test.go:52 |  | ported | pq::tests::duplicate_push_rejected |  |
@@ -1062,6 +1062,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestDecryptFragmentRejectsMalformedInput | Test | engine/utils/alacstream/init_fragment_test.go:144 |  | open |  |  |
 | engine/utils/alacstream | TestFilterSbgpSgpdRemovesOnlyEncryptionGroups | Test | engine/utils/alacstream/init_fragment_test.go:73 |  | open |  |  |
 | engine/utils/alacstream | TestFilterSbgpSgpd_Empty | Test | engine/utils/alacstream/alacstream_test.go:361 | TestFilterSbgpSgpd_Empty verifies empty slice input returns empty output and | open |  |  |
+| engine/utils/alacstream | TestMP4CompatWrite | Test | engine/utils/alacstream/mp4_compat_test.go:289 | Go records DecodeBox/Encode on 4,812 generated and damaged box streams and ReadInitSegment+SanitizeInit on 2,100 init segments; the Rust tests assert the same for each | covered-by-another-test | tests::init_segments_agree_with_go;tests::framing_agrees_with_go |  |
 | engine/utils/alacstream | TestReadInitSegment_MoovOnly | Test | engine/utils/alacstream/alacstream_test.go:130 | TestReadInitSegment_MoovOnly verifies that a stream with moov but no ftyp | open |  |  |
 | engine/utils/alacstream | TestReadInitSegment_MultipleUnknownBoxes | Test | engine/utils/alacstream/alacstream_test.go:114 | TestReadInitSegment_MultipleUnknownBoxes verifies that many leading unknown | open |  |  |
 | engine/utils/alacstream | TestReadInitSegment_NoMoov | Test | engine/utils/alacstream/alacstream_test.go:152 | TestReadInitSegment_NoMoov verifies that a stream with no moov box returns | open |  |  |
@@ -1071,8 +1072,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestReadInitSegment_UnknownBoxBeforeSequence | Test | engine/utils/alacstream/alacstream_test.go:78 | TestReadInitSegment_UnknownBoxBeforeSequence verifies that boxes with types | open |  |  |
 | engine/utils/alacstream | TestReadNextFragment_EmptyStream | Test | engine/utils/alacstream/alacstream_test.go:315 | TestReadNextFragment_EmptyStream verifies that EOF on an empty stream returns | open |  |  |
 | engine/utils/alacstream | TestReadNextFragment_MoofMdat | Test | engine/utils/alacstream/alacstream_test.go:329 | TestReadNextFragment_MoofMdat verifies basic moof+mdat fragment detection. | open |  |  |
-| engine/utils/alacstream | TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex | Test | engine/utils/alacstream/init_fragment_test.go:46 |  | open |  |  |
-| engine/utils/alacstream | TestSanitizeInitRejectsUnusableTracks | Test | engine/utils/alacstream/init_fragment_test.go:23 |  | open |  |  |
+| engine/utils/alacstream | TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex | Test | engine/utils/alacstream/init_fragment_test.go:46 |  | ported | tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex |  |
+| engine/utils/alacstream | TestSanitizeInitRejectsUnusableTracks | Test | engine/utils/alacstream/init_fragment_test.go:23 |  | ported | tests::sanitize_init_rejects_unusable_tracks |  |
 | engine/utils/alacstream | TestSendString_LengthPrefixEncoding | Test | engine/utils/alacstream/alacstream_test.go:255 | TestSendString_LengthPrefixEncoding verifies the 1-byte-length + string format. | open |  |  |
 | engine/utils/alacstream | TestSwitchKeysAndSendStringWireFormat | Test | engine/utils/alacstream/decrypt_sample_test.go:129 |  | open |  |  |
 | engine/utils/alacstream | TestSwitchKeysThenSendString | Test | engine/utils/alacstream/alacstream_test.go:281 | TestSwitchKeysThenSendString verifies that the composite key-setup sequence | open |  |  |

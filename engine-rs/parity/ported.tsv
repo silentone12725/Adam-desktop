@@ -122,3 +122,6 @@ engine/internal/safehttp	TestURLCompatWrite	covered-by-another-test	gourl::tests
 engine/internal/safehttp	TestCheckRedirectStripsTokensOnHostChange	ported	safehttp::tests::tokens_are_stripped_when_the_host_changes_and_kept_when_it_does_not	
 engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	ported	safehttp::tests::a_downgrade_and_a_loop_are_refused	
 engine/internal/safehttp	TestClientEndToEndStripsToken	ported	tests::a_cross_host_redirect_does_not_carry_the_token	Runs against two local servers through adam-http's client
+engine/utils/alacstream	TestSanitizeInitRejectsUnusableTracks	ported	tests::sanitize_init_rejects_unusable_tracks	
+engine/utils/alacstream	TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex	ported	tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex	
+engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go	Go records DecodeBox/Encode on 4,812 generated and damaged box streams and ReadInitSegment+SanitizeInit on 2,100 init segments; the Rust tests assert the same for each

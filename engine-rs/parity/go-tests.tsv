@@ -670,7 +670,7 @@ engine/core/hls	BenchmarkOpenMedia	Benchmark	engine/core/hls/hls_test.go	439	0	-
 engine/core/hls	FuzzParseMaster	Fuzz	engine/core/hls/hls_fuzz_test.go	16	0	-
 engine/core/hls	FuzzParseMedia	Fuzz	engine/core/hls/hls_fuzz_test.go	8	0	-
 engine/core/hls	TestCPCSummary	Test	engine/core/hls/hdcp_test.go	61	0	-
-engine/core/hls	TestCompatWrite	Test	engine/core/hls/compat_test.go	387	0	-
+engine/core/hls	TestCompatWrite	Test	engine/core/hls/compat_test.go	408	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery	Test	engine/core/hls/hls_test.go	379	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_NoKeysPassthrough	Test	engine/core/hls/hls_test.go	409	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery	Test	engine/core/hls/hls_test.go	392	0	-
@@ -854,7 +854,7 @@ engine/internal/appdir	TestPrivateTempRefusesAnotherUsersDirectory	Test	engine/i
 engine/internal/appdir	TestResultIsCachedAndStable	Test	engine/internal/appdir/appdir_test.go	106	0	-
 engine/internal/m3u8safe	TestDecodeFromMalformedMapDoesNotPanic	Test	engine/internal/m3u8safe/m3u8safe_test.go	8	0	-
 engine/internal/m3u8safe	TestDecodeFromValid	Test	engine/internal/m3u8safe/m3u8safe_test.go	15	0	-
-engine/internal/m3u8safe	TestScanCompatWrite	Test	engine/internal/m3u8safe/compat_test.go	43	0	-
+engine/internal/m3u8safe	TestScanCompatWrite	Test	engine/internal/m3u8safe/compat_test.go	45	0	-
 engine/internal/pq	TestCloseWakesAndDrains	Test	engine/internal/pq/pq_test.go	153	0	-
 engine/internal/pq	TestConcurrentProducersConsumers	Test	engine/internal/pq/pq_test.go	177	0	-
 engine/internal/pq	TestDuplicatePushRejected	Test	engine/internal/pq/pq_test.go	52	0	-
@@ -1000,6 +1000,7 @@ engine/utils/alacstream	TestDecryptFragmentLeavesAnUnencryptedTrackAlone	Test	en
 engine/utils/alacstream	TestDecryptFragmentRejectsMalformedInput	Test	engine/utils/alacstream/init_fragment_test.go	144	0	-
 engine/utils/alacstream	TestFilterSbgpSgpdRemovesOnlyEncryptionGroups	Test	engine/utils/alacstream/init_fragment_test.go	73	0	-
 engine/utils/alacstream	TestFilterSbgpSgpd_Empty	Test	engine/utils/alacstream/alacstream_test.go	361	0	-
+engine/utils/alacstream	TestMP4CompatWrite	Test	engine/utils/alacstream/mp4_compat_test.go	289	0	-
 engine/utils/alacstream	TestReadInitSegment_MoovOnly	Test	engine/utils/alacstream/alacstream_test.go	130	0	-
 engine/utils/alacstream	TestReadInitSegment_MultipleUnknownBoxes	Test	engine/utils/alacstream/alacstream_test.go	114	0	-
 engine/utils/alacstream	TestReadInitSegment_NoMoov	Test	engine/utils/alacstream/alacstream_test.go	152	0	-

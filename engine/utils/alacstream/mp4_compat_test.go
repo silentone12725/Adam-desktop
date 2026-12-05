@@ -159,6 +159,133 @@ func framingStreams() [][]byte {
 	return out
 }
 
+// initCase is an init segment (ftyp + moov) read with ReadInitSegment, then SanitizeInit and encoded again.
+type initCase struct {
+	streamCase
+	Init *initRec `json:"init,omitempty"` // absent when ReadInitSegment failed
+}
+
+type initRec struct {
+	Offset      uint64 `json:"offset"`
+	SanitizeErr bool   `json:"sanitize_err"`
+	Out         string `json:"out"` // hex of the whole init after SanitizeInit
+	EncErr      bool   `json:"enc_err,omitempty"`
+}
+
+func recordInit(in []byte) initCase {
+	c := initCase{streamCase: recordStream(in)}
+	init, off, err := ReadInitSegment(bytes.NewReader(in))
+	if err != nil {
+		return c
+	}
+	rec := &initRec{Offset: off, SanitizeErr: SanitizeInit(init) != nil}
+	var out bytes.Buffer
+	if err := init.Encode(&out); err != nil {
+		rec.EncErr = true
+	} else {
+		rec.Out = hex.EncodeToString(out.Bytes())
+	}
+	c.Init = rec
+	return c
+}
+
+// builtInits are init segments made with the fork's own builders, with seeded variation.
+func builtInits() [][]byte {
+	r := rand.New(rand.NewSource(20260402))
+	names := []string{"alac", "enca", "mp4a", "ec-3", "ac-3", "zzzz", "Opus", "mha1"}
+	var out [][]byte
+	enc := func(init *mp4.InitSegment) {
+		var b bytes.Buffer
+		if err := init.Encode(&b); err == nil {
+			out = append(out, b.Bytes())
+		}
+	}
+	for i := 0; i < 700; i++ {
+		init := mp4.CreateEmptyInit()
+		for n := r.Intn(4); n > 0; n-- {
+			kind := []string{"audio", "audio", "audio", "video"}[r.Intn(4)]
+			init.AddEmptyTrack(uint32(8000+r.Intn(90000)), kind, []string{"und", "eng", "sv"}[r.Intn(3)])
+		}
+		for _, trak := range init.Moov.Traks {
+			stsd := trak.Mdia.Minf.Stbl.Stsd
+			for e := r.Intn(4); e > 0; e-- {
+				var child mp4.Box
+				switch r.Intn(3) {
+				case 0:
+					child = mp4.CreateUnknownBox("alac", 8+12, bytes.Repeat([]byte{byte(r.Intn(256))}, 12))
+				case 1:
+					child = mp4.CreateUnknownBox("zzzz", 8+3, []byte{1, 2, 3})
+				}
+				stsd.AddChild(mp4.CreateAudioSampleEntryBox(names[r.Intn(len(names))], uint16(1+r.Intn(8)), uint16(8*(1+r.Intn(4))), uint16(8000*(1+r.Intn(12))), child))
+			}
+			if r.Intn(5) == 0 {
+				trak.Tkhd.Version = 1
+				trak.Tkhd.Duration = uint64(r.Int63())
+			}
+			if r.Intn(5) == 0 {
+				trak.Mdia.Mdhd.Version = 1
+				trak.Mdia.Mdhd.Duration = uint64(r.Int63())
+			}
+		}
+		if r.Intn(5) == 0 {
+			init.Moov.Mvhd.Version = 1
+			init.Moov.Mvhd.Duration = uint64(r.Int63())
+		}
+		if r.Intn(4) == 0 {
+			var kept []mp4.Box
+			for _, c := range init.Moov.Children {
+				if c.Type() != "mvex" {
+					kept = append(kept, c)
+				}
+			}
+			init.Moov.Children, init.Moov.Mvex = kept, nil
+		}
+		enc(init)
+	}
+	return out
+}
+
+func damage(r *rand.Rand, in []byte) [][]byte {
+	var out [][]byte
+	if len(in) < 12 {
+		return nil
+	}
+	out = append(out, in[:r.Intn(len(in))])
+	d := append([]byte(nil), in...)
+	// corrupt a box header size or type, not leaf contents
+	// Only boxes the Rust port models are damaged: it passes the others through by their header size, where the
+	// fork decodes each by what it understands, so a corrupt header inside one reads differently (see
+	// engine-rs/docs/phase2-mp4.md).
+	modelled := map[string]bool{"ftyp": true, "moov": true, "mvhd": true, "trak": true, "tkhd": true, "mdia": true, "mdhd": true, "minf": true, "stbl": true, "stsd": true, "mvex": true, "trex": true, "enca": true, "mp4a": true, "ec-3": true, "ac-3": true, "Opus": true, "mha1": true}
+	var walk func(lo, hi int) []int
+	walk = func(lo, hi int) []int {
+		var spots []int
+		for i := lo; i+8 <= hi; {
+			sz := int(binary.BigEndian.Uint32(d[i:]))
+			if sz < 8 || i+sz > hi {
+				break
+			}
+			name := string(d[i+4 : i+8])
+			if modelled[name] {
+				spots = append(spots, i)
+			}
+			switch name {
+			case "moov", "trak", "mdia", "minf", "stbl", "mvex":
+				spots = append(spots, walk(i+8, i+sz)...)
+			case "stsd":
+				spots = append(spots, walk(i+16, i+sz)...)
+			}
+			i += sz
+		}
+		return spots
+	}
+	if spots := walk(0, len(d)); len(spots) > 0 {
+		d[spots[r.Intn(len(spots))]+r.Intn(8)] = byte(r.Intn(256))
+	}
+	out = append(out, d)
+	return out
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -168,4 +295,14 @@ func TestMP4CompatWrite(t *testing.T) {
 		framing = append(framing, recordStream(s))
 	}
 	gzJSONL(t, "framing", framing)
+
+	r := rand.New(rand.NewSource(20260403))
+	var inits []any
+	for _, b := range builtInits() {
+		inits = append(inits, recordInit(b))
+		for _, d := range damage(r, b) {
+			inits = append(inits, recordInit(d))
+		}
+	}
+	gzJSONL(t, "init", inits)
 }

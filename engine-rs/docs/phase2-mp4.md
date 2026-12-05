@@ -29,3 +29,13 @@ Known traps, from reading the fork:
 - `senc` cannot be parsed without the IV size from `tenc` and the `saiz` box, so it is parsed lazily;
 - `trun.data_offset` is adjusted by the bytes removed when encryption boxes are dropped;
 - Rust's empty `f64` sum is -0.0 (Go's is 0), which bit `hls` once already.
+
+## Known limit: leaf boxes the engine never touches
+
+The fork decodes dozens of leaf boxes (hdlr, smhd, dinf, stts, stsc, stsz, stco, ...) into typed structs, reads
+only what it understands from each, and walks the next box from there. This port keeps the ones it does not
+modify as raw bytes sized by their header. For well-formed input the two agree byte for byte (checked on 700
+generated init segments); for a corrupt header or body *inside* such a leaf they can read a damaged file
+differently, one erroring where the other carries on. The oracle therefore damages only boxes the port models.
+Apple's streams are well formed, and a damaged stream fails in either engine; a leaf gains a typed decoder here
+only if a later chunk needs to modify it.
