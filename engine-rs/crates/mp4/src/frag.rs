@@ -812,10 +812,9 @@ impl Fragment {
         let mut base_time = traf.tfdt().map_or(0, Tfdt::base_media_decode_time);
         let n_truns = traf.truns().count();
         let mut out = Vec::new();
-        let mut i = 0;
         // Index the runs so the next one can be read while this one is changed.
         let offsets: Vec<(bool, i32)> = traf.truns().map(|t| (t.has_data_offset(), t.data_offset)).collect();
-        for trun in traf.truns_mut() {
+        for (i, trun) in traf.truns_mut().enumerate() {
             let total_dur = trun.add_sample_default_values(&tfhd, trex);
             if !trun.has_sample_size() && n_truns - i != 1 && trun.has_data_offset() && offsets[i + 1].0 {
                 let size = offsets[i + 1]
@@ -863,7 +862,6 @@ impl Fragment {
                 offset = end;
             }
             base_time += total_dur;
-            i += 1;
         }
         Ok(out)
     }
