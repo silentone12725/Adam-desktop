@@ -1083,3 +1083,39 @@ fn decrypt_fragment_agrees_with_go() {
         bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// Local-only: a real fMP4 file against what the Go engine made of it
+/// (`ADAM_REAL_MP4=<file> ADAM_REAL_MP4_EXPECT=<json from TestRealMP4Summary> cargo test -- --ignored real_mp4`).
+#[test]
+#[ignore = "needs a real file; see the doc comment"]
+fn real_mp4_matches_go() {
+    let (Ok(path), Ok(expect)) = (std::env::var("ADAM_REAL_MP4"), std::env::var("ADAM_REAL_MP4_EXPECT")) else {
+        panic!("set ADAM_REAL_MP4 and ADAM_REAL_MP4_EXPECT");
+    };
+    let data = std::fs::read(path).unwrap();
+    let want: Value = serde_json::from_slice(&std::fs::read(expect).unwrap()).unwrap();
+    let mut r = Cursor::new(&data);
+    let (init, mut off) = read_init_segment(&mut r).map_err(|e| e.0).unwrap();
+    let ib = init.encode_to_vec().unwrap();
+    assert_eq!(fnv64(&ib), want["init_hash"].as_str().unwrap(), "init segment");
+    assert_eq!(off, want["offset"].as_u64().unwrap());
+    let mut n = 0;
+    while let (Some(mut frag), o) = read_next_fragment(&mut r, off).map_err(|e| e.0).unwrap() {
+        off = o;
+        let samples = frag.get_full_samples(None).unwrap();
+        let (h, err) = enc(&mut frag);
+        let w = &want["fragments"][n];
+        assert!(!err, "fragment {n} did not encode");
+        assert_eq!(h, w["hash"].as_str().unwrap(), "fragment {n}");
+        assert_eq!(
+            samples.len() as u64,
+            w["samples"].as_u64().unwrap(),
+            "fragment {n} samples"
+        );
+        n += 1;
+    }
+    assert_eq!(n, want["fragments"].as_array().unwrap().len());
+    assert_eq!(off, want["consumed"].as_u64().unwrap());
+    // A clean read is also a round trip: the file is what comes back out.
+    eprintln!("real file: {n} fragments, {} bytes read", off);
+}

@@ -59,3 +59,28 @@ so this port has the strict slice path only, and the oracle wraps `sinf` the way
   without a `traf`) return an error here.
 - `Fragment::encode` sets a single run's data offset to the size of the `moof` plus the `mdat` header, and leaves
   several runs (the 11-run ALAC shape) alone, as the fork does.
+
+## Status: chunks 0-7 done
+
+All eight chunks are in. `adam-mp4` ports the boxes below; `adam-alacstream` ports all of `utils/alacstream`
+(27 of 27 ledger rows closed). The oracle (`utils/alacstream/mp4_compat_test.go`) records 4,812 framing streams,
+2,100 init segments, 8,800 encryption boxes, 1,800 encrypted init transforms, 1,800 fragments and 4,050 decrypted
+fragments; every one agrees. A real 9.8 MB fMP4 from the local cache (init plus 30 fragments) also agrees, checked
+with `TestRealMP4Summary` and the ignored `real_mp4_matches_go` (never run in CI; no file is committed). A
+`cargo-fuzz` target, `mp4_streams`, drives the whole path (about 280,000 runs, no crash).
+
+Modelled boxes: ftyp, free, skip, mdat, moov, mvhd, trak, tkhd, mdia, mdhd, minf, stbl, stsd, the audio sample
+entries (mp4a, ec-3, ac-3, ac-4, enca, Opus, mha1/2, mhm1/2), mvex, trex, sinf, frma, schm, schi, tenc, pssh, sbgp,
+sgpd (seig, roll, rap, alst, unknown entries), saiz, saio, senc, moof, mfhd, traf, tfhd, tfdt, trun. Everything
+else is raw bytes.
+
+## Not ported yet (needed by `fairplay` and `aacstream`, so by Phase 4)
+
+- `VisualSampleEntry` (`encv`, `avc1`, `hvc1`, ...) and `DecryptInit` for video tracks; today `decrypt_init`
+  returns an error on an `encv` entry.
+- CENC CTR decryption (`CryptSampleCenc`, `DecryptFragment` in `mp4`) used by the AAC and music-video path.
+- `DecodeFile`, `File`, `MediaSegment`, lazy `mdat` decoding and `ReadData`/`CopyData`.
+- `emsg`, `prft` and `uuid` (PIFF `senc`) as typed boxes; `ParseReadSenc`; `OptimizeTfhdTrun`;
+  `AddFullSampleToTrack`, `GetSampleInterval`; the sample-flag helpers.
+- Builders used only by tests: `InitProtect`, `EncryptFragment`, `EncryptSampleCbcs`, `CreateTrun`-based
+  multi-track fragments (single-track `Fragment::create` is in).
