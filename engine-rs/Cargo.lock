@@ -89,6 +89,11 @@ version = "0.0.0"
 [[package]]
 name = "bad-apple-mp4"
 version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "serde_json",
+]
 
 [[package]]
 name = "bad-apple-playback"
