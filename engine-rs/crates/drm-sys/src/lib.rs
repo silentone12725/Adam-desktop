@@ -90,3 +90,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(all(feature = "testkit", unix))]
+pub mod testkit;

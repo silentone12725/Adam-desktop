@@ -6,6 +6,8 @@
  * Test hooks (fake_*) expose what the calls saw.
  *   cc -shared -fPIC -o libfake_drm.so tests/fake_drm.c -lpthread */
 #include <pthread.h>
+#include <stdio.h>
+#include <unistd.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +20,7 @@ static int g_have_user, g_have_pass, g_reply_size;
 static unsigned long g_thread_differs;
 static pthread_t g_main_thread;
 static int g_slot;
+static unsigned g_epoch = 7;
 
 struct auth_job { auth_cb_t cb; void *ud; int n; };
 
@@ -33,8 +36,10 @@ static void *auth_thread(void *p)
     return NULL;
 }
 
+void fake_bump_epoch(void) { g_epoch++; }
 void fake_reset(void)
 {
+    g_epoch = 7;
     g_calls_init = g_calls_fp = g_calls_open = g_calls_dec = 0;
     g_err[0] = g_user[0] = g_pass[0] = g_linker[0] = g_reply[0] = 0;
     g_have_user = g_have_pass = 0;
@@ -68,6 +73,29 @@ int hybris_fairplay_init(const char *base, const char *dev, const char *lib64, c
     if (user) strncpy(g_user, user, sizeof g_user - 1);
     if (pass) strncpy(g_pass, pass, sizeof g_pass - 1);
     g_main_thread = pthread_self();
+    /* A mode file in the base directory selects the behaviour when the argument itself does not. */
+    char mode[256] = "";
+    if (strchr(base, '/')) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/FAKE_MODE", base);
+        FILE *f = fopen(path, "r");
+        if (f) {
+            size_t n = fread(mode, 1, sizeof mode - 1, f);
+            mode[n] = 0;
+            fclose(f);
+        }
+    }
+    if (strncmp(mode, "sleep:", 6) == 0) usleep((useconds_t)atoi(mode + 6) * 1000);
+    if (strncmp(mode, "fail:", 5) == 0) {
+        strncpy(g_err, mode + 5, sizeof g_err - 1);
+        return -1;
+    }
+    if (strncmp(mode, "auth", 4) == 0) {
+        struct auth_job j = { cb, ud, 64 };
+        pthread_t t;
+        pthread_create(&t, NULL, auth_thread, &j);
+        pthread_join(t, NULL);
+    }
     if (strncmp(base, "fail:", 5) == 0) {
         strncpy(g_err, base + 5, sizeof g_err - 1);
         return -1;
@@ -91,7 +119,7 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
 {
     (void)uri;
     g_calls_open++;
-    if (epoch) *epoch = 7;
+    if (epoch) *epoch = g_epoch;
     if (strcmp(adam, "none") == 0) return NULL;
     return &g_slot;
 }
@@ -100,7 +128,8 @@ int hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t le
 {
     g_calls_dec++;
     if (!ctx || !data) return -1;
-    if (epoch != 7) return -2;
+    if (epoch != g_epoch) return -2;
+    if (len == 5) usleep(300000); /* a call stuck inside the library */
     if (len == 3) return -5;
     for (uint32_t i = 0; i < (len & ~15u); i++) data[i] ^= 0xFF;
     return 0;

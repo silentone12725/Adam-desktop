@@ -276,7 +276,7 @@ impl PauseFile {
     }
 }
 
-fn write_private(path: &Path, b: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_private(path: &Path, b: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut o = fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);

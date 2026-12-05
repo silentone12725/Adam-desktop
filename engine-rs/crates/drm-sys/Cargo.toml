@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# A stand-in C library for the five FairPlay symbols, built with `cc`, for tests of the code above this crate.
+testkit = ["dep:tempfile"]
+
 [lints.rust]
 # FFI crate: one of the only two places (with vlc-sys / drm-sys) where unsafe is allowed.
 unsafe_code = "allow"
@@ -20,6 +24,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 [dependencies]
 libloading = "0.8"
 zeroize = "1"
+tempfile = { version = "3.27.0", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"

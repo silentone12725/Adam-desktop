@@ -28,7 +28,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 138 | 36 | 13 | 89 | 0 |
+| engine/core/drm | 138 | 8 | 24 | 106 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
 | engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1060 | 732 | 195 | 127 | 6 |
+| **all** | 1060 | 704 | 206 | 144 | 6 |
 
 ## Ledger
 
@@ -414,12 +414,12 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestBundleRejectsHostileZips | Test | engine/core/drm/identity_bundle_test.go:259 | recorded outer zips with comments, extra fields, flags, links, devices, duplicate or extra entries and flipped headers are accepted and refused as Go does | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
 | engine/core/drm | TestBundleRoundTripLeavesTheActiveIdentityAlone | Test | engine/core/drm/identity_bundle_test.go:99 |  | ported | tests::a_bundle_round_trips_and_leaves_the_active_identity_alone |  |
 | engine/core/drm | TestBundleThrottlesRepeatedFailures | Test | engine/core/drm/identity_bundle_test.go:213 |  | ported | tests::passphrases_are_checked_and_failures_are_throttled |  |
-| engine/core/drm | TestCBCSEmptyAdamIDEndsTheSession | Test | engine/core/drm/cbcs_serve_fsm_test.go:82 |  | open |  |  |
-| engine/core/drm | TestCBCSKeySwitchKeepsTheConnectionAndUsesEachKey | Test | engine/core/drm/cbcs_serve_fsm_test.go:64 |  | open |  |  |
-| engine/core/drm | TestCBCSNeverPanicsOrHangsOnRandomBytes | Test | engine/core/drm/cbcs_serve_fsm_test.go:132 | Whatever bytes arrive, the automaton halts without panicking. | open |  |  |
-| engine/core/drm | TestCBCSOpenKeyFailureEndsTheSession | Test | engine/core/drm/cbcs_serve_fsm_test.go:112 |  | open |  |  |
-| engine/core/drm | TestCBCSOversizedSampleIsRefusedBeforeAllocating | Test | engine/core/drm/cbcs_serve_fsm_test.go:120 |  | open |  |  |
-| engine/core/drm | TestCBCSTruncatedInputIsAnErrorNotACleanEnd | Test | engine/core/drm/cbcs_serve_fsm_test.go:91 | EOF is a clean end only at a record boundary: where the next adamID would start, or where the next | open |  |  |
+| engine/core/drm | TestCBCSEmptyAdamIDEndsTheSession | Test | engine/core/drm/cbcs_serve_fsm_test.go:82 |  | ported | cbcs_serve_tests::an_empty_adam_id_ends_the_session |  |
+| engine/core/drm | TestCBCSKeySwitchKeepsTheConnectionAndUsesEachKey | Test | engine/core/drm/cbcs_serve_fsm_test.go:64 |  | ported | cbcs_serve_tests::a_key_switch_keeps_the_connection_and_uses_each_key |  |
+| engine/core/drm | TestCBCSNeverPanicsOrHangsOnRandomBytes | Test | engine/core/drm/cbcs_serve_fsm_test.go:132 | Whatever bytes arrive, the automaton halts without panicking. | ported | cbcs_serve_tests::random_bytes_never_panic_or_hang |  |
+| engine/core/drm | TestCBCSOpenKeyFailureEndsTheSession | Test | engine/core/drm/cbcs_serve_fsm_test.go:112 |  | ported | cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error |  |
+| engine/core/drm | TestCBCSOversizedSampleIsRefusedBeforeAllocating | Test | engine/core/drm/cbcs_serve_fsm_test.go:120 |  | ported | cbcs_serve_tests::an_oversized_sample_is_refused_before_allocating |  |
+| engine/core/drm | TestCBCSTruncatedInputIsAnErrorNotACleanEnd | Test | engine/core/drm/cbcs_serve_fsm_test.go:91 | EOF is a clean end only at a record boundary: where the next adamID would start, or where the next | ported | cbcs_serve_tests::truncated_input_is_an_error_not_a_clean_end |  |
 | engine/core/drm | TestCancelSignInOnlyActsOnARunningSignIn | Test | engine/core/drm/auth_test.go:125 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::cancel_sign_in_only_acts_on_a_running_sign_in |  |
 | engine/core/drm | TestChallengeKeepsReplySentRightAfterAnnouncement | Test | engine/core/drm/crash_budget_test.go:59 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_reply_sent_right_after_the_announcement_is_kept |  |
 | engine/core/drm | TestChallengesAreNumbered | Test | engine/core/drm/web_session_test.go:172 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::challenges_are_numbered_and_an_answered_one_is_withdrawn |  |
@@ -450,7 +450,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestDeviceProfileSelectsTheModelAndNothingElse | Test | engine/core/drm/deviceid_test.go:96 | recorded profile files and environment values (presets in any case, free-form models, bad ones, padded ones) give Go's device string | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestDirectorySyncFailureKeepsTheGateClosed | Test | engine/core/drm/logout_test.go:521 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_directory_sync_failure_keeps_the_gate_closed |  |
 | engine/core/drm | TestEmitOrderNeverRegressesCapabilities | Test | engine/core/drm/crash_budget_test.go:88 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_fairplay_ready_event_carries_the_capabilities_and_the_emit_order_never_regresses_them |  |
-| engine/core/drm | TestEnterRejectsContextsFromAPreviousRun | Test | engine/core/drm/adamplay_backend_inflight_test.go:65 | A key context opened before a restart must not be used after it. | open |  | hint: tag-only; build: adamplay_backend |
+| engine/core/drm | TestEnterRejectsContextsFromAPreviousRun | Test | engine/core/drm/adamplay_backend_inflight_test.go:65 | A key context opened before a restart must not be used after it. | ported | adamplay::tests::a_context_from_a_previous_run_is_refused |  |
 | engine/core/drm | TestExistingSessionKeepsTheSharedID | Test | engine/core/drm/deviceid_test.go:42 | recorded directories with session-ready and no device-id give the legacy ID | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestFailedDeleteKeepsTheRequest | Test | engine/core/drm/logout_test.go:198 |  | ported | tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing |  |
 | engine/core/drm | TestFailedReplayBlocksSignInUntilItSucceeds | Test | engine/core/drm/logout_test.go:380 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_failed_replay_blocks_sign_in_until_it_succeeds |  |
@@ -499,38 +499,38 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestNoteWebSessionAfterShutdownDoesNothing | Test | engine/core/drm/web_session_test.go:156 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_web_session_after_shutdown_does_nothing |  |
 | engine/core/drm | TestOnlyOneSignInAtATime | Test | engine/core/drm/login_hardening_test.go:81 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::only_one_sign_in_runs_at_a_time |  |
 | engine/core/drm | TestParseStateFile | Test | engine/core/drm/manager_unit_test.go:689 | every state string maps to the same snapshot as in Go (recorded fixture) | covered-by-another-test | tests::state_strings_and_snapshots_agree_with_go |  |
-| engine/core/drm | TestQuiesceGivesUpOnAStuckCall | Test | engine/core/drm/adamplay_backend_inflight_test.go:54 |  | open |  | hint: tag-only; build: adamplay_backend |
-| engine/core/drm | TestQuiesceWaitsForInFlightCalls | Test | engine/core/drm/adamplay_backend_inflight_test.go:12 | Stop must not tear the C library down under a call that is still inside it, and must | open |  | hint: tag-only; build: adamplay_backend |
+| engine/core/drm | TestQuiesceGivesUpOnAStuckCall | Test | engine/core/drm/adamplay_backend_inflight_test.go:54 |  | ported | adamplay::tests::stop_gives_up_on_a_stuck_call |  |
+| engine/core/drm | TestQuiesceWaitsForInFlightCalls | Test | engine/core/drm/adamplay_backend_inflight_test.go:12 | Stop must not tear the C library down under a call that is still inside it, and must | ported | adamplay::tests::stop_waits_for_calls_still_inside_the_library |  |
 | engine/core/drm | TestReadMusicToken_NoCache | Test | engine/core/drm/session_test.go:45 | every recorded operation sequence reads the token fresh from the file or the web session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestRustBundlesOpen | Test | engine/core/drm/compat_bundle_test.go:398 | Go opens the bundles the Rust test wrote | covered-by-another-test | tests::bundles_written_here_open_here_and_in_go |  |
 | engine/core/drm | TestSecondSignOutWaitsAndRunsItsOwnScope | Test | engine/core/drm/logout_test.go:450 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_second_sign_out_waits_and_runs_its_own_scope |  |
-| engine/core/drm | TestServeCBCSKeyOpenFailureEndsSession | Test | engine/core/drm/cbcs_serve_test.go:80 |  | open |  |  |
-| engine/core/drm | TestServeCBCSKeySwitchKeepsConnection | Test | engine/core/drm/cbcs_serve_test.go:36 | A zero size switches keys on the SAME connection (wrapper main.c handle()); | open |  |  |
+| engine/core/drm | TestServeCBCSKeyOpenFailureEndsSession | Test | engine/core/drm/cbcs_serve_test.go:80 |  | ported | cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error |  |
+| engine/core/drm | TestServeCBCSKeySwitchKeepsConnection | Test | engine/core/drm/cbcs_serve_test.go:36 | A zero size switches keys on the SAME connection (wrapper main.c handle()); | ported | cbcs_serve_tests::a_key_switch_over_a_real_pipe_and_the_client_closing |  |
 | engine/core/drm | TestSessionLock_EmptyDirIsNoop | Test | engine/core/drm/sessionlock_test.go:33 |  | ported | tests::only_one_engine_holds_the_session_lock |  |
 | engine/core/drm | TestSessionLock_Exclusive | Test | engine/core/drm/sessionlock_test.go:5 |  | ported | tests::only_one_engine_holds_the_session_lock |  |
-| engine/core/drm | TestSessionManagerClearResetsLastSuccess | Test | engine/core/drm/manager_unit_test.go:800 | TestSessionManagerClearResetsLastSuccess verifies that ClearSession resets | open |  |  |
-| engine/core/drm | TestSessionManagerHasSession | Test | engine/core/drm/manager_unit_test.go:734 | TestSessionManagerHasSession verifies HasSession against various DB states. | open |  |  |
-| engine/core/drm | TestSessionManagerRecordSuccess | Test | engine/core/drm/manager_unit_test.go:770 | TestSessionManagerRecordSuccess verifies that RecordSuccess + IsSessionValid | open |  |  |
-| engine/core/drm | TestSetupErrors | Test | engine/core/drm/login_hardening_test.go:24 |  | open |  |  |
+| engine/core/drm | TestSessionManagerClearResetsLastSuccess | Test | engine/core/drm/manager_unit_test.go:800 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes |  |
+| engine/core/drm | TestSessionManagerHasSession | Test | engine/core/drm/manager_unit_test.go:734 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes |  |
+| engine/core/drm | TestSessionManagerRecordSuccess | Test | engine/core/drm/manager_unit_test.go:770 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes |  |
+| engine/core/drm | TestSetupErrors | Test | engine/core/drm/login_hardening_test.go:24 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::setup_errors_are_recognised_by_their_message |  |
 | engine/core/drm | TestSeveralRequestsMergeIntoOnePass | Test | engine/core/drm/logout_test.go:219 | recorded directories with several requests merge to the strongest scope in one pass | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
-| engine/core/drm | TestShutdownIsAbsorbing | Test | engine/core/drm/manager_fsm_test.go:34 | Before shutdown the manager moves freely (Logout, for one, passes through shutting_down on its way | open |  |  |
+| engine/core/drm | TestShutdownIsAbsorbing | Test | engine/core/drm/manager_fsm_test.go:34 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::shutdown_is_absorbing |  |
 | engine/core/drm | TestShutdownWhileSignedInKeepsTheSessionAndFreesTheLock | Test | engine/core/drm/shutdown_signedin_test.go:30 | A signed-in profile must come through a normal shutdown untouched (the next start reuses it), with no | open |  |  |
-| engine/core/drm | TestSignInPauseAfterRepeatedRejections | Test | engine/core/drm/login_hardening_test.go:126 |  | open |  |  |
+| engine/core/drm | TestSignInPauseAfterRepeatedRejections | Test | engine/core/drm/login_hardening_test.go:126 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::classification_of_outages_and_the_pause_after_rejections |  |
 | engine/core/drm | TestSignOutKeepsDeviceIdentity | Test | engine/core/drm/logout_test.go:131 | recorded clears keep the device identity files | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
-| engine/core/drm | TestSignOutStillBehavesAsBefore | Test | engine/core/drm/identity_change_test.go:230 |  | open |  |  |
-| engine/core/drm | TestStaleMarkerIsConsumedBeforeSignIn | Test | engine/core/drm/logout_test.go:360 | A request left over from an earlier process is consumed before a sign-in starts, | open |  |  |
-| engine/core/drm | TestStateStringsOnlyReportSignedInOnceFairPlayIsUp | Test | engine/core/drm/wrong_password_flow_test.go:66 | The wrapper reports RUNNING when the library initialises, long before any sign-in. Until hybris FairPlay is up it must | open |  |  |
-| engine/core/drm | TestStateVocabulariesDoNotOverlap | Test | engine/core/drm/state_vocab_test.go:7 | The account is "signed in"; a service is "ready". Mixing the two words made the status read as one | open |  |  |
+| engine/core/drm | TestSignOutStillBehavesAsBefore | Test | engine/core/drm/identity_change_test.go:230 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged |  |
+| engine/core/drm | TestStaleMarkerIsConsumedBeforeSignIn | Test | engine/core/drm/logout_test.go:360 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_stale_marker_is_consumed_before_a_sign_in_and_the_new_session_survives |  |
+| engine/core/drm | TestStateStringsOnlyReportSignedInOnceFairPlayIsUp | Test | engine/core/drm/wrong_password_flow_test.go:66 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::state_strings_only_report_signed_in_once_fairplay_is_up |  |
+| engine/core/drm | TestStateVocabulariesDoNotOverlap | Test | engine/core/drm/state_vocab_test.go:7 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_state_vocabularies_do_not_overlap |  |
 | engine/core/drm | TestStrictZipLimitsOnTheirOwn | Test | engine/core/drm/identity_bundle_test.go:571 | recorded zips at and past every size limit | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
-| engine/core/drm | TestStuckSignInTakesTheRestartPath | Test | engine/core/drm/logout_test.go:327 | A sign-in stuck in native code: sign-out leaves the request on disk and asks for | open |  |  |
-| engine/core/drm | TestVerificationDigits | Test | engine/core/drm/login_hardening_test.go:9 |  | open |  |  |
-| engine/core/drm | TestWebSessionDoesNotAnswerForAQueuedSignIn | Test | engine/core/drm/login_hardening_test.go:187 | A sign-in that is queued (the running flag is set, the snapshot does not say so yet) must not be answered by the web token either. | open |  |  |
-| engine/core/drm | TestWebSessionDoesNotAnswerForARunningSignIn | Test | engine/core/drm/login_hardening_test.go:64 | The web player's token must not report "logged in" while a sign-in is running: an older | open |  |  |
+| engine/core/drm | TestStuckSignInTakesTheRestartPath | Test | engine/core/drm/logout_test.go:327 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_stuck_sign_in_takes_the_restart_path |  |
+| engine/core/drm | TestVerificationDigits | Test | engine/core/drm/login_hardening_test.go:9 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::verification_codes_keep_only_their_digits |  |
+| engine/core/drm | TestWebSessionDoesNotAnswerForAQueuedSignIn | Test | engine/core/drm/login_hardening_test.go:187 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in |  |
+| engine/core/drm | TestWebSessionDoesNotAnswerForARunningSignIn | Test | engine/core/drm/login_hardening_test.go:64 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in |  |
 | engine/core/drm | TestWebTokenIsReadButIsNotASession | Test | engine/core/drm/web_session_test.go:13 | recorded directories with a web session and no session-ready marker read the token and report no session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
-| engine/core/drm | TestWebTokenStartsTheBackendOnlyWhenSignedIn | Test | engine/core/drm/web_session_test.go:128 | A signed-out engine stays signed out while the page keeps sending its token; | open |  |  |
+| engine/core/drm | TestWebTokenStartsTheBackendOnlyWhenSignedIn | Test | engine/core/drm/web_session_test.go:128 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_web_token_starts_the_backend_only_when_signed_in |  |
 | engine/core/drm | TestWriteDurableLeavesNoTemp | Test | engine/core/drm/logout_test.go:234 | no recorded directory ends with a .tmp left by a marker write | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
-| engine/core/drm | TestWrongPasswordDialogNeverReportsSignedIn | Test | engine/core/drm/wrong_password_flow_test.go:14 | A wrong password: Apple raises the "Check the account information" dialog, the user answers it, | open |  |  |
-| engine/core/drm | TestWrongVerificationCodeIsNotAWrongPassword | Test | engine/core/drm/auth_test.go:112 |  | open |  |  |
+| engine/core/drm | TestWrongPasswordDialogNeverReportsSignedIn | Test | engine/core/drm/wrong_password_flow_test.go:14 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_wrong_password_dialog_never_reports_signed_in |  |
+| engine/core/drm | TestWrongVerificationCodeIsNotAWrongPassword | Test | engine/core/drm/auth_test.go:112 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | manager_tests::a_wrong_verification_code_is_not_a_wrong_password |  |
 | engine/core/e2e | TestE2E_LargePayload | Test | engine/core/e2e/e2e_test.go:130 |  | open |  |  |
 | engine/core/e2e | TestE2E_MVSession | Test | engine/core/e2e/e2e_test.go:93 |  | open |  |  |
 | engine/core/e2e | TestE2E_SongSession | Test | engine/core/e2e/e2e_test.go:81 |  | open |  |  |

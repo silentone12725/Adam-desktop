@@ -323,3 +323,31 @@ engine/core/drm	TestParseStateFile	covered-by-another-test	tests::state_strings_
 engine/core/drm	TestLogoutKeepsTheIDAndForgetDeviceRenewsIt	covered-by-another-test	manager_tests::a_sign_out_keeps_the_device_identity;manager_tests::forgetting_the_device_gives_a_new_one	sign-out keeps the device id and forget-device renews it
 engine/core/drm	TestChangeIdentityRefusesAfterShutdown	covered-by-another-test	manager_tests::a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged	a closed manager refuses an identity change
 engine/core/drm	TestCompletePendingLogoutKeepsALiveSession	covered-by-another-test	manager_tests::clearing_the_session_leaves_no_marker_and_a_pending_logout_is_finished	a pending logout is finished without touching a live session
+engine/core/drm	TestServeCBCSKeySwitchKeepsConnection	ported	cbcs_serve_tests::a_key_switch_over_a_real_pipe_and_the_client_closing	
+engine/core/drm	TestServeCBCSKeyOpenFailureEndsSession	ported	cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error	
+engine/core/drm	TestCBCSKeySwitchKeepsTheConnectionAndUsesEachKey	ported	cbcs_serve_tests::a_key_switch_keeps_the_connection_and_uses_each_key	
+engine/core/drm	TestCBCSEmptyAdamIDEndsTheSession	ported	cbcs_serve_tests::an_empty_adam_id_ends_the_session	
+engine/core/drm	TestCBCSTruncatedInputIsAnErrorNotACleanEnd	ported	cbcs_serve_tests::truncated_input_is_an_error_not_a_clean_end	
+engine/core/drm	TestCBCSOpenKeyFailureEndsTheSession	ported	cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error	
+engine/core/drm	TestCBCSOversizedSampleIsRefusedBeforeAllocating	ported	cbcs_serve_tests::an_oversized_sample_is_refused_before_allocating	
+engine/core/drm	TestCBCSNeverPanicsOrHangsOnRandomBytes	ported	cbcs_serve_tests::random_bytes_never_panic_or_hang	
+engine/core/drm	TestQuiesceWaitsForInFlightCalls	ported	adamplay::tests::stop_waits_for_calls_still_inside_the_library	
+engine/core/drm	TestQuiesceGivesUpOnAStuckCall	ported	adamplay::tests::stop_gives_up_on_a_stuck_call	
+engine/core/drm	TestEnterRejectsContextsFromAPreviousRun	ported	adamplay::tests::a_context_from_a_previous_run_is_refused	
+engine/core/drm	TestSessionManagerHasSession	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSessionManagerRecordSuccess	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSessionManagerClearResetsLastSuccess	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSetupErrors	covered-by-another-test	manager_tests::setup_errors_are_recognised_by_their_message	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestShutdownIsAbsorbing	covered-by-another-test	manager_tests::shutdown_is_absorbing	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSignInPauseAfterRepeatedRejections	covered-by-another-test	manager_tests::classification_of_outages_and_the_pause_after_rejections	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSignOutStillBehavesAsBefore	covered-by-another-test	manager_tests::a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStaleMarkerIsConsumedBeforeSignIn	covered-by-another-test	manager_tests::a_stale_marker_is_consumed_before_a_sign_in_and_the_new_session_survives	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStateStringsOnlyReportSignedInOnceFairPlayIsUp	covered-by-another-test	manager_tests::state_strings_only_report_signed_in_once_fairplay_is_up	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStateVocabulariesDoNotOverlap	covered-by-another-test	manager_tests::the_state_vocabularies_do_not_overlap	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStuckSignInTakesTheRestartPath	covered-by-another-test	manager_tests::a_stuck_sign_in_takes_the_restart_path	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestVerificationDigits	covered-by-another-test	manager_tests::verification_codes_keep_only_their_digits	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebSessionDoesNotAnswerForAQueuedSignIn	covered-by-another-test	manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebSessionDoesNotAnswerForARunningSignIn	covered-by-another-test	manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebTokenStartsTheBackendOnlyWhenSignedIn	covered-by-another-test	manager_tests::a_web_token_starts_the_backend_only_when_signed_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWrongPasswordDialogNeverReportsSignedIn	covered-by-another-test	manager_tests::a_wrong_password_dialog_never_reports_signed_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWrongVerificationCodeIsNotAWrongPassword	covered-by-another-test	manager_tests::a_wrong_verification_code_is_not_a_wrong_password	behaviour ported from the Go test into the named Rust test
