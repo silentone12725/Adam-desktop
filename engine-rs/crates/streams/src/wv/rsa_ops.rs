@@ -1,19 +1,18 @@
 //! The two RSA private-key operations the CDM needs, behind a trait so the backend can change (see `docs/widevine.md`
 //! section 12): the pure-Rust `rsa` crate today.
 //!
-//! Everything else (SHA-1, CMAC, CBC, protobuf) is plain RustCrypto. The `rsa` crate's private-key arithmetic is not
-//! constant-time (RUSTSEC-2023-0071); the key here is a Widevine L3 software device key on the user's own machine and
-//! the only ciphertext it decrypts is a licence server's session key, so the exposure is a local timing attacker who
-//! can already read the key file.
+//! Everything else (SHA-1, CMAC, CBC, protobuf) is plain RustCrypto. The `rsa` crate is at 0.10, the release that
+//! RUSTSEC-2023-0071 ("Marvin") lists as the fix: it moved to `crypto-bigint` with constant-time arithmetic and applies
+//! the mitigations of `draft-irtf-cfrg-rsa-guidance`. Nothing here is ignored in `deny.toml`.
 
 use anyhow::{Result, anyhow};
-use rand_core::OsRng;
+use getrandom::SysRng;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 use rsa::pkcs8::DecodePrivateKey;
-use rsa::pss::BlindedSigningKey;
+use rsa::pss::SigningKey;
 use rsa::signature::RandomizedSigner;
 use rsa::signature::SignatureEncoding;
-use rsa::{Oaep, RsaPrivateKey};
+use rsa::{Oaep, PrivateKey};
 use sha1::Sha1;
 
 /// What the CDM asks of the device's RSA key.
@@ -26,16 +25,16 @@ pub trait DeviceKey: Send + Sync {
 }
 
 /// The `rsa` crate's key.
-pub struct RsaCrateKey(pub RsaPrivateKey);
+pub struct RsaCrateKey(pub PrivateKey);
 
 impl RsaCrateKey {
     /// Parses a PKCS#1 private key, then PKCS#8 (which must hold an RSA key), the order and the only two encodings Go
     /// tries.
     pub fn from_der(der: &[u8]) -> Result<RsaCrateKey> {
-        if let Ok(k) = RsaPrivateKey::from_pkcs1_der(der) {
+        if let Ok(k) = PrivateKey::from_pkcs1_der(der) {
             return Ok(RsaCrateKey(k));
         }
-        RsaPrivateKey::from_pkcs8_der(der)
+        PrivateKey::from_pkcs8_der(der)
             .map(RsaCrateKey)
             .map_err(|_| anyhow!("failed to parse device private key"))
     }
@@ -43,15 +42,17 @@ impl RsaCrateKey {
 
 impl DeviceKey for RsaCrateKey {
     fn unwrap_oaep_sha1(&self, ciphertext: &[u8]) -> Result<Vec<u8>> {
+        // rsa 0.10 (the fix for RUSTSEC-2023-0071): constant-time arithmetic, and base blinding on by default with the
+        // `getrandom` feature.
         self.0
-            .decrypt_blinded(&mut OsRng, Oaep::new::<Sha1>(), ciphertext)
+            .decrypt(Oaep::<Sha1>::new(), ciphertext)
             .map_err(|e| anyhow!("crypto/rsa: decryption error: {e}"))
     }
 
     fn sign_pss_sha1(&self, msg: &[u8]) -> Result<Vec<u8>> {
-        let key = BlindedSigningKey::<Sha1>::new_with_salt_len(self.0.clone(), 20);
+        let key = SigningKey::<Sha1>::new_with_salt_len(self.0.clone(), 20);
         let sig = key
-            .try_sign_with_rng(&mut OsRng, msg)
+            .try_sign_with_rng(&mut SysRng, msg)
             .map_err(|e| anyhow!("crypto/rsa: signing error: {e}"))?;
         Ok(sig.to_vec())
     }

@@ -59,8 +59,8 @@ fn a_generated_identity_is_a_valid_key_and_a_well_formed_client_id() {
     let id = generate_identity().unwrap();
     let der = pem_block(&id.private_key).unwrap();
     assert!(id.private_key.contains("RSA PRIVATE KEY"));
-    let key = rsa::RsaPrivateKey::from_pkcs1_der(&der).unwrap();
-    assert_eq!(rsa::traits::PublicKeyParts::n(&key).bits(), 2048);
+    let key = rsa::PrivateKey::from_pkcs1_der(&der).unwrap();
+    assert_eq!(rsa::traits::PublicKeyParts::n(&key).bit_width(), 2048);
     let cid = pb::ClientIdentification::decode(id.client_id.as_slice()).unwrap();
     assert_eq!(
         cid.r#type,

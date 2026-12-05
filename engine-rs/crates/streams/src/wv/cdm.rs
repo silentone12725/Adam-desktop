@@ -14,9 +14,9 @@ use aes::cipher::{
 };
 use anyhow::{Result, anyhow};
 use cmac::{Cmac, Mac};
+use getrandom::SysRng;
 use prost::Message;
-use rand_core::{OsRng, RngCore};
-use rsa::{Oaep, RsaPublicKey, pkcs1::DecodeRsaPublicKey};
+use rsa::{Oaep, PublicKey, pkcs1::DecodeRsaPublicKey};
 use sha1::Sha1;
 
 use super::pb;
@@ -107,7 +107,7 @@ impl Cdm {
         let mut session_id = [0u8; 32];
         let hex = b"ABCDEF0123456789";
         let mut rnd = [0u8; 16];
-        OsRng.fill_bytes(&mut rnd);
+        getrandom::fill(&mut rnd).map_err(|e| anyhow!("{e}"))?;
         for (i, r) in rnd.iter().enumerate() {
             session_id[i] = hex[(*r as usize) % hex.len()]; // 256 is a multiple of 16: no bias
         }
@@ -177,8 +177,8 @@ impl Cdm {
     /// certificate's public key.
     fn encrypt_client_id(&self) -> Result<pb::EncryptedClientIdentification> {
         let (mut cid_key, mut cid_iv) = ([0u8; 16], [0u8; 16]);
-        OsRng.fill_bytes(&mut cid_key);
-        OsRng.fill_bytes(&mut cid_iv);
+        getrandom::fill(&mut cid_key).map_err(|e| anyhow!("{e}"))?;
+        getrandom::fill(&mut cid_iv).map_err(|e| anyhow!("{e}"))?;
         let enc = cbc::Encryptor::<aes::Aes128>::new(&cid_key.into(), &cid_iv.into())
             .encrypt_padded_vec_mut::<Pkcs7>(&self.client_id);
         let cert = self
@@ -187,9 +187,9 @@ impl Cdm {
             .and_then(|s| s.device_certificate.as_ref())
             .ok_or_else(|| anyhow!("privacy mode needs a service certificate"))?;
         let public =
-            RsaPublicKey::from_pkcs1_der(cert.public_key.as_deref().unwrap_or_default()).map_err(|e| anyhow!("{e}"))?;
+            PublicKey::from_pkcs1_der(cert.public_key.as_deref().unwrap_or_default()).map_err(|e| anyhow!("{e}"))?;
         let wrapped = public
-            .encrypt(&mut OsRng, Oaep::new::<Sha1>(), &cid_key)
+            .encrypt(&mut SysRng, Oaep::<Sha1>::new(), &cid_key)
             .map_err(|e| anyhow!("crypto/rsa: encryption error: {e}"))?;
         Ok(pb::EncryptedClientIdentification {
             service_id: Some(String::from_utf8_lossy(cert.service_id.as_deref().unwrap_or_default()).into_owned()),
@@ -269,7 +269,7 @@ fn cmac_aes(key: &[u8], data: &[u8]) -> Result<Vec<u8>> {
 fn random_nonce() -> u32 {
     loop {
         let mut b = [0u8; 4];
-        OsRng.fill_bytes(&mut b);
+        getrandom::fill(&mut b).expect("the OS random source");
         let v = u32::from_le_bytes(b);
         if v != u32::MAX {
             return v; // frand.Uint64n(MaxUint32): 0 to MaxUint32-1

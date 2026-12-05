@@ -12,11 +12,11 @@ use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, anyhow};
 use base64_like::decode_standard;
+use getrandom::SysRng;
 use prost::Message;
-use rand_core::{OsRng, RngCore};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1::{EncodeRsaPrivateKey, EncodeRsaPublicKey};
-use rsa::pss::BlindedSigningKey;
+use rsa::pss::SigningKey;
 use rsa::signature::{RandomizedSigner, SignatureEncoding};
 use sha2::Sha256;
 
@@ -192,7 +192,7 @@ pub fn load_embedded() -> Identity {
 /// `generateIdentity`: a fresh RSA-2048 key pair and a Widevine L3 `ClientIdentification` blob with OS-derived device
 /// information. No provisioning server is involved.
 pub fn generate_identity() -> Result<Identity> {
-    let key = RsaPrivateKey::new(&mut OsRng, 2048).map_err(|e| anyhow!("keygen: {e}"))?;
+    let key = PrivateKey::new(&mut SysRng, 2048).map_err(|e| anyhow!("keygen: {e}"))?;
     let private_key = key
         .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
         .map_err(|e| anyhow!("{e}"))?
@@ -200,7 +200,7 @@ pub fn generate_identity() -> Result<Identity> {
     let public_der = key.to_public_key().to_pkcs1_der().map_err(|e| anyhow!("{e}"))?;
 
     let mut serial = [0u8; 16];
-    OsRng.fill_bytes(&mut serial);
+    getrandom::fill(&mut serial).map_err(|e| anyhow!("serial: {e}"))?;
     let cert = pb::DeviceCertificate {
         r#type: Some(pb::device_certificate::CertificateType::UserDevice as i32),
         serial_number: Some(serial.to_vec()),
@@ -215,8 +215,8 @@ pub fn generate_identity() -> Result<Identity> {
     };
     let cert_bytes = cert.encode_to_vec();
     // Self-signed (PSS-SHA256): Apple's licence server does not verify the chain, so this suffices for L3 software DRM.
-    let signature = BlindedSigningKey::<Sha256>::new_with_salt_len(key, 32)
-        .try_sign_with_rng(&mut OsRng, &cert_bytes)
+    let signature = SigningKey::<Sha256>::new_with_salt_len(key, 32)
+        .try_sign_with_rng(&mut SysRng, &cert_bytes)
         .map_err(|e| anyhow!("sign cert: {e}"))?
         .to_vec();
     let cid = pb::ClientIdentification {

@@ -11,12 +11,12 @@ use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use cmac::{Cmac, Mac};
+use getrandom::SysRng;
 use prost::Message;
-use rand_core::{OsRng, RngCore};
 use rsa::pkcs1::{DecodeRsaPrivateKey, EncodeRsaPublicKey};
 use rsa::pss::{Signature, VerifyingKey};
 use rsa::signature::Verifier;
-use rsa::{Oaep, RsaPrivateKey};
+use rsa::{Oaep, PrivateKey};
 use serde_json::{Value, json};
 use sha1::Sha1;
 
@@ -25,14 +25,14 @@ use super::identity::generate_identity;
 use super::pb;
 use super::rsa_ops::{RsaCrateKey, pem_block};
 
-fn device_key(pem: &str) -> RsaPrivateKey {
-    RsaPrivateKey::from_pkcs1_der(&pem_block(pem).unwrap()).unwrap()
+fn device_key(pem: &str) -> PrivateKey {
+    PrivateKey::from_pkcs1_der(&pem_block(pem).unwrap()).unwrap()
 }
 
 struct Id {
     pem: String,
     cid: Vec<u8>,
-    key: RsaPrivateKey,
+    key: PrivateKey,
 }
 
 /// One generated device identity shared by the tests (RSA key generation is slow).
@@ -66,7 +66,7 @@ fn new_cdm() -> Cdm {
     Cdm::new(&id.pem, &id.cid, &init_data(&[b"0123456789abcdef"])).unwrap()
 }
 
-fn verify_request(key: &RsaPrivateKey, request: &[u8]) -> pb::SignedLicenseRequest {
+fn verify_request(key: &PrivateKey, request: &[u8]) -> pb::SignedLicenseRequest {
     let req = pb::SignedLicenseRequest::decode(request).unwrap();
     let msg = raw_field_for_test(request, 2);
     let vk = VerifyingKey::<Sha1>::new_with_salt_len(key.to_public_key(), 20);
@@ -88,7 +88,7 @@ pub(crate) struct ContainerIn {
 /// the request the same way the client does, and encrypts each content key (`pad` adds PKCS#7 padding; without it the
 /// bytes are encrypted as given, so a test can plant a bad padding byte).
 pub(crate) fn server_response(
-    device: &RsaPrivateKey,
+    device: &PrivateKey,
     request: &[u8],
     keys: &[ContainerIn],
     pad: bool,
@@ -96,10 +96,10 @@ pub(crate) fn server_response(
 ) -> Vec<u8> {
     let req_msg = raw_field_for_test(request, 2);
     let mut session_key = [0u8; 16];
-    OsRng.fill_bytes(&mut session_key);
+    getrandom::fill(&mut session_key).unwrap();
     let wrapped = device
         .to_public_key()
-        .encrypt(&mut OsRng, Oaep::new::<Sha1>(), &session_key)
+        .encrypt(&mut SysRng, Oaep::<Sha1>::new(), &session_key)
         .unwrap();
     let mut ctx = vec![1, b'E', b'N', b'C', b'R', b'Y', b'P', b'T', b'I', b'O', b'N', 0];
     ctx.extend_from_slice(req_msg);
@@ -110,7 +110,7 @@ pub(crate) fn server_response(
     let mut lic = pb::License::default();
     for k in keys {
         let mut iv = [0u8; 16];
-        OsRng.fill_bytes(&mut iv);
+        getrandom::fill(&mut iv).unwrap();
         let mut padded = k.key.clone();
         if pad {
             let n = 16 - k.key.len() % 16;
@@ -347,7 +347,7 @@ fn privacy_mode_encrypts_the_client_id() {
         c.get_license_request().is_err(),
         "privacy mode without a service certificate is an error"
     );
-    let service = RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+    let service = PrivateKey::new(&mut SysRng, 2048).unwrap();
     c.signed_device_certificate = Some(pb::SignedDeviceCertificate {
         device_certificate: Some(pb::DeviceCertificate {
             r#type: Some(0),
@@ -365,7 +365,7 @@ fn privacy_mode_encrypts_the_client_id() {
     assert_eq!(enc.service_id.as_deref(), Some("service.example"));
     assert_eq!(enc.encrypted_client_id_iv.as_ref().unwrap().len(), 16);
     let privacy_key = service
-        .decrypt(Oaep::new::<Sha1>(), enc.encrypted_privacy_key.as_ref().unwrap())
+        .decrypt(Oaep::<Sha1>::new(), enc.encrypted_privacy_key.as_ref().unwrap())
         .expect("the privacy key must be wrapped for the service certificate");
     let mut plain = enc.encrypted_client_id.unwrap();
     cbc::Decryptor::<aes::Aes128>::new(
@@ -416,7 +416,7 @@ fn hostile_responses_are_errors_not_panics() {
     let id = identity();
     let c = new_cdm();
     let request = c.get_license_request().unwrap();
-    let other = RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+    let other = PrivateKey::new(&mut SysRng, 2048).unwrap();
     let good = || {
         vec![ContainerIn {
             id: "k",
@@ -505,7 +505,7 @@ fn an_unusable_session_key_is_an_error() {
     let wrapped = id
         .key
         .to_public_key()
-        .encrypt(&mut OsRng, Oaep::new::<Sha1>(), &[7u8; 17])
+        .encrypt(&mut SysRng, Oaep::<Sha1>::new(), &[7u8; 17])
         .unwrap();
     let resp = pb::SignedLicense {
         session_key: Some(wrapped),

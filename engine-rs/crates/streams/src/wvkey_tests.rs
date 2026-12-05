@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow};
 use bad_apple_core::context::Context;
 use bad_apple_http::{HttpClient, HttpGet, HttpResponse};
 use prost::Message;
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use rsa::pkcs1::DecodeRsaPrivateKey;
 
 use crate::wv::identity::{Locations, TEST_SERIAL, default_identity, init_constants_in, set_default_identity};
@@ -18,7 +18,7 @@ use crate::wvkey::{BeforeRequest, LicenseResponse, WvKey};
 use crate::wv::cdm_tests::{ContainerIn, server_response};
 
 /// `useGeneratedIdentity`: the default identity becomes a freshly generated one, restored afterwards.
-fn use_generated_identity() -> (RsaPrivateKey, impl Drop) {
+fn use_generated_identity() -> (PrivateKey, impl Drop) {
     struct Restore(crate::wv::identity::Identity);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -32,8 +32,7 @@ fn use_generated_identity() -> (RsaPrivateKey, impl Drop) {
         config_dir: dir.path().join("cfg"),
         generate: true,
     });
-    let key =
-        RsaPrivateKey::from_pkcs1_der(&pem_block(&id.private_key).expect("CdmInit selected no identity")).unwrap();
+    let key = PrivateKey::from_pkcs1_der(&pem_block(&id.private_key).expect("CdmInit selected no identity")).unwrap();
     std::mem::forget(dir); // the files are only read at selection; the directory goes with the process
     (key, prev)
 }
@@ -50,7 +49,7 @@ fn pssh(key_id: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(v)
 }
 
-fn license_for(device: &RsaPrivateKey, request: &[u8], content: &[u8]) -> Vec<u8> {
+fn license_for(device: &PrivateKey, request: &[u8], content: &[u8]) -> Vec<u8> {
     server_response(
         device,
         request,
@@ -125,7 +124,7 @@ fn the_hooks_are_used_and_the_content_key_comes_back() {
 }
 
 struct LicenseServer {
-    device: RsaPrivateKey,
+    device: PrivateKey,
     content: Vec<u8>,
     status: u16,
     garbage: bool,
