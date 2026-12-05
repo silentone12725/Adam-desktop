@@ -23,28 +23,28 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
 | engine/cmd | 214 | 214 | 0 | 0 | 0 |
-| engine/core/apple | 39 | 39 | 0 | 0 | 0 |
+| engine/core/apple | 37 | 37 | 0 | 0 | 0 |
 | engine/core/archtest | 13 | 13 | 0 | 0 | 0 |
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
-| engine/core/diskcache | 37 | 37 | 0 | 0 | 0 |
+| engine/core/diskcache | 37 | 2 | 35 | 0 | 0 |
 | engine/core/drm | 134 | 134 | 0 | 0 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
-| engine/core/fairplay | 43 | 43 | 0 | 0 | 0 |
+| engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
 | engine/core/hls | 38 | 38 | 0 | 0 | 0 |
 | engine/core/library | 26 | 26 | 0 | 0 | 0 |
-| engine/core/media | 1 | 1 | 0 | 0 | 0 |
-| engine/core/pipeline | 14 | 14 | 0 | 0 | 0 |
+| engine/core/media | 1 | 0 | 1 | 0 | 0 |
+| engine/core/pipeline | 14 | 4 | 10 | 0 | 0 |
 | engine/core/playback | 56 | 56 | 0 | 0 | 0 |
 | engine/core/prefetch | 32 | 32 | 0 | 0 | 0 |
 | engine/core/tracer | 1 | 1 | 0 | 0 | 0 |
 | engine/core/vlc | 10 | 10 | 0 | 0 | 0 |
-| engine/internal/appdir | 8 | 8 | 0 | 0 | 0 |
+| engine/internal/appdir | 8 | 0 | 8 | 0 | 0 |
 | engine/internal/m3u8safe | 2 | 2 | 0 | 0 | 0 |
 | engine/internal/pq | 10 | 10 | 0 | 0 | 0 |
-| engine/internal/ring | 6 | 6 | 0 | 0 | 0 |
+| engine/internal/ring | 6 | 1 | 5 | 0 | 0 |
 | engine/internal/safehttp | 4 | 4 | 0 | 0 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
@@ -53,8 +53,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | 26 | 26 | 0 | 0 | 0 |
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
-| engine/utils/mvlabel | 1 | 1 | 0 | 0 | 0 |
-| **all** | 1048 | 1048 | 0 | 0 | 0 |
+| engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
+| **all** | 1045 | 985 | 60 | 0 | 0 |
 
 ## Ledger
 
@@ -353,42 +353,42 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/cavern | TestStreamStopsWhenTheContextIsCancelled | Test | engine/core/cavern/stream_fake_server_test.go:115 |  | open |  |  |
 | engine/core/cavern | TestStreamingWAVHeader | Test | engine/core/cavern/cavern_test.go:36 |  | open |  |  |
 | engine/core/diskcache | TestAAC_TTFB_StreamingVsFullDownload | Test | engine/core/diskcache/aac_ttfb_decision_test.go:43 |  | open |  |  |
-| engine/core/diskcache | TestClearOnMissingDirErrors | Test | engine/core/diskcache/coverage_test.go:90 |  | open |  |  |
-| engine/core/diskcache | TestCommitKeepsKeyClaimedUntilRenamed | Test | engine/core/diskcache/streaming_test.go:278 | While a writer is committing, the key must stay claimed until the rename is | open |  |  |
-| engine/core/diskcache | TestCommitPublishesTheWholeFile | Test | engine/core/diskcache/finish_test.go:54 |  | open |  |  |
-| engine/core/diskcache | TestCommitRenameFailureCleansUp | Test | engine/core/diskcache/coverage_test.go:280 |  | open |  |  |
-| engine/core/diskcache | TestDiscardAfterCommitKeepsTheEntry | Test | engine/core/diskcache/coverage_test.go:118 |  | open |  |  |
-| engine/core/diskcache | TestDiscardRemovesTempAndFreesKey | Test | engine/core/diskcache/coverage_test.go:99 |  | open |  |  |
-| engine/core/diskcache | TestEvictCoalescesConcurrentRequests | Test | engine/core/diskcache/streaming_test.go:350 | A burst of commits requests many evictions at once: they must not run concurrently | open |  |  |
-| engine/core/diskcache | TestEvictExpiredHonoursTTL | Test | engine/core/diskcache/coverage_test.go:131 |  | open |  |  |
-| engine/core/diskcache | TestEvictReclaimsOnlyStaleTmpFiles | Test | engine/core/diskcache/finish_test.go:85 |  | open |  |  |
-| engine/core/diskcache | TestEvictRemovesOldestFirstUntilUnderLimit | Test | engine/core/diskcache/coverage_test.go:167 |  | open |  |  |
-| engine/core/diskcache | TestEvictWithoutLimitIsNoOp | Test | engine/core/diskcache/coverage_test.go:187 |  | open |  |  |
-| engine/core/diskcache | TestExpiredEntryIsAMissForGetAndPath | Test | engine/core/diskcache/coverage_test.go:151 |  | open |  |  |
-| engine/core/diskcache | TestFilenameStaysInsideDir | Test | engine/core/diskcache/safe_test.go:9 |  | open |  |  |
-| engine/core/diskcache | TestGetDuringConcurrentEvictionNeverReturnsHalfAFile | Test | engine/core/diskcache/coverage_test.go:197 |  | open |  |  |
+| engine/core/diskcache | TestClearOnMissingDirErrors | Test | engine/core/diskcache/coverage_test.go:90 |  | ported | tests::clear_on_a_missing_dir_errors |  |
+| engine/core/diskcache | TestCommitKeepsKeyClaimedUntilRenamed | Test | engine/core/diskcache/streaming_test.go:278 | While a writer is committing, the key must stay claimed until the rename is | ported | tests::commit_keeps_the_key_claimed_until_renamed |  |
+| engine/core/diskcache | TestCommitPublishesTheWholeFile | Test | engine/core/diskcache/finish_test.go:54 |  | ported | tests::commit_publishes_the_whole_file |  |
+| engine/core/diskcache | TestCommitRenameFailureCleansUp | Test | engine/core/diskcache/coverage_test.go:280 |  | ported | tests::commit_rename_failure_cleans_up |  |
+| engine/core/diskcache | TestDiscardAfterCommitKeepsTheEntry | Test | engine/core/diskcache/coverage_test.go:118 |  | ported | tests::a_committed_entry_survives_later_cleanup |  |
+| engine/core/diskcache | TestDiscardRemovesTempAndFreesKey | Test | engine/core/diskcache/coverage_test.go:99 |  | ported | tests::discard_removes_the_temp_and_frees_the_key |  |
+| engine/core/diskcache | TestEvictCoalescesConcurrentRequests | Test | engine/core/diskcache/streaming_test.go:350 | A burst of commits requests many evictions at once: they must not run concurrently | ported | tests::evict_coalesces_concurrent_requests |  |
+| engine/core/diskcache | TestEvictExpiredHonoursTTL | Test | engine/core/diskcache/coverage_test.go:131 |  | ported | tests::evict_expired_honours_the_ttl |  |
+| engine/core/diskcache | TestEvictReclaimsOnlyStaleTmpFiles | Test | engine/core/diskcache/finish_test.go:85 |  | ported | tests::evict_reclaims_only_stale_tmp_files |  |
+| engine/core/diskcache | TestEvictRemovesOldestFirstUntilUnderLimit | Test | engine/core/diskcache/coverage_test.go:167 |  | ported | tests::evict_removes_oldest_first_until_under_the_limit |  |
+| engine/core/diskcache | TestEvictWithoutLimitIsNoOp | Test | engine/core/diskcache/coverage_test.go:187 |  | ported | tests::evict_without_a_limit_is_a_no_op |  |
+| engine/core/diskcache | TestExpiredEntryIsAMissForGetAndPath | Test | engine/core/diskcache/coverage_test.go:151 |  | ported | tests::expired_entry_is_a_miss_for_get_and_path |  |
+| engine/core/diskcache | TestFilenameStaysInsideDir | Test | engine/core/diskcache/safe_test.go:9 |  | ported | tests::filename_stays_inside_the_dir |  |
+| engine/core/diskcache | TestGetDuringConcurrentEvictionNeverReturnsHalfAFile | Test | engine/core/diskcache/coverage_test.go:197 |  | ported | tests::get_during_concurrent_eviction_never_returns_half_a_file |  |
 | engine/core/diskcache | TestImprovement03_StreamingCacheServesBeforeCommit | Test | engine/core/diskcache/improvements_decision_test.go:23 | ── #3 Streaming cache (serve-while-downloading) already implemented ── | open |  |  |
-| engine/core/diskcache | TestPathHitRefreshesRecency | Test | engine/core/diskcache/streaming_test.go:320 | Path is how players that open the file themselves use the cache; a hit must count as a | open |  |  |
-| engine/core/diskcache | TestReaderAfterCommitAndLastReaderGoneStillReads | Test | engine/core/diskcache/diskcache_test.go:5 |  | open |  |  |
-| engine/core/diskcache | TestReaderOfDiscardedWriterIsAbortedNotBroken | Test | engine/core/diskcache/diskcache_test.go:32 |  | open |  |  |
-| engine/core/diskcache | TestRemoveInFlightDropsUnfinishedDownloadsOnly | Test | engine/core/diskcache/inflight_test.go:9 |  | open |  |  |
-| engine/core/diskcache | TestSetConfigAndLimits | Test | engine/core/diskcache/coverage_test.go:54 |  | open |  |  |
-| engine/core/diskcache | TestStatsRemoveAndClear | Test | engine/core/diskcache/coverage_test.go:65 |  | open |  |  |
-| engine/core/diskcache | TestStreamingFinishIsSingleShot | Test | engine/core/diskcache/finish_test.go:10 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_BasicReadWrite | Test | engine/core/diskcache/streaming_test.go:15 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_DiscardPropagatesError | Test | engine/core/diskcache/streaming_test.go:65 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_GetStreaming | Test | engine/core/diskcache/streaming_test.go:157 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_InFlightBlocksSecondPut | Test | engine/core/diskcache/streaming_test.go:176 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_MultipleReaders | Test | engine/core/diskcache/streaming_test.go:95 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_NewReaderAt | Test | engine/core/diskcache/streaming_test.go:127 |  | open |  |  |
-| engine/core/diskcache | TestStreamingPutWriter_NewReaderIfActiveAfterCommit | Test | engine/core/diskcache/streaming_test.go:259 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReaderCloseCommittedWriterRelease | Test | engine/core/diskcache/streaming_close_test.go:180 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReaderCloseIdempotent | Test | engine/core/diskcache/streaming_close_test.go:67 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReaderCloseKeepsWriterReference | Test | engine/core/diskcache/streaming_close_test.go:127 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReaderClosePreservesDiscardError | Test | engine/core/diskcache/streaming_close_test.go:160 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReader_AbortUnblocksRead | Test | engine/core/diskcache/streaming_test.go:233 |  | open |  |  |
-| engine/core/diskcache | TestStreamingReader_SeekPastWrittenBlocksUntilData | Test | engine/core/diskcache/streaming_test.go:198 |  | open |  |  |
-| engine/core/diskcache | TestStreamingWrittenAndReaderSizeAndSeek | Test | engine/core/diskcache/coverage_test.go:245 |  | open |  |  |
+| engine/core/diskcache | TestPathHitRefreshesRecency | Test | engine/core/diskcache/streaming_test.go:320 | Path is how players that open the file themselves use the cache; a hit must count as a | ported | tests::path_hit_refreshes_recency |  |
+| engine/core/diskcache | TestReaderAfterCommitAndLastReaderGoneStillReads | Test | engine/core/diskcache/diskcache_test.go:5 |  | ported | tests::reader_after_commit_and_last_reader_gone_still_reads |  |
+| engine/core/diskcache | TestReaderOfDiscardedWriterIsAbortedNotBroken | Test | engine/core/diskcache/diskcache_test.go:32 |  | ported | tests::reader_of_a_discarded_writer_is_aborted_not_broken |  |
+| engine/core/diskcache | TestRemoveInFlightDropsUnfinishedDownloadsOnly | Test | engine/core/diskcache/inflight_test.go:9 |  | ported | tests::remove_in_flight_drops_unfinished_downloads_only |  |
+| engine/core/diskcache | TestSetConfigAndLimits | Test | engine/core/diskcache/coverage_test.go:54 |  | ported | tests::set_config_and_limits |  |
+| engine/core/diskcache | TestStatsRemoveAndClear | Test | engine/core/diskcache/coverage_test.go:65 |  | ported | tests::stats_remove_and_clear |  |
+| engine/core/diskcache | TestStreamingFinishIsSingleShot | Test | engine/core/diskcache/finish_test.go:10 |  | ported | tests::streaming_finish_is_single_shot |  |
+| engine/core/diskcache | TestStreamingPutWriter_BasicReadWrite | Test | engine/core/diskcache/streaming_test.go:15 |  | ported | tests::streaming_basic_read_write |  |
+| engine/core/diskcache | TestStreamingPutWriter_DiscardPropagatesError | Test | engine/core/diskcache/streaming_test.go:65 |  | ported | tests::streaming_discard_propagates_the_error |  |
+| engine/core/diskcache | TestStreamingPutWriter_GetStreaming | Test | engine/core/diskcache/streaming_test.go:157 |  | ported | tests::streaming_get_streaming |  |
+| engine/core/diskcache | TestStreamingPutWriter_InFlightBlocksSecondPut | Test | engine/core/diskcache/streaming_test.go:176 |  | ported | tests::streaming_in_flight_blocks_a_second_put |  |
+| engine/core/diskcache | TestStreamingPutWriter_MultipleReaders | Test | engine/core/diskcache/streaming_test.go:95 |  | ported | tests::streaming_multiple_readers |  |
+| engine/core/diskcache | TestStreamingPutWriter_NewReaderAt | Test | engine/core/diskcache/streaming_test.go:127 |  | ported | tests::streaming_new_reader_at |  |
+| engine/core/diskcache | TestStreamingPutWriter_NewReaderIfActiveAfterCommit | Test | engine/core/diskcache/streaming_test.go:259 |  | ported | tests::streaming_new_reader_if_active_after_commit |  |
+| engine/core/diskcache | TestStreamingReaderCloseCommittedWriterRelease | Test | engine/core/diskcache/streaming_close_test.go:180 |  | ported | tests::reader_close_committed_writer_release |  |
+| engine/core/diskcache | TestStreamingReaderCloseIdempotent | Test | engine/core/diskcache/streaming_close_test.go:67 |  | ported | tests::reader_close_is_idempotent |  |
+| engine/core/diskcache | TestStreamingReaderCloseKeepsWriterReference | Test | engine/core/diskcache/streaming_close_test.go:127 |  | ported | tests::reader_close_keeps_the_writer_reference |  |
+| engine/core/diskcache | TestStreamingReaderClosePreservesDiscardError | Test | engine/core/diskcache/streaming_close_test.go:160 |  | ported | tests::reader_close_preserves_the_discard_error |  |
+| engine/core/diskcache | TestStreamingReader_AbortUnblocksRead | Test | engine/core/diskcache/streaming_test.go:233 |  | ported | tests::streaming_reader_abort_unblocks_read |  |
+| engine/core/diskcache | TestStreamingReader_SeekPastWrittenBlocksUntilData | Test | engine/core/diskcache/streaming_test.go:198 |  | ported | tests::streaming_reader_seek_past_written_blocks_until_data |  |
+| engine/core/diskcache | TestStreamingWrittenAndReaderSizeAndSeek | Test | engine/core/diskcache/coverage_test.go:245 |  | ported | tests::streaming_written_and_reader_size_and_seek |  |
 | engine/core/drm | FuzzOpenBundle | Fuzz | engine/core/drm/identity_bundle_test.go:536 |  | open |  |  |
 | engine/core/drm | TestAnsweredChallengeIsWithdrawn | Test | engine/core/drm/web_session_test.go:193 |  | open |  |  |
 | engine/core/drm | TestAuthCoordinatorAbortedSignInRaisesNoCredentialForm | Test | engine/core/drm/auth_test.go:102 |  | open |  |  |
@@ -788,21 +788,21 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/library | TestQueriesOnUnknownIDsAndNilStore | Test | engine/core/library/coverage_test.go:165 |  | open |  |  |
 | engine/core/library | TestSetPlaylistTracksReplacesAndClears | Test | engine/core/library/coverage_test.go:143 |  | open |  |  |
 | engine/core/library | TestStoreWithoutDatabaseDoesNotPanic | Test | engine/core/library/library_test.go:159 | A store whose database failed to open must degrade to "empty", never panic. | open |  |  |
-| engine/core/media | TestReconcileDurationMs | Test | engine/core/media/duration_test.go:5 |  | open |  |  |
+| engine/core/media | TestReconcileDurationMs | Test | engine/core/media/duration_test.go:5 |  | ported | media::tests::reconcile_duration |  |
 | engine/core/pipeline | BenchmarkRun1MB | Benchmark | engine/core/pipeline/pipeline_test.go:290 |  | open |  |  |
 | engine/core/pipeline | BenchmarkRunNoStages | Benchmark | engine/core/pipeline/pipeline_test.go:248 |  | open |  |  |
 | engine/core/pipeline | BenchmarkRunOneStage | Benchmark | engine/core/pipeline/pipeline_test.go:260 |  | open |  |  |
 | engine/core/pipeline | BenchmarkRunThreeStages | Benchmark | engine/core/pipeline/pipeline_test.go:275 |  | open |  |  |
-| engine/core/pipeline | TestRunReleasesSourceWhenStageStopsEarly | Test | engine/core/pipeline/runchain_test.go:30 |  | open |  |  |
-| engine/core/pipeline | TestRunTurnsPanicsIntoErrors | Test | engine/core/pipeline/panic_test.go:34 | A malformed fragment that makes a parser panic must fail that one stream, | open |  |  |
-| engine/core/pipeline | TestRun_ContextCancel | Test | engine/core/pipeline/pipeline_test.go:153 |  | open |  |  |
-| engine/core/pipeline | TestRun_DecryptStage | Test | engine/core/pipeline/pipeline_test.go:216 |  | open |  |  |
-| engine/core/pipeline | TestRun_LargePayload | Test | engine/core/pipeline/pipeline_test.go:193 |  | open |  |  |
-| engine/core/pipeline | TestRun_OneStage | Test | engine/core/pipeline/pipeline_test.go:106 |  | open |  |  |
-| engine/core/pipeline | TestRun_SourceError | Test | engine/core/pipeline/pipeline_test.go:165 |  | open |  |  |
-| engine/core/pipeline | TestRun_StageError | Test | engine/core/pipeline/pipeline_test.go:179 |  | open |  |  |
-| engine/core/pipeline | TestRun_ThreeStages | Test | engine/core/pipeline/pipeline_test.go:121 |  | open |  |  |
-| engine/core/pipeline | TestRun_ZeroStages | Test | engine/core/pipeline/pipeline_test.go:93 |  | open |  |  |
+| engine/core/pipeline | TestRunReleasesSourceWhenStageStopsEarly | Test | engine/core/pipeline/runchain_test.go:30 |  | ported | pipeline::tests::source_is_released_when_a_stage_stops_early |  |
+| engine/core/pipeline | TestRunTurnsPanicsIntoErrors | Test | engine/core/pipeline/panic_test.go:34 | A malformed fragment that makes a parser panic must fail that one stream, | ported | pipeline::tests::panics_become_errors |  |
+| engine/core/pipeline | TestRun_ContextCancel | Test | engine/core/pipeline/pipeline_test.go:153 |  | ported | pipeline::tests::cancelled_context |  |
+| engine/core/pipeline | TestRun_DecryptStage | Test | engine/core/pipeline/pipeline_test.go:216 |  | ported | pipeline::tests::decrypt_stage_calls_the_decryptor |  |
+| engine/core/pipeline | TestRun_LargePayload | Test | engine/core/pipeline/pipeline_test.go:193 |  | ported | pipeline::tests::large_payload_is_not_corrupted |  |
+| engine/core/pipeline | TestRun_OneStage | Test | engine/core/pipeline/pipeline_test.go:106 |  | ported | pipeline::tests::one_stage |  |
+| engine/core/pipeline | TestRun_SourceError | Test | engine/core/pipeline/pipeline_test.go:165 |  | ported | pipeline::tests::source_error_comes_out_of_the_stage_chain |  |
+| engine/core/pipeline | TestRun_StageError | Test | engine/core/pipeline/pipeline_test.go:179 |  | ported | pipeline::tests::stage_error |  |
+| engine/core/pipeline | TestRun_ThreeStages | Test | engine/core/pipeline/pipeline_test.go:121 |  | ported | pipeline::tests::three_stages_run_in_order |  |
+| engine/core/pipeline | TestRun_ZeroStages | Test | engine/core/pipeline/pipeline_test.go:93 |  | ported | pipeline::tests::zero_stages |  |
 | engine/core/playback | BenchmarkManagerOpen | Benchmark | engine/core/playback/playback_test.go:325 |  | open |  |  |
 | engine/core/playback | BenchmarkManagerStream | Benchmark | engine/core/playback/playback_test.go:336 |  | open |  |  |
 | engine/core/playback | TestBackgroundStream_NotStreaming | Test | engine/core/playback/stream_class_test.go:14 |  | open |  |  |
@@ -902,14 +902,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/vlc | TestStopUnblocksPendingRead | Test | engine/core/vlc/callbacks_test.go:82 |  | open |  |  |
 | engine/core/vlc | TestVLCSyncStutter | Test | engine/core/vlc/sync_stutter_test.go:41 | TestVLCSyncStutter simulates the continuous 100ms SetTime drift-correction | open |  |  |
 | engine/core/vlc | TestVlcStateNames | Test | engine/core/vlc/player_closed_test.go:98 |  | open |  | hint: build: cgo |
-| engine/internal/appdir | TestFreshInstallJustReturnsTheNewDirectory | Test | engine/internal/appdir/appdir_test.go:39 |  | open |  |  |
-| engine/internal/appdir | TestLegacyConfigDirectoriesAreMergedIntoTheNewOne | Test | engine/internal/appdir/appdir_test.go:49 |  | open |  |  |
-| engine/internal/appdir | TestMergeNeverOverwritesAndKeepsWhatItCannotMove | Test | engine/internal/appdir/appdir_test.go:74 |  | open |  |  |
-| engine/internal/appdir | TestMergeRecursesIntoDirectoriesPresentOnBothSides | Test | engine/internal/appdir/appdir_test.go:92 |  | open |  |  |
-| engine/internal/appdir | TestMoveInto | Test | engine/internal/appdir/appdir_test.go:113 |  | open |  |  |
-| engine/internal/appdir | TestPrivateTempIsOwnerOnly | Test | engine/internal/appdir/private_test.go:11 |  | open |  |  |
-| engine/internal/appdir | TestPrivateTempRefusesAnotherUsersDirectory | Test | engine/internal/appdir/private_test.go:22 |  | open |  |  |
-| engine/internal/appdir | TestResultIsCachedAndStable | Test | engine/internal/appdir/appdir_test.go:106 |  | open |  |  |
+| engine/internal/appdir | TestFreshInstallJustReturnsTheNewDirectory | Test | engine/internal/appdir/appdir_test.go:39 |  | ported | tests::fresh_install_just_returns_the_new_directory |  |
+| engine/internal/appdir | TestLegacyConfigDirectoriesAreMergedIntoTheNewOne | Test | engine/internal/appdir/appdir_test.go:49 |  | ported | tests::legacy_directories_are_merged_into_the_new_one |  |
+| engine/internal/appdir | TestMergeNeverOverwritesAndKeepsWhatItCannotMove | Test | engine/internal/appdir/appdir_test.go:74 |  | ported | tests::merge_never_overwrites_and_keeps_what_it_cannot_move |  |
+| engine/internal/appdir | TestMergeRecursesIntoDirectoriesPresentOnBothSides | Test | engine/internal/appdir/appdir_test.go:92 |  | ported | tests::merge_recurses_into_directories_present_on_both_sides |  |
+| engine/internal/appdir | TestMoveInto | Test | engine/internal/appdir/appdir_test.go:113 |  | ported | tests::move_into_moves_but_never_overwrites |  |
+| engine/internal/appdir | TestPrivateTempIsOwnerOnly | Test | engine/internal/appdir/private_test.go:11 |  | ported | tests::private_temp_is_owner_only |  |
+| engine/internal/appdir | TestPrivateTempRefusesAnotherUsersDirectory | Test | engine/internal/appdir/private_test.go:22 |  | ported | tests::private_temp_refuses_another_users_directory |  |
+| engine/internal/appdir | TestResultIsCachedAndStable | Test | engine/internal/appdir/appdir_test.go:106 |  | ported | tests::result_is_cached_and_stable |  |
 | engine/internal/m3u8safe | TestDecodeFromMalformedMapDoesNotPanic | Test | engine/internal/m3u8safe/m3u8safe_test.go:8 |  | open |  |  |
 | engine/internal/m3u8safe | TestDecodeFromValid | Test | engine/internal/m3u8safe/m3u8safe_test.go:15 |  | open |  |  |
 | engine/internal/pq | TestCloseWakesAndDrains | Test | engine/internal/pq/pq_test.go:153 |  | open |  |  |
@@ -922,12 +922,12 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/pq | TestSnapshotSorted | Test | engine/internal/pq/pq_test.go:110 |  | open |  |  |
 | engine/internal/pq | TestUpdateKeepsSequence | Test | engine/internal/pq/pq_test.go:79 | Raising then lowering keeps the original sequence for tie-breaking. | open |  |  |
 | engine/internal/pq | TestUpdateQueuedAndPopped | Test | engine/internal/pq/pq_test.go:59 |  | open |  |  |
-| engine/internal/ring | TestBuffer_ConcurrentSafe | Test | engine/internal/ring/ring_test.go:75 |  | open |  |  |
+| engine/internal/ring | TestBuffer_ConcurrentSafe | Test | engine/internal/ring/ring_test.go:75 |  | ported | ring::tests::concurrent_safe |  |
 | engine/internal/ring | TestBuffer_EmptySnapshot | Test | engine/internal/ring/ring_test.go:10 |  | open |  |  |
-| engine/internal/ring | TestBuffer_EmptyStats | Test | engine/internal/ring/ring_test.go:67 |  | open |  |  |
-| engine/internal/ring | TestBuffer_RecordAndSnapshot | Test | engine/internal/ring/ring_test.go:17 |  | open |  |  |
-| engine/internal/ring | TestBuffer_Stats | Test | engine/internal/ring/ring_test.go:51 |  | open |  |  |
-| engine/internal/ring | TestBuffer_Wraps | Test | engine/internal/ring/ring_test.go:33 |  | open |  |  |
+| engine/internal/ring | TestBuffer_EmptyStats | Test | engine/internal/ring/ring_test.go:67 |  | ported | ring::tests::empty_stats |  |
+| engine/internal/ring | TestBuffer_RecordAndSnapshot | Test | engine/internal/ring/ring_test.go:17 |  | ported | ring::tests::record_and_snapshot |  |
+| engine/internal/ring | TestBuffer_Stats | Test | engine/internal/ring/ring_test.go:51 |  | ported | ring::tests::stats |  |
+| engine/internal/ring | TestBuffer_Wraps | Test | engine/internal/ring/ring_test.go:33 |  | ported | ring::tests::wraps |  |
 | engine/internal/safehttp | TestCheckRedirectRefusesDowngradeAndLoops | Test | engine/internal/safehttp/safehttp_test.go:37 |  | open |  |  |
 | engine/internal/safehttp | TestCheckRedirectStripsTokensOnHostChange | Test | engine/internal/safehttp/safehttp_test.go:19 |  | open |  |  |
 | engine/internal/safehttp | TestClientEndToEndStripsToken | Test | engine/internal/safehttp/safehttp_test.go:52 |  | open |  |  |
@@ -1104,4 +1104,4 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/lyrics | TestTextForRefusesKeysThatWouldBreakThePath | Test | engine/utils/lyrics/lyrics_fetch_test.go:193 |  | open |  |  |
 | engine/utils/lyrics | TestTtmlToLrcAddsTranslationAndTransliteration | Test | engine/utils/lyrics/lyrics_fetch_test.go:161 |  | open |  |  |
 | engine/utils/lyrics | TestTtmlToLrcUntimedAndMissingTimes | Test | engine/utils/lyrics/lyrics_fetch_test.go:131 |  | open |  |  |
-| engine/utils/mvlabel | TestSetGetConcurrent | Test | engine/utils/mvlabel/mvlabel_test.go:8 |  | open |  |  |
+| engine/utils/mvlabel | TestSetGetConcurrent | Test | engine/utils/mvlabel/mvlabel_test.go:8 |  | ported | mvlabel::tests::set_get_concurrent |  |

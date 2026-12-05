@@ -295,6 +295,34 @@ def cmd_check(a):
     return 0
 
 
+def cmd_apply(a):
+    """Applies engine-rs/parity/ported.tsv (package, test, status, rust_tests, behaviour) to the ledger."""
+    with open(a.ledger, encoding="utf-8") as f:
+        rows, _ = parse_ledger(f.read())
+    by = {(r["package"], r["test"]): r for r in rows}
+    n = 0
+    with open(a.ported, encoding="utf-8") as f:
+        for ln in f:
+            ln = ln.rstrip("\n")
+            if not ln or ln.startswith("#"):
+                continue
+            c = (ln.split("\t") + [""] * 5)[:5]
+            r = by.get((c[0], c[1]))
+            if r is None:
+                print("error: no ledger row for %s %s" % (c[0], c[1]), file=sys.stderr)
+                return 1
+            r["status"], r["rust_tests"] = c[2], c[3]
+            if c[4]:
+                r["behaviour"] = clean(c[4])
+            if r["status"] != "open" and r["reason"].startswith(HINT):
+                r["reason"] = ""
+            n += 1
+    with open(a.ledger, "w", encoding="utf-8") as f:
+        f.write(render(rows))
+    print("applied %d rows" % n)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", default=ROOT)
@@ -302,12 +330,15 @@ def main(argv=None):
     ap.add_argument("--ledger", default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("sync")
+    sub.add_parser("apply")
+    ap.add_argument("--ported", default=None)
     c = sub.add_parser("check")
     c.add_argument("--no-cargo", action="store_true")
     a = ap.parse_args(argv)
     a.tsv = a.tsv or os.path.join(a.root, "engine-rs", "parity", "go-tests.tsv")
     a.ledger = a.ledger or os.path.join(a.root, "engine-rs", "PARITY.md")
-    return cmd_sync(a) if a.cmd == "sync" else cmd_check(a)
+    a.ported = a.ported or os.path.join(a.root, "engine-rs", "parity", "ported.tsv")
+    return {"sync": cmd_sync, "apply": cmd_apply, "check": cmd_check}[a.cmd](a)
 
 
 if __name__ == "__main__":
