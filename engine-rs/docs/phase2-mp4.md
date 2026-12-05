@@ -1,0 +1,31 @@
+# Phase 2b: the MP4 layer and alacstream, in chunks
+
+`alacstream` (and later `fairplay/cbcs.go` and `aacstream`) sit on a fork of mp4ff
+(`github.com/itouakirai/mp4ff`). It re-encodes every box it parses, so output bytes depend on its encoder, not
+only on the input. The port covers the boxes the engine touches and passes everything else through as raw
+bytes; Go's own output is the oracle at every step.
+
+Each chunk below ends green (`cargo fmt`, `clippy -D warnings`, `cargo test`, `scripts/lint.sh`), is committed on
+its own, and closes its ledger rows. A chunk never depends on a later one. Read the Go source only for the boxes
+named in the chunk.
+
+| # | Chunk | Builds | Go source to read | Done when |
+|---|---|---|---|---|
+| 0 | **Oracle** | A Go test (`utils/alacstream/mp4_compat_test.go`, env-gated like the others) that builds streams with the fork's own helpers (empty init, audio entries, fragments, encrypted fragments, senc subsamples) with seeded variation, and records for each: the bytes, decode→encode bytes, and the fields Rust must read back. Writes one gzipped fixture. | the fork's `Create*` helpers | fixture checked in (under 1 MB), a Rust test loads it and fails on every case until the chunks below land |
+| 1 | **Framing** | `crates/mp4`: box header (size, largesize, size 0 refused), the generic container walk with the fork's size checks, `Unknown` pass-through, `ftyp`, `free`/`skip`, `mdat`, encode, `Box::size` | `box.go`, `container.go`, `unknown.go`, `ftyp.go`, `free.go`, `mdat.go` | arbitrary box streams decode and re-encode like Go, including its error cases; `TestReadInitSegment_*` and `TestReadNextFragment_*` rows ported against raw boxes |
+| 2 | **Init boxes** | `moov`, `mvhd`, `trak`, `tkhd`, `mdia`, `mdhd`, `minf`, `stbl`, `stsd`, audio sample entries, `mvex`, `trex`; `InitSegment` with `create_empty`, `add_empty_track`, `create_audio_sample_entry` | the matching files plus `initsegment.go`, `audiosamplentry.go` | init segments round-trip byte for byte; `SanitizeInit` ported with its seven `init_fragment_test.go` cases |
+| 3 | **Encryption boxes** | `sinf`, `frma`, `schm`, `schi`, `tenc`, `pssh`, `sbgp`, `sgpd`, `saiz`, `saio`, `senc` (IV size and `saiz` driven parse, subsamples) | those files plus `crypto.go`'s `DecryptInit` | boxes round-trip; `DecryptInit` returns the same track infos as Go; `FilterSbgpSgpd` and `TransformInit` ported |
+| 4 | **Fragments** | `moof`, `mfhd`, `traf`, `tfhd`, `tfdt`, `trun` (flags, per-sample fields, `data_offset`), `Fragment` with `create`, `add_full_sample`, `get_full_samples`, `remove_encryption_boxes`, `remove_psshs`, `contains_senc_box`, encode | those files plus `fragment.go`, `sample.go`, `sampleflags.go` | fragments round-trip and sample extraction equals Go on the oracle set, including the 11-trun ALAC moof shape |
+| 5 | **Stream plumbing** | `alacstream`: `read_init_segment`, `read_next_fragment` (EOF and cut-stream rules), the wire helpers `close`, `switch_keys`, `send_string` | `alacstream.go` lines 1-250 | `alacstream_test.go` (14 tests) ported |
+| 6 | **CBCS decrypt** | `alacstream`: full-subsample and stripe decrypt over a `Read + Write` pipe, `decrypt_fragment`, bounds checks; an in-memory fake decryptor as in the Go tests | `alacstream.go` lines 250-424 | `decrypt_sample_test.go` and `decrypt_bounds_test.go` ported; decrypted fragments equal Go's bytes on the oracle set |
+| 7 | **Close-out** | A local-only check against a real ALAC file from the cache (never committed), a `cargo-fuzz` target for box decoding, the Windows run, the ledger, the list of mp4 features still missing for `fairplay` and `aacstream` (CENC CTR decrypt, `DecodeFile`, lazy mdat, `InitProtect`, `EncryptFragment`) | none | all 26 `alacstream` rows closed; the deferred list is written down |
+
+Order: 0, 1, 2, 3, 4, 5, 6, 7. Chunks 2 and 3 are independent and either can go first. A chunk is small enough
+to finish in one sitting: 1 and 5 are the lightest, 4 is the heaviest (trun alone is about 300 lines of Go).
+
+Known traps, from reading the fork:
+- encoders write fixed sizes (mvhd 108 or 120 bytes, tkhd 92 or 104, mdhd 32 or 44) whatever the input held;
+- a container's children are read until the size matches and an overshoot is an error, not a truncation;
+- `senc` cannot be parsed without the IV size from `tenc` and the `saiz` box, so it is parsed lazily;
+- `trun.data_offset` is adjusted by the bytes removed when encryption boxes are dropped;
+- Rust's empty `f64` sum is -0.0 (Go's is 0), which bit `hls` once already.
