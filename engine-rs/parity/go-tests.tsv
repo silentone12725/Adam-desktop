@@ -1000,7 +1000,7 @@ engine/utils/alacstream	TestDecryptFragmentLeavesAnUnencryptedTrackAlone	Test	en
 engine/utils/alacstream	TestDecryptFragmentRejectsMalformedInput	Test	engine/utils/alacstream/init_fragment_test.go	144	0	-
 engine/utils/alacstream	TestFilterSbgpSgpdRemovesOnlyEncryptionGroups	Test	engine/utils/alacstream/init_fragment_test.go	73	0	-
 engine/utils/alacstream	TestFilterSbgpSgpd_Empty	Test	engine/utils/alacstream/alacstream_test.go	361	0	-
-engine/utils/alacstream	TestMP4CompatWrite	Test	engine/utils/alacstream/mp4_compat_test.go	289	0	-
+engine/utils/alacstream	TestMP4CompatWrite	Test	engine/utils/alacstream/mp4_compat_test.go	1613	0	-
 engine/utils/alacstream	TestReadInitSegment_MoovOnly	Test	engine/utils/alacstream/alacstream_test.go	130	0	-
 engine/utils/alacstream	TestReadInitSegment_MultipleUnknownBoxes	Test	engine/utils/alacstream/alacstream_test.go	114	0	-
 engine/utils/alacstream	TestReadInitSegment_NoMoov	Test	engine/utils/alacstream/alacstream_test.go	152	0	-
@@ -1010,6 +1010,7 @@ engine/utils/alacstream	TestReadInitSegment_StandardOrder	Test	engine/utils/alac
 engine/utils/alacstream	TestReadInitSegment_UnknownBoxBeforeSequence	Test	engine/utils/alacstream/alacstream_test.go	78	0	-
 engine/utils/alacstream	TestReadNextFragment_EmptyStream	Test	engine/utils/alacstream/alacstream_test.go	315	0	-
 engine/utils/alacstream	TestReadNextFragment_MoofMdat	Test	engine/utils/alacstream/alacstream_test.go	329	0	-
+engine/utils/alacstream	TestRealMP4Summary	Test	engine/utils/alacstream/real_mp4_test.go	16	0	-
 engine/utils/alacstream	TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex	Test	engine/utils/alacstream/init_fragment_test.go	46	0	-
 engine/utils/alacstream	TestSanitizeInitRejectsUnusableTracks	Test	engine/utils/alacstream/init_fragment_test.go	23	0	-
 engine/utils/alacstream	TestSendString_LengthPrefixEncoding	Test	engine/utils/alacstream/alacstream_test.go	255	0	-
@@ -1021,6 +1022,7 @@ engine/utils/ampapi	TestAlbumAndPlaylistRejectEmptyData	Test	engine/utils/ampapi
 engine/utils/ampapi	TestAlbumFollowsTrackPagination	Test	engine/utils/ampapi/ampapi_fetch_test.go	146	0	-
 engine/utils/ampapi	TestCatalogFetchersBuildTheRequest	Test	engine/utils/ampapi/ampapi_fetch_test.go	44	0	-
 engine/utils/ampapi	TestCatalogFetchersEscapeCallerValuesAndReportFailures	Test	engine/utils/ampapi/ampapi_fetch_test.go	99	0	-
+engine/utils/ampapi	TestCompatWrite	Test	engine/utils/ampapi/compat_test.go	161	0	-
 engine/utils/ampapi	TestFetchTrackPagesCapsRunawayPagination	Test	engine/utils/ampapi/pages_test.go	35	0	-
 engine/utils/ampapi	TestFetchTrackPagesFollowsNextAndSendsMUT	Test	engine/utils/ampapi/pages_test.go	12	0	-
 engine/utils/ampapi	TestGetRecommendations	Test	engine/utils/ampapi/ampapi_fetch_test.go	229	0	-

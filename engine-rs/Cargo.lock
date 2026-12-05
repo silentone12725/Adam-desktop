@@ -18,6 +18,15 @@ dependencies = [
 [[package]]
 name = "bad-apple-ampapi"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-core",
+ "bad-apple-http",
+ "anyhow",
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "bad-apple-appdir"
@@ -37,6 +46,7 @@ dependencies = [
  "anyhow",
  "criterion",
  "flate2",
+ "serde",
  "serde_json",
  "yaml-rust2",
 ]

@@ -7,6 +7,7 @@
 
 pub mod config;
 pub mod context;
+pub mod gojson;
 pub mod goparse;
 pub mod gourl;
 pub mod media;

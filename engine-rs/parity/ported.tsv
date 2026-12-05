@@ -149,3 +149,15 @@ engine/utils/alacstream	TestCbcsDecryptSampleRejectsOversizedSubsample	ported	te
 engine/utils/alacstream	TestCbcsDecryptSamplesRejectsShortSenc	ported	tests::cbcs_decrypt_samples_rejects_a_short_senc	
 engine/utils/alacstream	TestDecryptFragmentRejectsMalformedInput	ported	tests::decrypt_fragment_rejects_malformed_input	
 engine/utils/alacstream	TestDecryptFragmentLeavesAnUnencryptedTrackAlone	ported	tests::decrypt_fragment_leaves_an_unencrypted_track_alone	
+engine/utils/ampapi	TestAlbumAndPlaylistRejectEmptyData	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	Go's recorded calls include empty `data` replies for album, playlist and playlist-ctx; Rust gets the same error text
+engine/utils/ampapi	TestAlbumFollowsTrackPagination	covered-by-another-test	tests::fetchers_send_and_return_what_go_does;tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails	recorded album calls with next pages return the same tracks and requests; a failing page fails the album
+engine/utils/ampapi	TestCatalogFetchersBuildTheRequest	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	3,000 recorded calls compare every URL, query string and header byte for byte with Go's
+engine/utils/ampapi	TestCatalogFetchersEscapeCallerValuesAndReportFailures	ported	tests::caller_values_are_escaped_into_the_path;tests::fetchers_send_and_return_what_go_does	
+engine/utils/ampapi	TestCompatWrite	covered-by-another-test	tests::response_types_decode_and_write_as_go_does;tests::fetchers_send_and_return_what_go_does	Go writes the decode and calls fixtures the two Rust tests replay
+engine/utils/ampapi	TestFetchTrackPagesCapsRunawayPagination	ported	tests::runaway_pagination_stops_at_the_page_cap	
+engine/utils/ampapi	TestFetchTrackPagesFollowsNextAndSendsMUT	ported	tests::track_pages_follow_next_and_send_the_user_token_on_every_page	
+engine/utils/ampapi	TestGetRecommendations	covered-by-another-test	tests::fetchers_send_and_return_what_go_does;tests::token_scrape_and_recommendation_errors	recorded recommendation calls (all kinds, options, missing tokens) match; the status error carries status and body
+engine/utils/ampapi	TestGetTokenFailures	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	recorded token scripts cover a missing script, a missing token and the failed fetch stopping a fetcher
+engine/utils/ampapi	TestGetTokenScrapesTheDeveloperToken	ported	tests::token_scrape_and_recommendation_errors;tests::fetchers_send_and_return_what_go_does	
+engine/utils/ampapi	TestLibraryPlaylistTracks	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	recorded library playlist calls: refusal without a user token, paging, relative next links, empty, 401 and malformed replies
+engine/utils/ampapi	TestPlaylistKeepsPartialTracksWhenALaterPageFails	ported	tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails	

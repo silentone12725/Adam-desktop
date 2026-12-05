@@ -194,6 +194,93 @@ fn escape(s: &[u8], mode: u8) -> B {
     t
 }
 
+/// Go's `url.PathEscape`: escapes `s` to sit in one path segment (`/`, `;`, `,` and `?` are escaped too).
+pub fn path_escape(s: &str) -> String {
+    let src = string_to_bytes(s);
+    let mut t = Vec::with_capacity(src.len());
+    for &c in src.iter() {
+        let keep = c.is_ascii_alphanumeric()
+            || matches!(c, b'-' | b'_' | b'.' | b'~' | b'$' | b'&' | b'+' | b':' | b'=' | b'@');
+        if keep {
+            t.push(c);
+        } else {
+            t.push(b'%');
+            t.push(UPPERHEX[(c >> 4) as usize]);
+            t.push(UPPERHEX[(c & 15) as usize]);
+        }
+    }
+    bytes_to_string(&t)
+}
+
+/// Go's `url.QueryEscape`.
+pub fn query_escape(s: &str) -> String {
+    bytes_to_string(&escape(&string_to_bytes(s), QUERY_COMPONENT))
+}
+
+/// Go's `url.QueryUnescape`.
+pub fn query_unescape(s: &str) -> Result<String, UrlError> {
+    Ok(bytes_to_string(&unescape(&string_to_bytes(s), QUERY_COMPONENT)?))
+}
+
+/// Go's `url.Values`: a key's values in the order they were added; `encode` sorts by key.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Values(std::collections::BTreeMap<String, Vec<String>>);
+
+impl Values {
+    pub fn new() -> Values {
+        Values::default()
+    }
+
+    /// `Values.Set`: replaces the key's values.
+    pub fn set(&mut self, key: &str, value: &str) {
+        self.0.insert(key.to_string(), vec![value.to_string()]);
+    }
+
+    /// `Values.Add`.
+    pub fn add(&mut self, key: &str, value: &str) {
+        self.0.entry(key.to_string()).or_default().push(value.to_string());
+    }
+
+    /// `Values.Get`: the first value, or "".
+    pub fn get(&self, key: &str) -> String {
+        self.0.get(key).and_then(|v| v.first()).cloned().unwrap_or_default()
+    }
+
+    /// `Values.Encode`: `key=value` pairs in key order, joined by `&`.
+    pub fn encode(&self) -> String {
+        let mut out = String::new();
+        for (k, vs) in &self.0 {
+            let ke = query_escape(k);
+            for v in vs {
+                if !out.is_empty() {
+                    out.push('&');
+                }
+                out.push_str(&ke);
+                out.push('=');
+                out.push_str(&query_escape(v));
+            }
+        }
+        out
+    }
+}
+
+/// Go's `url.ParseQuery` with the error dropped, as `URL.Query()` does: a pair with a `;`, or with a bad escape,
+/// is skipped and the rest is kept.
+pub fn parse_query(query: &str) -> Values {
+    let mut v = Values::new();
+    for pair in query.split('&') {
+        if pair.is_empty() || pair.contains(';') {
+            continue;
+        }
+        let (k, val) = pair.split_once('=').unwrap_or((pair, ""));
+        let (Ok(k), Ok(val)) = (query_unescape(k), query_unescape(val)) else {
+            continue;
+        };
+        v.add(&k, &val);
+    }
+    v
+}
+
 /// A URL's user information.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Userinfo {
@@ -549,6 +636,16 @@ impl Url {
     /// The host with its port, as Go's `URL.Host` holds it.
     pub fn host(&self) -> String {
         bytes_to_string(&self.host)
+    }
+
+    /// `URL.RawQuery`.
+    pub fn raw_query(&self) -> String {
+        bytes_to_string(&self.raw_query)
+    }
+
+    /// Sets `URL.RawQuery` (and clears `ForceQuery`'s effect only through a non-empty query, as Go does).
+    pub fn set_raw_query(&mut self, q: &str) {
+        self.raw_query = string_to_bytes(q).into_owned();
     }
 
     /// The decoded path (Go's `URL.Path`).

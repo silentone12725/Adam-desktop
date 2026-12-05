@@ -50,11 +50,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
 | engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 4 | 0 | 0 | 0 |
-| engine/utils/alacstream | 27 | 0 | 26 | 1 | 0 |
-| engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
+| engine/utils/alacstream | 28 | 1 | 26 | 1 | 0 |
+| engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1052 | 898 | 139 | 9 | 6 |
+| **all** | 1054 | 888 | 144 | 16 | 6 |
 
 ## Ledger
 
@@ -1062,7 +1062,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestDecryptFragmentRejectsMalformedInput | Test | engine/utils/alacstream/init_fragment_test.go:144 |  | ported | tests::decrypt_fragment_rejects_malformed_input |  |
 | engine/utils/alacstream | TestFilterSbgpSgpdRemovesOnlyEncryptionGroups | Test | engine/utils/alacstream/init_fragment_test.go:73 |  | ported | tests::filter_sbgp_sgpd_removes_only_encryption_groups |  |
 | engine/utils/alacstream | TestFilterSbgpSgpd_Empty | Test | engine/utils/alacstream/alacstream_test.go:361 | TestFilterSbgpSgpd_Empty verifies empty slice input returns empty output and | ported | tests::filter_sbgp_sgpd_empty |  |
-| engine/utils/alacstream | TestMP4CompatWrite | Test | engine/utils/alacstream/mp4_compat_test.go:289 | Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes TransformInit on 1,800 encrypted init segments, ReadNextFragment/GetFullSamples/Encode/RemoveEncryptionBoxes on 1,800 fragments and DecryptFragment on 4,050; the Rust tests assert the same for each | covered-by-another-test | tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go |  |
+| engine/utils/alacstream | TestMP4CompatWrite | Test | engine/utils/alacstream/mp4_compat_test.go:1613 | Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes TransformInit on 1,800 encrypted init segments, ReadNextFragment/GetFullSamples/Encode/RemoveEncryptionBoxes on 1,800 fragments and DecryptFragment on 4,050; the Rust tests assert the same for each | covered-by-another-test | tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go |  |
 | engine/utils/alacstream | TestReadInitSegment_MoovOnly | Test | engine/utils/alacstream/alacstream_test.go:130 | TestReadInitSegment_MoovOnly verifies that a stream with moov but no ftyp | ported | tests::read_init_segment_moov_only |  |
 | engine/utils/alacstream | TestReadInitSegment_MultipleUnknownBoxes | Test | engine/utils/alacstream/alacstream_test.go:114 | TestReadInitSegment_MultipleUnknownBoxes verifies that many leading unknown | ported | tests::read_init_segment_skips_several_unknown_boxes |  |
 | engine/utils/alacstream | TestReadInitSegment_NoMoov | Test | engine/utils/alacstream/alacstream_test.go:152 | TestReadInitSegment_NoMoov verifies that a stream with no moov box returns | ported | tests::read_init_segment_without_a_moov_is_an_error |  |
@@ -1072,6 +1072,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestReadInitSegment_UnknownBoxBeforeSequence | Test | engine/utils/alacstream/alacstream_test.go:78 | TestReadInitSegment_UnknownBoxBeforeSequence verifies that boxes with types | ported | tests::read_init_segment_skips_an_unknown_box_before_the_sequence |  |
 | engine/utils/alacstream | TestReadNextFragment_EmptyStream | Test | engine/utils/alacstream/alacstream_test.go:315 | TestReadNextFragment_EmptyStream verifies that EOF on an empty stream returns | ported | tests::read_next_fragment_on_an_empty_stream_is_a_clean_end |  |
 | engine/utils/alacstream | TestReadNextFragment_MoofMdat | Test | engine/utils/alacstream/alacstream_test.go:329 | TestReadNextFragment_MoofMdat verifies basic moof+mdat fragment detection. | ported | tests::read_next_fragment_reads_moof_and_mdat |  |
+| engine/utils/alacstream | TestRealMP4Summary | Test | engine/utils/alacstream/real_mp4_test.go:16 |  | open |  |  |
 | engine/utils/alacstream | TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex | Test | engine/utils/alacstream/init_fragment_test.go:46 |  | ported | tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex |  |
 | engine/utils/alacstream | TestSanitizeInitRejectsUnusableTracks | Test | engine/utils/alacstream/init_fragment_test.go:23 |  | ported | tests::sanitize_init_rejects_unusable_tracks |  |
 | engine/utils/alacstream | TestSendString_LengthPrefixEncoding | Test | engine/utils/alacstream/alacstream_test.go:255 | TestSendString_LengthPrefixEncoding verifies the 1-byte-length + string format. | ported | tests::send_string_length_prefix_encoding |  |
@@ -1079,17 +1080,18 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestSwitchKeysThenSendString | Test | engine/utils/alacstream/alacstream_test.go:281 | TestSwitchKeysThenSendString verifies that the composite key-setup sequence | ported | tests::switch_keys_then_send_string |  |
 | engine/utils/alacstream | TestSwitchKeys_WritesFourZeroBytes | Test | engine/utils/alacstream/alacstream_test.go:214 | TestSwitchKeys_WritesFourZeroBytes verifies the wire format of SWITCH_KEYS. | ported | tests::switch_keys_writes_four_zero_bytes |  |
 | engine/utils/alacstream | TestTransformInitOnAClearInit | Test | engine/utils/alacstream/init_fragment_test.go:89 |  | ported | tests::transform_init_on_a_clear_init |  |
-| engine/utils/ampapi | TestAlbumAndPlaylistRejectEmptyData | Test | engine/utils/ampapi/ampapi_fetch_test.go:133 |  | open |  |  |
-| engine/utils/ampapi | TestAlbumFollowsTrackPagination | Test | engine/utils/ampapi/ampapi_fetch_test.go:146 |  | open |  |  |
-| engine/utils/ampapi | TestCatalogFetchersBuildTheRequest | Test | engine/utils/ampapi/ampapi_fetch_test.go:44 |  | open |  |  |
-| engine/utils/ampapi | TestCatalogFetchersEscapeCallerValuesAndReportFailures | Test | engine/utils/ampapi/ampapi_fetch_test.go:99 |  | open |  |  |
-| engine/utils/ampapi | TestFetchTrackPagesCapsRunawayPagination | Test | engine/utils/ampapi/pages_test.go:35 |  | open |  |  |
-| engine/utils/ampapi | TestFetchTrackPagesFollowsNextAndSendsMUT | Test | engine/utils/ampapi/pages_test.go:12 |  | open |  |  |
-| engine/utils/ampapi | TestGetRecommendations | Test | engine/utils/ampapi/ampapi_fetch_test.go:229 |  | open |  |  |
-| engine/utils/ampapi | TestGetTokenFailures | Test | engine/utils/ampapi/ampapi_fetch_test.go:303 |  | open |  |  |
-| engine/utils/ampapi | TestGetTokenScrapesTheDeveloperToken | Test | engine/utils/ampapi/ampapi_fetch_test.go:267 |  | open |  |  |
-| engine/utils/ampapi | TestLibraryPlaylistTracks | Test | engine/utils/ampapi/ampapi_fetch_test.go:192 |  | open |  |  |
-| engine/utils/ampapi | TestPlaylistKeepsPartialTracksWhenALaterPageFails | Test | engine/utils/ampapi/ampapi_fetch_test.go:175 |  | open |  |  |
+| engine/utils/ampapi | TestAlbumAndPlaylistRejectEmptyData | Test | engine/utils/ampapi/ampapi_fetch_test.go:133 | Go's recorded calls include empty `data` replies for album, playlist and playlist-ctx; Rust gets the same error text | covered-by-another-test | tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestAlbumFollowsTrackPagination | Test | engine/utils/ampapi/ampapi_fetch_test.go:146 | recorded album calls with next pages return the same tracks and requests; a failing page fails the album | covered-by-another-test | tests::fetchers_send_and_return_what_go_does;tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails |  |
+| engine/utils/ampapi | TestCatalogFetchersBuildTheRequest | Test | engine/utils/ampapi/ampapi_fetch_test.go:44 | 3,000 recorded calls compare every URL, query string and header byte for byte with Go's | covered-by-another-test | tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestCatalogFetchersEscapeCallerValuesAndReportFailures | Test | engine/utils/ampapi/ampapi_fetch_test.go:99 |  | ported | tests::caller_values_are_escaped_into_the_path;tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestCompatWrite | Test | engine/utils/ampapi/compat_test.go:161 | Go writes the decode and calls fixtures the two Rust tests replay | covered-by-another-test | tests::response_types_decode_and_write_as_go_does;tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestFetchTrackPagesCapsRunawayPagination | Test | engine/utils/ampapi/pages_test.go:35 |  | ported | tests::runaway_pagination_stops_at_the_page_cap |  |
+| engine/utils/ampapi | TestFetchTrackPagesFollowsNextAndSendsMUT | Test | engine/utils/ampapi/pages_test.go:12 |  | ported | tests::track_pages_follow_next_and_send_the_user_token_on_every_page |  |
+| engine/utils/ampapi | TestGetRecommendations | Test | engine/utils/ampapi/ampapi_fetch_test.go:229 | recorded recommendation calls (all kinds, options, missing tokens) match; the status error carries status and body | covered-by-another-test | tests::fetchers_send_and_return_what_go_does;tests::token_scrape_and_recommendation_errors |  |
+| engine/utils/ampapi | TestGetTokenFailures | Test | engine/utils/ampapi/ampapi_fetch_test.go:303 | recorded token scripts cover a missing script, a missing token and the failed fetch stopping a fetcher | covered-by-another-test | tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestGetTokenScrapesTheDeveloperToken | Test | engine/utils/ampapi/ampapi_fetch_test.go:267 |  | ported | tests::token_scrape_and_recommendation_errors;tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestLibraryPlaylistTracks | Test | engine/utils/ampapi/ampapi_fetch_test.go:192 | recorded library playlist calls: refusal without a user token, paging, relative next links, empty, 401 and malformed replies | covered-by-another-test | tests::fetchers_send_and_return_what_go_does |  |
+| engine/utils/ampapi | TestPlaylistKeepsPartialTracksWhenALaterPageFails | Test | engine/utils/ampapi/ampapi_fetch_test.go:175 |  | ported | tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails |  |
 | engine/utils/lyrics | TestBuildSyllabicAnnotationsKeepsBothLines | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:44 |  | open |  |  |
 | engine/utils/lyrics | TestContainsCJK | Test | engine/utils/lyrics/lyrics_fetch_test.go:120 |  | open |  |  |
 | engine/utils/lyrics | TestConvertersRejectMalformedTTML | Test | engine/utils/lyrics/lyrics_root_test.go:5 |  | open |  |  |
