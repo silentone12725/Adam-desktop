@@ -162,22 +162,40 @@ Every variant in the playlist (the AAC fallback tiers included) is `"IS-SINGLE-F
 HLS `.m4s` segments. The master playlist's two `EXT-X-SESSION-KEY` lines (`skd://itunes.apple.com/p<id>/c6` for the content key,
 `skd://itunes.apple.com/P000000000/s1/e1` for the shared prefetch key) match Adam's own dual-key model exactly.
 
-**Honestly short of full confirmation:** this session's player stayed on an AAC tier for the one track tested (even after
-setting Streaming Quality to Lossless and restarting playback) and never wrote the ALAC segment file to disk, so the *raw bytes*
-of a real **streaming** ALAC fragment were not directly read — only this playlist metadata, which is Apple's own stated
-description of that file's shape, independent of and consistent with the raw bytes already read for the download case. CLAUDE.md's
-"11 truns" note may describe a genuinely different, older, or narrower case (a specific catalog region, an earlier encoder
-version, or a quality tier not exercised here); nothing here claims it was never true, only that the current, real retail shape
-this session could observe — both stated and measured — is the large-single-trun one.
+This session's player initially stayed on an AAC tier for one track even with Streaming Quality set to Lossless, so at that
+point only the playlist metadata (not raw bytes) supported the streaming case. §3.3.3 closes that gap directly.
+
+#### 3.3.3 Confirmed with raw bytes from a real streaming fragment (2026-12-05)
+
+After the track above actually played in Lossless, the ALAC segment appeared on disk
+(`cache/playback_assets/hls/<assetId>/P*_audio_..._gr2304_alac_m.mp4`) and was read the same way (box headers/metadata only).
+This is a **different track** from §3.3.1 (24-bit/**48 kHz**, `avgBitRate=2,304,000` matching its `gr2304` bitrate group) and
+confirms the shape directly, not just via playlist metadata:
+
+| Field | This streamed file | §3.3.1 downloaded file |
+|---|---|---|
+| bitDepth / sampleRate | 24 / 48000 | 24 / 96000 |
+| `sinf/schm` scheme | `cbcs` | `cbcs` |
+| `edts`/`elst` | absent | absent |
+| Truns per `traf` | **1** | **1** |
+| Samples per trun | 175 (moof 1 and 2) | 351 |
+| Duration source | `tfhd.default_sample_duration = 4096`, not per-sample | same |
+| `tfdt` continuity | moof 2 = 716,800 = exactly `175 * 4096` from moof 1 | moof 2 = exactly `351 * 4096` from moof 1 |
+
+Two different tracks, two different bit depths/sample rates/bitrates, one from an offline download and one from a live stream,
+all agree: **real current retail Apple Music ALAC delivery — streaming included — uses one large trun per moof with duration
+taken from the `tfhd` default, not "11 truns of 16+1 samples."** This is no longer a metadata inference; it is read directly
+from real fragment bytes in both delivery paths. CLAUDE.md's "11 truns" note was tied to a real, specific VLC failure, so it is
+not dismissed here — it may describe an older encoder pass, a different catalog region, or a case this session did not reach —
+but it is not the shape either real file actually has today, and the reader must not assume it is the only shape.
 
 Consequences for the reader and for Phase 1's fixtures:
-* **No `elst` on this track.** `Trim` still gets built (a *different* track could carry one), but its "none found" default is now an
-  observed real case, not a guess. Still open: whether any Apple track ships gapless `elst` at all; not settled by one sample.
-* **Truns-per-moof and samples-per-trun are not safe to hardcode as one shape.** Two independent sources (raw bytes of a
-  download, and Apple's own playlist metadata for a live stream) now agree on "single file, ~15 s initial segment, one large
-  trun of variable-size samples," which is the shape the fixture generator must reproduce by default; it should *also* produce
-  the 11×16+1×1 shape CLAUDE.md documents, since that was itself empirically derived from a real VLC failure, and a reader that
-  cannot handle either is wrong.
+* **No `elst` on either real track.** `Trim` still gets built (a *different* track could still carry one), but "none found" is
+  now the observed default across two independent files, not a guess. Still open: whether any Apple track ships gapless `elst`
+  at all.
+* **The reader must not hardcode a trun count.** Both real files found so far use one large trun per moof with an implicit
+  `tfhd`-default duration and explicit per-sample sizes; the fixture generator's default shape should match this, while still
+  also producing the 11×16+1×1 shape CLAUDE.md documents, since a reader that only handles one of the two is wrong.
 * **`senc`'s "subsample, but the one subsample is the whole sample" encoding must be read correctly** wherever this plan's test
   CBCS/mp4 tooling parses `senc` (it is a different bit pattern from "no subsample info", and a parser that only handles one of
   the two forms will misread real files). This is a note for whoever writes the fixtures, not a decrypt concern for Option R
