@@ -124,7 +124,7 @@ engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	ported	safeht
 engine/internal/safehttp	TestClientEndToEndStripsToken	ported	tests::a_cross_host_redirect_does_not_carry_the_token	Runs against two local servers through adam-http's client
 engine/utils/alacstream	TestSanitizeInitRejectsUnusableTracks	ported	tests::sanitize_init_rejects_unusable_tracks	
 engine/utils/alacstream	TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex	ported	tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex	
-engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go	Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes and TransformInit on 1,800 encrypted init segments; the Rust tests assert the same for each
+engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go	Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes TransformInit on 1,800 encrypted init segments, ReadNextFragment/GetFullSamples/Encode/RemoveEncryptionBoxes on 1,800 fragments and DecryptFragment on 4,050; the Rust tests assert the same for each
 engine/utils/alacstream	TestTransformInitOnAClearInit	ported	tests::transform_init_on_a_clear_init	
 engine/utils/alacstream	TestFilterSbgpSgpdRemovesOnlyEncryptionGroups	ported	tests::filter_sbgp_sgpd_removes_only_encryption_groups	
 engine/utils/alacstream	TestFilterSbgpSgpd_Empty	ported	tests::filter_sbgp_sgpd_empty	
@@ -141,3 +141,11 @@ engine/utils/alacstream	TestSendString_LengthPrefixEncoding	ported	tests::send_s
 engine/utils/alacstream	TestSwitchKeysThenSendString	ported	tests::switch_keys_then_send_string	
 engine/utils/alacstream	TestReadNextFragment_EmptyStream	ported	tests::read_next_fragment_on_an_empty_stream_is_a_clean_end	
 engine/utils/alacstream	TestReadNextFragment_MoofMdat	ported	tests::read_next_fragment_reads_moof_and_mdat	
+engine/utils/alacstream	TestCbcsDecryptSampleFullSampleALAC	ported	tests::cbcs_decrypt_sample_full_sample_alac	
+engine/utils/alacstream	TestCbcsDecryptSampleStripePatternWithSubsamples	ported	tests::cbcs_decrypt_sample_stripe_pattern_with_subsamples	
+engine/utils/alacstream	TestCbcsDecryptSamplesDecryptsEverySample	ported	tests::cbcs_decrypt_samples_decrypts_every_sample	
+engine/utils/alacstream	TestSwitchKeysAndSendStringWireFormat	ported	tests::switch_keys_and_send_string_wire_format	
+engine/utils/alacstream	TestCbcsDecryptSampleRejectsOversizedSubsample	ported	tests::cbcs_decrypt_sample_rejects_an_oversized_subsample	
+engine/utils/alacstream	TestCbcsDecryptSamplesRejectsShortSenc	ported	tests::cbcs_decrypt_samples_rejects_a_short_senc	
+engine/utils/alacstream	TestDecryptFragmentRejectsMalformedInput	ported	tests::decrypt_fragment_rejects_malformed_input	
+engine/utils/alacstream	TestDecryptFragmentLeavesAnUnencryptedTrackAlone	ported	tests::decrypt_fragment_leaves_an_unencrypted_track_alone	

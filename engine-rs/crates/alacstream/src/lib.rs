@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 
-use bad_apple_mp4::{Box, DecryptTrackInfo, Error, Fragment, InitSegment, Mvex, Trex, decrypt_init};
+use bad_apple_mp4::{
+    Box, DecryptTrackInfo, Error, Fragment, InitSegment, Mvex, SubSamplePattern, Tenc, Trex, decrypt_init,
+};
 
 /// Removes what is known to upset downstream players and muxers from an init segment.
 ///
@@ -119,6 +121,302 @@ pub fn send_string(conn: &mut impl Write, uri: &str) -> io::Result<()> {
     }
     conn.write_all(&[uri.len() as u8])?;
     conn.write_all(uri.as_bytes())
+}
+
+// ── CBCS decryption through the key service ─────────────────────────────────────────────────
+
+/// What can go wrong decrypting: the exchange with the key service, a malformed box, or a rule of the format.
+#[derive(Debug)]
+pub enum DecryptError {
+    Io(io::Error),
+    Mp4(Error),
+    Msg(String),
+}
+
+impl std::fmt::Display for DecryptError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DecryptError::Io(e) => e.fmt(f),
+            DecryptError::Mp4(e) => e.fmt(f),
+            DecryptError::Msg(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for DecryptError {}
+
+impl From<io::Error> for DecryptError {
+    fn from(e: io::Error) -> Self {
+        DecryptError::Io(e)
+    }
+}
+
+impl From<Error> for DecryptError {
+    fn from(e: Error) -> Self {
+        DecryptError::Mp4(e)
+    }
+}
+
+fn dmsg<T>(m: impl Into<String>) -> Result<T, DecryptError> {
+    Err(DecryptError::Msg(m.into()))
+}
+
+/// The connection to the key service: bytes written are buffered until `flush`, which is when the service
+/// answers (the Go code uses a `bufio.ReadWriter`).
+pub trait Conn: Read + Write {}
+impl<T: Read + Write> Conn for T {}
+
+/// Whole-block decryption of one protected range (ALAC, subsample pattern 0:0). Only whole 16-byte blocks go to
+/// the service; the tail stays as it is.
+fn cbcs_full_subsample_decrypt(data: &mut [u8], conn: &mut impl Conn) -> Result<(), DecryptError> {
+    let n = data.len() & !0xf;
+    // Nothing to decrypt (under one AES block): send nothing. A zero size is not an empty chunk on this wire, it
+    // is the "end of this key" marker, and the decryptor would read the next sample's size as a new key header.
+    if n == 0 {
+        return Ok(());
+    }
+    conn.write_all(&(n as u32).to_le_bytes())?;
+    conn.write_all(&data[..n])?;
+    conn.flush()?;
+    conn.read_exact(&mut data[..n])?;
+    Ok(())
+}
+
+/// Pattern (stripe) decryption: `decrypt_len` bytes in every `decrypt_len + skip_len`, as video uses.
+fn cbcs_stripe_decrypt(
+    data: &mut [u8],
+    conn: &mut impl Conn,
+    decrypt_len: usize,
+    skip_len: usize,
+) -> Result<(), DecryptError> {
+    let size = data.len();
+    if size < decrypt_len {
+        return Ok(());
+    }
+    let count = (size - decrypt_len) / (decrypt_len + skip_len) + 1;
+    conn.write_all(&((count * decrypt_len) as u32).to_le_bytes())?;
+    let mut pos = 0;
+    loop {
+        if size - pos < decrypt_len {
+            break;
+        }
+        conn.write_all(&data[pos..pos + decrypt_len])?;
+        pos += decrypt_len;
+        if size - pos < skip_len {
+            break;
+        }
+        pos += skip_len;
+    }
+    conn.flush()?;
+    pos = 0;
+    loop {
+        if size - pos < decrypt_len {
+            break;
+        }
+        conn.read_exact(&mut data[pos..pos + decrypt_len])?;
+        pos += decrypt_len;
+        if size - pos < skip_len {
+            break;
+        }
+        pos += skip_len;
+    }
+    Ok(())
+}
+
+fn cbcs_decrypt_raw(
+    data: &mut [u8],
+    conn: &mut impl Conn,
+    decrypt_len: usize,
+    skip_len: usize,
+) -> Result<(), DecryptError> {
+    if skip_len == 0 {
+        // Full encryption of the subsamples, as Apple Music ALAC.
+        cbcs_full_subsample_decrypt(data, conn)
+    } else {
+        cbcs_stripe_decrypt(data, conn, decrypt_len, skip_len)
+    }
+}
+
+/// Decrypts one cbcs sample in place.
+pub fn cbcs_decrypt_sample(
+    sample: &mut [u8],
+    conn: &mut impl Conn,
+    sub_samples: &[SubSamplePattern],
+    tenc: &Tenc,
+) -> Result<(), DecryptError> {
+    let decrypt_len = usize::from(tenc.default_crypt_byte_block) * 16;
+    let skip_len = usize::from(tenc.default_skip_byte_block) * 16;
+    if sub_samples.is_empty() {
+        return cbcs_decrypt_raw(sample, conn, decrypt_len, skip_len);
+    }
+    let mut pos: u32 = 0;
+    for (j, ss) in sub_samples.iter().enumerate() {
+        pos = pos.wrapping_add(u32::from(ss.bytes_of_clear_data));
+        if ss.bytes_of_protected_data == 0 {
+            continue;
+        }
+        // The sizes come from the file: a malformed senc is an error, not a slice panic.
+        if u64::from(pos) + u64::from(ss.bytes_of_protected_data) > sample.len() as u64 {
+            return dmsg(format!(
+                "subsample {j} exceeds sample ({pos}+{} > {})",
+                ss.bytes_of_protected_data,
+                sample.len()
+            ));
+        }
+        let (a, b) = (pos as usize, (pos + ss.bytes_of_protected_data) as usize);
+        cbcs_decrypt_raw(&mut sample[a..b], conn, decrypt_len, skip_len)?;
+        pos += ss.bytes_of_protected_data;
+    }
+    Ok(())
+}
+
+/// Decrypts the samples, each in place, with the subsample ranges `senc` holds for them.
+pub fn cbcs_decrypt_samples(
+    samples: &mut [&mut [u8]],
+    conn: &mut impl Conn,
+    tenc: &Tenc,
+    sub_samples: &[Vec<SubSamplePattern>],
+) -> Result<(), DecryptError> {
+    if !sub_samples.is_empty() && sub_samples.len() < samples.len() {
+        return dmsg(format!(
+            "senc has {} subsample entries for {} samples",
+            sub_samples.len(),
+            samples.len()
+        ));
+    }
+    for (i, sample) in samples.iter_mut().enumerate() {
+        let subs: &[SubSamplePattern] = if sub_samples.is_empty() { &[] } else { &sub_samples[i] };
+        cbcs_decrypt_sample(sample, conn, subs, tenc)?;
+    }
+    Ok(())
+}
+
+/// Decrypts every encrypted track fragment of `frag` through the key service and strips what described the
+/// encryption (the `senc`, `saiz`, `saio` and `seig` sample groups, the `pssh`), moving the run data offsets by
+/// the bytes taken out.
+pub fn decrypt_fragment(
+    frag: &mut Fragment,
+    tracks: &HashMap<u32, DecryptTrackInfo>,
+    conn: &mut impl Conn,
+) -> Result<(), DecryptError> {
+    let Some(n_trafs) = frag.moof().map(|m| m.trafs().count()) else {
+        return dmsg("fragment has no moof");
+    };
+    let mut bytes_removed = 0u64;
+    for i in 0..n_trafs {
+        let (track_id, has_tfhd) = {
+            let traf = frag
+                .moof()
+                .and_then(|m| m.trafs().nth(i))
+                .ok_or_else(|| DecryptError::Msg("traf vanished".into()))?;
+            (traf.tfhd().map(|t| t.track_id), traf.tfhd().is_some())
+        };
+        let (true, Some(track_id)) = (has_tfhd, track_id) else {
+            return dmsg("traf without tfhd");
+        };
+        let Some(ti) = tracks.get(&track_id) else {
+            return dmsg(format!("could not find decryption info for track {track_id}"));
+        };
+        let Some(sinf) = &ti.sinf else {
+            continue; // an unencrypted track
+        };
+        let (Some(schm), Some(tenc)) = (sinf.schm(), sinf.schi().and_then(|s| s.tenc())) else {
+            return dmsg(format!("track {track_id}: incomplete sinf (schm/schi/tenc)"));
+        };
+        if &schm.scheme_type.0 != b"cbcs" {
+            return dmsg(format!("scheme type {} not supported", schm.scheme_type));
+        }
+        {
+            let traf = frag
+                .moof_mut()
+                .and_then(|m| m.trafs_mut().nth(i))
+                .ok_or_else(|| DecryptError::Msg("traf vanished".into()))?;
+            let (has_senc, parsed) = traf.contains_senc_box();
+            if !has_senc {
+                return dmsg("no senc box in traf");
+            }
+            if !parsed && let Some(senc) = traf.senc_mut() {
+                // The sbgp and sgpd of type seig are ignored: they only say which KID applies to which sample.
+                senc.parse_read_box(tenc.default_per_sample_iv_size)?;
+            }
+        }
+        let sub_samples = frag
+            .moof()
+            .and_then(|m| m.trafs().nth(i))
+            .and_then(|t| t.senc())
+            .map(|s| s.sub_samples.clone())
+            .unwrap_or_default();
+        let samples = frag.get_full_samples(ti.trex.as_ref())?;
+        let mdat = frag
+            .mdat_mut()
+            .ok_or_else(|| DecryptError::Msg("fragment has no mdat".into()))?;
+        decrypt_ranges(
+            &mut mdat.data,
+            &samples.iter().map(|s| s.data.clone()).collect::<Vec<_>>(),
+            conn,
+            tenc,
+            &sub_samples,
+        )?;
+        bytes_removed += frag
+            .moof_mut()
+            .and_then(|m| m.trafs_mut().nth(i))
+            .map_or(0, bad_apple_mp4::Traf::remove_encryption_boxes);
+    }
+    if let Some(moof) = frag.moof_mut() {
+        bytes_removed += moof.remove_psshs().1;
+        for traf in moof.trafs_mut() {
+            for trun in traf.truns_mut() {
+                trun.data_offset = trun.data_offset.wrapping_sub(bytes_removed as i32);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Decrypts the samples at `ranges` of `data`, in order, each in place. Ranges that do not overlap are handed to
+/// [`cbcs_decrypt_samples`] as separate slices. Ranges that do (a damaged `trun` can point two samples at the same
+/// bytes) are decrypted one after the other through a copy, so the second sees what the first left, which is what
+/// decrypting aliased slices does in the Go code.
+fn decrypt_ranges(
+    data: &mut [u8],
+    ranges: &[std::ops::Range<usize>],
+    conn: &mut impl Conn,
+    tenc: &Tenc,
+    sub_samples: &[Vec<SubSamplePattern>],
+) -> Result<(), DecryptError> {
+    let mut order: Vec<usize> = (0..ranges.len()).collect();
+    order.sort_by_key(|&i| ranges[i].start);
+    let disjoint = order.windows(2).all(|w| ranges[w[0]].end <= ranges[w[1]].start);
+    if !disjoint {
+        if !sub_samples.is_empty() && sub_samples.len() < ranges.len() {
+            return dmsg(format!(
+                "senc has {} subsample entries for {} samples",
+                sub_samples.len(),
+                ranges.len()
+            ));
+        }
+        for (i, r) in ranges.iter().enumerate() {
+            let subs: &[SubSamplePattern] = if sub_samples.is_empty() { &[] } else { &sub_samples[i] };
+            let mut tmp = data[r.clone()].to_vec();
+            cbcs_decrypt_sample(&mut tmp, conn, subs, tenc)?;
+            data[r.clone()].copy_from_slice(&tmp);
+        }
+        return Ok(());
+    }
+    // Split the data into disjoint slices in file order, then put them back in sample order.
+    let mut slices: Vec<Option<&mut [u8]>> = (0..ranges.len()).map(|_| None).collect();
+    let mut rest = data;
+    let mut consumed = 0usize;
+    for &i in &order {
+        let r = &ranges[i];
+        let (_, tail) = std::mem::take(&mut rest).split_at_mut(r.start - consumed);
+        let (head, tail) = tail.split_at_mut(r.end - r.start);
+        slices[i] = Some(head);
+        rest = tail;
+        consumed = r.end;
+    }
+    let mut refs: Vec<&mut [u8]> = slices.into_iter().map(|s| s.unwrap_or_default()).collect();
+    cbcs_decrypt_samples(&mut refs, conn, tenc, sub_samples)
 }
 
 /// Reads the next fragment: `moof` (and `emsg`, `prft`) boxes up to and including the `mdat`. `Ok((None, _))` is a

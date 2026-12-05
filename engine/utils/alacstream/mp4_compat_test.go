@@ -1060,6 +1060,84 @@ func fragmentStreams() [][]byte {
 	return out
 }
 
+type decryptCase struct {
+	In       string `json:"in"`
+	Scheme   string `json:"scheme"`
+	Crypt    int    `json:"crypt"`
+	Skip     int    `json:"skip"`
+	IVSize   int    `json:"iv_size"`
+	NoSinf   bool   `json:"no_sinf,omitempty"`
+	WithTrex bool   `json:"with_trex,omitempty"`
+	Err      bool   `json:"err"`
+	Packets  int32  `json:"packets"`
+	Enc      string `json:"enc,omitempty"`
+	EncErr   bool   `json:"enc_err,omitempty"`
+	Beyond   bool   `json:"beyond,omitempty"` // a sample reaches past the mdat data (see sampleSet.Beyond)
+}
+
+// recordDecrypt runs DecryptFragment on a fragment with the fake decryptor and records the outcome.
+func recordDecrypt(t *testing.T, in []byte, scheme string, crypt, skip, ivSize int, noSinf, withTrex bool) decryptCase {
+	c := decryptCase{In: base64.StdEncoding.EncodeToString(in), Scheme: scheme, Crypt: crypt, Skip: skip, IVSize: ivSize, NoSinf: noSinf, WithTrex: withTrex}
+	frag, _, err := ReadNextFragment(bytes.NewReader(in), 0)
+	if err != nil || frag == nil {
+		c.Err = true
+		return c
+	}
+	trackID := uint32(1)
+	if frag.Moof != nil && frag.Moof.Traf != nil && frag.Moof.Traf.Tfhd != nil {
+		trackID = frag.Moof.Traf.Tfhd.TrackID
+	}
+	ti := mp4.DecryptTrackInfo{TrackID: trackID}
+	if !noSinf {
+		ti.Sinf = &mp4.SinfBox{
+			Schm: &mp4.SchmBox{SchemeType: scheme},
+			Schi: &mp4.SchiBox{Tenc: &mp4.TencBox{DefaultCryptByteBlock: byte(crypt), DefaultSkipByteBlock: byte(skip), DefaultPerSampleIVSize: byte(ivSize), DefaultConstantIV: sampleIV}},
+		}
+	}
+	if withTrex {
+		ti.Trex = mp4.CreateTrex(trackID)
+		ti.Trex.DefaultSampleSize = 16
+	}
+	if probe, _, _ := ReadNextFragment(bytes.NewReader(in), 0); probe != nil && probe.Mdat != nil {
+		var trex *mp4.TrexBox
+		if withTrex {
+			trex = mp4.CreateTrex(trackID)
+			trex.DefaultSampleSize = 16
+		}
+		var ss []mp4.FullSample
+		if !safe(func() { ss, _ = probe.GetFullSamples(trex) }) {
+			for _, s := range ss {
+				if cap(probe.Mdat.Data)-cap(s.Data)+len(s.Data) > len(probe.Mdat.Data) {
+					c.Beyond = true
+				}
+			}
+		}
+	}
+	rw, packets := pipeDecryptor(t)
+	var derr error
+	if safe(func() { derr = DecryptFragment(frag, map[uint32]mp4.DecryptTrackInfo{trackID: ti}, rw) }) || derr != nil {
+		c.Err = true
+		return c
+	}
+	c.Packets = packets.Load()
+	c.Enc, c.EncErr = func() (string, bool) {
+		var out string
+		var failed bool
+		if safe(func() {
+			var b bytes.Buffer
+			if err := frag.Encode(&b); err != nil {
+				failed = true
+			} else {
+				out = fnv64(b.Bytes())
+			}
+		}) {
+			return "", true
+		}
+		return out, failed
+	}()
+	return c
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -1107,4 +1185,16 @@ func TestMP4CompatWrite(t *testing.T) {
 		}
 	}
 	gzJSONL(t, "fragments", fr)
+
+	var dec []any
+	dr := rand.New(rand.NewSource(20260407))
+	for _, b := range fragmentStreams() {
+		for k := 0; k < 3; k++ {
+			variants := [][3]int{{0, 0, 0}, {1, 0, 8}, {1, 9, 16}, {0, 0, 16}, {1, 9, 0}}
+			v := variants[dr.Intn(len(variants))]
+			scheme := []string{"cbcs", "cbcs", "cbcs", "cenc"}[dr.Intn(4)]
+			dec = append(dec, recordDecrypt(t, b, scheme, v[0], v[1], v[2], dr.Intn(10) == 0, dr.Intn(3) == 0))
+		}
+	}
+	gzJSONL(t, "decrypt", dec)
 }

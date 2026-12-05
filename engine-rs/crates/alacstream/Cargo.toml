@@ -15,6 +15,8 @@ bad-apple-core = { path = "../core" }
 bad-apple-mp4 = { path = "../mp4" }
 
 [dev-dependencies]
+aes = "0.8.4"
+cbc = "0.1.2"
 base64 = "0.22.1"
 flate2 = "1.1.9"
 serde_json = "1.0.154"
