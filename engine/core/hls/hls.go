@@ -764,6 +764,11 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseMediaCBCS(rawURL, body)
+}
+
+// parseMediaCBCS is OpenMediaCBCS after the playlist has been fetched.
+func parseMediaCBCS(rawURL string, body []byte) (*CBCSMedia, error) {
 	base, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err

@@ -75,3 +75,47 @@ engine/core/diskcache	TestAAC_TTFB_StreamingVsFullDownload	ported	tests::aac_ttf
 engine/core/diskcache	TestCompatWrite	covered-by-another-test	tests::writes_the_same_files_the_go_engine_does	Go writes the diskcache fixture that the Rust reads_the_cache_directory_the_go_engine_wrote test consumes
 engine/core/diskcache	TestCompatRead	covered-by-another-test	tests::compat_export	Go verifies a diskcache directory written by Rust (ADAM_COMPAT_WRITE then ADAM_COMPAT_READ)
 engine/cmd	TestConfigCompatWrite	covered-by-another-test	config::tests::matches_yaml_v2_on_every_go_fixture_case	Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each
+engine/core/hls	TestOpenMaster_AudioVariants	ported	go_tests::open_master_audio_variants	
+engine/core/hls	TestOpenMaster_VideoWithAlts	ported	go_tests::open_master_video_with_alts	
+engine/core/hls	TestOpenMaster_RelativeURLs	ported	go_tests::open_master_relative_urls	
+engine/core/hls	TestOpenMaster_MediaPlaylistFallback	ported	go_tests::open_master_media_playlist_fallback	
+engine/core/hls	TestOpenMedia_Encrypted	ported	go_tests::open_media_encrypted	
+engine/core/hls	TestOpenMedia_Unencrypted	ported	go_tests::open_media_unencrypted	
+engine/core/hls	TestOpenMedia_AllURLs	ported	go_tests::open_media_all_urls	
+engine/core/hls	TestSelectByCodec_Match	ported	go_tests::select_by_codec_match	
+engine/core/hls	TestSelectByCodec_NoMatch	ported	go_tests::select_by_codec_no_match	
+engine/core/hls	TestSelectAudioVariant_FirstPriority	ported	go_tests::select_audio_variant_first_priority	
+engine/core/hls	TestSelectAudioVariant_RankWins	ported	go_tests::select_audio_variant_rank_wins	
+engine/core/hls	TestSelectAudioVariant_NoMatch	ported	go_tests::select_audio_variant_no_match_falls_back_to_the_first	
+engine/core/hls	TestSelectAudioVariant_EmptyAlternatives	ported	go_tests::select_audio_variant_empty_alternatives	
+engine/core/hls	TestSelectVideoVariantWithCodec_4K_HEVC	ported	go_tests::select_video_variant_4k_hevc	
+engine/core/hls	TestSelectVideoVariantWithCodec_1080_PrefersH264	ported	go_tests::select_video_variant_1080_prefers_h264	
+engine/core/hls	TestVideoHeights_Includes4K	ported	go_tests::video_heights_includes_4k	
+engine/core/hls	TestOpenMediaCBCS_ALACByterange	ported	go_tests::open_media_cbcs_alac_byterange	
+engine/core/hls	TestOpenMediaCBCS_FileURLAbsolute	ported	go_tests::open_media_cbcs_file_url_is_absolute	
+engine/core/hls	TestOpenMediaCBCS_FiltersMixedKeys	ported	go_tests::open_media_cbcs_filters_mixed_keys	
+engine/core/hls	TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery	ported	go_tests::filter_keeps_streaming_key_delivery	
+engine/core/hls	TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery	ported	go_tests::filter_strips_non_streaming_key_delivery	
+engine/core/hls	TestFilterStreamingKeyDelivery_NoKeysPassthrough	ported	go_tests::filter_passes_through_a_playlist_with_no_keys	
+engine/core/hls	TestSelectVideoVariantWithCodec_AboveCeiling_DoesNotPickLowerHEVC	ported	go_tests::select_video_variant_above_ceiling_does_not_pick_lower_hevc	
+engine/core/hls	TestSelectVideoVariantWithCodec_NoCodecsAttribute	ported	go_tests::select_video_variant_without_a_codecs_attribute	
+engine/core/hls	TestParseMaster_ALACFormat	ported	go_tests::parse_master_alac_format	
+engine/core/hls	TestSelectALAC	ported	go_tests::select_alac	
+engine/core/hls	TestURLsFromPastEndReportsLastSegmentsStart	ported	go_tests::urls_from_past_the_end_reports_the_last_segments_start	
+engine/core/hls	TestVideoFallback	ported	go_tests::video_fallback	
+engine/core/hls	TestVariantHeight	ported	go_tests::variant_height	
+engine/core/hls	TestParseMasterKeepsHDCPLevel	ported	go_tests::parse_master_keeps_hdcp_level	
+engine/core/hls	TestParseMasterKeepsAllowedCPC	ported	go_tests::parse_master_keeps_allowed_cpc	
+engine/core/hls	TestCPCSummary	ported	go_tests::cpc_summary_names_the_key_systems	
+engine/core/hls	TestParseMediaRecordsKeyInfo	ported	go_tests::parse_media_records_key_info	
+engine/core/hls	TestMasterVariantFor	ported	go_tests::master_variant_for	
+engine/core/hls	FuzzParseMedia	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	Rust has no coverage-guided fuzzer yet: the Go seeds and corpus entry run as a test, and every prefix of 600 recorded playlists is parsed without a panic; a cargo-fuzz target is part of the parity gate (Phase 7)
+engine/core/hls	FuzzParseMaster	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	see FuzzParseMedia
+engine/core/hls	BenchmarkOpenMaster	inapplicable		benchmark
+engine/core/hls	BenchmarkOpenMedia	inapplicable		benchmark
+engine/core/hls	TestCompatWrite	covered-by-another-test	tests::agrees_with_go_on_the_recorded_playlists	Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each
+engine/internal/m3u8safe	TestDecodeFromMalformedMapDoesNotPanic	ported	m3u8::tests::a_malformed_map_is_an_error_not_a_panic	
+engine/internal/m3u8safe	TestDecodeFromValid	ported	m3u8::tests::decodes_a_valid_playlist	
+engine/internal/m3u8safe	TestScanCompatWrite	covered-by-another-test	goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus	Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each
+engine/internal/safehttp	TestRedactURL	ported	safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url	
+engine/internal/safehttp	TestURLCompatWrite	covered-by-another-test	gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus	Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each

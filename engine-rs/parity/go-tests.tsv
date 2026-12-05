@@ -32,7 +32,7 @@ engine/cmd	TestCircuitBreaker_ResetsAfterTimeout	Test	engine/cmd/circuitbreaker_
 engine/cmd	TestCircuitBreaker_StartsClose	Test	engine/cmd/circuitbreaker_test.go	8	0	-
 engine/cmd	TestCircuitBreaker_TripsAtThreshold	Test	engine/cmd/circuitbreaker_test.go	18	0	-
 engine/cmd	TestClampQuality	Test	engine/cmd/quality_clamp_test.go	11	0	-
-engine/cmd	TestConfigCompatWrite	Test	engine/cmd/config_compat_test.go	60	0	-
+engine/cmd	TestConfigCompatWrite	Test	engine/cmd/config_compat_test.go	73	0	-
 engine/cmd	TestContentFailuresDoNotAccumulate	Test	engine/cmd/handlers_playback_test.go	133	0	-
 engine/cmd	TestCountingWriterCountsBytesActuallyWritten	Test	engine/cmd/handlers_playback_test.go	213	0	-
 engine/cmd	TestCreatePlaybackFailureStatusesAndCircuitBreaker	Test	engine/cmd/handlers_session_test.go	174	0	-
@@ -126,7 +126,7 @@ engine/cmd	TestLoadCachedSeekOfAMissingEntryFails	Test	engine/cmd/handlers_vseg_
 engine/cmd	TestLoadConfig	Test	engine/cmd/handlers_misc_test.go	396	0	-
 engine/cmd	TestLoadOrderNewestLoadsLast	Test	engine/cmd/vlc_load_order_test.go	33	0	-
 engine/cmd	TestLoadOrderSupersedesOlderRequests	Test	engine/cmd/vlc_load_order_test.go	10	0	-
-engine/cmd	TestLogColorTagsOnlyOnATerminal	Test	engine/cmd/handlers_misc_test.go	427	0	-
+engine/cmd	TestLogColorTagsOnlyOnATerminal	Test	engine/cmd/handlers_misc_test.go	424	0	-
 engine/cmd	TestLoopbackCAOnlyVouchesForLoopbackNames	Test	engine/cmd/tlslocal_test.go	155	0	-
 engine/cmd	TestLoopbackCertIsASelfSignedCAWithPathLengthZero	Test	engine/cmd/tlslocal_test.go	105	0	-
 engine/cmd	TestLoopbackHostAndOriginParsing	Test	engine/cmd/handlers_misc_test.go	369	0	-
@@ -134,7 +134,7 @@ engine/cmd	TestLyricsParamsValidation	Test	engine/cmd/cors_guard_test.go	89	0	-
 engine/cmd	TestLyricsRejectsAnythingThatCouldEscapeThePathSegment	Test	engine/cmd/handlers_data_test.go	482	0	-
 engine/cmd	TestMVAudioStreamDefersHeadersUntilFirstByte	Test	engine/cmd/handlers_playback_test.go	176	0	-
 engine/cmd	TestMVCacheEndpoints	Test	engine/cmd/handlers_data_test.go	162	0	-
-engine/cmd	TestMVPrefsRoundTripThroughTheirFile	Test	engine/cmd/handlers_misc_test.go	442	0	-
+engine/cmd	TestMVPrefsRoundTripThroughTheirFile	Test	engine/cmd/handlers_misc_test.go	439	0	-
 engine/cmd	TestMaxBytesReader_ExactSizeBodyAccepted	Test	engine/cmd/http_middleware_test.go	42	0	-
 engine/cmd	TestMaxBytesReader_OversizedBodyRejects	Test	engine/cmd/http_middleware_test.go	31	0	-
 engine/cmd	TestMaxBytesReader_SmallBodyAccepted	Test	engine/cmd/http_middleware_test.go	53	0	-
@@ -186,7 +186,7 @@ engine/cmd	TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort	Test
 engine/cmd	TestStartVsegSessionDirectReportsPlanFailure	Test	engine/cmd/vseg_direct_test.go	221	0	-
 engine/cmd	TestStartVsegSessionFromWithoutASeekableStream	Test	engine/cmd/handlers_vseg_state_test.go	310	0	-
 engine/cmd	TestStatusEndpoint	Test	engine/cmd/handlers_data_test.go	551	0	-
-engine/cmd	TestStreamingMediaNeverHangsOnAClosedContext	Test	engine/cmd/handlers_misc_test.go	495	0	-
+engine/cmd	TestStreamingMediaNeverHangsOnAClosedContext	Test	engine/cmd/handlers_misc_test.go	492	0	-
 engine/cmd	TestStreamsFromTraits_AAConlyBaseline	Test	engine/cmd/http_middleware_test.go	124	0	-
 engine/cmd	TestStreamsFromTraits_Atmos	Test	engine/cmd/http_middleware_test.go	148	0	-
 engine/cmd	TestStreamsFromTraits_HiRes	Test	engine/cmd/http_middleware_test.go	159	0	-
@@ -323,10 +323,10 @@ engine/core/diskcache	TestStreamingPutWriter_InFlightBlocksSecondPut	Test	engine
 engine/core/diskcache	TestStreamingPutWriter_MultipleReaders	Test	engine/core/diskcache/streaming_test.go	95	0	-
 engine/core/diskcache	TestStreamingPutWriter_NewReaderAt	Test	engine/core/diskcache/streaming_test.go	127	0	-
 engine/core/diskcache	TestStreamingPutWriter_NewReaderIfActiveAfterCommit	Test	engine/core/diskcache/streaming_test.go	259	0	-
-engine/core/diskcache	TestStreamingReaderCloseCommittedWriterRelease	Test	engine/core/diskcache/streaming_close_test.go	180	0	-
-engine/core/diskcache	TestStreamingReaderCloseIdempotent	Test	engine/core/diskcache/streaming_close_test.go	67	0	-
-engine/core/diskcache	TestStreamingReaderCloseKeepsWriterReference	Test	engine/core/diskcache/streaming_close_test.go	127	0	-
-engine/core/diskcache	TestStreamingReaderClosePreservesDiscardError	Test	engine/core/diskcache/streaming_close_test.go	160	0	-
+engine/core/diskcache	TestStreamingReaderCloseCommittedWriterRelease	Test	engine/core/diskcache/streaming_close_test.go	181	0	-
+engine/core/diskcache	TestStreamingReaderCloseIdempotent	Test	engine/core/diskcache/streaming_close_test.go	68	0	-
+engine/core/diskcache	TestStreamingReaderCloseKeepsWriterReference	Test	engine/core/diskcache/streaming_close_test.go	128	0	-
+engine/core/diskcache	TestStreamingReaderClosePreservesDiscardError	Test	engine/core/diskcache/streaming_close_test.go	161	0	-
 engine/core/diskcache	TestStreamingReader_AbortUnblocksRead	Test	engine/core/diskcache/streaming_test.go	233	0	-
 engine/core/diskcache	TestStreamingReader_SeekPastWrittenBlocksUntilData	Test	engine/core/diskcache/streaming_test.go	198	0	-
 engine/core/diskcache	TestStreamingWrittenAndReaderSizeAndSeek	Test	engine/core/diskcache/coverage_test.go	245	0	-
@@ -670,6 +670,7 @@ engine/core/hls	BenchmarkOpenMedia	Benchmark	engine/core/hls/hls_test.go	439	0	-
 engine/core/hls	FuzzParseMaster	Fuzz	engine/core/hls/hls_fuzz_test.go	16	0	-
 engine/core/hls	FuzzParseMedia	Fuzz	engine/core/hls/hls_fuzz_test.go	8	0	-
 engine/core/hls	TestCPCSummary	Test	engine/core/hls/hdcp_test.go	61	0	-
+engine/core/hls	TestCompatWrite	Test	engine/core/hls/compat_test.go	387	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery	Test	engine/core/hls/hls_test.go	379	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_NoKeysPassthrough	Test	engine/core/hls/hls_test.go	409	0	-
 engine/core/hls	TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery	Test	engine/core/hls/hls_test.go	392	0	-
@@ -853,6 +854,7 @@ engine/internal/appdir	TestPrivateTempRefusesAnotherUsersDirectory	Test	engine/i
 engine/internal/appdir	TestResultIsCachedAndStable	Test	engine/internal/appdir/appdir_test.go	106	0	-
 engine/internal/m3u8safe	TestDecodeFromMalformedMapDoesNotPanic	Test	engine/internal/m3u8safe/m3u8safe_test.go	8	0	-
 engine/internal/m3u8safe	TestDecodeFromValid	Test	engine/internal/m3u8safe/m3u8safe_test.go	15	0	-
+engine/internal/m3u8safe	TestScanCompatWrite	Test	engine/internal/m3u8safe/compat_test.go	43	0	-
 engine/internal/pq	TestCloseWakesAndDrains	Test	engine/internal/pq/pq_test.go	153	0	-
 engine/internal/pq	TestConcurrentProducersConsumers	Test	engine/internal/pq/pq_test.go	177	0	-
 engine/internal/pq	TestDuplicatePushRejected	Test	engine/internal/pq/pq_test.go	52	0	-
@@ -873,6 +875,7 @@ engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	Test	engine/i
 engine/internal/safehttp	TestCheckRedirectStripsTokensOnHostChange	Test	engine/internal/safehttp/safehttp_test.go	19	0	-
 engine/internal/safehttp	TestClientEndToEndStripsToken	Test	engine/internal/safehttp/safehttp_test.go	52	0	-
 engine/internal/safehttp	TestRedactURL	Test	engine/internal/safehttp/safehttp_test.go	9	0	-
+engine/internal/safehttp	TestURLCompatWrite	Test	engine/internal/safehttp/compat_test.go	53	0	-
 engine/internal/vlog	TestPrintfFormatsAndReportsTheCaller	Test	engine/internal/vlog/vlog_test.go	29	0	-
 engine/internal/vlog	TestPrintfIsSilentUnlessEnabled	Test	engine/internal/vlog/vlog_test.go	20	0	-
 engine/utils/aacstream	BenchmarkImprovement07_PerFragmentLogging	Benchmark	engine/utils/aacstream/improvements_decision_test.go	159	0	-

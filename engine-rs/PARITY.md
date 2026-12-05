@@ -33,7 +33,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
 | engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
-| engine/core/hls | 38 | 38 | 0 | 0 | 0 |
+| engine/core/hls | 39 | 0 | 34 | 3 | 2 |
 | engine/core/library | 26 | 26 | 0 | 0 | 0 |
 | engine/core/media | 1 | 0 | 1 | 0 | 0 |
 | engine/core/pipeline | 14 | 0 | 10 | 0 | 4 |
@@ -42,10 +42,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/tracer | 1 | 1 | 0 | 0 | 0 |
 | engine/core/vlc | 10 | 10 | 0 | 0 | 0 |
 | engine/internal/appdir | 8 | 0 | 8 | 0 | 0 |
-| engine/internal/m3u8safe | 2 | 2 | 0 | 0 | 0 |
+| engine/internal/m3u8safe | 3 | 0 | 2 | 1 | 0 |
 | engine/internal/pq | 10 | 0 | 10 | 0 | 0 |
 | engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
-| engine/internal/safehttp | 4 | 4 | 0 | 0 | 0 |
+| engine/internal/safehttp | 5 | 3 | 1 | 1 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
 | engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1048 | 968 | 73 | 3 | 4 |
+| **all** | 1051 | 927 | 110 | 8 | 6 |
 
 ## Ledger
 
@@ -94,7 +94,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestCircuitBreaker_StartsClose | Test | engine/cmd/circuitbreaker_test.go:8 |  | open |  |  |
 | engine/cmd | TestCircuitBreaker_TripsAtThreshold | Test | engine/cmd/circuitbreaker_test.go:18 |  | open |  |  |
 | engine/cmd | TestClampQuality | Test | engine/cmd/quality_clamp_test.go:11 |  | open |  |  |
-| engine/cmd | TestConfigCompatWrite | Test | engine/cmd/config_compat_test.go:60 | Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each | covered-by-another-test | config::tests::matches_yaml_v2_on_every_go_fixture_case |  |
+| engine/cmd | TestConfigCompatWrite | Test | engine/cmd/config_compat_test.go:73 | Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each | covered-by-another-test | config::tests::matches_yaml_v2_on_every_go_fixture_case |  |
 | engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:133 | A content failure must actively RESET the breaker, since it proves the | open |  |  |
 | engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:213 |  | open |  |  |
 | engine/cmd | TestCreatePlaybackFailureStatusesAndCircuitBreaker | Test | engine/cmd/handlers_session_test.go:174 |  | open |  |  |
@@ -188,7 +188,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLoadConfig | Test | engine/cmd/handlers_misc_test.go:396 |  | open |  |  |
 | engine/cmd | TestLoadOrderNewestLoadsLast | Test | engine/cmd/vlc_load_order_test.go:33 | Loads that finish out of order must still leave the newest one playing. | open |  |  |
 | engine/cmd | TestLoadOrderSupersedesOlderRequests | Test | engine/cmd/vlc_load_order_test.go:10 |  | open |  |  |
-| engine/cmd | TestLogColorTagsOnlyOnATerminal | Test | engine/cmd/handlers_misc_test.go:427 |  | open |  |  |
+| engine/cmd | TestLogColorTagsOnlyOnATerminal | Test | engine/cmd/handlers_misc_test.go:424 |  | open |  |  |
 | engine/cmd | TestLoopbackCAOnlyVouchesForLoopbackNames | Test | engine/cmd/tlslocal_test.go:155 |  | open |  |  |
 | engine/cmd | TestLoopbackCertIsASelfSignedCAWithPathLengthZero | Test | engine/cmd/tlslocal_test.go:105 | Electron's main-process TLS stack accepts a self-signed certificate as a trust anchor only when it is a CA, so | open |  |  |
 | engine/cmd | TestLoopbackHostAndOriginParsing | Test | engine/cmd/handlers_misc_test.go:369 |  | open |  |  |
@@ -196,7 +196,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLyricsRejectsAnythingThatCouldEscapeThePathSegment | Test | engine/cmd/handlers_data_test.go:482 |  | open |  |  |
 | engine/cmd | TestMVAudioStreamDefersHeadersUntilFirstByte | Test | engine/cmd/handlers_playback_test.go:176 |  | open |  |  |
 | engine/cmd | TestMVCacheEndpoints | Test | engine/cmd/handlers_data_test.go:162 |  | open |  |  |
-| engine/cmd | TestMVPrefsRoundTripThroughTheirFile | Test | engine/cmd/handlers_misc_test.go:442 |  | open |  |  |
+| engine/cmd | TestMVPrefsRoundTripThroughTheirFile | Test | engine/cmd/handlers_misc_test.go:439 |  | open |  |  |
 | engine/cmd | TestMaxBytesReader_ExactSizeBodyAccepted | Test | engine/cmd/http_middleware_test.go:42 |  | open |  |  |
 | engine/cmd | TestMaxBytesReader_OversizedBodyRejects | Test | engine/cmd/http_middleware_test.go:31 |  | open |  |  |
 | engine/cmd | TestMaxBytesReader_SmallBodyAccepted | Test | engine/cmd/http_middleware_test.go:53 |  | open |  |  |
@@ -248,7 +248,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestStartVsegSessionDirectReportsPlanFailure | Test | engine/cmd/vseg_direct_test.go:221 |  | open |  |  |
 | engine/cmd | TestStartVsegSessionFromWithoutASeekableStream | Test | engine/cmd/handlers_vseg_state_test.go:310 |  | open |  |  |
 | engine/cmd | TestStatusEndpoint | Test | engine/cmd/handlers_data_test.go:551 |  | open |  |  |
-| engine/cmd | TestStreamingMediaNeverHangsOnAClosedContext | Test | engine/cmd/handlers_misc_test.go:495 |  | open |  |  |
+| engine/cmd | TestStreamingMediaNeverHangsOnAClosedContext | Test | engine/cmd/handlers_misc_test.go:492 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_AAConlyBaseline | Test | engine/cmd/http_middleware_test.go:124 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_Atmos | Test | engine/cmd/http_middleware_test.go:148 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_HiRes | Test | engine/cmd/http_middleware_test.go:159 |  | open |  |  |
@@ -385,10 +385,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/diskcache | TestStreamingPutWriter_MultipleReaders | Test | engine/core/diskcache/streaming_test.go:95 |  | ported | tests::streaming_multiple_readers |  |
 | engine/core/diskcache | TestStreamingPutWriter_NewReaderAt | Test | engine/core/diskcache/streaming_test.go:127 |  | ported | tests::streaming_new_reader_at |  |
 | engine/core/diskcache | TestStreamingPutWriter_NewReaderIfActiveAfterCommit | Test | engine/core/diskcache/streaming_test.go:259 |  | ported | tests::streaming_new_reader_if_active_after_commit |  |
-| engine/core/diskcache | TestStreamingReaderCloseCommittedWriterRelease | Test | engine/core/diskcache/streaming_close_test.go:180 |  | ported | tests::reader_close_committed_writer_release |  |
-| engine/core/diskcache | TestStreamingReaderCloseIdempotent | Test | engine/core/diskcache/streaming_close_test.go:67 |  | ported | tests::reader_close_is_idempotent |  |
-| engine/core/diskcache | TestStreamingReaderCloseKeepsWriterReference | Test | engine/core/diskcache/streaming_close_test.go:127 |  | ported | tests::reader_close_keeps_the_writer_reference |  |
-| engine/core/diskcache | TestStreamingReaderClosePreservesDiscardError | Test | engine/core/diskcache/streaming_close_test.go:160 |  | ported | tests::reader_close_preserves_the_discard_error |  |
+| engine/core/diskcache | TestStreamingReaderCloseCommittedWriterRelease | Test | engine/core/diskcache/streaming_close_test.go:181 |  | ported | tests::reader_close_committed_writer_release |  |
+| engine/core/diskcache | TestStreamingReaderCloseIdempotent | Test | engine/core/diskcache/streaming_close_test.go:68 |  | ported | tests::reader_close_is_idempotent |  |
+| engine/core/diskcache | TestStreamingReaderCloseKeepsWriterReference | Test | engine/core/diskcache/streaming_close_test.go:128 |  | ported | tests::reader_close_keeps_the_writer_reference |  |
+| engine/core/diskcache | TestStreamingReaderClosePreservesDiscardError | Test | engine/core/diskcache/streaming_close_test.go:161 |  | ported | tests::reader_close_preserves_the_discard_error |  |
 | engine/core/diskcache | TestStreamingReader_AbortUnblocksRead | Test | engine/core/diskcache/streaming_test.go:233 |  | ported | tests::streaming_reader_abort_unblocks_read |  |
 | engine/core/diskcache | TestStreamingReader_SeekPastWrittenBlocksUntilData | Test | engine/core/diskcache/streaming_test.go:198 |  | ported | tests::streaming_reader_seek_past_written_blocks_until_data |  |
 | engine/core/diskcache | TestStreamingWrittenAndReaderSizeAndSeek | Test | engine/core/diskcache/coverage_test.go:245 |  | ported | tests::streaming_written_and_reader_size_and_seek |  |
@@ -727,44 +727,45 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/ffmpeg | TestStreamWithoutFFmpegOnPath | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:210 |  | open |  |  |
 | engine/core/ffmpeg | TestWavSampleRate | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:292 |  | open |  |  |
 | engine/core/ffmpeg | TestWriteStereoWAVHeaderAndData | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:255 |  | open |  |  |
-| engine/core/hls | BenchmarkOpenMaster | Benchmark | engine/core/hls/hls_test.go:424 |  | open |  |  |
-| engine/core/hls | BenchmarkOpenMedia | Benchmark | engine/core/hls/hls_test.go:439 |  | open |  |  |
-| engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 |  | open |  |  |
-| engine/core/hls | FuzzParseMedia | Fuzz | engine/core/hls/hls_fuzz_test.go:8 |  | open |  |  |
-| engine/core/hls | TestCPCSummary | Test | engine/core/hls/hdcp_test.go:61 |  | open |  |  |
-| engine/core/hls | TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:379 |  | open |  |  |
-| engine/core/hls | TestFilterStreamingKeyDelivery_NoKeysPassthrough | Test | engine/core/hls/hls_test.go:409 |  | open |  |  |
-| engine/core/hls | TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:392 |  | open |  |  |
-| engine/core/hls | TestMasterVariantFor | Test | engine/core/hls/keyinfo_test.go:54 |  | open |  |  |
-| engine/core/hls | TestOpenMaster_AudioVariants | Test | engine/core/hls/hls_test.go:33 |  | open |  |  |
-| engine/core/hls | TestOpenMaster_MediaPlaylistFallback | Test | engine/core/hls/hls_test.go:91 |  | open |  |  |
-| engine/core/hls | TestOpenMaster_RelativeURLs | Test | engine/core/hls/hls_test.go:74 |  | open |  |  |
-| engine/core/hls | TestOpenMaster_VideoWithAlts | Test | engine/core/hls/hls_test.go:53 |  | open |  |  |
-| engine/core/hls | TestOpenMediaCBCS_ALACByterange | Test | engine/core/hls/hls_test.go:308 |  | open |  |  |
-| engine/core/hls | TestOpenMediaCBCS_FileURLAbsolute | Test | engine/core/hls/hls_test.go:341 |  | open |  |  |
-| engine/core/hls | TestOpenMediaCBCS_FiltersMixedKeys | Test | engine/core/hls/hls_test.go:357 |  | open |  |  |
-| engine/core/hls | TestOpenMedia_AllURLs | Test | engine/core/hls/hls_test.go:147 |  | open |  |  |
-| engine/core/hls | TestOpenMedia_Encrypted | Test | engine/core/hls/hls_test.go:108 |  | open |  |  |
-| engine/core/hls | TestOpenMedia_Unencrypted | Test | engine/core/hls/hls_test.go:132 |  | open |  |  |
-| engine/core/hls | TestParseMasterKeepsAllowedCPC | Test | engine/core/hls/hdcp_test.go:35 | ALLOWED-CPC names the key systems (and their security levels) that may play a variant. The m3u8 library does not | open |  |  |
-| engine/core/hls | TestParseMasterKeepsHDCPLevel | Test | engine/core/hls/hdcp_test.go:10 | A variant's HDCP-LEVEL says what output protection it demands, which is what separates a tier a software client may | open |  |  |
-| engine/core/hls | TestParseMaster_ALACFormat | Test | engine/core/hls/hls_test.go:501 |  | open |  |  |
-| engine/core/hls | TestParseMediaRecordsKeyInfo | Test | engine/core/hls/keyinfo_test.go:22 | The key attributes are kept for diagnostics: they show which key system a playlist declares, and a key that changes | open |  |  |
-| engine/core/hls | TestSelectALAC | Test | engine/core/hls/hls_test.go:517 |  | open |  |  |
-| engine/core/hls | TestSelectAudioVariant_EmptyAlternatives | Test | engine/core/hls/hls_test.go:240 |  | open |  |  |
-| engine/core/hls | TestSelectAudioVariant_FirstPriority | Test | engine/core/hls/hls_test.go:195 |  | open |  |  |
-| engine/core/hls | TestSelectAudioVariant_NoMatch | Test | engine/core/hls/hls_test.go:225 |  | open |  |  |
-| engine/core/hls | TestSelectAudioVariant_RankWins | Test | engine/core/hls/hls_test.go:210 |  | open |  |  |
-| engine/core/hls | TestSelectByCodec_Match | Test | engine/core/hls/hls_test.go:168 |  | open |  |  |
-| engine/core/hls | TestSelectByCodec_NoMatch | Test | engine/core/hls/hls_test.go:183 |  | open |  |  |
-| engine/core/hls | TestSelectVideoVariantWithCodec_1080_PrefersH264 | Test | engine/core/hls/hls_test.go:269 |  | open |  |  |
-| engine/core/hls | TestSelectVideoVariantWithCodec_4K_HEVC | Test | engine/core/hls/hls_test.go:248 |  | open |  |  |
-| engine/core/hls | TestSelectVideoVariantWithCodec_AboveCeiling_DoesNotPickLowerHEVC | Test | engine/core/hls/hls_test.go:457 | A request above the H.264 ceiling must only be answered by an HEVC variant | open |  |  |
-| engine/core/hls | TestSelectVideoVariantWithCodec_NoCodecsAttribute | Test | engine/core/hls/hls_test.go:473 |  | open |  |  |
-| engine/core/hls | TestURLsFromPastEndReportsLastSegmentsStart | Test | engine/core/hls/hls_fuzz_test.go:25 |  | open |  |  |
-| engine/core/hls | TestVariantHeight | Test | engine/core/hls/fallback_test.go:39 |  | open |  |  |
-| engine/core/hls | TestVideoFallback | Test | engine/core/hls/fallback_test.go:5 |  | open |  |  |
-| engine/core/hls | TestVideoHeights_Includes4K | Test | engine/core/hls/hls_test.go:288 |  | open |  |  |
+| engine/core/hls | BenchmarkOpenMaster | Benchmark | engine/core/hls/hls_test.go:424 | benchmark | inapplicable |  |  |
+| engine/core/hls | BenchmarkOpenMedia | Benchmark | engine/core/hls/hls_test.go:439 | benchmark | inapplicable |  |  |
+| engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 | see FuzzParseMedia | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
+| engine/core/hls | FuzzParseMedia | Fuzz | engine/core/hls/hls_fuzz_test.go:8 | Rust has no coverage-guided fuzzer yet: the Go seeds and corpus entry run as a test, and every prefix of 600 recorded playlists is parsed without a panic; a cargo-fuzz target is part of the parity gate (Phase 7) | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
+| engine/core/hls | TestCPCSummary | Test | engine/core/hls/hdcp_test.go:61 |  | ported | go_tests::cpc_summary_names_the_key_systems |  |
+| engine/core/hls | TestCompatWrite | Test | engine/core/hls/compat_test.go:387 | Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each | covered-by-another-test | tests::agrees_with_go_on_the_recorded_playlists |  |
+| engine/core/hls | TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:379 |  | ported | go_tests::filter_keeps_streaming_key_delivery |  |
+| engine/core/hls | TestFilterStreamingKeyDelivery_NoKeysPassthrough | Test | engine/core/hls/hls_test.go:409 |  | ported | go_tests::filter_passes_through_a_playlist_with_no_keys |  |
+| engine/core/hls | TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:392 |  | ported | go_tests::filter_strips_non_streaming_key_delivery |  |
+| engine/core/hls | TestMasterVariantFor | Test | engine/core/hls/keyinfo_test.go:54 |  | ported | go_tests::master_variant_for |  |
+| engine/core/hls | TestOpenMaster_AudioVariants | Test | engine/core/hls/hls_test.go:33 |  | ported | go_tests::open_master_audio_variants |  |
+| engine/core/hls | TestOpenMaster_MediaPlaylistFallback | Test | engine/core/hls/hls_test.go:91 |  | ported | go_tests::open_master_media_playlist_fallback |  |
+| engine/core/hls | TestOpenMaster_RelativeURLs | Test | engine/core/hls/hls_test.go:74 |  | ported | go_tests::open_master_relative_urls |  |
+| engine/core/hls | TestOpenMaster_VideoWithAlts | Test | engine/core/hls/hls_test.go:53 |  | ported | go_tests::open_master_video_with_alts |  |
+| engine/core/hls | TestOpenMediaCBCS_ALACByterange | Test | engine/core/hls/hls_test.go:308 |  | ported | go_tests::open_media_cbcs_alac_byterange |  |
+| engine/core/hls | TestOpenMediaCBCS_FileURLAbsolute | Test | engine/core/hls/hls_test.go:341 |  | ported | go_tests::open_media_cbcs_file_url_is_absolute |  |
+| engine/core/hls | TestOpenMediaCBCS_FiltersMixedKeys | Test | engine/core/hls/hls_test.go:357 |  | ported | go_tests::open_media_cbcs_filters_mixed_keys |  |
+| engine/core/hls | TestOpenMedia_AllURLs | Test | engine/core/hls/hls_test.go:147 |  | ported | go_tests::open_media_all_urls |  |
+| engine/core/hls | TestOpenMedia_Encrypted | Test | engine/core/hls/hls_test.go:108 |  | ported | go_tests::open_media_encrypted |  |
+| engine/core/hls | TestOpenMedia_Unencrypted | Test | engine/core/hls/hls_test.go:132 |  | ported | go_tests::open_media_unencrypted |  |
+| engine/core/hls | TestParseMasterKeepsAllowedCPC | Test | engine/core/hls/hdcp_test.go:35 | ALLOWED-CPC names the key systems (and their security levels) that may play a variant. The m3u8 library does not | ported | go_tests::parse_master_keeps_allowed_cpc |  |
+| engine/core/hls | TestParseMasterKeepsHDCPLevel | Test | engine/core/hls/hdcp_test.go:10 | A variant's HDCP-LEVEL says what output protection it demands, which is what separates a tier a software client may | ported | go_tests::parse_master_keeps_hdcp_level |  |
+| engine/core/hls | TestParseMaster_ALACFormat | Test | engine/core/hls/hls_test.go:501 |  | ported | go_tests::parse_master_alac_format |  |
+| engine/core/hls | TestParseMediaRecordsKeyInfo | Test | engine/core/hls/keyinfo_test.go:22 | The key attributes are kept for diagnostics: they show which key system a playlist declares, and a key that changes | ported | go_tests::parse_media_records_key_info |  |
+| engine/core/hls | TestSelectALAC | Test | engine/core/hls/hls_test.go:517 |  | ported | go_tests::select_alac |  |
+| engine/core/hls | TestSelectAudioVariant_EmptyAlternatives | Test | engine/core/hls/hls_test.go:240 |  | ported | go_tests::select_audio_variant_empty_alternatives |  |
+| engine/core/hls | TestSelectAudioVariant_FirstPriority | Test | engine/core/hls/hls_test.go:195 |  | ported | go_tests::select_audio_variant_first_priority |  |
+| engine/core/hls | TestSelectAudioVariant_NoMatch | Test | engine/core/hls/hls_test.go:225 |  | ported | go_tests::select_audio_variant_no_match_falls_back_to_the_first |  |
+| engine/core/hls | TestSelectAudioVariant_RankWins | Test | engine/core/hls/hls_test.go:210 |  | ported | go_tests::select_audio_variant_rank_wins |  |
+| engine/core/hls | TestSelectByCodec_Match | Test | engine/core/hls/hls_test.go:168 |  | ported | go_tests::select_by_codec_match |  |
+| engine/core/hls | TestSelectByCodec_NoMatch | Test | engine/core/hls/hls_test.go:183 |  | ported | go_tests::select_by_codec_no_match |  |
+| engine/core/hls | TestSelectVideoVariantWithCodec_1080_PrefersH264 | Test | engine/core/hls/hls_test.go:269 |  | ported | go_tests::select_video_variant_1080_prefers_h264 |  |
+| engine/core/hls | TestSelectVideoVariantWithCodec_4K_HEVC | Test | engine/core/hls/hls_test.go:248 |  | ported | go_tests::select_video_variant_4k_hevc |  |
+| engine/core/hls | TestSelectVideoVariantWithCodec_AboveCeiling_DoesNotPickLowerHEVC | Test | engine/core/hls/hls_test.go:457 | A request above the H.264 ceiling must only be answered by an HEVC variant | ported | go_tests::select_video_variant_above_ceiling_does_not_pick_lower_hevc |  |
+| engine/core/hls | TestSelectVideoVariantWithCodec_NoCodecsAttribute | Test | engine/core/hls/hls_test.go:473 |  | ported | go_tests::select_video_variant_without_a_codecs_attribute |  |
+| engine/core/hls | TestURLsFromPastEndReportsLastSegmentsStart | Test | engine/core/hls/hls_fuzz_test.go:25 |  | ported | go_tests::urls_from_past_the_end_reports_the_last_segments_start |  |
+| engine/core/hls | TestVariantHeight | Test | engine/core/hls/fallback_test.go:39 |  | ported | go_tests::variant_height |  |
+| engine/core/hls | TestVideoFallback | Test | engine/core/hls/fallback_test.go:5 |  | ported | go_tests::video_fallback |  |
+| engine/core/hls | TestVideoHeights_Includes4K | Test | engine/core/hls/hls_test.go:288 |  | ported | go_tests::video_heights_includes_4k |  |
 | engine/core/library | TestEmptyIngestIntoEmptyStoreMarksItSynced | Test | engine/core/library/coverage_test.go:102 |  | open |  |  |
 | engine/core/library | TestEmptyIngestKeepsAPopulatedLibrary | Test | engine/core/library/coverage_test.go:93 |  | open |  |  |
 | engine/core/library | TestFetchPlaylistTracksMapsIDsAndReattachesLimit | Test | engine/core/library/coverage_test.go:226 |  | open |  |  |
@@ -913,8 +914,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/appdir | TestPrivateTempIsOwnerOnly | Test | engine/internal/appdir/private_test.go:11 |  | ported | tests::private_temp_is_owner_only |  |
 | engine/internal/appdir | TestPrivateTempRefusesAnotherUsersDirectory | Test | engine/internal/appdir/private_test.go:22 |  | ported | tests::private_temp_refuses_another_users_directory |  |
 | engine/internal/appdir | TestResultIsCachedAndStable | Test | engine/internal/appdir/appdir_test.go:106 |  | ported | tests::result_is_cached_and_stable |  |
-| engine/internal/m3u8safe | TestDecodeFromMalformedMapDoesNotPanic | Test | engine/internal/m3u8safe/m3u8safe_test.go:8 |  | open |  |  |
-| engine/internal/m3u8safe | TestDecodeFromValid | Test | engine/internal/m3u8safe/m3u8safe_test.go:15 |  | open |  |  |
+| engine/internal/m3u8safe | TestDecodeFromMalformedMapDoesNotPanic | Test | engine/internal/m3u8safe/m3u8safe_test.go:8 |  | ported | m3u8::tests::a_malformed_map_is_an_error_not_a_panic |  |
+| engine/internal/m3u8safe | TestDecodeFromValid | Test | engine/internal/m3u8safe/m3u8safe_test.go:15 |  | ported | m3u8::tests::decodes_a_valid_playlist |  |
+| engine/internal/m3u8safe | TestScanCompatWrite | Test | engine/internal/m3u8safe/compat_test.go:43 | Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each | covered-by-another-test | goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus |  |
 | engine/internal/pq | TestCloseWakesAndDrains | Test | engine/internal/pq/pq_test.go:153 |  | ported | pq::tests::close_wakes_and_drains |  |
 | engine/internal/pq | TestConcurrentProducersConsumers | Test | engine/internal/pq/pq_test.go:177 |  | ported | pq::tests::concurrent_producers_and_consumers |  |
 | engine/internal/pq | TestDuplicatePushRejected | Test | engine/internal/pq/pq_test.go:52 |  | ported | pq::tests::duplicate_push_rejected |  |
@@ -934,7 +936,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/safehttp | TestCheckRedirectRefusesDowngradeAndLoops | Test | engine/internal/safehttp/safehttp_test.go:37 |  | open |  |  |
 | engine/internal/safehttp | TestCheckRedirectStripsTokensOnHostChange | Test | engine/internal/safehttp/safehttp_test.go:19 |  | open |  |  |
 | engine/internal/safehttp | TestClientEndToEndStripsToken | Test | engine/internal/safehttp/safehttp_test.go:52 |  | open |  |  |
-| engine/internal/safehttp | TestRedactURL | Test | engine/internal/safehttp/safehttp_test.go:9 |  | open |  |  |
+| engine/internal/safehttp | TestRedactURL | Test | engine/internal/safehttp/safehttp_test.go:9 |  | ported | safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url |  |
+| engine/internal/safehttp | TestURLCompatWrite | Test | engine/internal/safehttp/compat_test.go:53 | Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each | covered-by-another-test | gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus |  |
 | engine/internal/vlog | TestPrintfFormatsAndReportsTheCaller | Test | engine/internal/vlog/vlog_test.go:29 |  | open |  |  |
 | engine/internal/vlog | TestPrintfIsSilentUnlessEnabled | Test | engine/internal/vlog/vlog_test.go:20 |  | open |  |  |
 | engine/utils/aacstream | BenchmarkImprovement07_PerFragmentLogging | Benchmark | engine/utils/aacstream/improvements_decision_test.go:159 | ── #7 Per-fragment debug logging overhead ── | open |  |  |

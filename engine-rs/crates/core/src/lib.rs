@@ -7,12 +7,15 @@
 
 pub mod config;
 pub mod context;
+pub mod goparse;
+pub mod gourl;
 pub mod media;
 pub mod mvlabel;
 pub mod pipe;
 pub mod pipeline;
 pub mod pq;
 pub mod ring;
+pub mod safehttp;
 pub mod tracer;
 pub mod vlog;
 pub mod yaml_v2;
