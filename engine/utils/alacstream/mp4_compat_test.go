@@ -880,10 +880,10 @@ func genFragment(r *rand.Rand) []byte {
 	if total < 0 {
 		total = 0
 	}
-	mdat := rawBox("mdat", randPayload(r, 0)[:0:0])
+	_ = randPayload(r, 0) // keeps the random sequence the checked-in fixtures were made with
 	data := make([]byte, total)
 	r.Read(data)
-	mdat = rawBox("mdat", data)
+	mdat := rawBox("mdat", data)
 	out := cat(probe, mdat)
 	if r.Intn(6) == 0 {
 		out = cat(rawBox("free", []byte{1, 2, 3}), out)
