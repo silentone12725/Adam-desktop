@@ -52,9 +52,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream/wvkey | 4 | 4 | 0 | 0 | 0 |
 | engine/utils/alacstream | 28 | 1 | 26 | 1 | 0 |
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
-| engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
+| engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1054 | 888 | 144 | 16 | 6 |
+| **all** | 1055 | 867 | 152 | 30 | 6 |
 
 ## Ledger
 
@@ -1092,25 +1092,26 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | TestGetTokenScrapesTheDeveloperToken | Test | engine/utils/ampapi/ampapi_fetch_test.go:267 |  | ported | tests::token_scrape_and_recommendation_errors;tests::fetchers_send_and_return_what_go_does |  |
 | engine/utils/ampapi | TestLibraryPlaylistTracks | Test | engine/utils/ampapi/ampapi_fetch_test.go:192 | recorded library playlist calls: refusal without a user token, paging, relative next links, empty, 401 and malformed replies | covered-by-another-test | tests::fetchers_send_and_return_what_go_does |  |
 | engine/utils/ampapi | TestPlaylistKeepsPartialTracksWhenALaterPageFails | Test | engine/utils/ampapi/ampapi_fetch_test.go:175 |  | ported | tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails |  |
-| engine/utils/lyrics | TestBuildSyllabicAnnotationsKeepsBothLines | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:44 |  | open |  |  |
-| engine/utils/lyrics | TestContainsCJK | Test | engine/utils/lyrics/lyrics_fetch_test.go:120 |  | open |  |  |
-| engine/utils/lyrics | TestConvertersRejectMalformedTTML | Test | engine/utils/lyrics/lyrics_root_test.go:5 |  | open |  |  |
-| engine/utils/lyrics | TestFindTransTextIgnoresTransliterationSection | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:24 | The translation must come from <translations> even when <transliterations> is listed first in the file. | open |  |  |
-| engine/utils/lyrics | TestFindTransTextMissingTranslationIsEmpty | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:34 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextBuildsTheRequestAndConvertsEveryFormat | Test | engine/utils/lyrics/lyrics_fetch_test.go:49 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextEscapesPathPartsFromTheCaller | Test | engine/utils/lyrics/lyrics_fetch_test.go:75 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextFallsBackToLocalizations | Test | engine/utils/lyrics/lyrics_fetch_test.go:84 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextReportsTheStatusNotTheBody | Test | engine/utils/lyrics/lyrics_fetch_test.go:92 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextRequiresAUserToken | Test | engine/utils/lyrics/lyrics_fetch_test.go:43 |  | open |  |  |
-| engine/utils/lyrics | TestGetContextTransportErrorAndCancellation | Test | engine/utils/lyrics/lyrics_fetch_test.go:109 |  | open |  |  |
-| engine/utils/lyrics | TestMsToSubTime | Test | engine/utils/lyrics/lyrics_fetch_test.go:217 |  | open |  |  |
-| engine/utils/lyrics | TestParseLRCBeginTimeFractions | Test | engine/utils/lyrics/lyrics_root_test.go:16 |  | open |  |  |
-| engine/utils/lyrics | TestParseSyllableTimeFormats | Test | engine/utils/lyrics/lyrics_fetch_test.go:229 |  | open |  |  |
-| engine/utils/lyrics | TestParseTtmlMs | Test | engine/utils/lyrics/lyrics_root_test.go:46 |  | open |  |  |
-| engine/utils/lyrics | TestSubtitleConvertersEdgeCases | Test | engine/utils/lyrics/lyrics_fetch_test.go:201 |  | open |  |  |
-| engine/utils/lyrics | TestSyllableConverterSkipsComments | Test | engine/utils/lyrics/lyrics_root_test.go:35 |  | open |  |  |
-| engine/utils/lyrics | TestSyllableLyricsWithAnnotations | Test | engine/utils/lyrics/lyrics_fetch_test.go:173 |  | open |  |  |
-| engine/utils/lyrics | TestTextForRefusesKeysThatWouldBreakThePath | Test | engine/utils/lyrics/lyrics_fetch_test.go:193 |  | open |  |  |
-| engine/utils/lyrics | TestTtmlToLrcAddsTranslationAndTransliteration | Test | engine/utils/lyrics/lyrics_fetch_test.go:161 |  | open |  |  |
-| engine/utils/lyrics | TestTtmlToLrcUntimedAndMissingTimes | Test | engine/utils/lyrics/lyrics_fetch_test.go:131 |  | open |  |  |
+| engine/utils/lyrics | TestBuildSyllabicAnnotationsKeepsBothLines | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:44 |  | ported | tests::syllabic_annotations_keep_both_lines |  |
+| engine/utils/lyrics | TestCompatWrite | Test | engine/utils/lyrics/compat_test.go:296 | Go writes the convert, soup, times and fetch fixtures the four Rust tests replay | covered-by-another-test | tests::conversions_agree_with_go_on_every_document;tests::malformed_xml_is_reported_the_way_go_reports_it;tests::time_values_agree_with_go;tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestContainsCJK | Test | engine/utils/lyrics/lyrics_fetch_test.go:120 | converted documents mix CJK and Latin text; the transliteration is chosen only for CJK text, and every result is compared with Go's | covered-by-another-test | tests::conversions_agree_with_go_on_every_document |  |
+| engine/utils/lyrics | TestConvertersRejectMalformedTTML | Test | engine/utils/lyrics/lyrics_root_test.go:5 |  | ported | tests::converters_reject_malformed_ttml;tests::malformed_xml_is_reported_the_way_go_reports_it |  |
+| engine/utils/lyrics | TestFindTransTextIgnoresTransliterationSection | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:24 | The translation must come from <translations> even when <transliterations> is listed first in the file. | ported | tests::translation_comes_from_its_own_section_and_never_from_the_transliteration |  |
+| engine/utils/lyrics | TestFindTransTextMissingTranslationIsEmpty | Test | engine/utils/lyrics/lyrics_translation_scope_test.go:34 |  | ported | tests::translation_comes_from_its_own_section_and_never_from_the_transliteration |  |
+| engine/utils/lyrics | TestGetContextBuildsTheRequestAndConvertsEveryFormat | Test | engine/utils/lyrics/lyrics_fetch_test.go:49 | 600 recorded calls compare the URL, every header and the converted text for each format | covered-by-another-test | tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestGetContextEscapesPathPartsFromTheCaller | Test | engine/utils/lyrics/lyrics_fetch_test.go:75 | recorded calls with slashes, spaces and non-ASCII in the storefront, id, type and language compare the URL byte for byte | covered-by-another-test | tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestGetContextFallsBackToLocalizations | Test | engine/utils/lyrics/lyrics_fetch_test.go:84 | recorded replies with an empty ttml return ttmlLocalizations | covered-by-another-test | tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestGetContextReportsTheStatusNotTheBody | Test | engine/utils/lyrics/lyrics_fetch_test.go:92 | recorded replies without data give `failed to get lyrics: HTTP <status>`; the body is decoded whatever the status | covered-by-another-test | tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestGetContextRequiresAUserToken | Test | engine/utils/lyrics/lyrics_fetch_test.go:43 | recorded calls with a short user token are refused before any request | covered-by-another-test | tests::get_context_sends_and_returns_what_go_does |  |
+| engine/utils/lyrics | TestGetContextTransportErrorAndCancellation | Test | engine/utils/lyrics/lyrics_fetch_test.go:109 | a transport error is returned; cancellation is the adam-http client's own check (its a_cancelled_context_returns_at_once test) | covered-by-another-test | tests::a_transport_error_is_returned |  |
+| engine/utils/lyrics | TestMsToSubTime | Test | engine/utils/lyrics/lyrics_fetch_test.go:217 | sub-time formatting is compared with Go for every time value, negative and overflowing ones included | covered-by-another-test | tests::time_values_agree_with_go |  |
+| engine/utils/lyrics | TestParseLRCBeginTimeFractions | Test | engine/utils/lyrics/lyrics_root_test.go:16 |  | ported | tests::begin_time_fractions_are_read_by_digit_position |  |
+| engine/utils/lyrics | TestParseSyllableTimeFormats | Test | engine/utils/lyrics/lyrics_fetch_test.go:229 | the three syllable time formats are compared with Go for every time value | covered-by-another-test | tests::time_values_agree_with_go |  |
+| engine/utils/lyrics | TestParseTtmlMs | Test | engine/utils/lyrics/lyrics_root_test.go:46 |  | ported | tests::begin_time_fractions_are_read_by_digit_position;tests::time_values_agree_with_go |  |
+| engine/utils/lyrics | TestSubtitleConvertersEdgeCases | Test | engine/utils/lyrics/lyrics_fetch_test.go:201 | SRT and VTT output for untimed, empty, attribute-text and malformed documents is compared with Go's | covered-by-another-test | tests::conversions_agree_with_go_on_every_document |  |
+| engine/utils/lyrics | TestSyllableConverterSkipsComments | Test | engine/utils/lyrics/lyrics_root_test.go:35 |  | ported | tests::the_syllable_converter_skips_comments |  |
+| engine/utils/lyrics | TestSyllableLyricsWithAnnotations | Test | engine/utils/lyrics/lyrics_fetch_test.go:173 | word-timed documents with transliteration and translation sections are compared with Go's | covered-by-another-test | tests::conversions_agree_with_go_on_every_document |  |
+| engine/utils/lyrics | TestTextForRefusesKeysThatWouldBreakThePath | Test | engine/utils/lyrics/lyrics_fetch_test.go:193 |  | ported | tests::a_key_with_path_syntax_is_not_looked_up |  |
+| engine/utils/lyrics | TestTtmlToLrcAddsTranslationAndTransliteration | Test | engine/utils/lyrics/lyrics_fetch_test.go:161 | line-timed documents with both annotation sections are compared with Go's | covered-by-another-test | tests::conversions_agree_with_go_on_every_document |  |
+| engine/utils/lyrics | TestTtmlToLrcUntimedAndMissingTimes | Test | engine/utils/lyrics/lyrics_fetch_test.go:131 | untimed documents and documents with missing or bad times are compared with Go's, errors included | covered-by-another-test | tests::conversions_agree_with_go_on_every_document |  |
 | engine/utils/mvlabel | TestSetGetConcurrent | Test | engine/utils/mvlabel/mvlabel_test.go:8 |  | ported | mvlabel::tests::set_get_concurrent |  |

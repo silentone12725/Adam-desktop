@@ -1031,6 +1031,7 @@ engine/utils/ampapi	TestGetTokenScrapesTheDeveloperToken	Test	engine/utils/ampap
 engine/utils/ampapi	TestLibraryPlaylistTracks	Test	engine/utils/ampapi/ampapi_fetch_test.go	192	0	-
 engine/utils/ampapi	TestPlaylistKeepsPartialTracksWhenALaterPageFails	Test	engine/utils/ampapi/ampapi_fetch_test.go	175	0	-
 engine/utils/lyrics	TestBuildSyllabicAnnotationsKeepsBothLines	Test	engine/utils/lyrics/lyrics_translation_scope_test.go	44	0	-
+engine/utils/lyrics	TestCompatWrite	Test	engine/utils/lyrics/compat_test.go	296	0	-
 engine/utils/lyrics	TestContainsCJK	Test	engine/utils/lyrics/lyrics_fetch_test.go	120	0	-
 engine/utils/lyrics	TestConvertersRejectMalformedTTML	Test	engine/utils/lyrics/lyrics_root_test.go	5	0	-
 engine/utils/lyrics	TestFindTransTextIgnoresTransliterationSection	Test	engine/utils/lyrics/lyrics_translation_scope_test.go	24	0	-

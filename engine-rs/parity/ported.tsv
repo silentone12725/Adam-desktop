@@ -161,3 +161,25 @@ engine/utils/ampapi	TestGetTokenFailures	covered-by-another-test	tests::fetchers
 engine/utils/ampapi	TestGetTokenScrapesTheDeveloperToken	ported	tests::token_scrape_and_recommendation_errors;tests::fetchers_send_and_return_what_go_does	
 engine/utils/ampapi	TestLibraryPlaylistTracks	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	recorded library playlist calls: refusal without a user token, paging, relative next links, empty, 401 and malformed replies
 engine/utils/ampapi	TestPlaylistKeepsPartialTracksWhenALaterPageFails	ported	tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails	
+engine/utils/lyrics	TestBuildSyllabicAnnotationsKeepsBothLines	ported	tests::syllabic_annotations_keep_both_lines	
+engine/utils/lyrics	TestCompatWrite	covered-by-another-test	tests::conversions_agree_with_go_on_every_document;tests::malformed_xml_is_reported_the_way_go_reports_it;tests::time_values_agree_with_go;tests::get_context_sends_and_returns_what_go_does	Go writes the convert, soup, times and fetch fixtures the four Rust tests replay
+engine/utils/lyrics	TestContainsCJK	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	converted documents mix CJK and Latin text; the transliteration is chosen only for CJK text, and every result is compared with Go's
+engine/utils/lyrics	TestConvertersRejectMalformedTTML	ported	tests::converters_reject_malformed_ttml;tests::malformed_xml_is_reported_the_way_go_reports_it	
+engine/utils/lyrics	TestFindTransTextIgnoresTransliterationSection	ported	tests::translation_comes_from_its_own_section_and_never_from_the_transliteration	
+engine/utils/lyrics	TestFindTransTextMissingTranslationIsEmpty	ported	tests::translation_comes_from_its_own_section_and_never_from_the_transliteration	
+engine/utils/lyrics	TestGetContextBuildsTheRequestAndConvertsEveryFormat	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	600 recorded calls compare the URL, every header and the converted text for each format
+engine/utils/lyrics	TestGetContextEscapesPathPartsFromTheCaller	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded calls with slashes, spaces and non-ASCII in the storefront, id, type and language compare the URL byte for byte
+engine/utils/lyrics	TestGetContextFallsBackToLocalizations	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded replies with an empty ttml return ttmlLocalizations
+engine/utils/lyrics	TestGetContextReportsTheStatusNotTheBody	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded replies without data give `failed to get lyrics: HTTP <status>`; the body is decoded whatever the status
+engine/utils/lyrics	TestGetContextRequiresAUserToken	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded calls with a short user token are refused before any request
+engine/utils/lyrics	TestGetContextTransportErrorAndCancellation	covered-by-another-test	tests::a_transport_error_is_returned	a transport error is returned; cancellation is the adam-http client's own check (its a_cancelled_context_returns_at_once test)
+engine/utils/lyrics	TestMsToSubTime	covered-by-another-test	tests::time_values_agree_with_go	sub-time formatting is compared with Go for every time value, negative and overflowing ones included
+engine/utils/lyrics	TestParseLRCBeginTimeFractions	ported	tests::begin_time_fractions_are_read_by_digit_position	
+engine/utils/lyrics	TestParseSyllableTimeFormats	covered-by-another-test	tests::time_values_agree_with_go	the three syllable time formats are compared with Go for every time value
+engine/utils/lyrics	TestParseTtmlMs	ported	tests::begin_time_fractions_are_read_by_digit_position;tests::time_values_agree_with_go	
+engine/utils/lyrics	TestSubtitleConvertersEdgeCases	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	SRT and VTT output for untimed, empty, attribute-text and malformed documents is compared with Go's
+engine/utils/lyrics	TestSyllableConverterSkipsComments	ported	tests::the_syllable_converter_skips_comments	
+engine/utils/lyrics	TestSyllableLyricsWithAnnotations	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	word-timed documents with transliteration and translation sections are compared with Go's
+engine/utils/lyrics	TestTextForRefusesKeysThatWouldBreakThePath	ported	tests::a_key_with_path_syntax_is_not_looked_up	
+engine/utils/lyrics	TestTtmlToLrcAddsTranslationAndTransliteration	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	line-timed documents with both annotation sections are compared with Go's
+engine/utils/lyrics	TestTtmlToLrcUntimedAndMissingTimes	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	untimed documents and documents with missing or bad times are compared with Go's, errors included
