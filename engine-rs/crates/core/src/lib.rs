@@ -10,6 +10,7 @@ pub mod context;
 pub mod gojson;
 pub mod goparse;
 pub mod goquote;
+pub mod gounicode;
 pub mod gourl;
 pub mod jsontree;
 pub mod media;

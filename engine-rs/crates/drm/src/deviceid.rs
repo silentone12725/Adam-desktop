@@ -14,7 +14,7 @@ pub const DEVICE_ID_FILE: &str = "device-id";
 pub const DEVICE_PROFILE_FILE: &str = "device-profile";
 pub const DEVICE_PROFILE_ENV: &str = "ADAM_DEVICE_PROFILE";
 const DEFAULT_DEVICE_MODEL: &str = "Samsung S9";
-const DEFAULT_ANDROID_RELEASE: &str = "10";
+pub(crate) const DEFAULT_ANDROID_RELEASE: &str = "10";
 
 struct Profile {
     release: String,
@@ -23,7 +23,7 @@ struct Profile {
 
 /// Named shortcuts for another identity, should Apple stop accepting the current one. Only the default has been
 /// used with Apple; every other profile is untested. A model never contains `/`, the field separator.
-const PRESETS: &[(&str, &str, &str)] = &[
+pub(crate) const PRESETS: &[(&str, &str, &str)] = &[
     ("samsung-s9", "10", DEFAULT_DEVICE_MODEL),
     ("pixel-8", "14", "Google Pixel 8"),
     ("oneplus-11", "14", "OnePlus CPH2449"),
@@ -33,14 +33,14 @@ const PRESETS: &[(&str, &str, &str)] = &[
 ];
 
 /// `^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$`: what an Android `Build.MODEL` looks like, with no field separator.
-fn model_ok(s: &str) -> bool {
+pub(crate) fn model_ok(s: &str) -> bool {
     let b = s.as_bytes();
     let ok = |c: u8, first: bool| c.is_ascii_alphanumeric() || (!first && matches!(c, b' ' | b'.' | b'_' | b'-'));
     !b.is_empty() && b.len() <= 40 && b.iter().enumerate().all(|(i, &c)| ok(c, i == 0))
 }
 
 /// Go's `strings.TrimSpace`.
-fn trim_space(s: &str) -> &str {
+pub(crate) fn trim_space(s: &str) -> &str {
     s.trim_matches(char::is_whitespace)
 }
 
@@ -79,7 +79,7 @@ fn device_profile_of(base_dir: &Path, env: &str) -> Profile {
     }
 }
 
-fn android_id_ok(s: &str) -> bool {
+pub(crate) fn android_id_ok(s: &str) -> bool {
     s.len() == 16 && s.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -102,7 +102,7 @@ pub fn device_info(base_dir: &Path, env: &str) -> io::Result<String> {
     ))
 }
 
-fn android_id(base_dir: &Path) -> io::Result<String> {
+pub(crate) fn android_id(base_dir: &Path) -> io::Result<String> {
     let path = base_dir.join(DEVICE_ID_FILE);
     if let Ok(b) = fs::read(&path) {
         let id = trim_space(&String::from_utf8_lossy(&b)).to_string();

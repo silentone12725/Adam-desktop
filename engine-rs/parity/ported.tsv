@@ -245,3 +245,26 @@ engine/core/drm	TestBackstopRecoveredByTheNextProcess	covered-by-another-test	te
 engine/core/drm	TestClearSessionKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep device-id, adi.pb, IC-Info.sids and fsi.pdat
 engine/core/drm	TestSignOutKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep the device identity files
 engine/core/drm	TestForgetDeviceGivesANewDevice	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory;tests::device_info_agrees_with_go_for_every_directory_and_profile	a device-scope pass removes device-id, and the next device string gets a fresh ID
+engine/core/drm	TestCompatBundleWrite	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	Go writes the bundle fixture the Rust test replays
+engine/core/drm	TestCompatIdentityWrite	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation;tests::labels_agree_with_go	Go writes the identity and labels fixtures the Rust tests replay
+engine/core/drm	TestRustBundlesOpen	covered-by-another-test	tests::bundles_written_here_open_here_and_in_go	Go opens the bundles the Rust test wrote
+engine/core/drm	TestIdentityLabelValidation	covered-by-another-test	tests::labels_agree_with_go	every label of the pool, valid and not, gives Go's result and text
+engine/core/drm	TestIdentityActiveDescribesWithoutLeaking	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded Active results never carry the Android ID or a record
+engine/core/drm	TestIdentitySaveListDeleteAndLimits	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saves, lists and deletes, including duplicates, label clashes and the order of the list
+engine/core/drm	TestIdentitySaveWithNoIdentityYetCreatesOne	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saves from a folder with no device-id create one
+engine/core/drm	TestIdentityDamagedSavedFolderIsIgnoredNotHalfLoaded	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saved folders with bad metadata or files are left out of the list
+engine/core/drm	TestIdentityRestoreReplacesEveryFile	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded restores compare every file of the folder with Go's
+engine/core/drm	TestIdentitySetPreset	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded presets, the environment lock and unknown names
+engine/core/drm	TestIdentityPresetListIsStable	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded preset names and info
+engine/core/drm	TestBundleRoundTripLeavesTheActiveIdentityAlone	ported	tests::a_bundle_round_trips_and_leaves_the_active_identity_alone	
+engine/core/drm	TestBundleExportOfASavedIdentityAndAnIdentityWithoutRecords	covered-by-another-test	tests::bundles_written_here_open_here_and_in_go;tests::bundles_open_and_fail_exactly_as_they_do_in_go	exports with and without Apple records open in both engines
+engine/core/drm	TestBundleImportRenamesATakenLabel	ported	tests::an_imported_label_that_is_taken_gets_a_number	
+engine/core/drm	TestBundlePassphraseRules	ported	tests::passphrases_are_checked_and_failures_are_throttled	
+engine/core/drm	TestBundleAllFailuresLookTheSame	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	every recorded failure, from a wrong passphrase to a hostile zip, has the one error text
+engine/core/drm	TestBundleThrottlesRepeatedFailures	ported	tests::passphrases_are_checked_and_failures_are_throttled	
+engine/core/drm	TestBundleRejectsHostileZips	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded outer zips with comments, extra fields, flags, links, devices, duplicate or extra entries and flipped headers are accepted and refused as Go does
+engine/core/drm	TestBundleCraftedButValidIsAccepted	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded crafted bundles with valid crypto (deflate, order, setuid, descriptors) are accepted
+engine/core/drm	TestBundleRejectsBadInnerContent	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded inner zips with extra names, traversal, links, a size lie, a zip bomb and wrong hashes are refused
+engine/core/drm	TestManifestStrictness	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded manifests with unknown fields, duplicates, wrong types, bad dates, base64, iterations and file tables
+engine/core/drm	TestBundleExportIsAParsableZipWithAReadableManifest	ported	tests::a_bundle_round_trips_and_leaves_the_active_identity_alone	
+engine/core/drm	TestStrictZipLimitsOnTheirOwn	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded zips at and past every size limit

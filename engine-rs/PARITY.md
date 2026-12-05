@@ -28,7 +28,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 135 | 111 | 8 | 16 | 0 |
+| engine/core/drm | 138 | 91 | 13 | 34 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
 | engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1057 | 807 | 190 | 54 | 6 |
+| **all** | 1060 | 787 | 195 | 72 | 6 |
 
 ## Ledger
 
@@ -404,16 +404,16 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure | Test | engine/core/drm/login_hardening_test.go:153 |  | open |  |  |
 | engine/core/drm | TestBackstopRecoveredByTheNextProcess | Test | engine/core/drm/logout_test.go:509 | recorded directories with backstop files are recovered by a fresh manager | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestBackstopWrittenDuringCleanupIsNotLost | Test | engine/core/drm/logout_test.go:482 |  | open |  |  |
-| engine/core/drm | TestBundleAllFailuresLookTheSame | Test | engine/core/drm/identity_bundle_test.go:180 | Every way a file can be wrong gives the same answer, so a probe learns nothing from the wording. | open |  |  |
-| engine/core/drm | TestBundleCraftedButValidIsAccepted | Test | engine/core/drm/identity_bundle_test.go:382 |  | open |  |  |
-| engine/core/drm | TestBundleExportIsAParsableZipWithAReadableManifest | Test | engine/core/drm/identity_bundle_test.go:503 |  | open |  |  |
-| engine/core/drm | TestBundleExportOfASavedIdentityAndAnIdentityWithoutRecords | Test | engine/core/drm/identity_bundle_test.go:130 |  | open |  |  |
-| engine/core/drm | TestBundleImportRenamesATakenLabel | Test | engine/core/drm/identity_bundle_test.go:153 |  | open |  |  |
-| engine/core/drm | TestBundlePassphraseRules | Test | engine/core/drm/identity_bundle_test.go:166 |  | open |  |  |
-| engine/core/drm | TestBundleRejectsBadInnerContent | Test | engine/core/drm/identity_bundle_test.go:390 |  | open |  |  |
-| engine/core/drm | TestBundleRejectsHostileZips | Test | engine/core/drm/identity_bundle_test.go:259 |  | open |  |  |
-| engine/core/drm | TestBundleRoundTripLeavesTheActiveIdentityAlone | Test | engine/core/drm/identity_bundle_test.go:99 |  | open |  |  |
-| engine/core/drm | TestBundleThrottlesRepeatedFailures | Test | engine/core/drm/identity_bundle_test.go:213 |  | open |  |  |
+| engine/core/drm | TestBundleAllFailuresLookTheSame | Test | engine/core/drm/identity_bundle_test.go:180 | every recorded failure, from a wrong passphrase to a hostile zip, has the one error text | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestBundleCraftedButValidIsAccepted | Test | engine/core/drm/identity_bundle_test.go:382 | recorded crafted bundles with valid crypto (deflate, order, setuid, descriptors) are accepted | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestBundleExportIsAParsableZipWithAReadableManifest | Test | engine/core/drm/identity_bundle_test.go:503 |  | ported | tests::a_bundle_round_trips_and_leaves_the_active_identity_alone |  |
+| engine/core/drm | TestBundleExportOfASavedIdentityAndAnIdentityWithoutRecords | Test | engine/core/drm/identity_bundle_test.go:130 | exports with and without Apple records open in both engines | covered-by-another-test | tests::bundles_written_here_open_here_and_in_go;tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestBundleImportRenamesATakenLabel | Test | engine/core/drm/identity_bundle_test.go:153 |  | ported | tests::an_imported_label_that_is_taken_gets_a_number |  |
+| engine/core/drm | TestBundlePassphraseRules | Test | engine/core/drm/identity_bundle_test.go:166 |  | ported | tests::passphrases_are_checked_and_failures_are_throttled |  |
+| engine/core/drm | TestBundleRejectsBadInnerContent | Test | engine/core/drm/identity_bundle_test.go:390 | recorded inner zips with extra names, traversal, links, a size lie, a zip bomb and wrong hashes are refused | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestBundleRejectsHostileZips | Test | engine/core/drm/identity_bundle_test.go:259 | recorded outer zips with comments, extra fields, flags, links, devices, duplicate or extra entries and flipped headers are accepted and refused as Go does | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestBundleRoundTripLeavesTheActiveIdentityAlone | Test | engine/core/drm/identity_bundle_test.go:99 |  | ported | tests::a_bundle_round_trips_and_leaves_the_active_identity_alone |  |
+| engine/core/drm | TestBundleThrottlesRepeatedFailures | Test | engine/core/drm/identity_bundle_test.go:213 |  | ported | tests::passphrases_are_checked_and_failures_are_throttled |  |
 | engine/core/drm | TestCBCSEmptyAdamIDEndsTheSession | Test | engine/core/drm/cbcs_serve_fsm_test.go:82 |  | open |  |  |
 | engine/core/drm | TestCBCSKeySwitchKeepsTheConnectionAndUsesEachKey | Test | engine/core/drm/cbcs_serve_fsm_test.go:64 |  | open |  |  |
 | engine/core/drm | TestCBCSNeverPanicsOrHangsOnRandomBytes | Test | engine/core/drm/cbcs_serve_fsm_test.go:132 | Whatever bytes arrive, the automaton halts without panicking. | open |  |  |
@@ -435,6 +435,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestClassifySignInError | Test | engine/core/drm/login_hardening_test.go:104 |  | open |  |  |
 | engine/core/drm | TestClearSessionKeepsDeviceIdentity | Test | engine/core/drm/web_session_test.go:214 | recorded clears keep device-id, adi.pb, IC-Info.sids and fsi.pdat | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestClearSessionLeavesNoLogoutMarker | Test | engine/core/drm/web_session_test.go:46 | every recorded clear leaves the directory without a logout marker, compared file by file with Go's | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
+| engine/core/drm | TestCompatBundleWrite | Test | engine/core/drm/compat_bundle_test.go:154 | Go writes the bundle fixture the Rust test replays | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
+| engine/core/drm | TestCompatIdentityWrite | Test | engine/core/drm/compat_identity_test.go:70 | Go writes the identity and labels fixtures the Rust tests replay | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation;tests::labels_agree_with_go |  |
 | engine/core/drm | TestCompatWrite | Test | engine/core/drm/compat_test.go:53 | Go writes the deviceinfo and classify fixtures the two Rust tests replay | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go |  |
 | engine/core/drm | TestCompletePendingLogoutFinishesAnInterruptedLogout | Test | engine/core/drm/web_session_test.go:61 | recorded directories with a marker or backstops are finished by complete, compared file by file | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestCompletePendingLogoutHonoursTheScope | Test | engine/core/drm/logout_test.go:170 | device markers remove the device files and account markers keep them, in recorded directories | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
@@ -457,14 +459,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestForgetDeviceGivesANewDevice | Test | engine/core/drm/logout_test.go:153 | a device-scope pass removes device-id, and the next device string gets a fresh ID | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory;tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestGateAndMarkerAreAtomicForSignIn | Test | engine/core/drm/logout_test.go:421 | The gate is closed and the request recorded as one step: a sign-in arriving in | open |  |  |
 | engine/core/drm | TestHardKilledOwnerLeavesTheSessionUsable | Test | engine/core/drm/shutdown_signedin_test.go:76 | A hard kill never releases anything by itself: the operating system drops the lock with the process, and | open |  |  |
-| engine/core/drm | TestIdentityActiveDescribesWithoutLeaking | Test | engine/core/drm/identity_test.go:83 |  | open |  |  |
-| engine/core/drm | TestIdentityDamagedSavedFolderIsIgnoredNotHalfLoaded | Test | engine/core/drm/identity_test.go:186 |  | open |  |  |
-| engine/core/drm | TestIdentityLabelValidation | Test | engine/core/drm/identity_test.go:42 |  | open |  |  |
-| engine/core/drm | TestIdentityPresetListIsStable | Test | engine/core/drm/identity_test.go:264 |  | open |  |  |
-| engine/core/drm | TestIdentityRestoreReplacesEveryFile | Test | engine/core/drm/identity_test.go:213 |  | open |  |  |
-| engine/core/drm | TestIdentitySaveListDeleteAndLimits | Test | engine/core/drm/identity_test.go:105 |  | open |  |  |
-| engine/core/drm | TestIdentitySaveWithNoIdentityYetCreatesOne | Test | engine/core/drm/identity_test.go:173 |  | open |  |  |
-| engine/core/drm | TestIdentitySetPreset | Test | engine/core/drm/identity_test.go:243 |  | open |  |  |
+| engine/core/drm | TestIdentityActiveDescribesWithoutLeaking | Test | engine/core/drm/identity_test.go:83 | recorded Active results never carry the Android ID or a record | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentityDamagedSavedFolderIsIgnoredNotHalfLoaded | Test | engine/core/drm/identity_test.go:186 | recorded saved folders with bad metadata or files are left out of the list | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentityLabelValidation | Test | engine/core/drm/identity_test.go:42 | every label of the pool, valid and not, gives Go's result and text | covered-by-another-test | tests::labels_agree_with_go |  |
+| engine/core/drm | TestIdentityPresetListIsStable | Test | engine/core/drm/identity_test.go:264 | recorded preset names and info | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentityRestoreReplacesEveryFile | Test | engine/core/drm/identity_test.go:213 | recorded restores compare every file of the folder with Go's | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentitySaveListDeleteAndLimits | Test | engine/core/drm/identity_test.go:105 | recorded saves, lists and deletes, including duplicates, label clashes and the order of the list | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentitySaveWithNoIdentityYetCreatesOne | Test | engine/core/drm/identity_test.go:173 | recorded saves from a folder with no device-id create one | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
+| engine/core/drm | TestIdentitySetPreset | Test | engine/core/drm/identity_test.go:243 | recorded presets, the environment lock and unknown names | covered-by-another-test | tests::the_identity_store_agrees_with_go_on_every_folder_and_operation |  |
 | engine/core/drm | TestInitialStatusIsStoppedNotUnknown | Test | engine/core/drm/web_session_test.go:114 |  | open |  |  |
 | engine/core/drm | TestLoginDatabaseAloneIsNotASession | Test | engine/core/drm/web_session_test.go:37 | recorded directories holding only mpl_db report no session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestLogoutDuringVerificationCodeIsImmediateAndComplete | Test | engine/core/drm/logout_test.go:272 | Signing out while Apple waits for a code returns promptly and completely. | open |  |  |
@@ -487,7 +489,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestManagerMergeEmitSession | Test | engine/core/drm/manager_unit_test.go:236 | TestManagerMergeEmitSession verifies that mergeAndEmit correctly propagates | open |  |  |
 | engine/core/drm | TestManagerStateStringIsTotal | Test | engine/core/drm/manager_fsm_test.go:9 |  | open |  |  |
 | engine/core/drm | TestManagerStatusThreadSafety | Test | engine/core/drm/manager_unit_test.go:403 | TestManagerStatusThreadSafety hammers Status() and mergeAndEmit concurrently | open |  |  |
-| engine/core/drm | TestManifestStrictness | Test | engine/core/drm/identity_bundle_test.go:446 |  | open |  |  |
+| engine/core/drm | TestManifestStrictness | Test | engine/core/drm/identity_bundle_test.go:446 | recorded manifests with unknown fields, duplicates, wrong types, bad dates, base64, iterations and file tables | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
 | engine/core/drm | TestMarkerWriteFailureChangesNothing | Test | engine/core/drm/logout_test.go:247 |  | ported | tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing |  |
 | engine/core/drm | TestMergeClearsCapabilitiesWhenFairPlayFails | Test | engine/core/drm/merge_state_test.go:27 | A FairPlay session that is no longer ready must stop advertising playback capabilities. | open |  |  |
 | engine/core/drm | TestMergeKeepsPendingChallengeAcrossUnrelatedUpdates | Test | engine/core/drm/merge_state_test.go:13 | An update that carries no authentication state must not erase a challenge the user is still | open |  |  |
@@ -500,6 +502,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestQuiesceGivesUpOnAStuckCall | Test | engine/core/drm/adamplay_backend_inflight_test.go:54 |  | open |  | hint: tag-only; build: adamplay_backend |
 | engine/core/drm | TestQuiesceWaitsForInFlightCalls | Test | engine/core/drm/adamplay_backend_inflight_test.go:12 | Stop must not tear the C library down under a call that is still inside it, and must | open |  | hint: tag-only; build: adamplay_backend |
 | engine/core/drm | TestReadMusicToken_NoCache | Test | engine/core/drm/session_test.go:45 | every recorded operation sequence reads the token fresh from the file or the web session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
+| engine/core/drm | TestRustBundlesOpen | Test | engine/core/drm/compat_bundle_test.go:398 | Go opens the bundles the Rust test wrote | covered-by-another-test | tests::bundles_written_here_open_here_and_in_go |  |
 | engine/core/drm | TestSecondSignOutWaitsAndRunsItsOwnScope | Test | engine/core/drm/logout_test.go:450 |  | open |  |  |
 | engine/core/drm | TestServeCBCSKeyOpenFailureEndsSession | Test | engine/core/drm/cbcs_serve_test.go:80 |  | open |  |  |
 | engine/core/drm | TestServeCBCSKeySwitchKeepsConnection | Test | engine/core/drm/cbcs_serve_test.go:36 | A zero size switches keys on the SAME connection (wrapper main.c handle()); | open |  |  |
@@ -518,7 +521,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestStaleMarkerIsConsumedBeforeSignIn | Test | engine/core/drm/logout_test.go:360 | A request left over from an earlier process is consumed before a sign-in starts, | open |  |  |
 | engine/core/drm | TestStateStringsOnlyReportSignedInOnceFairPlayIsUp | Test | engine/core/drm/wrong_password_flow_test.go:66 | The wrapper reports RUNNING when the library initialises, long before any sign-in. Until hybris FairPlay is up it must | open |  |  |
 | engine/core/drm | TestStateVocabulariesDoNotOverlap | Test | engine/core/drm/state_vocab_test.go:7 | The account is "signed in"; a service is "ready". Mixing the two words made the status read as one | open |  |  |
-| engine/core/drm | TestStrictZipLimitsOnTheirOwn | Test | engine/core/drm/identity_bundle_test.go:571 | A direct test of the zip reader, so each of its limits is exercised on its own rather than hidden behind the | open |  |  |
+| engine/core/drm | TestStrictZipLimitsOnTheirOwn | Test | engine/core/drm/identity_bundle_test.go:571 | recorded zips at and past every size limit | covered-by-another-test | tests::bundles_open_and_fail_exactly_as_they_do_in_go |  |
 | engine/core/drm | TestStuckSignInTakesTheRestartPath | Test | engine/core/drm/logout_test.go:327 | A sign-in stuck in native code: sign-out leaves the request on disk and asks for | open |  |  |
 | engine/core/drm | TestVerificationDigits | Test | engine/core/drm/login_hardening_test.go:9 |  | open |  |  |
 | engine/core/drm | TestWebSessionDoesNotAnswerForAQueuedSignIn | Test | engine/core/drm/login_hardening_test.go:187 | A sign-in that is queued (the running flag is set, the snapshot does not say so yet) must not be answered by the web token either. | open |  |  |

@@ -15,3 +15,8 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = "warn"
+
+# Dependencies (not the engine's own crates) are optimised in debug builds: the identity bundle's 200,000-iteration key
+# derivation takes seconds unoptimised, and every test that opens a bundle pays for it.
+[profile.dev.package."*"]
+opt-level = 2

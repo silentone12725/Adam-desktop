@@ -443,3 +443,364 @@ fn a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing()
     assert!(sm.mark_logout_pending(LogoutScope::Device).is_err());
     assert!(base.join("MUSIC_TOKEN").exists() && !base.join("logout-pending").exists());
 }
+
+// ── the identity store ──
+
+use crate::identity::*;
+
+fn mask_text(text: &str, known: &[String]) -> String {
+    use std::sync::LazyLock;
+    static HEX: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"[0-9a-f]{16}").unwrap());
+    static TIME: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ").unwrap());
+    let a = HEX.replace_all(text, |c: &regex::Captures| {
+        if known.iter().any(|k| k.contains(&c[0])) {
+            c[0].to_string()
+        } else {
+            "<rand>".into()
+        }
+    });
+    TIME.replace_all(&a, |c: &regex::Captures| {
+        if known.iter().any(|k| k.contains(&c[0])) {
+            c[0].to_string()
+        } else {
+            "<time>".into()
+        }
+    })
+    .into_owned()
+}
+
+#[test]
+fn labels_agree_with_go() {
+    for c in gz_lines("labels.jsonl.gz") {
+        let got = validate_identity_label(s(&c["in"]));
+        match got {
+            Ok(v) => assert_eq!((v.as_str(), ""), (s(&c["out"]), s(&c["err"])), "{c}"),
+            Err(e) => assert_eq!(e.to_string(), s(&c["err"]), "{c}"),
+        }
+    }
+}
+
+fn info_json(i: &IdentityInfo) -> Value {
+    serde_json::to_value(i).unwrap()
+}
+
+#[test]
+fn the_identity_store_agrees_with_go_on_every_folder_and_operation() {
+    let cases = gz_lines("identity.jsonl.gz");
+    assert!(cases.len() >= 2500);
+    let mut saved_ok = 0;
+    for c in &cases {
+        // Windows names are not case sensitive: a folder named in capitals would answer to the lower-case id
+        if cfg!(windows)
+            && c["saved"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|k| k.bytes().any(|b| b.is_ascii_uppercase()))
+        {
+            continue;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("drm");
+        fs::create_dir_all(&base).unwrap();
+        let mut known: Vec<String> = Vec::new();
+        for (n, v) in c["active"].as_object().unwrap() {
+            fs::write(base.join(n), s(v)).unwrap();
+            known.push(s(v).to_string());
+        }
+        for (id, files) in c["saved"].as_object().unwrap() {
+            let d = tmp.path().join("identities").join(id);
+            fs::create_dir_all(&d).unwrap();
+            known.push(id.clone());
+            for (n, v) in files.as_object().unwrap() {
+                fs::write(d.join(n), s(v)).unwrap();
+                known.push(s(v).to_string());
+            }
+        }
+        let env = s(&c["env"]).to_string();
+        let st = IdentityStore::with_env(&base, move || env.clone());
+        for (op, want) in c["ops"].as_array().unwrap().iter().zip(c["out"].as_array().unwrap()) {
+            let op: Vec<&str> = op.as_array().unwrap().iter().map(s).collect();
+            let err = |r: Result<(), IdentityError>| r.err().map(|e| e.to_string()).unwrap_or_default();
+            let got = match op[0] {
+                "active" => info_json(&st.active()).to_string(),
+                "list" => {
+                    // Go marshals an empty (nil) list as null
+                    let l = st.list();
+                    if l.is_empty() {
+                        "null".to_string()
+                    } else {
+                        serde_json::to_string(&l).unwrap()
+                    }
+                }
+                "get" => match st.get(op[1]) {
+                    Some(v) => format!("true{}", info_json(&v)),
+                    None => format!("false{}", info_json(&IdentityInfo::default())),
+                },
+                "save" => match st.save(op[1]) {
+                    Ok(v) => {
+                        saved_ok += 1;
+                        format!("|{}", info_json(&v))
+                    }
+                    Err(e) => format!("{e}|{}", info_json(&IdentityInfo::default())),
+                },
+                "delete" => err(st.delete(op[1])),
+                "preset" => err(st.set_preset(op[1])),
+                "restore" => err(st.restore(op[1])),
+                "presets" => format!(
+                    "{}{}",
+                    serde_json::to_string(&preset_names()).unwrap(),
+                    preset_info("pixel-8").map_or("null".into(), |i| info_json(&i).to_string())
+                ),
+                other => panic!("{other}"),
+            };
+            // compare as JSON where the output is JSON (key order differs); the masks hide fresh ids and times
+            let norm = |t: &str| -> Value {
+                let m = mask_text(t, &known);
+                let (head, json) = m.find(['{', '[']).map_or((m.as_str(), ""), |i| (&m[..i], &m[i..]));
+                serde_json::json!([head, serde_json::from_str::<Value>(json).unwrap_or(Value::Null)])
+            };
+            assert_eq!(norm(&got), norm(s(want)), "{op:?} in {c}");
+        }
+        let want: BTreeMap<String, String> = c["after"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (mask_text(k, &known), mask_text(s(v), &known)))
+            .collect();
+        let got: BTreeMap<String, String> = snapshot(tmp.path())
+            .into_iter()
+            .map(|(k, v)| (mask_text(&k, &known), mask_text(&v, &known)))
+            .collect();
+        // Go's meta.json is the compact encoding of a struct; compare saved metadata as JSON
+        let norm_map = |m: BTreeMap<String, String>| -> BTreeMap<String, Value> {
+            m.into_iter()
+                .map(|(k, v)| {
+                    let j = if k.ends_with("meta.json") {
+                        serde_json::from_str(&v).unwrap_or(Value::String(v))
+                    } else {
+                        Value::String(v)
+                    };
+                    (k, j)
+                })
+                .collect()
+        };
+        assert_eq!(norm_map(got), norm_map(want), "{c}");
+    }
+    assert!(saved_ok > 30, "{saved_ok}");
+}
+
+// ── identity bundles ──
+
+use crate::bundle::open_bundle;
+
+fn b64(v: &Value) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(s(v)).unwrap()
+}
+
+/// One recorded case against Rust: `Ok(true)` opened as Go did, `Ok(false)` failed as Go did, `Err` says how it disagrees.
+fn check_bundle_case(c: &Value) -> Result<bool, String> {
+    let data = b64(&c["bundle"]);
+    let want_err = s(&c["err"]);
+    match open_bundle(&data, s(&c["pass"])) {
+        Ok((m, files)) => {
+            use sha2::{Digest, Sha256};
+            let hashes: BTreeMap<String, String> = files
+                .iter()
+                .map(|(n, b)| {
+                    (
+                        n.clone(),
+                        Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect(),
+                    )
+                })
+                .collect();
+            let want: BTreeMap<String, String> = c["files"]
+                .as_object()
+                .map(|o| o.iter().map(|(k, v)| (k.clone(), s(v).to_string())).collect())
+                .unwrap_or_default();
+            if !want_err.is_empty() || hashes != want || m.label != s(&c["label"]) || m.profile != s(&c["profile"]) {
+                return Err(format!("{}: rust opened it, go says {want_err:?}", s(&c["kind"])));
+            }
+            Ok(true)
+        }
+        Err(e) if e.to_string() == want_err => Ok(false),
+        Err(e) => Err(format!("{}: rust says {e}, go says {want_err:?}", s(&c["kind"]))),
+    }
+}
+
+#[test]
+fn bundles_open_and_fail_exactly_as_they_do_in_go() {
+    let cases = gz_lines("bundle.jsonl.gz");
+    assert!(cases.len() >= 600);
+    // the key derivation dominates, so the cases run on every core
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let results: Vec<Result<bool, String>> = std::thread::scope(|sc| {
+        let handles: Vec<_> = (0..threads)
+            .map(|t| {
+                let cases = &cases;
+                sc.spawn(move || {
+                    cases
+                        .iter()
+                        .skip(t)
+                        .step_by(threads)
+                        .map(check_bundle_case)
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    let failures: Vec<String> = results.iter().filter_map(|r| r.as_ref().err().cloned()).collect();
+    let (ok, bad) = (
+        results.iter().filter(|r| **r == Ok(true)).count(),
+        results.iter().filter(|r| **r == Ok(false)).count(),
+    );
+    assert!(
+        failures.is_empty(),
+        "{} of {} disagree; first:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
+    assert!(ok > 80 && bad > 300, "{ok} {bad}");
+}
+
+/// Writes bundles the Go engine must open (`TestRustBundlesOpen`), when `ADAM_WRITE_RUST_BUNDLES=1`; otherwise checks
+/// that the recorded ones still open here with the same files.
+#[test]
+fn bundles_written_here_open_here_and_in_go() {
+    use crate::bundle::BundleParams;
+    use base64::Engine;
+    let engine = base64::engine::general_purpose::STANDARD;
+    let path = format!(
+        "{}/../../testdata/compat/drm/rust-bundles.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    if std::env::var("ADAM_WRITE_RUST_BUNDLES").as_deref() == Ok("1") {
+        let mut cases = Vec::new();
+        for (i, label) in ["Laptop", "My Mac (2)", "日本語", "'&+#@:"].into_iter().enumerate() {
+            let tmp = tempfile::tempdir().unwrap();
+            let base = tmp.path().join("drm");
+            fs::create_dir_all(&base).unwrap();
+            fs::write(
+                base.join("device-id"),
+                format!("{:016x}\n", 0x0123_4567_89ab_cdefu64 + i as u64),
+            )
+            .unwrap();
+            if i % 2 == 0 {
+                fs::write(base.join("adi.pb"), vec![7u8; 300]).unwrap();
+                fs::write(base.join("fsi.pdat"), "records").unwrap();
+            }
+            if i == 3 {
+                fs::write(base.join("device-profile"), "pixel-8\n").unwrap();
+            }
+            let st = IdentityStore::with_env(&base, String::new);
+            let params = BundleParams {
+                salt: [i as u8 + 1; 16],
+                nonce: [i as u8 + 9; 12],
+                created: "2026-01-02T03:04:05Z",
+                iterations: 200_000,
+            };
+            let bundle = st.export_active_with(label, "correct horse battery", params).unwrap();
+            let files: BTreeMap<String, String> = ["device-id", "adi.pb", "IC-Info.sids", "fsi.pdat"]
+                .iter()
+                .filter_map(|n| fs::read(base.join(n)).ok().map(|b| (n.to_string(), engine.encode(b))))
+                .collect();
+            cases.push(serde_json::json!({"bundle": engine.encode(&bundle), "pass": "correct horse battery", "label": label, "files": files}));
+        }
+        fs::write(&path, serde_json::to_vec_pretty(&cases).unwrap()).unwrap();
+    }
+    let cases: Vec<Value> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for c in &cases {
+        let (m, files) = open_bundle(&engine.decode(s(&c["bundle"])).unwrap(), s(&c["pass"])).unwrap();
+        assert_eq!(m.label, s(&c["label"]));
+        let want: BTreeMap<String, Vec<u8>> = c["files"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(k, v)| (k.clone(), engine.decode(s(v)).unwrap()))
+            .collect();
+        assert_eq!(files.into_iter().collect::<BTreeMap<_, _>>(), want);
+    }
+}
+
+fn store_with_identity(extra: &[(&str, &str)]) -> (tempfile::TempDir, IdentityStore) {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("drm");
+    fs::create_dir_all(&base).unwrap();
+    fs::write(base.join("device-id"), "0123456789abcdef\n").unwrap();
+    for (n, v) in extra {
+        fs::write(base.join(n), v).unwrap();
+    }
+    (tmp, IdentityStore::with_env(&base, String::new))
+}
+
+#[test]
+fn a_bundle_round_trips_and_leaves_the_active_identity_alone() {
+    let (tmp, st) = store_with_identity(&[("adi.pb", "records")]);
+    let before = snapshot(&tmp.path().join("drm"));
+    let b = st.export_active("Laptop", "correct horse battery").unwrap();
+    assert_eq!(snapshot(&tmp.path().join("drm")), before);
+    // the manifest is readable without the passphrase
+    let manifest = String::from_utf8_lossy(&b).into_owned();
+    assert!(manifest.contains("pbkdf2-sha256") && manifest.contains("\"label\": \"Laptop\""));
+    // it imports into a store that has not got the identity, and a second import is a duplicate
+    let (_t3, empty) = {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = tmp.path().join("drm");
+        fs::create_dir_all(&base).unwrap();
+        (tmp, IdentityStore::with_env(&base, String::new))
+    };
+    let info = empty.import(&b, "correct horse battery").unwrap();
+    assert_eq!((info.label.as_str(), info.profile.as_str()), ("Laptop", "samsung-s9"));
+    assert_eq!(
+        empty.import(&b, "correct horse battery").unwrap_err().to_string(),
+        "this identity is already saved"
+    );
+}
+
+#[test]
+fn an_imported_label_that_is_taken_gets_a_number() {
+    let (_t, st) = store_with_identity(&[]);
+    st.save("Laptop").unwrap();
+    // import a different identity under the same label
+    let (_t2, other) = store_with_identity(&[]);
+    fs::write(other_base(&_t2).join("device-id"), "fedcba9876543210").unwrap();
+    let b2 = other.export_active("Laptop", "correct horse battery").unwrap();
+    assert_eq!(st.import(&b2, "correct horse battery").unwrap().label, "Laptop (2)");
+}
+
+fn other_base(t: &tempfile::TempDir) -> std::path::PathBuf {
+    t.path().join("drm")
+}
+
+#[test]
+fn passphrases_are_checked_and_failures_are_throttled() {
+    let (_t, st) = store_with_identity(&[]);
+    assert_eq!(
+        st.export_active("L", "short").unwrap_err().to_string(),
+        "the passphrase must have at least 10 characters"
+    );
+    assert_eq!(
+        st.export_active("L", &"x".repeat(257)).unwrap_err().to_string(),
+        "the passphrase must have at least 10 characters"
+    );
+    assert!(
+        st.export_active("L", "日本語日本語日本語日").is_ok(),
+        "ten characters, not ten bytes"
+    );
+    let b = st.export_active("L", "correct horse battery").unwrap();
+    for _ in 0..5 {
+        assert_eq!(
+            st.import(&b, "wrong passphrase!").unwrap_err().to_string(),
+            "this file is not a valid identity export, or the passphrase is wrong"
+        );
+    }
+    assert_eq!(
+        st.import(&b, "correct horse battery").unwrap_err().to_string(),
+        "too many failed attempts; wait a minute and try again"
+    );
+}

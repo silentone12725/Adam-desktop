@@ -26,8 +26,8 @@ impl std::error::Error for SyntaxError {}
 pub enum Json {
     Null,
     Bool(bool),
-    /// Only its syntax is checked.
-    Number,
+    /// The number as written.
+    Number(String),
     Str(String),
     Arr(Vec<Json>),
     Obj(Vec<(String, Json)>),
@@ -528,11 +528,12 @@ impl Reader<'_> {
                 Json::Null
             }
             _ => {
+                let start = self.i;
                 while self.i < self.s.len() && matches!(self.s[self.i], b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
                 {
                     self.i += 1;
                 }
-                Json::Number
+                Json::Number(String::from_utf8_lossy(&self.s[start..self.i]).into_owned())
             }
         }
     }
@@ -704,8 +705,8 @@ mod tests {
 
     #[test]
     fn numbers_end_at_the_end_of_input() {
-        assert_eq!(parse(b"12"), Ok(Json::Number));
-        assert_eq!(parse(b" -1.5e+3 "), Ok(Json::Number));
+        assert_eq!(parse(b"12"), Ok(Json::Number("12".into())));
+        assert_eq!(parse(b" -1.5e+3 "), Ok(Json::Number("-1.5e+3".into())));
         assert!(parse(b"1.").is_err());
         assert!(parse(b"01").is_err());
     }

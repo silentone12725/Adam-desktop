@@ -13,7 +13,7 @@ fn kind(v: &Json) -> &'static str {
     match v {
         Json::Null => "null",
         Json::Bool(_) => "bool",
-        Json::Number => "number",
+        Json::Number(_) => "number",
         Json::Str(_) => "string",
         Json::Arr(_) => "array",
         Json::Obj(_) => "object",

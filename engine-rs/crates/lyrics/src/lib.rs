@@ -230,13 +230,7 @@ fn contains_cjk(s: &str) -> bool {
         .any(|c| CJK_RANGES.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))))
 }
 
-/// `unicode.IsDigit`: category Nd.
-fn is_digit(c: char) -> bool {
-    let c = c as u32;
-    tables::GO_DIGIT
-        .iter()
-        .any(|&(lo, hi, stride)| c >= lo && c <= hi && (c - lo).is_multiple_of(stride))
-}
+use bad_apple_core::gounicode::is_digit;
 
 /// `ttmlRoot`: the `<tt>` and `<body>` elements, or an error for TTML that lacks them.
 fn ttml_root(doc: &Document) -> Result<(NodeId, NodeId)> {

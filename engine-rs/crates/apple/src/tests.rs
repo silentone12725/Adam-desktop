@@ -272,6 +272,12 @@ fn log_lines_and_helpers_agree_with_go() {
     }
 }
 
+/// The quality label is process-wide, so the tests that set or read it take turns.
+fn mv_guard() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 // ── Ports of the Go tests that drive the provider through fakes ─────────────
 
 /// Serves canned answers by URL prefix (the newest route first) and records every request.
@@ -677,6 +683,7 @@ fn lossless_needs_a_dialer_and_a_playable_master() {
 
 #[test]
 fn mv_lookup_failures_are_named() {
+    let _g = mv_guard();
     let r = Router::new();
     let p = AppleMusicProvider::new(r.clone(), Arc::new(NoFairPlay::default()), None, None);
     let ctx = Context::background();
@@ -739,6 +746,7 @@ fn mv_router() -> Arc<Router> {
 
 #[test]
 fn an_mv_session_has_a_video_and_an_audio_track() {
+    let _g = mv_guard();
     let r = mv_router();
     let p = AppleMusicProvider::new(r, Arc::new(NoFairPlay::default()), None, None);
     let sess = p
@@ -768,6 +776,7 @@ fn an_mv_session_has_a_video_and_an_audio_track() {
 
 #[test]
 fn an_mv_open_honours_a_cap_and_a_remembered_refusal() {
+    let _g = mv_guard();
     let r = mv_router();
     let p = AppleMusicProvider::new(r, Arc::new(NoFairPlay::default()), None, None);
     let ctx = Context::background();
@@ -824,6 +833,7 @@ impl AccountTokenSource for Account {
 
 #[test]
 fn the_progressive_mv_url_is_opt_in() {
+    let _g = mv_guard();
     let acct = Arc::new(Account {
         url: Mutex::new("https://prog/clip.mp4".into()),
         err: Mutex::new(false),
@@ -919,6 +929,7 @@ fn fake_opener(
 
 #[test]
 fn a_refused_licence_moves_a_video_down_a_tier_and_is_remembered() {
+    let _g = mv_guard();
     let id = "fallback-asset-1";
     let (m, first) = fallback_master();
     let tried = Arc::new(Mutex::new(Vec::new()));
@@ -945,6 +956,7 @@ fn a_refused_licence_moves_a_video_down_a_tier_and_is_remembered() {
 
 #[test]
 fn the_fallback_keeps_going_and_fails_when_every_tier_is_refused() {
+    let _g = mv_guard();
     let (m, first) = fallback_master();
     let tried = Arc::new(Mutex::new(Vec::new()));
     let open = open_video_with_fallback(
@@ -974,6 +986,7 @@ fn the_fallback_keeps_going_and_fails_when_every_tier_is_refused() {
 
 #[test]
 fn only_a_refusal_moves_down_a_tier() {
+    let _g = mv_guard();
     let (m, first) = fallback_master();
     let tried = Arc::new(Mutex::new(Vec::new()));
     let open = open_video_with_fallback(

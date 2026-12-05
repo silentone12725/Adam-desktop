@@ -373,6 +373,8 @@ engine/core/drm	TestClassifyOutageIsNotALockedAccount	Test	engine/core/drm/login
 engine/core/drm	TestClassifySignInError	Test	engine/core/drm/login_hardening_test.go	104	0	-
 engine/core/drm	TestClearSessionKeepsDeviceIdentity	Test	engine/core/drm/web_session_test.go	214	0	-
 engine/core/drm	TestClearSessionLeavesNoLogoutMarker	Test	engine/core/drm/web_session_test.go	46	0	-
+engine/core/drm	TestCompatBundleWrite	Test	engine/core/drm/compat_bundle_test.go	154	0	-
+engine/core/drm	TestCompatIdentityWrite	Test	engine/core/drm/compat_identity_test.go	70	0	-
 engine/core/drm	TestCompatWrite	Test	engine/core/drm/compat_test.go	53	0	-
 engine/core/drm	TestCompletePendingLogoutFinishesAnInterruptedLogout	Test	engine/core/drm/web_session_test.go	61	0	-
 engine/core/drm	TestCompletePendingLogoutHonoursTheScope	Test	engine/core/drm/logout_test.go	170	0	-
@@ -438,6 +440,7 @@ engine/core/drm	TestParseStateFile	Test	engine/core/drm/manager_unit_test.go	689
 engine/core/drm	TestQuiesceGivesUpOnAStuckCall	Test	engine/core/drm/adamplay_backend_inflight_test.go	54	1	adamplay_backend
 engine/core/drm	TestQuiesceWaitsForInFlightCalls	Test	engine/core/drm/adamplay_backend_inflight_test.go	12	1	adamplay_backend
 engine/core/drm	TestReadMusicToken_NoCache	Test	engine/core/drm/session_test.go	45	0	-
+engine/core/drm	TestRustBundlesOpen	Test	engine/core/drm/compat_bundle_test.go	398	0	-
 engine/core/drm	TestSecondSignOutWaitsAndRunsItsOwnScope	Test	engine/core/drm/logout_test.go	450	0	-
 engine/core/drm	TestServeCBCSKeyOpenFailureEndsSession	Test	engine/core/drm/cbcs_serve_test.go	80	0	-
 engine/core/drm	TestServeCBCSKeySwitchKeepsConnection	Test	engine/core/drm/cbcs_serve_test.go	36	0	-
