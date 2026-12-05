@@ -147,22 +147,38 @@ match); a mismatch beyond rounding is a parse error, not something to silently t
 
 ## 3. Decoder
 
-### 3.1 Choice (decision D1, §11)
+### 3.1 Choice (decision D1, §11) — resolved by verification, not preference
 
-| | `symphonia-codec-alac` 0.6.1 | `alac` 0.5.0 |
-|---|---|---|
-| Fed raw packets (`PacketRef`), no container | yes | yes |
-| 24-bit output | MSB-aligned `i32` | MSB-aligned `i32` |
-| Channel order | remapped to Symphonia's own | raw ALAC order (5.1 comes out C L R Ls Rs LFE) |
-| A real 6.1/16-bit synthetic test stream | decodes | fails on the last packet (cause not investigated) |
-| Maintenance | active | unmaintained since 2018 |
-| Licence | MPL-2.0 (not in `deny.toml`; needs explicit approval) | MIT/Apache |
+A fourth candidate search (2026-12-05, crates.io + the repos directly) turned up a licence-clean alternative not in the
+original audit:
 
-**Default: Symphonia's ALAC codec only** (not its demuxer — its fragmented-MP4 reader has open panic issues and ignores
-`tfdt`; §2's reader replaces it entirely), fed `PacketRef`s built from §2.2, with `catch_unwind` around every decode call and
-a fuzz target over the packet iterator. If MPL-2.0 is refused: vendor `alac` 0.5.0, fix its 6.1/16-bit failure, add an
-explicit channel-order table matching Symphonia's mapping (so the rest of this spec, which is decoder-agnostic past this
-point, does not change). Either way, the decoder sits behind:
+| | `symphonia-codec-alac` 0.6.1 | `rff-codec-alac` 0.6.2 | `alac` 0.5.0 |
+|---|---|---|---|
+| Fed raw packets, no container | yes (`PacketRef`) | yes (own `rff-core` packet type) | yes |
+| 24-bit output | MSB-aligned `i32` | `f32` for >16-bit, exact for 20/24-bit (its own claim) | MSB-aligned `i32` |
+| Channel order | remapped to Symphonia's own | remapped to FFmpeg's own (documented: ALAC's C L R... becomes L R C LFE...) | raw ALAC order (untested past 5.1) |
+| Multichannel (1–8 ch) | supported | **explicitly designed for it** (its stated purpose) | fails a 6.1/16-bit synthetic stream |
+| Licence | MPL-2.0 — **not** in `deny.toml`; needs a policy exception | **Apache-2.0 — already in `deny.toml`, no policy change** | MIT/Apache |
+| Maintenance / track record | 6.6M downloads, years of real use | **0 downloads outside its own project, created 2026-11-19 (~2.5 weeks old), one dominant contributor, project's own README says "pre-1.0, not yet independently audited"** | unmaintained since 2018 |
+
+`rff-codec-alac` is part of `remade_ffmpeg_rs` (Apache-2.0, github.com/Remade-With-Rust), a from-scratch Rust reimplementation
+of FFmpeg's codecs. Its sibling codecs carry specific, checkable bit-exactness claims against real conformance suites (all
+315 libvpx VP9 vectors, 147/147 JCT-VC HEVC streams, FFmpeg itself for H.264/MP3, and so on), which is a real signal of
+engineering rigor — but the project's own marketing copy ("819,521 Active Installs," "Build the new internet," a linked
+"sovereign distributed cloud" product) is the kind of language that should be weighed against, not taken as, evidence; a
+crate two and a half weeks old with a single dominant contributor is not yet "maintained" by any track-record definition,
+whatever its test suite claims. **Decision: do not pick between these from their README claims.** Phase 1 (§9) already
+requires PCM-equals-ffmpeg byte-for-byte on every fixture, for whichever decoder is wired up; run that gate against
+**both** `symphonia-codec-alac` and `rff-codec-alac` before picking one. If `rff-codec-alac` passes it clean, it wins by
+default — it closes the MPL-2.0 question entirely and its multichannel support is the real thing this project needs, not
+a remap bolted onto a decoder that was never tested past 5.1. If it fails or its project disappears before this phase
+starts, fall back to Symphonia (MPL-2.0 approval needed) or the vendored-and-fixed `alac` 0.5.0 (no licence question, 3–5
+extra days to fix its 6.1 failure and add a channel-order table). `soundkit-alac` (10 downloads total) and
+`backspin-lossless-decoders` (2 downloads, and actually a C-source crate with Rust bindings, not pure Rust despite its
+pitch) were also found and ruled out on maturity alone — too new to call "maintained" in any sense that matters here.
+
+Whichever wins, it sits behind `catch_unwind` around every decode call, a fuzz target over the packet iterator, and this
+trait, so the rest of the spec past this point is decoder-agnostic:
 
 ```rust
 trait AlacDecoder {
@@ -199,7 +215,8 @@ Source (Read+Seek, §2.3) -> FragmentReader (§2.2) -> AlacDecoder (§3) -> Trim
 * **Ring buffer:** fixed-capacity SPSC, sized 200–500 ms of audio at the stream's own rate/channel count. Decode thread
   pushes, sink thread pulls; backpressure is "decode thread blocks," not "drop samples."
 * **State machine:** `Stopped -> Opening -> Playing <-> Paused -> Draining -> Stopped`, plus `Failed(reason)` reachable from
-  any state, which the route layer (§8) turns into a VLC fallback.
+  any state, which the route layer (§8) turns into a VLC fallback. A rate/format change between tracks (§8) routes
+  through `Paused` via an explicit `Draining -> Paused -> Opening -> Playing` sequence, not a hidden stall; see §8 for why.
 
 ## 6. Sink trait
 
@@ -223,6 +240,43 @@ enum SinkError { Busy, Unsupported, Invalidated, Io(std::io::Error) }
 enum DeviceEvent { Invalidated, Busy, FormatLost }
 ```
 
+### 6.1 Volume (decision D4) — a real curve, not a lock
+
+A usable volume control, applied as the last step before `write()`, outside the sink itself (so every backend gets it for
+free and none has to implement it):
+
+```rust
+/// 0..=100. 100 is the only value that does not execute `apply()` at all -- not "multiply by 1.0", a literal branch
+/// around the multiply, so the untouched-at-max claim in §1.2 stays true at the integer level, not just numerically.
+struct VolumeCurve { percent: u8 }
+
+impl VolumeCurve {
+    /// dB-linear taper (the standard professional-fader curve: equal steps in `percent` are equal steps in perceived
+    /// loudness, unlike a naive linear-amplitude mapping, which feels non-linear to a human ear). 0% = -60 dB (not full
+    /// silence -- avoids a steep cliff at the bottom of the range), 100% = 0 dB = unity.
+    fn gain(&self) -> f64 {
+        if self.percent == 0 { return 0.0; }
+        let db = -60.0 * (100 - self.percent as i32) as f64 / 100.0;
+        10f64.powf(db / 20.0)
+    }
+
+    /// Applied with rounding (not truncation) on the MSB-aligned i32 samples; a no-op (literally skipped, see above)
+    /// at percent == 100.
+    fn apply(&self, frames: &mut [i32]) {
+        if self.percent == 100 { return; }
+        let g = self.gain();
+        for s in frames.iter_mut() {
+            *s = (*s as f64 * g).round() as i32;
+        }
+    }
+}
+```
+
+This replaces the earlier "locked at 100%" default with a real, usable slider. The label in §1.2 is still honest because it
+is conditional, not blanket: `GET /api/v1/audio/output` (§8) reports the backend string unchanged (`exclusive, integer,
+native rate`, etc.) only while `percent == 100`; at any other value it appends `, software volume applied` so a user who
+cares can tell the difference, without the feature being locked away from everyone else.
+
 `Negotiated` (read back from the device, never assumed) is exactly what `GET /api/v1/audio/output` (§8) reports.
 
 ## 7. Backends
@@ -234,7 +288,15 @@ enum DeviceEvent { Invalidated, Busy, FormatLost }
   (VLC's ALSA module silently takes the nearest rate and never tries `S24_*`; this is exactly the bug this backend exists to
   avoid, so do not reintroduce it). USB DACs expose `S24_3LE` or `S32_LE`, never `S24_LE`; HDA exposes `S24_LE`/`S32_LE`.
 * **Busy device:** `alsa::Error` with `errno() == 16` from `snd_pcm_open` on a PipeWire-held card maps to `SinkError::Busy`.
-  **Never write to WirePlumber/PipeWire config to free the device** (decision D3); surface the error and instructions.
+  **Never write to WirePlumber/WritePlumber's on-disk config to free the device.** Instead (decision D3, revised): request
+  it as a **runtime, session-scoped change through PipeWire's own client API** (`pipewire-rs`, already in the dependency
+  audit from the earlier research) — set the ALSA sink node's profile/`api.alsa.exclusive` property for the duration of
+  this process only, the same way any other PipeWire client can ask for a node property without touching a config file on
+  disk. Record the node's state before changing it; **restore it explicitly in the engine's existing shutdown path**
+  (`releaseResources()`, the same place MPRIS/the mini window/the log already get torn down) so the change does not
+  outlive the process even on a crash — mirrored by the engine's existing "nothing for the next start to clean up" rule.
+  If the PipeWire client API refuses the request (another client holds it more strongly, or the user's WirePlumber policy
+  denies it), that is still `SinkError::Busy`, not a retry loop.
 * No drift-correction resampling of any kind: the device is the clock master, full stop.
 
 ### 7.2 Windows WASAPI (`adam-sink-wasapi`), exclusive, event-driven
@@ -252,7 +314,26 @@ the VM, so the first implementation task is `cargo check` there before anything 
   - `AUDCLNT_E_UNSUPPORTED_FORMAT` -> `SinkError::Unsupported` (never silently retry in shared mode)
   - `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` -> re-align the period once and retry; any further failure is `Unsupported`
 * The crate has no MMCSS call; add `AvSetMmThreadCharacteristics("Pro Audio")` on the sink thread explicitly.
-* Exclusive mode silences every other app on that device. The settings switch (§8) states this.
+
+#### 7.2.1 The silence-other-apps cost (decision D5) — no way around it, so minimize its window
+
+Checked against Microsoft's own documentation (`learn.microsoft.com/windows/win32/coreaudio/exclusive-mode-streams`,
+`.../user-mode-audio-components`, `IAudioClient::Initialize`): **there is no WASAPI mode that gives format-exact,
+unmixed PCM without seizing the device.** Shared mode — including the low-latency `IAudioClient3` path Microsoft added in
+Windows 10 — always goes through the audio engine's (`Audiodg.dll`) own fixed mix format; Microsoft's own guidance is to
+prefer that low-latency shared path "unless you have a hard requirement for bit-exact output or custom sample rates,"
+which this backend has by definition. Exclusive mode is the only way to get the file's own rate/format with no engine in
+the path, and Microsoft's own docs state plainly that doing so "seizes the audio endpoint — all system sounds,
+notifications, and audio from other applications are silenced" while it is open. This is not an implementation gap to
+work around; it is what exclusive mode *is*.
+
+The mitigation, which is Microsoft's own stated best practice (same page): **hold the exclusive stream only while audio
+is actually playing, and release it immediately otherwise** — not just on `stop()`, but on `pause()` too, and when the
+app is backgrounded/loses focus. Concretely: `pause()` calls `close()` on the WASAPI client (not just a logical pause),
+and `resume()` reopens it; a focus-loss or background event (surfaced by the engine's existing window/tray code) triggers
+the same close. This does not remove the cost, but it shrinks the window where other apps are silenced to the moments
+this backend is genuinely producing sound, rather than the whole time the app is open or a track is loaded but paused.
+The settings switch (§8) states the tradeoff plainly before the user turns it on.
 
 ### 7.3 Linux PipeWire native (`adam-sink-pipewire`), optional, feature-gated
 
@@ -281,9 +362,15 @@ implementation; the wire contract (request/response bodies, status codes) does n
 the VLC path and `GET /api/v1/audio/output` reports `dsp_bypassed: false, active: false` with a reason, not a silent
 downgrade.
 
-**Gapless and rate changes:** the next track's format is known (from its own init segment, §2.2) before the current one
-ends. Same rate/format: keep the sink open, `drain()` the old stream, append the new one without `close`/`open`. Different
-rate or format: `drain()`, `close()`, reopen at the new format — a short, user-accepted gap (decision D6).
+**Gapless and rate changes (decision D6):** the next track's format is known (from its own init segment, §2.2) before the
+current one ends. Same rate/format: keep the sink open, `drain()` the old stream, append the new one without
+`close`/`open` — true gapless, no state change. Different rate or format: **the player explicitly transitions to
+`Paused` before switching**, not a silent drain-and-reopen — concretely: `drain()` the old stream, emit a
+`FormatChanging` player event (so the UI can show a brief "switching to 24-bit/96kHz" state rather than a bare stall),
+`close()`, `sink.open()` at the new `Negotiated` format, then `resume()` into `Playing`. This is the same mechanism as a
+user-initiated pause/resume, just triggered by the player instead of the user, which is why it is specified as an
+explicit state transition (§5) rather than left as an implementation detail: it must be observable (the route layer's
+`time`/`GET /api/v1/audio/output` reflect `Paused` during the switch) and testable (§9) the same way a real pause is.
 
 ## 9. Test requirements (the Phase 1/2 gate; nothing here ships without all of these green)
 
@@ -306,9 +393,11 @@ rate or format: `drain()`, `close()`, reopen at the new format — a short, user
 * **Real-file check (you, not CI):** once a real signed-in cache file exists, run the reader against it and diff its parsed
   structure against this spec's §2.1 table; if it disagrees, this spec is wrong and gets corrected before anything else
   proceeds.
-* **Hardware spike (you, not CI):** `examples/dac_spike` — the matrix and pass/fail criteria are in `custom-player-plan.md`
-  §12.6; summarized here as the gate for §7.1/§7.2 specifically: 16/44.1, 24/96, 24/192, mono, a rate change mid-session,
-  hot-unplug, a held device, and a 10-minute `frames_written - delay` drift check against wall clock.
+* **Hardware spike (a contributor, not CI — D7):** `examples/dac_spike` — the matrix and pass/fail criteria are in
+  `custom-player-plan.md` §12.6; summarized here as the gate for §7.1/§7.2 specifically: 16/44.1, 24/96, 24/192, mono, a
+  rate change mid-session, hot-unplug, a held device, and a 10-minute `frames_written - delay` drift check against wall
+  clock. Which contributor and which hardware is still open (§11); §7.1/§7.2 are not "done" until someone runs it and the
+  spec is updated with the real result, the same standard §2.1's real-file findings were held to.
 
 ## 10. Crates
 
@@ -321,17 +410,17 @@ rate or format: `drain()`, `close()`, reopen at the new format — a short, user
 | `adam-sink-wasapi` | §7.2 | allowed, audited |
 | `adam-sink-pipewire` | §7.3, cargo-feature-gated | allowed, audited |
 
-## 11. Decisions required before implementation starts
+## 11. Decisions (resolved 2026-12-05, except D7)
 
-| # | Decision | Default if unanswered |
+| # | Decision | Resolution |
 |---|---|---|
-| D1 | Decoder: Symphonia's ALAC codec (needs MPL-2.0 in `deny.toml`) or vendored/fixed `alac` 0.5.0 | Symphonia, pending the licence approval |
-| D2 | Approve a second backend behind the existing VLC routes, after parity | blocks §8 entirely without this |
-| D3 | Linux + PipeWire: instructions only, or may the engine ever write PipeWire/WirePlumber config | instructions only, never write config |
-| D4 | Volume while direct: locked at 100% (§8), or a digital volume that drops the "direct" label | locked at 100% |
-| D5 | Windows exclusive mode: wanted, and will you test it on a physical machine with a DAC | required before §7.2 ships |
-| D6 | A short gap on a rate change between tracks (§8): acceptable | assumed acceptable |
-| D7 | Which hardware you will run §9's spike on (DAC model, OS, PipeWire-or-plain-ALSA) | required before §7.1/§7.2 are considered done |
+| D1 | Decoder | **Not picked by preference — picked by §9's gate.** Run the fixture suite against both `symphonia-codec-alac` (MPL-2.0, mature, needs a `deny.toml` exception) and `rff-codec-alac` (Apache-2.0, already allowed, built for multichannel, but 2.5 weeks old and unproven); whichever passes byte-exact wins, Apache-2.0 breaking the tie if both pass. Fallback: vendor/fix `alac` 0.5.0. Full comparison in §3.1. |
+| D2 | Touch the VLC route layer | **Authorized by the user, 2026-12-05.** CLAUDE.md's "stop and ask" is otherwise unchanged for anything outside this spec. |
+| D3 | Linux + PipeWire: free a held device how | **Session-scoped only, via PipeWire's own runtime client API** (not a config-file edit); the prior node state is restored explicitly in the engine's existing shutdown path, never left to outlive the process. Detail in §7.1. |
+| D4 | Volume while direct | **A real dB-linear volume curve (§6.1), not a lock.** Unity (no-op, not "multiply by 1.0") only at 100%; the status route appends `, software volume applied` below that so the label stays honest without disabling the feature. |
+| D5 | Windows exclusive mode | **Wanted, with the unavoidable cost minimized, not avoided.** Checked against Microsoft's own documentation: no WASAPI mode gives format-exact unmixed PCM without seizing the device — this is confirmed platform behaviour, not a gap. Mitigation: release the exclusive stream on `pause()` and on focus loss, not only on `stop()` (§7.2.1). |
+| D6 | Rate change between tracks | **An explicit `Paused` state during the switch (§5/§8), not a hidden stall** — a `FormatChanging` event the UI can show, routed through the same pause/resume path a user-initiated pause already uses. |
+| D7 | Which hardware you will spike §9 on (DAC model, OS, PipeWire-or-plain-ALSA) | **Open.** A contributor, not necessarily you, will run the hardware test — required before §7.1/§7.2 are considered done; which contributor and which hardware is still unspecified. |
 
 ## 12. What this spec deliberately leaves to the plan docs
 
