@@ -306,5 +306,148 @@
     "save_lrc_file": false,
     "drm_base_dir": "",
     "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: several tabs",
+    "input": "storefront:\t\t\tde\nalac-max:\t3\n",
+    "error": false,
+    "storefront": "de",
+    "alac_max": 3,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: inside double quotes",
+    "input": "media-user-token: \"a:\tb\"\n",
+    "error": false,
+    "storefront": "us",
+    "alac_max": 0,
+    "media_user_token": "a:\tb",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: inside single quotes",
+    "input": "media-user-token: 'a:\tb'\n",
+    "error": false,
+    "storefront": "us",
+    "alac_max": 0,
+    "media_user_token": "a:\tb",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: inside a comment",
+    "input": "storefront: de # note:\tx\n",
+    "error": false,
+    "storefront": "de",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: block scalar keeps its text",
+    "input": "media-user-token: |\n  a:\tb\n  c:\td\nstorefront: fr\n",
+    "error": false,
+    "storefront": "fr",
+    "alac_max": 0,
+    "media_user_token": "a:\tb\nc:\td\n",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: folded scalar keeps its text",
+    "input": "media-user-token: \u003e\n  a:\tb\nstorefront: it\n",
+    "error": false,
+    "storefront": "it",
+    "alac_max": 0,
+    "media_user_token": "a:\tb\n",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: block scalar then a key with a tab",
+    "input": "media-user-token: |-\n  x:\ty\nalac-max:\t9\n",
+    "error": false,
+    "storefront": "us",
+    "alac_max": 9,
+    "media_user_token": "x:\ty",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: flow mapping",
+    "input": "{storefront:\tde, alac-max:\t4}\n",
+    "error": false,
+    "storefront": "de",
+    "alac_max": 4,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: in a plain value",
+    "input": "media-user-token: a:\tb\n",
+    "error": true,
+    "storefront": "",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: key with colon inside quotes",
+    "input": "\"storefront\":\tgb\n",
+    "error": false,
+    "storefront": "gb",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: after a quoted colon then a real separator",
+    "input": "media-user-token: \"x:\"\tz\n",
+    "error": true,
+    "storefront": "",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: before the value only",
+    "input": "storefront: \tde\n",
+    "error": false,
+    "storefront": "de",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
+  },
+  {
+    "name": "tab: nested then top level",
+    "input": "not-a-key:\n  inner:\t1\nstorefront:\tjp\n",
+    "error": false,
+    "storefront": "jp",
+    "alac_max": 0,
+    "media_user_token": "",
+    "save_lrc_file": false,
+    "drm_base_dir": "",
+    "export_throttle_floor_kbps": 0
   }
 ]

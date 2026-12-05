@@ -55,6 +55,19 @@ var configCompatInputs = []struct{ name, in string }{
 	{"list at top", "- a\n- b\n"},
 	{"drm keys", "drm-base-dir: /x/drm\nexport-throttle-floor-kbps: 64\n"},
 	{"crlf", "storefront: es\r\nalac-max: 7\r\n"},
+	{"tab: several tabs", "storefront:\t\t\tde\nalac-max:\t3\n"},
+	{"tab: inside double quotes", "media-user-token: \"a:\tb\"\n"},
+	{"tab: inside single quotes", "media-user-token: 'a:\tb'\n"},
+	{"tab: inside a comment", "storefront: de # note:\tx\n"},
+	{"tab: block scalar keeps its text", "media-user-token: |\n  a:\tb\n  c:\td\nstorefront: fr\n"},
+	{"tab: folded scalar keeps its text", "media-user-token: >\n  a:\tb\nstorefront: it\n"},
+	{"tab: block scalar then a key with a tab", "media-user-token: |-\n  x:\ty\nalac-max:\t9\n"},
+	{"tab: flow mapping", "{storefront:\tde, alac-max:\t4}\n"},
+	{"tab: in a plain value", "media-user-token: a:\tb\n"},
+	{"tab: key with colon inside quotes", "\"storefront\":\tgb\n"},
+	{"tab: after a quoted colon then a real separator", "media-user-token: \"x:\"\tz\n"},
+	{"tab: before the value only", "storefront: \tde\n"},
+	{"tab: nested then top level", "not-a-key:\n  inner:\t1\nstorefront:\tjp\n"},
 }
 
 func TestConfigCompatWrite(t *testing.T) {

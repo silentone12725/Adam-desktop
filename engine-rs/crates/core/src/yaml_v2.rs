@@ -77,15 +77,51 @@ impl MarkedEventReceiver for Builder {
     }
 }
 
+/// Whether `line` opens a block scalar (`key: |`, `- >-`, `key: |2+`): its content ends, outside quotes
+/// and comments, in `|` or `>` plus optional indicators, after whitespace.
+fn opens_block_scalar(line: &str) -> bool {
+    let mut quote: Option<char> = None;
+    let mut end = line.len();
+    let mut prev_ws = true;
+    for (i, c) in line.char_indices() {
+        match (c, quote) {
+            ('#', None) if prev_ws => {
+                end = i;
+                break;
+            }
+            ('\'' | '"', None) => quote = Some(c),
+            (q, Some(open)) if q == open => quote = None,
+            _ => {}
+        }
+        prev_ws = c.is_whitespace();
+    }
+    let t = line[..end].trim_end();
+    let t = t.trim_end_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit());
+    (t.ends_with('|') || t.ends_with('>')) && t[..t.len() - 1].ends_with(|c: char| c.is_whitespace())
+}
+
 /// libyaml (and so yaml.v2) accepts a tab as the separator after `:`; yaml-rust2 does not. Turns each
-/// `:` followed by tabs into `: `, outside quotes and comments. (A block scalar whose text contains
-/// `:<TAB>` would be altered too; the engine's settings file has none.)
+/// `:` followed by tabs into `: `, outside quotes, comments and block scalars (whose text is left exactly
+/// as written).
 fn normalize_tabs(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.contains(":\t") {
         return text.into();
     }
     let mut out = String::with_capacity(text.len());
+    // The indent of the line that opened the block scalar we are inside, if any.
+    let mut block: Option<usize> = None;
     for line in text.split_inclusive('\n') {
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        if let Some(n) = block {
+            if line.trim().is_empty() || indent > n {
+                out.push_str(line);
+                continue;
+            }
+            block = None;
+        }
+        if opens_block_scalar(line) {
+            block = Some(indent);
+        }
         let mut quote: Option<char> = None;
         let mut chars = line.chars().peekable();
         while let Some(c) = chars.next() {
@@ -320,6 +356,25 @@ mod tests {
             matches!(&m[1].1, Node::Scalar { value, .. } if value == "x:\ty"),
             "quoted text is left alone"
         );
+    }
+
+    #[test]
+    fn block_scalars_keep_their_tabs() {
+        let n = parse("a: |\n  x:\ty\nb:\t2\n").unwrap().unwrap();
+        let Node::Map(m) = n else { panic!("not a map") };
+        assert!(matches!(&m[0].1, Node::Scalar { value, .. } if value == "x:\ty\n"));
+        assert!(matches!(&m[1].1, Node::Scalar { value, .. } if value == "2"));
+        for (line, want) in [
+            ("k: |", true),
+            ("k: >-", true),
+            ("- |2+", true),
+            ("k: a|", false),
+            ("k: \"|\"", false),
+            ("k: | # c", true),
+            ("k: x # |", false),
+        ] {
+            assert_eq!(opens_block_scalar(line), want, "{line:?}");
+        }
     }
 
     #[test]
