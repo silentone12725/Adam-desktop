@@ -37,10 +37,8 @@ func urlCorpus() []string {
 	var out []string
 	r := rand.New(rand.NewSource(20260301))
 	pick := func(s []string) string { return s[r.Intn(len(s))] }
-	for _, s := range []string{"", " ", "x", "*", "?", "#", "http://", "http:", "//", "/", "https://example.test/a/b.m3u8?token=abc#frag",
-		"https://u:p@example.test:8443/p?q#f", "http://a/b%2Fc/d", "skd://itunes.apple.com/P000000000/s1/e1", "\x01", "a\x7fb", "http://a/\t"} {
-		out = append(out, s)
-	}
+	out = append(out, []string{"", " ", "x", "*", "?", "#", "http://", "http:", "//", "/", "https://example.test/a/b.m3u8?token=abc#frag",
+		"https://u:p@example.test:8443/p?q#f", "http://a/b%2Fc/d", "skd://itunes.apple.com/P000000000/s1/e1", "\x01", "a\x7fb", "http://a/\t"}...)
 	for _, a := range auths {
 		out = append(out, "http:"+a, "https:"+a+"/p", a, a+"/p")
 	}
