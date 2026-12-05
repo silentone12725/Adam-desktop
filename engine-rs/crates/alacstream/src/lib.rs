@@ -2,7 +2,7 @@
 //! cleaning the init up for players, and the CBCS decryption exchange with the key service.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{self, Read, Write};
 
 use bad_apple_mp4::{Box, DecryptTrackInfo, Error, Fragment, InitSegment, Mvex, Trex, decrypt_init};
 
@@ -85,6 +85,40 @@ pub fn read_init_segment(r: &mut impl Read) -> Result<(InitSegment, u64), (Error
         ));
     }
     Ok((init, offset))
+}
+
+/// A connection that can be closed after the last write.
+pub trait CloseWrite: Write {
+    fn close(&mut self) -> io::Result<()>;
+}
+
+/// The error text for a key-service answer that did not come in time.
+pub const ERR_TIMEOUT: &str = "response timed out";
+
+/// Ends the exchange: five zero bytes reset the loops on the key service's side, then the connection is closed
+/// whether or not they were written.
+pub fn close<C: CloseWrite>(conn: &mut C) -> io::Result<()> {
+    let r = conn.write_all(&[0, 0, 0, 0, 0]);
+    let _ = conn.close();
+    r
+}
+
+/// Four zero bytes: the next strings name a new key.
+pub fn switch_keys(conn: &mut impl Write) -> io::Result<()> {
+    conn.write_all(&[0, 0, 0, 0])
+}
+
+/// A one-byte length and the string, for an adam ID or a key URI. A longer string would desynchronise the stream,
+/// so it is refused.
+pub fn send_string(conn: &mut impl Write, uri: &str) -> io::Result<()> {
+    if uri.len() > 255 {
+        return Err(io::Error::other(format!(
+            "string of {} bytes does not fit the one-byte length",
+            uri.len()
+        )));
+    }
+    conn.write_all(&[uri.len() as u8])?;
+    conn.write_all(uri.as_bytes())
 }
 
 /// Reads the next fragment: `moof` (and `emsg`, `prft`) boxes up to and including the `mdat`. `Ok((None, _))` is a

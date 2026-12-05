@@ -50,11 +50,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
 | engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 4 | 0 | 0 | 0 |
-| engine/utils/alacstream | 27 | 21 | 5 | 1 | 0 |
+| engine/utils/alacstream | 27 | 8 | 18 | 1 | 0 |
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1052 | 919 | 118 | 9 | 6 |
+| **all** | 1052 | 906 | 131 | 9 | 6 |
 
 ## Ledger
 
@@ -1057,27 +1057,27 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/alacstream | TestCbcsDecryptSampleStripePatternWithSubsamples | Test | engine/utils/alacstream/decrypt_sample_test.go:88 | Video: 1:9 stripe pattern inside protected subsamples, clear headers between. | open |  |  |
 | engine/utils/alacstream | TestCbcsDecryptSamplesDecryptsEverySample | Test | engine/utils/alacstream/decrypt_sample_test.go:109 |  | open |  |  |
 | engine/utils/alacstream | TestCbcsDecryptSamplesRejectsShortSenc | Test | engine/utils/alacstream/decrypt_bounds_test.go:22 |  | open |  |  |
-| engine/utils/alacstream | TestClose_WritesFiveZeroBytes | Test | engine/utils/alacstream/alacstream_test.go:234 | TestClose_WritesFiveZeroBytes verifies the wire format of CLOSE. | open |  |  |
+| engine/utils/alacstream | TestClose_WritesFiveZeroBytes | Test | engine/utils/alacstream/alacstream_test.go:234 | TestClose_WritesFiveZeroBytes verifies the wire format of CLOSE. | ported | tests::close_writes_five_zero_bytes_and_closes |  |
 | engine/utils/alacstream | TestDecryptFragmentLeavesAnUnencryptedTrackAlone | Test | engine/utils/alacstream/init_fragment_test.go:170 |  | open |  |  |
 | engine/utils/alacstream | TestDecryptFragmentRejectsMalformedInput | Test | engine/utils/alacstream/init_fragment_test.go:144 |  | open |  |  |
 | engine/utils/alacstream | TestFilterSbgpSgpdRemovesOnlyEncryptionGroups | Test | engine/utils/alacstream/init_fragment_test.go:73 |  | ported | tests::filter_sbgp_sgpd_removes_only_encryption_groups |  |
 | engine/utils/alacstream | TestFilterSbgpSgpd_Empty | Test | engine/utils/alacstream/alacstream_test.go:361 | TestFilterSbgpSgpd_Empty verifies empty slice input returns empty output and | ported | tests::filter_sbgp_sgpd_empty |  |
 | engine/utils/alacstream | TestMP4CompatWrite | Test | engine/utils/alacstream/mp4_compat_test.go:289 | Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes and TransformInit on 1,800 encrypted init segments; the Rust tests assert the same for each | covered-by-another-test | tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go |  |
-| engine/utils/alacstream | TestReadInitSegment_MoovOnly | Test | engine/utils/alacstream/alacstream_test.go:130 | TestReadInitSegment_MoovOnly verifies that a stream with moov but no ftyp | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_MultipleUnknownBoxes | Test | engine/utils/alacstream/alacstream_test.go:114 | TestReadInitSegment_MultipleUnknownBoxes verifies that many leading unknown | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_NoMoov | Test | engine/utils/alacstream/alacstream_test.go:152 | TestReadInitSegment_NoMoov verifies that a stream with no moov box returns | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_OffsetAdvances | Test | engine/utils/alacstream/alacstream_test.go:170 | TestReadInitSegment_OffsetAdvances verifies that the returned offset reflects | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_OffsetAdvancesWithSkippedBoxes | Test | engine/utils/alacstream/alacstream_test.go:190 | TestReadInitSegment_OffsetAdvancesWithSkippedBoxes verifies that skipped | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_StandardOrder | Test | engine/utils/alacstream/alacstream_test.go:56 | TestReadInitSegment_StandardOrder verifies the common ftyp+moov sequence. | open |  |  |
-| engine/utils/alacstream | TestReadInitSegment_UnknownBoxBeforeSequence | Test | engine/utils/alacstream/alacstream_test.go:78 | TestReadInitSegment_UnknownBoxBeforeSequence verifies that boxes with types | open |  |  |
-| engine/utils/alacstream | TestReadNextFragment_EmptyStream | Test | engine/utils/alacstream/alacstream_test.go:315 | TestReadNextFragment_EmptyStream verifies that EOF on an empty stream returns | open |  |  |
-| engine/utils/alacstream | TestReadNextFragment_MoofMdat | Test | engine/utils/alacstream/alacstream_test.go:329 | TestReadNextFragment_MoofMdat verifies basic moof+mdat fragment detection. | open |  |  |
+| engine/utils/alacstream | TestReadInitSegment_MoovOnly | Test | engine/utils/alacstream/alacstream_test.go:130 | TestReadInitSegment_MoovOnly verifies that a stream with moov but no ftyp | ported | tests::read_init_segment_moov_only |  |
+| engine/utils/alacstream | TestReadInitSegment_MultipleUnknownBoxes | Test | engine/utils/alacstream/alacstream_test.go:114 | TestReadInitSegment_MultipleUnknownBoxes verifies that many leading unknown | ported | tests::read_init_segment_skips_several_unknown_boxes |  |
+| engine/utils/alacstream | TestReadInitSegment_NoMoov | Test | engine/utils/alacstream/alacstream_test.go:152 | TestReadInitSegment_NoMoov verifies that a stream with no moov box returns | ported | tests::read_init_segment_without_a_moov_is_an_error |  |
+| engine/utils/alacstream | TestReadInitSegment_OffsetAdvances | Test | engine/utils/alacstream/alacstream_test.go:170 | TestReadInitSegment_OffsetAdvances verifies that the returned offset reflects | ported | tests::read_init_segment_offset_advances |  |
+| engine/utils/alacstream | TestReadInitSegment_OffsetAdvancesWithSkippedBoxes | Test | engine/utils/alacstream/alacstream_test.go:190 | TestReadInitSegment_OffsetAdvancesWithSkippedBoxes verifies that skipped | ported | tests::read_init_segment_offset_counts_the_skipped_boxes |  |
+| engine/utils/alacstream | TestReadInitSegment_StandardOrder | Test | engine/utils/alacstream/alacstream_test.go:56 | TestReadInitSegment_StandardOrder verifies the common ftyp+moov sequence. | ported | tests::read_init_segment_standard_order |  |
+| engine/utils/alacstream | TestReadInitSegment_UnknownBoxBeforeSequence | Test | engine/utils/alacstream/alacstream_test.go:78 | TestReadInitSegment_UnknownBoxBeforeSequence verifies that boxes with types | ported | tests::read_init_segment_skips_an_unknown_box_before_the_sequence |  |
+| engine/utils/alacstream | TestReadNextFragment_EmptyStream | Test | engine/utils/alacstream/alacstream_test.go:315 | TestReadNextFragment_EmptyStream verifies that EOF on an empty stream returns | ported | tests::read_next_fragment_on_an_empty_stream_is_a_clean_end |  |
+| engine/utils/alacstream | TestReadNextFragment_MoofMdat | Test | engine/utils/alacstream/alacstream_test.go:329 | TestReadNextFragment_MoofMdat verifies basic moof+mdat fragment detection. | ported | tests::read_next_fragment_reads_moof_and_mdat |  |
 | engine/utils/alacstream | TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex | Test | engine/utils/alacstream/init_fragment_test.go:46 |  | ported | tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex |  |
 | engine/utils/alacstream | TestSanitizeInitRejectsUnusableTracks | Test | engine/utils/alacstream/init_fragment_test.go:23 |  | ported | tests::sanitize_init_rejects_unusable_tracks |  |
-| engine/utils/alacstream | TestSendString_LengthPrefixEncoding | Test | engine/utils/alacstream/alacstream_test.go:255 | TestSendString_LengthPrefixEncoding verifies the 1-byte-length + string format. | open |  |  |
+| engine/utils/alacstream | TestSendString_LengthPrefixEncoding | Test | engine/utils/alacstream/alacstream_test.go:255 | TestSendString_LengthPrefixEncoding verifies the 1-byte-length + string format. | ported | tests::send_string_length_prefix_encoding |  |
 | engine/utils/alacstream | TestSwitchKeysAndSendStringWireFormat | Test | engine/utils/alacstream/decrypt_sample_test.go:129 |  | open |  |  |
-| engine/utils/alacstream | TestSwitchKeysThenSendString | Test | engine/utils/alacstream/alacstream_test.go:281 | TestSwitchKeysThenSendString verifies that the composite key-setup sequence | open |  |  |
-| engine/utils/alacstream | TestSwitchKeys_WritesFourZeroBytes | Test | engine/utils/alacstream/alacstream_test.go:214 | TestSwitchKeys_WritesFourZeroBytes verifies the wire format of SWITCH_KEYS. | open |  |  |
+| engine/utils/alacstream | TestSwitchKeysThenSendString | Test | engine/utils/alacstream/alacstream_test.go:281 | TestSwitchKeysThenSendString verifies that the composite key-setup sequence | ported | tests::switch_keys_then_send_string |  |
+| engine/utils/alacstream | TestSwitchKeys_WritesFourZeroBytes | Test | engine/utils/alacstream/alacstream_test.go:214 | TestSwitchKeys_WritesFourZeroBytes verifies the wire format of SWITCH_KEYS. | ported | tests::switch_keys_writes_four_zero_bytes |  |
 | engine/utils/alacstream | TestTransformInitOnAClearInit | Test | engine/utils/alacstream/init_fragment_test.go:89 |  | ported | tests::transform_init_on_a_clear_init |  |
 | engine/utils/ampapi | TestAlbumAndPlaylistRejectEmptyData | Test | engine/utils/ampapi/ampapi_fetch_test.go:133 |  | open |  |  |
 | engine/utils/ampapi | TestAlbumFollowsTrackPagination | Test | engine/utils/ampapi/ampapi_fetch_test.go:146 |  | open |  |  |

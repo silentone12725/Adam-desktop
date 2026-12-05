@@ -507,3 +507,174 @@ fn filter_sbgp_sgpd_empty() {
     assert!(children.is_empty());
     assert_eq!(removed, 0);
 }
+
+// ── alacstream_test.go ──────────────────────────────────────────────────────────────────────
+
+fn make_box(fourcc: &str, payload: &[u8]) -> Vec<u8> {
+    let mut b = ((8 + payload.len()) as u32).to_be_bytes().to_vec();
+    b.extend(fourcc.as_bytes());
+    b.extend(payload);
+    b
+}
+
+fn make_ftyp() -> Vec<u8> {
+    let mut p = b"isom".to_vec();
+    p.extend([0; 4]);
+    p.extend(b"isom");
+    make_box("ftyp", &p)
+}
+
+fn make_moov() -> Vec<u8> {
+    make_box("moov", &[])
+}
+
+fn make_free() -> Vec<u8> {
+    make_box("free", &[])
+}
+
+fn types(init: &InitSegment) -> Vec<String> {
+    init.children.iter().map(|c| c.typ().to_string()).collect()
+}
+
+#[test]
+fn read_init_segment_standard_order() {
+    let buf = [make_ftyp(), make_moov()].concat();
+    let (init, offset) = read_init_segment(&mut Cursor::new(&buf)).unwrap();
+    assert_eq!(types(&init), ["ftyp", "moov"]);
+    assert!(offset > 0, "offset should advance past both boxes");
+}
+
+#[test]
+fn read_init_segment_skips_an_unknown_box_before_the_sequence() {
+    let buf = [make_free(), make_ftyp(), make_moov()].concat();
+    let (init, _) = read_init_segment(&mut Cursor::new(&buf)).unwrap();
+    assert_eq!(
+        types(&init),
+        ["ftyp", "moov"],
+        "a free box must not leak into the init segment"
+    );
+}
+
+#[test]
+fn read_init_segment_skips_several_unknown_boxes() {
+    let buf = [make_free().repeat(5), make_ftyp(), make_moov()].concat();
+    assert!(read_init_segment(&mut Cursor::new(&buf)).is_ok());
+}
+
+#[test]
+fn read_init_segment_moov_only() {
+    let (init, _) = read_init_segment(&mut Cursor::new(make_moov())).unwrap();
+    assert_eq!(types(&init), ["moov"]);
+}
+
+#[test]
+fn read_init_segment_without_a_moov_is_an_error() {
+    let buf = [make_ftyp(), make_free()].concat();
+    assert!(read_init_segment(&mut Cursor::new(&buf)).is_err());
+}
+
+#[test]
+fn read_init_segment_offset_advances() {
+    let (ftyp, moov) = (make_ftyp(), make_moov());
+    let buf = [ftyp.clone(), moov.clone()].concat();
+    let (_, offset) = read_init_segment(&mut Cursor::new(&buf)).unwrap();
+    assert_eq!(offset, (ftyp.len() + moov.len()) as u64);
+}
+
+#[test]
+fn read_init_segment_offset_counts_the_skipped_boxes() {
+    let (free, ftyp, moov) = (make_free(), make_ftyp(), make_moov());
+    let buf = [free.clone(), ftyp.clone(), moov.clone()].concat();
+    let (_, offset) = read_init_segment(&mut Cursor::new(&buf)).unwrap();
+    assert_eq!(offset, (free.len() + ftyp.len() + moov.len()) as u64);
+}
+
+struct NopCloser(Vec<u8>, bool);
+
+impl Write for NopCloser {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.extend(b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CloseWrite for NopCloser {
+    fn close(&mut self) -> std::io::Result<()> {
+        self.1 = true;
+        Ok(())
+    }
+}
+
+#[test]
+fn switch_keys_writes_four_zero_bytes() {
+    let mut buf = Vec::new();
+    switch_keys(&mut buf).unwrap();
+    assert_eq!(buf, [0, 0, 0, 0]);
+}
+
+#[test]
+fn close_writes_five_zero_bytes_and_closes() {
+    let mut c = NopCloser(Vec::new(), false);
+    close(&mut c).unwrap();
+    assert_eq!(c.0, [0, 0, 0, 0, 0]);
+    assert!(c.1, "the connection must be closed");
+}
+
+#[test]
+fn send_string_length_prefix_encoding() {
+    for (s, want) in [("0", vec![1, b'0']), ("abc", vec![3, b'a', b'b', b'c']), ("", vec![0])] {
+        let mut buf = Vec::new();
+        send_string(&mut buf, s).unwrap();
+        assert_eq!(buf, want, "{s:?}");
+    }
+    assert!(
+        send_string(&mut Vec::new(), &"x".repeat(256)).is_err(),
+        "a string that does not fit the length byte is refused"
+    );
+    let mut ok = Vec::new();
+    send_string(&mut ok, &"x".repeat(255)).unwrap();
+    assert_eq!(ok.len(), 256);
+}
+
+#[test]
+fn switch_keys_then_send_string() {
+    let mut buf = Vec::new();
+    switch_keys(&mut buf).unwrap();
+    send_string(&mut buf, "1488408568").unwrap();
+    send_string(&mut buf, "skd://itunes.apple.com/p1238037727/c6").unwrap();
+    assert_eq!(&buf[..4], [0, 0, 0, 0], "first 4 bytes are the SwitchKeys zeros");
+    assert_eq!(buf[4], 10, "adam ID length byte");
+    assert_eq!(&buf[5..15], b"1488408568");
+}
+
+#[test]
+fn read_next_fragment_on_an_empty_stream_is_a_clean_end() {
+    let (frag, _) = read_next_fragment(&mut Cursor::new(Vec::<u8>::new()), 0).unwrap();
+    assert!(frag.is_none(), "expected no fragment on an empty stream");
+}
+
+#[test]
+fn read_next_fragment_reads_moof_and_mdat() {
+    let mut frag = Fragment::create(1, 1);
+    frag.add_full_sample(
+        bad_apple_mp4::Sample {
+            dur: 1024,
+            size: 3,
+            ..Default::default()
+        },
+        0,
+        &[1, 2, 3],
+    );
+    let mut buf = frag.encode_to_vec().unwrap();
+    let end = buf.len();
+    buf.extend(make_free()); // a trailing box after the fragment's mdat
+    let (got, off) = read_next_fragment(&mut Cursor::new(&buf), 0).unwrap();
+    let got = got.expect("a fragment with moof and mdat");
+    assert!(got.moof().is_some() && got.mdat().is_some());
+    assert_eq!(off, end as u64, "offset after the fragment is the end of its mdat");
+    assert_eq!(got.mdat().unwrap().data, [1, 2, 3]);
+}
