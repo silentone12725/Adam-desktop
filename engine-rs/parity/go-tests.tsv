@@ -32,6 +32,7 @@ engine/cmd	TestCircuitBreaker_ResetsAfterTimeout	Test	engine/cmd/circuitbreaker_
 engine/cmd	TestCircuitBreaker_StartsClose	Test	engine/cmd/circuitbreaker_test.go	8	0	-
 engine/cmd	TestCircuitBreaker_TripsAtThreshold	Test	engine/cmd/circuitbreaker_test.go	18	0	-
 engine/cmd	TestClampQuality	Test	engine/cmd/quality_clamp_test.go	11	0	-
+engine/cmd	TestConfigCompatWrite	Test	engine/cmd/config_compat_test.go	60	0	-
 engine/cmd	TestContentFailuresDoNotAccumulate	Test	engine/cmd/handlers_playback_test.go	133	0	-
 engine/cmd	TestCountingWriterCountsBytesActuallyWritten	Test	engine/cmd/handlers_playback_test.go	213	0	-
 engine/cmd	TestCreatePlaybackFailureStatusesAndCircuitBreaker	Test	engine/cmd/handlers_session_test.go	174	0	-
@@ -295,6 +296,8 @@ engine/core/diskcache	TestClearOnMissingDirErrors	Test	engine/core/diskcache/cov
 engine/core/diskcache	TestCommitKeepsKeyClaimedUntilRenamed	Test	engine/core/diskcache/streaming_test.go	278	0	-
 engine/core/diskcache	TestCommitPublishesTheWholeFile	Test	engine/core/diskcache/finish_test.go	54	0	-
 engine/core/diskcache	TestCommitRenameFailureCleansUp	Test	engine/core/diskcache/coverage_test.go	280	0	-
+engine/core/diskcache	TestCompatRead	Test	engine/core/diskcache/compat_test.go	75	0	-
+engine/core/diskcache	TestCompatWrite	Test	engine/core/diskcache/compat_test.go	41	0	-
 engine/core/diskcache	TestDiscardAfterCommitKeepsTheEntry	Test	engine/core/diskcache/coverage_test.go	118	0	-
 engine/core/diskcache	TestDiscardRemovesTempAndFreesKey	Test	engine/core/diskcache/coverage_test.go	99	0	-
 engine/core/diskcache	TestEvictCoalescesConcurrentRequests	Test	engine/core/diskcache/streaming_test.go	350	0	-

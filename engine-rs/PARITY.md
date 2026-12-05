@@ -22,12 +22,12 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 214 | 214 | 0 | 0 | 0 |
+| engine/cmd | 215 | 214 | 0 | 1 | 0 |
 | engine/core/apple | 37 | 37 | 0 | 0 | 0 |
 | engine/core/archtest | 13 | 13 | 0 | 0 | 0 |
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
-| engine/core/diskcache | 37 | 2 | 35 | 0 | 0 |
+| engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
 | engine/core/drm | 134 | 134 | 0 | 0 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
@@ -36,15 +36,15 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/hls | 38 | 38 | 0 | 0 | 0 |
 | engine/core/library | 26 | 26 | 0 | 0 | 0 |
 | engine/core/media | 1 | 0 | 1 | 0 | 0 |
-| engine/core/pipeline | 14 | 4 | 10 | 0 | 0 |
+| engine/core/pipeline | 14 | 0 | 10 | 0 | 4 |
 | engine/core/playback | 56 | 56 | 0 | 0 | 0 |
 | engine/core/prefetch | 32 | 32 | 0 | 0 | 0 |
 | engine/core/tracer | 1 | 1 | 0 | 0 | 0 |
 | engine/core/vlc | 10 | 10 | 0 | 0 | 0 |
 | engine/internal/appdir | 8 | 0 | 8 | 0 | 0 |
 | engine/internal/m3u8safe | 2 | 2 | 0 | 0 | 0 |
-| engine/internal/pq | 10 | 10 | 0 | 0 | 0 |
-| engine/internal/ring | 6 | 1 | 5 | 0 | 0 |
+| engine/internal/pq | 10 | 0 | 10 | 0 | 0 |
+| engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
 | engine/internal/safehttp | 4 | 4 | 0 | 0 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1045 | 985 | 60 | 0 | 0 |
+| **all** | 1048 | 968 | 73 | 3 | 4 |
 
 ## Ledger
 
@@ -94,6 +94,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestCircuitBreaker_StartsClose | Test | engine/cmd/circuitbreaker_test.go:8 |  | open |  |  |
 | engine/cmd | TestCircuitBreaker_TripsAtThreshold | Test | engine/cmd/circuitbreaker_test.go:18 |  | open |  |  |
 | engine/cmd | TestClampQuality | Test | engine/cmd/quality_clamp_test.go:11 |  | open |  |  |
+| engine/cmd | TestConfigCompatWrite | Test | engine/cmd/config_compat_test.go:60 | Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each | covered-by-another-test | config::tests::matches_yaml_v2_on_every_go_fixture_case |  |
 | engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:133 | A content failure must actively RESET the breaker, since it proves the | open |  |  |
 | engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:213 |  | open |  |  |
 | engine/cmd | TestCreatePlaybackFailureStatusesAndCircuitBreaker | Test | engine/cmd/handlers_session_test.go:174 |  | open |  |  |
@@ -352,11 +353,13 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/cavern | TestStreamReportsAServerThatNeverAppears | Test | engine/core/cavern/stream_fake_server_test.go:102 |  | open |  |  |
 | engine/core/cavern | TestStreamStopsWhenTheContextIsCancelled | Test | engine/core/cavern/stream_fake_server_test.go:115 |  | open |  |  |
 | engine/core/cavern | TestStreamingWAVHeader | Test | engine/core/cavern/cavern_test.go:36 |  | open |  |  |
-| engine/core/diskcache | TestAAC_TTFB_StreamingVsFullDownload | Test | engine/core/diskcache/aac_ttfb_decision_test.go:43 |  | open |  |  |
+| engine/core/diskcache | TestAAC_TTFB_StreamingVsFullDownload | Test | engine/core/diskcache/aac_ttfb_decision_test.go:43 |  | ported | tests::aac_ttfb_streaming_vs_full_download |  |
 | engine/core/diskcache | TestClearOnMissingDirErrors | Test | engine/core/diskcache/coverage_test.go:90 |  | ported | tests::clear_on_a_missing_dir_errors |  |
 | engine/core/diskcache | TestCommitKeepsKeyClaimedUntilRenamed | Test | engine/core/diskcache/streaming_test.go:278 | While a writer is committing, the key must stay claimed until the rename is | ported | tests::commit_keeps_the_key_claimed_until_renamed |  |
 | engine/core/diskcache | TestCommitPublishesTheWholeFile | Test | engine/core/diskcache/finish_test.go:54 |  | ported | tests::commit_publishes_the_whole_file |  |
 | engine/core/diskcache | TestCommitRenameFailureCleansUp | Test | engine/core/diskcache/coverage_test.go:280 |  | ported | tests::commit_rename_failure_cleans_up |  |
+| engine/core/diskcache | TestCompatRead | Test | engine/core/diskcache/compat_test.go:75 | Go verifies a diskcache directory written by Rust (ADAM_COMPAT_WRITE then ADAM_COMPAT_READ) | covered-by-another-test | tests::compat_export |  |
+| engine/core/diskcache | TestCompatWrite | Test | engine/core/diskcache/compat_test.go:41 | Go writes the diskcache fixture that the Rust reads_the_cache_directory_the_go_engine_wrote test consumes | covered-by-another-test | tests::writes_the_same_files_the_go_engine_does |  |
 | engine/core/diskcache | TestDiscardAfterCommitKeepsTheEntry | Test | engine/core/diskcache/coverage_test.go:118 |  | ported | tests::a_committed_entry_survives_later_cleanup |  |
 | engine/core/diskcache | TestDiscardRemovesTempAndFreesKey | Test | engine/core/diskcache/coverage_test.go:99 |  | ported | tests::discard_removes_the_temp_and_frees_the_key |  |
 | engine/core/diskcache | TestEvictCoalescesConcurrentRequests | Test | engine/core/diskcache/streaming_test.go:350 | A burst of commits requests many evictions at once: they must not run concurrently | ported | tests::evict_coalesces_concurrent_requests |  |
@@ -367,7 +370,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/diskcache | TestExpiredEntryIsAMissForGetAndPath | Test | engine/core/diskcache/coverage_test.go:151 |  | ported | tests::expired_entry_is_a_miss_for_get_and_path |  |
 | engine/core/diskcache | TestFilenameStaysInsideDir | Test | engine/core/diskcache/safe_test.go:9 |  | ported | tests::filename_stays_inside_the_dir |  |
 | engine/core/diskcache | TestGetDuringConcurrentEvictionNeverReturnsHalfAFile | Test | engine/core/diskcache/coverage_test.go:197 |  | ported | tests::get_during_concurrent_eviction_never_returns_half_a_file |  |
-| engine/core/diskcache | TestImprovement03_StreamingCacheServesBeforeCommit | Test | engine/core/diskcache/improvements_decision_test.go:23 | ── #3 Streaming cache (serve-while-downloading) already implemented ── | open |  |  |
+| engine/core/diskcache | TestImprovement03_StreamingCacheServesBeforeCommit | Test | engine/core/diskcache/improvements_decision_test.go:23 | ── #3 Streaming cache (serve-while-downloading) already implemented ── | ported | tests::streaming_cache_serves_before_commit |  |
 | engine/core/diskcache | TestPathHitRefreshesRecency | Test | engine/core/diskcache/streaming_test.go:320 | Path is how players that open the file themselves use the cache; a hit must count as a | ported | tests::path_hit_refreshes_recency |  |
 | engine/core/diskcache | TestReaderAfterCommitAndLastReaderGoneStillReads | Test | engine/core/diskcache/diskcache_test.go:5 |  | ported | tests::reader_after_commit_and_last_reader_gone_still_reads |  |
 | engine/core/diskcache | TestReaderOfDiscardedWriterIsAbortedNotBroken | Test | engine/core/diskcache/diskcache_test.go:32 |  | ported | tests::reader_of_a_discarded_writer_is_aborted_not_broken |  |
@@ -789,10 +792,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/library | TestSetPlaylistTracksReplacesAndClears | Test | engine/core/library/coverage_test.go:143 |  | open |  |  |
 | engine/core/library | TestStoreWithoutDatabaseDoesNotPanic | Test | engine/core/library/library_test.go:159 | A store whose database failed to open must degrade to "empty", never panic. | open |  |  |
 | engine/core/media | TestReconcileDurationMs | Test | engine/core/media/duration_test.go:5 |  | ported | media::tests::reconcile_duration |  |
-| engine/core/pipeline | BenchmarkRun1MB | Benchmark | engine/core/pipeline/pipeline_test.go:290 |  | open |  |  |
-| engine/core/pipeline | BenchmarkRunNoStages | Benchmark | engine/core/pipeline/pipeline_test.go:248 |  | open |  |  |
-| engine/core/pipeline | BenchmarkRunOneStage | Benchmark | engine/core/pipeline/pipeline_test.go:260 |  | open |  |  |
-| engine/core/pipeline | BenchmarkRunThreeStages | Benchmark | engine/core/pipeline/pipeline_test.go:275 |  | open |  |  |
+| engine/core/pipeline | BenchmarkRun1MB | Benchmark | engine/core/pipeline/pipeline_test.go:290 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |
+| engine/core/pipeline | BenchmarkRunNoStages | Benchmark | engine/core/pipeline/pipeline_test.go:248 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |
+| engine/core/pipeline | BenchmarkRunOneStage | Benchmark | engine/core/pipeline/pipeline_test.go:260 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |
+| engine/core/pipeline | BenchmarkRunThreeStages | Benchmark | engine/core/pipeline/pipeline_test.go:275 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |
 | engine/core/pipeline | TestRunReleasesSourceWhenStageStopsEarly | Test | engine/core/pipeline/runchain_test.go:30 |  | ported | pipeline::tests::source_is_released_when_a_stage_stops_early |  |
 | engine/core/pipeline | TestRunTurnsPanicsIntoErrors | Test | engine/core/pipeline/panic_test.go:34 | A malformed fragment that makes a parser panic must fail that one stream, | ported | pipeline::tests::panics_become_errors |  |
 | engine/core/pipeline | TestRun_ContextCancel | Test | engine/core/pipeline/pipeline_test.go:153 |  | ported | pipeline::tests::cancelled_context |  |
@@ -912,18 +915,18 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/appdir | TestResultIsCachedAndStable | Test | engine/internal/appdir/appdir_test.go:106 |  | ported | tests::result_is_cached_and_stable |  |
 | engine/internal/m3u8safe | TestDecodeFromMalformedMapDoesNotPanic | Test | engine/internal/m3u8safe/m3u8safe_test.go:8 |  | open |  |  |
 | engine/internal/m3u8safe | TestDecodeFromValid | Test | engine/internal/m3u8safe/m3u8safe_test.go:15 |  | open |  |  |
-| engine/internal/pq | TestCloseWakesAndDrains | Test | engine/internal/pq/pq_test.go:153 |  | open |  |  |
-| engine/internal/pq | TestConcurrentProducersConsumers | Test | engine/internal/pq/pq_test.go:177 |  | open |  |  |
-| engine/internal/pq | TestDuplicatePushRejected | Test | engine/internal/pq/pq_test.go:52 |  | open |  |  |
-| engine/internal/pq | TestFIFOManyEqual | Test | engine/internal/pq/pq_test.go:39 |  | open |  |  |
-| engine/internal/pq | TestPopBlocksUntilPush | Test | engine/internal/pq/pq_test.go:133 |  | open |  |  |
-| engine/internal/pq | TestPriorityThenFIFO | Test | engine/internal/pq/pq_test.go:25 |  | open |  |  |
-| engine/internal/pq | TestRemoveQueuedAndPopped | Test | engine/internal/pq/pq_test.go:90 |  | open |  |  |
-| engine/internal/pq | TestSnapshotSorted | Test | engine/internal/pq/pq_test.go:110 |  | open |  |  |
-| engine/internal/pq | TestUpdateKeepsSequence | Test | engine/internal/pq/pq_test.go:79 | Raising then lowering keeps the original sequence for tie-breaking. | open |  |  |
-| engine/internal/pq | TestUpdateQueuedAndPopped | Test | engine/internal/pq/pq_test.go:59 |  | open |  |  |
+| engine/internal/pq | TestCloseWakesAndDrains | Test | engine/internal/pq/pq_test.go:153 |  | ported | pq::tests::close_wakes_and_drains |  |
+| engine/internal/pq | TestConcurrentProducersConsumers | Test | engine/internal/pq/pq_test.go:177 |  | ported | pq::tests::concurrent_producers_and_consumers |  |
+| engine/internal/pq | TestDuplicatePushRejected | Test | engine/internal/pq/pq_test.go:52 |  | ported | pq::tests::duplicate_push_rejected |  |
+| engine/internal/pq | TestFIFOManyEqual | Test | engine/internal/pq/pq_test.go:39 |  | ported | pq::tests::fifo_many_equal |  |
+| engine/internal/pq | TestPopBlocksUntilPush | Test | engine/internal/pq/pq_test.go:133 |  | ported | pq::tests::pop_blocks_until_push |  |
+| engine/internal/pq | TestPriorityThenFIFO | Test | engine/internal/pq/pq_test.go:25 |  | ported | pq::tests::priority_then_fifo |  |
+| engine/internal/pq | TestRemoveQueuedAndPopped | Test | engine/internal/pq/pq_test.go:90 |  | ported | pq::tests::remove_queued_and_popped |  |
+| engine/internal/pq | TestSnapshotSorted | Test | engine/internal/pq/pq_test.go:110 |  | ported | pq::tests::snapshot_sorted |  |
+| engine/internal/pq | TestUpdateKeepsSequence | Test | engine/internal/pq/pq_test.go:79 | Raising then lowering keeps the original sequence for tie-breaking. | ported | pq::tests::update_keeps_sequence |  |
+| engine/internal/pq | TestUpdateQueuedAndPopped | Test | engine/internal/pq/pq_test.go:59 |  | ported | pq::tests::update_queued_and_popped |  |
 | engine/internal/ring | TestBuffer_ConcurrentSafe | Test | engine/internal/ring/ring_test.go:75 |  | ported | ring::tests::concurrent_safe |  |
-| engine/internal/ring | TestBuffer_EmptySnapshot | Test | engine/internal/ring/ring_test.go:10 |  | open |  |  |
+| engine/internal/ring | TestBuffer_EmptySnapshot | Test | engine/internal/ring/ring_test.go:10 |  | ported | ring::tests::empty_snapshot |  |
 | engine/internal/ring | TestBuffer_EmptyStats | Test | engine/internal/ring/ring_test.go:67 |  | ported | ring::tests::empty_stats |  |
 | engine/internal/ring | TestBuffer_RecordAndSnapshot | Test | engine/internal/ring/ring_test.go:17 |  | ported | ring::tests::record_and_snapshot |  |
 | engine/internal/ring | TestBuffer_Stats | Test | engine/internal/ring/ring_test.go:51 |  | ported | ring::tests::stats |  |

@@ -1,4 +1,5 @@
-# package	test	status	rust_tests	behaviour\nengine/internal/ring	TestBuffer_EmptySnapshot	ported	ring::tests::empty_snapshot	
+# package	test	status	rust_tests	behaviour
+engine/internal/ring	TestBuffer_EmptySnapshot	ported	ring::tests::empty_snapshot	
 engine/internal/ring	TestBuffer_RecordAndSnapshot	ported	ring::tests::record_and_snapshot	
 engine/internal/ring	TestBuffer_Wraps	ported	ring::tests::wraps	
 engine/internal/ring	TestBuffer_Stats	ported	ring::tests::stats	
@@ -59,3 +60,18 @@ engine/core/diskcache	TestStreamingReaderCloseIdempotent	ported	tests::reader_cl
 engine/core/diskcache	TestStreamingReaderCloseKeepsWriterReference	ported	tests::reader_close_keeps_the_writer_reference	
 engine/core/diskcache	TestStreamingReaderClosePreservesDiscardError	ported	tests::reader_close_preserves_the_discard_error	
 engine/core/diskcache	TestStreamingReaderCloseCommittedWriterRelease	ported	tests::reader_close_committed_writer_release	
+engine/internal/pq	TestPriorityThenFIFO	ported	pq::tests::priority_then_fifo	
+engine/internal/pq	TestFIFOManyEqual	ported	pq::tests::fifo_many_equal	
+engine/internal/pq	TestDuplicatePushRejected	ported	pq::tests::duplicate_push_rejected	
+engine/internal/pq	TestUpdateQueuedAndPopped	ported	pq::tests::update_queued_and_popped	
+engine/internal/pq	TestUpdateKeepsSequence	ported	pq::tests::update_keeps_sequence	
+engine/internal/pq	TestRemoveQueuedAndPopped	ported	pq::tests::remove_queued_and_popped	
+engine/internal/pq	TestSnapshotSorted	ported	pq::tests::snapshot_sorted	
+engine/internal/pq	TestPopBlocksUntilPush	ported	pq::tests::pop_blocks_until_push	
+engine/internal/pq	TestCloseWakesAndDrains	ported	pq::tests::close_wakes_and_drains	
+engine/internal/pq	TestConcurrentProducersConsumers	ported	pq::tests::concurrent_producers_and_consumers	
+engine/core/diskcache	TestImprovement03_StreamingCacheServesBeforeCommit	ported	tests::streaming_cache_serves_before_commit	
+engine/core/diskcache	TestAAC_TTFB_StreamingVsFullDownload	ported	tests::aac_ttfb_streaming_vs_full_download	
+engine/core/diskcache	TestCompatWrite	covered-by-another-test	tests::writes_the_same_files_the_go_engine_does	Go writes the diskcache fixture that the Rust reads_the_cache_directory_the_go_engine_wrote test consumes
+engine/core/diskcache	TestCompatRead	covered-by-another-test	tests::compat_export	Go verifies a diskcache directory written by Rust (ADAM_COMPAT_WRITE then ADAM_COMPAT_READ)
+engine/cmd	TestConfigCompatWrite	covered-by-another-test	config::tests::matches_yaml_v2_on_every_go_fixture_case	Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each

@@ -809,3 +809,208 @@ fn reader_close_committed_writer_release() {
         assert_eq!(fs::read(&path).unwrap(), want, "release must retain the cached file");
     }
 }
+
+// ── improvements_decision_test.go ─────────────────────────────────────────────────────────────
+
+// A reader attached to an in-progress streaming writer must receive bytes BEFORE the writer commits.
+#[test]
+fn streaming_cache_serves_before_commit() {
+    let (_d, c) = new_cache();
+    let spw = c.begin_streaming_put("asset-123", "aac").unwrap().unwrap();
+    let mut reader = spw.new_reader();
+    let (first_tx, first_rx) = std::sync::mpsc::channel();
+    let h = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4];
+        let n = reader.read(&mut buf).unwrap_or(0); // blocks until the writer produces bytes
+        if n > 0 {
+            out.extend_from_slice(&buf[..n]);
+            first_tx.send(()).unwrap();
+        }
+        let _ = reader.read_to_end(&mut out);
+        out
+    });
+    spw.write(b"HEAD").unwrap(); // do NOT commit yet
+    first_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("reader blocked until commit; no real streaming cache");
+    spw.write(b"TAIL").unwrap();
+    spw.commit().unwrap();
+    assert_eq!(h.join().unwrap(), b"HEADTAIL");
+}
+
+// ── aac_ttfb_decision_test.go ─────────────────────────────────────────────────────────────────
+
+/// Stand-in for pulling HLS segments off the CDN and decrypting them into the cache writer.
+fn segmented_filler(mut w: impl FnMut(&[u8]), segments: usize, seg_bytes: usize, per_seg: Duration) {
+    let chunk = vec![0u8; seg_bytes];
+    for _ in 0..segments {
+        std::thread::sleep(per_seg);
+        w(&chunk);
+    }
+}
+
+// Streaming delivers byte 0 after about one segment, a full download after all N: the gap must be large.
+#[test]
+fn aac_ttfb_streaming_vs_full_download() {
+    const SEG_BYTES: usize = 192 * 1024; // Apple AAC HLS: 6 s segments at 256 kbps
+    let per_seg = Duration::from_millis(3);
+    for (name, segments) in [("4min", 40usize), ("10min", 100)] {
+        // Path A: the current AAC path, a full download and then the first byte.
+        let (_da, cache_a) = new_cache();
+        let mut pw = cache_a.begin_put("asset", "aac").unwrap().unwrap();
+        let start_a = Instant::now();
+        segmented_filler(|c| pw.write_all(c).unwrap(), segments, SEG_BYTES, per_seg);
+        pw.commit().unwrap();
+        let mut f = cache_a.get("asset", "aac").expect("cache get miss after commit");
+        f.read_exact(&mut [0u8; 1]).unwrap();
+        let ttfb_full = start_a.elapsed();
+
+        // Path B: the streaming path, a first byte while still downloading.
+        let (_db, cache_b) = new_cache();
+        let spw = cache_b.begin_streaming_put("asset", "aac").unwrap().unwrap();
+        let mut reader = spw.new_reader();
+        let start_b = Instant::now();
+        let w = spw.clone();
+        let filler = std::thread::spawn(move || {
+            segmented_filler(|c| drop(w.write(c)), segments, SEG_BYTES, per_seg);
+            let _ = w.commit();
+        });
+        reader.read_exact(&mut [0u8; 1]).unwrap(); // unblocks on the first segment
+        let ttfb_stream = start_b.elapsed();
+        reader.close();
+        filler.join().unwrap();
+
+        assert!(
+            ttfb_stream * 4 < ttfb_full,
+            "streaming not materially faster for {name}: full={ttfb_full:?} stream={ttfb_stream:?}"
+        );
+    }
+}
+
+// ── cross-engine compatibility with the Go fixture ────────────────────────────────────────────
+
+const COMPAT_CASES: [(&str, &str, &str); 5] = [
+    ("1440857781", "alac", "lossless bytes"),
+    ("1440857781", "aac", "aac bytes"),
+    ("1440857781", "alac_raw", "raw bytes"),
+    ("i.weird/id..\\x", "../q", "sanitised name"),
+    ("ünï", "atmos", "unicode id"),
+];
+
+fn sha256_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn fixture_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/compat/diskcache")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap().filter_map(Result::ok) {
+        fs::copy(e.path(), to.join(e.file_name())).unwrap();
+    }
+}
+
+/// The manifest the Go fixture writer produces, for a cache directory written by this port.
+fn manifest_for(c: &Cache) -> serde_json::Value {
+    let entries: Vec<_> = COMPAT_CASES
+        .iter()
+        .map(|(a, q, body)| {
+            serde_json::json!({
+                "asset": a, "qualifier": q, "name": Cache::filename(a, q),
+                "size": body.len(), "sha256": sha256_hex(body.as_bytes()),
+            })
+        })
+        .collect();
+    let bytes: usize = COMPAT_CASES.iter().map(|c| c.2.len()).sum();
+    let _ = c;
+    serde_json::json!({
+        "entries": entries, "tmp": ["unfinished-alac.m4a.tmp"], "bytes": bytes, "count": COMPAT_CASES.len(),
+    })
+}
+
+fn write_compat_cache(c: &Cache) {
+    for (a, q, body) in COMPAT_CASES {
+        put(c, a, q, body.as_bytes());
+    }
+    fs::write(c.dir().join("unfinished-alac.m4a.tmp"), b"partial").unwrap();
+}
+
+#[test]
+fn reads_the_cache_directory_the_go_engine_wrote() {
+    let tmp = tempfile::tempdir().unwrap();
+    // Copy first: a hit may refresh the mtime of what it reads.
+    copy_dir(&fixture_root().join("cache"), &tmp.path().join("cache"));
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture_root().join("manifest.json")).unwrap()).unwrap();
+    let c = Cache::new(tmp.path().join("cache")).unwrap();
+    for e in manifest["entries"].as_array().unwrap() {
+        let (asset, qual, name) = (
+            e["asset"].as_str().unwrap(),
+            e["qualifier"].as_str().unwrap(),
+            e["name"].as_str().unwrap(),
+        );
+        assert_eq!(Cache::filename(asset, qual), name, "filename({asset:?},{qual:?})");
+        let (body, res) = read_all(
+            c.get(asset, qual)
+                .unwrap_or_else(|| panic!("{name}: get missed a committed entry")),
+        );
+        res.unwrap();
+        assert_eq!(body.len() as u64, e["size"].as_u64().unwrap(), "{name}");
+        assert_eq!(sha256_hex(&body), e["sha256"].as_str().unwrap(), "{name}");
+        assert!(c.path(asset, qual).is_some(), "{name}: path missed a committed entry");
+    }
+    let (bytes, count) = c.stats();
+    assert_eq!(
+        (bytes, count as u64),
+        (manifest["bytes"].as_i64().unwrap(), manifest["count"].as_u64().unwrap()),
+        "tmp files must not count"
+    );
+    c.remove_in_flight();
+    assert!(!c.dir().join("unfinished-alac.m4a.tmp").exists());
+}
+
+#[test]
+fn writes_the_same_files_the_go_engine_does() {
+    let (_d, c) = new_cache();
+    write_compat_cache(&c);
+    let go_cache = fixture_root().join("cache");
+    let names = |p: &Path| -> Vec<String> {
+        let mut v: Vec<_> = fs::read_dir(p)
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(c.dir()), names(&go_cache), "same file names");
+    for n in names(&go_cache) {
+        assert_eq!(
+            fs::read(c.dir().join(&n)).unwrap(),
+            fs::read(go_cache.join(&n)).unwrap(),
+            "{n}"
+        );
+    }
+    let go_manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture_root().join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest_for(&c), go_manifest);
+}
+
+/// `ADAM_COMPAT_WRITE=<dir> cargo test -p bad-apple-diskcache compat_export` writes a fixture for the Go side
+/// to verify with `ADAM_COMPAT_READ=<dir> go test ./core/diskcache -run TestCompatRead`.
+#[test]
+fn compat_export() {
+    let Some(dir) = std::env::var_os("ADAM_COMPAT_WRITE") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let c = Cache::new(dir.join("cache")).unwrap();
+    write_compat_cache(&c);
+    let mut m = serde_json::to_vec_pretty(&manifest_for(&c)).unwrap();
+    m.push(b'\n');
+    fs::write(dir.join("manifest.json"), m).unwrap();
+}

@@ -11,9 +11,11 @@ pub mod media;
 pub mod mvlabel;
 pub mod pipe;
 pub mod pipeline;
+pub mod pq;
 pub mod ring;
 pub mod tracer;
 pub mod vlog;
+pub mod yaml_v2;
 
 /// Whether `err`, or anything in its source chain (this includes errors that travelled through a
 /// pipe), is an `E`: Go's `errors.Is` for sentinel types.
