@@ -314,7 +314,7 @@ func TestCompatWrite(t *testing.T) {
 	enc, done = gzOut(t, dir, "soup.jsonl.gz")
 	soup := []string{"<", ">", "</", "/>", "/", "<a>", "</a>", "<a b=\"c\">", "<a b='c'>", "<a b=c>", "<a b>", "<a b=\"c\" b=\"d\">", "<!--", "-->", "--", "<!-- x -->", "<![CDATA[", "]]>", "]]", "<![CDATA[x]]>", "<![", "<!", "<?", "?>", "<?xml version=\"1.0\"?>", "<?x y?>",
 		"<!DOCTYPE a>", "<!DOCTYPE a [<!ELEMENT b ANY>]>", "<!X \"a>b\">", "<!X <!-- c --> >", "&amp;", "&lt;", "&#x41;", "&#65;", "&#xd800;", "&#0;", "&", "&a", "&a;", "&#", "&#x", "&#xG;", ";", " ", "\n", "\r", "\r\n", "\t", "=", "\"", "'", "a", "b:c", "a:b:c", ":", "a:", ":a", "日本", "é", "\u00b7", "a\u00b7", "\u0000", "\u0001", "\ufffe", "\U0001F3B5",
-		"<tt>", "</tt>", "<tt itunes:timing=\"Line\">", "<tt itunes:timing=\"None\">", "<tt itunes:timing=\"Word\">", "<body>", "</body>", "<div>", "</div>", "<p begin=\"1\" end=\"2\">", "<p begin=\"1\">", "</p>", "<span begin=\"1\" end=\"2\">", "</span>", "<head>", "</head>", "<metadata>", "</metadata>", "<iTunesMetadata>", "</iTunesMetadata>", "<p/>", "<br/>", "<a:b>", "</a:b>", "<a:b c:d=\"e\">", "<é>", "</é>", "<日本 日=\"x\">", "<a \u00b7=\"1\">", "<1a>", "<-a>", "<.a>"}
+		`<?xml version=`, `<?xml encoding=é?>`, `<?xml version=é"1.0"?>`, `version="1.0"`, `<?xml version="1.0" encoding=`, "<tt>", "</tt>", "<tt itunes:timing=\"Line\">", "<tt itunes:timing=\"None\">", "<tt itunes:timing=\"Word\">", "<body>", "</body>", "<div>", "</div>", "<p begin=\"1\" end=\"2\">", "<p begin=\"1\">", "</p>", "<span begin=\"1\" end=\"2\">", "</span>", "<head>", "</head>", "<metadata>", "</metadata>", "<iTunesMetadata>", "</iTunesMetadata>", "<p/>", "<br/>", "<a:b>", "</a:b>", "<a:b c:d=\"e\">", "<é>", "</é>", "<日本 日=\"x\">", "<a \u00b7=\"1\">", "<1a>", "<-a>", "<.a>"}
 	for i := 0; i < 30000; i++ {
 		var b strings.Builder
 		for j := 0; j < 1+r.Intn(14); j++ {
@@ -327,6 +327,45 @@ func TestCompatWrite(t *testing.T) {
 		c := convCase{In: in}
 		c.Lrc, c.LrcErr = try(TtmlToLrc, in)
 		c.Srt, c.SrtErr = try(TtmlToSrt, in)
+		enc.Encode(c)
+	}
+	done()
+
+	// the JSON reply: syntax messages and the lenient field-by-field decode of SongLyrics
+	enc, done = gzOut(t, dir, "reply.jsonl.gz")
+	for i := 0; i < 30000; i++ {
+		doc := []byte(genReply(r))
+		switch r.Intn(4) {
+		case 0:
+			doc = doc[:runeBoundary(string(doc), r.Intn(len(doc)+1))]
+		case 1:
+			if len(doc) > 0 {
+				j := runeBoundary(string(doc), r.Intn(len(doc)))
+				_, n := utf8.DecodeRune(doc[j:])
+				doc = append(doc[:j:j], doc[j+n:]...)
+			}
+		case 2:
+			j := runeBoundary(string(doc), r.Intn(len(doc)+1))
+			noise := pick(r, []string{"{", "}", "[", "]", ",", ":", `"`, `\`, `\u00`, "tru", "nul", "-", ".", "e", "1", " ", "\x00", "\xff", `\n`, `\u0000`, `\ud800`})
+			doc = append(doc[:j:j], append([]byte(noise), doc[j:]...)...)
+		}
+		c := replyCase{Raw: doc}
+		var obj *SongLyrics = new(SongLyrics)
+		if err := json.Unmarshal(doc, &obj); err != nil {
+			if se, ok := err.(*json.SyntaxError); ok {
+				c.Syntax = se.Error()
+			} else {
+				c.TypeErr = true
+			}
+		}
+		if obj == nil {
+			c.Nil = true
+		} else {
+			c.N = len(obj.Data)
+			if c.N > 0 {
+				c.Ttml, c.Loc = obj.Data[0].Attributes.Ttml, obj.Data[0].Attributes.TtmlLocalizations
+			}
+		}
 		enc.Encode(c)
 	}
 	done()
@@ -410,3 +449,86 @@ func TestCompatWrite(t *testing.T) {
 }
 
 func pick2(r *rand.Rand, p []int) int { return p[r.Intn(len(p))] }
+
+type replyCase struct {
+	Raw     []byte `json:"raw"`
+	Syntax  string `json:"syntax"`
+	TypeErr bool   `json:"type_err"`
+	Nil     bool   `json:"nil"`
+	N       int    `json:"n"`
+	Ttml    string `json:"ttml"`
+	Loc     string `json:"loc"`
+}
+
+var replyKeys = []string{"data", "DATA", "Data", "dAtA", "attributes", "Attributes", "ATTRIBUTES", "ttml", "TTML", "Ttml", "ttmlLocalizations", "TTMLLOCALIZATIONS", "ttmllocalizations", "tt\u212aml", "ttml\u017f", "attribute\u017f", "id", "type", "playParams", "other", ""}
+
+func genJSON(r *rand.Rand, depth int) string {
+	switch k := r.Intn(14); {
+	case k < 3 || depth > 4:
+		return pick(r, []string{`"x"`, `""`, `"a\u00e9\n\ud83c\udfb5"`, `"\ud800"`, `"\udc00x"`, `"</tt>"`})
+	case k == 3:
+		return pick(r, []string{"1", "-0", "1.5", "1e3", "12345678901234567890", "1E+2", "0"})
+	case k == 4:
+		return pick(r, []string{"true", "false"})
+	case k == 5:
+		return "null"
+	case k < 9:
+		var parts []string
+		for i := 0; i < r.Intn(4); i++ {
+			parts = append(parts, genJSON(r, depth+1))
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	default:
+		var parts []string
+		for i := 0; i < r.Intn(5); i++ {
+			parts = append(parts, `"`+pick(r, replyKeys)+`":`+genJSON(r, depth+1))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+}
+
+func genReply(r *rand.Rand) string {
+	if r.Intn(5) == 0 {
+		return genJSON(r, 0)
+	}
+	attrs := func() string {
+		var parts []string
+		for _, k := range []string{"ttml", "ttmlLocalizations", "playParams", "id"} {
+			if r.Intn(4) == 0 {
+				continue
+			}
+			key := k
+			if r.Intn(5) == 0 {
+				key = pick(r, replyKeys)
+			}
+			v := genJSON(r, 3)
+			if r.Intn(2) == 0 && (k == "ttml" || k == "ttmlLocalizations") {
+				v = pick(r, []string{`"<tt/>"`, `"hello"`, `""`, `"a\u0000b"`})
+			}
+			parts = append(parts, `"`+key+`":`+v)
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	entry := func() string {
+		if r.Intn(8) == 0 {
+			return genJSON(r, 2)
+		}
+		a := `"attributes":` + attrs()
+		if r.Intn(6) == 0 {
+			a += `,"attributes":` + attrs()
+		}
+		if r.Intn(6) == 0 {
+			a = `"Attributes":` + attrs() + "," + a
+		}
+		return "{" + `"id":"1",` + a + "}"
+	}
+	var es []string
+	for i := 0; i < r.Intn(3); i++ {
+		es = append(es, entry())
+	}
+	key := "data"
+	if r.Intn(8) == 0 {
+		key = pick(r, replyKeys)
+	}
+	return `{"` + key + `":[` + strings.Join(es, ",") + `]}`
+}

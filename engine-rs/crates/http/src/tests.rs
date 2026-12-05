@@ -20,7 +20,10 @@ fn serve(routes: Vec<(&'static str, u16, String)>) -> (String, Seen) {
                 let mut line = String::new();
                 r.read_line(&mut line).unwrap_or(0);
                 let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
-                let mut headers = Vec::new();
+                let mut headers = vec![(
+                    "::method".to_string(),
+                    line.split_whitespace().next().unwrap_or("").to_string(),
+                )];
                 loop {
                     let mut h = String::new();
                     if r.read_line(&mut h).unwrap_or(0) <= 2 {
@@ -30,6 +33,14 @@ fn serve(routes: Vec<(&'static str, u16, String)>) -> (String, Seen) {
                         headers.push((k.to_string(), v.to_string()));
                     }
                 }
+                // read the body too: closing a socket with unread data makes Windows reset the connection
+                let len: usize = headers
+                    .iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, v)| v.trim().parse().ok())
+                    .unwrap_or(0);
+                let mut sink = vec![0u8; len];
+                let _ = std::io::Read::read_exact(&mut r, &mut sink);
                 seen.lock().unwrap().push((path.clone(), headers));
                 let (status, extra) = routes
                     .iter()
@@ -181,4 +192,64 @@ fn https_verifies_against_the_system_roots() {
         .get(&Context::background(), "https://example.com/", &[])
         .unwrap();
     assert_eq!(r.status, 200);
+}
+
+fn method_of(seen: &Seen, i: usize) -> String {
+    seen.lock().unwrap()[i].1[0].1.clone()
+}
+
+#[test]
+fn a_post_sends_its_body_and_headers() {
+    let (base, seen) = serve(vec![("/p", 200, "posted".into())]);
+    let r = Client::new(Duration::from_secs(5))
+        .post(
+            &Context::background(),
+            &format!("{base}/p"),
+            &[("Content-Type", "application/json")],
+            br#"{"a":1}"#,
+        )
+        .unwrap();
+    assert_eq!((r.status, read_all(r).as_str()), (200, "posted"));
+    assert_eq!(method_of(&seen, 0), "POST");
+    let hdrs = seen.lock().unwrap()[0].1.clone();
+    assert!(
+        hdrs.iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("content-type") && v == "application/json")
+    );
+    assert!(
+        hdrs.iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case("content-length") && v == "7")
+    );
+}
+
+#[test]
+fn a_303_turns_a_post_into_a_get_without_the_body_headers() {
+    let (base, seen) = serve(vec![("/a", 303, "/b".into()), ("/b", 200, "ok".into())]);
+    let r = Client::new(Duration::from_secs(5))
+        .post(
+            &Context::background(),
+            &format!("{base}/a"),
+            &[("Content-Type", "application/json")],
+            b"{}",
+        )
+        .unwrap();
+    assert_eq!(read_all(r), "ok");
+    assert_eq!(
+        (method_of(&seen, 0), method_of(&seen, 1)),
+        ("POST".to_string(), "GET".to_string())
+    );
+    let second = seen.lock().unwrap()[1].1.clone();
+    assert!(!second.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-type")));
+}
+
+#[test]
+fn a_307_keeps_the_post() {
+    let (base, seen) = serve(vec![("/a", 307, "/b".into()), ("/b", 200, "ok".into())]);
+    Client::new(Duration::from_secs(5))
+        .post(&Context::background(), &format!("{base}/a"), &[], b"{}")
+        .unwrap();
+    assert_eq!(
+        (method_of(&seen, 0), method_of(&seen, 1)),
+        ("POST".to_string(), "POST".to_string())
+    );
 }

@@ -23,7 +23,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
 | engine/cmd | 215 | 214 | 0 | 1 | 0 |
-| engine/core/apple | 37 | 37 | 0 | 0 | 0 |
+| engine/core/apple | 38 | 0 | 30 | 8 | 0 |
 | engine/core/archtest | 13 | 13 | 0 | 0 | 0 |
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1055 | 867 | 152 | 30 | 6 |
+| **all** | 1056 | 830 | 182 | 38 | 6 |
 
 ## Ledger
 
@@ -275,43 +275,44 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestVsegStopCancelsProducersAndForgetsTheState | Test | engine/cmd/handlers_vseg_state_test.go:224 |  | open |  |  |
 | engine/cmd | TestWaitForGrowth | Test | engine/cmd/vseg_wait_test.go:11 |  | open |  |  |
 | engine/cmd | TestWiredRoutesAreTheRecordedAPIRoutes | Test | engine/cmd/routes_test.go:87 |  | open |  |  |
-| engine/core/apple | TestAudioFormatFields | Test | engine/core/apple/provider_http_test.go:43 |  | open |  |  |
-| engine/core/apple | TestAuthSeekableOpenerSendsTheUserTokens | Test | engine/core/apple/provider_http_test.go:222 |  | open |  |  |
-| engine/core/apple | TestCBCSOpenerBuildsALosslessStream | Test | engine/core/apple/provider_http_test.go:259 |  | open |  |  |
-| engine/core/apple | TestDeclaredDurationMs | Test | engine/core/apple/duration_test.go:5 |  | open |  |  |
-| engine/core/apple | TestDescribeVariantsListsEachTierWithItsProtection | Test | engine/core/apple/videofallback_test.go:151 |  | open |  |  |
-| engine/core/apple | TestFirstVideoVariantPrefersTheMastersEntry | Test | engine/core/apple/provider_http_test.go:62 |  | open |  |  |
-| engine/core/apple | TestFixtureWebplaybackResponseParses | Test | engine/core/apple/provider_http_test.go:276 |  | open |  |  |
-| engine/core/apple | TestFmtArtwork | Test | engine/core/apple/apple_test.go:42 |  | open |  |  |
-| engine/core/apple | TestFmtArtwork_NoPlaceholders | Test | engine/core/apple/apple_test.go:51 |  | open |  |  |
-| engine/core/apple | TestNewProviderWithCBCS | Test | engine/core/apple/provider_http_test.go:72 |  | open |  |  |
-| engine/core/apple | TestOpenMVBuildsAVideoAndAudioSession | Test | engine/core/apple/open_test.go:331 |  | open |  |  |
-| engine/core/apple | TestOpenMVHonoursACapAndARefusal | Test | engine/core/apple/open_test.go:357 |  | open |  |  |
-| engine/core/apple | TestOpenMVLookupFailures | Test | engine/core/apple/open_test.go:304 |  | open |  |  |
-| engine/core/apple | TestOpenMVProgressiveURLIsOptIn | Test | engine/core/apple/open_test.go:401 |  | open |  |  |
-| engine/core/apple | TestOpenRoutesVideoRequestsToTheMVPath | Test | engine/core/apple/open_test.go:142 |  | open |  |  |
-| engine/core/apple | TestOpenSongAACGoesThroughWebplayback | Test | engine/core/apple/open_test.go:195 |  | open |  |  |
-| engine/core/apple | TestOpenSongAtmosAndFallbacks | Test | engine/core/apple/open_test.go:250 |  | open |  |  |
-| engine/core/apple | TestOpenSongLosslessNeedsADialer | Test | engine/core/apple/open_test.go:272 |  | open |  |  |
-| engine/core/apple | TestOpenSongLosslessSelection | Test | engine/core/apple/open_test.go:227 |  | open |  |  |
-| engine/core/apple | TestOpenSongMasterPlaylistFailures | Test | engine/core/apple/open_test.go:282 |  | open |  |  |
-| engine/core/apple | TestOpenSongNotFoundVariants | Test | engine/core/apple/open_test.go:179 |  | open |  |  |
-| engine/core/apple | TestOpenSongTokenHandling | Test | engine/core/apple/open_test.go:157 |  | open |  |  |
-| engine/core/apple | TestOpenSongWebplaybackFailure | Test | engine/core/apple/open_test.go:217 |  | open |  |  |
-| engine/core/apple | TestQualityLineSaysWhatWasRequestedAndWhatPlays | Test | engine/core/apple/videofallback_test.go:127 |  | open |  |  |
-| engine/core/apple | TestRememberRefusalSweepsExpiredEntries | Test | engine/core/apple/open_test.go:430 |  | open |  |  |
-| engine/core/apple | TestSeekableOpenerAsksForALicenceWhenEncrypted | Test | engine/core/apple/provider_http_test.go:204 |  | open |  |  |
-| engine/core/apple | TestSeekableOpenerReportsAMissingPlaylist | Test | engine/core/apple/provider_http_test.go:234 |  | open |  |  |
-| engine/core/apple | TestSeekableOpenerWithAClearPlaylist | Test | engine/core/apple/provider_http_test.go:188 |  | open |  |  |
-| engine/core/apple | TestTraitSet | Test | engine/core/apple/apple_test.go:21 |  | open |  |  |
-| engine/core/apple | TestTraitSet_Empty | Test | engine/core/apple/apple_test.go:34 |  | open |  |  |
-| engine/core/apple | TestVideoOpenDoesNotFallBackOnOtherErrors | Test | engine/core/apple/videofallback_test.go:103 | Only a refusal moves down a tier; a network failure or a cancelled open is reported as it is. | open |  |  |
-| engine/core/apple | TestVideoOpenFailsWhenEveryTierIsRefused | Test | engine/core/apple/videofallback_test.go:87 |  | open |  |  |
-| engine/core/apple | TestVideoOpenFallsBackWhenTheLicenceIsRefused | Test | engine/core/apple/videofallback_test.go:42 |  | open |  |  |
-| engine/core/apple | TestVideoOpenKeepsWorkingDownTheTiers | Test | engine/core/apple/videofallback_test.go:73 |  | open |  |  |
-| engine/core/apple | TestWebplaybackAssetURL | Test | engine/core/apple/provider_http_test.go:108 |  | open |  |  |
-| engine/core/apple | TestWebplaybackFailures | Test | engine/core/apple/provider_http_test.go:122 |  | open |  |  |
-| engine/core/apple | TestWebplaybackRequestAndParsing | Test | engine/core/apple/provider_http_test.go:85 |  | open |  |  |
+| engine/core/apple | TestAudioFormatFields | Test | engine/core/apple/provider_http_test.go:43 |  | ported | tests::small_helpers |  |
+| engine/core/apple | TestAuthSeekableOpenerSendsTheUserTokens | Test | engine/core/apple/provider_http_test.go:222 |  | ported | tests::the_auth_opener_sends_the_user_tokens |  |
+| engine/core/apple | TestCBCSOpenerBuildsALosslessStream | Test | engine/core/apple/provider_http_test.go:259 |  | ported | tests::the_cbcs_opener_builds_a_lossless_stream_with_no_stages |  |
+| engine/core/apple | TestCompatWrite | Test | engine/core/apple/compat_test.go:130 | Go writes the web and fmt fixtures the two Rust tests replay | covered-by-another-test | tests::webplayback_requests_and_replies_agree_with_go;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestDeclaredDurationMs | Test | engine/core/apple/duration_test.go:5 | the declared duration is compared with Go for random segment lists, including zero and negative ones | covered-by-another-test | tests::small_helpers;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestDescribeVariantsListsEachTierWithItsProtection | Test | engine/core/apple/videofallback_test.go:151 |  | ported | tests::the_quality_line_and_the_variant_list_read_as_expected;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestFirstVideoVariantPrefersTheMastersEntry | Test | engine/core/apple/provider_http_test.go:62 |  | ported | tests::small_helpers |  |
+| engine/core/apple | TestFixtureWebplaybackResponseParses | Test | engine/core/apple/provider_http_test.go:276 |  | ported | tests::the_recorded_webplayback_response_parses |  |
+| engine/core/apple | TestFmtArtwork | Test | engine/core/apple/apple_test.go:42 |  | ported | tests::small_helpers;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestFmtArtwork_NoPlaceholders | Test | engine/core/apple/apple_test.go:51 |  | ported | tests::small_helpers;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestNewProviderWithCBCS | Test | engine/core/apple/provider_http_test.go:72 | the constructor returns a working provider; the Go test inspected unexported fields, which Rust holds privately | covered-by-another-test | tests::a_provider_built_by_the_public_constructor_opens_songs |  |
+| engine/core/apple | TestOpenMVBuildsAVideoAndAudioSession | Test | engine/core/apple/open_test.go:331 |  | ported | tests::an_mv_session_has_a_video_and_an_audio_track |  |
+| engine/core/apple | TestOpenMVHonoursACapAndARefusal | Test | engine/core/apple/open_test.go:357 |  | ported | tests::an_mv_open_honours_a_cap_and_a_remembered_refusal |  |
+| engine/core/apple | TestOpenMVLookupFailures | Test | engine/core/apple/open_test.go:304 |  | ported | tests::mv_lookup_failures_are_named |  |
+| engine/core/apple | TestOpenMVProgressiveURLIsOptIn | Test | engine/core/apple/open_test.go:401 |  | ported | tests::the_progressive_mv_url_is_opt_in |  |
+| engine/core/apple | TestOpenRoutesVideoRequestsToTheMVPath | Test | engine/core/apple/open_test.go:142 |  | ported | tests::open_routes_video_requests_to_the_mv_path |  |
+| engine/core/apple | TestOpenSongAACGoesThroughWebplayback | Test | engine/core/apple/open_test.go:195 |  | ported | tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for |  |
+| engine/core/apple | TestOpenSongAtmosAndFallbacks | Test | engine/core/apple/open_test.go:250 |  | ported | tests::atmos_and_its_fallbacks |  |
+| engine/core/apple | TestOpenSongLosslessNeedsADialer | Test | engine/core/apple/open_test.go:272 |  | ported | tests::lossless_needs_a_dialer_and_a_playable_master |  |
+| engine/core/apple | TestOpenSongLosslessSelection | Test | engine/core/apple/open_test.go:227 |  | ported | tests::lossless_reports_the_playlists_real_format |  |
+| engine/core/apple | TestOpenSongMasterPlaylistFailures | Test | engine/core/apple/open_test.go:282 |  | ported | tests::lossless_needs_a_dialer_and_a_playable_master |  |
+| engine/core/apple | TestOpenSongNotFoundVariants | Test | engine/core/apple/open_test.go:179 |  | ported | tests::a_song_that_is_not_found_says_so |  |
+| engine/core/apple | TestOpenSongTokenHandling | Test | engine/core/apple/open_test.go:157 |  | ported | tests::a_supplied_token_loses_its_bearer_prefix_and_a_missing_one_is_fetched_once |  |
+| engine/core/apple | TestOpenSongWebplaybackFailure | Test | engine/core/apple/open_test.go:217 |  | ported | tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for |  |
+| engine/core/apple | TestQualityLineSaysWhatWasRequestedAndWhatPlays | Test | engine/core/apple/videofallback_test.go:127 |  | ported | tests::the_quality_line_and_the_variant_list_read_as_expected;tests::log_lines_and_helpers_agree_with_go |  |
+| engine/core/apple | TestRememberRefusalSweepsExpiredEntries | Test | engine/core/apple/open_test.go:430 |  | ported | tests::an_expired_refusal_is_swept_when_another_is_recorded |  |
+| engine/core/apple | TestSeekableOpenerAsksForALicenceWhenEncrypted | Test | engine/core/apple/provider_http_test.go:204 |  | ported | tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it |  |
+| engine/core/apple | TestSeekableOpenerReportsAMissingPlaylist | Test | engine/core/apple/provider_http_test.go:234 |  | ported | tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it |  |
+| engine/core/apple | TestSeekableOpenerWithAClearPlaylist | Test | engine/core/apple/provider_http_test.go:188 |  | ported | tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it |  |
+| engine/core/apple | TestTraitSet | Test | engine/core/apple/apple_test.go:21 | the trait lookup is a slice search inside open_song; the trait-driven codec choices are tested through it | covered-by-another-test | tests::lossless_reports_the_playlists_real_format;tests::atmos_and_its_fallbacks |  |
+| engine/core/apple | TestTraitSet_Empty | Test | engine/core/apple/apple_test.go:34 | a song with no audioTraits falls to AAC | covered-by-another-test | tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for |  |
+| engine/core/apple | TestVideoOpenDoesNotFallBackOnOtherErrors | Test | engine/core/apple/videofallback_test.go:103 | Only a refusal moves down a tier; a network failure or a cancelled open is reported as it is. | ported | tests::only_a_refusal_moves_down_a_tier |  |
+| engine/core/apple | TestVideoOpenFailsWhenEveryTierIsRefused | Test | engine/core/apple/videofallback_test.go:87 |  | ported | tests::the_fallback_keeps_going_and_fails_when_every_tier_is_refused |  |
+| engine/core/apple | TestVideoOpenFallsBackWhenTheLicenceIsRefused | Test | engine/core/apple/videofallback_test.go:42 |  | ported | tests::a_refused_licence_moves_a_video_down_a_tier_and_is_remembered |  |
+| engine/core/apple | TestVideoOpenKeepsWorkingDownTheTiers | Test | engine/core/apple/videofallback_test.go:73 |  | ported | tests::the_fallback_keeps_going_and_fails_when_every_tier_is_refused |  |
+| engine/core/apple | TestWebplaybackAssetURL | Test | engine/core/apple/provider_http_test.go:108 | recorded replies with every flavor compare the asset URL and the error text with Go's | covered-by-another-test | tests::webplayback_requests_and_replies_agree_with_go |  |
+| engine/core/apple | TestWebplaybackFailures | Test | engine/core/apple/provider_http_test.go:122 | recorded 401 and 503 replies, malformed JSON, empty lists and wrong-typed fields compare their error text with Go's | covered-by-another-test | tests::webplayback_requests_and_replies_agree_with_go |  |
+| engine/core/apple | TestWebplaybackRequestAndParsing | Test | engine/core/apple/provider_http_test.go:85 | recorded requests compare the URL, headers and JSON body (country upper-cased except for us) with Go's | covered-by-another-test | tests::webplayback_requests_and_replies_agree_with_go |  |
 | engine/core/archtest | TestArchAppleDoesNotImportRunv3 | Test | engine/core/archtest/arch_test.go:88 |  | open |  |  |
 | engine/core/archtest | TestArchDRMDoesNotImportFairplay | Test | engine/core/archtest/arch_test.go:137 | TestArchDRMDoesNotImportFairplay: engine/drm must not import engine/fairplay. | open |  |  |
 | engine/core/archtest | TestArchEngineDoesNotDirectlyImportStructs | Test | engine/core/archtest/arch_test.go:176 | TestArchEngineDoesNotDirectlyImportConfig: engine packages must not | open |  |  |

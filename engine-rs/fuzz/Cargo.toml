@@ -12,6 +12,8 @@ libfuzzer-sys = "0.4"
 bad-apple-hls = { path = "../crates/hls" }
 bad-apple-mp4 = { path = "../crates/mp4" }
 bad-apple-alacstream = { path = "../crates/alacstream" }
+bad-apple-core = { path = "../crates/core" }
+bad-apple-lyrics = { path = "../crates/lyrics" }
 
 # Not part of the engine workspace: it needs a nightly toolchain.
 [workspace]
@@ -31,5 +33,17 @@ doc = false
 [[bin]]
 name = "mp4_streams"
 path = "fuzz_targets/mp4_streams.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ttml"
+path = "fuzz_targets/ttml.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "json_tree"
+path = "fuzz_targets/json_tree.rs"
 test = false
 doc = false

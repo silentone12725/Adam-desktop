@@ -26,6 +26,27 @@ pub trait HttpGet: Send + Sync {
     fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse>;
 }
 
+/// An HTTP client that can also POST a body. The webplayback call is the only POST the engine makes.
+pub trait HttpClient: HttpGet {
+    fn post(&self, ctx: &Context, url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse>;
+}
+
+/// A request's method and body.
+#[derive(Clone)]
+enum Req {
+    Get,
+    Post(Vec<u8>),
+}
+
+impl Req {
+    fn verb(&self) -> &'static str {
+        match self {
+            Req::Get => "Get",
+            Req::Post(_) => "Post",
+        }
+    }
+}
+
 /// The client: an agent with redirects handled here, so the policy is the one above.
 #[derive(Clone)]
 pub struct Client {
@@ -73,21 +94,34 @@ fn is_redirect(status: u16) -> bool {
 
 impl Client {
     /// Follows redirects by Go's rules; runs on the worker thread.
-    fn fetch(&self, url: &str, headers: &[(String, String)]) -> Result<(u16, Box<dyn Read + Send>)> {
+    fn fetch(&self, mut req: Req, url: &str, headers: &[(String, String)]) -> Result<(u16, Box<dyn Read + Send>)> {
         let mut via: Vec<Hop> = Vec::new();
         let mut current = url.to_string();
+        let mut headers = headers.to_vec();
         loop {
             let hop = Hop::of(&current).ok_or_else(|| anyhow!("parse {:?}: invalid URL", redact_url(&current)))?;
-            let mut hdrs = headers.to_vec();
             if !via.is_empty() {
-                check_redirect(&hop, &mut hdrs, &via).map_err(|e| anyhow!("Get {:?}: {e}", redact_url(&current)))?;
+                check_redirect(&hop, &mut headers, &via)
+                    .map_err(|e| anyhow!("{} {:?}: {e}", req.verb(), redact_url(&current)))?;
             }
             via.push(hop);
-            let mut req = self.agent.get(&current);
-            for (k, v) in &hdrs {
-                req = req.header(k, v);
+            let resp = match &req {
+                Req::Get => {
+                    let mut r = self.agent.get(&current);
+                    for (k, v) in &headers {
+                        r = r.header(k, v);
+                    }
+                    r.call()
+                }
+                Req::Post(body) => {
+                    let mut r = self.agent.post(&current);
+                    for (k, v) in &headers {
+                        r = r.header(k, v);
+                    }
+                    r.send(&body[..])
+                }
             }
-            let resp = req.call().map_err(|e| anyhow!("Get {:?}: {e}", redact_url(&current)))?;
+            .map_err(|e| anyhow!("{} {:?}: {e}", req.verb(), redact_url(&current)))?;
             let status = resp.status().as_u16();
             let location = resp
                 .headers()
@@ -102,6 +136,21 @@ impl Client {
                     .parse(&loc)
                     .map_err(|e| anyhow!("bad redirect location: {e}"))?
                     .string();
+                // 301, 302 and 303 turn a POST into a GET without its body, and the headers that describe the body go
+                if matches!(status, 301..=303) && matches!(req, Req::Post(_)) {
+                    req = Req::Get;
+                    headers.retain(|(k, _)| {
+                        ![
+                            "Content-Encoding",
+                            "Content-Language",
+                            "Content-Location",
+                            "Content-Type",
+                            "Content-Length",
+                        ]
+                        .iter()
+                        .any(|h| h.eq_ignore_ascii_case(k))
+                    });
+                }
                 continue;
             }
             return Ok((status, Box::new(resp.into_body().into_reader())));
@@ -109,14 +158,16 @@ impl Client {
     }
 }
 
-impl HttpGet for Client {
-    fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
-        ctx.check().map_err(|e| anyhow!("Get {:?}: {e}", redact_url(url)))?;
+impl Client {
+    /// Runs the request on a worker thread and waits for it or for the context, whichever ends first.
+    fn run(&self, ctx: &Context, req: Req, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
+        let verb = req.verb();
+        ctx.check().map_err(|e| anyhow!("{verb} {:?}: {e}", redact_url(url)))?;
         let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let (tx, rx) = mpsc::channel();
         let (client, url_owned) = (self.clone(), url.to_string());
         std::thread::spawn(move || {
-            let _ = tx.send(client.fetch(&url_owned, &headers));
+            let _ = tx.send(client.fetch(req, &url_owned, &headers));
         });
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
@@ -132,12 +183,26 @@ impl HttpGet for Client {
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     if let Some(e) = ctx.err() {
-                        bail!("Get {:?}: {e}", redact_url(url));
+                        bail!("{verb} {:?}: {e}", redact_url(url));
                     }
                 }
-                Err(mpsc::RecvTimeoutError::Disconnected) => bail!("Get {:?}: request thread ended", redact_url(url)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    bail!("{verb} {:?}: request thread ended", redact_url(url))
+                }
             }
         }
+    }
+}
+
+impl HttpGet for Client {
+    fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse> {
+        self.run(ctx, Req::Get, url, headers)
+    }
+}
+
+impl HttpClient for Client {
+    fn post(&self, ctx: &Context, url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse> {
+        self.run(ctx, Req::Post(body.to_vec()), url, headers)
     }
 }
 

@@ -9,7 +9,9 @@ pub mod config;
 pub mod context;
 pub mod gojson;
 pub mod goparse;
+pub mod goquote;
 pub mod gourl;
+pub mod jsontree;
 pub mod media;
 pub mod mvlabel;
 pub mod pipe;
@@ -25,4 +27,56 @@ pub mod yaml_v2;
 /// pipe), is an `E`: Go's `errors.Is` for sentinel types.
 pub fn is<E: std::error::Error + Send + Sync + 'static>(err: &anyhow::Error) -> bool {
     err.chain().any(|e| e.is::<E>())
+}
+
+/// An error wrapped the way Go's `fmt.Errorf("...: %w", err)` does: it reads `prefix: inner` and [`is`] still finds
+/// what the inner error holds. Print it with `{}`, not `{:#}` (the alternate form would repeat the inner text).
+#[derive(Debug)]
+pub struct Wrapped {
+    text: String,
+    source: anyhow::Error,
+}
+
+impl std::fmt::Display for Wrapped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl std::error::Error for Wrapped {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        let e: &(dyn std::error::Error + Send + Sync + 'static) = self.source.as_ref();
+        Some(e)
+    }
+}
+
+/// `fmt.Errorf("{prefix}: %w", err)`.
+pub fn wrap(prefix: impl std::fmt::Display, err: anyhow::Error) -> anyhow::Error {
+    Wrapped {
+        text: format!("{prefix}: {err}"),
+        source: err,
+    }
+    .into()
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::*;
+
+    #[derive(Debug)]
+    struct Sentinel;
+    impl std::fmt::Display for Sentinel {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("refused")
+        }
+    }
+    impl std::error::Error for Sentinel {}
+
+    #[test]
+    fn wrapping_reads_like_go_and_keeps_the_sentinel_visible() {
+        let e = wrap("open", wrap("acquire licence", Sentinel.into()));
+        assert_eq!(e.to_string(), "open: acquire licence: refused");
+        assert!(is::<Sentinel>(&e));
+        assert!(!is::<std::fmt::Error>(&e));
+    }
 }

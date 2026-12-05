@@ -1,9 +1,17 @@
-//! Will port engine/core/apple.
+//! Port of `engine/core/apple`: the `media.Provider` for Apple Music.
+//!
+//! The provider knows the Apple Music catalog API ([`bad_apple_ampapi`]), the webplayback API and Apple's HLS variant
+//! selection. It does not know DRM beyond what the [`fairplay::FairPlay`] seam offers; the FairPlay crates implement
+//! that seam when they are ported.
+//!
+//! Differences from Go: the catalog calls go through an [`bad_apple_ampapi::Api`] held by the provider (a test gives it a
+//! fake HTTP client) instead of package variables; `log.Printf` lines go to stderr without Go's timestamp prefix.
+
+pub mod fairplay;
+mod provider;
+mod webplayback;
+
+pub use provider::{AccountTokenSource, AppleMusicProvider, AssetFlavor, new_provider_with_cbcs};
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod tests;

@@ -1,12 +1,11 @@
 //! Port of `engine/utils/lyrics`: Apple's TTML lyrics, fetched and converted to LRC, SRT or WebVTT.
 //!
 //! The XML side reproduces `github.com/beevik/etree` over Go's `encoding/xml` ([`xml`]); the JSON reply is read the
-//! way `json.Unmarshal` would ([`jsonx`]). Differences from Go, in places Apple's data does not reach: a reply
+//! way `json.Unmarshal` would ([`bad_apple_core::jsontree`]). Differences from Go, in places Apple's data does not reach: a reply
 //! that is the JSON text `null` is an error (Go dereferences a nil pointer and panics), duplicate keys in one
 //! JSON object keep the last value (Go merges arrays element by element), and `%q` in "invalid TTML time" treats
 //! a few unassigned or format characters as printable that Go escapes.
 
-mod jsonx;
 mod tables;
 mod xml;
 
@@ -16,6 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use bad_apple_core::context::Context;
+use bad_apple_core::jsontree::{self, Json};
 use bad_apple_core::{goparse, gourl};
 use bad_apple_http::{Client, HttpGet};
 use xml::{Document, Node, NodeId};
@@ -121,29 +121,66 @@ impl Lyrics {
 
         // The body is decoded whatever the status; only a missing first data entry is a failure. Syntax errors
         // leave everything empty, and a field of the wrong type is skipped.
-        let doc = jsonx::parse(&body);
-        if doc == Some(jsonx::Json::Null) {
-            bail!("lyrics: null response");
-        }
-        let first = doc
-            .as_ref()
-            .and_then(|d| d.member_of_type("data", jsonx::Kind::Arr))
-            .and_then(|d| match d {
-                jsonx::Json::Arr(items) => items.first(),
-                _ => None,
-            });
-        match first {
-            Some(entry) => {
-                let ttml = entry.attribute_string("ttml");
-                if !ttml.is_empty() {
-                    return Ok(ttml);
-                }
-                Ok(entry.attribute_string("ttmlLocalizations"))
-            }
+        match read_reply(&body) {
+            Reply::Null => bail!("lyrics: null response"),
+            Reply::Entries {
+                first: Some((ttml, loc)),
+                ..
+            } => Ok(if ttml.is_empty() { loc } else { ttml }),
             // The error reaches the HTTP client: report the status, not Apple's body.
-            None => bail!("failed to get lyrics: HTTP {status}"),
+            _ => bail!("failed to get lyrics: HTTP {status}"),
         }
     }
+}
+
+/// What `json.Unmarshal(body, &obj)` leaves in a `*SongLyrics`.
+#[derive(Debug, PartialEq)]
+enum Reply {
+    /// The body is the JSON text `null`: Go sets the pointer to nil.
+    Null,
+    /// Invalid JSON (nothing is decoded: the struct stays empty) or any other body: `n` entries, and the `ttml`
+    /// and `ttmlLocalizations` of the first.
+    Entries { n: usize, first: Option<(String, String)> },
+}
+
+fn read_reply(body: &[u8]) -> Reply {
+    let Ok(doc) = jsontree::parse(body) else {
+        return Reply::Entries { n: 0, first: None };
+    };
+    if doc == Json::Null {
+        return Reply::Null;
+    }
+    // `data`: each matching member replaces the slice if it is an array, and clears it if it is null; any other
+    // type is skipped
+    let mut data: &[Json] = &[];
+    if let Json::Obj(members) = &doc {
+        for (k, v) in members {
+            if jsontree::key_is(k, "data") {
+                match v {
+                    Json::Arr(items) => data = items,
+                    Json::Null => data = &[],
+                    _ => {}
+                }
+            }
+        }
+    }
+    let first = data.first().map(|entry| {
+        let get = |name: &str| {
+            let Json::Obj(members) = entry else {
+                return String::new();
+            };
+            // several `attributes` objects merge, the later value of a field winning
+            members
+                .iter()
+                .filter(|(k, _)| jsontree::key_is(k, "attributes"))
+                .filter_map(|(_, v)| v.string_field(name))
+                .next_back()
+                .unwrap_or_default()
+                .to_string()
+        };
+        (get("ttml"), get("ttmlLocalizations"))
+    });
+    Reply::Entries { n: data.len(), first }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -255,52 +292,12 @@ fn parse_ttml_ms(t: &str) -> i64 {
     ms
 }
 
-/// Go's `%q` for a string shown in an error: printable characters as they are, the rest escaped.
-fn go_quote(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{7}' => out.push_str("\\a"),
-            '\u{8}' => out.push_str("\\b"),
-            '\u{c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{b}' => out.push_str("\\v"),
-            ' '..='~' => out.push(c),
-            c if (c as u32) < 0x80 => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c if printable(c) => out.push(c),
-            c if (c as u32) < 0x10000 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push_str(&format!("\\U{:08x}", c as u32)),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn printable(c: char) -> bool {
-    let u = c as u32;
-    !(c.is_control()
-        || c.is_whitespace()
-        || (0x200B..=0x200F).contains(&u)
-        || (0x202A..=0x202E).contains(&u)
-        || (0x2060..=0x206F).contains(&u)
-        || (0xE000..=0xF8FF).contains(&u)
-        || (0xFFF0..=0xFFFB).contains(&u)
-        || u == 0xFEFF
-        || u == 0xAD
-        || (u & 0xFFFE) == 0xFFFE
-        || u >= 0xF0000)
-}
-
 /// `ttmlTimeMs`: validates a TTML time value and parses it to milliseconds.
 fn ttml_time_ms(v: &str) -> Result<i64> {
     let v = v.trim();
     let v = v.strip_suffix('s').unwrap_or(v);
     if v.is_empty() || !v.chars().any(is_digit) {
-        bail!("invalid TTML time {}", go_quote(v));
+        bail!("invalid TTML time {}", bad_apple_core::goquote::quote(v));
     }
     Ok(parse_ttml_ms(v))
 }

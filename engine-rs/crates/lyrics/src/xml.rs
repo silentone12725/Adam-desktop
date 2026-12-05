@@ -91,22 +91,23 @@ fn is_in_character_range(r: char) -> bool {
         || r >= 0x10000
 }
 
-/// `procInst`: the `param="..."` or `param='...'` value out of a processing instruction, "" when absent.
+/// `procInst`: the `param="..."` or `param='...'` value out of a processing instruction, "" when absent. It works on
+/// bytes, as Go's string slicing does: the scan can step into the middle of a character.
 fn proc_inst(param: &str, s: &str) -> String {
-    let param = format!("{param}=");
-    let lenp = param.len();
+    let param = format!("{param}=").into_bytes();
+    let (s, lenp) = (s.as_bytes(), param.len());
     let mut i = 0;
     let mut sep = 0u8;
     while i < s.len() {
         let sub = &s[i..];
-        let Some(k) = sub.find(&param) else {
+        let Some(k) = sub.windows(lenp).position(|w| w == param.as_slice()) else {
             return String::new();
         };
         if lenp + k >= sub.len() {
             return String::new();
         }
         i += lenp + k + 1;
-        let c = sub.as_bytes()[lenp + k];
+        let c = sub[lenp + k];
         if c == b'\'' || c == b'"' {
             sep = c;
             break;
@@ -115,31 +116,10 @@ fn proc_inst(param: &str, s: &str) -> String {
     if sep == 0 {
         return String::new();
     }
-    match s.as_bytes()[i..].iter().position(|&b| b == sep) {
-        Some(j) => String::from_utf8_lossy(&s.as_bytes()[i..i + j]).into_owned(),
+    match s[i..].iter().position(|&b| b == sep) {
+        Some(j) => String::from_utf8_lossy(&s[i..i + j]).into_owned(),
         None => String::new(),
     }
-}
-
-/// Go's `%q` for a version string: printable ASCII as is, anything else escaped.
-fn go_quote(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            ' '..='~' => out.push(c),
-            c if (c as u32) < 0x80 => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c if !c.is_control() && !c.is_whitespace() => out.push(c),
-            c if (c as u32) < 0x10000 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push_str(&format!("\\U{:08x}", c as u32)),
-        }
-    }
-    out.push('"');
-    out
 }
 
 struct Decoder<'a> {
@@ -452,7 +432,7 @@ impl<'a> Decoder<'a> {
                     if !ver.is_empty() && ver != "1.0" {
                         return Err(XmlError::Msg(format!(
                             "xml: unsupported version {}; only version 1.0 is supported",
-                            go_quote(&ver)
+                            bad_apple_core::goquote::quote(&ver)
                         )));
                     }
                     // an encoding other than UTF-8 goes to etree's CharsetReader, which returns the input as it is

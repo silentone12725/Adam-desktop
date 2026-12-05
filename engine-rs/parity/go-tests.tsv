@@ -216,6 +216,7 @@ engine/cmd	TestWiredRoutesAreTheRecordedAPIRoutes	Test	engine/cmd/routes_test.go
 engine/core/apple	TestAudioFormatFields	Test	engine/core/apple/provider_http_test.go	43	0	-
 engine/core/apple	TestAuthSeekableOpenerSendsTheUserTokens	Test	engine/core/apple/provider_http_test.go	222	0	-
 engine/core/apple	TestCBCSOpenerBuildsALosslessStream	Test	engine/core/apple/provider_http_test.go	259	0	-
+engine/core/apple	TestCompatWrite	Test	engine/core/apple/compat_test.go	130	0	-
 engine/core/apple	TestDeclaredDurationMs	Test	engine/core/apple/duration_test.go	5	0	-
 engine/core/apple	TestDescribeVariantsListsEachTierWithItsProtection	Test	engine/core/apple/videofallback_test.go	151	0	-
 engine/core/apple	TestFirstVideoVariantPrefersTheMastersEntry	Test	engine/core/apple/provider_http_test.go	62	0	-

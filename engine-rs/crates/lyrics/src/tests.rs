@@ -182,26 +182,56 @@ fn get_context_sends_and_returns_what_go_does() {
 }
 
 #[test]
-fn json_reading_matches_unmarshal_on_odd_bodies() {
-    // invalid UTF-8 and lone surrogates become U+FFFD one byte or escape at a time
-    let j = jsonx::parse(b"{\"a\":\"x\xff\xfey \\ud800 \\udc00 \\ud83c\\udfb5\"}").unwrap();
-    assert_eq!(
-        j.member_of_type("a", jsonx::Kind::Str),
-        Some(&jsonx::Json::Str(
-            "x\u{FFFD}\u{FFFD}y \u{FFFD} \u{FFFD} \u{1F3B5}".into()
-        ))
-    );
-    for bad in [
-        &b"{\"a\":1,}"[..],
-        b"[01]",
-        b"{\"a\":1} x",
-        b"",
-        b"{\"a\":\"\x01\"}",
-        b"[1e]",
-        b"\"\\x\"",
-    ] {
-        assert!(jsonx::parse(bad).is_none(), "{:?}", String::from_utf8_lossy(bad));
+fn replies_decode_like_unmarshal_into_song_lyrics() {
+    let cases = gz_lines("reply.jsonl.gz");
+    assert!(cases.len() >= 30000);
+    let mut failures = Vec::new();
+    for c in &cases {
+        let raw = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s(&c["raw"])).unwrap();
+        let want_syntax = s(&c["syntax"]);
+        match bad_apple_core::jsontree::parse(&raw) {
+            Err(e) => {
+                if e.0 != want_syntax {
+                    failures.push(format!(
+                        "{:?}: go {want_syntax:?}, rust {:?}",
+                        String::from_utf8_lossy(&raw),
+                        e.0
+                    ));
+                }
+            }
+            Ok(_) if !want_syntax.is_empty() => {
+                failures.push(format!(
+                    "{:?}: go rejects with {want_syntax:?}, rust reads it",
+                    String::from_utf8_lossy(&raw)
+                ));
+            }
+            Ok(_) => {
+                let got = read_reply(&raw);
+                let want = if c["nil"].as_bool().unwrap() {
+                    Reply::Null
+                } else {
+                    let n = c["n"].as_u64().unwrap() as usize;
+                    Reply::Entries {
+                        n,
+                        first: (n > 0).then(|| (s(&c["ttml"]).to_string(), s(&c["loc"]).to_string())),
+                    }
+                };
+                if got != want {
+                    failures.push(format!(
+                        "{:?}: go {want:?}, rust {got:?}",
+                        String::from_utf8_lossy(&raw)
+                    ));
+                }
+            }
+        }
     }
+    assert!(
+        failures.is_empty(),
+        "{} of {} disagree; first:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
 }
 
 #[test]

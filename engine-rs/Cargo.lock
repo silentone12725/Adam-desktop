@@ -38,6 +38,15 @@ dependencies = [
 [[package]]
 name = "bad-apple-apple"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-ampapi",
+ "bad-apple-core",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "anyhow",
+ "flate2",
+ "serde_json",
+]
 
 [[package]]
 name = "bad-apple-core"
