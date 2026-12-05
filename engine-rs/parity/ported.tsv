@@ -228,3 +228,20 @@ engine/core/drm	TestCorruptDeviceIDIsReplaced	covered-by-another-test	tests::dev
 engine/core/drm	TestDeviceInfoPinsTheEnglishLocale	ported	tests::a_new_install_gets_its_own_stable_device_id	
 engine/core/drm	TestDeviceProfileSelectsTheModelAndNothingElse	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded profile files and environment values (presets in any case, free-form models, bad ones, padded ones) give Go's device string
 engine/core/drm	TestDeviceProfilePresetsAreWellFormed	ported	tests::every_preset_is_usable_and_only_the_default_is_samsung	
+engine/core/drm	TestSessionLock_Exclusive	ported	tests::only_one_engine_holds_the_session_lock	
+engine/core/drm	TestSessionLock_EmptyDirIsNoop	ported	tests::only_one_engine_holds_the_session_lock	
+engine/core/drm	TestNormalizeStorefrontID	ported	tests::storefront_ids_lose_their_platform_suffix	
+engine/core/drm	TestReadMusicToken_NoCache	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	every recorded operation sequence reads the token fresh from the file or the web session
+engine/core/drm	TestWebTokenIsReadButIsNotASession	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with a web session and no session-ready marker read the token and report no session
+engine/core/drm	TestLoginDatabaseAloneIsNotASession	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories holding only mpl_db report no session
+engine/core/drm	TestClearSessionLeavesNoLogoutMarker	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	every recorded clear leaves the directory without a logout marker, compared file by file with Go's
+engine/core/drm	TestCompletePendingLogoutFinishesAnInterruptedLogout	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with a marker or backstops are finished by complete, compared file by file
+engine/core/drm	TestCompletePendingLogoutHonoursTheScope	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	device markers remove the device files and account markers keep them, in recorded directories
+engine/core/drm	TestSeveralRequestsMergeIntoOnePass	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with several requests merge to the strongest scope in one pass
+engine/core/drm	TestFailedDeleteKeepsTheRequest	ported	tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing	
+engine/core/drm	TestMarkerWriteFailureChangesNothing	ported	tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing	
+engine/core/drm	TestWriteDurableLeavesNoTemp	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	no recorded directory ends with a .tmp left by a marker write
+engine/core/drm	TestBackstopRecoveredByTheNextProcess	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with backstop files are recovered by a fresh manager
+engine/core/drm	TestClearSessionKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep device-id, adi.pb, IC-Info.sids and fsi.pdat
+engine/core/drm	TestSignOutKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep the device identity files
+engine/core/drm	TestForgetDeviceGivesANewDevice	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory;tests::device_info_agrees_with_go_for_every_directory_and_profile	a device-scope pass removes device-id, and the next device string gets a fresh ID

@@ -28,7 +28,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 135 | 128 | 3 | 4 | 0 |
+| engine/core/drm | 135 | 111 | 8 | 16 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
 | engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1057 | 824 | 185 | 42 | 6 |
+| **all** | 1057 | 807 | 190 | 54 | 6 |
 
 ## Ledger
 
@@ -402,7 +402,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestAuthCoordinatorWithdrawsAChallengeThatEnds | Test | engine/core/drm/auth_test.go:84 |  | open |  |  |
 | engine/core/drm | TestAuthenticateForgetsCredentials | Test | engine/core/drm/login_hardening_test.go:39 | A finished sign-in must not leave the password where a later credentials request | open |  |  |
 | engine/core/drm | TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure | Test | engine/core/drm/login_hardening_test.go:153 |  | open |  |  |
-| engine/core/drm | TestBackstopRecoveredByTheNextProcess | Test | engine/core/drm/logout_test.go:509 |  | open |  |  |
+| engine/core/drm | TestBackstopRecoveredByTheNextProcess | Test | engine/core/drm/logout_test.go:509 | recorded directories with backstop files are recovered by a fresh manager | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestBackstopWrittenDuringCleanupIsNotLost | Test | engine/core/drm/logout_test.go:482 |  | open |  |  |
 | engine/core/drm | TestBundleAllFailuresLookTheSame | Test | engine/core/drm/identity_bundle_test.go:180 | Every way a file can be wrong gives the same answer, so a probe learns nothing from the wording. | open |  |  |
 | engine/core/drm | TestBundleCraftedButValidIsAccepted | Test | engine/core/drm/identity_bundle_test.go:382 |  | open |  |  |
@@ -433,11 +433,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestChangeIdentityWipesThenAppliesBeforeTheGateReopens | Test | engine/core/drm/identity_change_test.go:70 |  | open |  |  |
 | engine/core/drm | TestClassifyOutageIsNotALockedAccount | Test | engine/core/drm/login_hardening_test.go:200 | "Temporarily" alone also appears in outage messages; those must not read as a locked account (a 30 minute sign-in pause). | open |  |  |
 | engine/core/drm | TestClassifySignInError | Test | engine/core/drm/login_hardening_test.go:104 |  | open |  |  |
-| engine/core/drm | TestClearSessionKeepsDeviceIdentity | Test | engine/core/drm/web_session_test.go:214 | A sign-out removes the account and keeps the device identity, as Apple's own | open |  |  |
-| engine/core/drm | TestClearSessionLeavesNoLogoutMarker | Test | engine/core/drm/web_session_test.go:46 |  | open |  |  |
-| engine/core/drm | TestCompatWrite | Test | engine/core/drm/compat_test.go:51 | Go writes the deviceinfo and classify fixtures the two Rust tests replay | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go |  |
-| engine/core/drm | TestCompletePendingLogoutFinishesAnInterruptedLogout | Test | engine/core/drm/web_session_test.go:61 | A logout interrupted after the marker was written is finished on the next start. | open |  |  |
-| engine/core/drm | TestCompletePendingLogoutHonoursTheScope | Test | engine/core/drm/logout_test.go:170 |  | open |  |  |
+| engine/core/drm | TestClearSessionKeepsDeviceIdentity | Test | engine/core/drm/web_session_test.go:214 | recorded clears keep device-id, adi.pb, IC-Info.sids and fsi.pdat | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
+| engine/core/drm | TestClearSessionLeavesNoLogoutMarker | Test | engine/core/drm/web_session_test.go:46 | every recorded clear leaves the directory without a logout marker, compared file by file with Go's | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
+| engine/core/drm | TestCompatWrite | Test | engine/core/drm/compat_test.go:53 | Go writes the deviceinfo and classify fixtures the two Rust tests replay | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go |  |
+| engine/core/drm | TestCompletePendingLogoutFinishesAnInterruptedLogout | Test | engine/core/drm/web_session_test.go:61 | recorded directories with a marker or backstops are finished by complete, compared file by file | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
+| engine/core/drm | TestCompletePendingLogoutHonoursTheScope | Test | engine/core/drm/logout_test.go:170 | device markers remove the device files and account markers keep them, in recorded directories | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestCompletePendingLogoutKeepsALiveSession | Test | engine/core/drm/web_session_test.go:78 |  | open |  |  |
 | engine/core/drm | TestCorruptDeviceIDIsReplaced | Test | engine/core/drm/deviceid_test.go:50 | recorded directories with invalid device-id contents get a fresh ID | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestCrashBudgetCountsOnlyConsecutiveCrashes | Test | engine/core/drm/crash_budget_test.go:22 |  | open |  |  |
@@ -450,11 +450,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestEmitOrderNeverRegressesCapabilities | Test | engine/core/drm/crash_budget_test.go:88 | Concurrent emitters must deliver snapshots in state order: once any | open |  |  |
 | engine/core/drm | TestEnterRejectsContextsFromAPreviousRun | Test | engine/core/drm/adamplay_backend_inflight_test.go:65 | A key context opened before a restart must not be used after it. | open |  | hint: tag-only; build: adamplay_backend |
 | engine/core/drm | TestExistingSessionKeepsTheSharedID | Test | engine/core/drm/deviceid_test.go:42 | recorded directories with session-ready and no device-id give the legacy ID | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
-| engine/core/drm | TestFailedDeleteKeepsTheRequest | Test | engine/core/drm/logout_test.go:198 |  | open |  |  |
+| engine/core/drm | TestFailedDeleteKeepsTheRequest | Test | engine/core/drm/logout_test.go:198 |  | ported | tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing |  |
 | engine/core/drm | TestFailedReplayBlocksSignInUntilItSucceeds | Test | engine/core/drm/logout_test.go:380 |  | open |  |  |
 | engine/core/drm | TestFailedSignOutWipeLeavesReplaying | Test | engine/core/drm/logout_test.go:552 |  | open |  |  |
 | engine/core/drm | TestFairPlayReadyEventCarriesCapabilities | Test | engine/core/drm/crash_budget_test.go:74 | The snapshot announcing FairPlay-ready must already carry the capabilities; | open |  |  |
-| engine/core/drm | TestForgetDeviceGivesANewDevice | Test | engine/core/drm/logout_test.go:153 |  | open |  |  |
+| engine/core/drm | TestForgetDeviceGivesANewDevice | Test | engine/core/drm/logout_test.go:153 | a device-scope pass removes device-id, and the next device string gets a fresh ID | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory;tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestGateAndMarkerAreAtomicForSignIn | Test | engine/core/drm/logout_test.go:421 | The gate is closed and the request recorded as one step: a sign-in arriving in | open |  |  |
 | engine/core/drm | TestHardKilledOwnerLeavesTheSessionUsable | Test | engine/core/drm/shutdown_signedin_test.go:76 | A hard kill never releases anything by itself: the operating system drops the lock with the process, and | open |  |  |
 | engine/core/drm | TestIdentityActiveDescribesWithoutLeaking | Test | engine/core/drm/identity_test.go:83 |  | open |  |  |
@@ -466,7 +466,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestIdentitySaveWithNoIdentityYetCreatesOne | Test | engine/core/drm/identity_test.go:173 |  | open |  |  |
 | engine/core/drm | TestIdentitySetPreset | Test | engine/core/drm/identity_test.go:243 |  | open |  |  |
 | engine/core/drm | TestInitialStatusIsStoppedNotUnknown | Test | engine/core/drm/web_session_test.go:114 |  | open |  |  |
-| engine/core/drm | TestLoginDatabaseAloneIsNotASession | Test | engine/core/drm/web_session_test.go:37 |  | open |  |  |
+| engine/core/drm | TestLoginDatabaseAloneIsNotASession | Test | engine/core/drm/web_session_test.go:37 | recorded directories holding only mpl_db report no session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestLogoutDuringVerificationCodeIsImmediateAndComplete | Test | engine/core/drm/logout_test.go:272 | Signing out while Apple waits for a code returns promptly and completely. | open |  |  |
 | engine/core/drm | TestLogoutKeepsTheIDAndForgetDeviceRenewsIt | Test | engine/core/drm/deviceid_test.go:60 | Sign-out keeps the device ID, as Apple's own apps do (a legacy install keeps the | open |  |  |
 | engine/core/drm | TestLogoutToleratesNilSink | Test | engine/core/drm/crash_budget_test.go:50 |  | open |  |  |
@@ -488,32 +488,32 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestManagerStateStringIsTotal | Test | engine/core/drm/manager_fsm_test.go:9 |  | open |  |  |
 | engine/core/drm | TestManagerStatusThreadSafety | Test | engine/core/drm/manager_unit_test.go:403 | TestManagerStatusThreadSafety hammers Status() and mergeAndEmit concurrently | open |  |  |
 | engine/core/drm | TestManifestStrictness | Test | engine/core/drm/identity_bundle_test.go:446 |  | open |  |  |
-| engine/core/drm | TestMarkerWriteFailureChangesNothing | Test | engine/core/drm/logout_test.go:247 |  | open |  |  |
+| engine/core/drm | TestMarkerWriteFailureChangesNothing | Test | engine/core/drm/logout_test.go:247 |  | ported | tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing |  |
 | engine/core/drm | TestMergeClearsCapabilitiesWhenFairPlayFails | Test | engine/core/drm/merge_state_test.go:27 | A FairPlay session that is no longer ready must stop advertising playback capabilities. | open |  |  |
 | engine/core/drm | TestMergeKeepsPendingChallengeAcrossUnrelatedUpdates | Test | engine/core/drm/merge_state_test.go:13 | An update that carries no authentication state must not erase a challenge the user is still | open |  |  |
 | engine/core/drm | TestNewInstallGetsItsOwnStableDeviceID | Test | engine/core/drm/deviceid_test.go:23 |  | ported | tests::a_new_install_gets_its_own_stable_device_id |  |
 | engine/core/drm | TestNoStartDuringSignOut | Test | engine/core/drm/logout_test.go:577 |  | open |  |  |
-| engine/core/drm | TestNormalizeStorefrontID | Test | engine/core/drm/session_test.go:9 |  | open |  |  |
+| engine/core/drm | TestNormalizeStorefrontID | Test | engine/core/drm/session_test.go:9 |  | ported | tests::storefront_ids_lose_their_platform_suffix |  |
 | engine/core/drm | TestNoteWebSessionAfterShutdownDoesNothing | Test | engine/core/drm/web_session_test.go:156 |  | open |  |  |
 | engine/core/drm | TestOnlyOneSignInAtATime | Test | engine/core/drm/login_hardening_test.go:81 |  | open |  |  |
 | engine/core/drm | TestParseStateFile | Test | engine/core/drm/manager_unit_test.go:689 | TestParseStateFile verifies that every state string written by main.c | open |  |  |
 | engine/core/drm | TestQuiesceGivesUpOnAStuckCall | Test | engine/core/drm/adamplay_backend_inflight_test.go:54 |  | open |  | hint: tag-only; build: adamplay_backend |
 | engine/core/drm | TestQuiesceWaitsForInFlightCalls | Test | engine/core/drm/adamplay_backend_inflight_test.go:12 | Stop must not tear the C library down under a call that is still inside it, and must | open |  | hint: tag-only; build: adamplay_backend |
-| engine/core/drm | TestReadMusicToken_NoCache | Test | engine/core/drm/session_test.go:45 | TestReadMusicToken_NoCache guards against "optimizing" ReadMusicToken into a | open |  |  |
+| engine/core/drm | TestReadMusicToken_NoCache | Test | engine/core/drm/session_test.go:45 | every recorded operation sequence reads the token fresh from the file or the web session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestSecondSignOutWaitsAndRunsItsOwnScope | Test | engine/core/drm/logout_test.go:450 |  | open |  |  |
 | engine/core/drm | TestServeCBCSKeyOpenFailureEndsSession | Test | engine/core/drm/cbcs_serve_test.go:80 |  | open |  |  |
 | engine/core/drm | TestServeCBCSKeySwitchKeepsConnection | Test | engine/core/drm/cbcs_serve_test.go:36 | A zero size switches keys on the SAME connection (wrapper main.c handle()); | open |  |  |
-| engine/core/drm | TestSessionLock_EmptyDirIsNoop | Test | engine/core/drm/sessionlock_test.go:33 |  | open |  |  |
-| engine/core/drm | TestSessionLock_Exclusive | Test | engine/core/drm/sessionlock_test.go:5 |  | open |  |  |
+| engine/core/drm | TestSessionLock_EmptyDirIsNoop | Test | engine/core/drm/sessionlock_test.go:33 |  | ported | tests::only_one_engine_holds_the_session_lock |  |
+| engine/core/drm | TestSessionLock_Exclusive | Test | engine/core/drm/sessionlock_test.go:5 |  | ported | tests::only_one_engine_holds_the_session_lock |  |
 | engine/core/drm | TestSessionManagerClearResetsLastSuccess | Test | engine/core/drm/manager_unit_test.go:800 | TestSessionManagerClearResetsLastSuccess verifies that ClearSession resets | open |  |  |
 | engine/core/drm | TestSessionManagerHasSession | Test | engine/core/drm/manager_unit_test.go:734 | TestSessionManagerHasSession verifies HasSession against various DB states. | open |  |  |
 | engine/core/drm | TestSessionManagerRecordSuccess | Test | engine/core/drm/manager_unit_test.go:770 | TestSessionManagerRecordSuccess verifies that RecordSuccess + IsSessionValid | open |  |  |
 | engine/core/drm | TestSetupErrors | Test | engine/core/drm/login_hardening_test.go:24 |  | open |  |  |
-| engine/core/drm | TestSeveralRequestsMergeIntoOnePass | Test | engine/core/drm/logout_test.go:219 |  | open |  |  |
+| engine/core/drm | TestSeveralRequestsMergeIntoOnePass | Test | engine/core/drm/logout_test.go:219 | recorded directories with several requests merge to the strongest scope in one pass | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestShutdownIsAbsorbing | Test | engine/core/drm/manager_fsm_test.go:34 | Before shutdown the manager moves freely (Logout, for one, passes through shutting_down on its way | open |  |  |
 | engine/core/drm | TestShutdownWhileSignedInKeepsTheSessionAndFreesTheLock | Test | engine/core/drm/shutdown_signedin_test.go:30 | A signed-in profile must come through a normal shutdown untouched (the next start reuses it), with no | open |  |  |
 | engine/core/drm | TestSignInPauseAfterRepeatedRejections | Test | engine/core/drm/login_hardening_test.go:126 |  | open |  |  |
-| engine/core/drm | TestSignOutKeepsDeviceIdentity | Test | engine/core/drm/logout_test.go:131 |  | open |  |  |
+| engine/core/drm | TestSignOutKeepsDeviceIdentity | Test | engine/core/drm/logout_test.go:131 | recorded clears keep the device identity files | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestSignOutStillBehavesAsBefore | Test | engine/core/drm/identity_change_test.go:230 |  | open |  |  |
 | engine/core/drm | TestStaleMarkerIsConsumedBeforeSignIn | Test | engine/core/drm/logout_test.go:360 | A request left over from an earlier process is consumed before a sign-in starts, | open |  |  |
 | engine/core/drm | TestStateStringsOnlyReportSignedInOnceFairPlayIsUp | Test | engine/core/drm/wrong_password_flow_test.go:66 | The wrapper reports RUNNING when the library initialises, long before any sign-in. Until hybris FairPlay is up it must | open |  |  |
@@ -523,9 +523,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestVerificationDigits | Test | engine/core/drm/login_hardening_test.go:9 |  | open |  |  |
 | engine/core/drm | TestWebSessionDoesNotAnswerForAQueuedSignIn | Test | engine/core/drm/login_hardening_test.go:187 | A sign-in that is queued (the running flag is set, the snapshot does not say so yet) must not be answered by the web token either. | open |  |  |
 | engine/core/drm | TestWebSessionDoesNotAnswerForARunningSignIn | Test | engine/core/drm/login_hardening_test.go:64 | The web player's token must not report "logged in" while a sign-in is running: an older | open |  |  |
-| engine/core/drm | TestWebTokenIsReadButIsNotASession | Test | engine/core/drm/web_session_test.go:13 |  | open |  |  |
+| engine/core/drm | TestWebTokenIsReadButIsNotASession | Test | engine/core/drm/web_session_test.go:13 | recorded directories with a web session and no session-ready marker read the token and report no session | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestWebTokenStartsTheBackendOnlyWhenSignedIn | Test | engine/core/drm/web_session_test.go:128 | A signed-out engine stays signed out while the page keeps sending its token; | open |  |  |
-| engine/core/drm | TestWriteDurableLeavesNoTemp | Test | engine/core/drm/logout_test.go:234 |  | open |  |  |
+| engine/core/drm | TestWriteDurableLeavesNoTemp | Test | engine/core/drm/logout_test.go:234 | no recorded directory ends with a .tmp left by a marker write | covered-by-another-test | tests::session_state_and_sign_out_agree_with_go_on_every_directory |  |
 | engine/core/drm | TestWrongPasswordDialogNeverReportsSignedIn | Test | engine/core/drm/wrong_password_flow_test.go:14 | A wrong password: Apple raises the "Check the account information" dialog, the user answers it, | open |  |  |
 | engine/core/drm | TestWrongVerificationCodeIsNotAWrongPassword | Test | engine/core/drm/auth_test.go:112 |  | open |  |  |
 | engine/core/e2e | TestE2E_LargePayload | Test | engine/core/e2e/e2e_test.go:130 |  | open |  |  |

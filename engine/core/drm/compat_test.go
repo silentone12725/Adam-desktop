@@ -12,8 +12,10 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 func gzOut(t *testing.T, dir, name string) (*json.Encoder, func()) {
@@ -109,4 +111,139 @@ func TestCompatWrite(t *testing.T) {
 		enc.Encode(map[string]any{"msg": msg, "kind": f.Kind, "message": f.Message, "url": f.URL})
 	}
 	done()
+
+	writeSessionCases(t, dir, r)
+}
+
+type sessionCase struct {
+	Files map[string]string `json:"files"` // relative path -> content; a trailing "/" is a directory
+	Old   []string          `json:"old"`   // files whose mtime is made old
+	Web   [2]string         `json:"web"`
+	Ops   []string          `json:"ops"`
+	Out   []string          `json:"out"`
+	After map[string]string `json:"after"`
+}
+
+var sessionNames = []string{"mpl_db/", "mpl_db/accounts.sqlitedb", "STOREFRONT_ID", "MUSIC_TOKEN", "drm-state", "session-ready", "2fa.txt", "device-id", "adi.pb", "IC-Info.sids", "fsi.pdat", "device-profile", "signin-pause",
+	"logout-pending", "logout-pending.backstop-0123456789abcdef0123456789abcdef", "logout-pending.backstop-fedcba9876543210fedcba9876543210", "logout-pending.backstop-0123456789abcdef0123456789abcdef.tmp", "logout-pending.backstop-XYZ", "logout-pending.backstop-0123456789ABCDEF0123456789ABCDEF", "logout-pending.tmp",
+	"33F633BF6AC7D676168B84C3594A7941AF2BEC09", "33f633bf6ac7d676168b84c3594a7941af2bec09", "33F633BF6AC7D676168B84C3594A7941AF2BEC0", "keys/", "engine-session.lock", "other.txt"}
+var contentPool = []string{"", "device", "account", "device\n", " device ", "1", "garbage", "143467-2,31", "usertoken\n", "  tok  ", "x"}
+
+func snapshot(dir string) map[string]string {
+	out := map[string]string{}
+	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
+		if err != nil || p == dir {
+			return nil
+		}
+		rel, _ := filepath.Rel(dir, p)
+		if info.IsDir() {
+			out[rel+"/"] = ""
+		} else {
+			b, _ := os.ReadFile(p)
+			out[rel] = string(b)
+		}
+		return nil
+	})
+	return out
+}
+
+func writeSessionCases(t *testing.T, dir string, r *rand.Rand) {
+	enc, done := gzOut(t, dir, "session.jsonl.gz")
+	defer done()
+	for i := 0; i < 2500; i++ {
+		c := sessionCase{Files: map[string]string{}}
+		for _, n := range sessionNames {
+			if r.Intn(3) == 0 {
+				if strings.HasSuffix(n, "/") {
+					c.Files[n] = ""
+				} else {
+					c.Files[n] = pick(r, contentPool)
+				}
+			}
+		}
+		for n := range c.Files {
+			if !strings.HasSuffix(n, "/") && r.Intn(3) == 0 {
+				c.Old = append(c.Old, n)
+			}
+		}
+		sort.Strings(c.Old)
+		if r.Intn(3) == 0 {
+			c.Web = [2]string{pick(r, []string{"", "webtok", " webtok\n"}), pick(r, []string{"", "us", "143467-2,31"})}
+		}
+		base := filepath.Join(t.TempDir(), "drm")
+		os.MkdirAll(base, 0o700)
+		names := make([]string, 0, len(c.Files))
+		for n := range c.Files {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names { // directories first, since "a/" sorts before "a/b"
+			if strings.HasSuffix(n, "/") {
+				os.MkdirAll(filepath.Join(base, n), 0o700)
+			}
+		}
+		for _, n := range names {
+			if !strings.HasSuffix(n, "/") {
+				os.MkdirAll(filepath.Dir(filepath.Join(base, n)), 0o700)
+				os.WriteFile(filepath.Join(base, n), []byte(c.Files[n]), 0o600)
+			}
+		}
+		for _, n := range c.Old {
+			old := time.Now().Add(-time.Hour)
+			os.Chtimes(filepath.Join(base, n), old, old)
+		}
+		s := NewSessionManager(base)
+		if c.Web != [2]string{} {
+			w := c.Web
+			s.SetWebSession(func() (string, string) { return w[0], w[1] })
+		}
+		ops := []string{"has", "storefront", "token", "mark-account", "mark-device", "has", "complete", "has", "clear", "has", "info", "pending"}
+		for j := 0; j < 1+r.Intn(5); j++ {
+			op := pick(r, ops)
+			c.Ops = append(c.Ops, op)
+			res := ""
+			switch op {
+			case "has":
+				res = boolStr(s.HasSession())
+			case "storefront":
+				res = s.ReadStorefrontID()
+			case "token":
+				res = s.ReadMusicToken()
+			case "mark-account":
+				res = errStr(s.MarkLogoutPending(scopeAccount))
+			case "mark-device":
+				res = errStr(s.MarkLogoutPending(scopeDevice))
+			case "complete":
+				res = errStr(s.CompletePendingLogout())
+			case "clear":
+				res = errStr(s.ClearSession())
+			case "info":
+				if si := s.SessionInfo(); si != nil {
+					res = si.StorefrontID + "|" + si.MusicToken
+				} else {
+					res = "<nil>"
+				}
+			case "pending":
+				p, err := s.pending()
+				res = p.scope.String() + "|" + errStr(err) + "|" + boolStr(p.any())
+			}
+			c.Out = append(c.Out, res)
+		}
+		c.After = snapshot(base)
+		enc.Encode(c)
+	}
+}
+
+func boolStr(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
+}
+
+func errStr(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

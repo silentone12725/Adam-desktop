@@ -373,7 +373,7 @@ engine/core/drm	TestClassifyOutageIsNotALockedAccount	Test	engine/core/drm/login
 engine/core/drm	TestClassifySignInError	Test	engine/core/drm/login_hardening_test.go	104	0	-
 engine/core/drm	TestClearSessionKeepsDeviceIdentity	Test	engine/core/drm/web_session_test.go	214	0	-
 engine/core/drm	TestClearSessionLeavesNoLogoutMarker	Test	engine/core/drm/web_session_test.go	46	0	-
-engine/core/drm	TestCompatWrite	Test	engine/core/drm/compat_test.go	51	0	-
+engine/core/drm	TestCompatWrite	Test	engine/core/drm/compat_test.go	53	0	-
 engine/core/drm	TestCompletePendingLogoutFinishesAnInterruptedLogout	Test	engine/core/drm/web_session_test.go	61	0	-
 engine/core/drm	TestCompletePendingLogoutHonoursTheScope	Test	engine/core/drm/logout_test.go	170	0	-
 engine/core/drm	TestCompletePendingLogoutKeepsALiveSession	Test	engine/core/drm/web_session_test.go	78	0	-
