@@ -143,12 +143,41 @@ committed here). This is a **different delivery path** from the one CLAUDE.md's 
 | `tfdt` continuity | moof 2's `baseMediaDecodeTime` = 1,437,696 = exactly `351 * 4096` from moof 1 | confirms monotonic accumulation holds across this shape too |
 | `senc` subsample flag | set, but with exactly one subsample per sample covering the whole sample (`clear=0`, `encrypted=<full size>`) — functionally full-sample encryption, just not expressed as "no subsample info" | `senc` flags `0x2` |
 
+#### 3.3.2 Corroboration from a live streaming session (2026-12-05)
+
+With the same app streaming (not downloading) a different Lossless track, the master HLS playlist it fetched
+(`cache/playback_assets/hls/<assetId>/P*_lossless.m3u8`, read the same way) carries an `EXT-X-SESSION-DATA` block
+(`com.apple.hls.audioAssetMetadata`, base64 JSON) that describes the ALAC variant *before any segment byte was read*:
+
+```json
+"audio-alac-stereo-48000-24": {
+  "AUDIO-FORMAT-ID": "alac", "BIT-DEPTH": 24, "SAMPLE-RATE": 48000, "CHANNEL-COUNT": "2",
+  "IS-SINGLE-FILE": true, "FIRST-SEGMENT-DURATION": 14.93333, "FIRST-SEGMENT-LENGTH": 3127947,
+  "FIRST-SEGMENT-OFFSET": 1023, "AUDIO-SESSION-KEY-IDS": ["1", "2"]
+}
+```
+
+Every variant in the playlist (the AAC fallback tiers included) is `"IS-SINGLE-FILE": true` with a ~15 s first segment — the
+*streaming* path uses the same single-file, large-segment container shape as the offline download in §3.3.1, not many small
+HLS `.m4s` segments. The master playlist's two `EXT-X-SESSION-KEY` lines (`skd://itunes.apple.com/p<id>/c6` for the content key,
+`skd://itunes.apple.com/P000000000/s1/e1` for the shared prefetch key) match Adam's own dual-key model exactly.
+
+**Honestly short of full confirmation:** this session's player stayed on an AAC tier for the one track tested (even after
+setting Streaming Quality to Lossless and restarting playback) and never wrote the ALAC segment file to disk, so the *raw bytes*
+of a real **streaming** ALAC fragment were not directly read — only this playlist metadata, which is Apple's own stated
+description of that file's shape, independent of and consistent with the raw bytes already read for the download case. CLAUDE.md's
+"11 truns" note may describe a genuinely different, older, or narrower case (a specific catalog region, an earlier encoder
+version, or a quality tier not exercised here); nothing here claims it was never true, only that the current, real retail shape
+this session could observe — both stated and measured — is the large-single-trun one.
+
 Consequences for the reader and for Phase 1's fixtures:
 * **No `elst` on this track.** `Trim` still gets built (a *different* track could carry one), but its "none found" default is now an
   observed real case, not a guess. Still open: whether any Apple track ships gapless `elst` at all; not settled by one sample.
-* **Truns-per-moof and samples-per-trun vary by delivery path, not just by track.** The fixture generator (§7, Phase 1 gate) must
-  produce both shapes (the already-planned 11×16+1×1 streaming shape, and this 1×351 progressive-download shape with variable
-  per-sample sizes and an implicit tfhd-default duration), not pick one.
+* **Truns-per-moof and samples-per-trun are not safe to hardcode as one shape.** Two independent sources (raw bytes of a
+  download, and Apple's own playlist metadata for a live stream) now agree on "single file, ~15 s initial segment, one large
+  trun of variable-size samples," which is the shape the fixture generator must reproduce by default; it should *also* produce
+  the 11×16+1×1 shape CLAUDE.md documents, since that was itself empirically derived from a real VLC failure, and a reader that
+  cannot handle either is wrong.
 * **`senc`'s "subsample, but the one subsample is the whole sample" encoding must be read correctly** wherever this plan's test
   CBCS/mp4 tooling parses `senc` (it is a different bit pattern from "no subsample info", and a parser that only handles one of
   the two forms will misread real files). This is a note for whoever writes the fixtures, not a decrypt concern for Option R
