@@ -49,13 +49,20 @@ Also typed now: `btrt`, `edts`/`elst`, `stss`, `ctts`, `co64`, `mehd`, and the v
 (checked on the real file); inside a corrupt one this port and the fork could read differently, and the oracle does
 not damage them. The engine copies them and never reads their contents.
 
-## Where this port refuses what the fork lets through (deliberate)
+## Reading past the end of an `mdat`, and where the fork panics
 
-- A sample that reaches past the end of the `mdat` data: the fork slices up to the Go slice's capacity and reads
-  zeros there. How far that goes depends on the allocator's growth and size classes, so the bytes are undefined; this
-  port returns an error. The oracle marks such cases and the tests skip them.
+- A sample that reaches past the end of the `mdat` data: the fork slices `data[lo:hi]`, which Go allows up to the
+  slice's capacity, and the bytes between length and capacity are zeros. That capacity follows from how the body
+  was read (`io.ReadAll`, which since Go 1.26 returns a slice sized by the allocator's size classes), so it is
+  computed here (`goalloc.rs`: 512 bytes for a body up to 480, else the size class, or a whole number of 8 KiB
+  pages above 32 KiB). Such samples read as the fork reads them, zeros included, and decrypt in place the way the
+  fork does (the zeros take part in the exchange with the key service). 851 recorded cases agree. This depends on
+  the Go version the engine is built with; the oracle will show it if a newer one changes the allocation.
 - Where the fork panics (a `trun` with the data-offset flag and a zero offset, a `moof` without a `traf`, a `sinf`
-  without `frma` or `schm`) this port returns an error instead of ending the process.
+  without `frma` or `schm`, a track with no sample entry where `IsEncrypted` indexes `Children[0]`) this port
+  returns an error. A panic ends the Go process (nothing in these paths recovers), so it is not behaviour a
+  client can depend on, and the Rust pipeline turns a panic into an error anyway. The oracle records such cases
+  as errors and they agree.
 
 ## Chunk 4 notes: fragments
 
@@ -87,9 +94,17 @@ else is raw bytes.
   and `decrypt_fragment`, for the AAC and music-video path. 900 generated protected init segments (audio and video,
   cenc, cbcs and an unsupported scheme, IVs and subsamples, a short key now and then) agree with the fork.
 
+## Whole files
+
+`decode_file`, `decode_file_lazy` (an `mdat` keeps only its size; `Mdat::read_data` and `copy_data` fetch bytes
+from the reader), `File`, `MediaSegment`, the start-on-moof flag, and encoding in both modes (segments, or the
+boxes in file order) are ported; 1,980 generated and damaged files agree, including which box lives where (the
+fork shares one box between a file's list and its fragment, so encoding a fragment changes what the list
+writes). `sidx` and `mfra` boxes (DASH on-demand and ISM files) and the ISM decode flag are not ported: a file
+that has one is refused. The engine reads boxes one at a time (`ReadInitSegment`, `ReadNextFragment`) and does
+not call `DecodeFile`; only its tests do.
+
 ## Not ported
 
-- `DecodeFile`, `File`, `MediaSegment`, lazy `mdat` decoding and `ReadData`/`CopyData`: the engine's runtime paths
-  read boxes one at a time (`ReadInitSegment`, `ReadNextFragment`), and only tests use `DecodeFile`.
 - `OptimizeTfhdTrun`, `AddFullSampleToTrack`, `GetSampleInterval`, the sample-flag helpers and the test-only
   builders (`InitProtect`, `EncryptFragment`, `EncryptSampleCbcs`).

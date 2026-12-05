@@ -257,10 +257,6 @@ fn fragments_agree_with_go() {
             .map_or(1, |t| t.track_id);
         for set in c["samples"].as_array().unwrap() {
             let trex_id = set["trex"].as_i64().unwrap();
-            if set["beyond"].as_bool().unwrap_or(false) {
-                // The fork read past the mdat's data into spare capacity here; this port refuses that.
-                continue;
-            }
             let _ = track_id;
             let mut f = fresh();
             let trex = (trex_id >= 0).then(|| bad_apple_mp4::Trex {
@@ -274,10 +270,10 @@ fn fragments_agree_with_go() {
                 (Err(_), true) => {}
                 (Ok(samples), false) => {
                     let want = set["samples"].as_array().cloned().unwrap_or_default();
-                    let mdat = &f.mdat().unwrap().data;
+                    let mdat_box = f.mdat().unwrap();
                     let mine: Vec<Value> = samples
                         .iter()
-                        .map(|s| serde_json::json!({"Flags": s.sample.flags, "Dur": s.sample.dur, "Size": s.sample.size, "Cto": s.sample.composition_time_offset, "Time": s.decode_time, "Data": fnv64(&mdat[s.data.clone()])}))
+                        .map(|s| serde_json::json!({"Flags": s.sample.flags, "Dur": s.sample.dur, "Size": s.sample.size, "Cto": s.sample.composition_time_offset, "Time": s.decode_time, "Data": fnv64(&mdat_box.read_range(s.data.clone()))}))
                         .collect();
                     if mine != want {
                         bad.push(format!(
@@ -993,9 +989,6 @@ fn decrypt_fragment_agrees_with_go() {
         let input = unb64(&c["in"]);
         let tag = hex(&input[..input.len().min(20)]);
         let want_err = c["err"].as_bool().unwrap();
-        if c["beyond"].as_bool().unwrap_or(false) {
-            continue; // the fork read past the mdat's data here; this port refuses that
-        }
         let Ok((Some(mut frag), _)) = read_next_fragment(&mut Cursor::new(&input), 0) else {
             if !want_err {
                 bad.push(format!("{tag}: rust could not read a fragment go decrypted"));

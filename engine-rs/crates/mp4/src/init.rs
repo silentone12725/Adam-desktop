@@ -514,6 +514,14 @@ impl Stbl {
             .find_map(|b| if let Box::Stsd(t) = b { Some(t) } else { None })
     }
 
+    /// The last `stts` child.
+    pub fn stts(&self) -> Option<&crate::Stts> {
+        self.children
+            .iter()
+            .rev()
+            .find_map(|b| if let Box::Stts(t) = b { Some(t) } else { None })
+    }
+
     /// Drops every `stsd` child (what clearing the fork's `Stsd` pointer is used for in tests).
     pub fn remove_stsd(&mut self) {
         self.children.retain(|b| !matches!(b, Box::Stsd(_)));
@@ -618,6 +626,50 @@ impl Moov {
     /// The first `trak`.
     pub fn trak(&self) -> Option<&Trak> {
         self.traks().next()
+    }
+
+    /// The first sample entry of the track with this ID. The fork indexes `Children[0]` and dereferences the
+    /// tables on the way, and panics where one is missing; here that is an error.
+    fn first_sample_entry(&self, track_id: u32) -> Result<Option<&Box>, Error> {
+        for trak in self.traks() {
+            let tkhd = trak.tkhd().ok_or_else(|| Error::Msg("trak without tkhd".into()))?;
+            if tkhd.track_id == track_id {
+                let stsd = trak
+                    .mdia()
+                    .and_then(Mdia::minf)
+                    .and_then(Minf::stbl)
+                    .and_then(Stbl::stsd)
+                    .ok_or_else(|| Error::Msg("trak without a sample description".into()))?;
+                return stsd
+                    .children
+                    .first()
+                    .map(Some)
+                    .ok_or_else(|| Error::Msg("index out of range: no sample entry".into()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `IsEncrypted`: whether the first sample entry of the track is `enca` or `encv`.
+    pub fn is_encrypted(&self, track_id: u32) -> Result<bool, Error> {
+        Ok(match self.first_sample_entry(track_id)? {
+            Some(Box::Visual(v)) => &v.name.0 == b"encv",
+            Some(Box::Audio(a)) => &a.name.0 == b"enca",
+            _ => false,
+        })
+    }
+
+    /// `GetSinf`: the `sinf` of the first sample entry of the track (the last one it holds).
+    pub fn get_sinf(&self, track_id: u32) -> Result<Option<&crate::Sinf>, Error> {
+        let children = match self.first_sample_entry(track_id)? {
+            Some(Box::Visual(v)) => &v.children,
+            Some(Box::Audio(a)) => &a.children,
+            _ => return Ok(None),
+        };
+        Ok(children
+            .iter()
+            .rev()
+            .find_map(|b| if let Box::Sinf(s) = b { Some(s) } else { None }))
     }
 
     /// The last `mvex`.

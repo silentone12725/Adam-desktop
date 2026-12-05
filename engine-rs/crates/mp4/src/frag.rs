@@ -704,14 +704,7 @@ impl Fragment {
             start_pos: 0,
         };
         Fragment {
-            children: vec![
-                Box::Moof(moof),
-                Box::Mdat(Mdat {
-                    start_pos: 0,
-                    data: Vec::new(),
-                    large_size: false,
-                }),
-            ],
+            children: vec![Box::Moof(moof), Box::Mdat(Mdat::new(0, Vec::new()))],
             start_pos: 0,
         }
     }
@@ -776,8 +769,8 @@ impl Fragment {
     pub fn get_full_samples(&mut self, trex: Option<&Trex>) -> Result<Vec<FullSample>, Error> {
         let mdat_info = self
             .mdat()
-            .map(|m| (m.data.len() as u64, m.start_pos + m.header_size()));
-        let Some((mdat_len, mdat_payload_abs)) = mdat_info else {
+            .map(|m| (m.data.len() as u64, m.start_pos + m.header_size(), m.go_cap as u64));
+        let Some((mdat_len, mdat_payload_abs, mdat_cap)) = mdat_info else {
             return msg("fragment has no mdat");
         };
         let Some(moof) = self.moof_mut() else {
@@ -850,7 +843,7 @@ impl Fragment {
             let mut acc = 0u64;
             for s in &trun.samples {
                 let end = offset.wrapping_add(s.size);
-                if u64::from(end) > mdat_len || offset > end {
+                if u64::from(end) > mdat_cap || offset > end {
                     return msg("slice bounds out of range");
                 }
                 out.push(FullSample {

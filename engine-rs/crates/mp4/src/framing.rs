@@ -216,15 +216,72 @@ pub struct Mdat {
     pub start_pos: u64,
     pub data: Vec<u8>,
     pub large_size: bool,
+    /// The capacity Go's slice of `data` would have, which is how far a sample may reach past the data; the
+    /// bytes between are zeros. Equal to the length when the box was built here.
+    pub go_cap: usize,
+    /// The payload size of an `mdat` decoded lazily (without its data); 0 otherwise.
+    pub lazy_data_size: u64,
 }
 
 impl Mdat {
+    /// An `mdat` holding `data`.
+    pub fn new(start_pos: u64, data: Vec<u8>) -> Mdat {
+        let go_cap = data.len();
+        Mdat {
+            start_pos,
+            data,
+            large_size: false,
+            go_cap,
+            lazy_data_size: 0,
+        }
+    }
+
+    pub fn is_lazy(&self) -> bool {
+        self.lazy_data_size > 0
+    }
+
+    fn payload_len(&self) -> u64 {
+        if self.lazy_data_size > 0 {
+            self.lazy_data_size
+        } else {
+            self.data.len() as u64
+        }
+    }
+
     fn is_large(&self) -> bool {
-        self.large_size || self.data.len() as u64 > MAX_NORMAL_PAYLOAD
+        self.large_size || self.payload_len() > MAX_NORMAL_PAYLOAD
     }
 
     pub fn size(&self) -> u64 {
-        BOX_HEADER_SIZE + self.data.len() as u64 + if self.is_large() { LARGE_SIZE_LEN } else { 0 }
+        BOX_HEADER_SIZE + self.payload_len() + if self.is_large() { LARGE_SIZE_LEN } else { 0 }
+    }
+
+    /// Runs `f` over `range` of the payload as Go's slice would show it: bytes past the data (up to its capacity)
+    /// are zeros, and what `f` leaves there is dropped.
+    pub fn with_range<R>(&mut self, range: std::ops::Range<usize>, f: impl FnOnce(&mut [u8]) -> R) -> R {
+        if range.end <= self.data.len() {
+            return f(&mut self.data[range]);
+        }
+        let mut tmp = vec![0u8; range.end - range.start];
+        let have = self.data.len().saturating_sub(range.start);
+        if have > 0 {
+            tmp[..have].copy_from_slice(&self.data[range.start..self.data.len()]);
+        }
+        let r = f(&mut tmp);
+        if have > 0 {
+            self.data[range.start..range.start + have].copy_from_slice(&tmp[..have]);
+        }
+        r
+    }
+
+    /// The bytes of `range` as Go's slice shows them (zeros past the data).
+    pub fn read_range(&self, range: std::ops::Range<usize>) -> Vec<u8> {
+        let mut out = vec![0u8; range.end - range.start];
+        let have = self.data.len().saturating_sub(range.start).min(out.len());
+        if have > 0 {
+            out[..have].copy_from_slice(&self.data[range.start..range.start + have]);
+        }
+        out
     }
 
     /// `HeaderSize`: 8, or 16 with a large size.
@@ -259,5 +316,92 @@ impl Unknown {
         encode_header(self.name, self.size, out)?;
         out.extend(&self.payload);
         Ok(())
+    }
+}
+
+/// `styp`: the segment type box, the same shape as `ftyp`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Styp {
+    pub data: Vec<u8>,
+}
+
+impl Styp {
+    /// `CreateStyp`.
+    pub fn create() -> Styp {
+        Styp {
+            data: Ftyp::new("cmfs", 0, &["dash", "msdh"]).data,
+        }
+    }
+
+    pub fn size(&self) -> u64 {
+        BOX_HEADER_SIZE + self.data.len() as u64
+    }
+
+    pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
+        encode_header(Fourcc(*b"styp"), self.size(), out)?;
+        out.extend(&self.data);
+        Ok(())
+    }
+}
+
+impl Mdat {
+    /// `ReadData`: the bytes at file offset `start`, `size` of them: read from the file when the `mdat` is lazy,
+    /// else taken from the data it holds.
+    pub fn read_data<R: Read + std::io::Seek>(
+        &self,
+        start: i64,
+        size: i64,
+        rs: Option<&mut R>,
+    ) -> Result<Vec<u8>, Error> {
+        if self.lazy_data_size > 0 {
+            let Some(rs) = rs else {
+                return msg("lazy mdat mode - expects non-nil readseeker to read data");
+            };
+            rs.seek(std::io::SeekFrom::Start(start as u64))
+                .map_err(|_| Error::Msg(format!("lazy mdat mode - unable to seek to {start}")))?;
+            let mut buf = vec![0u8; size.max(0) as usize];
+            rs.read_exact(&mut buf).map_err(|e| match e.kind() {
+                std::io::ErrorKind::UnexpectedEof => Error::UnexpectedEof,
+                _ => Error::Msg(e.to_string()),
+            })?;
+            return Ok(buf);
+        }
+        let range = self.range_in_data(start, size)?;
+        Ok(self.data[range].to_vec())
+    }
+
+    /// `CopyData`: like [`Mdat::read_data`], written to `w`; returns the bytes written.
+    pub fn copy_data<R: Read + std::io::Seek>(
+        &self,
+        start: i64,
+        size: i64,
+        rs: Option<&mut R>,
+        w: &mut impl std::io::Write,
+    ) -> Result<i64, Error> {
+        if self.lazy_data_size > 0 {
+            let Some(rs) = rs else {
+                return msg("lazy mdat mode - expects non-nil readseeker to read data");
+            };
+            rs.seek(std::io::SeekFrom::Start(start as u64))
+                .map_err(|_| Error::Msg(format!("lazy mdat mode - unable to seek to {start}")))?;
+            let n = std::io::copy(&mut rs.take(size.max(0) as u64), w).map_err(|e| Error::Msg(e.to_string()))?;
+            return Ok(n as i64);
+        }
+        let range = self.range_in_data(start, size)?;
+        w.write_all(&self.data[range.clone()])
+            .map_err(|e| Error::Msg(e.to_string()))?;
+        Ok((range.end - range.start) as i64)
+    }
+
+    /// The payload range of a file range, refused when it does not lie strictly inside the data (the fork's
+    /// check also refuses a range that ends exactly at the end).
+    fn range_in_data(&self, start: i64, size: i64) -> Result<std::ops::Range<usize>, Error> {
+        let offset = (start as u64).wrapping_sub(self.start_pos + self.header_size());
+        let end = offset.wrapping_add(size as u64);
+        let len = self.data.len() as u64;
+        if offset >= len || end >= len {
+            return msg("normal mdat mode - invalid range provided");
+        }
+        Ok(offset as usize..end as usize)
     }
 }

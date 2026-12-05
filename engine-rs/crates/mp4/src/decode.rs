@@ -16,6 +16,11 @@ const AUDIO_ENTRIES: [&[u8; 4]; 10] = [
 /// Decodes the box whose header is `h` and whose payload `sr` is positioned at.
 fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error> {
     match &h.name.0 {
+        b"styp" => {
+            let data = sr.bytes(h.payload_len());
+            sr.finish()?;
+            Ok(Box::Styp(crate::Styp { data }))
+        }
         b"ftyp" => {
             let data = sr.bytes(h.payload_len());
             sr.finish()?;
@@ -26,11 +31,17 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
             sr.finish()?;
             Ok(Box::Free(Free { name: h.name, data }))
         }
-        b"mdat" => Ok(Box::Mdat(Mdat {
-            start_pos,
-            data: sr.bytes(h.payload_len()),
-            large_size: h.hdrlen > BOX_HEADER_SIZE,
-        })),
+        b"mdat" => {
+            let data = sr.bytes(h.payload_len());
+            let go_cap = data.len();
+            Ok(Box::Mdat(Mdat {
+                start_pos,
+                data,
+                large_size: h.hdrlen > BOX_HEADER_SIZE,
+                go_cap,
+                lazy_data_size: 0,
+            }))
+        }
         b"moov" => Moov::decode(h, start_pos, sr).map(Box::Moov),
         b"mvhd" => Mvhd::decode(sr).map(Box::Mvhd),
         b"trak" => crate::init::Trak::decode(h, start_pos, sr).map(Box::Trak),
@@ -239,6 +250,12 @@ fn decode_audio_entry_from_stream(h: &Header, start_pos: u64, body: &[u8]) -> Re
 /// `mp4.DecodeBox`: reads one box that starts at `start_pos`.
 pub fn decode_box(start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
     let h = decode_header(r)?;
+    decode_after_header(&h, start_pos, r)
+}
+
+/// Everything `DecodeBox` does once the header is read.
+fn decode_after_header(h: &Header, start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
+    let h = *h;
     if let Some(b) = decode_container_from_stream(&h, start_pos, r).map_err(|e| wrap(&h, start_pos, e))? {
         return Ok(b);
     }
@@ -247,7 +264,35 @@ pub fn decode_box(start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
         return decode_audio_entry_from_stream(&h, start_pos, &body).map_err(|e| wrap(&h, start_pos, e));
     }
     let mut sr = Sr::new(&body);
-    decode_payload(&h, start_pos, &mut sr).map_err(|e| wrap(&h, start_pos, e))
+    let mut b = decode_payload(&h, start_pos, &mut sr).map_err(|e| wrap(&h, start_pos, e))?;
+    if let Box::Mdat(m) = &mut b {
+        // A body read from a stream is an io.ReadAll result, and has the spare room ReadAll leaves.
+        m.go_cap = crate::goalloc::read_all_cap(body.len());
+    }
+    Ok(b)
+}
+
+/// `mp4.DecodeBoxLazyMdat`: like [`decode_box`], but an `mdat` is not read: it keeps only its size, and the
+/// reader is moved past its payload.
+pub fn decode_box_lazy_mdat<R: Read + std::io::Seek>(start_pos: u64, r: &mut R) -> Result<Box, Error> {
+    let h = decode_header(r)?;
+    if &h.name.0 == b"mdat" {
+        let lazy = h.size - h.hdrlen;
+        let m = Mdat {
+            start_pos,
+            data: Vec::new(),
+            large_size: h.hdrlen > BOX_HEADER_SIZE,
+            go_cap: 0,
+            lazy_data_size: lazy,
+        };
+        r.seek(std::io::SeekFrom::Current(lazy as i64))
+            .map_err(|e| Error::Msg(format!("decode box \"mdat\": {e}")))?;
+        return Ok(Box::Mdat(m));
+    }
+    decode_after_header(&h, start_pos, r).map_err(|e| match e {
+        Error::Msg(m) => Error::Msg(m),
+        e => e,
+    })
 }
 
 /// `DecodeHeaderSR`.

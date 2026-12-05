@@ -351,7 +351,7 @@ pub fn decrypt_fragment(
             .mdat_mut()
             .ok_or_else(|| DecryptError::Msg("fragment has no mdat".into()))?;
         decrypt_ranges(
-            &mut mdat.data,
+            mdat,
             &samples.iter().map(|s| s.data.clone()).collect::<Vec<_>>(),
             conn,
             tenc,
@@ -373,12 +373,12 @@ pub fn decrypt_fragment(
     Ok(())
 }
 
-/// Decrypts the samples at `ranges` of `data`, in order, each in place. Ranges that do not overlap are handed to
-/// [`cbcs_decrypt_samples`] as separate slices. Ranges that do (a damaged `trun` can point two samples at the same
-/// bytes) are decrypted one after the other through a copy, so the second sees what the first left, which is what
-/// decrypting aliased slices does in the Go code.
+/// Decrypts the samples at `ranges` of the `mdat`, in order, each in place. Ranges inside the data that do not
+/// overlap go to [`cbcs_decrypt_samples`] as separate slices. Ranges that overlap (a damaged `trun` can point two
+/// samples at the same bytes) or reach past the data into the zeros Go's slice capacity leaves there are decrypted
+/// one after the other through a copy, so a later sample sees what an earlier one left, as aliased slices do.
 fn decrypt_ranges(
-    data: &mut [u8],
+    mdat: &mut bad_apple_mp4::Mdat,
     ranges: &[std::ops::Range<usize>],
     conn: &mut impl Conn,
     tenc: &Tenc,
@@ -387,7 +387,8 @@ fn decrypt_ranges(
     let mut order: Vec<usize> = (0..ranges.len()).collect();
     order.sort_by_key(|&i| ranges[i].start);
     let disjoint = order.windows(2).all(|w| ranges[w[0]].end <= ranges[w[1]].start);
-    if !disjoint {
+    let inside = ranges.iter().all(|r| r.end <= mdat.data.len());
+    if !disjoint || !inside {
         if !sub_samples.is_empty() && sub_samples.len() < ranges.len() {
             return dmsg(format!(
                 "senc has {} subsample entries for {} samples",
@@ -397,15 +398,13 @@ fn decrypt_ranges(
         }
         for (i, r) in ranges.iter().enumerate() {
             let subs: &[SubSamplePattern] = if sub_samples.is_empty() { &[] } else { &sub_samples[i] };
-            let mut tmp = data[r.clone()].to_vec();
-            cbcs_decrypt_sample(&mut tmp, conn, subs, tenc)?;
-            data[r.clone()].copy_from_slice(&tmp);
+            mdat.with_range(r.clone(), |tmp| cbcs_decrypt_sample(tmp, conn, subs, tenc))?;
         }
         return Ok(());
     }
     // Split the data into disjoint slices in file order, then put them back in sample order.
     let mut slices: Vec<Option<&mut [u8]>> = (0..ranges.len()).map(|_| None).collect();
-    let mut rest = data;
+    let mut rest: &mut [u8] = &mut mdat.data;
     let mut consumed = 0usize;
     for &i in &order {
         let r = &ranges[i];

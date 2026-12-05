@@ -180,3 +180,150 @@ fn encryption_boxes_agree_with_go() {
         bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+fn fnv64(b: &[u8]) -> String {
+    let mut h = 14695981039346656037u64;
+    for &c in b {
+        h = (h ^ u64::from(c)).wrapping_mul(1099511628211);
+    }
+    format!("{}:{:x}", b.len(), h)
+}
+
+fn type_hex(b: &Box) -> String {
+    hex(&b.typ().0)
+}
+
+/// Go's `DecodeFile` (normal, lazy `mdat` and start-on-moof) on 1,980 generated files: fragmented ones with
+/// `styp` boxes and stray boxes, progressive ones, with flipped bytes and cuts. The same segments, fragments,
+/// positions, kept `mdat`, lazy sizes and re-encoded bytes.
+#[test]
+fn decode_file_agrees_with_go() {
+    let cases = load("files");
+    assert!(cases.len() >= 1980);
+    let (mut bad, mut ok) = (Vec::new(), 0);
+    for (n, c) in cases.iter().enumerate() {
+        let input = unb64(&c["in"]);
+        let mode = c["mode"].as_str().unwrap();
+        let flags = DecodeFlags {
+            start_on_moof: mode == "moof",
+        };
+        let mut cur = Cursor::new(&input);
+        let got = if mode == "lazy" {
+            decode_file_lazy(&mut cur, flags)
+        } else {
+            decode_file(&mut cur, flags)
+        };
+        let want_err = c["err"].as_bool().unwrap();
+        let mut f = match (got, want_err) {
+            (Ok(f), false) => f,
+            (Err(_), true) => continue,
+            (Ok(_), true) => {
+                bad.push(format!("case {n} ({mode}): go failed, rust decoded"));
+                continue;
+            }
+            (Err(e), false) => {
+                bad.push(format!("case {n} ({mode}): go decoded, rust failed: {e}"));
+                continue;
+            }
+        };
+        let why = (|| -> Option<String> {
+            let want_children: Vec<String> = c["children"]
+                .as_array()
+                .map(|a| a.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+                .unwrap_or_default();
+            let kids: Vec<String> = f.child_types().iter().map(|t| hex(&t.0)).collect();
+            if kids != want_children {
+                return Some(format!("children {kids:?} want {want_children:?}"));
+            }
+            if f.is_fragmented() != c["fragmented"].as_bool().unwrap_or(false)
+                || f.init.is_some() != c["has_init"].as_bool().unwrap_or(false)
+            {
+                return Some("fragmented or init differs".into());
+            }
+            let mdat = f.mdat.as_ref().map_or(-1, |m| (m.size() - m.header_size()) as i64);
+            if mdat
+                != c["mdat"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    .max(if c["mdat"].is_null() { 0 } else { -1 })
+                && !(c["mdat"].is_null() && mdat == 0)
+            {
+                return Some(format!("progressive mdat {mdat} want {}", c["mdat"]));
+            }
+            let want_segs = c["segs"].as_array().cloned().unwrap_or_default();
+            if f.segments.len() != want_segs.len() {
+                return Some(format!("{} segments want {}", f.segments.len(), want_segs.len()));
+            }
+            for (s, w) in f.segments.iter().zip(&want_segs) {
+                if s.styp.is_some() != w["styp"].as_bool().unwrap() || s.start_pos != w["start"].as_u64().unwrap() {
+                    return Some("segment styp or start differs".into());
+                }
+                let wf = w["frags"].as_array().cloned().unwrap_or_default();
+                if s.fragments.len() != wf.len() {
+                    return Some(format!("{} fragments want {}", s.fragments.len(), wf.len()));
+                }
+                for (fr, w) in s.fragments.iter().zip(&wf) {
+                    let kids: Vec<String> = fr.children.iter().map(type_hex).collect();
+                    let want: Vec<String> = w["children"]
+                        .as_array()
+                        .map(|a| a.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+                        .unwrap_or_default();
+                    if fr.start_pos != w["start"].as_u64().unwrap() || kids != want {
+                        return Some(format!("fragment start/children differ: {kids:?} vs {want:?}"));
+                    }
+                    if let Some(m) = fr.mdat()
+                        && m.is_lazy()
+                    {
+                        if m.lazy_data_size != w["lazy"].as_u64().unwrap_or(0) {
+                            return Some("lazy size differs".into());
+                        }
+                        let k = m.lazy_data_size.min(8) as i64;
+                        let peek = m
+                            .read_data(
+                                m.start_pos as i64 + m.header_size() as i64,
+                                k,
+                                Some(&mut Cursor::new(&input)),
+                            )
+                            .map(|b| fnv64(&b))
+                            .ok();
+                        if peek.as_deref() != w["peek"].as_str() {
+                            return Some(format!("lazy read {peek:?} want {}", w["peek"]));
+                        }
+                    }
+                }
+            }
+            None
+        })();
+        if let Some(why) = why {
+            bad.push(format!("case {n} ({mode}): {why}"));
+            continue;
+        }
+        if mode != "lazy" {
+            let mut out = Vec::new();
+            let enc_err = f.encode(&mut out).is_err();
+            if enc_err != c["enc_err"].as_bool().unwrap_or(false)
+                || (!enc_err && fnv64(&out) != c["enc"].as_str().unwrap_or(""))
+            {
+                bad.push(format!("case {n} ({mode}): encoded file differs (rust err {enc_err})"));
+                continue;
+            }
+            let mut tree = Vec::new();
+            if f.encode_box_tree(&mut tree).is_ok()
+                && !c["tree"].is_null()
+                && fnv64(&tree) != c["tree"].as_str().unwrap()
+            {
+                bad.push(format!("case {n} ({mode}): box-tree encoding differs"));
+                continue;
+            }
+        }
+        ok += 1;
+    }
+    assert!(ok > 400, "too few files compared: {ok}");
+    assert!(
+        bad.is_empty(),
+        "{} of {} differ; first ones:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
+}

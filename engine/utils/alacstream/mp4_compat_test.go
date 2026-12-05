@@ -1465,6 +1465,151 @@ func recordLocal(initB, fragB []byte, key []byte) localCase {
 	return c
 }
 
+// ── whole files (DecodeFile) ────────────────────────────────────────────────────────────────
+
+type fileFrag struct {
+	Start    uint64   `json:"start"`
+	Children []string `json:"children"`
+	Lazy     uint64   `json:"lazy,omitempty"`
+	Peek     string   `json:"peek,omitempty"` // ReadData of the first bytes of a lazy mdat
+}
+
+type fileSeg struct {
+	Styp  bool       `json:"styp"`
+	Start uint64     `json:"start"`
+	Frags []fileFrag `json:"frags"`
+}
+
+type fileCase struct {
+	In       string    `json:"in"`
+	Mode     string    `json:"mode"` // normal | lazy | moof
+	Err      bool      `json:"err"`
+	Frag     bool      `json:"fragmented,omitempty"`
+	HasInit  bool      `json:"has_init,omitempty"`
+	Children []string  `json:"children,omitempty"`
+	Mdat     int64     `json:"mdat,omitempty"` // payload size of the progressive mdat kept, or -1
+	Segs     []fileSeg `json:"segs,omitempty"`
+	Enc      string    `json:"enc,omitempty"`
+	EncErr   bool      `json:"enc_err,omitempty"`
+	Tree     string    `json:"tree,omitempty"`
+}
+
+func recordFile(in []byte, mode string) fileCase {
+	c := fileCase{In: base64.StdEncoding.EncodeToString(in), Mode: mode, Mdat: -1}
+	var opts []mp4.Option
+	switch mode {
+	case "lazy":
+		opts = append(opts, mp4.WithDecodeMode(mp4.DecModeLazyMdat))
+	case "moof":
+		opts = append(opts, mp4.WithDecodeFlags(mp4.DecStartOnMoof))
+	}
+	rd := bytes.NewReader(in)
+	var f *mp4.File
+	var err error
+	if safe(func() { f, err = mp4.DecodeFile(rd, opts...) }) || err != nil {
+		c.Err = true
+		return c
+	}
+	c.Frag, c.HasInit = len(f.Segments) > 0 || f.Init != nil, f.Init != nil
+	for _, ch := range f.Children {
+		c.Children = append(c.Children, hex.EncodeToString([]byte(ch.Type())))
+	}
+	if f.Mdat != nil {
+		c.Mdat = int64(f.Mdat.Size() - f.Mdat.HeaderSize())
+	}
+	for _, seg := range f.Segments {
+		fs := fileSeg{Styp: seg.Styp != nil, Start: seg.StartPos}
+		for _, fr := range seg.Fragments {
+			ff := fileFrag{Start: fr.StartPos}
+			for _, ch := range fr.Children {
+				ff.Children = append(ff.Children, hex.EncodeToString([]byte(ch.Type())))
+			}
+			if fr.Mdat != nil && fr.Mdat.IsLazy() {
+				ff.Lazy = fr.Mdat.GetLazyDataSize()
+				n := int64(8)
+				if int64(ff.Lazy) < n {
+					n = int64(ff.Lazy)
+				}
+				if b, err := fr.Mdat.ReadData(int64(fr.Mdat.PayloadAbsoluteOffset()), n, rd); err == nil {
+					ff.Peek = fnv64(b)
+				}
+			}
+			fs.Frags = append(fs.Frags, ff)
+		}
+		c.Segs = append(c.Segs, fs)
+	}
+	if mode != "lazy" {
+		var b bytes.Buffer
+		if safe(func() {
+			if err := f.Encode(&b); err != nil {
+				c.EncErr = true
+			}
+		}) {
+			c.EncErr = true
+		}
+		if !c.EncErr {
+			c.Enc = fnv64(b.Bytes())
+		}
+		var tb bytes.Buffer
+		f.FragEncMode = mp4.EncModeBoxTree
+		if !safe(func() { _ = f.Encode(&tb) }) {
+			c.Tree = fnv64(tb.Bytes())
+		}
+	}
+	return c
+}
+
+// fileStreams are whole files: fragmented ones (an init segment, then fragments, with a styp now and then) and
+// progressive ones (a moov that has samples, and an mdat).
+func fileStreams() [][]byte {
+	r := rand.New(rand.NewSource(20260410))
+	var out [][]byte
+	initBytes := func(progressive bool) []byte {
+		init := mp4.CreateEmptyInit()
+		init.AddEmptyTrack(44100, "audio", "und")
+		if progressive {
+			stbl := init.Moov.Trak.Mdia.Minf.Stbl
+			stbl.Stts.SampleCount = []uint32{3}
+			stbl.Stts.SampleTimeDelta = []uint32{1024}
+		}
+		var b bytes.Buffer
+		if err := init.Encode(&b); err != nil {
+			panic(err)
+		}
+		return b.Bytes()
+	}
+	for i := 0; i < 220; i++ {
+		var s []byte
+		switch r.Intn(4) {
+		case 0: // progressive
+			s = cat(initBytes(true), rawBox("mdat", randPayload(r, 100)))
+			if r.Intn(3) == 0 {
+				s = cat(s, rawBox("mdat", randPayload(r, 100)))
+			}
+		default:
+			s = initBytes(false)
+			for n := 1 + r.Intn(3); n > 0; n-- {
+				if r.Intn(4) == 0 {
+					s = cat(s, rawBox("styp", cat([]byte("cmfs"), be32(0), []byte("dash"))))
+				}
+				s = cat(s, genFragment(r))
+			}
+			if r.Intn(8) == 0 {
+				s = cat(s, rawBox("free", []byte{1}))
+			}
+		}
+		out = append(out, s)
+		if len(s) > 12 {
+			d := append([]byte(nil), s...)
+			if p := r.Intn(len(d)); !growsACount(s, p, byte(r.Intn(256))) {
+				d[p] = byte(r.Intn(256))
+			}
+			out = append(out, d, s[:r.Intn(len(s))])
+		}
+	}
+	return out
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -1544,4 +1689,10 @@ func TestMP4CompatWrite(t *testing.T) {
 		local = append(local, recordLocal(genLocalInit(lr, scheme, video), genLocalFragment(lr), key))
 	}
 	gzJSONL(t, "local", local)
+
+	var files []any
+	for _, b := range fileStreams() {
+		files = append(files, recordFile(b, "normal"), recordFile(b, "lazy"), recordFile(b, "moof"))
+	}
+	gzJSONL(t, "files", files)
 }

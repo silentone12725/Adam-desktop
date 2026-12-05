@@ -8,8 +8,10 @@
 
 mod crypto;
 mod decode;
+mod file;
 mod frag;
 mod framing;
+pub mod goalloc;
 mod init;
 mod leaf;
 mod leaf2;
@@ -20,7 +22,8 @@ pub use crypto::{
     SubSamplePattern, Tenc, USE_SUB_SAMPLE_ENCRYPTION, crypt_sample_cenc, decrypt_fragment, decrypt_init,
     decrypt_sample_cbcs,
 };
-pub use decode::decode_box;
+pub use decode::{decode_box, decode_box_lazy_mdat};
+pub use file::{DecodeFlags, DecodeMode, File, MediaSegment, decode_file, decode_file_lazy};
 pub use frag::{
     Fragment, FullSample, Mfhd, Moof, SYNC_SAMPLE_FLAGS, Sample, TFHD_BASE_DATA_OFFSET_PRESENT,
     TFHD_DEFAULT_BASE_IS_MOOF, TFHD_DEFAULT_SAMPLE_DURATION_PRESENT, TFHD_DEFAULT_SAMPLE_FLAGS_PRESENT,
@@ -28,7 +31,7 @@ pub use frag::{
     TRUN_FIRST_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_COMPOSITION_TIME_OFFSET_PRESENT, TRUN_SAMPLE_DURATION_PRESENT,
     TRUN_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_SIZE_PRESENT, Tfdt, Tfhd, Traf, Trun,
 };
-pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Unknown, decode_header, read_full};
+pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Styp, Unknown, decode_header, read_full};
 pub use init::{
     AudioSampleEntry, InitSegment, Mdhd, Mdia, Minf, Moov, Mvex, Mvhd, Stbl, Stsd, Tkhd, Trak, Trex, create_empty_trak,
     raw_box,
@@ -96,6 +99,7 @@ pub enum Box {
     Ctts(Ctts),
     Mehd(Mehd),
     Visual(VisualSampleEntry),
+    Styp(Styp),
 }
 
 impl Box {
@@ -153,6 +157,7 @@ impl Box {
             Box::Ctts(_) => Fourcc(*b"ctts"),
             Box::Mehd(_) => Fourcc(*b"mehd"),
             Box::Visual(b) => b.name,
+            Box::Styp(_) => Fourcc(*b"styp"),
             Box::EmptyMediaHeader(b) => b.name,
         }
     }
@@ -211,6 +216,7 @@ impl Box {
             Box::Ctts(b) => b.size(),
             Box::Mehd(b) => b.size(),
             Box::Visual(b) => b.size(),
+            Box::Styp(b) => b.size(),
             Box::EmptyMediaHeader(b) => b.size(),
         }
     }
@@ -269,6 +275,7 @@ impl Box {
             Box::Ctts(b) => b.encode(out),
             Box::Mehd(b) => b.encode(out),
             Box::Visual(b) => b.encode(out),
+            Box::Styp(b) => b.encode(out),
             Box::EmptyMediaHeader(b) => b.encode(out),
         }
     }

@@ -1457,12 +1457,13 @@ pub fn decrypt_fragment(frag: &mut crate::Fragment, di: &DecryptInfo, key: &[u8]
                     .map(Vec::as_slice)
                     .ok_or_else(|| Error::Msg("index out of range".into()))?
             };
-            let data = &mut mdat.data[s.data.clone()];
-            if scheme == b"cenc" {
-                crypt_sample_cenc(data, key, &iv, subs)?;
-            } else {
-                decrypt_sample_cbcs(data, key, &iv, subs, &tenc)?;
-            }
+            mdat.with_range(s.data.clone(), |data| {
+                if scheme == b"cenc" {
+                    crypt_sample_cenc(data, key, &iv, subs)
+                } else {
+                    decrypt_sample_cbcs(data, key, &iv, subs, &tenc)
+                }
+            })?;
         }
         removed += frag
             .moof_mut()
