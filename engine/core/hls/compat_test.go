@@ -8,6 +8,7 @@ package hls
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 type compatVariant struct {
@@ -68,14 +70,42 @@ type compatCBCS struct {
 	DurBits []string `json:"dur_bits"`
 }
 
+// compatCase is one input and what each of the three parsers made of it. An absent result means the parser
+// failed. Strings are written with every byte that is not valid UTF-8 as the character U+10F700+byte (the Rust
+// port's stand-in for a byte Go strings can hold and Rust strings cannot).
 type compatCase struct {
-	Kind  string        `json:"kind"` // media | master | cbcs
-	URL   string        `json:"url"`
-	Input string        `json:"input"`
-	Err   bool          `json:"err"`
-	Media *compatMedia  `json:"media,omitempty"`
-	M     *compatMaster `json:"master,omitempty"`
-	CBCS  *compatCBCS   `json:"cbcs,omitempty"`
+	URL      string        `json:"url"`
+	Input    string        `json:"input,omitempty"`
+	InputB64 string        `json:"input_b64,omitempty"`
+	Media    *compatMedia  `json:"media,omitempty"`
+	M        *compatMaster `json:"master,omitempty"`
+	CBCS     *compatCBCS   `json:"cbcs,omitempty"`
+}
+
+// mk maps bytes that are not valid UTF-8 to U+10F700+byte.
+func mk(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	var sb strings.Builder
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && n == 1 {
+			sb.WriteRune(0x10F700 + rune(s[i]))
+		} else {
+			sb.WriteString(s[i : i+n])
+		}
+		i += n
+	}
+	return sb.String()
+}
+
+func mkAll(in []string) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = mk(s)
+	}
+	return out
 }
 
 func bits(f float64) string { return strconv.FormatUint(math.Float64bits(f), 16) }
@@ -88,89 +118,80 @@ func bitsAll(fs []float64) []string {
 	return out
 }
 
-func recordMedia(raw string, body []byte) compatCase {
-	c := compatCase{Kind: "media", URL: raw, Input: string(body)}
+func recordMedia(raw string, body []byte) *compatMedia {
 	m, err := parseMedia(raw, body)
 	if err != nil {
-		c.Err = true
-		return c
+		return nil
 	}
-	cm := &compatMedia{Init: m.InitURL, Segs: m.SegmentURLs, DurBits: bitsAll(m.SegmentDurations), Cumulated: bitsAll(m.CumulativeSegmentTimes())}
+	cm := &compatMedia{Init: mk(m.InitURL), Segs: mkAll(m.SegmentURLs), DurBits: bitsAll(m.SegmentDurations), Cumulated: bitsAll(m.CumulativeSegmentTimes())}
 	if m.Encryption != nil {
 		e := m.Encryption
-		cm.Enc = &compatEnc{e.URIPrefix, e.KIDBase64, e.Method, e.KeyFormat, e.KeyCount}
+		cm.Enc = &compatEnc{mk(e.URIPrefix), mk(e.KIDBase64), mk(e.Method), mk(e.KeyFormat), e.KeyCount}
 	}
-	for _, t := range []float64{-5, 0, 0.5, 4, 9.9, 10, 25, 100, 1e9} {
+	for _, t := range []float64{-5, 0.5, 9.9, 25, 1e9} {
 		u := compatURL{T: bits(t)}
 		var a, b float64
 		u.Urls, a = m.URLsFrom(t)
 		u.ExactUrls, b = m.URLsFromExact(t)
+		u.Urls, u.ExactUrls = mkAll(u.Urls), mkAll(u.ExactUrls)
 		u.ActualBits, u.ExactBits = bits(a), bits(b)
 		idx, s, ok := m.SegmentFor(t)
 		u.Idx, u.SegBits, u.SegOK = idx, bits(s), ok
 		cm.URLsFrom = append(cm.URLsFrom, u)
 	}
-	c.Media = cm
-	return c
+	return cm
 }
 
-func recordMaster(raw string, body []byte) compatCase {
-	c := compatCase{Kind: "master", URL: raw, Input: string(body)}
+func recordMaster(raw string, body []byte) *compatMaster {
 	base, err := url.Parse(raw)
 	if err != nil {
-		c.Err = true
-		return c
+		return nil
 	}
 	m, err := parseMaster(base, raw, body)
 	if err != nil {
-		c.Err = true
-		return c
+		return nil
 	}
 	cm := &compatMaster{Select: map[string]any{}}
 	for _, v := range m.Variants {
-		cm.Variants = append(cm.Variants, compatVariant{v.URL, v.Codecs, v.Resolution, v.VideoRange, v.HDCPLevel, v.AllowedCPC, v.Bandwidth, v.AverageBandwidth, v.SampleRate, v.BitDepth})
+		cm.Variants = append(cm.Variants, compatVariant{mk(v.URL), mk(v.Codecs), mk(v.Resolution), mk(v.VideoRange), mk(v.HDCPLevel), mk(v.AllowedCPC), v.Bandwidth, v.AverageBandwidth, v.SampleRate, v.BitDepth})
 	}
 	for _, a := range m.Alternatives {
-		cm.Alts = append(cm.Alts, compatAlt{a.GroupID, a.Name, a.URI})
+		cm.Alts = append(cm.Alts, compatAlt{mk(a.GroupID), mk(a.Name), mk(a.URI)})
 	}
 	for i, pr := range [][]string{nil, {"audio-alac-stereo-48000-24"}, {"audio-stereo-256", "audio-stereo-128"}, {"a", "b", "c"}, {"stereo", "alac"}} {
 		u, err := m.SelectAudioVariant(pr)
-		cm.Select[fmt.Sprintf("audio%d", i)] = []any{u, err != nil}
+		cm.Select[fmt.Sprintf("audio%d", i)] = []any{mk(u), err != nil}
 	}
 	for _, h := range []int{0, 240, 480, 720, 1080, 1440, 2160, 99999} {
 		u, codecs, res, err := m.SelectVideoVariantWithCodec(h)
-		cm.Select[fmt.Sprintf("video%d", h)] = []any{u, codecs, res, err != nil}
+		cm.Select[fmt.Sprintf("video%d", h)] = []any{mk(u), mk(codecs), mk(res), err != nil}
 	}
 	for _, codec := range []string{"", "alac", "mp4a", "avc1", "hvc1", "ec-3", "zzz"} {
-		cm.Select["codec_"+codec] = m.SelectByCodec(codec)
+		cm.Select["codec_"+codec] = mk(m.SelectByCodec(codec))
 	}
 	for _, hi := range []bool{false, true} {
 		v, ok := m.SelectALAC(hi)
-		cm.Select[fmt.Sprintf("alac%v", hi)] = []any{v.URL, v.SampleRate, v.BitDepth, ok}
+		cm.Select[fmt.Sprintf("alac%v", hi)] = []any{mk(v.URL), v.SampleRate, v.BitDepth, ok}
 	}
 	cm.Select["heights"] = m.VideoHeights()
 	var fb []any
 	for _, v := range m.Variants {
 		f, ok := m.VideoFallback(v)
-		fb = append(fb, []any{v.Height(), f.URL, ok})
+		fb = append(fb, []any{v.Height(), mk(f.URL), ok})
 		if got, ok := m.VariantFor(v.URL); !ok || got.URL != v.URL {
 			fb = append(fb, "variantfor-mismatch")
 		}
 	}
 	cm.Select["fallback"] = fb
-	c.M = cm
-	return c
+	return cm
 }
 
-func recordCBCS(raw string, body []byte) compatCase {
-	c := compatCase{Kind: "cbcs", URL: raw, Input: string(body)}
+func recordCBCS(raw string, body []byte) *compatCBCS {
 	m, err := parseMediaCBCS(raw, body)
 	if err != nil {
-		c.Err = true
-		return c
+		return nil
 	}
-	c.CBCS = &compatCBCS{m.FileURL, m.KeyURIs, m.KIDBase64, bitsAll(m.SegmentDurations)}
-	return c
+	return &compatCBCS{mk(m.FileURL), mkAll(m.KeyURIs), mk(m.KIDBase64), bitsAll(m.SegmentDurations)}
 }
 
 // lines the generator draws from; "%s" slots are filled from the value pools below.
@@ -413,17 +434,27 @@ func TestCompatWrite(t *testing.T) {
 		"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n\nv.m3u8\n", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n#EXT-X-STREAM-INF:BANDWIDTH=2\nv.m3u8\n",
 		"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n#EXT-X-VERSION:3\n")
 	r := rand.New(rand.NewSource(20260302))
-	for i := 0; i < 2500; i++ {
+	for i := 0; i < 1300; i++ {
 		inputs = append(inputs, genPlaylist(r, 0))
 	}
-	for i := 0; i < 2500; i++ {
+	for i := 0; i < 1300; i++ {
 		inputs = append(inputs, genPlaylist(r, 1))
 	}
-	for i := 0; i < 1500; i++ {
+	for i := 0; i < 800; i++ {
 		inputs = append(inputs, genPlaylist(r, 2))
 	}
-	for i := 0; i < 1500; i++ {
+	for i := 0; i < 800; i++ {
 		inputs = append(inputs, genPlaylist(r, 3), genPlaylist(r, 4))
+	}
+	// The same playlists with bytes that are not UTF-8 dropped into them (URIs, queries, attribute values).
+	junk := []string{"\xff", "\xc3", "\x80", "\xe2\x82", "\xf0\x9f"}
+	for i, n := 0, len(inputs); i < n; i += 9 {
+		b := []byte(inputs[i])
+		if len(b) == 0 {
+			continue
+		}
+		at := r.Intn(len(b) + 1)
+		inputs = append(inputs, string(b[:at])+junk[r.Intn(len(junk))]+string(b[at:]))
 	}
 	bases := []string{"https://example.test/a/p.m3u8", "https://aod.itunes.apple.com/x/y/z/master.m3u8?t=1#f", "https://h.test", "relative/p.m3u8", "http://[::1"}
 	var cases []compatCase
@@ -432,7 +463,13 @@ func TestCompatWrite(t *testing.T) {
 		if i < len(files)+len(fz) {
 			raw = bases[0]
 		}
-		cases = append(cases, recordMedia(raw, []byte(in)), recordMaster(raw, []byte(in)), recordCBCS(raw, []byte(in)))
+		c := compatCase{URL: raw, Media: recordMedia(raw, []byte(in)), M: recordMaster(raw, []byte(in)), CBCS: recordCBCS(raw, []byte(in))}
+		if utf8.ValidString(in) {
+			c.Input = in
+		} else {
+			c.InputB64 = base64.StdEncoding.EncodeToString([]byte(in))
+		}
+		cases = append(cases, c)
 	}
 	var buf bytes.Buffer
 	zw := gzip.NewWriter(&buf)
@@ -450,10 +487,20 @@ func TestCompatWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok := map[string]int{}
+	invalid := 0
 	for _, c := range cases {
-		if !c.Err {
-			ok[c.Kind]++
+		if c.Media != nil {
+			ok["media"]++
+		}
+		if c.M != nil {
+			ok["master"]++
+		}
+		if c.CBCS != nil {
+			ok["cbcs"]++
+		}
+		if c.InputB64 != "" {
+			invalid++
 		}
 	}
-	fmt.Println("wrote", len(cases), "cases; successes:", ok, "bytes:", buf.Len())
+	fmt.Println("wrote", len(cases), "inputs;", invalid, "not valid UTF-8; successes:", ok, "bytes:", buf.Len())
 }

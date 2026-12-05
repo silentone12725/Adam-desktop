@@ -5,6 +5,8 @@ package m3u8safe
 // the Rust port (engine-rs/crates/core, goparse) must agree on every case.
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -90,8 +92,20 @@ func TestScanCompatWrite(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "goparse"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "goparse", "cases.json"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "goparse", "cases.json.gz"), gz(t, data), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println("wrote", len(cases), "cases")
+}
+
+func gz(t *testing.T, data []byte) []byte {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

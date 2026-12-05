@@ -3,9 +3,9 @@ use crate::safehttp::redact_url;
 use serde_json::Value;
 
 fn cases() -> Vec<Value> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/compat/url/cases.json");
-    let data = std::fs::read(path).expect("fixture written by internal/safehttp TestURLCompatWrite");
-    serde_json::from_slice(&data).unwrap()
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/compat/url/cases.json.gz");
+    let f = std::fs::File::open(path).expect("fixture written by internal/safehttp TestURLCompatWrite");
+    serde_json::from_reader(flate2::read::GzDecoder::new(f)).unwrap()
 }
 
 /// Every case Go recorded: parse then String, resolve against a base, and RedactURL.

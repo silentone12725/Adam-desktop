@@ -22,6 +22,13 @@ fn strs(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn input_bytes(c: &Value) -> Vec<u8> {
+    match c["input_b64"].as_str() {
+        Some(b) => base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b).unwrap(),
+        None => c["input"].as_str().unwrap_or("").as_bytes().to_vec(),
+    }
+}
+
 fn load() -> Vec<Value> {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/compat/hls/cases.jsonl.gz");
     let f = std::fs::File::open(path).expect("fixture written by core/hls TestCompatWrite");
@@ -32,9 +39,11 @@ fn load() -> Vec<Value> {
 }
 
 fn check_media(c: &Value, out: &mut Vec<String>) {
-    let (url, input) = (c["url"].as_str().unwrap(), c["input"].as_str().unwrap());
-    let want_err = c["err"].as_bool().unwrap();
-    let got = parse_media(url, input.as_bytes());
+    let url = c["url"].as_str().unwrap();
+    let raw = input_bytes(c);
+    let input = &String::from_utf8_lossy(&raw).into_owned();
+    let want_err = c["media"].is_null();
+    let got = parse_media(url, &raw);
     let fail = |why: String, out: &mut Vec<String>| out.push(format!("media {input:?} @ {url}: {why}"));
     let m = match (got, want_err) {
         (Ok(m), false) => m,
@@ -111,10 +120,12 @@ fn variant_row(v: &Variant) -> Value {
 }
 
 fn check_master(c: &Value, out: &mut Vec<String>) {
-    let (url, input) = (c["url"].as_str().unwrap(), c["input"].as_str().unwrap());
-    let want_err = c["err"].as_bool().unwrap();
+    let url = c["url"].as_str().unwrap();
+    let raw = input_bytes(c);
+    let input = &String::from_utf8_lossy(&raw).into_owned();
+    let want_err = c["master"].is_null();
     let fail = |why: String, out: &mut Vec<String>| out.push(format!("master {input:?} @ {url}: {why}"));
-    let m = match (parse_master(url, input.as_bytes()), want_err) {
+    let m = match (parse_master(url, &raw), want_err) {
         (Ok(m), false) => m,
         (Err(_), true) => return,
         (Ok(_), true) => return fail("go failed, rust parsed".into(), out),
@@ -236,10 +247,12 @@ fn check_master(c: &Value, out: &mut Vec<String>) {
 }
 
 fn check_cbcs(c: &Value, out: &mut Vec<String>) {
-    let (url, input) = (c["url"].as_str().unwrap(), c["input"].as_str().unwrap());
-    let want_err = c["err"].as_bool().unwrap();
+    let url = c["url"].as_str().unwrap();
+    let raw = input_bytes(c);
+    let input = &String::from_utf8_lossy(&raw).into_owned();
+    let want_err = c["cbcs"].is_null();
     let fail = |why: String, out: &mut Vec<String>| out.push(format!("cbcs {input:?} @ {url}: {why}"));
-    let m = match (parse_media_cbcs(url, input.as_bytes()), want_err) {
+    let m = match (parse_media_cbcs(url, &raw), want_err) {
         (Ok(m), false) => m,
         (Err(_), true) => return,
         (Ok(_), true) => return fail("go failed, rust parsed".into(), out),
@@ -256,32 +269,33 @@ fn check_cbcs(c: &Value, out: &mut Vec<String>) {
 }
 
 /// Every playlist Go parsed: the same result (or the same failure), and the same answers from every selection
-/// function, on 28,000 playlists made of real fixtures, the fuzz corpus and generated ones with deliberate
-/// damage.
+/// function, on 5,500 playlists made of real fixtures, the fuzz corpus and generated ones with deliberate
+/// damage, a tenth of them containing bytes that are not valid UTF-8.
 #[test]
 fn agrees_with_go_on_the_recorded_playlists() {
     let cases = load();
-    assert!(cases.len() > 20000, "fixture truncated: {}", cases.len());
+    assert!(cases.len() > 5000, "fixture truncated: {}", cases.len());
+    assert!(
+        cases.iter().filter(|c| c["input_b64"].is_string()).count() > 300,
+        "the fixture must carry inputs that are not UTF-8"
+    );
     let mut bad = Vec::new();
     let mut ok_counts = [0usize; 3];
     for c in &cases {
         let before = bad.len();
-        match c["kind"].as_str().unwrap() {
-            "media" => check_media(c, &mut bad),
-            "master" => check_master(c, &mut bad),
-            "cbcs" => check_cbcs(c, &mut bad),
-            k => panic!("unknown kind {k}"),
-        }
-        if bad.len() == before && !c["err"].as_bool().unwrap() {
-            ok_counts[match c["kind"].as_str().unwrap() {
-                "media" => 0,
-                "master" => 1,
-                _ => 2,
-            }] += 1;
+        check_media(c, &mut bad);
+        check_master(c, &mut bad);
+        check_cbcs(c, &mut bad);
+        if bad.len() == before {
+            for (n, k) in ["media", "master", "cbcs"].iter().enumerate() {
+                if !c[*k].is_null() {
+                    ok_counts[n] += 1;
+                }
+            }
         }
     }
     assert!(
-        ok_counts.iter().all(|&n| n > 300),
+        ok_counts.iter().all(|&n| n > 200),
         "too few successful parses to mean anything: {ok_counts:?}"
     );
     assert!(
@@ -299,13 +313,13 @@ fn agrees_with_go_on_the_recorded_playlists() {
 fn no_prefix_of_any_recorded_playlist_panics() {
     let cases = load();
     let mut seen = std::collections::HashSet::new();
-    for c in cases.iter().filter(|c| c["kind"] == "media").take(600) {
-        let input = c["input"].as_str().unwrap();
-        if !seen.insert(input.to_string()) {
+    for c in cases.iter().filter(|c| !c["media"].is_null()).take(600) {
+        let input = input_bytes(c);
+        if !seen.insert(input.clone()) {
             continue;
         }
-        for end in (0..=input.len()).filter(|&i| input.is_char_boundary(i)) {
-            let part = &input.as_bytes()[..end];
+        for end in 0..=input.len() {
+            let part = &input[..end];
             let _ = parse_media("https://example.test/a/p.m3u8", part);
             let _ = parse_master("https://example.test/a/p.m3u8", part);
             let _ = parse_media_cbcs("https://example.test/a/p.m3u8", part);

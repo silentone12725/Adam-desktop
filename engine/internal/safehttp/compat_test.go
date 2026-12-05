@@ -6,6 +6,8 @@ package safehttp
 //	ADAM_COMPAT_WRITE=<dir> go test ./internal/safehttp -run TestURLCompatWrite
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -89,7 +91,7 @@ func TestURLCompatWrite(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "url"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "url", "cases.json"), data, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "url", "cases.json.gz"), gz(t, data), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println("wrote", len(cases), "cases")
@@ -97,4 +99,16 @@ func TestURLCompatWrite(t *testing.T) {
 
 func cases2(in string) []urlCase {
 	return []urlCase{{Kind: "redact", In: in, Out: RedactURL(in)}}
+}
+
+func gz(t *testing.T, data []byte) []byte {
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	if _, err := w.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

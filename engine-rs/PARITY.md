@@ -45,7 +45,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/m3u8safe | 3 | 0 | 2 | 1 | 0 |
 | engine/internal/pq | 10 | 0 | 10 | 0 | 0 |
 | engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
-| engine/internal/safehttp | 5 | 3 | 1 | 1 | 0 |
+| engine/internal/safehttp | 5 | 0 | 4 | 1 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
 | engine/utils/aacstream | 87 | 87 | 0 | 0 | 0 |
 | engine/utils/aacstream/cdm | 21 | 21 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 11 | 11 | 0 | 0 | 0 |
 | engine/utils/lyrics | 21 | 21 | 0 | 0 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1051 | 927 | 110 | 8 | 6 |
+| **all** | 1051 | 924 | 113 | 8 | 6 |
 
 ## Ledger
 
@@ -727,10 +727,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/ffmpeg | TestStreamWithoutFFmpegOnPath | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:210 |  | open |  |  |
 | engine/core/ffmpeg | TestWavSampleRate | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:292 |  | open |  |  |
 | engine/core/ffmpeg | TestWriteStereoWAVHeaderAndData | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:255 |  | open |  |  |
-| engine/core/hls | BenchmarkOpenMaster | Benchmark | engine/core/hls/hls_test.go:424 | benchmark | inapplicable |  |  |
-| engine/core/hls | BenchmarkOpenMedia | Benchmark | engine/core/hls/hls_test.go:439 | benchmark | inapplicable |  |  |
-| engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 | see FuzzParseMedia | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
-| engine/core/hls | FuzzParseMedia | Fuzz | engine/core/hls/hls_fuzz_test.go:8 | Rust has no coverage-guided fuzzer yet: the Go seeds and corpus entry run as a test, and every prefix of 600 recorded playlists is parsed without a panic; a cargo-fuzz target is part of the parity gate (Phase 7) | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
+| engine/core/hls | BenchmarkOpenMaster | Benchmark | engine/core/hls/hls_test.go:424 | benchmark | inapplicable |  | benchmark |
+| engine/core/hls | BenchmarkOpenMedia | Benchmark | engine/core/hls/hls_test.go:439 | benchmark | inapplicable |  | benchmark |
+| engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 | cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_master.rs, seeded the same way (about 520,000 runs, no crash); it also runs the selection functions on whatever parses | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
+| engine/core/hls | FuzzParseMedia | Fuzz | engine/core/hls/hls_fuzz_test.go:8 | cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_media.rs, seeded with the Go seeds and the playlist fixtures (about 470,000 runs, no crash); the seeds and every prefix of 600 recorded playlists also run as ordinary tests | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
 | engine/core/hls | TestCPCSummary | Test | engine/core/hls/hdcp_test.go:61 |  | ported | go_tests::cpc_summary_names_the_key_systems |  |
 | engine/core/hls | TestCompatWrite | Test | engine/core/hls/compat_test.go:387 | Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each | covered-by-another-test | tests::agrees_with_go_on_the_recorded_playlists |  |
 | engine/core/hls | TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery | Test | engine/core/hls/hls_test.go:379 |  | ported | go_tests::filter_keeps_streaming_key_delivery |  |
@@ -933,9 +933,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/ring | TestBuffer_RecordAndSnapshot | Test | engine/internal/ring/ring_test.go:17 |  | ported | ring::tests::record_and_snapshot |  |
 | engine/internal/ring | TestBuffer_Stats | Test | engine/internal/ring/ring_test.go:51 |  | ported | ring::tests::stats |  |
 | engine/internal/ring | TestBuffer_Wraps | Test | engine/internal/ring/ring_test.go:33 |  | ported | ring::tests::wraps |  |
-| engine/internal/safehttp | TestCheckRedirectRefusesDowngradeAndLoops | Test | engine/internal/safehttp/safehttp_test.go:37 |  | open |  |  |
-| engine/internal/safehttp | TestCheckRedirectStripsTokensOnHostChange | Test | engine/internal/safehttp/safehttp_test.go:19 |  | open |  |  |
-| engine/internal/safehttp | TestClientEndToEndStripsToken | Test | engine/internal/safehttp/safehttp_test.go:52 |  | open |  |  |
+| engine/internal/safehttp | TestCheckRedirectRefusesDowngradeAndLoops | Test | engine/internal/safehttp/safehttp_test.go:37 |  | ported | safehttp::tests::a_downgrade_and_a_loop_are_refused |  |
+| engine/internal/safehttp | TestCheckRedirectStripsTokensOnHostChange | Test | engine/internal/safehttp/safehttp_test.go:19 |  | ported | safehttp::tests::tokens_are_stripped_when_the_host_changes_and_kept_when_it_does_not |  |
+| engine/internal/safehttp | TestClientEndToEndStripsToken | Test | engine/internal/safehttp/safehttp_test.go:52 | Runs against two local servers through adam-http's client | ported | tests::a_cross_host_redirect_does_not_carry_the_token |  |
 | engine/internal/safehttp | TestRedactURL | Test | engine/internal/safehttp/safehttp_test.go:9 |  | ported | safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url |  |
 | engine/internal/safehttp | TestURLCompatWrite | Test | engine/internal/safehttp/compat_test.go:53 | Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each | covered-by-another-test | gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus |  |
 | engine/internal/vlog | TestPrintfFormatsAndReportsTheCaller | Test | engine/internal/vlog/vlog_test.go:29 |  | open |  |  |

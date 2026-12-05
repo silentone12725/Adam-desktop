@@ -223,3 +223,8 @@ drm/tests/tlsver_test
 
 # Wrangler local cache
 /telemetry-worker/.wrangler/
+
+# cargo-fuzz (needs nightly): its build output and any crash it finds
+fuzz/target/
+fuzz/artifacts/
+fuzz/Cargo.lock

@@ -13,8 +13,12 @@ fn same_float(go_bits: &str, rust: f64) -> bool {
 
 #[test]
 fn agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/compat/goparse/cases.json");
-    let cases: Vec<Value> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/compat/goparse/cases.json.gz"
+    );
+    let f = std::fs::File::open(path).expect("fixture written by internal/m3u8safe TestScanCompatWrite");
+    let cases: Vec<Value> = serde_json::from_reader(flate2::read::GzDecoder::new(f)).unwrap();
     let mut bad = Vec::new();
     for c in &cases {
         let (func, input) = (c["fn"].as_str().unwrap(), c["in"].as_str().unwrap());

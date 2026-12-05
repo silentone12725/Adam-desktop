@@ -296,7 +296,7 @@ def cmd_check(a):
 
 
 def cmd_apply(a):
-    """Applies engine-rs/parity/ported.tsv (package, test, status, rust_tests, behaviour) to the ledger."""
+    """Applies engine-rs/parity/ported.tsv (package, test, status, rust_tests, behaviour[, reason]) to the ledger."""
     with open(a.ledger, encoding="utf-8") as f:
         rows, _ = parse_ledger(f.read())
     by = {(r["package"], r["test"]): r for r in rows}
@@ -306,7 +306,7 @@ def cmd_apply(a):
             ln = ln.rstrip("\n")
             if not ln or ln.startswith("#"):
                 continue
-            c = (ln.split("\t") + [""] * 5)[:5]
+            c = (ln.split("\t") + [""] * 6)[:6]
             r = by.get((c[0], c[1]))
             if r is None:
                 print("error: no ledger row for %s %s" % (c[0], c[1]), file=sys.stderr)
@@ -314,6 +314,8 @@ def cmd_apply(a):
             r["status"], r["rust_tests"] = c[2], c[3]
             if c[4]:
                 r["behaviour"] = clean(c[4])
+            if c[5]:
+                r["reason"] = c[5]
             if r["status"] != "open" and r["reason"].startswith(HINT):
                 r["reason"] = ""
             n += 1

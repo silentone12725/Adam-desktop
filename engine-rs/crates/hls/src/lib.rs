@@ -5,8 +5,8 @@
 //! resolved with [`bad_apple_core::gourl`], a port of Go's `net/url`: the engine's behaviour on odd playlists is
 //! whatever those two do, so the port reproduces them rather than the specifications.
 //!
-//! Known narrowing: a playlist that is not valid UTF-8 is an error here (Go would carry the bytes through).
-//! Apple's CDN does not send one.
+//! A playlist that is not valid UTF-8 is parsed like Go parses it, with each stray byte carried as U+10F700+byte
+//! (see [`bad_apple_core::gourl::bytes_to_string`]) so it can sit in a Rust string and come out as the same bytes.
 
 pub mod m3u8;
 
@@ -20,19 +20,9 @@ use bad_apple_core::gourl::{self, Url};
 use bad_apple_core::safehttp::redact_url;
 use bad_apple_core::vlog;
 
-// ─── HTTP ────────────────────────────────────────────────────────────────────
+// ─── HTTP ───────────────────────────────────────────────────────────────────────────────────
 
-/// What a playlist fetch needs from an HTTP client: a status and a body.
-pub struct HttpResponse {
-    pub status: u16,
-    pub body: Box<dyn Read + Send>,
-}
-
-/// The HTTP client the playlist functions use. The real one (15 s timeout, the `safehttp` redirect policy) is
-/// supplied by the server; tests use fixtures.
-pub trait HttpGet: Send + Sync {
-    fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse>;
-}
+pub use bad_apple_http::{Client, HttpGet, HttpResponse};
 
 /// A playlist may be at most 1 MiB. Reading one byte past it tells a playlist that is too large from one that
 /// ends there: cutting it off silently would parse as a shorter track instead of failing.
@@ -63,8 +53,8 @@ fn auth_headers<'a>(token: &'a str, mut_: &'a str) -> [(&'static str, String); 3
     ]
 }
 
-fn text(body: &[u8]) -> Result<&str> {
-    std::str::from_utf8(body).map_err(|_| anyhow!("m3u8 decode: playlist is not valid UTF-8"))
+fn text(body: &[u8]) -> String {
+    gourl::bytes_to_string(body)
 }
 
 // ─── Master playlist ─────────────────────────────────────────────────────────
@@ -508,7 +498,8 @@ fn resolve(base: &Url, reference: &str) -> Option<String> {
 /// Parses a master playlist. A media playlist comes back as a one-variant master.
 pub fn parse_master(raw_url: &str, body: &[u8]) -> Result<Master> {
     let base = gourl::parse(raw_url).map_err(|e| anyhow!("parse {raw_url:?}: {e}"))?;
-    let body = text(body)?;
+    let body = text(body);
+    let body = body.as_str();
     let pl = m3u8::decode(body).map_err(|e| anyhow!("m3u8 decode: {e}"))?;
     let pl = match pl {
         m3u8::Playlist::Media(_) => {
@@ -750,7 +741,7 @@ fn distinct_key_uris(pl: &m3u8::MediaPlaylist) -> usize {
 /// Parses a media playlist.
 pub fn parse_media(raw_url: &str, body: &[u8]) -> Result<Media> {
     let base = gourl::parse(raw_url).map_err(|e| anyhow!("parse {raw_url:?}: {e}"))?;
-    let pl = match m3u8::decode(text(body)?).map_err(|e| anyhow!("m3u8 decode: {e}"))? {
+    let pl = match m3u8::decode(&text(body)).map_err(|e| anyhow!("m3u8 decode: {e}"))? {
         m3u8::Playlist::Media(p) => p,
         m3u8::Playlist::Master(_) => bail!("expected media playlist at {}", redact_url(raw_url)),
     };
@@ -854,7 +845,7 @@ pub fn filter_streaming_key_delivery(body: &str) -> String {
 /// downloads a single fMP4 file.
 pub fn parse_media_cbcs(raw_url: &str, body: &[u8]) -> Result<CbcsMedia> {
     let base = gourl::parse(raw_url).map_err(|e| anyhow!("parse {raw_url:?}: {e}"))?;
-    let filtered = filter_streaming_key_delivery(text(body)?);
+    let filtered = filter_streaming_key_delivery(&text(body));
     let pl = match m3u8::decode(&filtered).map_err(|e| anyhow!("m3u8 decode: {e}"))? {
         m3u8::Playlist::Media(p) => p,
         m3u8::Playlist::Master(_) => bail!("expected media playlist at {}", redact_url(raw_url)),

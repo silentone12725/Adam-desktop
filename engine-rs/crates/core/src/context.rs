@@ -159,6 +159,11 @@ impl Context {
         self.err().map_or(Ok(()), Err)
     }
 
+    /// The earliest deadline of this context and its parents, if any.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.earliest_deadline()
+    }
+
     fn earliest_deadline(&self) -> Option<Instant> {
         let mut best: Option<Instant> = None;
         let mut cur = Some(self);

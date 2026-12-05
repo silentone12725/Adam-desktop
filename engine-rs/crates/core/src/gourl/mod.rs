@@ -3,14 +3,66 @@
 //! The engine hands URLs from Apple's playlists to Go's resolver, and the result is compared byte for byte
 //! with later requests and cache keys, so the WHATWG `url` crate (which normalises differently) is not used.
 //! Fields are byte strings because Go strings are: `%ff` in a path unescapes to a lone byte, and only
-//! `String()` (which escapes it again) is ever shown. Input is `&str`, so a URL that is not UTF-8 is not
-//! representable; that is the one deliberate narrowing and callers reject such playlists up front.
+//! `String()` (which escapes it again) is ever shown.
+//!
+//! A Go string can hold bytes that are not UTF-8 and a Rust `String` cannot, so such a byte `b` travels as the
+//! character U+10F700+`b` (see [`bytes_to_string`] and [`string_to_bytes`]). Input made of valid UTF-8 never
+//! sees the mapping, except that a real character in U+10F780..U+10F7FF would be read as a byte.
 
 mod table;
+
+use std::borrow::Cow;
 
 use table::TABLE;
 
 type B = Vec<u8>;
+
+const MARK_BASE: u32 = 0x10F700;
+
+/// A byte string as a Rust string: valid UTF-8 as it is, each byte that is not part of a valid sequence as
+/// U+10F700+byte.
+pub fn bytes_to_string(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len());
+    let mut rest = b;
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(s) => {
+                out.push_str(s);
+                return out;
+            }
+            Err(e) => {
+                let (good, bad) = rest.split_at(e.valid_up_to());
+                out.push_str(std::str::from_utf8(good).unwrap_or(""));
+                let n = e.error_len().unwrap_or(bad.len());
+                for &c in &bad[..n] {
+                    out.push(char::from_u32(MARK_BASE + u32::from(c)).unwrap_or('\u{fffd}'));
+                }
+                rest = &bad[n..];
+            }
+        }
+    }
+}
+
+/// The inverse of [`bytes_to_string`].
+pub fn string_to_bytes(s: &str) -> Cow<'_, [u8]> {
+    if !s
+        .chars()
+        .any(|c| (MARK_BASE + 0x80..=MARK_BASE + 0xFF).contains(&(c as u32)))
+    {
+        return Cow::Borrowed(s.as_bytes());
+    }
+    let mut out = Vec::with_capacity(s.len());
+    let mut buf = [0u8; 4];
+    for c in s.chars() {
+        let v = c as u32;
+        if (MARK_BASE + 0x80..=MARK_BASE + 0xFF).contains(&v) {
+            out.push((v - MARK_BASE) as u8);
+        } else {
+            out.extend(c.encode_utf8(&mut buf).as_bytes());
+        }
+    }
+    Cow::Owned(out)
+}
 
 const PATH: u8 = 1;
 const HOST: u8 = 4;
@@ -208,7 +260,7 @@ fn get_scheme(raw: &[u8]) -> Result<(&[u8], &[u8]), UrlError> {
 
 /// Go's `url.Parse`.
 pub fn parse(raw: &str) -> Result<Url, UrlError> {
-    let raw = raw.as_bytes();
+    let raw = &*string_to_bytes(raw);
     let (u, frag) = match find(raw, b'#') {
         Some(i) => (&raw[..i], &raw[i + 1..]),
         None => (raw, &raw[raw.len()..]),
@@ -486,12 +538,22 @@ impl Url {
             buf.push(b'#');
             buf.extend(self.escaped_fragment());
         }
-        String::from_utf8_lossy(&buf).into_owned()
+        bytes_to_string(&buf)
     }
 
-    /// The decoded path (Go's `URL.Path`), lossy if it holds a byte that is not UTF-8.
+    /// The scheme, lower case.
+    pub fn scheme(&self) -> String {
+        bytes_to_string(&self.scheme)
+    }
+
+    /// The host with its port, as Go's `URL.Host` holds it.
+    pub fn host(&self) -> String {
+        bytes_to_string(&self.host)
+    }
+
+    /// The decoded path (Go's `URL.Path`).
     pub fn path(&self) -> String {
-        String::from_utf8_lossy(&self.path).into_owned()
+        bytes_to_string(&self.path)
     }
 
     /// The URL with its query, fragment and credentials removed, as `safehttp.RedactURL` shows it.

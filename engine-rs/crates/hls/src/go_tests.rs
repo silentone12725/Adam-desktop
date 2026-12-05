@@ -771,6 +771,13 @@ fn auth_variants_send_the_apple_headers() {
 }
 
 #[test]
-fn input_is_a_known_narrowing_invalid_utf8_is_an_error() {
-    assert!(parse_media("https://example.test/p.m3u8", b"#EXTM3U\n#EXTINF:1,\n\xff.mp4\n").is_err());
+fn bytes_that_are_not_utf8_are_carried_through_like_go_carries_them() {
+    // A stray 0xff in a segment name: Go percent-encodes it in the path; in the query it stays a raw byte.
+    let body = b"#EXTM3U\n#EXTINF:1,\na\xff.mp4\n#EXTINF:1,\nb.mp4?x=\xc3\n";
+    let m = parse_media("https://example.test/p.m3u8", body).unwrap();
+    assert_eq!(m.segment_urls[0], "https://example.test/a%FF.mp4");
+    assert_eq!(
+        gourl::string_to_bytes(&m.segment_urls[1]).as_ref(),
+        b"https://example.test/b.mp4?x=\xc3"
+    );
 }

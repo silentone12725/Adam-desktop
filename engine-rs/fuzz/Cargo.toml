@@ -1,0 +1,27 @@
+[package]
+name = "bad-apple-engine-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+bad-apple-hls = { path = "../crates/hls" }
+
+# Not part of the engine workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "parse_media"
+path = "fuzz_targets/parse_media.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "parse_master"
+path = "fuzz_targets/parse_master.rs"
+test = false
+doc = false

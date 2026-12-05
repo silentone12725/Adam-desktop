@@ -1,4 +1,4 @@
-# package	test	status	rust_tests	behaviour
+# package	test	status	rust_tests	behaviour	reason (optional)
 engine/internal/ring	TestBuffer_EmptySnapshot	ported	ring::tests::empty_snapshot	
 engine/internal/ring	TestBuffer_RecordAndSnapshot	ported	ring::tests::record_and_snapshot	
 engine/internal/ring	TestBuffer_Wraps	ported	ring::tests::wraps	
@@ -109,13 +109,16 @@ engine/core/hls	TestParseMasterKeepsAllowedCPC	ported	go_tests::parse_master_kee
 engine/core/hls	TestCPCSummary	ported	go_tests::cpc_summary_names_the_key_systems	
 engine/core/hls	TestParseMediaRecordsKeyInfo	ported	go_tests::parse_media_records_key_info	
 engine/core/hls	TestMasterVariantFor	ported	go_tests::master_variant_for	
-engine/core/hls	FuzzParseMedia	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	Rust has no coverage-guided fuzzer yet: the Go seeds and corpus entry run as a test, and every prefix of 600 recorded playlists is parsed without a panic; a cargo-fuzz target is part of the parity gate (Phase 7)
-engine/core/hls	FuzzParseMaster	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	see FuzzParseMedia
-engine/core/hls	BenchmarkOpenMaster	inapplicable		benchmark
-engine/core/hls	BenchmarkOpenMedia	inapplicable		benchmark
+engine/core/hls	FuzzParseMedia	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_media.rs, seeded with the Go seeds and the playlist fixtures (about 470,000 runs, no crash); the seeds and every prefix of 600 recorded playlists also run as ordinary tests
+engine/core/hls	FuzzParseMaster	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_master.rs, seeded the same way (about 520,000 runs, no crash); it also runs the selection functions on whatever parses
+engine/core/hls	BenchmarkOpenMaster	inapplicable			benchmark
+engine/core/hls	BenchmarkOpenMedia	inapplicable			benchmark
 engine/core/hls	TestCompatWrite	covered-by-another-test	tests::agrees_with_go_on_the_recorded_playlists	Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each
 engine/internal/m3u8safe	TestDecodeFromMalformedMapDoesNotPanic	ported	m3u8::tests::a_malformed_map_is_an_error_not_a_panic	
 engine/internal/m3u8safe	TestDecodeFromValid	ported	m3u8::tests::decodes_a_valid_playlist	
 engine/internal/m3u8safe	TestScanCompatWrite	covered-by-another-test	goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus	Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each
 engine/internal/safehttp	TestRedactURL	ported	safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url	
 engine/internal/safehttp	TestURLCompatWrite	covered-by-another-test	gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus	Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each
+engine/internal/safehttp	TestCheckRedirectStripsTokensOnHostChange	ported	safehttp::tests::tokens_are_stripped_when_the_host_changes_and_kept_when_it_does_not	
+engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	ported	safehttp::tests::a_downgrade_and_a_loop_are_refused	
+engine/internal/safehttp	TestClientEndToEndStripsToken	ported	tests::a_cross_host_redirect_does_not_carry_the_token	Runs against two local servers through adam-http's client
