@@ -10,11 +10,14 @@ pub mod identity;
 pub mod manager;
 pub mod session;
 pub mod sessionlock;
+pub mod shim;
 pub mod signin;
 pub mod state;
 pub mod strictzip;
 
 #[cfg(test)]
 mod manager_tests;
+#[cfg(test)]
+mod shim_tests;
 #[cfg(test)]
 mod tests;

@@ -1,5 +1,14 @@
-//! The unsafe edge of the DRM layer. For now only the Windows byte-range lock; the `libdrm_client` bindings
-//! (`docs/ffi.md`) come next.
+//! The unsafe edge of the DRM layer: the Windows byte-range lock, and the five `hybris_*` symbols of
+//! `libdrm_client` (`docs/ffi.md`). `drm_init`, `drm_shutdown` and `drm_get_account` are ported to Rust
+//! (`bad_apple_drm::shim`); the three stub symbols are not bound.
+//!
+//! The library is opened at run time (`libloading`), not linked: a build or a test run without Apple's libraries
+//! must still work, and the engine starts without DRM when the library is absent, as a Go build without the
+//! `adamplay_backend` tag does. The loaded library lives for the rest of the process, like the hybris runtime
+//! inside it, which the C code never tears down.
+
+mod hybris;
+pub use hybris::{AuthHandler, DecryptError, FairplayError, HybrisLib, KeyCtx, LoadError, SetupError};
 
 #[cfg(windows)]
 mod winlock {

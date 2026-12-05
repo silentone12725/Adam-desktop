@@ -925,3 +925,26 @@ Test: compile with the feature off and assert the engine reports no VLC player.
 
 **R28. Version strings.** Do not copy `"Adam/1.4.1"`; use the real version. (`player.go:46,48` is stale;
 this is a behavioural change rather than a parity rule.)
+
+---
+
+## 12. Decisions taken in the Rust port (after this document was written)
+
+* **`drm_linux.c` is ported to Rust** (`bad_apple_drm::shim`: `drm_init`, `drm_shutdown`, `drm_get_account`), checked
+  against the real C file on 306 generated directories by `shim_tests::shim_agrees_with_the_c_library`. The three stub
+  symbols are not bound. `drm-sys` binds only the five `hybris_*` symbols; FairPlay, the vendored wrapper and libhybris
+  stay C, because they drive Apple's closed Android libraries and sit on the lossless key path.
+* **Differences from the C shim, on purpose:** a base directory of 4096 bytes or more is refused at `init` (the C code
+  cut it short and read another directory); state callbacks are closures, so no user pointer outlives `drm_shutdown`.
+* **The library is opened at run time** (`libloading`), not linked, so a build, a test run or an engine start without
+  Apple's libraries works and DRM is simply unavailable (as a Go build without `adamplay_backend`). The loaded library
+  is leaked for the life of the process; the auth user data lives inside it, which satisfies "must stay valid forever"
+  (4.5). `ADAM_DRM_LIB` overrides the path in tests.
+* **Checks done before the C call** because C would exit or overflow: `<linker>/q.so` and the library directory exist
+  (4.4), username <= 319 bytes and password <= 249 bytes (6.3), no interior NUL.
+* **Tested against the real `libdrm_client.so`:** it loads, resolves all five symbols, refuses `open_kd_ctx` and
+  `fairplay_init` before `backend_init`, and `hybris_backend_init` loads Apple's libraries and is idempotent (opt-in
+  test, about 0.1 s after the first load). A signed-in key open cannot be tested without an Apple session; the dev
+  `drm/files` is in `WAITING_2FA`, with no `session-ready`. A fake C library (`tests/fake_drm.c`) covers what the real
+  one cannot be made to do on demand: auth replies from a native thread and cut to the buffer, a panicking handler,
+  stale epochs, error text cut mid-character.
