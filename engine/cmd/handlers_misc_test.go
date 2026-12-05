@@ -394,14 +394,11 @@ func TestLoopbackHostAndOriginParsing(t *testing.T) {
 // ── start-up pieces ──────────────────────────────────────────────────────────
 
 func TestLoadConfig(t *testing.T) {
-	old, _ := os.Getwd()
 	savedConfig := Config
-	t.Cleanup(func() { os.Chdir(old); Config = savedConfig })
+	t.Cleanup(func() { Config = savedConfig })
 
-	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
+	// t.Chdir returns to the old directory before the temp dir is removed, which Windows requires.
+	t.Chdir(t.TempDir())
 	if err := loadConfig(); err == nil {
 		t.Fatal("a missing config.yaml was not reported")
 	}

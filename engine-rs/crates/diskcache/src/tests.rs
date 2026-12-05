@@ -250,6 +250,37 @@ fn commit_rename_failure_cleans_up() {
     assert!(fin.exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn commit_rename_keeps_entry_that_is_open_without_sharing() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let fin = d.path().join("final");
+    fs::write(&fin, b"old").unwrap();
+    // Held with no sharing at all, so replacing it must fail and the fallback must run.
+    let _held = OpenOptions::new().read(true).share_mode(0).open(&fin).unwrap();
+    let tmp = d.path().join("x.tmp");
+    fs::write(&tmp, b"new").unwrap();
+    commit_rename(&tmp, &fin).unwrap();
+    assert!(!tmp.exists(), "the temp file must be dropped");
+    drop(_held);
+    assert_eq!(fs::read(&fin).unwrap(), b"old", "the entry already in place is kept");
+}
+
+#[cfg(unix)]
+#[test]
+fn commit_rename_does_not_swallow_other_failures() {
+    let d = tempfile::tempdir().unwrap();
+    let tmp = d.path().join("x.tmp");
+    fs::write(&tmp, b"a").unwrap();
+    // A directory in the way is a real failure on every platform: nothing is dropped.
+    let fin = d.path().join("final");
+    fs::create_dir(&fin).unwrap();
+    fs::write(fin.join("f"), b"x").unwrap();
+    assert!(commit_rename(&tmp, &fin).is_err());
+    assert!(tmp.exists());
+}
+
 // ── finish_test.go ────────────────────────────────────────────────────────────────────────────
 
 #[test]

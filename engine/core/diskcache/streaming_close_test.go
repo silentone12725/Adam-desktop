@@ -38,12 +38,13 @@ func checkCloseReferences(t *testing.T, sw *StreamingPutWriter, want int32) {
 	if got := sw.refs.Load(); got != want {
 		t.Errorf("references = %d, want %d", got, want)
 	}
-	_, err := sw.file.Stat()
 	if want == 0 {
-		if !errors.Is(err, os.ErrClosed) {
+		// A second Close reports os.ErrClosed on every platform; Stat on a closed file does not (Windows
+		// answers "The handle is invalid").
+		if err := sw.file.Close(); !errors.Is(err, os.ErrClosed) {
 			t.Errorf("last reference did not close descriptor: %v", err)
 		}
-	} else if err != nil {
+	} else if _, err := sw.file.Stat(); err != nil {
 		t.Errorf("descriptor closed with live owners: %v", err)
 	}
 }
