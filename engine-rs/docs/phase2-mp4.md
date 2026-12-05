@@ -30,33 +30,34 @@ Known traps, from reading the fork:
 - `trun.data_offset` is adjusted by the bytes removed when encryption boxes are dropped;
 - Rust's empty `f64` sum is -0.0 (Go's is 0), which bit `hls` once already.
 
-## Known limit: leaf boxes the engine never touches
+## Leaf boxes and the two decode paths
 
-The fork decodes dozens of leaf boxes (hdlr, smhd, dinf, stts, stsc, stsz, stco, ...) into typed structs, reads
-only what it understands from each, and walks the next box from there. This port keeps the ones it does not
-modify as raw bytes sized by their header. For well-formed input the two agree byte for byte (checked on 700
-generated init segments); for a corrupt header or body *inside* such a leaf they can read a damaged file
-differently, one erroring where the other carries on. The oracle therefore damages only boxes the port models.
-Apple's streams are well formed, and a damaged stream fails in either engine; a leaf gains a typed decoder here
-only if a later chunk needs to modify it.
+The fork decodes each leaf box by what it understands and walks on from there, and it has two ways to read a
+container: from memory (`moov`, `moof`, and everything inside them) and child by child from the stream (a
+top-level `trak`, `sinf`, `traf`, and so on, and the children of a top-level sample entry). Both are ported:
 
-## Known limit: two decode paths in the fork
+- the init segment's leaf boxes are typed (`hdlr`, `smhd`, `vmhd`, `nmhd`, `sthd`, `dinf`, `dref`, `url `, `stts`,
+  `stsc`, `stsz`, `stco`), and the oracle damages them too, so a corrupt header inside one reads as Go reads it;
+- the stream path is ported for `trak`, `mdia`, `minf`, `stbl`, `stsd`, `mvex`, `sinf`, `schi`, `traf`, `dinf`,
+  `dref` and top-level sample entries, and 14,080 box streams (including whole top-level `trak` trees) agree.
 
-`DecodeBox` reads a top-level `moov` and a sample entry's body into memory and decodes boxes from that slice, with
-strict size checks. For a top-level `trak`, `mdia`, `minf`, `stbl`, `stsd`, `mvex`, `sinf`, `schi` (and the
-children of a top-level sample entry) it instead reads children straight from the stream, which is more forgiving
-about a short or oversized body. The engine meets those boxes only inside `moov` (or `moof`, checked in chunk 4),
-so this port has the strict slice path only, and the oracle wraps `sinf` the way a stream has it.
+Leaf boxes with no typed port stay raw bytes, sized by their header: `esds`, `dac3`, `dec3`, `dac4`, `dOps`, `btrt`,
+`edts`/`elst`, `ctts`, `stss`, `co64`, `udta`/`meta`/`ilst`, `colr`, `pasp` and the like. For well-formed input they
+re-encode identically; inside a corrupt one this port and the fork could read differently, and the oracle does not
+damage them. None of them is on Apple's ALAC path except as bytes the engine does not read.
+
+## Where this port refuses what the fork lets through (deliberate)
+
+- A sample that reaches past the end of the `mdat` data: the fork slices up to the Go slice's capacity and reads
+  zeros there. How far that goes depends on the allocator's growth and size classes, so the bytes are undefined; this
+  port returns an error. The oracle marks such cases and the tests skip them.
+- Where the fork panics (a `trun` with the data-offset flag and a zero offset, a `moof` without a `traf`, a `sinf`
+  without `frma` or `schm`) this port returns an error instead of ending the process.
 
 ## Chunk 4 notes: fragments
 
 - `uuid`, `emsg` and `prft` boxes stay raw bytes (no engine path reads them); a PIFF `senc` inside a `uuid` box is
   not recognised.
-- The fork slices sample data with `mdat.Data[lo:hi]`, which Go allows up to the slice's *capacity*, so a sample
-  that runs past the end of the `mdat` data reads spare zeroed capacity instead of failing. This port fails.
-  The oracle marks such cases and the test skips them.
-- `trun` and `moof` encoding where the fork panics (a `trun` with a data-offset flag and a zero offset, a `moof`
-  without a `traf`) return an error here.
 - `Fragment::encode` sets a single run's data offset to the size of the `moof` plus the `mdat` header, and leaves
   several runs (the 11-run ALAC shape) alone, as the fork does.
 
@@ -64,12 +65,14 @@ so this port has the strict slice path only, and the oracle wraps `sinf` the way
 
 All eight chunks are in. `adam-mp4` ports the boxes below; `adam-alacstream` ports all of `utils/alacstream`
 (27 of 27 ledger rows closed). The oracle (`utils/alacstream/mp4_compat_test.go`) records 4,812 framing streams,
-2,100 init segments, 8,800 encryption boxes, 1,800 encrypted init transforms, 1,800 fragments and 4,050 decrypted
-fragments; every one agrees. A real 9.8 MB fMP4 from the local cache (init plus 30 fragments) also agrees, checked
+2,100 init segments, 14,080 box streams (encryption boxes and whole top-level trees), 1,800 encrypted init transforms, 1,800 fragments, 4,050 decrypted
+fragments and 150 streams the fork encrypted itself (`InitProtect`, `EncryptFragment`) that decrypt back to the clear
+samples in both engines; every one agrees. A real 9.8 MB fMP4 from the local cache (init plus 30 fragments) also agrees, checked
 with `TestRealMP4Summary` and the ignored `real_mp4_matches_go` (never run in CI; no file is committed). A
 `cargo-fuzz` target, `mp4_streams`, drives the whole path (about 280,000 runs, no crash).
 
-Modelled boxes: ftyp, free, skip, mdat, moov, mvhd, trak, tkhd, mdia, mdhd, minf, stbl, stsd, the audio sample
+Modelled boxes: ftyp, free, skip, mdat, moov, mvhd, trak, tkhd, mdia, mdhd, minf, hdlr, smhd, vmhd, nmhd, sthd, dinf,
+dref, url, stts, stsc, stsz, stco, stbl, stsd, the audio sample
 entries (mp4a, ec-3, ac-3, ac-4, enca, Opus, mha1/2, mhm1/2), mvex, trex, sinf, frma, schm, schi, tenc, pssh, sbgp,
 sgpd (seig, roll, rap, alst, unknown entries), saiz, saio, senc, moof, mfhd, traf, tfhd, tfdt, trun. Everything
 else is raw bytes.

@@ -118,6 +118,20 @@ impl<'a> Sr<'a> {
         }
     }
 
+    /// Everything from the cursor on, whether or not a read has failed (the fork's `RemainingBytes`).
+    pub fn rest(&self) -> &'a [u8] {
+        &self.buf[self.pos..]
+    }
+
+    /// The next up-to-`n` bytes, without consuming them.
+    pub fn peek(&self, n: usize) -> &'a [u8] {
+        if self.err {
+            return &[];
+        }
+        let end = self.pos.saturating_add(n).min(self.buf.len());
+        &self.buf[self.pos..end]
+    }
+
     pub fn skip(&mut self, n: usize) {
         if self.err || self.pos + n > self.buf.len() {
             self.err = true;

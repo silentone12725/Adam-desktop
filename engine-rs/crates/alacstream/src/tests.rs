@@ -1119,3 +1119,45 @@ fn real_mp4_matches_go() {
     // A clean read is also a round trip: the file is what comes back out.
     eprintln!("real file: {n} fragments, {} bytes read", off);
 }
+
+/// Streams the fork encrypted itself (`InitProtect` and `EncryptFragment`, cbcs with a constant IV and whole
+/// samples as ALAC has them): the engine's steps (read the init, sanitise, transform, read the fragment, decrypt
+/// through the fake key service) must give back the clear samples and the same bytes the Go engine ends with.
+/// This is the closest check to a real stream without an Apple account.
+#[test]
+fn streams_encrypted_by_the_fork_decrypt_to_the_clear_samples() {
+    let cases = load("e2e");
+    assert!(cases.len() >= 150);
+    for (n, c) in cases.iter().enumerate() {
+        let stream = unb64(&c["stream"]);
+        let mut r = Cursor::new(&stream);
+        let (mut init, off) = read_init_segment(&mut r).map_err(|e| e.0).unwrap();
+        sanitize_init(Some(&mut init)).unwrap();
+        let (tracks, err) = transform_init(&mut init);
+        assert!(err.is_none(), "case {n}: {err:?}");
+        let ib = init.encode_to_vec().unwrap();
+        assert_eq!(
+            fnv64(&ib),
+            c["init_hash"].as_str().unwrap(),
+            "case {n}: init after transform"
+        );
+        let (Some(mut frag), _) = read_next_fragment(&mut r, off).map_err(|e| e.0).unwrap() else {
+            panic!("case {n}: no fragment");
+        };
+        let mut conn = PipeDecryptor::new();
+        decrypt_fragment(&mut frag, &tracks, &mut conn).unwrap_or_else(|e| panic!("case {n}: {e}"));
+        assert_eq!(
+            fnv64(&frag.mdat().unwrap().data),
+            c["plain_mdat"].as_str().unwrap(),
+            "case {n}: the clear samples did not come back"
+        );
+        assert_eq!(
+            conn.packets as u64,
+            c["packets"].as_u64().unwrap(),
+            "case {n}: key service packets"
+        );
+        let (h, err) = enc(&mut frag);
+        assert!(!err);
+        assert_eq!(h, c["decrypted"].as_str().unwrap(), "case {n}: the decrypted fragment");
+    }
+}

@@ -11,6 +11,7 @@ mod decode;
 mod frag;
 mod framing;
 mod init;
+mod leaf;
 mod sr;
 
 pub use crypto::{
@@ -30,6 +31,7 @@ pub use init::{
     AudioSampleEntry, InitSegment, Mdhd, Mdia, Minf, Moov, Mvex, Mvhd, Stbl, Stsd, Tkhd, Trak, Trex, create_empty_trak,
     raw_box,
 };
+pub use leaf::{Dinf, Dref, EmptyMediaHeader, Hdlr, Smhd, Stco, Stsc, Stsz, Stts, Url as UrlBox, Vmhd};
 
 /// The size of a normal box header.
 pub const BOX_HEADER_SIZE: u64 = 8;
@@ -72,6 +74,17 @@ pub enum Box {
     Tfhd(Tfhd),
     Tfdt(Tfdt),
     Trun(Trun),
+    Hdlr(Hdlr),
+    Smhd(Smhd),
+    Vmhd(Vmhd),
+    EmptyMediaHeader(EmptyMediaHeader),
+    Dinf(Dinf),
+    Dref(Dref),
+    Url(UrlBox),
+    Stts(Stts),
+    Stsc(Stsc),
+    Stsz(Stsz),
+    Stco(Stco),
 }
 
 impl Box {
@@ -111,6 +124,17 @@ impl Box {
             Box::Tfhd(_) => Fourcc(*b"tfhd"),
             Box::Tfdt(_) => Fourcc(*b"tfdt"),
             Box::Trun(_) => Fourcc(*b"trun"),
+            Box::Hdlr(_) => Fourcc(*b"hdlr"),
+            Box::Smhd(_) => Fourcc(*b"smhd"),
+            Box::Vmhd(_) => Fourcc(*b"vmhd"),
+            Box::Dinf(_) => Fourcc(*b"dinf"),
+            Box::Dref(_) => Fourcc(*b"dref"),
+            Box::Url(_) => Fourcc(*b"url "),
+            Box::Stts(_) => Fourcc(*b"stts"),
+            Box::Stsc(_) => Fourcc(*b"stsc"),
+            Box::Stsz(_) => Fourcc(*b"stsz"),
+            Box::Stco(_) => Fourcc(*b"stco"),
+            Box::EmptyMediaHeader(b) => b.name,
         }
     }
 
@@ -150,6 +174,17 @@ impl Box {
             Box::Tfhd(b) => b.size(),
             Box::Tfdt(b) => b.size(),
             Box::Trun(b) => b.size(),
+            Box::Hdlr(b) => b.size(),
+            Box::Smhd(b) => b.size(),
+            Box::Vmhd(b) => b.size(),
+            Box::Dinf(b) => b.size(),
+            Box::Dref(b) => b.size(),
+            Box::Url(b) => b.size(),
+            Box::Stts(b) => b.size(),
+            Box::Stsc(b) => b.size(),
+            Box::Stsz(b) => b.size(),
+            Box::Stco(b) => b.size(),
+            Box::EmptyMediaHeader(b) => b.size(),
         }
     }
 
@@ -189,6 +224,17 @@ impl Box {
             Box::Tfhd(b) => b.encode(out),
             Box::Tfdt(b) => b.encode(out),
             Box::Trun(b) => b.encode(out),
+            Box::Hdlr(b) => b.encode(out),
+            Box::Smhd(b) => b.encode(out),
+            Box::Vmhd(b) => b.encode(out),
+            Box::Dinf(b) => b.encode(out),
+            Box::Dref(b) => b.encode(out),
+            Box::Url(b) => b.encode(out),
+            Box::Stts(b) => b.encode(out),
+            Box::Stsc(b) => b.encode(out),
+            Box::Stsz(b) => b.encode(out),
+            Box::Stco(b) => b.encode(out),
+            Box::EmptyMediaHeader(b) => b.encode(out),
         }
     }
 

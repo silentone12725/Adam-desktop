@@ -253,10 +253,11 @@ func damage(r *rand.Rand, in []byte) [][]byte {
 	out = append(out, in[:r.Intn(len(in))])
 	d := append([]byte(nil), in...)
 	// corrupt a box header size or type, not leaf contents
-	// Only boxes the Rust port models are damaged: it passes the others through by their header size, where the
-	// fork decodes each by what it understands, so a corrupt header inside one reads differently (see
-	// engine-rs/docs/phase2-mp4.md).
-	modelled := map[string]bool{"ftyp": true, "moov": true, "mvhd": true, "trak": true, "tkhd": true, "mdia": true, "mdhd": true, "minf": true, "stbl": true, "stsd": true, "mvex": true, "trex": true, "enca": true, "mp4a": true, "ec-3": true, "ac-3": true, "Opus": true, "mha1": true}
+	// Only boxes the Rust port models are damaged: it passes the others (esds, dac3, udta, ...) through by their
+	// header size, where the fork decodes each by what it understands, so a corrupt header inside one reads
+	// differently (see engine-rs/docs/phase2-mp4.md).
+	modelled := map[string]bool{"ftyp": true, "moov": true, "mvhd": true, "trak": true, "tkhd": true, "mdia": true, "mdhd": true, "minf": true, "stbl": true, "stsd": true, "mvex": true, "trex": true, "enca": true, "mp4a": true, "ec-3": true, "ac-3": true, "Opus": true, "mha1": true,
+		"hdlr": true, "smhd": true, "vmhd": true, "dinf": true, "dref": true, "url ": true, "stts": true, "stsc": true, "stsz": true, "stco": true}
 	var walk func(lo, hi int) []int
 	walk = func(lo, hi int) []int {
 		var spots []int
@@ -270,9 +271,9 @@ func damage(r *rand.Rand, in []byte) [][]byte {
 				spots = append(spots, i)
 			}
 			switch name {
-			case "moov", "trak", "mdia", "minf", "stbl", "mvex":
+			case "moov", "trak", "mdia", "minf", "stbl", "mvex", "dinf":
 				spots = append(spots, walk(i+8, i+sz)...)
-			case "stsd":
+			case "stsd", "dref":
 				spots = append(spots, walk(i+16, i+sz)...)
 			}
 			i += sz
@@ -492,9 +493,56 @@ func genSenc(r *rand.Rand) []byte {
 	return rawBox("senc", b)
 }
 
+// genTrakTree is a whole trak, which a stream never has at the top level but which the fork reads child by child
+// from the stream when it does (the path of DecodeBox for trak, mdia, minf, stbl, stsd, dinf, dref, mvex, sinf,
+// schi and traf, and for a top-level sample entry).
+func genTrakTree(r *rand.Rand) []byte {
+	init := mp4.CreateEmptyInit()
+	init.AddEmptyTrack(uint32(8000+r.Intn(40000)), []string{"audio", "audio", "video"}[r.Intn(3)], "und")
+	stsd := init.Moov.Trak.Mdia.Minf.Stbl.Stsd
+	for e := r.Intn(3); e > 0; e-- {
+		stsd.AddChild(mp4.CreateAudioSampleEntryBox([]string{"mp4a", "enca", "alac", "ec-3"}[r.Intn(4)], 2, 16, 44100, mp4.CreateUnknownBox("alac", 8+4, []byte{1, 2, 3, 4})))
+	}
+	var b bytes.Buffer
+	_ = init.Moov.Trak.Encode(&b)
+	return b.Bytes()
+}
+
+func genMvexTree(r *rand.Rand) []byte {
+	m := mp4.NewMvexBox()
+	for i := r.Intn(3); i >= 0; i-- {
+		m.AddChild(mp4.CreateTrex(uint32(1 + i)))
+	}
+	var b bytes.Buffer
+	_ = m.Encode(&b)
+	return b.Bytes()
+}
+
+func genDinfTree(r *rand.Rand) []byte {
+	d := &mp4.DinfBox{}
+	d.AddChild(mp4.CreateDref())
+	var b bytes.Buffer
+	_ = d.Encode(&b)
+	return b.Bytes()
+}
+
+// genTrafTop is a traf with tfhd, tfdt and a run, standing alone.
+func genTrafTop(r *rand.Rand) []byte {
+	frag := genFragment(r)
+	// the traf starts after moof (8) + mfhd (16)
+	if len(frag) > 24+8 && string(frag[28:32]) == "traf" {
+		return frag[24 : 24+binary.BigEndian.Uint32(frag[24:])]
+	}
+	return rawBox("traf", genTfhd(r, 1))
+}
+
+func genEncaTop(r *rand.Rand) []byte {
+	return rawBox("enca", cat(make([]byte, 6), be16(1), make([]byte, 8), be16(2), be16(16), make([]byte, 4), be32(44100<<16), genSinf(r)))
+}
+
 func encBoxStreams() [][]byte {
 	r := rand.New(rand.NewSource(20260404))
-	gens := []func(*rand.Rand) []byte{genFrma, genSchm, genTenc, genEncaSinf, genPssh, genSbgp, genSgpd, genSaiz, genSaio, genSenc}
+	gens := []func(*rand.Rand) []byte{genFrma, genSchm, genTenc, genEncaSinf, genSinf, genTrakTree, genMvexTree, genDinfTree, genTrafTop, genEncaTop, genPssh, genSbgp, genSgpd, genSaiz, genSaio, genSenc}
 	var out [][]byte
 	for _, g := range gens {
 		for i := 0; i < 220; i++ {
@@ -1138,6 +1186,105 @@ func recordDecrypt(t *testing.T, in []byte, scheme string, crypt, skip, ivSize i
 	return c
 }
 
+// ── a stream the fork encrypted itself ──────────────────────────────────────────────────────
+
+type e2eCase struct {
+	Stream    string `json:"stream"`     // base64: init segment, then the encrypted fragment
+	PlainMdat string `json:"plain_mdat"` // fnv64 of all the clear samples joined
+	Decrypted string `json:"decrypted"`  // fnv64 of the decrypted fragment, encoded
+	Packets   int32  `json:"packets"`    // key service packets used
+	OK        bool   `json:"ok"`
+	InitHash  string `json:"init_hash"` // the init after SanitizeInit and TransformInit
+	TrackID   uint32 `json:"track_id"`
+	Scheme    string `json:"scheme"`
+}
+
+// recordE2E has the fork protect an audio init segment and encrypt a fragment with cbcs (constant IV, whole
+// samples, as ALAC), then runs the engine's own steps on it: ReadInitSegment, SanitizeInit, TransformInit,
+// ReadNextFragment and DecryptFragment against the fake key service, which must give back the clear samples.
+func recordE2E(t *testing.T, r *rand.Rand) e2eCase {
+	c := e2eCase{Scheme: "cbcs", TrackID: 1}
+	init := mp4.CreateEmptyInit()
+	init.AddEmptyTrack(44100, "audio", "und")
+	init.Moov.Trak.Mdia.Minf.Stbl.Stsd.AddChild(mp4.CreateAudioSampleEntryBox("alac", 2, 16, 44100, mp4.CreateUnknownBox("alac", 8+12, bytes.Repeat([]byte{9}, 12))))
+	ipd, err := mp4.InitProtect(init, sampleKey, sampleIV, "cbcs", mp4.UUID(randPayload16(r)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frag, err := mp4.CreateFragment(uint32(1+r.Intn(50)), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dt uint64
+	var plainAll []byte
+	for i, n := 0, 1+r.Intn(6); i < n; i++ {
+		size := 1 + r.Intn(400)
+		if r.Intn(4) == 0 {
+			size = 16 * (1 + r.Intn(24))
+		}
+		clear := randPayload16(r)
+		clear = bytes.Repeat(clear, size/16+1)[:size]
+		for j := range clear {
+			clear[j] ^= byte(r.Intn(256))
+		}
+		plainAll = append(plainAll, clear...)
+		frag.AddFullSample(mp4.FullSample{Sample: mp4.Sample{Flags: mp4.SyncSampleFlags, Dur: 4096, Size: uint32(size)}, DecodeTime: dt, Data: clear})
+		dt += 4096
+	}
+	c.PlainMdat = fnv64(plainAll)
+	if err := mp4.EncryptFragment(frag, sampleKey, sampleIV, ipd); err != nil {
+		t.Fatal(err)
+	}
+	var stream bytes.Buffer
+	if err := init.Encode(&stream); err != nil {
+		t.Fatal(err)
+	}
+	if err := frag.Encode(&stream); err != nil {
+		t.Fatal(err)
+	}
+	c.Stream = base64.StdEncoding.EncodeToString(stream.Bytes())
+
+	// The engine's side.
+	rd := bytes.NewReader(stream.Bytes())
+	in, off, err := ReadInitSegment(rd)
+	if err != nil {
+		t.Logf("read init: %v", err)
+		return c
+	}
+	if err := SanitizeInit(in); err != nil {
+		t.Logf("sanitize: %v", err)
+		return c
+	}
+	tracks, err := TransformInit(in)
+	if err != nil {
+		t.Logf("transform: %v", err)
+		return c
+	}
+	var ib bytes.Buffer
+	_ = in.Encode(&ib)
+	c.InitHash = fnv64(ib.Bytes())
+	f, _, err := ReadNextFragment(rd, off)
+	if err != nil || f == nil {
+		return c
+	}
+	rw, packets := pipeDecryptor(t)
+	if err := DecryptFragment(f, tracks, rw); err != nil {
+		t.Logf("decrypt: %v", err)
+		return c
+	}
+	c.Packets = packets.Load()
+	if f.Mdat == nil || fnv64(f.Mdat.Data) != c.PlainMdat {
+		t.Fatalf("go did not get the clear mdat back")
+	}
+	var fb bytes.Buffer
+	if err := f.Encode(&fb); err != nil {
+		return c
+	}
+	c.Decrypted = fnv64(fb.Bytes())
+	c.OK = true
+	return c
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -1197,4 +1344,11 @@ func TestMP4CompatWrite(t *testing.T) {
 		}
 	}
 	gzJSONL(t, "decrypt", dec)
+
+	var e2e []any
+	er := rand.New(rand.NewSource(20260408))
+	for i := 0; i < 150; i++ {
+		e2e = append(e2e, recordE2E(t, er))
+	}
+	gzJSONL(t, "e2e", e2e)
 }

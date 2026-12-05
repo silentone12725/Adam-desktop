@@ -136,7 +136,7 @@ fn eof_is_only_clean_before_a_header() {
 #[test]
 fn encryption_boxes_agree_with_go() {
     let cases = load("encboxes");
-    assert!(cases.len() > 8000, "fixture truncated: {}", cases.len());
+    assert!(cases.len() > 10000, "fixture truncated: {}", cases.len());
     let mut bad = Vec::new();
     let (mut senc_parsed, mut decoded) = (0, 0);
     for c in &cases {

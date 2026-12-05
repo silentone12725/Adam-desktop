@@ -58,6 +58,17 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
         b"tfhd" => crate::Tfhd::decode(sr).map(Box::Tfhd),
         b"tfdt" => crate::Tfdt::decode(sr).map(Box::Tfdt),
         b"trun" => crate::Trun::decode(h, sr).map(Box::Trun),
+        b"hdlr" => crate::Hdlr::decode(h, sr).map(Box::Hdlr),
+        b"smhd" => crate::Smhd::decode(sr).map(Box::Smhd),
+        b"vmhd" => crate::Vmhd::decode(sr).map(Box::Vmhd),
+        b"nmhd" | b"sthd" => crate::EmptyMediaHeader::decode(h, sr).map(Box::EmptyMediaHeader),
+        b"dinf" => crate::Dinf::decode(h, start_pos, sr).map(Box::Dinf),
+        b"dref" => crate::Dref::decode(h, start_pos, sr).map(Box::Dref),
+        b"url " => crate::UrlBox::decode(h, sr).map(Box::Url),
+        b"stts" => crate::Stts::decode(h, sr).map(Box::Stts),
+        b"stsc" => crate::Stsc::decode(h, sr).map(Box::Stsc),
+        b"stsz" => crate::Stsz::decode(h, sr).map(Box::Stsz),
+        b"stco" => crate::Stco::decode(h, sr).map(Box::Stco),
         b"senc" => crate::Senc::decode(h, start_pos, sr).map(Box::Senc),
         n if AUDIO_ENTRIES.contains(&n) => AudioSampleEntry::decode(h, start_pos, sr).map(Box::Audio),
         _ => {
@@ -72,17 +83,159 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
     }
 }
 
+/// Decoding errors come out wrapped, so a bare end of stream inside a box is no longer a clean one; an
+/// unexpected end stays recognisable.
 fn wrap(h: &Header, start_pos: u64, e: Error) -> Error {
     match e {
         Error::Msg(m) => Error::Msg(format!("decode {} pos {start_pos}: {m}", h.name)),
+        Error::Eof => Error::Msg(format!("decode {} pos {start_pos}: EOF", h.name)),
         e => e,
     }
+}
+
+/// `DecodeContainerChildren`: children read straight from the stream until their sizes add up to the parent's.
+/// A bare end of stream ends the list quietly, as the fork's does.
+fn decode_children_reader(start_pos: u64, end_pos: u64, r: &mut impl Read) -> Result<Vec<Box>, Error> {
+    let mut children = Vec::new();
+    let mut pos = start_pos;
+    loop {
+        match decode_box(pos, r) {
+            Err(Error::Eof) => return Ok(children),
+            Err(e) => return Err(e),
+            Ok(child) => {
+                pos += child.size();
+                children.push(child);
+                if pos == end_pos {
+                    return Ok(children);
+                } else if pos > end_pos {
+                    return msg(format!(
+                        "non-matching children box sizes, parentSize={}",
+                        end_pos.wrapping_sub(start_pos)
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn read_u32(r: &mut impl Read) -> Result<u32, Error> {
+    let mut b = [0u8; 4];
+    match crate::framing::read_full(r, &mut b)? {
+        4 => Ok(u32::from_be_bytes(b)),
+        0 => Err(Error::Msg("EOF".into())),
+        _ => Err(Error::UnexpectedEof),
+    }
+}
+
+/// The top-level containers the fork reads child by child from the stream (a different path from the one that
+/// reads a body first and decodes it from memory); inside a `moov` or `moof` they come through the other path.
+fn decode_container_from_stream(h: &Header, start_pos: u64, r: &mut impl Read) -> Result<Option<Box>, Error> {
+    let kids = |r: &mut dyn Read| decode_children_reader(start_pos + 8, start_pos + h.size, &mut ReadRef(r));
+    Ok(Some(match &h.name.0 {
+        b"trak" => Box::Trak(crate::Trak { children: kids(r)? }),
+        b"mdia" => Box::Mdia(crate::Mdia { children: kids(r)? }),
+        b"minf" => Box::Minf(crate::Minf { children: kids(r)? }),
+        b"stbl" => Box::Stbl(crate::Stbl { children: kids(r)? }),
+        b"mvex" => Box::Mvex(crate::Mvex { children: kids(r)? }),
+        b"sinf" => Box::Sinf(crate::Sinf { children: kids(r)? }),
+        b"schi" => Box::Schi(crate::Schi { children: kids(r)? }),
+        b"traf" => Box::Traf(crate::Traf { children: kids(r)? }),
+        b"dinf" => Box::Dinf(crate::Dinf { children: kids(r)? }),
+        b"stsd" => {
+            let v = read_u32(r)?;
+            let count = read_u32(r)?;
+            let children = decode_children_reader(start_pos + 16, start_pos + h.size, r)?;
+            if children.len() != count as usize {
+                return msg("stsd sample count  mismatch");
+            }
+            let mut s = crate::Stsd {
+                version: (v >> 24) as u8,
+                flags: v & 0x00ff_ffff,
+                sample_count: 0,
+                children: Vec::new(),
+            };
+            for c in children {
+                s.add_child(c);
+            }
+            Box::Stsd(s)
+        }
+        b"dref" => {
+            let v = read_u32(r)?;
+            let count = read_u32(r)?;
+            let children = decode_children_reader(start_pos + 16, start_pos + h.size, r)?;
+            let d = crate::Dref {
+                version: (v >> 24) as u8,
+                flags: v & 0x00ff_ffff,
+                entry_count: children.len() as u32,
+                children,
+            };
+            if count != d.entry_count {
+                return msg("inconsistent entry count in Dref");
+            }
+            Box::Dref(d)
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// A `&mut dyn Read` as a sized reader.
+struct ReadRef<'a>(&'a mut dyn Read);
+
+impl Read for ReadRef<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.0.read(buf)
+    }
+}
+
+/// A top-level sample entry: the body is read first, then its children are decoded from the stream of what is left.
+fn decode_audio_entry_from_stream(h: &Header, start_pos: u64, body: &[u8]) -> Result<Box, Error> {
+    let mut sr = Sr::new(body);
+    sr.skip(6);
+    let data_reference_index = sr.u16();
+    sr.skip(8);
+    let channel_count = sr.u16();
+    let sample_size = sr.u16();
+    sr.skip(4);
+    let sample_rate = (sr.u32() >> 16) as u16;
+    let rest = sr.rest();
+    let mut a = AudioSampleEntry {
+        name: h.name,
+        data_reference_index,
+        channel_count,
+        sample_size,
+        sample_rate,
+        children: Vec::new(),
+    };
+    let mut cur = std::io::Cursor::new(rest);
+    let mut pos = start_pos + 36;
+    loop {
+        match decode_box(pos, &mut cur) {
+            Err(Error::Eof) => break,
+            Err(e) => return Err(e),
+            Ok(b) => {
+                pos += b.size();
+                a.children.push(b);
+                if pos == start_pos + h.size {
+                    break;
+                } else if pos > start_pos + h.size {
+                    return msg(format!("bad size when decoding {}", h.name));
+                }
+            }
+        }
+    }
+    Ok(Box::Audio(a))
 }
 
 /// `mp4.DecodeBox`: reads one box that starts at `start_pos`.
 pub fn decode_box(start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
     let h = decode_header(r)?;
+    if let Some(b) = decode_container_from_stream(&h, start_pos, r).map_err(|e| wrap(&h, start_pos, e))? {
+        return Ok(b);
+    }
     let body = read_body(r, &h).map_err(|e| wrap(&h, start_pos, e))?;
+    if AUDIO_ENTRIES.contains(&&h.name.0) {
+        return decode_audio_entry_from_stream(&h, start_pos, &body).map_err(|e| wrap(&h, start_pos, e));
+    }
     let mut sr = Sr::new(&body);
     decode_payload(&h, start_pos, &mut sr).map_err(|e| wrap(&h, start_pos, e))
 }
