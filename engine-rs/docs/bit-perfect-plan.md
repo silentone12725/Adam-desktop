@@ -343,3 +343,21 @@ Search connectors: the Exa web search/fetch connector (`web_search_exa`, `web_fe
 - Described `afile` accepted formats but compared 24-bit without stating the alignment convention.
 - Claimed the Windows plan needed only 2 to 4 weeks and could use amem; neither holds.
 - Had no section on replacing libvlc (Option R), on 24-bit alignment per decoder, on fMP4/TFDT handling, or on crate maturity.
+
+## 11. Checks run afterwards on this machine and the Windows VM (2026-12-05)
+
+Harness: a 20-line C program on libvlc 3.0.24 (`libvlc_new` with `--ignore-config`, `--audio-resampler=soxr`, `--no-audio-time-stretch`, volume set to 100), temp HOME, synthetic ALAC files made with ffmpeg (white noise, 16-bit/44.1 kHz and 24-bit/96 kHz), reference = ffmpeg's decode of the same file. Output captured from a temporary PipeWire null sink (real-time paced, created and unloaded for each run; nothing was played through the speakers), compared frame for frame after cutting the silence before and after.
+
+| Check | Result |
+|---|---|
+| `--aout=pulse` on PipeWire 1.6.12 (pipewire-pulse), sink 44.1 kHz s16, 16-bit/44.1 kHz file, volume 100 | **All 132,300 frames identical to the reference.** So libvlc volume 100 is unity gain on the pulse path, and soxr at 1:1 is transparent. An early run showed 1,228 frames missing at the end; it was my capture stopping too soon, a longer capture gave the full length. |
+| Same, 24-bit/96 kHz file into a 96 kHz s32 sink | **All 288,000 frames identical** (VLC sends float32; 24-bit values survive float32 and the sink's conversion exactly). |
+| Rate mismatch (44.1 kHz file into a 96 kHz sink, 96 kHz file into a 44.1 kHz sink) | The stream arrived at the sink **at the file's own rate** (`pactl list sink-inputs` shows s16le 44100 and float32le 96000) and PipeWire resampled it ("Resample method: PipeWire"). Not bit-perfect, as expected. |
+| ALSA module through a file plugin on a null slave (no root, so no `snd-aloop`) | VLC negotiates **S16 for a 16-bit source** (no float conversion). The null slave drains faster than real time, so VLC corrected for clock drift and dropped or repeated 1 to 5 frames at block boundaries. This is a property of my sink, not proof against a real card, but it shows VLC does drift correction by resampling when the device clock and the stream clock disagree. **Real-hardware drift behaviour stays UNVERIFIED** and is a risk for "bit-perfect" on a card whose clock drifts. |
+| Windows VM: audio hardware | Only two **Remote Audio** (RDP) endpoints with status Unknown; `Audiosrv` running. There is no real device, so exclusive mode and a DAC cannot be tested there. |
+| Windows VM: VLC 3.0.24 plugins | Resamplers shipped: **`speex` and `ugly` only. There is no `soxr`.** So the Windows interim must use `--audio-resampler=ugly` (bit-exact at 1:1 in the earlier agent test, to be re-run on the VM), not soxr. Audio outputs: `mmdevice`, `wasapi`, `directsound`, `waveout`, `afile`, `amem`, `adummy`. Strings in `libmmdevice_plugin.dll` offer only `mmdevice-passthrough` ("HDMI/SPDIF audio passthrough"), no PCM exclusive option, consistent with section 4. |
+| Real Apple ALAC files | None to test: the playback cache holds one AAC file and no ALAC. UNVERIFIED until a signed-in session plays a lossless track. |
+
+Correction to section 3.2: on **pipewire-pulse** the pulse module does **not** resample inside VLC; it sends its own rate and PipeWire resamples. The `PA_STREAM_FIX_RATE` behaviour described there is PulseAudio proper; pipewire-pulse did not honour it in this test. The plan must therefore handle both servers, and must not assume which one resamples; the way to be sure is to read the sink-input spec (`pactl list sink-inputs`) and the sink rate and report any mismatch as "not bit-perfect".
+
+Still UNVERIFIED after this pass: unity gain and drift on a real ALSA `hw:` device (needs `snd-aloop`, which needs root, or a real DAC), rate switching of the PipeWire graph onto a hardware sink (the null sink has its own fixed rate), gapless across rate changes, Windows resampler behaviour on the VM, Windows exclusive mode, and anything about Apple's real files.
