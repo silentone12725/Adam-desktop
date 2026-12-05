@@ -28,7 +28,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 134 | 134 | 0 | 0 | 0 |
+| engine/core/drm | 135 | 128 | 3 | 4 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
 | engine/core/fairplay | 42 | 42 | 0 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1056 | 830 | 182 | 38 | 6 |
+| **all** | 1057 | 824 | 185 | 42 | 6 |
 
 ## Ledger
 
@@ -435,20 +435,21 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestClassifySignInError | Test | engine/core/drm/login_hardening_test.go:104 |  | open |  |  |
 | engine/core/drm | TestClearSessionKeepsDeviceIdentity | Test | engine/core/drm/web_session_test.go:214 | A sign-out removes the account and keeps the device identity, as Apple's own | open |  |  |
 | engine/core/drm | TestClearSessionLeavesNoLogoutMarker | Test | engine/core/drm/web_session_test.go:46 |  | open |  |  |
+| engine/core/drm | TestCompatWrite | Test | engine/core/drm/compat_test.go:51 | Go writes the deviceinfo and classify fixtures the two Rust tests replay | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go |  |
 | engine/core/drm | TestCompletePendingLogoutFinishesAnInterruptedLogout | Test | engine/core/drm/web_session_test.go:61 | A logout interrupted after the marker was written is finished on the next start. | open |  |  |
 | engine/core/drm | TestCompletePendingLogoutHonoursTheScope | Test | engine/core/drm/logout_test.go:170 |  | open |  |  |
 | engine/core/drm | TestCompletePendingLogoutKeepsALiveSession | Test | engine/core/drm/web_session_test.go:78 |  | open |  |  |
-| engine/core/drm | TestCorruptDeviceIDIsReplaced | Test | engine/core/drm/deviceid_test.go:50 |  | open |  |  |
+| engine/core/drm | TestCorruptDeviceIDIsReplaced | Test | engine/core/drm/deviceid_test.go:50 | recorded directories with invalid device-id contents get a fresh ID | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestCrashBudgetCountsOnlyConsecutiveCrashes | Test | engine/core/drm/crash_budget_test.go:22 |  | open |  |  |
 | engine/core/drm | TestDRMStateStrings | Test | engine/core/drm/manager_unit_test.go:823 | TestDRMStateStrings verifies that every state iota has a non-empty string | open |  |  |
-| engine/core/drm | TestDeviceInfoPinsTheEnglishLocale | Test | engine/core/drm/deviceid_test.go:86 | Apple's library answers in the locale this string names. The sign-in code reads its English wording, in | open |  |  |
+| engine/core/drm | TestDeviceInfoPinsTheEnglishLocale | Test | engine/core/drm/deviceid_test.go:86 | Apple's library answers in the locale this string names. The sign-in code reads its English wording, in | ported | tests::a_new_install_gets_its_own_stable_device_id |  |
 | engine/core/drm | TestDeviceProfileEnvOverridesTheFileAndForgetDeviceKeepsIt | Test | engine/core/drm/deviceid_test.go:132 |  | open |  |  |
-| engine/core/drm | TestDeviceProfilePresetsAreWellFormed | Test | engine/core/drm/deviceid_test.go:154 | Every preset must survive the 9-field split and the model pattern, and only the default may be Samsung. | open |  |  |
-| engine/core/drm | TestDeviceProfileSelectsTheModelAndNothingElse | Test | engine/core/drm/deviceid_test.go:96 |  | open |  |  |
+| engine/core/drm | TestDeviceProfilePresetsAreWellFormed | Test | engine/core/drm/deviceid_test.go:154 | Every preset must survive the 9-field split and the model pattern, and only the default may be Samsung. | ported | tests::every_preset_is_usable_and_only_the_default_is_samsung |  |
+| engine/core/drm | TestDeviceProfileSelectsTheModelAndNothingElse | Test | engine/core/drm/deviceid_test.go:96 | recorded profile files and environment values (presets in any case, free-form models, bad ones, padded ones) give Go's device string | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestDirectorySyncFailureKeepsTheGateClosed | Test | engine/core/drm/logout_test.go:521 |  | open |  |  |
 | engine/core/drm | TestEmitOrderNeverRegressesCapabilities | Test | engine/core/drm/crash_budget_test.go:88 | Concurrent emitters must deliver snapshots in state order: once any | open |  |  |
 | engine/core/drm | TestEnterRejectsContextsFromAPreviousRun | Test | engine/core/drm/adamplay_backend_inflight_test.go:65 | A key context opened before a restart must not be used after it. | open |  | hint: tag-only; build: adamplay_backend |
-| engine/core/drm | TestExistingSessionKeepsTheSharedID | Test | engine/core/drm/deviceid_test.go:42 | Apple ties a saved login to its device ID: an existing session keeps the | open |  |  |
+| engine/core/drm | TestExistingSessionKeepsTheSharedID | Test | engine/core/drm/deviceid_test.go:42 | recorded directories with session-ready and no device-id give the legacy ID | covered-by-another-test | tests::device_info_agrees_with_go_for_every_directory_and_profile |  |
 | engine/core/drm | TestFailedDeleteKeepsTheRequest | Test | engine/core/drm/logout_test.go:198 |  | open |  |  |
 | engine/core/drm | TestFailedReplayBlocksSignInUntilItSucceeds | Test | engine/core/drm/logout_test.go:380 |  | open |  |  |
 | engine/core/drm | TestFailedSignOutWipeLeavesReplaying | Test | engine/core/drm/logout_test.go:552 |  | open |  |  |
@@ -490,7 +491,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/drm | TestMarkerWriteFailureChangesNothing | Test | engine/core/drm/logout_test.go:247 |  | open |  |  |
 | engine/core/drm | TestMergeClearsCapabilitiesWhenFairPlayFails | Test | engine/core/drm/merge_state_test.go:27 | A FairPlay session that is no longer ready must stop advertising playback capabilities. | open |  |  |
 | engine/core/drm | TestMergeKeepsPendingChallengeAcrossUnrelatedUpdates | Test | engine/core/drm/merge_state_test.go:13 | An update that carries no authentication state must not erase a challenge the user is still | open |  |  |
-| engine/core/drm | TestNewInstallGetsItsOwnStableDeviceID | Test | engine/core/drm/deviceid_test.go:23 |  | open |  |  |
+| engine/core/drm | TestNewInstallGetsItsOwnStableDeviceID | Test | engine/core/drm/deviceid_test.go:23 |  | ported | tests::a_new_install_gets_its_own_stable_device_id |  |
 | engine/core/drm | TestNoStartDuringSignOut | Test | engine/core/drm/logout_test.go:577 |  | open |  |  |
 | engine/core/drm | TestNormalizeStorefrontID | Test | engine/core/drm/session_test.go:9 |  | open |  |  |
 | engine/core/drm | TestNoteWebSessionAfterShutdownDoesNothing | Test | engine/core/drm/web_session_test.go:156 |  | open |  |  |

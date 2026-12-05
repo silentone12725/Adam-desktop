@@ -221,3 +221,10 @@ engine/core/apple	TestVideoOpenKeepsWorkingDownTheTiers	ported	tests::the_fallba
 engine/core/apple	TestWebplaybackAssetURL	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded replies with every flavor compare the asset URL and the error text with Go's
 engine/core/apple	TestWebplaybackFailures	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded 401 and 503 replies, malformed JSON, empty lists and wrong-typed fields compare their error text with Go's
 engine/core/apple	TestWebplaybackRequestAndParsing	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded requests compare the URL, headers and JSON body (country upper-cased except for us) with Go's
+engine/core/drm	TestCompatWrite	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go	Go writes the deviceinfo and classify fixtures the two Rust tests replay
+engine/core/drm	TestNewInstallGetsItsOwnStableDeviceID	ported	tests::a_new_install_gets_its_own_stable_device_id	
+engine/core/drm	TestExistingSessionKeepsTheSharedID	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded directories with session-ready and no device-id give the legacy ID
+engine/core/drm	TestCorruptDeviceIDIsReplaced	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded directories with invalid device-id contents get a fresh ID
+engine/core/drm	TestDeviceInfoPinsTheEnglishLocale	ported	tests::a_new_install_gets_its_own_stable_device_id	
+engine/core/drm	TestDeviceProfileSelectsTheModelAndNothingElse	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded profile files and environment values (presets in any case, free-form models, bad ones, padded ones) give Go's device string
+engine/core/drm	TestDeviceProfilePresetsAreWellFormed	ported	tests::every_preset_is_usable_and_only_the_default_is_samsung	
