@@ -90,11 +90,7 @@ fn resolve_in(root: &Path) -> PathBuf {
 }
 
 fn mkdir_all(p: &Path) -> io::Result<()> {
-    let mut b = fs::DirBuilder::new();
-    b.recursive(true);
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-    b.create(p)
+    dir_builder(true).create(p)
 }
 
 fn exists(p: &Path) -> bool {
@@ -173,11 +169,17 @@ fn private_temp_in(tmp: &Path) -> io::Result<PathBuf> {
     mk_dir_temp(tmp, "adam-")
 }
 
-fn mkdir_one(p: &Path) -> io::Result<()> {
+fn dir_builder(recursive: bool) -> fs::DirBuilder {
+    #[allow(unused_mut)] // only the unix build sets a mode
     let mut b = fs::DirBuilder::new();
+    b.recursive(recursive);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
-    b.create(p)
+    b
+}
+
+fn mkdir_one(p: &Path) -> io::Result<()> {
+    dir_builder(false).create(p)
 }
 
 fn mk_dir_temp(parent: &Path, prefix: &str) -> io::Result<PathBuf> {
@@ -327,6 +329,7 @@ mod tests {
         assert_eq!(cache(), cache());
     }
 
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
         move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| OsString::from(*v))
     }
@@ -342,6 +345,30 @@ mod tests {
         assert_eq!(root(false, &rel), PathBuf::from("/h/.config"));
         let empty = env_of(&[("XDG_CACHE_HOME", ""), ("HOME", "/h")]);
         assert_eq!(root(true, &empty), PathBuf::from("/h/.cache"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn roots_follow_appdata_then_userprofile() {
+        let e = env_of(&[
+            ("AppData", r"C:\Users\u\AppData\Roaming"),
+            ("LocalAppData", r"C:\Users\u\AppData\Local"),
+            ("USERPROFILE", r"C:\Users\u"),
+        ]);
+        assert_eq!(root(false, &e), PathBuf::from(r"C:\Users\u\AppData\Roaming"));
+        assert_eq!(root(true, &e), PathBuf::from(r"C:\Users\u\AppData\Local"));
+        // Go falls back to <home>\.config and <home>\.cache when the Windows variables are unset.
+        let bare = env_of(&[("USERPROFILE", r"C:\Users\u")]);
+        assert_eq!(root(false, &bare), PathBuf::from(r"C:\Users\u").join(".config"));
+        assert_eq!(root(true, &bare), PathBuf::from(r"C:\Users\u").join(".cache"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn private_temp_on_windows_is_adam_minus_one() {
+        let t = Tmp::new();
+        let dir = private_temp_in(&t.0).unwrap();
+        assert_eq!(dir, t.p("adam--1"), "Go's os.Getuid is -1 on Windows");
     }
 
     #[cfg(unix)]
