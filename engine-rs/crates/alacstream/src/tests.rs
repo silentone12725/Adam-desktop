@@ -1161,3 +1161,75 @@ fn streams_encrypted_by_the_fork_decrypt_to_the_clear_samples() {
         assert_eq!(h, c["decrypted"].as_str().unwrap(), "case {n}: the decrypted fragment");
     }
 }
+
+/// Go's `mp4.DecryptInit` and `mp4.DecryptFragment` (a key held locally, as the AAC and music-video path uses) on
+/// 900 generated init segments with an `enca` or `encv` entry, cenc, cbcs or an unsupported scheme, and
+/// fragments whose `senc` has per-sample IVs or none, with and without subsample ranges, and a short key now
+/// and then.
+#[test]
+fn local_key_decryption_agrees_with_go() {
+    let cases = load("local");
+    assert!(cases.len() >= 900);
+    let (mut bad, mut ok) = (Vec::new(), 0);
+    for (n, c) in cases.iter().enumerate() {
+        let (init_b, frag_b) = (unb64(&c["init"]), unb64(&c["frag"]));
+        let stream = [init_b.clone(), frag_b].concat();
+        let key = vec![0x42u8; c["key_len"].as_u64().unwrap() as usize];
+        let mut r = Cursor::new(&stream);
+        let Ok((mut init, off)) = read_init_segment(&mut r) else {
+            assert!(
+                c["init_err"].as_bool().unwrap(),
+                "case {n}: rust could not read an init segment go read"
+            );
+            continue;
+        };
+        let Ok((Some(mut frag), _)) = read_next_fragment(&mut r, off) else {
+            assert!(
+                c["err"].as_bool().unwrap() || c["init_err"].as_bool().unwrap(),
+                "case {n}: rust could not read the fragment"
+            );
+            continue;
+        };
+        let (di, err) = bad_apple_mp4::decrypt_init(&mut init);
+        if err.is_some() != c["init_err"].as_bool().unwrap() {
+            bad.push(format!("case {n}: decrypt_init rust {err:?} go err {}", c["init_err"]));
+            continue;
+        }
+        if err.is_some() {
+            continue;
+        }
+        if di.track_infos.len() as u64 != c["tracks"].as_u64().unwrap() {
+            bad.push(format!("case {n}: {} tracks, go {}", di.track_infos.len(), c["tracks"]));
+            continue;
+        }
+        let got = bad_apple_mp4::decrypt_fragment(&mut frag, &di, &key);
+        if got.is_err() != c["err"].as_bool().unwrap() {
+            bad.push(format!(
+                "case {n}: decrypt_fragment rust {:?} go err {}",
+                got.err(),
+                c["err"]
+            ));
+            continue;
+        }
+        if got.is_err() {
+            continue;
+        }
+        let (e, enc_err) = enc(&mut frag);
+        if enc_err
+            || fnv64(&frag.mdat().unwrap().data) != c["mdat"].as_str().unwrap()
+            || e != c["out"].as_str().unwrap()
+        {
+            bad.push(format!("case {n}: decrypted samples or encoding differ"));
+            continue;
+        }
+        ok += 1;
+    }
+    assert!(ok > 300, "too few decrypted: {ok}");
+    assert!(
+        bad.is_empty(),
+        "{} of {} differ; first ones:\n{}",
+        bad.len(),
+        cases.len(),
+        bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
+    );
+}

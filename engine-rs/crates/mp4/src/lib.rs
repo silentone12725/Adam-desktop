@@ -12,11 +12,13 @@ mod frag;
 mod framing;
 mod init;
 mod leaf;
+mod leaf2;
 mod sr;
 
 pub use crypto::{
     DecryptInfo, DecryptTrackInfo, Frma, Pssh, Saio, Saiz, SampleGroupEntry, Sbgp, Schi, Schm, Senc, Sgpd, Sinf,
-    SubSamplePattern, Tenc, USE_SUB_SAMPLE_ENCRYPTION, decrypt_init,
+    SubSamplePattern, Tenc, USE_SUB_SAMPLE_ENCRYPTION, crypt_sample_cenc, decrypt_fragment, decrypt_init,
+    decrypt_sample_cbcs,
 };
 pub use decode::decode_box;
 pub use frag::{
@@ -32,6 +34,7 @@ pub use init::{
     raw_box,
 };
 pub use leaf::{Dinf, Dref, EmptyMediaHeader, Hdlr, Smhd, Stco, Stsc, Stsz, Stts, Url as UrlBox, Vmhd};
+pub use leaf2::{Btrt, Co64, Ctts, Edts, Elst, ElstEntry, Mehd, Stss, VisualSampleEntry};
 
 /// The size of a normal box header.
 pub const BOX_HEADER_SIZE: u64 = 8;
@@ -85,6 +88,14 @@ pub enum Box {
     Stsc(Stsc),
     Stsz(Stsz),
     Stco(Stco),
+    Btrt(Btrt),
+    Elst(Elst),
+    Edts(Edts),
+    Stss(Stss),
+    Co64(Co64),
+    Ctts(Ctts),
+    Mehd(Mehd),
+    Visual(VisualSampleEntry),
 }
 
 impl Box {
@@ -134,6 +145,14 @@ impl Box {
             Box::Stsc(_) => Fourcc(*b"stsc"),
             Box::Stsz(_) => Fourcc(*b"stsz"),
             Box::Stco(_) => Fourcc(*b"stco"),
+            Box::Btrt(_) => Fourcc(*b"btrt"),
+            Box::Elst(_) => Fourcc(*b"elst"),
+            Box::Edts(_) => Fourcc(*b"edts"),
+            Box::Stss(_) => Fourcc(*b"stss"),
+            Box::Co64(_) => Fourcc(*b"co64"),
+            Box::Ctts(_) => Fourcc(*b"ctts"),
+            Box::Mehd(_) => Fourcc(*b"mehd"),
+            Box::Visual(b) => b.name,
             Box::EmptyMediaHeader(b) => b.name,
         }
     }
@@ -184,6 +203,14 @@ impl Box {
             Box::Stsc(b) => b.size(),
             Box::Stsz(b) => b.size(),
             Box::Stco(b) => b.size(),
+            Box::Btrt(b) => b.size(),
+            Box::Elst(b) => b.size(),
+            Box::Edts(b) => b.size(),
+            Box::Stss(b) => b.size(),
+            Box::Co64(b) => b.size(),
+            Box::Ctts(b) => b.size(),
+            Box::Mehd(b) => b.size(),
+            Box::Visual(b) => b.size(),
             Box::EmptyMediaHeader(b) => b.size(),
         }
     }
@@ -234,12 +261,20 @@ impl Box {
             Box::Stsc(b) => b.encode(out),
             Box::Stsz(b) => b.encode(out),
             Box::Stco(b) => b.encode(out),
+            Box::Btrt(b) => b.encode(out),
+            Box::Elst(b) => b.encode(out),
+            Box::Edts(b) => b.encode(out),
+            Box::Stss(b) => b.encode(out),
+            Box::Co64(b) => b.encode(out),
+            Box::Ctts(b) => b.encode(out),
+            Box::Mehd(b) => b.encode(out),
+            Box::Visual(b) => b.encode(out),
             Box::EmptyMediaHeader(b) => b.encode(out),
         }
     }
 
     pub fn encode_to_vec(&self) -> Result<Vec<u8>, Error> {
-        let mut v = Vec::with_capacity(self.size() as usize);
+        let mut v = Vec::with_capacity(self.size().min(1 << 20) as usize);
         self.encode(&mut v)?;
         Ok(v)
     }

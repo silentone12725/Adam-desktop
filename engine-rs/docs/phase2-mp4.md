@@ -41,10 +41,13 @@ top-level `trak`, `sinf`, `traf`, and so on, and the children of a top-level sam
 - the stream path is ported for `trak`, `mdia`, `minf`, `stbl`, `stsd`, `mvex`, `sinf`, `schi`, `traf`, `dinf`,
   `dref` and top-level sample entries, and 14,080 box streams (including whole top-level `trak` trees) agree.
 
-Leaf boxes with no typed port stay raw bytes, sized by their header: `esds`, `dac3`, `dec3`, `dac4`, `dOps`, `btrt`,
-`edts`/`elst`, `ctts`, `stss`, `co64`, `udta`/`meta`/`ilst`, `colr`, `pasp` and the like. For well-formed input they
-re-encode identically; inside a corrupt one this port and the fork could read differently, and the oracle does not
-damage them. None of them is on Apple's ALAC path except as bytes the engine does not read.
+Also typed now: `btrt`, `edts`/`elst`, `stss`, `ctts`, `co64`, `mehd`, and the visual sample entries (`avc1`, `hvc1`,
+`encv`, ...). Leaf boxes with no typed port stay raw bytes, sized by their header: the codec configuration boxes
+(`esds`, `dac3`, `dec3`, `dac4`, `dOps`, `mhaC`, `avcC`, `hvcC`, `av1C`, `vpcC`, `vvcC`), the picture boxes (`pasp`,
+`clap`, `colr`, `SmDm`, `CoLL`) and the metadata and index boxes (`udta`, `meta`, `ilst`, `ludt`, `tref`, `mfra`,
+`sidx`, `styp`, `elng`, `sdtp`, `subs`, `emsg`, `prft`, `uuid`). For well-formed input they re-encode identically
+(checked on the real file); inside a corrupt one this port and the fork could read differently, and the oracle does
+not damage them. The engine copies them and never reads their contents.
 
 ## Where this port refuses what the fork lets through (deliberate)
 
@@ -65,8 +68,8 @@ damage them. None of them is on Apple's ALAC path except as bytes the engine doe
 
 All eight chunks are in. `adam-mp4` ports the boxes below; `adam-alacstream` ports all of `utils/alacstream`
 (27 of 27 ledger rows closed). The oracle (`utils/alacstream/mp4_compat_test.go`) records 4,812 framing streams,
-2,100 init segments, 14,080 box streams (encryption boxes and whole top-level trees), 1,800 encrypted init transforms, 1,800 fragments, 4,050 decrypted
-fragments and 150 streams the fork encrypted itself (`InitProtect`, `EncryptFragment`) that decrypt back to the clear
+2,100 init segments (with the second-tier leaf boxes), 14,080 box streams (encryption boxes and whole top-level trees), 1,800 encrypted init transforms, 1,800 fragments, 4,050 decrypted
+fragments 900 local-key decryptions, and 150 streams the fork encrypted itself (`InitProtect`, `EncryptFragment`) that decrypt back to the clear
 samples in both engines; every one agrees. A real 9.8 MB fMP4 from the local cache (init plus 30 fragments) also agrees, checked
 with `TestRealMP4Summary` and the ignored `real_mp4_matches_go` (never run in CI; no file is committed). A
 `cargo-fuzz` target, `mp4_streams`, drives the whole path (about 280,000 runs, no crash).
@@ -77,13 +80,16 @@ entries (mp4a, ec-3, ac-3, ac-4, enca, Opus, mha1/2, mhm1/2), mvex, trex, sinf, 
 sgpd (seig, roll, rap, alst, unknown entries), saiz, saio, senc, moof, mfhd, traf, tfhd, tfdt, trun. Everything
 else is raw bytes.
 
-## Not ported yet (needed by `fairplay` and `aacstream`, so by Phase 4)
+## Phase 4 pieces that are in
 
-- `VisualSampleEntry` (`encv`, `avc1`, `hvc1`, ...) and `DecryptInit` for video tracks; today `decrypt_init`
-  returns an error on an `encv` entry.
-- CENC CTR decryption (`CryptSampleCenc`, `DecryptFragment` in `mp4`) used by the AAC and music-video path.
-- `DecodeFile`, `File`, `MediaSegment`, lazy `mdat` decoding and `ReadData`/`CopyData`.
-- `emsg`, `prft` and `uuid` (PIFF `senc`) as typed boxes; `ParseReadSenc`; `OptimizeTfhdTrun`;
-  `AddFullSampleToTrack`, `GetSampleInterval`; the sample-flag helpers.
-- Builders used only by tests: `InitProtect`, `EncryptFragment`, `EncryptSampleCbcs`, `CreateTrun`-based
-  multi-track fragments (single-track `Fragment::create` is in).
+- `VisualSampleEntry` and `DecryptInit` for `encv` tracks.
+- Decryption with a key held here: `crypt_sample_cenc` (AES-CTR), `decrypt_sample_cbcs`, `Traf::parse_read_senc`
+  and `decrypt_fragment`, for the AAC and music-video path. 900 generated protected init segments (audio and video,
+  cenc, cbcs and an unsupported scheme, IVs and subsamples, a short key now and then) agree with the fork.
+
+## Not ported
+
+- `DecodeFile`, `File`, `MediaSegment`, lazy `mdat` decoding and `ReadData`/`CopyData`: the engine's runtime paths
+  read boxes one at a time (`ReadInitSegment`, `ReadNextFragment`), and only tests use `DecodeFile`.
+- `OptimizeTfhdTrun`, `AddFullSampleToTrack`, `GetSampleInterval`, the sample-flag helpers and the test-only
+  builders (`InitProtect`, `EncryptFragment`, `EncryptSampleCbcs`).

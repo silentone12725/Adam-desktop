@@ -227,6 +227,7 @@ func builtInits() [][]byte {
 				trak.Mdia.Mdhd.Duration = uint64(r.Int63())
 			}
 		}
+		extraLeaves(r, init)
 		if r.Intn(5) == 0 {
 			init.Moov.Mvhd.Version = 1
 			init.Moov.Mvhd.Duration = uint64(r.Int63())
@@ -245,6 +246,55 @@ func builtInits() [][]byte {
 	return out
 }
 
+// extraLeaves adds the leaf boxes of the second tier to an init segment: an edit list, sync samples,
+// composition offsets and 64-bit chunk offsets in each track, a bitrate box in each sample entry, and a movie
+// extends header.
+func extraLeaves(r *rand.Rand, init *mp4.InitSegment) {
+	dec := func(b []byte) mp4.Box {
+		box, err := mp4.DecodeBox(0, bytes.NewReader(b))
+		if err != nil {
+			panic(err)
+		}
+		return box
+	}
+	for _, trak := range init.Moov.Traks {
+		if r.Intn(2) == 0 {
+			ver := byte(r.Intn(2))
+			elst := cat(vf(ver, 0), be32(1))
+			if ver == 1 {
+				elst = cat(elst, be64(1000), be64(0))
+			} else {
+				elst = cat(elst, be32(1000), be32(0))
+			}
+			elst = cat(elst, be16(1), be16(0))
+			trak.AddChild(dec(rawBox("edts", rawBox("elst", elst))))
+		}
+		stbl := trak.Mdia.Minf.Stbl
+		if r.Intn(2) == 0 {
+			stbl.AddChild(dec(rawBox("stss", cat(vf(0, 0), be32(2), be32(1), be32(5)))))
+		}
+		if r.Intn(2) == 0 {
+			stbl.AddChild(dec(rawBox("ctts", cat(vf(1, 0), be32(2), be32(3), be32(0xfffffffe), be32(1), be32(7)))))
+		}
+		if r.Intn(3) == 0 {
+			stbl.AddChild(dec(rawBox("co64", cat(vf(0, 0), be32(1), be64(1<<33)))))
+		}
+		for _, e := range stbl.Stsd.Children {
+			if a, ok := e.(*mp4.AudioSampleEntryBox); ok && r.Intn(2) == 0 {
+				a.AddChild(dec(rawBox("btrt", cat(be32(1), be32(2), be32(3)))))
+			}
+		}
+	}
+	if r.Intn(2) == 0 && init.Moov.Mvex != nil {
+		ver := r.Intn(2)
+		if ver == 0 {
+			init.Moov.Mvex.AddChild(dec(rawBox("mehd", cat(vf(0, 0), be32(9000)))))
+		} else {
+			init.Moov.Mvex.AddChild(dec(rawBox("mehd", cat(vf(1, 0), be64(9000)))))
+		}
+	}
+}
+
 func damage(r *rand.Rand, in []byte) [][]byte {
 	var out [][]byte
 	if len(in) < 12 {
@@ -257,7 +307,8 @@ func damage(r *rand.Rand, in []byte) [][]byte {
 	// header size, where the fork decodes each by what it understands, so a corrupt header inside one reads
 	// differently (see engine-rs/docs/phase2-mp4.md).
 	modelled := map[string]bool{"ftyp": true, "moov": true, "mvhd": true, "trak": true, "tkhd": true, "mdia": true, "mdhd": true, "minf": true, "stbl": true, "stsd": true, "mvex": true, "trex": true, "enca": true, "mp4a": true, "ec-3": true, "ac-3": true, "Opus": true, "mha1": true,
-		"hdlr": true, "smhd": true, "vmhd": true, "dinf": true, "dref": true, "url ": true, "stts": true, "stsc": true, "stsz": true, "stco": true}
+		"hdlr": true, "smhd": true, "vmhd": true, "dinf": true, "dref": true, "url ": true, "stts": true, "stsc": true, "stsz": true, "stco": true,
+		"edts": true, "elst": true, "stss": true, "ctts": true, "co64": true, "btrt": true, "mehd": true}
 	var walk func(lo, hi int) []int
 	walk = func(lo, hi int) []int {
 		var spots []int
@@ -271,7 +322,7 @@ func damage(r *rand.Rand, in []byte) [][]byte {
 				spots = append(spots, i)
 			}
 			switch name {
-			case "moov", "trak", "mdia", "minf", "stbl", "mvex", "dinf":
+			case "moov", "trak", "mdia", "minf", "stbl", "mvex", "dinf", "edts":
 				spots = append(spots, walk(i+8, i+sz)...)
 			case "stsd", "dref":
 				spots = append(spots, walk(i+16, i+sz)...)
@@ -1285,6 +1336,135 @@ func recordE2E(t *testing.T, r *rand.Rand) e2eCase {
 	return c
 }
 
+// ── decrypting with a key held locally (the AAC and video path) ─────────────────────────────
+
+var localKey = bytes.Repeat([]byte{0x42}, 16)
+
+type localCase struct {
+	Init    string `json:"init"`
+	Frag    string `json:"frag"`
+	KeyLen  int    `json:"key_len"`
+	Err     bool   `json:"err"`
+	InitErr bool   `json:"init_err"`
+	Tracks  int    `json:"tracks"`
+	Out     string `json:"out,omitempty"`  // the fragment after decryption, encoded
+	Mdat    string `json:"mdat,omitempty"` // its clear samples
+}
+
+// genLocalInit is an init segment with one protected track, audio (enca) or video (encv), with a cenc or cbcs
+// sinf.
+func genLocalInit(r *rand.Rand, scheme string, video bool) []byte {
+	kind := "audio"
+	if video {
+		kind = "video"
+	}
+	init := mp4.CreateEmptyInit()
+	init.AddEmptyTrack(44100, kind, "und")
+	stsd := init.Moov.Trak.Mdia.Minf.Stbl.Stsd
+	tenc := cat(vf(byte(r.Intn(2)), 0), []byte{0, byte(r.Intn(2)) * 0x19}, []byte{1, []byte{0, 8, 16}[r.Intn(3)]}, randPayload16(r))
+	if tenc[7] == 0 {
+		tenc = cat(tenc, []byte{16}, sampleIV)
+	}
+	format := "mp4a"
+	if video {
+		format = "avc1"
+	}
+	sinfBytes := rawBox("sinf", cat(rawBox("frma", []byte(format)), rawBox("schm", cat(vf(0, 0), []byte(scheme), be32(65536))), rawBox("schi", rawBox("tenc", tenc))))
+	sinf, err := mp4.DecodeBox(0, bytes.NewReader(sinfBytes))
+	if err != nil {
+		panic(err)
+	}
+	if video {
+		v := mp4.CreateVisualSampleEntryBox("encv", 640, 360, nil)
+		v.AddChild(sinf)
+		stsd.AddChild(v)
+	} else {
+		a := mp4.CreateAudioSampleEntryBox("enca", 2, 16, 44100, nil)
+		a.AddChild(sinf)
+		stsd.AddChild(a)
+	}
+	var b bytes.Buffer
+	if err := init.Encode(&b); err != nil {
+		panic(err)
+	}
+	return b.Bytes()
+}
+
+// genLocalFragment is a fragment whose senc matches its samples: per-sample IVs or none, with or without one
+// subsample range per sample.
+func genLocalFragment(r *rand.Rand) []byte {
+	n := 1 + r.Intn(5)
+	sizes := make([]int, n)
+	total := 0
+	for i := range sizes {
+		sizes[i] = 20 + r.Intn(300)
+		total += sizes[i]
+	}
+	iv := []int{0, 8, 16}[r.Intn(3)]
+	sub := r.Intn(2) == 0
+	flags := uint32(0)
+	if sub {
+		flags = 2
+	}
+	senc := cat(vf(0, flags), be32(uint32(n)))
+	for _, sz := range sizes {
+		senc = cat(senc, bytes.Repeat([]byte{byte(sz)}, iv))
+		if sub {
+			clear := 4 + r.Intn(10)
+			senc = cat(senc, be16(1), be16(uint16(clear)), be32(uint32(sz-clear)))
+		}
+	}
+	build := func(off int32) []byte {
+		t := cat(vf(0, 0x201), be32(uint32(n)), be32(uint32(off)))
+		for _, sz := range sizes {
+			t = cat(t, be32(uint32(sz)))
+		}
+		traf := cat(rawBox("tfhd", cat(vf(0, 0x20000), be32(1))), rawBox("tfdt", cat(vf(0, 0), be32(0))), rawBox("trun", t), rawBox("senc", senc))
+		return rawBox("moof", cat(rawBox("mfhd", cat(vf(0, 0), be32(1))), rawBox("traf", traf)))
+	}
+	moof := build(0)
+	moof = build(int32(len(moof)) + 8)
+	data := make([]byte, total)
+	r.Read(data)
+	return cat(moof, rawBox("mdat", data))
+}
+
+func recordLocal(initB, fragB []byte, key []byte) localCase {
+	c := localCase{Init: base64.StdEncoding.EncodeToString(initB), Frag: base64.StdEncoding.EncodeToString(fragB), KeyLen: len(key)}
+	rd := bytes.NewReader(append(append([]byte(nil), initB...), fragB...))
+	init, off, err := ReadInitSegment(rd)
+	if err != nil {
+		c.InitErr = true
+		return c
+	}
+	frag, _, err := ReadNextFragment(rd, off)
+	if err != nil || frag == nil {
+		c.Err = true
+		return c
+	}
+	var di mp4.DecryptInfo
+	var derr error
+	if safe(func() { di, derr = mp4.DecryptInit(init) }) || derr != nil {
+		c.InitErr = true
+		return c
+	}
+	c.Tracks = len(di.TrackInfos)
+	if safe(func() { derr = mp4.DecryptFragment(frag, di, key) }) || derr != nil {
+		c.Err = true
+		return c
+	}
+	if frag.Mdat != nil {
+		c.Mdat = fnv64(frag.Mdat.Data)
+	}
+	var b bytes.Buffer
+	if safe(func() { derr = frag.Encode(&b) }) || derr != nil {
+		c.Err = true
+		return c
+	}
+	c.Out = fnv64(b.Bytes())
+	return c
+}
+
 func TestMP4CompatWrite(t *testing.T) {
 	if os.Getenv("ADAM_COMPAT_WRITE") == "" {
 		t.Skip("ADAM_COMPAT_WRITE not set")
@@ -1351,4 +1531,17 @@ func TestMP4CompatWrite(t *testing.T) {
 		e2e = append(e2e, recordE2E(t, er))
 	}
 	gzJSONL(t, "e2e", e2e)
+
+	var local []any
+	lr := rand.New(rand.NewSource(20260409))
+	for i := 0; i < 900; i++ {
+		scheme := []string{"cenc", "cbcs", "cenc", "cbc1"}[lr.Intn(4)]
+		video := lr.Intn(3) == 0
+		key := localKey
+		if lr.Intn(12) == 0 {
+			key = key[:15]
+		}
+		local = append(local, recordLocal(genLocalInit(lr, scheme, video), genLocalFragment(lr), key))
+	}
+	gzJSONL(t, "local", local)
 }

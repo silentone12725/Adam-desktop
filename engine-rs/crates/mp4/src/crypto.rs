@@ -1152,11 +1152,21 @@ pub fn decrypt_init(init: &mut InitSegment) -> (DecryptInfo, Option<Error>) {
                         psshs: Vec::new(),
                     });
                 }
-                Box::Unknown(u) if &u.name.0 == b"encv" => {
-                    return (
-                        di,
-                        Some(Error::Msg("encv (video) sample entries are not ported yet".into())),
-                    );
+                Box::Visual(v) if &v.name.0 == b"encv" => {
+                    let sinf = match v.remove_encryption() {
+                        Ok(s) => s,
+                        Err(e) => return (di, Some(e)),
+                    };
+                    let Some(schm) = sinf.schm() else {
+                        return (di, Some(Error::Msg("sinf has no schm".into())));
+                    };
+                    scheme_type = schm.scheme_type.0.to_vec();
+                    di.track_infos.push(DecryptTrackInfo {
+                        track_id,
+                        sinf: Some(sinf),
+                        trex: None,
+                        psshs: Vec::new(),
+                    });
                 }
                 _ => {}
             }
@@ -1194,4 +1204,284 @@ pub fn decrypt_init(init: &mut InitSegment) -> (DecryptInfo, Option<Error>) {
     }
     di.psshs = moov.remove_psshs();
     (di, None)
+}
+
+// ── decrypting with a key we hold ───────────────────────────────────────────────────────────
+
+use aes::cipher::{BlockDecryptMut, KeyIvInit, StreamCipher, generic_array::GenericArray};
+
+fn bad_key(len: usize) -> Error {
+    Error::Msg(format!("crypto/aes: invalid key size {len}"))
+}
+
+/// `CryptSampleCenc`: AES-CTR over the protected ranges (the whole sample without subsamples).
+pub fn crypt_sample_cenc(
+    sample: &mut [u8],
+    key: &[u8],
+    iv: &[u8],
+    sub_samples: &[SubSamplePattern],
+) -> Result<(), Error> {
+    macro_rules! run {
+        ($aes:ty) => {{
+            let mut stream = ctr::Ctr128BE::<$aes>::new_from_slices(key, iv)
+                .map_err(|_| Error::Msg("cipher.NewCTR: IV length must equal block size".into()))?;
+            if sub_samples.is_empty() {
+                stream.apply_keystream(sample);
+            } else {
+                let mut pos: u32 = 0;
+                for ss in sub_samples {
+                    pos = pos.wrapping_add(u32::from(ss.bytes_of_clear_data));
+                    let n = ss.bytes_of_protected_data;
+                    if n > 0 {
+                        let (a, b) = (pos as usize, pos as usize + n as usize);
+                        if b > sample.len() {
+                            return msg("slice bounds out of range");
+                        }
+                        stream.apply_keystream(&mut sample[a..b]);
+                        pos = pos.wrapping_add(n);
+                    }
+                }
+            }
+        }};
+    }
+    match key.len() {
+        16 => run!(aes::Aes128),
+        24 => run!(aes::Aes192),
+        32 => run!(aes::Aes256),
+        n => return Err(bad_key(n)),
+    }
+    Ok(())
+}
+
+/// One in-place CBC decryption of a protected range: the whole blocks if `skip` is 0, else `crypt` bytes in every
+/// `crypt + skip`, the chain carried across them.
+fn cbcs_crypt(data: &mut [u8], key: &[u8], iv: &[u8], crypt: usize, skip: usize) -> Result<(), Error> {
+    macro_rules! run {
+        ($aes:ty) => {{
+            let mut c = cbc::Decryptor::<$aes>::new_from_slices(key, iv)
+                .map_err(|_| Error::Msg("cipher.NewCBCDecrypter: IV length must equal block size".into()))?;
+            let mut blocks = |d: &mut [u8]| {
+                for b in d.as_chunks_mut::<16>().0 {
+                    c.decrypt_block_mut(GenericArray::from_mut_slice(b));
+                }
+            };
+            if skip == 0 {
+                let n = data.len() & !0xf;
+                blocks(&mut data[..n]);
+            } else {
+                let (size, mut pos) = (data.len(), 0usize);
+                while size - pos >= crypt {
+                    blocks(&mut data[pos..pos + crypt]);
+                    pos += crypt;
+                    if size - pos < skip {
+                        break;
+                    }
+                    pos += skip;
+                }
+            }
+        }};
+    }
+    match key.len() {
+        16 => run!(aes::Aes128),
+        24 => run!(aes::Aes192),
+        32 => run!(aes::Aes256),
+        n => return Err(bad_key(n)),
+    }
+    Ok(())
+}
+
+/// `DecryptSampleCbcs`.
+pub fn decrypt_sample_cbcs(
+    sample: &mut [u8],
+    key: &[u8],
+    iv: &[u8],
+    sub_samples: &[SubSamplePattern],
+    tenc: &Tenc,
+) -> Result<(), Error> {
+    let crypt = usize::from(tenc.default_crypt_byte_block) * 16;
+    let skip = usize::from(tenc.default_skip_byte_block) * 16;
+    if sub_samples.is_empty() {
+        return cbcs_crypt(sample, key, iv, crypt, skip);
+    }
+    let mut pos: u32 = 0;
+    for ss in sub_samples {
+        pos = pos.wrapping_add(u32::from(ss.bytes_of_clear_data));
+        if ss.bytes_of_protected_data > 0 {
+            let (a, b) = (pos as usize, pos as usize + ss.bytes_of_protected_data as usize);
+            if b > sample.len() {
+                return msg("slice bounds out of range");
+            }
+            cbcs_crypt(&mut sample[a..b], key, iv, crypt, skip)?;
+        }
+        pos = pos.wrapping_add(ss.bytes_of_protected_data);
+    }
+    Ok(())
+}
+
+impl crate::Traf {
+    /// `ParseReadSenc`: parses the `senc` once the IV size is known, from the `tenc` default or, when the track
+    /// has a one-entry `seig` sample group, from that.
+    pub fn parse_read_senc(&mut self, default_iv_size: u8, moof_start_pos: u64) -> Result<(), Error> {
+        let senc_start = match self.senc() {
+            Some(s) => s.start_pos,
+            None => return msg("no senc box or uuid senc box"),
+        };
+        if let Some(saio) = self
+            .children
+            .iter()
+            .rev()
+            .find_map(|b| if let Box::Saio(s) = b { Some(s) } else { None })
+        {
+            let Some(first) = saio.offset.first() else {
+                return msg("index out of range");
+            };
+            let pos = first.wrapping_add(moof_start_pos as i64);
+            if pos as u64 != senc_start + 16 {
+                return msg(format!(
+                    "offset from saio ({pos}) relative moof start differs from senc data start {}",
+                    senc_start + 16
+                ));
+            }
+        }
+        let mut iv_size = default_iv_size;
+        let sbgp = self
+            .children
+            .iter()
+            .rev()
+            .find_map(|b| if let Box::Sbgp(s) = b { Some(s) } else { None });
+        let sgpd = self
+            .children
+            .iter()
+            .rev()
+            .find_map(|b| if let Box::Sgpd(s) = b { Some(s) } else { None });
+        if let (Some(sbgp), Some(sgpd)) = (sbgp, sgpd)
+            && &sbgp.grouping_type.0 == b"seig"
+            && &sgpd.grouping_type.0 == b"seig"
+        {
+            if sbgp.sample_counts.len() != 1 {
+                return msg(format!(
+                    "sbgp entries = {}, only 1 supported for now",
+                    sbgp.sample_counts.len()
+                ));
+            }
+            let nr = sbgp.group_description_indices[0];
+            if nr != 65536 + 1 {
+                return msg("sgpd entry number must be first inside = 65536 + 1");
+            }
+            match sgpd.entries.get((nr - 65536 - 1) as usize) {
+                Some(SampleGroupEntry::Seig { per_sample_iv_size, .. }) => iv_size = *per_sample_iv_size,
+                _ => return msg("sgpd entry is not a seig entry"),
+            }
+        }
+        self.senc_mut()
+            .ok_or_else(|| Error::Msg("no senc box or uuid senc box".into()))?
+            .parse_read_box(iv_size)
+    }
+}
+
+/// `DecryptFragment` of the `mp4` package: decrypts a fragment in place with a key held here (`cenc` AES-CTR or
+/// `cbcs`), then drops the encryption boxes and the `pssh` and moves the run data offsets by what that removed.
+pub fn decrypt_fragment(frag: &mut crate::Fragment, di: &DecryptInfo, key: &[u8]) -> Result<(), Error> {
+    let Some(n_trafs) = frag.moof().map(|m| m.trafs().count()) else {
+        return msg("fragment has no moof");
+    };
+    let moof_start = frag.moof().map_or(0, |m| m.start_pos);
+    let mut removed = 0u64;
+    for i in 0..n_trafs {
+        let Some(track_id) = frag
+            .moof()
+            .and_then(|m| m.trafs().nth(i))
+            .and_then(|t| t.tfhd())
+            .map(|t| t.track_id)
+        else {
+            return msg("traf without tfhd");
+        };
+        let ti = di.track_infos.iter().find(|t| t.track_id == track_id);
+        let Some(sinf) = ti.and_then(|t| t.sinf.as_ref()) else {
+            continue;
+        };
+        let Some(schm) = sinf.schm() else {
+            return msg("sinf has no schm");
+        };
+        let scheme: Vec<u8> = schm.scheme_type.0.to_vec();
+        if scheme != b"cenc" && scheme != b"cbcs" {
+            return msg(format!(
+                "scheme type {} not supported",
+                String::from_utf8_lossy(&scheme)
+            ));
+        }
+        let (has_senc, parsed) = frag
+            .moof()
+            .and_then(|m| m.trafs().nth(i))
+            .map_or((false, false), crate::Traf::contains_senc_box);
+        if !has_senc {
+            return msg("no senc box in traf");
+        }
+        let Some(tenc) = sinf.schi().and_then(|s| s.tenc()).cloned() else {
+            return msg("sinf has no schi/tenc");
+        };
+        if !parsed {
+            let traf = frag
+                .moof_mut()
+                .and_then(|m| m.trafs_mut().nth(i))
+                .ok_or_else(|| Error::Msg("traf vanished".into()))?;
+            traf.parse_read_senc(tenc.default_per_sample_iv_size, moof_start)
+                .map_err(|e| Error::Msg(format!("parseReadSenc: {e}")))?;
+        }
+        let samples = frag.get_full_samples(ti.and_then(|t| t.trex.as_ref()))?;
+        let senc = frag
+            .moof()
+            .and_then(|m| m.trafs().nth(i))
+            .and_then(|t| t.senc())
+            .cloned()
+            .ok_or_else(|| Error::Msg("no senc".into()))?;
+        let mdat = frag
+            .mdat_mut()
+            .ok_or_else(|| Error::Msg("fragment has no mdat".into()))?;
+        let mut iv = [0u8; 16];
+        let civ = &tenc.default_constant_iv;
+        iv[..civ.len().min(16)].copy_from_slice(&civ[..civ.len().min(16)]);
+        for (k, s) in samples.iter().enumerate() {
+            if senc.ivs.len() == samples.len() {
+                if senc.ivs[k].len() < 16 {
+                    iv = [0; 16];
+                }
+                let n = senc.ivs[k].len().min(16);
+                iv[..n].copy_from_slice(&senc.ivs[k][..n]);
+            }
+            let subs: &[SubSamplePattern] = if senc.sub_samples.is_empty() {
+                &[]
+            } else {
+                senc.sub_samples
+                    .get(k)
+                    .map(Vec::as_slice)
+                    .ok_or_else(|| Error::Msg("index out of range".into()))?
+            };
+            let data = &mut mdat.data[s.data.clone()];
+            if scheme == b"cenc" {
+                crypt_sample_cenc(data, key, &iv, subs)?;
+            } else {
+                decrypt_sample_cbcs(data, key, &iv, subs, &tenc)?;
+            }
+        }
+        removed += frag
+            .moof_mut()
+            .and_then(|m| m.trafs_mut().nth(i))
+            .map_or(0, crate::Traf::remove_encryption_boxes);
+    }
+    if let Some(moof) = frag.moof_mut() {
+        removed += moof.remove_psshs().1;
+        for traf in moof.trafs_mut() {
+            for trun in traf.truns_mut() {
+                trun.data_offset = trun.data_offset.wrapping_sub(removed as i32);
+            }
+        }
+    }
+    let moof_start = frag.moof().map_or(0, |m| m.start_pos);
+    if let Some(mdat) = frag.mdat_mut()
+        && mdat.start_pos > moof_start
+    {
+        mdat.start_pos -= removed;
+    }
+    Ok(())
 }

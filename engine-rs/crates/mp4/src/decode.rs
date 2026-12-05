@@ -69,6 +69,16 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
         b"stsc" => crate::Stsc::decode(h, sr).map(Box::Stsc),
         b"stsz" => crate::Stsz::decode(h, sr).map(Box::Stsz),
         b"stco" => crate::Stco::decode(h, sr).map(Box::Stco),
+        b"btrt" => crate::Btrt::decode(sr).map(Box::Btrt),
+        b"elst" => crate::Elst::decode(h, sr).map(Box::Elst),
+        b"edts" => crate::Edts::decode(h, start_pos, sr).map(Box::Edts),
+        b"stss" => crate::Stss::decode(h, sr).map(Box::Stss),
+        b"co64" => crate::Co64::decode(h, sr).map(Box::Co64),
+        b"ctts" => crate::Ctts::decode(h, sr).map(Box::Ctts),
+        b"mehd" => crate::Mehd::decode(sr).map(Box::Mehd),
+        n if crate::leaf2::VISUAL_ENTRIES.contains(&n) => {
+            crate::VisualSampleEntry::decode(h, start_pos, sr).map(Box::Visual)
+        }
         b"senc" => crate::Senc::decode(h, start_pos, sr).map(Box::Senc),
         n if AUDIO_ENTRIES.contains(&n) => AudioSampleEntry::decode(h, start_pos, sr).map(Box::Audio),
         _ => {
