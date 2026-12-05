@@ -102,21 +102,59 @@ failure, add a channel-order table (about 3 to 5 days more). Either way the deco
 
 ### 3.3 Fragment reader
 
-We do not use a general demuxer. The engine's own cache file is the *patched* fMP4 (monotonic TFDT, 11 truns per moof), so a
-reader over the existing `adam-mp4` crate yields packets directly:
+We do not use a general demuxer. The engine's own cache file is the *patched* fMP4, so a reader over the existing `adam-mp4`
+crate yields packets directly:
 
 * `stsd` -> ALAC magic cookie (24 bytes, plus the `alac` atom wrapper variants, plus the `chan` atom form, all four proven to
   reach the decoder, bp §12.1) -> rate, channels, bit depth, frame length.
-* `moof/traf/trun`: sample sizes and durations, summed over **all** truns (the TFDT bug of CLAUDE.md is exactly "only the first
-  trun counted"); `mdat` offsets from `data_offset`.
+* `moof/traf/trun`: sample sizes and durations, summed over **all** truns in the traf (never just the first: that is exactly the
+  TFDT bug CLAUDE.md documents for the *streaming* CBCS path, confirmed still real in 3.3.1 below, just with a different count);
+  `mdat` offsets from `data_offset`.
 * Seek index: built from `moof` positions as fragments stream in (the download can still be running).
 * In-progress files: reads block until bytes arrive; `abort` unblocks them (same contract as `vlc::Source`).
 
-### 3.4 Priming and trailing padding
+**The reader must not assume a fixed shape (not "always 11 truns", not "always 1 trun"): §3.3.1 found two different real shapes
+from two different Apple delivery paths for the same codec.** It sums whatever truns are present and reads durations from
+`tfhd.default_sample_duration` when a trun has no per-sample duration field, falling back to `trex` only if `tfhd` has neither.
 
-Neither decoder applies `elst` (bp §12.1). The reader parses `edts/elst` (and `sgpd`/`roll` if present) and gives `Trim` the
-leading and trailing frame counts. **Open question, needs a real signed-in cache file:** whether Apple's files carry an `elst` at
-all (the test files were synthetic). Until then trimming is implemented and unit-tested but defaults to "none found".
+#### 3.3.1 Verified against a real retail file (2026-12-05)
+
+A genuine Hi-Res Lossless (24-bit/96 kHz) track, downloaded through the real Apple Music Android app (the user's own account,
+their own device) to inspect its *offline-download* container (`.../no_backup/assets/hls/<id>/..._audio_..._alac_m.mp4`, read via
+the app's own already-attached Frida gadget — box headers and metadata only; no audio content or key material is quoted or
+committed here). This is a **different delivery path** from the one CLAUDE.md's "11 truns" note describes (which is about the
+*streaming* CBCS fetch `core/fairplay/cbcs.go` drives); the two need not and do not agree, and the reader must handle both:
+
+| Field | Real value (this file) | Source box |
+|---|---|---|
+| `frameLength` | 4096 | `alac` magic cookie inside `stsd/enca/alac` |
+| `bitDepth` | 24 | same |
+| `numChannels` | 2 | same |
+| `sampleRate` | 96000 | same |
+| `maxFrameBytes` / `avgBitRate` | 24580 / 4,612,096 | same |
+| Sample entry | `enca` wrapping `alac` (not a bare `alac` entry) | `stsd` |
+| `sinf/schm` scheme | `cbcs`, version 1.0 | confirms the CBCS assumption used throughout this port |
+| `sinf/schi/tenc` | `per_sample_iv_size = 8` (not 16), placeholder all-zero KID | matches the existing "placeholder KID" comment in `aacstream.go` |
+| `edts`/`elst` | **absent** | `trak` has no `edts` child at all |
+| Truns per `traf` | **1**, not 11 | `moof/traf/trun` |
+| Samples per trun | 351 (checked on two consecutive moofs) | `trun.sample_count` |
+| Per-sample duration | not in the trun; comes from `tfhd.default_sample_duration = 4096` for every sample | `tfhd` flags `0x8` |
+| Per-sample size | explicit per sample in the trun (varies, e.g. 9754/9097/8468 bytes); `tfhd.default_sample_size` is present as a fallback hint only | `tfhd` flags `0x10`, `trun` flags `0x200` |
+| `tfdt` continuity | moof 2's `baseMediaDecodeTime` = 1,437,696 = exactly `351 * 4096` from moof 1 | confirms monotonic accumulation holds across this shape too |
+| `senc` subsample flag | set, but with exactly one subsample per sample covering the whole sample (`clear=0`, `encrypted=<full size>`) — functionally full-sample encryption, just not expressed as "no subsample info" | `senc` flags `0x2` |
+
+Consequences for the reader and for Phase 1's fixtures:
+* **No `elst` on this track.** `Trim` still gets built (a *different* track could carry one), but its "none found" default is now an
+  observed real case, not a guess. Still open: whether any Apple track ships gapless `elst` at all; not settled by one sample.
+* **Truns-per-moof and samples-per-trun vary by delivery path, not just by track.** The fixture generator (§7, Phase 1 gate) must
+  produce both shapes (the already-planned 11×16+1×1 streaming shape, and this 1×351 progressive-download shape with variable
+  per-sample sizes and an implicit tfhd-default duration), not pick one.
+* **`senc`'s "subsample, but the one subsample is the whole sample" encoding must be read correctly** wherever this plan's test
+  CBCS/mp4 tooling parses `senc` (it is a different bit pattern from "no subsample info", and a parser that only handles one of
+  the two forms will misread real files). This is a note for whoever writes the fixtures, not a decrypt concern for Option R
+  itself (Option R only reads the plaintext the engine's existing CBCS stage has already produced).
+* 24-bit/96 kHz, stereo, `frameLength=4096` matches the project's existing synthetic 24/96 test assumptions, so no change needed
+  there — this just upgrades it from "assumed plausible" to "confirmed from retail content."
 
 ## 4. Contract: what the existing routes mean on the direct backend
 
@@ -175,7 +213,7 @@ Each phase ends green (`cargo test`, clippy `-D warnings`, fmt, `scripts/lint.sh
 | # | Phase | Deliverable | Gate (software unless stated) |
 |---|---|---|---|
 | 0 | **Prerequisites** | Rust engine Phases 5 to 7 done: `vlc` route layer, diskcache `StreamingReader`, status/capabilities routes; decisions D1 to D7 answered | parity gate for those routes |
-| 1 | **Reader + decoder, offline** | `adam-alac`: fragment reader, cookie parsing, decoder wrapper, `Trim`; a CLI that decodes a cache file to raw PCM | PCM equals ffmpeg's decode **sample for sample** on synthetic 16/44.1, 24/96, 24/192, mono, 5.1, 6.1 files built from our own `mp4` crate with Apple-like structure (identical TFDTs, 11 truns, `elst`); SHA-256 of PCM pinned; fuzz targets for the packet iterator and decoder; a real-file check run by you with a signed-in cache (never committed) |
+| 1 | **Reader + decoder, offline** | `adam-alac`: fragment reader, cookie parsing, decoder wrapper, `Trim`; a CLI that decodes a cache file to raw PCM | PCM equals ffmpeg's decode **sample for sample** on synthetic 16/44.1, 24/96, 24/192, mono, 5.1, 6.1 files built from our own `mp4` crate in **both** verified real-world shapes (§3.3.1): the streaming shape (11 truns of 16+1 samples, identical TFDTs across fragments) and the progressive-download shape (1 trun of ~351 variable-size samples per moof, duration from `tfhd` default); both with and without `elst`; SHA-256 of PCM pinned; fuzz targets for the packet iterator and decoder; a signed-in real-file check for the streaming shape specifically, since only the download shape is confirmed so far |
 | 2 | **Player core** | `adam-player` + `adam-sink` with `FileSink`/`NullSink`: state machine, ring, clock, seek, gapless append, rate-change reopen, the route handlers behind a feature flag | deterministic tests: seek lands on the right frame, position equals frames written minus delay, no overrun/underrun accounting error over a 10-minute synthetic track, abort unblocks every blocked call, `FileSink` output equals Phase 1's PCM |
 | 3 | **Linux ALSA backend** | `adam-sink-alsa` | CI: negotiation logic against a recorded `HwParams` table; real: **you** run `examples/dac_spike` (bp §12.6) on a DAC |
 | 4 | **Windows WASAPI backend** | `adam-sink-wasapi` | CI: compile + the format-selection unit tests on the VM; real: spike on a DAC; error mapping checked with injected `WasapiError` values |
@@ -206,7 +244,7 @@ project stops after Phase 2 nothing user-visible has changed and nothing is lost
 | Risk | Why it matters | Mitigation |
 |---|---|---|
 | A Windows driver converts internally in exclusive mode | the label could overstate | the label never says "bit-perfect"; loopback proof offered to anyone who has the hardware |
-| Real Apple files differ from synthetic ones (`elst`, `mvex`, odd channel layouts, gapless trim) | audible clicks or wrong length | Phase 1 real-file check; `Trim` defaults to none; fall back to VLC on any parse surprise |
+| Real Apple files differ from synthetic ones in ways not yet seen (odd channel layouts, an `elst` on some other track, `mvex` surprises) | audible clicks or wrong length | §3.3.1 already found and specced two real shapes; `Trim` defaults to none when no `elst`; fall back to VLC on any parse surprise |
 | Decoder panics on hostile data | engine crash | `catch_unwind` + fuzzing + the packet iterator validates sizes before decode |
 | PipeWire holds the card | the Linux path is unusable on most desktops | clear Busy message; no config changes; VLC fallback; PipeWire-native optional |
 | Exclusive mode surprises users (other apps go silent) | support burden | explicit text on the switch; off by default |

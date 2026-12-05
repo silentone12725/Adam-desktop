@@ -328,7 +328,7 @@ Search connectors: the Exa web search/fetch connector (`web_search_exa`, `web_fe
 - Whether the pulse-module stream makes this machine's PipeWire graph switch rate (needs audible playback through the real sink; not done).
 - Real-alsa unity gain and gapless across rate changes (need a real device / `snd-aloop` root).
 - Whether the Windows VM has any audio endpoint (memory notes silent).
-- Behaviour on Apple's real ALAC files: gapless/edit-list trimming, `shift` bytes, mono, `mvex` presence; decoders not fuzzed (no real cache file read, by rule).
+- Behaviour on Apple's real ALAC files: gapless/edit-list trimming, `shift` bytes, mono, `mvex` presence; decoders not fuzzed. **Partially settled 2026-12-05** (`custom-player-plan.md` §3.3.1): one real Hi-Res Lossless retail file (read via the Android app's own Frida gadget, box headers/metadata only, nothing committed) confirmed 24-bit/96 kHz/stereo, no `elst`, and a fragment shape (1 trun of ~351 variable-size samples per moof) that is *not* the 11-truns-per-moof shape this plan assumed elsewhere for the streaming path — both now need covering, not just one. Still open: whether any real track ships gapless `elst`, and the streaming-path shape itself is still unconfirmed against a real signed-in session.
 - Whether exclusive mode on user DACs accepts 24-in-32 (device specific).
 - Seek-while-downloading behaviour of a Symphonia/own-demux player against `StreamingReader`.
 - The pasted AI answer itself was not available; claims about its content in 7.1 and 7.2 are checked against the real crates, not against its text.
