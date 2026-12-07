@@ -19,7 +19,7 @@ use crate::context::Context;
 use crate::pipe::{err_closed_pipe, pipe};
 
 /// The media track a stream carries.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum StreamKind {
     /// Primary audio (ALAC, AAC, Atmos).
     #[default]

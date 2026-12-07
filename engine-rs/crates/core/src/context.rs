@@ -44,11 +44,19 @@ struct Node {
 pub struct Context(Arc<Node>);
 
 /// Cancels the context it was made with (and everything derived from it), explicitly or on drop.
-pub struct Canceller(Context);
+pub struct Canceller(Option<Context>);
 
 impl Canceller {
     pub fn cancel(&self) {
-        self.0.cancel_with(CtxError::Canceled);
+        if let Some(c) = &self.0 {
+            c.cancel_with(CtxError::Canceled);
+        }
+    }
+
+    /// Lets go of the context without cancelling it: it then ends only with its parent. For work that keeps using the
+    /// context after the code that made it has returned.
+    pub fn disarm(mut self) {
+        self.0 = None;
     }
 }
 
@@ -95,13 +103,13 @@ impl Context {
     /// A child that can be cancelled with the returned `Canceller` (also on its drop).
     pub fn with_cancel(&self) -> (Context, Canceller) {
         let c = self.child(None, None);
-        (c.clone(), Canceller(c))
+        (c.clone(), Canceller(Some(c)))
     }
 
     /// A child that ends with `DeadlineExceeded` after `d` (or earlier, when cancelled).
     pub fn with_timeout(&self, d: Duration) -> (Context, Canceller) {
         let c = self.child(Some(Instant::now() + d), None);
-        (c.clone(), Canceller(c))
+        (c.clone(), Canceller(Some(c)))
     }
 
     /// A child carrying `v`, found again with [`Context::value`].
@@ -226,6 +234,13 @@ mod tests {
         assert_eq!(a.err(), Some(CtxError::Canceled));
         assert_eq!(b.err(), Some(CtxError::Canceled));
         assert_eq!(c.err(), Some(CtxError::Canceled));
+    }
+
+    #[test]
+    fn a_disarmed_canceller_leaves_the_context_live() {
+        let (c, cancel) = Context::background().with_cancel();
+        cancel.disarm();
+        assert_eq!(c.err(), None);
     }
 
     #[test]

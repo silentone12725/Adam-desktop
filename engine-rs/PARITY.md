@@ -814,62 +814,62 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/pipeline | TestRun_StageError | Test | engine/core/pipeline/pipeline_test.go:179 |  | ported | pipeline::tests::stage_error |  |
 | engine/core/pipeline | TestRun_ThreeStages | Test | engine/core/pipeline/pipeline_test.go:121 |  | ported | pipeline::tests::three_stages_run_in_order |  |
 | engine/core/pipeline | TestRun_ZeroStages | Test | engine/core/pipeline/pipeline_test.go:93 |  | ported | pipeline::tests::zero_stages |  |
-| engine/core/playback | BenchmarkManagerOpen | Benchmark | engine/core/playback/playback_test.go:325 |  | open |  |  |
-| engine/core/playback | BenchmarkManagerStream | Benchmark | engine/core/playback/playback_test.go:336 |  | open |  |  |
-| engine/core/playback | TestBackgroundStream_NotStreaming | Test | engine/core/playback/stream_class_test.go:14 |  | open |  |  |
-| engine/core/playback | TestCloseStopsTheReaperAndIsIdempotent | Test | engine/core/playback/manager_resume_test.go:235 |  | open |  |  |
-| engine/core/playback | TestForegroundStats_BytesMonotonicAcrossStreams | Test | engine/core/playback/stream_class_test.go:72 |  | open |  |  |
-| engine/core/playback | TestForegroundStats_DuringAndAfter | Test | engine/core/playback/stream_class_test.go:43 |  | open |  |  |
-| engine/core/playback | TestForegroundStats_UnwindsOnError | Test | engine/core/playback/stream_class_test.go:92 |  | open |  |  |
-| engine/core/playback | TestForegroundStats_VideoNeed | Test | engine/core/playback/stream_class_test.go:104 |  | open |  |  |
-| engine/core/playback | TestForegroundStream_PreservesHeaderWriter | Test | engine/core/playback/stream_class_test.go:128 |  | open |  |  |
-| engine/core/playback | TestGetSession_Found | Test | engine/core/playback/playback_test.go:195 |  | open |  |  |
-| engine/core/playback | TestGetSession_NotFound | Test | engine/core/playback/playback_test.go:205 |  | open |  |  |
-| engine/core/playback | TestIsStreaming_ConcurrentStreamsBalance | Test | engine/core/playback/streaming_signal_test.go:111 | Concurrent streams must nest correctly and return to exactly zero. | open |  |  |
-| engine/core/playback | TestIsStreaming_FalseWhenIdle | Test | engine/core/playback/streaming_signal_test.go:22 |  | open |  |  |
-| engine/core/playback | TestIsStreaming_TrueDuringStream | Test | engine/core/playback/streaming_signal_test.go:47 |  | open |  |  |
-| engine/core/playback | TestIsStreaming_UnwindsOnStreamError | Test | engine/core/playback/streaming_signal_test.go:83 | The decrement is deferred, so it must run even when the stream errors — the | open |  |  |
-| engine/core/playback | TestIsStreaming_UnwindsOnUnknownSession | Test | engine/core/playback/streaming_signal_test.go:99 | A lookup failure returns before the counter is touched at all. | open |  |  |
-| engine/core/playback | TestLookupExpiry_CleansIndexes | Test | engine/core/playback/lifecycle_test.go:28 |  | open |  |  |
-| engine/core/playback | TestLookupSlidesExpiry | Test | engine/core/playback/release_hook_test.go:84 | A session that is in use must not expire at a fixed deadline in the middle of a listen. | open |  |  |
-| engine/core/playback | TestOpenPrivate_DoesNotReusePlaybackSession | Test | engine/core/playback/private_test.go:12 |  | open |  |  |
-| engine/core/playback | TestOpenPrivate_NotIndexed | Test | engine/core/playback/private_test.go:35 |  | open |  |  |
-| engine/core/playback | TestOpenPrivate_ReleaseLeavesPlaybackSession | Test | engine/core/playback/private_test.go:55 |  | open |  |  |
-| engine/core/playback | TestOpenPrivate_TwoOpensAreIndependent | Test | engine/core/playback/private_test.go:73 |  | open |  |  |
-| engine/core/playback | TestOpenReportsStreamDuration | Test | engine/core/playback/duration_test.go:12 | A session reports the length its stream declares when that differs from the catalog's by more than the tolerance. | open |  |  |
-| engine/core/playback | TestOpenTracks_FailureCancelsTheOther | Test | engine/core/playback/opentracks_test.go:42 |  | open |  |  |
-| engine/core/playback | TestOpenTracks_OpensConcurrentlyInOrder | Test | engine/core/playback/opentracks_test.go:13 |  | open |  |  |
-| engine/core/playback | TestOpenTracks_SingleTrackAndNone | Test | engine/core/playback/opentracks_test.go:64 |  | open |  |  |
-| engine/core/playback | TestOpenUsesLongestStreamDuration | Test | engine/core/playback/duration_test.go:47 | A music video has an audio and a video stream; the longer declared length is the one the player runs to. | open |  |  |
-| engine/core/playback | TestOpenUsesTheOpenedVideoCodecString | Test | engine/core/playback/duration_test.go:71 | A video that fell back to a lower variant advertises that variant's codec string, not the one it was planned with. | open |  |  |
-| engine/core/playback | TestOpen_AudioStreamURL | Test | engine/core/playback/playback_test.go:156 |  | open |  |  |
-| engine/core/playback | TestOpen_Concurrent | Test | engine/core/playback/playback_test.go:289 |  | open |  |  |
-| engine/core/playback | TestOpen_ConcurrentDeduplication | Test | engine/core/playback/manager_resume_test.go:163 |  | open |  |  |
-| engine/core/playback | TestOpen_DifferentCapabilitiesProduceSeparateSessions | Test | engine/core/playback/manager_resume_test.go:140 |  | open |  |  |
-| engine/core/playback | TestOpen_LeaderPanicDoesNotWedgeAsset | Test | engine/core/playback/open_panic_test.go:26 | A provider panic inside the singleflight leader must not leave the in-flight entry | open |  |  |
-| engine/core/playback | TestOpen_LyricsCapability | Test | engine/core/playback/playback_test.go:314 |  | open |  |  |
-| engine/core/playback | TestOpen_NoVideoCapability | Test | engine/core/playback/playback_test.go:144 |  | open |  |  |
-| engine/core/playback | TestOpen_ProviderError | Test | engine/core/playback/playback_test.go:168 |  | open |  |  |
-| engine/core/playback | TestOpen_RespectsExpiry | Test | engine/core/playback/manager_resume_test.go:89 |  | open |  |  |
-| engine/core/playback | TestOpen_ReusesExistingSession | Test | engine/core/playback/manager_resume_test.go:62 |  | open |  |  |
-| engine/core/playback | TestOpen_SetsAudioCapability | Test | engine/core/playback/playback_test.go:117 |  | open |  |  |
-| engine/core/playback | TestOpen_SetsVideoCapability | Test | engine/core/playback/playback_test.go:129 |  | open |  |  |
-| engine/core/playback | TestOpen_Song | Test | engine/core/playback/playback_test.go:102 |  | open |  |  |
-| engine/core/playback | TestOpen_TrackOpenError | Test | engine/core/playback/playback_test.go:178 |  | open |  |  |
-| engine/core/playback | TestOpen_WaiterSurvivesCancelledLeader | Test | engine/core/playback/lifecycle_test.go:59 |  | open |  |  |
-| engine/core/playback | TestReleaseHookMayCallBackIntoTheManager | Test | engine/core/playback/release_hook_test.go:67 | The hook may call back into the manager: it must not run under the manager's lock. | open |  |  |
-| engine/core/playback | TestReleaseHookSeesEveryRemovalPath | Test | engine/core/playback/release_hook_test.go:24 | Whoever owns per-session resources (producers, scratch files) must hear about a session | open |  |  |
-| engine/core/playback | TestRelease_ClearsAssetIndex | Test | engine/core/playback/manager_resume_test.go:118 |  | open |  |  |
-| engine/core/playback | TestRelease_Idempotent | Test | engine/core/playback/playback_test.go:281 |  | open |  |  |
-| engine/core/playback | TestRelease_RemovesSession | Test | engine/core/playback/playback_test.go:261 |  | open |  |  |
-| engine/core/playback | TestRelease_StreamFails | Test | engine/core/playback/playback_test.go:271 |  | open |  |  |
-| engine/core/playback | TestSession_FormatFieldsPropagated | Test | engine/core/playback/format_fields_test.go:11 |  | open |  |  |
-| engine/core/playback | TestSession_FormatFields_SecondTrackDoesNotOverwrite | Test | engine/core/playback/format_fields_test.go:37 |  | open |  |  |
-| engine/core/playback | TestStream_CorrectKind | Test | engine/core/playback/playback_test.go:245 |  | open |  |  |
-| engine/core/playback | TestStream_UnknownKind | Test | engine/core/playback/playback_test.go:235 |  | open |  |  |
-| engine/core/playback | TestStream_UnknownSession | Test | engine/core/playback/playback_test.go:226 |  | open |  |  |
-| engine/core/playback | TestStream_WritesBytes | Test | engine/core/playback/playback_test.go:213 |  | open |  |  |
-| engine/core/playback | TestSweepExpired_CleansEveryIndex | Test | engine/core/playback/lifecycle_test.go:12 |  | open |  |  |
+| engine/core/playback | BenchmarkManagerOpen | Benchmark | engine/core/playback/playback_test.go:325 | behaviour ported from the Go test into the named Rust test | inapplicable |  | benchmark |
+| engine/core/playback | BenchmarkManagerStream | Benchmark | engine/core/playback/playback_test.go:336 | behaviour ported from the Go test into the named Rust test | inapplicable |  | benchmark |
+| engine/core/playback | TestBackgroundStream_NotStreaming | Test | engine/core/playback/stream_class_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | tests::a_background_stream_never_looks_like_playback |  |
+| engine/core/playback | TestCloseStopsTheReaperAndIsIdempotent | Test | engine/core/playback/manager_resume_test.go:235 | behaviour ported from the Go test into the named Rust test | ported | tests::close_stops_the_reaper_and_is_idempotent |  |
+| engine/core/playback | TestForegroundStats_BytesMonotonicAcrossStreams | Test | engine/core/playback/stream_class_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | tests::foreground_bytes_are_monotonic_across_streams_and_ignore_background |  |
+| engine/core/playback | TestForegroundStats_DuringAndAfter | Test | engine/core/playback/stream_class_test.go:43 | behaviour ported from the Go test into the named Rust test | ported | tests::foreground_stats_during_and_after |  |
+| engine/core/playback | TestForegroundStats_UnwindsOnError | Test | engine/core/playback/stream_class_test.go:92 | behaviour ported from the Go test into the named Rust test | ported | tests::the_counters_unwind_when_a_stream_fails |  |
+| engine/core/playback | TestForegroundStats_VideoNeed | Test | engine/core/playback/stream_class_test.go:104 | behaviour ported from the Go test into the named Rust test | ported | tests::a_video_stream_needs_the_video_rate |  |
+| engine/core/playback | TestForegroundStream_PreservesHeaderWriter | Test | engine/core/playback/stream_class_test.go:128 | behaviour ported from the Go test into the named Rust test | ported | tests::a_foreground_stream_still_lets_the_source_reach_the_header_sink |  |
+| engine/core/playback | TestGetSession_Found | Test | engine/core/playback/playback_test.go:195 | behaviour ported from the Go test into the named Rust test | ported | tests::a_session_is_found_by_its_id_and_an_unknown_id_is_not |  |
+| engine/core/playback | TestGetSession_NotFound | Test | engine/core/playback/playback_test.go:205 | behaviour ported from the Go test into the named Rust test | ported | tests::a_session_is_found_by_its_id_and_an_unknown_id_is_not |  |
+| engine/core/playback | TestIsStreaming_ConcurrentStreamsBalance | Test | engine/core/playback/streaming_signal_test.go:111 | Concurrent streams must nest correctly and return to exactly zero. | ported | tests::concurrent_streams_balance_to_zero |  |
+| engine/core/playback | TestIsStreaming_FalseWhenIdle | Test | engine/core/playback/streaming_signal_test.go:22 | behaviour ported from the Go test into the named Rust test | ported | tests::a_manager_with_no_streams_is_not_streaming |  |
+| engine/core/playback | TestIsStreaming_TrueDuringStream | Test | engine/core/playback/streaming_signal_test.go:47 | behaviour ported from the Go test into the named Rust test | ported | tests::a_foreground_stream_is_streaming_while_it_runs_and_not_after |  |
+| engine/core/playback | TestIsStreaming_UnwindsOnStreamError | Test | engine/core/playback/streaming_signal_test.go:83 | The decrement is deferred, so it must run even when the stream errors — the | ported | tests::the_counters_unwind_when_a_stream_fails |  |
+| engine/core/playback | TestIsStreaming_UnwindsOnUnknownSession | Test | engine/core/playback/streaming_signal_test.go:99 | A lookup failure returns before the counter is touched at all. | ported | tests::an_unknown_session_never_moves_the_counters |  |
+| engine/core/playback | TestLookupExpiry_CleansIndexes | Test | engine/core/playback/lifecycle_test.go:28 | behaviour ported from the Go test into the named Rust test | ported | tests::an_expiry_found_on_lookup_cleans_the_indexes |  |
+| engine/core/playback | TestLookupSlidesExpiry | Test | engine/core/playback/release_hook_test.go:84 | A session that is in use must not expire at a fixed deadline in the middle of a listen. | ported | tests::a_lookup_slides_the_expiry_but_only_when_it_is_stale |  |
+| engine/core/playback | TestOpenPrivate_DoesNotReusePlaybackSession | Test | engine/core/playback/private_test.go:12 | behaviour ported from the Go test into the named Rust test | ported | tests::a_private_open_does_not_reuse_the_playback_session |  |
+| engine/core/playback | TestOpenPrivate_NotIndexed | Test | engine/core/playback/private_test.go:35 | behaviour ported from the Go test into the named Rust test | ported | tests::a_private_session_is_not_indexed |  |
+| engine/core/playback | TestOpenPrivate_ReleaseLeavesPlaybackSession | Test | engine/core/playback/private_test.go:55 | behaviour ported from the Go test into the named Rust test | ported | tests::releasing_a_private_session_leaves_the_playback_session |  |
+| engine/core/playback | TestOpenPrivate_TwoOpensAreIndependent | Test | engine/core/playback/private_test.go:73 | behaviour ported from the Go test into the named Rust test | ported | tests::two_private_opens_are_independent |  |
+| engine/core/playback | TestOpenReportsStreamDuration | Test | engine/core/playback/duration_test.go:12 | A session reports the length its stream declares when that differs from the catalog's by more than the tolerance. | ported | tests::a_session_reports_the_stream_length_when_it_differs_beyond_the_tolerance |  |
+| engine/core/playback | TestOpenTracks_FailureCancelsTheOther | Test | engine/core/playback/opentracks_test.go:42 | behaviour ported from the Go test into the named Rust test | ported | tests::a_failed_track_cancels_the_other_and_is_the_error |  |
+| engine/core/playback | TestOpenTracks_OpensConcurrentlyInOrder | Test | engine/core/playback/opentracks_test.go:13 | behaviour ported from the Go test into the named Rust test | ported | tests::tracks_open_at_once_and_come_back_in_order |  |
+| engine/core/playback | TestOpenTracks_SingleTrackAndNone | Test | engine/core/playback/opentracks_test.go:64 | behaviour ported from the Go test into the named Rust test | ported | tests::one_track_and_no_tracks |  |
+| engine/core/playback | TestOpenUsesLongestStreamDuration | Test | engine/core/playback/duration_test.go:47 | A music video has an audio and a video stream; the longer declared length is the one the player runs to. | ported | tests::a_music_video_reports_the_longest_stream |  |
+| engine/core/playback | TestOpenUsesTheOpenedVideoCodecString | Test | engine/core/playback/duration_test.go:71 | A video that fell back to a lower variant advertises that variant's codec string, not the one it was planned with. | ported | tests::a_video_that_fell_back_advertises_the_opened_codec_string |  |
+| engine/core/playback | TestOpen_AudioStreamURL | Test | engine/core/playback/playback_test.go:156 | behaviour ported from the Go test into the named Rust test | ported | tests::the_audio_stream_url_names_the_session |  |
+| engine/core/playback | TestOpen_Concurrent | Test | engine/core/playback/playback_test.go:289 | behaviour ported from the Go test into the named Rust test | ported | tests::many_managers_open_stream_and_release_at_once |  |
+| engine/core/playback | TestOpen_ConcurrentDeduplication | Test | engine/core/playback/manager_resume_test.go:163 | behaviour ported from the Go test into the named Rust test | ported | tests::concurrent_opens_of_one_asset_share_a_session |  |
+| engine/core/playback | TestOpen_DifferentCapabilitiesProduceSeparateSessions | Test | engine/core/playback/manager_resume_test.go:140 | behaviour ported from the Go test into the named Rust test | ported | tests::different_capabilities_make_separate_sessions |  |
+| engine/core/playback | TestOpen_LeaderPanicDoesNotWedgeAsset | Test | engine/core/playback/open_panic_test.go:26 | A provider panic inside the singleflight leader must not leave the in-flight entry | ported | tests::a_leader_panic_does_not_wedge_the_asset |  |
+| engine/core/playback | TestOpen_LyricsCapability | Test | engine/core/playback/playback_test.go:314 | behaviour ported from the Go test into the named Rust test | ported | tests::lyrics_in_the_metadata_make_the_lyrics_capability |  |
+| engine/core/playback | TestOpen_NoVideoCapability | Test | engine/core/playback/playback_test.go:144 | behaviour ported from the Go test into the named Rust test | ported | tests::a_song_has_no_video_capability_or_stream_url |  |
+| engine/core/playback | TestOpen_ProviderError | Test | engine/core/playback/playback_test.go:168 | behaviour ported from the Go test into the named Rust test | ported | tests::a_provider_error_is_returned |  |
+| engine/core/playback | TestOpen_RespectsExpiry | Test | engine/core/playback/manager_resume_test.go:89 | behaviour ported from the Go test into the named Rust test | ported | tests::an_expired_session_is_opened_afresh |  |
+| engine/core/playback | TestOpen_ReusesExistingSession | Test | engine/core/playback/manager_resume_test.go:62 | behaviour ported from the Go test into the named Rust test | ported | tests::an_open_reuses_the_existing_session |  |
+| engine/core/playback | TestOpen_SetsAudioCapability | Test | engine/core/playback/playback_test.go:117 | behaviour ported from the Go test into the named Rust test | ported | tests::an_audio_session_has_the_audio_capability_only |  |
+| engine/core/playback | TestOpen_SetsVideoCapability | Test | engine/core/playback/playback_test.go:129 | behaviour ported from the Go test into the named Rust test | ported | tests::a_music_video_has_the_video_capability_and_stream_url |  |
+| engine/core/playback | TestOpen_Song | Test | engine/core/playback/playback_test.go:102 | behaviour ported from the Go test into the named Rust test | ported | tests::opening_a_song_fills_the_public_fields |  |
+| engine/core/playback | TestOpen_TrackOpenError | Test | engine/core/playback/playback_test.go:178 | behaviour ported from the Go test into the named Rust test | ported | tests::a_track_open_error_is_returned |  |
+| engine/core/playback | TestOpen_WaiterSurvivesCancelledLeader | Test | engine/core/playback/lifecycle_test.go:59 | behaviour ported from the Go test into the named Rust test | ported | tests::a_waiter_survives_a_cancelled_leader |  |
+| engine/core/playback | TestReleaseHookMayCallBackIntoTheManager | Test | engine/core/playback/release_hook_test.go:67 | The hook may call back into the manager: it must not run under the manager's lock. | ported | tests::the_release_hook_may_call_back_into_the_manager |  |
+| engine/core/playback | TestReleaseHookSeesEveryRemovalPath | Test | engine/core/playback/release_hook_test.go:24 | Whoever owns per-session resources (producers, scratch files) must hear about a session | ported | tests::the_release_hook_sees_every_removal_path_once |  |
+| engine/core/playback | TestRelease_ClearsAssetIndex | Test | engine/core/playback/manager_resume_test.go:118 | behaviour ported from the Go test into the named Rust test | ported | tests::releasing_a_session_clears_its_reuse_entry |  |
+| engine/core/playback | TestRelease_Idempotent | Test | engine/core/playback/playback_test.go:281 | behaviour ported from the Go test into the named Rust test | ported | tests::releasing_twice_is_harmless |  |
+| engine/core/playback | TestRelease_RemovesSession | Test | engine/core/playback/playback_test.go:261 | behaviour ported from the Go test into the named Rust test | ported | tests::a_released_session_is_gone_and_cannot_be_streamed |  |
+| engine/core/playback | TestRelease_StreamFails | Test | engine/core/playback/playback_test.go:271 | behaviour ported from the Go test into the named Rust test | ported | tests::a_released_session_is_gone_and_cannot_be_streamed |  |
+| engine/core/playback | TestSession_FormatFieldsPropagated | Test | engine/core/playback/format_fields_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | tests::the_format_fields_of_the_first_audio_track_reach_the_session |  |
+| engine/core/playback | TestSession_FormatFields_SecondTrackDoesNotOverwrite | Test | engine/core/playback/format_fields_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | tests::a_second_audio_track_does_not_overwrite_the_first |  |
+| engine/core/playback | TestStream_CorrectKind | Test | engine/core/playback/playback_test.go:245 | behaviour ported from the Go test into the named Rust test | ported | tests::each_kind_streams_its_own_bytes |  |
+| engine/core/playback | TestStream_UnknownKind | Test | engine/core/playback/playback_test.go:235 | behaviour ported from the Go test into the named Rust test | ported | tests::streaming_a_kind_the_session_lacks_is_an_error |  |
+| engine/core/playback | TestStream_UnknownSession | Test | engine/core/playback/playback_test.go:226 | behaviour ported from the Go test into the named Rust test | ported | tests::streaming_an_unknown_session_names_it |  |
+| engine/core/playback | TestStream_WritesBytes | Test | engine/core/playback/playback_test.go:213 | behaviour ported from the Go test into the named Rust test | ported | tests::a_stream_writes_the_tracks_bytes |  |
+| engine/core/playback | TestSweepExpired_CleansEveryIndex | Test | engine/core/playback/lifecycle_test.go:12 | behaviour ported from the Go test into the named Rust test | ported | tests::sweeping_expired_sessions_empties_every_index |  |
 | engine/core/prefetch | TestAwaitPlaybackIdleReturnsImmediatelyWithoutPlayback | Test | engine/core/prefetch/coverage_test.go:358 |  | open |  |  |
 | engine/core/prefetch | TestCacheConfigValidateBounds | Test | engine/core/prefetch/coverage_test.go:14 |  | open |  |  |
 | engine/core/prefetch | TestCheckJobDone_DoesNotPruneIncompleteJob | Test | engine/core/prefetch/prefetch_security_test.go:43 |  | open |  |  |
