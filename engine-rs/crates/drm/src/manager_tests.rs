@@ -2479,3 +2479,188 @@ fn a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged(
     m.forget_device(&ctx()).1.unwrap();
     assert_gone(dir.path(), &["device-id", "adi.pb"]);
 }
+
+// ── manager_unit_test.go, crash_budget_test.go, shutdown_signedin_test.go, deviceid_test.go: the rest ──
+
+#[test]
+fn status_is_safe_to_read_while_events_merge() {
+    let backend = MockBackend::new();
+    let (m, _d) = new_unit_manager(&backend);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                for _ in 0..200 {
+                    let _ = m.status();
+                }
+            });
+        }
+        s.spawn(|| {
+            for _ in 0..200 {
+                backend.emit(ev(
+                    DrmState {
+                        process: ProcessState::Running,
+                        fairplay: FairPlayState::Ready,
+                        ..Default::default()
+                    },
+                    "concurrent write",
+                    false,
+                ));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+    });
+    let _ = m.status();
+}
+
+#[test]
+fn a_logout_works_with_no_event_sink_and_a_recovery_in_progress() {
+    let backend = MockBackend::new();
+    let (m, _d) = new_unit_manager(&backend); // `new_unit_manager` gives the manager no sink
+    m.merge_and_emit(DrmSnapshot {
+        state: DrmState {
+            recovery: RecoveryState::Refreshing,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    m.logout(&ctx()).1.unwrap();
+}
+
+fn snapshot_dir(dir: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    fn walk(base: &Path, p: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+        for e in fs::read_dir(p).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                walk(base, &path, out);
+            } else if let Ok(b) = fs::read(&path) {
+                out.insert(path.strip_prefix(base).unwrap().to_string_lossy().into_owned(), b);
+            }
+        }
+    }
+    let mut out = Default::default();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// A signed-in profile must come through a normal shutdown untouched (the next start reuses it), with no partial files
+/// left and the session lock free again.
+#[test]
+fn a_shutdown_while_signed_in_keeps_the_session_and_frees_the_lock() {
+    use crate::sessionlock::acquire_session_lock;
+    let dir = tempfile::tempdir().unwrap();
+    write_signed_in(dir.path(), "device-1");
+    let mut lock = acquire_session_lock(dir.path()).unwrap().expect("the lock");
+    let b = FakeBackend::new();
+    let m = new_test_manager(dir.path(), &b);
+    b.start(&ctx(), &BackendConfig::default()).unwrap();
+    let mut before = snapshot_dir(dir.path());
+    before.remove("engine-session.lock"); // it holds the owner's pid, which legitimately changes
+
+    m.shutdown();
+    lock.release().unwrap();
+
+    let after = snapshot_dir(dir.path());
+    for (name, want) in &before {
+        assert_eq!(
+            after.get(name),
+            Some(want),
+            "{name} changed or vanished across shutdown"
+        );
+    }
+    for name in after.keys() {
+        assert!(
+            !name.ends_with(".tmp") && !name.ends_with(".part"),
+            "partial file left behind: {name}"
+        );
+    }
+    assert!(
+        SessionManager::new(dir.path()).has_session(),
+        "the signed-in session must still be there for the next start"
+    );
+    let mut next = acquire_session_lock(dir.path())
+        .expect("the next start could not take the session lock")
+        .expect("the lock");
+    next.release().unwrap();
+    assert!(!b.running(), "the backend was left running");
+}
+
+/// A hard kill never releases anything by itself: the operating system drops the lock with the process, and the profile
+/// on disk is exactly as it was, so the next start proceeds without any repair. The holder is this test binary run again
+/// on this test, told by an environment variable to take the lock and wait.
+#[test]
+fn a_hard_killed_owner_leaves_the_session_usable() {
+    use crate::sessionlock::acquire_session_lock;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    if let Some(dir) = std::env::var_os("ADAM_TEST_LOCK_HOLDER") {
+        let Ok(Some(_held)) = acquire_session_lock(Path::new(&dir)) else {
+            std::process::exit(3);
+        };
+        println!("held");
+        std::thread::sleep(Duration::from_secs(60));
+        std::process::exit(0);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    write_signed_in(dir.path(), "device-2");
+    let before = snapshot_dir(dir.path());
+
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "manager_tests::a_hard_killed_owner_leaves_the_session_usable",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("ADAM_TEST_LOCK_HOLDER", dir.path())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    // the harness prints "test <name> ... " first, on the same line
+    let held = lines.any(|l| l.is_ok_and(|l| l.trim_end().ends_with("held")));
+    assert!(held, "the holder did not take the lock");
+    assert!(
+        acquire_session_lock(dir.path()).is_err(),
+        "the lock must be held by the other process"
+    );
+    child.kill().unwrap();
+    child.wait().unwrap();
+
+    let mut got = None;
+    for _ in 0..50 {
+        // the OS releases the lock as the process goes away
+        match acquire_session_lock(dir.path()) {
+            Ok(l) => {
+                got = l;
+                break;
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+    let mut l = got.expect("a killed owner still holds the lock");
+    l.release().unwrap();
+    let mut after = snapshot_dir(dir.path());
+    let mut before = before;
+    after.remove("engine-session.lock");
+    before.remove("engine-session.lock");
+    for (name, want) in &before {
+        assert_eq!(after.get(name), Some(want), "{name} changed after the owner was killed");
+    }
+    assert!(
+        SessionManager::new(dir.path()).has_session(),
+        "the signed-in session must survive a hard kill"
+    );
+}
+
+#[test]
+fn forgetting_the_device_never_removes_the_profile_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("device-profile"), "oneplus-11\n").unwrap();
+    for p in SessionManager::new(dir.path()).device_files() {
+        assert_ne!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some("device-profile"),
+            "device-profile must survive Forget This Device"
+        );
+    }
+}

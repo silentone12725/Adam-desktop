@@ -945,3 +945,47 @@ fn credentials_never_print_the_password() {
     };
     assert!(!format!("{c:?}").contains("hunter2"));
 }
+
+/// `FuzzOpenBundle`: whatever bytes arrive, opening is either an `IdentityError::Bundle` or a bundle that satisfies
+/// everything the importer promises (a valid label, only known identity files within their size, a real Android ID). The
+/// Go fuzz seeds, then byte flips and truncations of a real export, which reach the layers behind the zip reader.
+#[test]
+fn hostile_bundles_never_panic_and_what_opens_keeps_the_importers_promises() {
+    use crate::bundle::open_bundle;
+    use crate::identity::{IdentityError, MAX_IDENTITY_FILE, is_identity_file_name, validate_identity_label};
+    const PASS: &str = "correct horse battery";
+    let (_t, st) = store_with_identity(&[("adi.pb", "records")]);
+    let good = st.export_active("Laptop", PASS).unwrap();
+
+    let mut inputs: Vec<Vec<u8>> = vec![
+        good.clone(),
+        good[..good.len() / 2].to_vec(),
+        b"PK\x03\x04".to_vec(),
+        b"not a zip".to_vec(),
+        Vec::new(),
+    ];
+    let step = (good.len() / 12).max(1);
+    for at in (0..good.len()).step_by(step) {
+        let mut flipped = good.clone();
+        flipped[at] ^= 0x55;
+        inputs.push(flipped);
+        inputs.push(good[..at].to_vec());
+    }
+    for data in &inputs {
+        match open_bundle(data, PASS) {
+            Err(e) => assert!(matches!(e, IdentityError::Bundle), "unexpected error type: {e}"),
+            Ok((m, files)) => {
+                validate_identity_label(&m.label).unwrap_or_else(|_| panic!("accepted a bad label {:?}", m.label));
+                for (n, b) in &files {
+                    assert!(
+                        is_identity_file_name(n) && b.len() as u64 <= MAX_IDENTITY_FILE,
+                        "accepted file {n:?} ({} bytes)",
+                        b.len()
+                    );
+                }
+                let id = String::from_utf8_lossy(&files[DEVICE_ID_FILE]).trim().to_owned();
+                assert!(android_id_ok(&id), "accepted a bad Android ID");
+            }
+        }
+    }
+}
