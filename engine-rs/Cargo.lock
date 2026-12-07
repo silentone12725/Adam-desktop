@@ -192,6 +192,15 @@ dependencies = [
 [[package]]
 name = "bad-apple-prefetch"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-core",
+ "bad-apple-playback",
+ "anyhow",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "time",
+]
 
 [[package]]
 name = "bad-apple-server"

@@ -870,38 +870,38 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/playback | TestStream_UnknownSession | Test | engine/core/playback/playback_test.go:226 | behaviour ported from the Go test into the named Rust test | ported | tests::streaming_an_unknown_session_names_it |  |
 | engine/core/playback | TestStream_WritesBytes | Test | engine/core/playback/playback_test.go:213 | behaviour ported from the Go test into the named Rust test | ported | tests::a_stream_writes_the_tracks_bytes |  |
 | engine/core/playback | TestSweepExpired_CleansEveryIndex | Test | engine/core/playback/lifecycle_test.go:12 | behaviour ported from the Go test into the named Rust test | ported | tests::sweeping_expired_sessions_empties_every_index |  |
-| engine/core/prefetch | TestAwaitPlaybackIdleReturnsImmediatelyWithoutPlayback | Test | engine/core/prefetch/coverage_test.go:358 |  | open |  |  |
-| engine/core/prefetch | TestCacheConfigValidateBounds | Test | engine/core/prefetch/coverage_test.go:14 |  | open |  |  |
-| engine/core/prefetch | TestCheckJobDone_DoesNotPruneIncompleteJob | Test | engine/core/prefetch/prefetch_security_test.go:43 |  | open |  |  |
-| engine/core/prefetch | TestCheckJobDone_PrunesCompletedJob | Test | engine/core/prefetch/prefetch_security_test.go:12 |  | open |  |  |
-| engine/core/prefetch | TestClassifyErrorCategories | Test | engine/core/prefetch/coverage_test.go:204 |  | open |  |  |
-| engine/core/prefetch | TestClassifyErrorIgnoresDigitsInIDs | Test | engine/core/prefetch/session_ownership_test.go:115 |  | open |  |  |
-| engine/core/prefetch | TestIsRetryable | Test | engine/core/prefetch/coverage_test.go:226 |  | open |  |  |
-| engine/core/prefetch | TestJobEndIsAnnouncedOnce | Test | engine/core/prefetch/prefetch_done_test.go:9 |  | open |  |  |
-| engine/core/prefetch | TestPrefetchNeverReleasesPlaybackSession | Test | engine/core/prefetch/session_ownership_test.go:41 | Prefetch of a track playback already opened must not capture (and later | open |  |  |
-| engine/core/prefetch | TestPrewarmCountAndClear | Test | engine/core/prefetch/coverage_test.go:339 |  | open |  |  |
-| engine/core/prefetch | TestQueueDepthBoundedAndJobsAccounted | Test | engine/core/prefetch/session_ownership_test.go:78 |  | open |  |  |
-| engine/core/prefetch | TestRewarmIsBoundedAndCancellable | Test | engine/core/prefetch/lifecycle_test.go:92 | A burst of expired or mismatched claims must not turn into a burst of re-opens, and a | open |  |  |
-| engine/core/prefetch | TestRewarmKeepsLosslessTier | Test | engine/core/prefetch/session_ownership_test.go:69 |  | open |  |  |
-| engine/core/prefetch | TestScoreTrackComponents | Test | engine/core/prefetch/coverage_test.go:172 |  | open |  |  |
-| engine/core/prefetch | TestSelectTracksByReason | Test | engine/core/prefetch/coverage_test.go:86 |  | open |  |  |
-| engine/core/prefetch | TestSelectTracksKeepsTheTopFiveOfALongList | Test | engine/core/prefetch/coverage_test.go:141 |  | open |  |  |
-| engine/core/prefetch | TestSelectTracksRanksByScoreForOpenReasons | Test | engine/core/prefetch/coverage_test.go:123 |  | open |  |  |
-| engine/core/prefetch | TestSelectTracksReturnsACopyWhereItSlices | Test | engine/core/prefetch/coverage_test.go:114 |  | open |  |  |
-| engine/core/prefetch | TestSetCacheConfigAppliesEachFieldIndependently | Test | engine/core/prefetch/coverage_test.go:33 |  | open |  |  |
-| engine/core/prefetch | TestStatsReportsCountersAndHitRatio | Test | engine/core/prefetch/coverage_test.go:47 |  | open |  |  |
-| engine/core/prefetch | TestStatusAndCancelOfARunningJob | Test | engine/core/prefetch/coverage_test.go:278 |  | open |  |  |
-| engine/core/prefetch | TestStopCancelsRunningJobsAndWorkers | Test | engine/core/prefetch/lifecycle_test.go:48 | Stop must end running jobs (their sessions are opened under the scheduler's context) | open |  |  |
-| engine/core/prefetch | TestSubmitWithNoTracksRegistersNothing | Test | engine/core/prefetch/coverage_test.go:327 |  | open |  |  |
-| engine/core/prefetch | TestTakePreWarmed_ExpiredReturnsNotFound | Test | engine/core/prefetch/prefetch_security_test.go:77 |  | open |  |  |
-| engine/core/prefetch | TestTakePreWarmed_HiResTierMismatchRejected | Test | engine/core/prefetch/prefetch_security_test.go:179 | Hi-res is a tier of lossless: a session warmed for the capped tier must not serve a hi-res request, nor the | open |  |  |
-| engine/core/prefetch | TestTakePreWarmed_MissingReturnsNotFound | Test | engine/core/prefetch/prefetch_security_test.go:164 |  | open |  |  |
-| engine/core/prefetch | TestTakePreWarmed_QualityMismatchRejected | Test | engine/core/prefetch/prefetch_security_test.go:130 | A session pre-warmed at one quality tier must not be handed to a request for | open |  |  |
-| engine/core/prefetch | TestTakePreWarmed_ValidReturnsSession | Test | engine/core/prefetch/prefetch_security_test.go:100 |  | open |  |  |
-| engine/core/prefetch | TestWarmJobAccountingAndSnapshot | Test | engine/core/prefetch/coverage_test.go:239 |  | open |  |  |
-| engine/core/prefetch | TestWorkQueueCloseWakesBlockedPop | Test | engine/core/prefetch/lifecycle_test.go:74 |  | open |  |  |
-| engine/core/prefetch | TestWorkQueueEvictsLowestScore | Test | engine/core/prefetch/prefetch_queue_test.go:17 |  | open |  |  |
-| engine/core/prefetch | TestWorkQueuePushAfterCloseReturnsItem | Test | engine/core/prefetch/prefetch_queue_test.go:5 |  | open |  |  |
+| engine/core/prefetch | TestAwaitPlaybackIdleReturnsImmediatelyWithoutPlayback | Test | engine/core/prefetch/coverage_test.go:358 | behaviour ported from the Go test into the named Rust test | ported | tests::waiting_for_playback_returns_at_once_when_there_is_none |  |
+| engine/core/prefetch | TestCacheConfigValidateBounds | Test | engine/core/prefetch/coverage_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | tests::cache_config_bounds_are_validated |  |
+| engine/core/prefetch | TestCheckJobDone_DoesNotPruneIncompleteJob | Test | engine/core/prefetch/prefetch_security_test.go:43 | behaviour ported from the Go test into the named Rust test | ported | tests::a_completed_job_is_pruned_and_an_incomplete_one_is_not |  |
+| engine/core/prefetch | TestCheckJobDone_PrunesCompletedJob | Test | engine/core/prefetch/prefetch_security_test.go:12 | behaviour ported from the Go test into the named Rust test | ported | tests::a_completed_job_is_pruned_and_an_incomplete_one_is_not |  |
+| engine/core/prefetch | TestClassifyErrorCategories | Test | engine/core/prefetch/coverage_test.go:204 | behaviour ported from the Go test into the named Rust test | ported | tests::errors_are_classified_by_category |  |
+| engine/core/prefetch | TestClassifyErrorIgnoresDigitsInIDs | Test | engine/core/prefetch/session_ownership_test.go:115 | behaviour ported from the Go test into the named Rust test | ported | tests::error_digits_inside_ids_are_not_status_codes |  |
+| engine/core/prefetch | TestIsRetryable | Test | engine/core/prefetch/coverage_test.go:226 | behaviour ported from the Go test into the named Rust test | ported | tests::only_permanent_reasons_are_not_retried |  |
+| engine/core/prefetch | TestJobEndIsAnnouncedOnce | Test | engine/core/prefetch/prefetch_done_test.go:9 | behaviour ported from the Go test into the named Rust test | ported | tests::a_jobs_end_is_announced_once |  |
+| engine/core/prefetch | TestPrefetchNeverReleasesPlaybackSession | Test | engine/core/prefetch/session_ownership_test.go:41 | Prefetch of a track playback already opened must not capture (and later | ported | tests::prefetch_never_releases_the_playback_session |  |
+| engine/core/prefetch | TestPrewarmCountAndClear | Test | engine/core/prefetch/coverage_test.go:339 | behaviour ported from the Go test into the named Rust test | ported | tests::the_prewarm_count_and_clear |  |
+| engine/core/prefetch | TestQueueDepthBoundedAndJobsAccounted | Test | engine/core/prefetch/session_ownership_test.go:78 | behaviour ported from the Go test into the named Rust test | ported | tests::the_queue_depth_is_bounded_and_every_job_accounted |  |
+| engine/core/prefetch | TestRewarmIsBoundedAndCancellable | Test | engine/core/prefetch/lifecycle_test.go:92 | A burst of expired or mismatched claims must not turn into a burst of re-opens, and a | ported | tests::rewarms_are_bounded_and_cancellable |  |
+| engine/core/prefetch | TestRewarmKeepsLosslessTier | Test | engine/core/prefetch/session_ownership_test.go:69 | behaviour ported from the Go test into the named Rust test | ported | tests::a_rewarm_keeps_the_lossless_tier |  |
+| engine/core/prefetch | TestScoreTrackComponents | Test | engine/core/prefetch/coverage_test.go:172 | behaviour ported from the Go test into the named Rust test | ported | tests::the_score_components_add_up |  |
+| engine/core/prefetch | TestSelectTracksByReason | Test | engine/core/prefetch/coverage_test.go:86 | behaviour ported from the Go test into the named Rust test | ported | tests::tracks_are_selected_by_the_reason |  |
+| engine/core/prefetch | TestSelectTracksKeepsTheTopFiveOfALongList | Test | engine/core/prefetch/coverage_test.go:141 | behaviour ported from the Go test into the named Rust test | ported | tests::a_long_list_keeps_its_five_best |  |
+| engine/core/prefetch | TestSelectTracksRanksByScoreForOpenReasons | Test | engine/core/prefetch/coverage_test.go:123 | behaviour ported from the Go test into the named Rust test | ported | tests::the_open_reasons_rank_by_score |  |
+| engine/core/prefetch | TestSelectTracksReturnsACopyWhereItSlices | Test | engine/core/prefetch/coverage_test.go:114 | behaviour ported from the Go test into the named Rust test | ported | tests::selecting_tracks_never_aliases_the_callers_list |  |
+| engine/core/prefetch | TestSetCacheConfigAppliesEachFieldIndependently | Test | engine/core/prefetch/coverage_test.go:33 | behaviour ported from the Go test into the named Rust test | ported | tests::set_cache_config_applies_each_field_independently |  |
+| engine/core/prefetch | TestStatsReportsCountersAndHitRatio | Test | engine/core/prefetch/coverage_test.go:47 | behaviour ported from the Go test into the named Rust test | ported | tests::stats_report_the_counters_and_the_hit_ratio |  |
+| engine/core/prefetch | TestStatusAndCancelOfARunningJob | Test | engine/core/prefetch/coverage_test.go:278 | behaviour ported from the Go test into the named Rust test | ported | tests::a_running_job_can_be_inspected_and_cancelled |  |
+| engine/core/prefetch | TestStopCancelsRunningJobsAndWorkers | Test | engine/core/prefetch/lifecycle_test.go:48 | Stop must end running jobs (their sessions are opened under the scheduler's context) | ported | tests::stop_cancels_running_jobs_and_workers |  |
+| engine/core/prefetch | TestSubmitWithNoTracksRegistersNothing | Test | engine/core/prefetch/coverage_test.go:327 | behaviour ported from the Go test into the named Rust test | ported | tests::a_submit_with_no_tracks_registers_nothing |  |
+| engine/core/prefetch | TestTakePreWarmed_ExpiredReturnsNotFound | Test | engine/core/prefetch/prefetch_security_test.go:77 | behaviour ported from the Go test into the named Rust test | ported | tests::an_expired_pre_warmed_entry_is_not_returned |  |
+| engine/core/prefetch | TestTakePreWarmed_HiResTierMismatchRejected | Test | engine/core/prefetch/prefetch_security_test.go:179 | Hi-res is a tier of lossless: a session warmed for the capped tier must not serve a hi-res request, nor the | ported | tests::the_hi_res_tier_must_match |  |
+| engine/core/prefetch | TestTakePreWarmed_MissingReturnsNotFound | Test | engine/core/prefetch/prefetch_security_test.go:164 | behaviour ported from the Go test into the named Rust test | ported | tests::a_missing_pre_warmed_entry_is_not_found |  |
+| engine/core/prefetch | TestTakePreWarmed_QualityMismatchRejected | Test | engine/core/prefetch/prefetch_security_test.go:130 | A session pre-warmed at one quality tier must not be handed to a request for | ported | tests::a_quality_mismatch_is_rejected_and_consumed |  |
+| engine/core/prefetch | TestTakePreWarmed_ValidReturnsSession | Test | engine/core/prefetch/prefetch_security_test.go:100 | behaviour ported from the Go test into the named Rust test | ported | tests::a_valid_pre_warmed_entry_is_returned_once |  |
+| engine/core/prefetch | TestWarmJobAccountingAndSnapshot | Test | engine/core/prefetch/coverage_test.go:239 | behaviour ported from the Go test into the named Rust test | ported | tests::job_accounting_and_the_snapshot |  |
+| engine/core/prefetch | TestWorkQueueCloseWakesBlockedPop | Test | engine/core/prefetch/lifecycle_test.go:74 | behaviour ported from the Go test into the named Rust test | ported | tests::closing_the_queue_wakes_a_blocked_pop |  |
+| engine/core/prefetch | TestWorkQueueEvictsLowestScore | Test | engine/core/prefetch/prefetch_queue_test.go:17 | behaviour ported from the Go test into the named Rust test | ported | tests::a_full_queue_evicts_the_lowest_score |  |
+| engine/core/prefetch | TestWorkQueuePushAfterCloseReturnsItem | Test | engine/core/prefetch/prefetch_queue_test.go:5 | behaviour ported from the Go test into the named Rust test | ported | tests::a_closed_queue_hands_the_item_back |  |
 | engine/core/tracer | TestTracerIsAnInertNonNilStub | Test | engine/core/tracer/tracer_test.go:8 |  | open |  |  |
 | engine/core/vlc | TestCallbackEntryPointsOverAMemorySource | Test | engine/core/vlc/player_closed_test.go:112 |  | open |  | hint: build: cgo |
 | engine/core/vlc | TestCallbackMediaTellsDataEndFromReadFailure | Test | engine/core/vlc/callbacks_eof_test.go:18 | libvlc reaching its end only means the track's data ended when the source said so with a clean EOF. A failed read | open |  | hint: build: cgo |
