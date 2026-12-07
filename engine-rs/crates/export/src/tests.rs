@@ -1436,3 +1436,322 @@ fn a_job_serialises_as_go_does() {
     assert_eq!((req.asset_id.as_str(), req.mut_.as_str(), req.priority), ("9", "m", 4));
     assert!(req.capabilities.hi_res && req.capabilities.lossless);
 }
+
+// ── the rest of coverage_test.go and hardening_test.go ──
+
+#[test]
+fn the_bitrate_estimates_are_ordered() {
+    let c = |l: bool, a: bool, v: bool| {
+        bitrate_for_capabilities(&ExportCapabilities {
+            lossless: l,
+            atmos: a,
+            video: v,
+            ..Default::default()
+        })
+    };
+    let (aac, alac, atmos, mv) = (
+        c(false, false, false),
+        c(true, false, false),
+        c(false, true, false),
+        c(false, false, true),
+    );
+    assert!(
+        aac < atmos && atmos < alac && alac < mv,
+        "aac {aac} < atmos {atmos} < alac {alac} < mv {mv} expected"
+    );
+    assert_eq!((aac, mv), (32, 1000));
+}
+
+#[test]
+fn the_codec_and_extension_follow_the_capabilities() {
+    let cap = |l: bool, a: bool, v: bool| ExportCapabilities {
+        lossless: l,
+        atmos: a,
+        video: v,
+        ..Default::default()
+    };
+    let flac = ExportOptions {
+        convert_to_flac: true,
+        ..Default::default()
+    };
+    let none = ExportOptions::default();
+    for (i, (c, o, codec, ext)) in [
+        (cap(false, false, false), &none, "aac", "m4a"),
+        (cap(true, false, false), &none, "alac", "m4a"),
+        (cap(true, false, false), &flac, "alac", "flac"),
+        (cap(false, true, false), &flac, "atmos", "m4a"),
+        (cap(true, false, true), &flac, "mv", "mp4"),
+        (cap(false, false, false), &flac, "aac", "m4a"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(derive_codec_ext(&c, o), (codec, ext), "case {i}");
+    }
+}
+
+#[test]
+fn the_quality_label_table() {
+    let hi: Vec<String> = vec!["lossless".into(), "hi-res-lossless".into()];
+    let plain: Vec<String> = vec!["lossless".into()];
+    let cap = |l: bool, h: bool, a: bool, v: bool| ExportCapabilities {
+        lossless: l,
+        hi_res: h,
+        atmos: a,
+        video: v,
+        ..Default::default()
+    };
+    for (i, (c, traits, want)) in [
+        (cap(false, false, true, true), &vec![], "MV"),
+        (cap(false, false, true, false), &vec![], "Atmos"),
+        (cap(true, true, false, false), &hi, "Hi-Res Lossless"),
+        (cap(true, false, false, false), &hi, "Lossless"),
+        (cap(true, true, false, false), &plain, "Lossless"),
+        (cap(true, false, false, false), &vec![], "Lossless"),
+        (cap(false, false, false, false), &vec![], "AAC"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(derive_quality(&c, traits), want, "case {i}");
+    }
+}
+
+#[test]
+fn not_found_errors_name_their_cause() {
+    use crate::pipeline::not_found_err;
+    let msg = not_found_err("playlist p.1", None);
+    assert!(
+        msg == "playlist p.1 not found or has no tracks" && !msg.contains("%!"),
+        "nil cause: {msg:?}"
+    );
+    let cause = anyhow::anyhow!("HTTP 500");
+    let msg = not_found_err("playlist p.1", Some(&cause));
+    assert_eq!(msg, "playlist p.1: HTTP 500");
+}
+
+#[test]
+fn slugs() {
+    for (i, w) in [
+        ("Taylor Swift", "taylor-swift"),
+        ("AC/DC", "acdc"),
+        ("  Mr.  Brightside  ", "mr-brightside"),
+        ("Beyoncé", "beyonc"),
+        ("a__b..c", "a-b-c"),
+        ("", ""),
+        ("!!!", ""),
+        ("Rock & Roll - Part 2", "rock-roll-part-2"),
+    ] {
+        assert_eq!(slugify(i), w, "slugify({i:?})");
+    }
+}
+
+#[test]
+fn the_default_output_dir_honours_xdg_then_home() {
+    use crate::fs::default_output_dir_from;
+    assert_eq!(
+        default_output_dir_from(Some("/music/here".into()), None),
+        Path::new("/music/here").join("Adam-Downloads").to_string_lossy()
+    );
+    let home = PathBuf::from("/home/someone");
+    assert_eq!(
+        default_output_dir_from(Some(String::new()), Some(home.clone())),
+        home.join("Music").join("Adam-Downloads").to_string_lossy()
+    );
+    assert_eq!(
+        default_output_dir_from(None, Some(home.clone())),
+        home.join("Music").join("Adam-Downloads").to_string_lossy()
+    );
+}
+
+#[test]
+fn move_file_and_copy_file() {
+    let d = tempfile::tempdir().unwrap();
+    let (src, dst) = (write_tmp(d.path(), "src", "payload"), d.path().join("dst"));
+    move_file(&src, &dst).unwrap();
+    assert!(read(&dst) == "payload" && !src.exists());
+    assert!(
+        move_file(&d.path().join("nope"), &d.path().join("x")).is_err(),
+        "moving a missing file must fail"
+    );
+}
+
+#[test]
+fn copy_into_new_claims_the_name_once() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    let (src, dst) = (write_tmp(dir, "src", "data"), dir.join("dst"));
+    copy_into_new(&src, &dst).unwrap();
+    assert!(
+        read(&dst) == "data" && !src.exists(),
+        "a copy that took the name removes its source"
+    );
+    write_tmp(dir, "src", "other");
+    let e = copy_into_new(&src, &dst).unwrap_err();
+    assert_eq!(
+        e.kind(),
+        std::io::ErrorKind::AlreadyExists,
+        "an existing destination must be refused"
+    );
+    assert!(
+        read(&dst) == "data" && read(&src) == "other",
+        "a refused copy must change neither file"
+    );
+    assert!(
+        copy_into_new(&dir.join("missing"), &dir.join("fresh")).is_err(),
+        "a missing source must fail"
+    );
+    assert!(
+        !dir.join("fresh").exists(),
+        "a failed copy must not leave a claimed empty destination"
+    );
+}
+
+#[test]
+fn copy_file_keeps_the_destination_on_failure() {
+    let d = tempfile::tempdir().unwrap();
+    let dir = d.path();
+    let dst = write_tmp(dir, "dst", "original");
+    assert!(
+        copy_file(&dir.join("missing"), &dst).is_err(),
+        "a missing source must fail"
+    );
+    assert_eq!(read(&dst), "original", "a failed copy must not touch the destination");
+    assert!(
+        copy_file(&dst, &dir.join("no-dir/x")).is_err(),
+        "an unwritable destination directory must fail"
+    );
+    let src = write_tmp(dir, "src", "new");
+    copy_file(&src, &dst).unwrap();
+    assert_eq!(read(&dst), "new", "copying over an existing file");
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        assert!(
+            !e.file_name().to_string_lossy().starts_with(".am-copy-"),
+            "temp file {:?} left behind",
+            e.file_name()
+        );
+    }
+}
+
+#[test]
+fn events_outputs_and_snapshots() {
+    let events: Arc<Mutex<Vec<ExportEvent>>> = Arc::default();
+    let e2 = events.clone();
+    let m = Manager::new(
+        None,
+        Some(Arc::new(move |ev| e2.lock().unwrap().push(ev))),
+        Options::default(),
+    );
+    insert_job(&m, "j1", Phase::Queued);
+    m.write().jobs.get_mut("j1").unwrap().job.asset_id = "a1".into();
+    m.advance("j1", Phase::Downloading, 10);
+    m.set_output("j1", "/out/x.m4a");
+    m.advance("j1", Phase::Done, 100);
+    m.fail("j1", "late"); // terminal: ignored
+    {
+        let ev = events.lock().unwrap();
+        assert!(
+            ev.len() == 2
+                && ev[0].phase == Phase::Downloading
+                && ev[1].phase == Phase::Done
+                && ev[1].output == "/out/x.m4a"
+                && ev[1].percent == 100
+                && ev[1].asset_id == "a1",
+            "events = {ev:?}"
+        );
+    }
+    assert_eq!(m.get("j1").unwrap().output, "/out/x.m4a");
+    assert!(m.get("missing").is_none(), "unknown id");
+    let mut list = m.list();
+    assert!(list.len() == 1 && list[0].id == "j1", "{list:?}");
+    list[0].output = "tampered".into();
+    assert_eq!(
+        m.get("j1").unwrap().output,
+        "/out/x.m4a",
+        "list and get must return copies"
+    );
+    m.stop();
+}
+
+#[test]
+fn a_concurrent_cancel_and_retry_of_a_failed_job_is_safe() {
+    let m = bare();
+    *m.run.lock().unwrap() = Some(Arc::new(|m, item| m.fail(&item.job.id, "boom")));
+    m.start_worker();
+    let j = m
+        .enqueue(ExportRequest {
+            asset_id: "a".into(),
+            output_dir: out_dir(),
+            ..Default::default()
+        })
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if m.get(&j.id).is_some_and(|g| g.phase == Phase::Failed) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let mut hs = Vec::new();
+    for _ in 0..8 {
+        let (a, b, id) = (m.clone(), m.clone(), j.id.clone());
+        let id2 = id.clone();
+        hs.push(std::thread::spawn(move || {
+            a.cancel(&id);
+        }));
+        hs.push(std::thread::spawn(move || {
+            b.retry(&id2, "t", "m");
+        }));
+    }
+    for h in hs {
+        h.join().unwrap();
+    }
+    for got in m.list() {
+        assert!(!got.id.is_empty(), "a job lost its identity");
+    }
+    assert!(
+        m.retry("no-such-job", "t", "m").is_none(),
+        "retrying an unknown job must fail"
+    );
+    m.queue.close();
+}
+
+/// A server that reads a request and then says nothing until `release` drops.
+fn silent_server() -> (String, std::sync::mpsc::Sender<()>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    let (tx, rx) = channel::<()>();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for c in l.incoming().flatten() {
+            held.push(c);
+            if rx.try_recv().is_err() && held.len() > 8 {
+                break;
+            }
+        }
+    });
+    (url, tx)
+}
+
+#[test]
+fn an_artwork_download_is_bounded_and_cancellable() {
+    use crate::tagger::{MAX_ARTWORK_BYTES, artwork_client, download_artwork_bytes, fetch_artwork_url};
+    let (big, _) = crate::ffmpeg_tests::art_server(200, "image/jpeg", vec![0u8; MAX_ARTWORK_BYTES + 1024]);
+    assert!(
+        fetch_artwork_url(&artwork_client(), &Context::background(), &big).is_err(),
+        "an oversized artwork response was accepted"
+    );
+
+    let (slow, _keep) = silent_server();
+    let (ctx, c) = Context::background().with_cancel();
+    let (tx, done) = channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(download_artwork_bytes(&artwork_client(), &ctx, &slow, 100).is_err());
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    c.cancel();
+    let failed = done
+        .recv_timeout(Duration::from_secs(3))
+        .expect("cancelling the job did not stop the artwork download");
+    assert!(failed, "a cancelled download reported success");
+}

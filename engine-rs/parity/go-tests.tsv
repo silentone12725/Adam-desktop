@@ -544,6 +544,8 @@ engine/core/export	TestIntegration_ExportCurrentTrackFromPlaybackTail	Test	engin
 engine/core/export	TestIntegration_ExportOtherTrackUsesPrivateSession	Test	engine/core/export/integration_test.go	214	0	-
 engine/core/export	TestIntegration_NetworkExportThrottledDuringPlayback	Test	engine/core/export/integration_test.go	272	0	-
 engine/core/export	TestLookFFmpegAndFindVLC	Test	engine/core/export/coverage_test.go	348	0	-
+engine/core/export	TestMP4TagCompatRead	Test	engine/core/export/mp4tag_compat_test.go	266	0	-
+engine/core/export	TestMP4TagCompatWrite	Test	engine/core/export/mp4tag_compat_test.go	213	0	-
 engine/core/export	TestMoreRootsExtendConfinement	Test	engine/core/export/hardening_test.go	114	0	-
 engine/core/export	TestMoveFileAndCopyFile	Test	engine/core/export/coverage_test.go	284	0	-
 engine/core/export	TestMoveNoClobber_NewFile	Test	engine/core/export/move_test.go	72	0	-

@@ -30,11 +30,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
 | engine/core/drm | 139 | 0 | 32 | 107 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
-| engine/core/export | 135 | 135 | 0 | 0 | 0 |
+| engine/core/export | 137 | 137 | 0 | 0 | 0 |
 | engine/core/fairplay | 43 | 0 | 34 | 9 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
 | engine/core/hls | 39 | 0 | 34 | 3 | 2 |
-| engine/core/library | 28 | 28 | 0 | 0 | 0 |
+| engine/core/library | 28 | 0 | 28 | 0 | 0 |
 | engine/core/media | 1 | 0 | 1 | 0 | 0 |
 | engine/core/pipeline | 14 | 0 | 10 | 0 | 4 |
 | engine/core/playback | 56 | 0 | 54 | 0 | 2 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1067 | 455 | 406 | 197 | 9 |
+| **all** | 1069 | 429 | 434 | 197 | 9 |
 
 ## Ledger
 
@@ -542,141 +542,143 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/e2e | TestIntegration_CancelMidStream | Test | engine/core/e2e/integration_test.go:333 | TestIntegration_CancelMidStream verifies that cancelling the context | open |  |  |
 | engine/core/e2e | TestIntegration_ConcurrentSessions | Test | engine/core/e2e/integration_test.go:268 | TestIntegration_ConcurrentSessions opens N sessions simultaneously and | open |  |  |
 | engine/core/e2e | TestIntegration_MV4K | Test | engine/core/e2e/mv_4k_integration_test.go:90 |  | open |  |  |
-| engine/core/export | FuzzRenderTemplateContainment | Fuzz | engine/core/export/template_fuzz_test.go:13 | FuzzRenderTemplateContainment: catalog metadata must never move the default | open |  |  |
-| engine/core/export | TestArtworkDownloadIsBoundedAndCancellable | Test | engine/core/export/hardening_test.go:65 |  | open |  |  |
-| engine/core/export | TestArtworkURLSubstitutesSizeAndDefaults | Test | engine/core/export/coverage_test.go:195 |  | open |  |  |
-| engine/core/export | TestArtworkURL_DefaultSize | Test | engine/core/export/export_test.go:271 |  | open |  |  |
-| engine/core/export | TestArtworkURL_SubstitutesWidthAndHeight | Test | engine/core/export/export_test.go:261 |  | open |  |  |
-| engine/core/export | TestBitrateEstimateOrdering | Test | engine/core/export/coverage_test.go:130 |  | open |  |  |
-| engine/core/export | TestCanTransitionTable | Test | engine/core/export/job_fsm_test.go:12 |  | open |  |  |
-| engine/core/export | TestCheckToolExecutable | Test | engine/core/export/template_fuzz_test.go:62 |  | open |  |  |
-| engine/core/export | TestConcurrentCancelAndRetryOfAFailedJob | Test | engine/core/export/coverage_test.go:243 |  | open |  |  |
-| engine/core/export | TestController_CustomFloor | Test | engine/core/export/throttle_test.go:253 |  | open |  |  |
-| engine/core/export | TestController_FloorClamp | Test | engine/core/export/throttle_test.go:139 |  | open |  |  |
-| engine/core/export | TestController_FreshBaselineAfterIdle | Test | engine/core/export/throttle_test.go:199 | Throughput is per interval: a fast burst before playback went idle must | open |  |  |
-| engine/core/export | TestController_NonPositiveNeedNeverIncreases | Test | engine/core/export/throttle_test.go:176 | Defensive: without a threshold the controller must never grow. | open |  |  |
-| engine/core/export | TestController_StartStopRace | Test | engine/core/export/throttle_test.go:221 |  | open |  |  |
-| engine/core/export | TestController_StartThenAIMD | Test | engine/core/export/throttle_test.go:89 |  | open |  |  |
-| engine/core/export | TestController_StartThrottlesImmediately | Test | engine/core/export/throttle_test.go:241 |  | open |  |  |
-| engine/core/export | TestController_UnlimitedWithoutPlayback | Test | engine/core/export/throttle_test.go:75 |  | open |  |  |
-| engine/core/export | TestController_ZeroByteIntervalDecreases | Test | engine/core/export/throttle_test.go:163 | Playback active but idle for an interval (0 bytes) is no evidence of | open |  |  |
-| engine/core/export | TestConvertFLACFallsBackToM4AWhenFFmpegFails | Test | engine/core/export/coverage_test.go:622 |  | open |  |  |
-| engine/core/export | TestConvertFLACThroughVLCThenTag | Test | engine/core/export/coverage_test.go:638 |  | open |  |  |
-| engine/core/export | TestConvertFLACWithFFmpegOnly | Test | engine/core/export/coverage_test.go:599 |  | open |  |  |
-| engine/core/export | TestCopyFileFailureLeavesDestinationIntact | Test | engine/core/export/move_test.go:82 |  | open |  |  |
-| engine/core/export | TestCopyFileKeepsTheDestinationOnFailure | Test | engine/core/export/coverage_test.go:297 |  | open |  |  |
-| engine/core/export | TestCopyIntoNewClaimsTheNameOnce | Test | engine/core/export/coverage_test.go:323 |  | open |  |  |
-| engine/core/export | TestCopyIntoNewNeverReplaces | Test | engine/core/export/lifecycle_test.go:127 | The copy fallback (no atomic rename on this filesystem) claims the name too. | open |  | hint: build: !windows |
-| engine/core/export | TestDefaultOutputDirHonoursXDGThenHome | Test | engine/core/export/coverage_test.go:172 |  | open |  |  |
-| engine/core/export | TestDeriveCodecExt | Test | engine/core/export/coverage_test.go:87 |  | open |  |  |
-| engine/core/export | TestDeriveQuality | Test | engine/core/export/coverage_test.go:108 |  | open |  |  |
-| engine/core/export | TestDeriveQualityFollowsTheRequestedTier | Test | engine/core/export/quality_test.go:5 |  | open |  |  |
-| engine/core/export | TestDownloadArtworkBytesAndPictureTypes | Test | engine/core/export/coverage_test.go:502 |  | open |  |  |
-| engine/core/export | TestDownloadArtworkErrorsStopQuickly | Test | engine/core/export/coverage_test.go:519 |  | open |  |  |
-| engine/core/export | TestDownloadArtworkToTemp | Test | engine/core/export/coverage_test.go:543 |  | open |  |  |
-| engine/core/export | TestEmitSetOutputAndSnapshots | Test | engine/core/export/coverage_test.go:206 |  | open |  |  |
-| engine/core/export | TestEnqueueRefusesOutputDirOutsideRoots | Test | engine/core/export/hardening_test.go:46 |  | open |  |  |
-| engine/core/export | TestExecuteExpandsACollection | Test | engine/core/export/api_hooks_test.go:642 |  | open |  |  |
-| engine/core/export | TestExecuteExportsALyricsSidecarForASong | Test | engine/core/export/api_hooks_test.go:482 |  | open |  |  |
-| engine/core/export | TestExecuteExportsAMusicVideo | Test | engine/core/export/api_hooks_test.go:497 |  | open |  |  |
-| engine/core/export | TestExecuteExportsASong | Test | engine/core/export/api_hooks_test.go:455 |  | open |  |  |
-| engine/core/export | TestExecuteFailures | Test | engine/core/export/api_hooks_test.go:543 |  | open |  |  |
-| engine/core/export | TestExecuteMusicVideoWithLyricsEmbedsAndWritesASidecar | Test | engine/core/export/api_hooks_test.go:522 |  | open |  |  |
-| engine/core/export | TestExecuteRecoversFromAPanic | Test | engine/core/export/api_hooks_test.go:660 |  | open |  |  |
-| engine/core/export | TestExecuteSkipsAnExistingFileWithTheSkipPolicy | Test | engine/core/export/api_hooks_test.go:620 |  | open |  |  |
-| engine/core/export | TestExpandCollectionCatalogPlaylist | Test | engine/core/export/api_hooks_test.go:245 |  | open |  |  |
-| engine/core/export | TestExpandCollectionCatalogPlaylistFailures | Test | engine/core/export/api_hooks_test.go:262 |  | open |  |  |
-| engine/core/export | TestExpandCollectionIgnoresNonPlaylists | Test | engine/core/export/coverage_test.go:858 |  | open |  |  |
-| engine/core/export | TestExpandCollectionLibraryPlaylist | Test | engine/core/export/api_hooks_test.go:191 |  | open |  |  |
-| engine/core/export | TestExpandCollectionLibraryPlaylistFailures | Test | engine/core/export/api_hooks_test.go:222 |  | open |  |  |
-| engine/core/export | TestExportAudioQualifier | Test | engine/core/export/reuse_test.go:146 |  | open |  |  |
-| engine/core/export | TestFFmpegEncoders | Test | engine/core/export/ffmpeg_probe_test.go:36 |  | open |  |  |
-| engine/core/export | TestFFmpegVersion | Test | engine/core/export/ffmpeg_probe_test.go:23 |  | open |  |  |
-| engine/core/export | TestFetchArtworkURLRejectsOversizedBodies | Test | engine/core/export/coverage_test.go:536 |  | open |  |  |
-| engine/core/export | TestFetchMVLyricsFormatsAndEmbeds | Test | engine/core/export/api_hooks_test.go:301 |  | open |  |  |
-| engine/core/export | TestFetchMVLyricsTolerates | Test | engine/core/export/api_hooks_test.go:327 |  | open |  |  |
-| engine/core/export | TestFetchMVLyricsWithoutLyricsReturnsEmpty | Test | engine/core/export/coverage_test.go:871 |  | open |  |  |
-| engine/core/export | TestFetchSongAttrsOrExpandAlbum | Test | engine/core/export/api_hooks_test.go:147 |  | open |  |  |
-| engine/core/export | TestFetchSongAttrsOrExpandNotFound | Test | engine/core/export/api_hooks_test.go:174 |  | open |  |  |
-| engine/core/export | TestFetchSongAttrsOrExpandSong | Test | engine/core/export/api_hooks_test.go:134 |  | open |  |  |
-| engine/core/export | TestFetchVideoAttrs | Test | engine/core/export/api_hooks_test.go:104 |  | open |  |  |
-| engine/core/export | TestFetchVideoAttrsFailures | Test | engine/core/export/api_hooks_test.go:121 |  | open |  |  |
-| engine/core/export | TestFormatNumberOnlyAcceptsZeroPadding | Test | engine/core/export/hardening_test.go:54 |  | open |  |  |
-| engine/core/export | TestIntegration_ExportCurrentTrackFromPlaybackTail | Test | engine/core/export/integration_test.go:148 | Acceptance gate: export of the track that is playing rides playback's tail, | open |  |  |
-| engine/core/export | TestIntegration_ExportOtherTrackUsesPrivateSession | Test | engine/core/export/integration_test.go:214 | Private-session path: exporting a different track opens its own private | open |  |  |
-| engine/core/export | TestIntegration_NetworkExportThrottledDuringPlayback | Test | engine/core/export/integration_test.go:272 | The export's network stream is actually throttled while playback streams: | open |  |  |
-| engine/core/export | TestLookFFmpegAndFindVLC | Test | engine/core/export/coverage_test.go:348 |  | open |  |  |
-| engine/core/export | TestMoreRootsExtendConfinement | Test | engine/core/export/hardening_test.go:114 |  | open |  |  |
-| engine/core/export | TestMoveFileAndCopyFile | Test | engine/core/export/coverage_test.go:284 |  | open |  |  |
-| engine/core/export | TestMoveNoClobber_NewFile | Test | engine/core/export/move_test.go:72 |  | open |  |  |
-| engine/core/export | TestMoveNoClobber_OverwriteReplaces | Test | engine/core/export/move_test.go:60 |  | open |  |  |
-| engine/core/export | TestMoveNoClobber_RenameGivesUpAfterTheAttemptBound | Test | engine/core/export/move_test.go:96 |  | open |  |  |
-| engine/core/export | TestMoveNoClobber_RenamePicksFreeName | Test | engine/core/export/move_test.go:43 |  | open |  |  |
-| engine/core/export | TestMoveNoClobber_SkipKeepsExisting | Test | engine/core/export/move_test.go:27 |  | open |  |  |
-| engine/core/export | TestMoveNoReplaceNeverReplaces | Test | engine/core/export/lifecycle_test.go:102 |  | open |  | hint: build: !windows |
-| engine/core/export | TestNormalizeOutputDirIsAlwaysAbsolute | Test | engine/core/export/hardening_test.go:99 |  | open |  |  |
-| engine/core/export | TestNotFoundErr | Test | engine/core/export/coverage_test.go:143 |  | open |  |  |
-| engine/core/export | TestOutputRootsConfineExports | Test | engine/core/export/hardening_test.go:14 |  | open |  |  |
-| engine/core/export | TestOverwritePolicy_NonExistent | Test | engine/core/export/export_test.go:170 |  | open |  |  |
-| engine/core/export | TestOverwritePolicy_OverwriteExisting | Test | engine/core/export/export_test.go:196 |  | open |  |  |
-| engine/core/export | TestOverwritePolicy_RenameExisting | Test | engine/core/export/export_test.go:214 |  | open |  |  |
-| engine/core/export | TestOverwritePolicy_SkipExisting | Test | engine/core/export/export_test.go:181 |  | open |  |  |
-| engine/core/export | TestPostProcessCancelledLeavesNothingBehind | Test | engine/core/export/coverage_test.go:761 |  | open |  |  |
-| engine/core/export | TestPostProcessConvertsToFLAC | Test | engine/core/export/coverage_test.go:826 |  | open |  |  |
-| engine/core/export | TestPostProcessMoveFailureFailsTheJob | Test | engine/core/export/coverage_test.go:791 |  | open |  |  |
-| engine/core/export | TestPostProcessMovesTheFileAndFinishesTheJob | Test | engine/core/export/coverage_test.go:705 |  | open |  |  |
-| engine/core/export | TestPostProcessOverwritePolicies | Test | engine/core/export/coverage_test.go:724 |  | open |  |  |
-| engine/core/export | TestPostProcessRefusesAFolderOutsideTheAllowedRoots | Test | engine/core/export/coverage_test.go:776 |  | open |  |  |
-| engine/core/export | TestPostProcessSkipsLyricsWhenTheTrackHasNone | Test | engine/core/export/coverage_test.go:806 |  | open |  |  |
-| engine/core/export | TestPostProcessWritesALyricsSidecar | Test | engine/core/export/api_hooks_test.go:347 |  | open |  |  |
-| engine/core/export | TestProbeFFmpegRefusesWhatExportsRefuse | Test | engine/core/export/ffmpeg_probe_test.go:92 |  | open |  |  |
-| engine/core/export | TestProbeFFmpegReportsABrokenBinary | Test | engine/core/export/ffmpeg_probe_test.go:81 |  | open |  |  |
-| engine/core/export | TestProbeFFmpegRunsTheBinary | Test | engine/core/export/ffmpeg_probe_test.go:64 |  | open |  |  |
-| engine/core/export | TestQueue_CancelBetweenPopAndExecute | Test | engine/core/export/queue_test.go:155 | Cancel after the worker popped the job but before it executes: the queue no | open |  |  |
-| engine/core/export | TestQueue_CancelQueuedRemovesImmediately | Test | engine/core/export/queue_test.go:125 |  | open |  |  |
-| engine/core/export | TestQueue_CredentialsNotRetainedAndRetryUsesFresh | Test | engine/core/export/queue_test.go:210 |  | open |  |  |
-| engine/core/export | TestQueue_PriorityOrderFIFOTies | Test | engine/core/export/queue_test.go:65 |  | open |  |  |
-| engine/core/export | TestQueue_QueueIndexAndPrioritize | Test | engine/core/export/queue_test.go:89 |  | open |  |  |
-| engine/core/export | TestQueue_RetryKeepsPriority | Test | engine/core/export/queue_test.go:192 |  | open |  |  |
-| engine/core/export | TestRandomEventSequencesOnlyFollowTheRelation | Test | engine/core/export/job_fsm_test.go:65 | Whatever order racing goroutines call advance/fail in, the phase sequence a job passes through must be | open |  |  |
-| engine/core/export | TestRenderTemplate_AlbumArtistFallback | Test | engine/core/export/export_test.go:70 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_AllVariables | Test | engine/core/export/export_test.go:38 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_AppendsExtWhenTitleContainsDot | Test | engine/core/export/template_test.go:8 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_DefaultTemplate | Test | engine/core/export/export_test.go:25 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_ExtAlreadyPresent | Test | engine/core/export/export_test.go:90 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_UnicodeArtist | Test | engine/core/export/export_test.go:156 |  | open |  |  |
-| engine/core/export | TestRenderTemplate_UnknownVariable | Test | engine/core/export/export_test.go:80 |  | open |  |  |
-| engine/core/export | TestReuse_CacheHitSkipsNetwork | Test | engine/core/export/reuse_test.go:168 |  | open |  |  |
-| engine/core/export | TestReuse_CancelWhileTailBlocked | Test | engine/core/export/reuse_test.go:277 | A job cancelled while blocked on a stalled tail must return promptly and | open |  |  |
-| engine/core/export | TestReuse_NilCacheUsesNetwork | Test | engine/core/export/reuse_test.go:240 |  | open |  |  |
-| engine/core/export | TestReuse_TailFailureFallsBackCleanly | Test | engine/core/export/reuse_test.go:217 | A failed tail must not leave its partial bytes in front of the network copy. | open |  |  |
-| engine/core/export | TestReuse_TailHitSkipsNetwork | Test | engine/core/export/reuse_test.go:195 |  | open |  |  |
-| engine/core/export | TestReuse_VideoNeverConsultsAudioCache | Test | engine/core/export/reuse_test.go:256 |  | open |  |  |
-| engine/core/export | TestRunFFmpegBuildsTheCommandAndReportsFailure | Test | engine/core/export/coverage_test.go:379 |  | open |  |  |
-| engine/core/export | TestRunVLCToFLACEscapesTheDestination | Test | engine/core/export/coverage_test.go:465 |  | open |  |  |
-| engine/core/export | TestSanitizeMetaReplacesLineBreaksAndNul | Test | engine/core/export/coverage_test.go:78 |  | open |  |  |
-| engine/core/export | TestSanitizePathComponent_ForbiddenChars | Test | engine/core/export/export_test.go:103 |  | open |  |  |
-| engine/core/export | TestSanitizePathComponent_SafeCharsUnchanged | Test | engine/core/export/export_test.go:127 |  | open |  |  |
-| engine/core/export | TestSanitizePathComponent_Unicode | Test | engine/core/export/export_test.go:138 |  | open |  |  |
-| engine/core/export | TestSlugify | Test | engine/core/export/coverage_test.go:154 |  | open |  |  |
-| engine/core/export | TestSnapshot_LimitBps | Test | engine/core/export/throttle_test.go:333 |  | open |  |  |
-| engine/core/export | TestStopCancelsRunningJob | Test | engine/core/export/queue_test.go:239 |  | open |  |  |
-| engine/core/export | TestStopJoinsRunningWorkAndItsTool | Test | engine/core/export/lifecycle_test.go:65 | Stop cancels running work, which ends its tool, and waits for the work to finish. | open |  | hint: build: !windows |
-| engine/core/export | TestStreamVideoAudioFailures | Test | engine/core/export/api_hooks_test.go:673 |  | open |  |  |
-| engine/core/export | TestTagFLACMuxAndSubtitleCommands | Test | engine/core/export/coverage_test.go:417 |  | open |  |  |
-| engine/core/export | TestTagFileRejectsANonMP4 | Test | engine/core/export/coverage_test.go:569 |  | open |  |  |
-| engine/core/export | TestTerminalStatesAreAbsorbing | Test | engine/core/export/job_fsm_test.go:36 |  | open |  |  |
-| engine/core/export | TestThrottledWriter_Chunks | Test | engine/core/export/throttle_test.go:270 |  | open |  |  |
-| engine/core/export | TestThrottledWriter_ContextCancel | Test | engine/core/export/throttle_test.go:310 |  | open |  |  |
-| engine/core/export | TestThrottledWriter_RealLimiterPaces | Test | engine/core/export/throttle_test.go:322 | End to end against a real limiter: a finite limit actually slows writes. | open |  |  |
-| engine/core/export | TestThrottledWriter_ShortWrite | Test | engine/core/export/throttle_test.go:298 |  | open |  |  |
-| engine/core/export | TestToolCommandKillsAToolIgnoringTerm | Test | engine/core/export/lifecycle_test.go:45 | A tool that ignores SIGTERM is killed after the grace period. | open |  | hint: build: !windows |
-| engine/core/export | TestToolCommandStopsOnCancel | Test | engine/core/export/lifecycle_test.go:29 | A cancelled job ends its tool at once (SIGTERM). | open |  | hint: build: !windows |
-| engine/core/export | TestToolTrustRejectsGroupWritableDir | Test | engine/core/export/lifecycle_test.go:144 |  | open |  | hint: build: !windows |
-| engine/core/export | TestValidToolPath | Test | engine/core/export/template_fuzz_test.go:43 |  | open |  |  |
-| engine/core/export | TestValidToolPathWindowsForms | Test | engine/core/export/template_fuzz_test.go:28 | On Windows a path with '/' is as much a path as one with '\\', and a drive letter makes it absolute. | open |  |  |
-| engine/core/export | TestWindowsSafeName | Test | engine/core/export/template_test.go:21 |  | open |  |  |
-| engine/core/export | TestYearFromDate | Test | engine/core/export/export_test.go:238 |  | open |  |  |
+| engine/core/export | FuzzRenderTemplateContainment | Fuzz | engine/core/export/template_fuzz_test.go:13 | FuzzRenderTemplateContainment: catalog metadata must never move the default | ported | tests::the_default_template_never_escapes_the_export_folder |  |
+| engine/core/export | TestArtworkDownloadIsBoundedAndCancellable | Test | engine/core/export/hardening_test.go:65 | behaviour ported from the Go test into the named Rust test | ported | tests::an_artwork_download_is_bounded_and_cancellable |  |
+| engine/core/export | TestArtworkURLSubstitutesSizeAndDefaults | Test | engine/core/export/coverage_test.go:195 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::artwork_url_substitutes_size_and_defaults |  |
+| engine/core/export | TestArtworkURL_DefaultSize | Test | engine/core/export/export_test.go:271 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | ffmpeg_tests::artwork_url_substitutes_size_and_defaults |  |
+| engine/core/export | TestArtworkURL_SubstitutesWidthAndHeight | Test | engine/core/export/export_test.go:261 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | ffmpeg_tests::artwork_url_substitutes_size_and_defaults |  |
+| engine/core/export | TestBitrateEstimateOrdering | Test | engine/core/export/coverage_test.go:130 | behaviour ported from the Go test into the named Rust test | ported | tests::the_bitrate_estimates_are_ordered |  |
+| engine/core/export | TestCanTransitionTable | Test | engine/core/export/job_fsm_test.go:12 | behaviour ported from the Go test into the named Rust test | ported | tests::the_transition_table |  |
+| engine/core/export | TestCheckToolExecutable | Test | engine/core/export/template_fuzz_test.go:62 | behaviour ported from the Go test into the named Rust test | ported | tests::a_tool_file_must_be_an_ordinary_private_executable |  |
+| engine/core/export | TestConcurrentCancelAndRetryOfAFailedJob | Test | engine/core/export/coverage_test.go:243 | behaviour ported from the Go test into the named Rust test | ported | tests::a_concurrent_cancel_and_retry_of_a_failed_job_is_safe |  |
+| engine/core/export | TestController_CustomFloor | Test | engine/core/export/throttle_test.go:253 | behaviour ported from the Go test into the named Rust test | ported | tests::a_custom_floor_applies_to_the_start_rate |  |
+| engine/core/export | TestController_FloorClamp | Test | engine/core/export/throttle_test.go:139 | behaviour ported from the Go test into the named Rust test | ported | tests::the_floor_clamps_the_limit |  |
+| engine/core/export | TestController_FreshBaselineAfterIdle | Test | engine/core/export/throttle_test.go:199 | Throughput is per interval: a fast burst before playback went idle must | ported | tests::a_fresh_baseline_follows_an_idle_gap |  |
+| engine/core/export | TestController_NonPositiveNeedNeverIncreases | Test | engine/core/export/throttle_test.go:176 | Defensive: without a threshold the controller must never grow. | ported | tests::a_non_positive_need_never_increases |  |
+| engine/core/export | TestController_StartStopRace | Test | engine/core/export/throttle_test.go:221 | behaviour ported from the Go test into the named Rust test | ported | tests::start_and_stop_race_cleanly |  |
+| engine/core/export | TestController_StartThenAIMD | Test | engine/core/export/throttle_test.go:89 | behaviour ported from the Go test into the named Rust test | ported | tests::start_then_additive_increase_multiplicative_decrease |  |
+| engine/core/export | TestController_StartThrottlesImmediately | Test | engine/core/export/throttle_test.go:241 | behaviour ported from the Go test into the named Rust test | ported | tests::starting_during_playback_throttles_at_once |  |
+| engine/core/export | TestController_UnlimitedWithoutPlayback | Test | engine/core/export/throttle_test.go:75 | behaviour ported from the Go test into the named Rust test | ported | tests::the_limit_is_unlimited_without_playback |  |
+| engine/core/export | TestController_ZeroByteIntervalDecreases | Test | engine/core/export/throttle_test.go:163 | Playback active but idle for an interval (0 bytes) is no evidence of | ported | tests::a_zero_byte_interval_decreases |  |
+| engine/core/export | TestConvertFLACFallsBackToM4AWhenFFmpegFails | Test | engine/core/export/coverage_test.go:622 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::flac_conversion_falls_back_to_m4a_when_ffmpeg_fails |  |
+| engine/core/export | TestConvertFLACThroughVLCThenTag | Test | engine/core/export/coverage_test.go:638 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::flac_conversion_through_vlc_then_tag |  |
+| engine/core/export | TestConvertFLACWithFFmpegOnly | Test | engine/core/export/coverage_test.go:599 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::flac_conversion_with_ffmpeg_only |  |
+| engine/core/export | TestCopyFileFailureLeavesDestinationIntact | Test | engine/core/export/move_test.go:82 | behaviour ported from the Go test into the named Rust test | ported | tests::a_failed_copy_leaves_the_destination_intact |  |
+| engine/core/export | TestCopyFileKeepsTheDestinationOnFailure | Test | engine/core/export/coverage_test.go:297 | behaviour ported from the Go test into the named Rust test | ported | tests::copy_file_keeps_the_destination_on_failure |  |
+| engine/core/export | TestCopyIntoNewClaimsTheNameOnce | Test | engine/core/export/coverage_test.go:323 | behaviour ported from the Go test into the named Rust test | ported | tests::copy_into_new_claims_the_name_once |  |
+| engine/core/export | TestCopyIntoNewNeverReplaces | Test | engine/core/export/lifecycle_test.go:127 | The copy fallback (no atomic rename on this filesystem) claims the name too. | ported | tests::the_copy_fallback_never_replaces |  |
+| engine/core/export | TestDefaultOutputDirHonoursXDGThenHome | Test | engine/core/export/coverage_test.go:172 | behaviour ported from the Go test into the named Rust test | ported | tests::the_default_output_dir_honours_xdg_then_home |  |
+| engine/core/export | TestDeriveCodecExt | Test | engine/core/export/coverage_test.go:87 | behaviour ported from the Go test into the named Rust test | ported | tests::the_codec_and_extension_follow_the_capabilities |  |
+| engine/core/export | TestDeriveQuality | Test | engine/core/export/coverage_test.go:108 | behaviour ported from the Go test into the named Rust test | ported | tests::the_quality_label_table |  |
+| engine/core/export | TestDeriveQualityFollowsTheRequestedTier | Test | engine/core/export/quality_test.go:5 | behaviour ported from the Go test into the named Rust test | ported | tests::quality_follows_the_requested_tier |  |
+| engine/core/export | TestDownloadArtworkBytesAndPictureTypes | Test | engine/core/export/coverage_test.go:502 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::artwork_bytes_and_picture_types |  |
+| engine/core/export | TestDownloadArtworkErrorsStopQuickly | Test | engine/core/export/coverage_test.go:519 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::artwork_errors_stop_quickly |  |
+| engine/core/export | TestDownloadArtworkToTemp | Test | engine/core/export/coverage_test.go:543 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::flac_artwork_is_downloaded_next_to_the_raw_file |  |
+| engine/core/export | TestEmitSetOutputAndSnapshots | Test | engine/core/export/coverage_test.go:206 | behaviour ported from the Go test into the named Rust test | ported | tests::events_outputs_and_snapshots |  |
+| engine/core/export | TestEnqueueRefusesOutputDirOutsideRoots | Test | engine/core/export/hardening_test.go:46 | behaviour ported from the Go test into the named Rust test | ported | tests::enqueue_refuses_an_output_dir_outside_the_roots |  |
+| engine/core/export | TestExecuteExpandsACollection | Test | engine/core/export/api_hooks_test.go:642 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_expands_a_collection |  |
+| engine/core/export | TestExecuteExportsALyricsSidecarForASong | Test | engine/core/export/api_hooks_test.go:482 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_writes_a_lyrics_sidecar_for_a_song |  |
+| engine/core/export | TestExecuteExportsAMusicVideo | Test | engine/core/export/api_hooks_test.go:497 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_exports_a_music_video |  |
+| engine/core/export | TestExecuteExportsASong | Test | engine/core/export/api_hooks_test.go:455 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_exports_a_song |  |
+| engine/core/export | TestExecuteFailures | Test | engine/core/export/api_hooks_test.go:543 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_failures |  |
+| engine/core/export | TestExecuteMusicVideoWithLyricsEmbedsAndWritesASidecar | Test | engine/core/export/api_hooks_test.go:522 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_music_video_with_lyrics_embeds_them_and_writes_a_sidecar |  |
+| engine/core/export | TestExecuteRecoversFromAPanic | Test | engine/core/export/api_hooks_test.go:660 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_recovers_from_a_panic |  |
+| engine/core/export | TestExecuteSkipsAnExistingFileWithTheSkipPolicy | Test | engine/core/export/api_hooks_test.go:620 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::execute_skips_an_existing_file_with_the_skip_policy |  |
+| engine/core/export | TestExpandCollectionCatalogPlaylist | Test | engine/core/export/api_hooks_test.go:245 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_catalog_playlist_is_split_into_its_tracks |  |
+| engine/core/export | TestExpandCollectionCatalogPlaylistFailures | Test | engine/core/export/api_hooks_test.go:262 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::catalog_playlist_failures_fail_the_job |  |
+| engine/core/export | TestExpandCollectionIgnoresNonPlaylists | Test | engine/core/export/coverage_test.go:858 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_single_track_is_not_a_collection |  |
+| engine/core/export | TestExpandCollectionLibraryPlaylist | Test | engine/core/export/api_hooks_test.go:191 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_library_playlist_is_split_into_catalog_tracks |  |
+| engine/core/export | TestExpandCollectionLibraryPlaylistFailures | Test | engine/core/export/api_hooks_test.go:222 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::library_playlist_failures_fail_the_job |  |
+| engine/core/export | TestExportAudioQualifier | Test | engine/core/export/reuse_test.go:146 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::the_export_audio_qualifier_follows_the_request |  |
+| engine/core/export | TestFFmpegEncoders | Test | engine/core/export/ffmpeg_probe_test.go:36 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::ffmpeg_encoders_are_read_after_the_separator |  |
+| engine/core/export | TestFFmpegVersion | Test | engine/core/export/ffmpeg_probe_test.go:23 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::ffmpeg_version_is_read_from_the_first_line |  |
+| engine/core/export | TestFetchArtworkURLRejectsOversizedBodies | Test | engine/core/export/coverage_test.go:536 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::an_oversized_artwork_body_is_refused |  |
+| engine/core/export | TestFetchMVLyricsFormatsAndEmbeds | Test | engine/core/export/api_hooks_test.go:301 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::mv_lyrics_are_formatted_and_embedded |  |
+| engine/core/export | TestFetchMVLyricsTolerates | Test | engine/core/export/api_hooks_test.go:327 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::mv_lyrics_tolerate_failures |  |
+| engine/core/export | TestFetchMVLyricsWithoutLyricsReturnsEmpty | Test | engine/core/export/coverage_test.go:871 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::mv_lyrics_without_lyrics_return_nothing_with_the_real_api |  |
+| engine/core/export | TestFetchSongAttrsOrExpandAlbum | Test | engine/core/export/api_hooks_test.go:147 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::an_album_is_split_into_its_tracks |  |
+| engine/core/export | TestFetchSongAttrsOrExpandNotFound | Test | engine/core/export/api_hooks_test.go:174 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_song_that_is_nowhere_is_not_found |  |
+| engine/core/export | TestFetchSongAttrsOrExpandSong | Test | engine/core/export/api_hooks_test.go:134 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::fetch_song_attrs_reads_the_song |  |
+| engine/core/export | TestFetchVideoAttrs | Test | engine/core/export/api_hooks_test.go:104 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::fetch_video_attrs_reads_the_music_video |  |
+| engine/core/export | TestFetchVideoAttrsFailures | Test | engine/core/export/api_hooks_test.go:121 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::fetch_video_attrs_failures |  |
+| engine/core/export | TestFormatNumberOnlyAcceptsZeroPadding | Test | engine/core/export/hardening_test.go:54 | behaviour ported from the Go test into the named Rust test | ported | tests::number_formats_only_zero_pad |  |
+| engine/core/export | TestIntegration_ExportCurrentTrackFromPlaybackTail | Test | engine/core/export/integration_test.go:148 | Acceptance gate: export of the track that is playing rides playback's tail, | ported | pipeline_tests::exporting_the_current_track_rides_the_playback_tail |  |
+| engine/core/export | TestIntegration_ExportOtherTrackUsesPrivateSession | Test | engine/core/export/integration_test.go:214 | Private-session path: exporting a different track opens its own private | ported | pipeline_tests::exporting_another_track_uses_a_private_session |  |
+| engine/core/export | TestIntegration_NetworkExportThrottledDuringPlayback | Test | engine/core/export/integration_test.go:272 | The export's network stream is actually throttled while playback streams: | ported | pipeline_tests::a_network_export_is_throttled_during_playback |  |
+| engine/core/export | TestLookFFmpegAndFindVLC | Test | engine/core/export/coverage_test.go:348 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::look_ffmpeg_and_find_vlc |  |
+| engine/core/export | TestMP4TagCompatRead | Test | engine/core/export/mp4tag_compat_test.go:266 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | mp4tag_tests::it_writes_the_bytes_go_wrote |  |
+| engine/core/export | TestMP4TagCompatWrite | Test | engine/core/export/mp4tag_compat_test.go:213 | behaviour ported from the Go test into the named Rust test | ported | mp4tag_tests::it_writes_the_bytes_go_wrote |  |
+| engine/core/export | TestMoreRootsExtendConfinement | Test | engine/core/export/hardening_test.go:114 | behaviour ported from the Go test into the named Rust test | ported | tests::more_roots_extend_the_confinement |  |
+| engine/core/export | TestMoveFileAndCopyFile | Test | engine/core/export/coverage_test.go:284 | behaviour ported from the Go test into the named Rust test | ported | tests::move_file_and_copy_file |  |
+| engine/core/export | TestMoveNoClobber_NewFile | Test | engine/core/export/move_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | tests::a_new_file_is_moved_into_place |  |
+| engine/core/export | TestMoveNoClobber_OverwriteReplaces | Test | engine/core/export/move_test.go:60 | behaviour ported from the Go test into the named Rust test | ported | tests::overwrite_replaces |  |
+| engine/core/export | TestMoveNoClobber_RenameGivesUpAfterTheAttemptBound | Test | engine/core/export/move_test.go:96 | behaviour ported from the Go test into the named Rust test | ported | tests::rename_gives_up_after_the_attempt_bound |  |
+| engine/core/export | TestMoveNoClobber_RenamePicksFreeName | Test | engine/core/export/move_test.go:43 | behaviour ported from the Go test into the named Rust test | ported | tests::rename_picks_a_free_name |  |
+| engine/core/export | TestMoveNoClobber_SkipKeepsExisting | Test | engine/core/export/move_test.go:27 | behaviour ported from the Go test into the named Rust test | ported | tests::skip_keeps_the_existing_file |  |
+| engine/core/export | TestMoveNoReplaceNeverReplaces | Test | engine/core/export/lifecycle_test.go:102 | behaviour ported from the Go test into the named Rust test | ported | tests::a_move_with_no_replace_never_replaces |  |
+| engine/core/export | TestNormalizeOutputDirIsAlwaysAbsolute | Test | engine/core/export/hardening_test.go:99 | behaviour ported from the Go test into the named Rust test | ported | tests::an_output_dir_is_always_absolute |  |
+| engine/core/export | TestNotFoundErr | Test | engine/core/export/coverage_test.go:143 | behaviour ported from the Go test into the named Rust test | ported | tests::not_found_errors_name_their_cause |  |
+| engine/core/export | TestOutputRootsConfineExports | Test | engine/core/export/hardening_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | tests::output_roots_confine_exports |  |
+| engine/core/export | TestOverwritePolicy_NonExistent | Test | engine/core/export/export_test.go:170 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | tests::the_overwrite_policies |  |
+| engine/core/export | TestOverwritePolicy_OverwriteExisting | Test | engine/core/export/export_test.go:196 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | tests::the_overwrite_policies |  |
+| engine/core/export | TestOverwritePolicy_RenameExisting | Test | engine/core/export/export_test.go:214 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | tests::the_overwrite_policies |  |
+| engine/core/export | TestOverwritePolicy_SkipExisting | Test | engine/core/export/export_test.go:181 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | tests::the_overwrite_policies |  |
+| engine/core/export | TestPostProcessCancelledLeavesNothingBehind | Test | engine/core/export/coverage_test.go:761 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_cancelled_post_process_leaves_nothing_behind |  |
+| engine/core/export | TestPostProcessConvertsToFLAC | Test | engine/core/export/coverage_test.go:826 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::post_process_converts_to_flac_or_keeps_the_m4a |  |
+| engine/core/export | TestPostProcessMoveFailureFailsTheJob | Test | engine/core/export/coverage_test.go:791 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_failed_move_fails_the_job |  |
+| engine/core/export | TestPostProcessMovesTheFileAndFinishesTheJob | Test | engine/core/export/coverage_test.go:705 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::post_process_moves_the_file_and_finishes_the_job |  |
+| engine/core/export | TestPostProcessOverwritePolicies | Test | engine/core/export/coverage_test.go:724 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::post_process_overwrite_policies |  |
+| engine/core/export | TestPostProcessRefusesAFolderOutsideTheAllowedRoots | Test | engine/core/export/coverage_test.go:776 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::post_process_refuses_a_folder_outside_the_allowed_roots |  |
+| engine/core/export | TestPostProcessSkipsLyricsWhenTheTrackHasNone | Test | engine/core/export/coverage_test.go:806 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::lyrics_are_skipped_when_the_track_has_none |  |
+| engine/core/export | TestPostProcessWritesALyricsSidecar | Test | engine/core/export/api_hooks_test.go:347 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_lyrics_sidecar_is_written_next_to_the_file |  |
+| engine/core/export | TestProbeFFmpegRefusesWhatExportsRefuse | Test | engine/core/export/ffmpeg_probe_test.go:92 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_probe_refuses_what_exports_refuse |  |
+| engine/core/export | TestProbeFFmpegReportsABrokenBinary | Test | engine/core/export/ffmpeg_probe_test.go:81 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_probe_reports_a_broken_binary |  |
+| engine/core/export | TestProbeFFmpegRunsTheBinary | Test | engine/core/export/ffmpeg_probe_test.go:64 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_probe_runs_the_binary |  |
+| engine/core/export | TestQueue_CancelBetweenPopAndExecute | Test | engine/core/export/queue_test.go:155 | Cancel after the worker popped the job but before it executes: the queue no | ported | tests::a_cancel_between_pop_and_execute_ends_the_job_cancelled |  |
+| engine/core/export | TestQueue_CancelQueuedRemovesImmediately | Test | engine/core/export/queue_test.go:125 | behaviour ported from the Go test into the named Rust test | ported | tests::cancelling_a_queued_job_removes_it_at_once |  |
+| engine/core/export | TestQueue_CredentialsNotRetainedAndRetryUsesFresh | Test | engine/core/export/queue_test.go:210 | behaviour ported from the Go test into the named Rust test | ported | tests::credentials_are_not_retained_and_a_retry_uses_fresh_ones |  |
+| engine/core/export | TestQueue_PriorityOrderFIFOTies | Test | engine/core/export/queue_test.go:65 | behaviour ported from the Go test into the named Rust test | ported | tests::the_queue_runs_by_priority_and_fifo_among_ties |  |
+| engine/core/export | TestQueue_QueueIndexAndPrioritize | Test | engine/core/export/queue_test.go:89 | behaviour ported from the Go test into the named Rust test | ported | tests::the_queue_index_and_prioritize |  |
+| engine/core/export | TestQueue_RetryKeepsPriority | Test | engine/core/export/queue_test.go:192 | behaviour ported from the Go test into the named Rust test | ported | tests::a_retry_keeps_the_priority |  |
+| engine/core/export | TestRandomEventSequencesOnlyFollowTheRelation | Test | engine/core/export/job_fsm_test.go:65 | Whatever order racing goroutines call advance/fail in, the phase sequence a job passes through must be | ported | tests::random_event_sequences_only_follow_the_relation |  |
+| engine/core/export | TestRenderTemplate_AlbumArtistFallback | Test | engine/core/export/export_test.go:70 | behaviour ported from the Go test into the named Rust test | ported | tests::the_album_artist_falls_back_to_the_artist |  |
+| engine/core/export | TestRenderTemplate_AllVariables | Test | engine/core/export/export_test.go:38 | behaviour ported from the Go test into the named Rust test | ported | tests::every_variable_renders |  |
+| engine/core/export | TestRenderTemplate_AppendsExtWhenTitleContainsDot | Test | engine/core/export/template_test.go:8 | behaviour ported from the Go test into the named Rust test | ported | tests::the_extension_is_appended_when_the_title_contains_a_dot |  |
+| engine/core/export | TestRenderTemplate_DefaultTemplate | Test | engine/core/export/export_test.go:25 | behaviour ported from the Go test into the named Rust test | ported | tests::the_default_template_is_artist_album_track_title |  |
+| engine/core/export | TestRenderTemplate_ExtAlreadyPresent | Test | engine/core/export/export_test.go:90 | behaviour ported from the Go test into the named Rust test | ported | tests::an_extension_already_present_is_not_doubled |  |
+| engine/core/export | TestRenderTemplate_UnicodeArtist | Test | engine/core/export/export_test.go:156 | behaviour ported from the Go test into the named Rust test | ported | tests::a_unicode_artist_survives_the_template |  |
+| engine/core/export | TestRenderTemplate_UnknownVariable | Test | engine/core/export/export_test.go:80 | behaviour ported from the Go test into the named Rust test | ported | tests::an_unknown_variable_is_left_in_place |  |
+| engine/core/export | TestReuse_CacheHitSkipsNetwork | Test | engine/core/export/reuse_test.go:168 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_cache_hit_skips_the_network |  |
+| engine/core/export | TestReuse_CancelWhileTailBlocked | Test | engine/core/export/reuse_test.go:277 | A job cancelled while blocked on a stalled tail must return promptly and | ported | pipeline_tests::a_cancel_while_the_tail_is_blocked_returns_promptly |  |
+| engine/core/export | TestReuse_NilCacheUsesNetwork | Test | engine/core/export/reuse_test.go:240 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::no_cache_uses_the_network |  |
+| engine/core/export | TestReuse_TailFailureFallsBackCleanly | Test | engine/core/export/reuse_test.go:217 | A failed tail must not leave its partial bytes in front of the network copy. | ported | pipeline_tests::a_failed_tail_falls_back_cleanly |  |
+| engine/core/export | TestReuse_TailHitSkipsNetwork | Test | engine/core/export/reuse_test.go:195 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_tail_hit_skips_the_network |  |
+| engine/core/export | TestReuse_VideoNeverConsultsAudioCache | Test | engine/core/export/reuse_test.go:256 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::a_video_export_never_consults_the_audio_cache |  |
+| engine/core/export | TestRunFFmpegBuildsTheCommandAndReportsFailure | Test | engine/core/export/coverage_test.go:379 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::run_ffmpeg_builds_the_command_and_reports_failure |  |
+| engine/core/export | TestRunVLCToFLACEscapesTheDestination | Test | engine/core/export/coverage_test.go:465 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::run_vlc_to_flac_escapes_the_destination |  |
+| engine/core/export | TestSanitizeMetaReplacesLineBreaksAndNul | Test | engine/core/export/coverage_test.go:78 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::sanitize_meta_replaces_line_breaks_and_nul |  |
+| engine/core/export | TestSanitizePathComponent_ForbiddenChars | Test | engine/core/export/export_test.go:103 | behaviour ported from the Go test into the named Rust test | ported | tests::forbidden_characters_are_replaced |  |
+| engine/core/export | TestSanitizePathComponent_SafeCharsUnchanged | Test | engine/core/export/export_test.go:127 | behaviour ported from the Go test into the named Rust test | ported | tests::safe_text_is_not_changed |  |
+| engine/core/export | TestSanitizePathComponent_Unicode | Test | engine/core/export/export_test.go:138 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | tests::safe_text_is_not_changed |  |
+| engine/core/export | TestSlugify | Test | engine/core/export/coverage_test.go:154 | behaviour ported from the Go test into the named Rust test | ported | tests::slugs |  |
+| engine/core/export | TestSnapshot_LimitBps | Test | engine/core/export/throttle_test.go:333 | behaviour ported from the Go test into the named Rust test | ported | tests::a_snapshot_reports_the_limit_only_while_streaming_from_the_network |  |
+| engine/core/export | TestStopCancelsRunningJob | Test | engine/core/export/queue_test.go:239 | behaviour ported from the Go test into the named Rust test | ported | tests::stop_cancels_the_running_job |  |
+| engine/core/export | TestStopJoinsRunningWorkAndItsTool | Test | engine/core/export/lifecycle_test.go:65 | Stop cancels running work, which ends its tool, and waits for the work to finish. | ported | tests::stop_joins_running_work_and_its_tool |  |
+| engine/core/export | TestStreamVideoAudioFailures | Test | engine/core/export/api_hooks_test.go:673 | behaviour ported from the Go test into the named Rust test | ported | pipeline_tests::video_audio_streaming_failures |  |
+| engine/core/export | TestTagFLACMuxAndSubtitleCommands | Test | engine/core/export/coverage_test.go:417 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::tag_flac_mux_and_subtitle_commands |  |
+| engine/core/export | TestTagFileRejectsANonMP4 | Test | engine/core/export/coverage_test.go:569 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::tagging_a_non_mp4_fails_and_leaves_the_file |  |
+| engine/core/export | TestTerminalStatesAreAbsorbing | Test | engine/core/export/job_fsm_test.go:36 | behaviour ported from the Go test into the named Rust test | ported | tests::terminal_states_are_absorbing |  |
+| engine/core/export | TestThrottledWriter_Chunks | Test | engine/core/export/throttle_test.go:270 | behaviour ported from the Go test into the named Rust test | ported | tests::a_throttled_writer_waits_in_chunks |  |
+| engine/core/export | TestThrottledWriter_ContextCancel | Test | engine/core/export/throttle_test.go:310 | behaviour ported from the Go test into the named Rust test | ported | tests::a_cancelled_context_stops_a_throttled_write |  |
+| engine/core/export | TestThrottledWriter_RealLimiterPaces | Test | engine/core/export/throttle_test.go:322 | End to end against a real limiter: a finite limit actually slows writes. | ported | tests::a_real_limiter_paces_writes |  |
+| engine/core/export | TestThrottledWriter_ShortWrite | Test | engine/core/export/throttle_test.go:298 | behaviour ported from the Go test into the named Rust test | ported | tests::a_short_write_is_an_error |  |
+| engine/core/export | TestToolCommandKillsAToolIgnoringTerm | Test | engine/core/export/lifecycle_test.go:45 | A tool that ignores SIGTERM is killed after the grace period. | ported | tests::a_tool_that_ignores_term_is_killed |  |
+| engine/core/export | TestToolCommandStopsOnCancel | Test | engine/core/export/lifecycle_test.go:29 | A cancelled job ends its tool at once (SIGTERM). | ported | tests::a_cancelled_tool_stops_at_once |  |
+| engine/core/export | TestToolTrustRejectsGroupWritableDir | Test | engine/core/export/lifecycle_test.go:144 | behaviour ported from the Go test into the named Rust test | ported | tests::a_group_writable_directory_is_not_trusted |  |
+| engine/core/export | TestValidToolPath | Test | engine/core/export/template_fuzz_test.go:43 | behaviour ported from the Go test into the named Rust test | ported | tests::tool_paths_are_names_not_commands |  |
+| engine/core/export | TestValidToolPathWindowsForms | Test | engine/core/export/template_fuzz_test.go:28 | On Windows a path with '/' is as much a path as one with '\\', and a drive letter makes it absolute. | inapplicable |  | other-os-stub |
+| engine/core/export | TestWindowsSafeName | Test | engine/core/export/template_test.go:21 | behaviour ported from the Go test into the named Rust test | ported | tests::windows_names_are_made_safe |  |
+| engine/core/export | TestYearFromDate | Test | engine/core/export/export_test.go:238 | behaviour ported from the Go test into the named Rust test | ported | tests::the_year_comes_from_the_release_date |  |
 | engine/core/fairplay | TestAutoInvalidateOnDecryptFailure_Contract | Test | engine/core/fairplay/license_cache_test.go:33 | TestAutoInvalidateOnDecryptFailure_Contract documents the expected behaviour: | ported | license_tests::the_fairplay_decryptor_passes_clear_fragments_and_reports_garbage_evicting_the_key |  |
 | engine/core/fairplay | TestCBCSIgnoresTagsAfterFirstContentKey | Test | engine/core/fairplay/cbcs_pipeline_test.go:310 | the late-content-key case: later tags never reach the service | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |
 | engine/core/fairplay | TestCBCSPipelineDecryptsPrefetchAndContentKeys | Test | engine/core/fairplay/cbcs_pipeline_test.go:262 | full stream through the prefetch and content keys: output bytes and keys opened equal Go's | covered-by-another-test | cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go |  |

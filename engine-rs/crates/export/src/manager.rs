@@ -17,10 +17,13 @@ use bad_apple_core::pq::Queue;
 use bad_apple_playback::Manager as Playback;
 use time::OffsetDateTime;
 
+use crate::api::{AppleApi, ExportApi};
 use crate::fs::{default_output_dir, normalize_output_dir, path_within, resolve_existing};
 use crate::job::*;
+use crate::tagger::artwork_client;
 use crate::throttle::{BwController, FgStatsFunc};
 use crate::tools::{check_tool_executable, valid_tool_path};
+use bad_apple_http::HttpGet;
 
 /// The square pixel size requested from Apple's CDN when none is given.
 pub const DEFAULT_ARTWORK_SIZE: i64 = 3000;
@@ -55,6 +58,10 @@ pub struct Options {
     pub output_roots: Vec<String>,
     /// Consulted on every check for roots added after start-up. It must read from a source the web page cannot write.
     pub more_roots: Option<MoreRoots>,
+    /// The Apple API calls; `None` is the real ones.
+    pub api: Option<Arc<dyn ExportApi>>,
+    /// The artwork download client; `None` is the real one (a test points it at a fixture server).
+    pub artwork: Option<Arc<dyn HttpGet>>,
 }
 
 /// `workItem`: one job waiting for the worker.
@@ -118,8 +125,6 @@ pub static STOP_WAIT_MS: AtomicU64 = AtomicU64::new(2500);
 type RunFn = Arc<dyn Fn(&Arc<Manager>, &WorkItem) + Send + Sync>;
 
 /// `Manager`: enqueues and executes export jobs. Safe to use from several threads.
-// The execute pipeline (next slice) is the reader of the unused members below.
-#[allow(dead_code)]
 pub struct Manager {
     pub(crate) mu: RwLock<State>,
     pub(crate) queue: Queue<WorkItem>,
@@ -127,6 +132,10 @@ pub struct Manager {
     pub(crate) playback: Option<Arc<Playback>>,
     /// None when the playback disk cache is disabled.
     pub(crate) cache: Option<Arc<dyn AudioCache>>,
+    pub(crate) api: Arc<dyn ExportApi>,
+    pub(crate) artwork: Arc<dyn HttpGet>,
+    /// Where to look for VLC; `None` is `PATH` (a test points it elsewhere).
+    pub(crate) vlc_search_path: Option<std::ffi::OsString>,
     pub(crate) bw: Arc<BwController>,
     /// A test seam: when set, the worker runs this instead of `execute`.
     pub(crate) run: Mutex<Option<RunFn>>,
@@ -141,7 +150,6 @@ pub struct Manager {
     pub(crate) active: WaitGroup,
 }
 
-#[allow(dead_code)]
 impl Manager {
     /// `NewManager`: a manager that acquires media through `pm` and reports each state change to `ev`. Jobs are processed
     /// one at a time, highest priority first and FIFO within a priority.
@@ -169,6 +177,9 @@ impl Manager {
             sink: ev,
             playback: pm,
             cache: opts.cache,
+            vlc_search_path: None,
+            api: opts.api.unwrap_or_else(AppleApi::shared),
+            artwork: opts.artwork.unwrap_or_else(|| Arc::new(artwork_client())),
             bw: BwController::new(stats, opts.floor_bps as f64),
             run: Mutex::new(None),
             seq: AtomicI64::new(0),

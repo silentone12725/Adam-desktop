@@ -109,8 +109,11 @@ version = "0.0.0"
 name = "bad-apple-export"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-ampapi",
  "bad-apple-core",
+ "bad-apple-diskcache",
  "bad-apple-http",
+ "bad-apple-lyrics",
  "bad-apple-playback",
  "anyhow",
  "base64 0.22.1",

@@ -68,7 +68,7 @@ fn ffmpeg_encoders_are_read_after_the_separator() {
 /// A script called `name` in a new directory. It logs its arguments, exits 1 when `fail`, and otherwise copies the first
 /// `-i` input to the last argument (`fakeTool`; the log path and the failure are baked in, not read from the environment,
 /// so tests can run side by side).
-fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf) {
+pub(crate) fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf) {
     let log = dir.join(format!("{name}.calls.log"));
     let script = format!(
         "#!/bin/sh\necho \"$@\" >> '{}'\n{}src=\"\"; prev=\"\"\nfor a; do\n  if [ \"$prev\" = \"-i\" ] && [ -z \"$src\" ]; then src=\"$a\"; fi\n  prev=\"$a\"; last=\"$a\"\ndone\nif [ -n \"$src\" ]; then /bin/cp \"$src\" \"$last\"; fi\n",
@@ -81,11 +81,11 @@ fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf) {
     (s(&p), log)
 }
 
-fn read_log(p: &Path) -> String {
+pub(crate) fn read_log(p: &Path) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
 
-fn write_file(p: &Path, content: &str) {
+pub(crate) fn write_file(p: &Path, content: &str) {
     fs::create_dir_all(p.parent().unwrap()).unwrap();
     fs::write(p, content).unwrap();
 }
@@ -360,7 +360,7 @@ fn run_vlc_to_flac_escapes_the_destination() {
 // ── artwork ──
 
 /// A local server that answers every request with one fixed response and counts them.
-fn art_server(status: u16, ctype: &str, body: Vec<u8>) -> (String, Arc<AtomicUsize>) {
+pub(crate) fn art_server(status: u16, ctype: &str, body: Vec<u8>) -> (String, Arc<AtomicUsize>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     let hits = Arc::new(AtomicUsize::new(0));

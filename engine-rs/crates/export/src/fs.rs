@@ -110,9 +110,14 @@ pub fn normalize_output_dir(dir: &str) -> Result<String, String> {
 
 /// `defaultOutputDir`: `$XDG_MUSIC_DIR/Bad Apple-Downloads`, else `~/Music/Bad Apple-Downloads`.
 pub fn default_output_dir() -> String {
-    let base = match std::env::var("XDG_MUSIC_DIR") {
-        Ok(v) if !v.is_empty() => PathBuf::from(v),
-        _ => user_home_dir().unwrap_or_else(std::env::temp_dir).join("Music"),
+    default_output_dir_from(std::env::var("XDG_MUSIC_DIR").ok(), user_home_dir())
+}
+
+/// [`default_output_dir`] with the environment given.
+pub fn default_output_dir_from(xdg_music: Option<String>, home: Option<PathBuf>) -> String {
+    let base = match xdg_music {
+        Some(v) if !v.is_empty() => PathBuf::from(v),
+        _ => home.unwrap_or_else(std::env::temp_dir).join("Music"),
     };
     base.join("Adam-Downloads").to_string_lossy().into_owned()
 }
