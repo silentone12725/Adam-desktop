@@ -14,6 +14,7 @@ bad-apple-mp4 = { path = "../crates/mp4" }
 bad-apple-alacstream = { path = "../crates/alacstream" }
 bad-apple-core = { path = "../crates/core" }
 bad-apple-lyrics = { path = "../crates/lyrics" }
+bad-apple-streams = { path = "../crates/streams" }
 
 # Not part of the engine workspace: it needs a nightly toolchain.
 [workspace]
@@ -45,5 +46,11 @@ doc = false
 [[bin]]
 name = "json_tree"
 path = "fuzz_targets/json_tree.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mv_live_index"
+path = "fuzz_targets/mv_live_index.rs"
 test = false
 doc = false

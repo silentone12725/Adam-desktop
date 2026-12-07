@@ -25,6 +25,8 @@ pub struct HttpResponse {
 pub struct StreamResponse {
     pub status: u16,
     pub content_length: Option<u64>,
+    /// Every response header, names in lower case.
+    pub headers: Vec<(String, String)>,
     pub body: Box<dyn Read + Send>,
 }
 
@@ -37,12 +39,26 @@ pub trait HttpStream: Send + Sync {
 /// An HTTP GET client. The playlist functions are written against this so tests can serve fixtures.
 pub trait HttpGet: Send + Sync {
     fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<HttpResponse>;
+
+    /// [`HttpGet::get`] that also returns the response headers (names in lower case). A client that does not keep them
+    /// returns none.
+    fn get_with_headers(
+        &self,
+        ctx: &Context,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(HttpResponse, Vec<(String, String)>)> {
+        self.get(ctx, url, headers).map(|r| (r, Vec::new()))
+    }
 }
 
 /// An HTTP client that can also POST a body. The webplayback call is the only POST the engine makes.
 pub trait HttpClient: HttpGet {
     fn post(&self, ctx: &Context, url: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<HttpResponse>;
 }
+
+/// What one request gave: status, declared length, headers (names in lower case) and the body.
+type Fetched = (u16, Option<u64>, Vec<(String, String)>, Box<dyn Read + Send>);
 
 /// A request's method and body.
 #[derive(Clone)]
@@ -143,12 +159,7 @@ fn is_redirect(status: u16) -> bool {
 
 impl Client {
     /// Follows redirects by Go's rules; runs on the worker thread.
-    fn fetch(
-        &self,
-        mut req: Req,
-        url: &str,
-        headers: &[(String, String)],
-    ) -> Result<(u16, Option<u64>, Box<dyn Read + Send>)> {
+    fn fetch(&self, mut req: Req, url: &str, headers: &[(String, String)]) -> Result<Fetched> {
         let mut via: Vec<Hop> = Vec::new();
         let mut current = url.to_string();
         let mut headers = headers.to_vec();
@@ -212,7 +223,22 @@ impl Client {
                 .get("content-length")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<u64>().ok());
-            return Ok((status, content_length, Box::new(resp.into_body().into_reader())));
+            let response_headers = resp
+                .headers()
+                .iter()
+                .map(|(k, v)| {
+                    (
+                        k.as_str().to_string(),
+                        String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                    )
+                })
+                .collect();
+            return Ok((
+                status,
+                content_length,
+                response_headers,
+                Box::new(resp.into_body().into_reader()),
+            ));
         }
     }
 }
@@ -231,10 +257,11 @@ impl Client {
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(r) => {
-                    let (status, content_length, body) = r?;
+                    let (status, content_length, headers, body) = r?;
                     return Ok(StreamResponse {
                         status,
                         content_length,
+                        headers,
                         body: Box::new(Ctxed {
                             ctx: ctx.clone(),
                             inner: body,
@@ -259,6 +286,23 @@ impl HttpGet for Client {
         self.run(ctx, Req::Get, url, headers).map(|r| HttpResponse {
             status: r.status,
             body: r.body,
+        })
+    }
+
+    fn get_with_headers(
+        &self,
+        ctx: &Context,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(HttpResponse, Vec<(String, String)>)> {
+        self.run(ctx, Req::Get, url, headers).map(|r| {
+            (
+                HttpResponse {
+                    status: r.status,
+                    body: r.body,
+                },
+                r.headers,
+            )
         })
     }
 }

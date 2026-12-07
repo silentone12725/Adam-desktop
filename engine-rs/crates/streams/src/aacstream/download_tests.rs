@@ -49,14 +49,20 @@ fn block_until_done(ctx: &Context) -> Result<HttpResponse> {
 }
 
 /// Installs a fake client and temporary cache directories for the duration of a test.
-struct Env {
+pub(super) struct Env {
     _g: std::sync::MutexGuard<'static, ()>,
     _dirs: (tempfile::TempDir, tempfile::TempDir),
     old_mv: i64,
 }
 
 impl Env {
-    fn new(handler: impl Fn(&Context, &str, &[(&str, &str)]) -> Result<HttpResponse> + Send + Sync + 'static) -> Env {
+    pub(super) fn new(
+        handler: impl Fn(&Context, &str, &[(&str, &str)]) -> Result<HttpResponse> + Send + Sync + 'static,
+    ) -> Env {
+        Env::with_client(Arc::new(Fake(Box::new(handler))))
+    }
+
+    pub(super) fn with_client(client: Arc<dyn HttpGet>) -> Env {
         let g = serial();
         let dirs = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         segment_cache().set_dir(dirs.0.path().to_path_buf());
@@ -65,7 +71,7 @@ impl Env {
         mv_segment_cache().clear().unwrap();
         let old_mv = mv_cache_max_bytes();
         set_mv_cache_max_bytes(1 << 20);
-        set_mv_client(Arc::new(Fake(Box::new(handler))));
+        set_mv_client(client);
         Env {
             _g: g,
             _dirs: dirs,

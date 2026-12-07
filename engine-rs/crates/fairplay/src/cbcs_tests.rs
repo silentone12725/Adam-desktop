@@ -167,6 +167,7 @@ impl HttpStream for FileHttp {
         Ok(StreamResponse {
             status: 200,
             content_length: Some(self.0.len() as u64),
+            headers: Vec::new(),
             body: Box::new(Cursor::new(self.0.clone())),
         })
     }
@@ -597,6 +598,7 @@ impl HttpStream for StatusHttp {
         Ok(StreamResponse {
             status: self.status,
             content_length: None,
+            headers: Vec::new(),
             body: Box::new(Cursor::new(b"fakeMP4data".to_vec())),
         })
     }
