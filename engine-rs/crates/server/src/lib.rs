@@ -1,0 +1,10 @@
+//! Port of `engine/cmd`: the engine's HTTP server. This crate holds the pieces of it that do not depend on the HTTP stack
+//! (the request guard, the event bus, the circuit breaker, the gates, the loopback certificate and the peer check); the
+//! binary in `main.rs` assembles them.
+
+pub mod breaker;
+pub mod events;
+pub mod gates;
+pub mod guard;
+pub mod peercred;
+pub mod tls;
