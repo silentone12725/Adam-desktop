@@ -15,6 +15,10 @@ allow = [
     "Zlib",
     "CC0-1.0",
     "CDLA-Permissive-2.0", # the webpki root-certificate data crates (TLS trust anchors)
+    "LGPL-2.1-or-later", # FFmpeg's own libavcodec ALAC decoder (via rsmpeg/ffmpeg-sys-next), dynamically linked —
+                         # same basis libvlc is already allowed under; see custom-player-spec.md D1
+    "MPL-2.0", # symphonia-codec-alac (file-level copyleft; we use it unmodified), see custom-player-spec.md D1
+    "WTFPL", # ffmpeg-sys-next raw FFI bindings, if used directly instead of rsmpeg's own MIT wrapper
 ]
 confidence-threshold = 0.9
 

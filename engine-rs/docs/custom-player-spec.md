@@ -199,25 +199,20 @@ dynamic linking (see CLAUDE.md's "Windows engine with ALAC/DRM" and `scripts/bui
 minimal custom FFmpeg for other purposes). Dynamic linking to an LGPL library, with no static bundling of the LGPL'd
 object code, is the safe-harbor case LGPL is designed for, and there's a precedent already in this exact codebase for it.
 
-**Decision, unchanged in shape, updated in substance:** still not picked from README claims — the Phase 1 gate (§9),
-PCM-equals-ffmpeg byte-for-byte on every fixture, still decides. But the field of real candidates for that gate is now
-three, not two, and the two Rust-only options both have genuine maturity evidence behind them (not just adoption
-numbers): run the gate against `symphonia-codec-alac` (pure Rust, no `unsafe`, 4-year track record, MPL-2.0) and, **pending
-your approval of an LGPL-2.1 entry in `deny.toml`**, FFmpeg's native decoder via `rsmpeg` (the actively-maintained,
-narrower-surface binding of the two FFI options; prefer a thin hand-written wrapper around `ffmpeg-sys-next`'s raw
-bindings over pulling in `rsmpeg`'s or `ffmpeg-next`'s full high-level API, matching this project's existing `-sys` +
-hand-written-safe-wrapper pattern for `drm-sys`/`vlc-sys`). `rff-codec-alac` drops from primary candidate to a fallback
-kept only as an Apache-2.0, no-licence-question tie-breaker if both of the above are rejected or fail the gate — it is
-the least mature of the three real options, not the frontrunner it looked like before this round of research. Vendoring
-and fixing `alac` 0.5.0 remains the last-resort fallback (no licence question, 3–5 days to fix its 6.1 failure and add a
-channel-order table). `soundkit-alac` (10 downloads) and `backspin-lossless-decoders` (2 downloads, C source with Rust
-bindings, not pure Rust despite its pitch) were checked again and ruled out on maturity alone, unchanged from before.
-
-**Open question back to you:** will an LGPL-2.1 entry in `deny.toml` be approved for a minimal, dynamically-linked
-FFmpeg ALAC decoder, on the same basis libvlc is already allowed? If yes, FFmpeg-via-`rsmpeg` enters the Phase 1 gate
-alongside Symphonia (both real, both mature, decided by the byte-exact test, not preference). If no, the gate runs
-Symphonia against `rff-codec-alac` as originally planned, with Symphonia now the better-evidenced of the two and the
-likely winner on maturity grounds if both pass — though still decided by the gate, not by this writeup.
+**Decision, final (2026-12-06):** still not picked from README claims — the Phase 1 gate (§9), PCM-equals-ffmpeg
+byte-for-byte on every fixture, still decides between real candidates. **The LGPL-2.1 `deny.toml` entry is approved**
+(added, with the same dynamic-linking basis libvlc is already allowed under — see `deny.toml`'s comment next to it), so
+the gate runs against two real, mature candidates: `symphonia-codec-alac` (pure Rust, no `unsafe`, 4-year track record,
+MPL-2.0 entry added to `deny.toml` alongside the LGPL one) and FFmpeg's native decoder via `rsmpeg` (actively-maintained, narrower-surface
+binding of the two FFI options; prefer a thin hand-written wrapper around `ffmpeg-sys-next`'s raw bindings over pulling
+in `rsmpeg`'s or `ffmpeg-next`'s full high-level API, matching this project's existing `-sys` + hand-written-safe-wrapper
+pattern for `drm-sys`/`vlc-sys`). Whichever passes the byte-exact gate wins; if both pass, prefer the pure-Rust Symphonia
+path (no new C dependency, no `unsafe`) unless the FFmpeg path shows a measurable correctness or robustness edge the
+gate surfaces. `rff-codec-alac` is a fallback only, kept as a no-licence-question tie-breaker if both of the above are
+rejected or fail the gate — it is the least mature of the three real options. Vendoring and fixing `alac` 0.5.0 remains
+the last-resort fallback (no licence question, 3–5 days to fix its 6.1 failure and add a channel-order table).
+`soundkit-alac` (10 downloads) and `backspin-lossless-decoders` (2 downloads, C source with Rust bindings, not pure Rust
+despite its pitch) were checked again and ruled out on maturity alone, unchanged from before.
 
 Whichever wins, it sits behind `catch_unwind` around every decode call, a fuzz target over the packet iterator, and this
 trait, so the rest of the spec past this point is decoder-agnostic:
@@ -452,11 +447,11 @@ explicit state transition (§5) rather than left as an implementation detail: it
 | `adam-sink-wasapi` | §7.2 | allowed, audited |
 | `adam-sink-pipewire` | §7.3, cargo-feature-gated | allowed, audited |
 
-## 11. Decisions (resolved 2026-12-05, D1 updated and D5 confirmed final 2026-12-06, except D7)
+## 11. Decisions (resolved 2026-12-05, D1 and D5 confirmed final 2026-12-06, except D7)
 
 | # | Decision | Resolution |
 |---|---|---|
-| D1 | Decoder | **Still picked by §9's gate, not preference — but the field changed 2026-12-06 per "find more mature and tested."** `symphonia-codec-alac`'s ALAC code specifically (not just the project) has 4 years of history, real fuzz-found-and-fixed bugs, and compatibility fixes for our exact cookie-wrapping shape — genuine maturity evidence, MPL-2.0 exception still needed. FFmpeg's native decoder via FFI (`rsmpeg`, MIT binding) is more mature still (15+ years, the most battle-tested ALAC decoder that exists) but needs an **LGPL-2.1 `deny.toml` entry — open question, your call**, on the same dynamic-linking basis libvlc is already allowed under. `rff-codec-alac` (707 downloads, 3 weeks old) demoted to tie-breaker fallback, no longer the frontrunner. Run the gate against Symphonia and, if LGPL-2.1 is approved, FFmpeg-via-`rsmpeg`; otherwise against Symphonia and `rff-codec-alac` as originally planned. Full comparison in §3.1. |
+| D1 | Decoder | **Confirmed final, 2026-12-06 ("use the updated D1").** Still picked by §9's byte-exact gate, not preference. LGPL-2.1 approved in `deny.toml` on the same dynamic-linking basis libvlc already carries, so the gate runs two real, mature candidates: `symphonia-codec-alac` (pure Rust, no `unsafe`, 4-year fuzz-tested track record, MPL-2.0 entry added to `deny.toml`) and FFmpeg's native decoder via `rsmpeg` (15+ years battle-tested, the most mature ALAC decoder that exists, via a thin hand-written `-sys`-style wrapper). If both pass, prefer Symphonia (no new C dependency) unless FFmpeg shows a measurable edge. `rff-codec-alac` (707 downloads, 3 weeks old) is a fallback tie-breaker only. Full comparison in §3.1. |
 | D2 | Touch the VLC route layer | **Authorized by the user, 2026-12-05.** CLAUDE.md's "stop and ask" is otherwise unchanged for anything outside this spec. |
 | D3 | Linux + PipeWire: free a held device how | **Session-scoped only, via PipeWire's own runtime client API** (not a config-file edit); the prior node state is restored explicitly in the engine's existing shutdown path, never left to outlive the process. Detail in §7.1. |
 | D4 | Volume while direct | **A real dB-linear volume curve (§6.1), not a lock.** Unity (no-op, not "multiply by 1.0") only at 100%; the status route appends `, software volume applied` below that so the label stays honest without disabling the feature. |
