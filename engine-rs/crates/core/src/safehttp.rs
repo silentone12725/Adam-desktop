@@ -9,8 +9,9 @@ pub const MAX_REDIRECTS: usize = 10;
 /// Headers that carry the user's tokens; they are dropped when a redirect leaves the original host. `net/http`
 /// already drops Authorization and Cookie there; the Apple user token travels in its own header and would
 /// otherwise follow.
-const SENSITIVE_HEADERS: [&str; 4] = [
+const SENSITIVE_HEADERS: [&str; 5] = [
     "Media-User-Token",
+    "Music-User-Token", // the library fetch's own name for the user token (Go's `followRedirect` in core/library)
     "X-Apple-Music-User-Token",
     "Authorization",
     "Cookie",

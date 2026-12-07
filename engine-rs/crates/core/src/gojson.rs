@@ -35,3 +35,21 @@ where
     let v = Option::<std::collections::BTreeMap<String, Option<T>>>::deserialize(d)?;
     Ok(v.map(|m| m.into_iter().map(|(k, v)| (k, v.unwrap_or_default())).collect()))
 }
+
+/// `json.Marshal`: compact JSON that also escapes `<`, `>`, `&` and the two line separators in strings the way Go's
+/// encoder does. Those characters can only be inside a string in compact output, so escaping them everywhere is safe.
+pub fn marshal<T: serde::Serialize>(v: &T) -> Result<Vec<u8>, serde_json::Error> {
+    let text = serde_json::to_string(v)?;
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            c => out.push(c),
+        }
+    }
+    Ok(out.into_bytes())
+}

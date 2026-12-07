@@ -28,17 +28,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
 | engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
-| engine/core/drm | 139 | 9 | 24 | 106 | 0 |
+| engine/core/drm | 139 | 0 | 32 | 107 | 0 |
 | engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
 | engine/core/export | 135 | 135 | 0 | 0 | 0 |
-| engine/core/fairplay | 43 | 17 | 18 | 8 | 0 |
+| engine/core/fairplay | 43 | 0 | 34 | 9 | 0 |
 | engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
 | engine/core/hls | 39 | 0 | 34 | 3 | 2 |
-| engine/core/library | 26 | 26 | 0 | 0 | 0 |
+| engine/core/library | 28 | 28 | 0 | 0 | 0 |
 | engine/core/media | 1 | 0 | 1 | 0 | 0 |
 | engine/core/pipeline | 14 | 0 | 10 | 0 | 4 |
-| engine/core/playback | 56 | 56 | 0 | 0 | 0 |
-| engine/core/prefetch | 32 | 32 | 0 | 0 | 0 |
+| engine/core/playback | 56 | 0 | 54 | 0 | 2 |
+| engine/core/prefetch | 32 | 0 | 32 | 0 | 0 |
 | engine/core/tracer | 1 | 1 | 0 | 0 | 0 |
 | engine/core/vlc | 10 | 10 | 0 | 0 | 0 |
 | engine/internal/appdir | 8 | 0 | 8 | 0 | 0 |
@@ -47,14 +47,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
 | engine/internal/safehttp | 5 | 0 | 4 | 1 | 0 |
 | engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
-| engine/utils/aacstream | 87 | 49 | 0 | 38 | 0 |
+| engine/utils/aacstream | 87 | 0 | 47 | 39 | 1 |
 | engine/utils/aacstream/cdm | 24 | 0 | 20 | 4 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 0 | 4 | 0 | 0 |
-| engine/utils/alacstream | 28 | 1 | 26 | 1 | 0 |
+| engine/utils/alacstream | 28 | 0 | 27 | 1 | 0 |
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1065 | 617 | 248 | 194 | 6 |
+| **all** | 1067 | 455 | 406 | 197 | 9 |
 
 ## Ledger
 
@@ -773,32 +773,34 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/hls | TestVariantHeight | Test | engine/core/hls/fallback_test.go:39 |  | ported | go_tests::variant_height |  |
 | engine/core/hls | TestVideoFallback | Test | engine/core/hls/fallback_test.go:5 |  | ported | go_tests::video_fallback |  |
 | engine/core/hls | TestVideoHeights_Includes4K | Test | engine/core/hls/hls_test.go:288 |  | ported | go_tests::video_heights_includes_4k |  |
-| engine/core/library | TestEmptyIngestIntoEmptyStoreMarksItSynced | Test | engine/core/library/coverage_test.go:102 |  | open |  |  |
-| engine/core/library | TestEmptyIngestKeepsAPopulatedLibrary | Test | engine/core/library/coverage_test.go:93 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksMapsIDsAndReattachesLimit | Test | engine/core/library/coverage_test.go:226 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceDropsTokensOnACrossHostRedirect | Test | engine/core/library/fetch_test.go:133 | A redirect to another host must not carry the user token (nor the bearer token) along. | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceEmptyPlaylist | Test | engine/core/library/fetch_test.go:105 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceErrors | Test | engine/core/library/fetch_test.go:81 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceKeepsTokensOnASameHostRedirect | Test | engine/core/library/fetch_test.go:157 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceSendsTheTokensAndPages | Test | engine/core/library/fetch_test.go:32 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceStopsAnEndlessRedirect | Test | engine/core/library/fetch_test.go:178 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksOnceStopsWhenCancelled | Test | engine/core/library/fetch_test.go:115 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksReportsHTTPErrorsAndCancellation | Test | engine/core/library/coverage_test.go:250 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracksStopsAtThePageCap | Test | engine/core/library/coverage_test.go:264 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracks_FollowsPages | Test | engine/core/library/library_test.go:208 |  | open |  |  |
-| engine/core/library | TestFetchPlaylistTracks_RepeatedCursorTerminates | Test | engine/core/library/library_test.go:190 |  | open |  |  |
-| engine/core/library | TestIngestPersistsAcrossRestartAndTolerantOfConcurrentReads | Test | engine/core/library/coverage_test.go:181 |  | open |  |  |
-| engine/core/library | TestIngestReplacesPreviousContents | Test | engine/core/library/coverage_test.go:80 |  | open |  |  |
-| engine/core/library | TestIngestStoresEverythingAndResolvesCatalogIDs | Test | engine/core/library/coverage_test.go:50 |  | open |  |  |
-| engine/core/library | TestKeyCreationIsExclusive | Test | engine/core/library/library_test.go:136 |  | open |  |  |
-| engine/core/library | TestKeyIsNotRegeneratedOnReadFailure | Test | engine/core/library/library_test.go:105 | A key file that is unreadable for any reason other than "absent" must not be replaced: | open |  |  |
-| engine/core/library | TestLoadIgnoresNewerCacheFormat | Test | engine/core/library/library_test.go:173 | A dump written by a newer layout is ignored instead of half-loaded. | open |  |  |
-| engine/core/library | TestLoadRejectsTamperedCache | Test | engine/core/library/library_test.go:86 |  | open |  |  |
-| engine/core/library | TestNeedsSyncExpiresAfterAWindow | Test | engine/core/library/coverage_test.go:122 |  | open |  |  |
-| engine/core/library | TestPersistenceRoundTrip | Test | engine/core/library/library_test.go:31 | Album ordering, the albums table and the sync revision must survive a | open |  |  |
-| engine/core/library | TestQueriesOnUnknownIDsAndNilStore | Test | engine/core/library/coverage_test.go:165 |  | open |  |  |
-| engine/core/library | TestSetPlaylistTracksReplacesAndClears | Test | engine/core/library/coverage_test.go:143 |  | open |  |  |
-| engine/core/library | TestStoreWithoutDatabaseDoesNotPanic | Test | engine/core/library/library_test.go:159 | A store whose database failed to open must degrade to "empty", never panic. | open |  |  |
+| engine/core/library | TestCompatRead | Test | engine/core/library/compat_test.go:109 | behaviour ported from the Go test into the named Rust test | ported | tests::the_cache_the_go_engine_wrote_reads_the_same |  |
+| engine/core/library | TestCompatWrite | Test | engine/core/library/compat_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | tests::the_cache_this_engine_writes_has_the_dump_go_writes |  |
+| engine/core/library | TestEmptyIngestIntoEmptyStoreMarksItSynced | Test | engine/core/library/coverage_test.go:102 | behaviour ported from the Go test into the named Rust test | ported | tests::an_empty_payload_into_an_empty_store_marks_it_synced |  |
+| engine/core/library | TestEmptyIngestKeepsAPopulatedLibrary | Test | engine/core/library/coverage_test.go:93 | behaviour ported from the Go test into the named Rust test | ported | tests::an_empty_payload_keeps_a_populated_library |  |
+| engine/core/library | TestFetchPlaylistTracksMapsIDsAndReattachesLimit | Test | engine/core/library/coverage_test.go:226 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_maps_ids_and_reattaches_the_limit |  |
+| engine/core/library | TestFetchPlaylistTracksOnceDropsTokensOnACrossHostRedirect | Test | engine/core/library/fetch_test.go:133 | A redirect to another host must not carry the user token (nor the bearer token) along. | ported | tests::a_cross_host_redirect_drops_both_tokens |  |
+| engine/core/library | TestFetchPlaylistTracksOnceEmptyPlaylist | Test | engine/core/library/fetch_test.go:105 | behaviour ported from the Go test into the named Rust test | ported | tests::an_empty_playlist_is_an_empty_list |  |
+| engine/core/library | TestFetchPlaylistTracksOnceErrors | Test | engine/core/library/fetch_test.go:81 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_fails_on_errors |  |
+| engine/core/library | TestFetchPlaylistTracksOnceKeepsTokensOnASameHostRedirect | Test | engine/core/library/fetch_test.go:157 | behaviour ported from the Go test into the named Rust test | ported | tests::a_same_host_redirect_keeps_the_token |  |
+| engine/core/library | TestFetchPlaylistTracksOnceSendsTheTokensAndPages | Test | engine/core/library/fetch_test.go:32 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_sends_both_tokens_and_follows_the_pages |  |
+| engine/core/library | TestFetchPlaylistTracksOnceStopsAnEndlessRedirect | Test | engine/core/library/fetch_test.go:178 | behaviour ported from the Go test into the named Rust test | ported | tests::an_endless_redirect_is_cut_off |  |
+| engine/core/library | TestFetchPlaylistTracksOnceStopsWhenCancelled | Test | engine/core/library/fetch_test.go:115 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_stops_at_the_deadline |  |
+| engine/core/library | TestFetchPlaylistTracksReportsHTTPErrorsAndCancellation | Test | engine/core/library/coverage_test.go:250 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_reports_http_errors_and_stops_when_cancelled |  |
+| engine/core/library | TestFetchPlaylistTracksStopsAtThePageCap | Test | engine/core/library/coverage_test.go:264 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_stops_at_the_page_cap |  |
+| engine/core/library | TestFetchPlaylistTracks_FollowsPages | Test | engine/core/library/library_test.go:208 | behaviour ported from the Go test into the named Rust test | ported | tests::the_fetch_follows_pages |  |
+| engine/core/library | TestFetchPlaylistTracks_RepeatedCursorTerminates | Test | engine/core/library/library_test.go:190 | behaviour ported from the Go test into the named Rust test | ported | tests::a_repeated_cursor_ends_the_fetch_at_once |  |
+| engine/core/library | TestIngestPersistsAcrossRestartAndTolerantOfConcurrentReads | Test | engine/core/library/coverage_test.go:181 | behaviour ported from the Go test into the named Rust test | ported | tests::ingest_persists_across_a_restart_and_tolerates_concurrent_reads |  |
+| engine/core/library | TestIngestReplacesPreviousContents | Test | engine/core/library/coverage_test.go:80 | behaviour ported from the Go test into the named Rust test | ported | tests::a_new_payload_replaces_the_old_one |  |
+| engine/core/library | TestIngestStoresEverythingAndResolvesCatalogIDs | Test | engine/core/library/coverage_test.go:50 | behaviour ported from the Go test into the named Rust test | ported | tests::ingest_stores_everything_and_resolves_catalog_ids |  |
+| engine/core/library | TestKeyCreationIsExclusive | Test | engine/core/library/library_test.go:136 | behaviour ported from the Go test into the named Rust test | ported | tests::concurrent_starts_end_up_with_one_key |  |
+| engine/core/library | TestKeyIsNotRegeneratedOnReadFailure | Test | engine/core/library/library_test.go:105 | A key file that is unreadable for any reason other than "absent" must not be replaced: | ported | tests::an_unreadable_key_is_never_replaced |  |
+| engine/core/library | TestLoadIgnoresNewerCacheFormat | Test | engine/core/library/library_test.go:173 | A dump written by a newer layout is ignored instead of half-loaded. | ported | tests::a_newer_cache_format_is_ignored |  |
+| engine/core/library | TestLoadRejectsTamperedCache | Test | engine/core/library/library_test.go:86 | behaviour ported from the Go test into the named Rust test | ported | tests::a_tampered_cache_is_not_loaded |  |
+| engine/core/library | TestNeedsSyncExpiresAfterAWindow | Test | engine/core/library/coverage_test.go:122 | behaviour ported from the Go test into the named Rust test | ported | tests::a_sync_goes_stale_after_the_window |  |
+| engine/core/library | TestPersistenceRoundTrip | Test | engine/core/library/library_test.go:31 | Album ordering, the albums table and the sync revision must survive a | ported | tests::the_cache_survives_a_restart |  |
+| engine/core/library | TestQueriesOnUnknownIDsAndNilStore | Test | engine/core/library/coverage_test.go:165 | behaviour ported from the Go test into the named Rust test | ported | tests::unknown_ids_give_nothing |  |
+| engine/core/library | TestSetPlaylistTracksReplacesAndClears | Test | engine/core/library/coverage_test.go:143 | behaviour ported from the Go test into the named Rust test | ported | tests::setting_playlist_tracks_replaces_and_clears |  |
+| engine/core/library | TestStoreWithoutDatabaseDoesNotPanic | Test | engine/core/library/library_test.go:159 | A store whose database failed to open must degrade to "empty", never panic. | ported | tests::a_store_without_a_database_is_empty_and_never_panics |  |
 | engine/core/media | TestReconcileDurationMs | Test | engine/core/media/duration_test.go:5 |  | ported | media::tests::reconcile_duration |  |
 | engine/core/pipeline | BenchmarkRun1MB | Benchmark | engine/core/pipeline/pipeline_test.go:290 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |
 | engine/core/pipeline | BenchmarkRunNoStages | Benchmark | engine/core/pipeline/pipeline_test.go:248 | re-expressed as a criterion bench in engine-rs/crates/core/benches/pipeline.rs | inapplicable |  | benchmark |

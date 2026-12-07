@@ -711,6 +711,8 @@ engine/core/hls	TestURLsFromPastEndReportsLastSegmentsStart	Test	engine/core/hls
 engine/core/hls	TestVariantHeight	Test	engine/core/hls/fallback_test.go	39	0	-
 engine/core/hls	TestVideoFallback	Test	engine/core/hls/fallback_test.go	5	0	-
 engine/core/hls	TestVideoHeights_Includes4K	Test	engine/core/hls/hls_test.go	288	0	-
+engine/core/library	TestCompatRead	Test	engine/core/library/compat_test.go	109	0	-
+engine/core/library	TestCompatWrite	Test	engine/core/library/compat_test.go	37	0	-
 engine/core/library	TestEmptyIngestIntoEmptyStoreMarksItSynced	Test	engine/core/library/coverage_test.go	102	0	-
 engine/core/library	TestEmptyIngestKeepsAPopulatedLibrary	Test	engine/core/library/coverage_test.go	93	0	-
 engine/core/library	TestFetchPlaylistTracksMapsIDsAndReattachesLimit	Test	engine/core/library/coverage_test.go	226	0	-
