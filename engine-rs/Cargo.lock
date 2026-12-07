@@ -108,6 +108,18 @@ version = "0.0.0"
 [[package]]
 name = "bad-apple-export"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-core",
+ "bad-apple-playback",
+ "anyhow",
+ "getrandom 0.4.3",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
 
 [[package]]
 name = "bad-apple-fairplay"

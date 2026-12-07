@@ -1,0 +1,192 @@
+//! `template.go`: the filename template.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::fs::go_clean;
+use crate::job::FilenameTemplate;
+
+/// `templateVar`: the values a template can substitute.
+#[derive(Debug, Clone, Default)]
+pub struct TemplateVar {
+    pub title: String,
+    pub artist: String,
+    pub album_artist: String,
+    pub album: String,
+    pub track_number: i64,
+    pub disc_number: i64,
+    pub year: i64,
+    pub genre: String,
+    /// "alac", "aac", "atmos" or "mv".
+    pub codec: String,
+    /// "m4a", "flac" or "mp4", without the dot.
+    pub ext: String,
+    /// "Lossless", "Hi-Res Lossless", "AAC", "Atmos" or "MV".
+    pub quality: String,
+    /// "[E]", "[M]", "[E][M]" and so on, from the content rating and the digital-master flag.
+    pub tag: String,
+    /// The full `YYYY-MM-DD` from the catalog.
+    pub release_date: String,
+    pub isrc: String,
+    /// The catalog ID.
+    pub song_id: String,
+    /// The artist name, URL-safe.
+    pub url_artist: String,
+}
+
+/// `yearFromDate`: the year of a catalog release date (`YYYY-MM-DD` or `YYYY`); 0 when it cannot be read.
+pub fn year_from_date(s: &str) -> i64 {
+    s.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
+}
+
+static RE_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([^}:]+)(?::([^}]+))?\}").expect("a valid pattern"));
+
+/// `renderTemplate`: substitutes the variables of `t` and returns a path relative to the output folder. The extension is
+/// appended from `v.ext`; the result is cleaned and has forbidden characters replaced.
+pub fn render_template(t: &FilenameTemplate, v: &TemplateVar) -> String {
+    let t = if t.0.is_empty() {
+        "{album_artist}/{album}/{track_number:02d} - {title}"
+    } else {
+        t.0.as_str()
+    };
+    let s = RE_VAR.replace_all(t, |c: &regex::Captures<'_>| {
+        let name = c.get(1).map_or("", |m| m.as_str());
+        let format = c.get(2).map_or("", |m| m.as_str());
+        let num = |n: i64| {
+            if format.is_empty() {
+                n.to_string()
+            } else {
+                format_number(format, n)
+            }
+        };
+        let value = match name.to_lowercase().as_str() {
+            "title" | "song" => v.title.clone(),
+            "artist" => v.artist.clone(),
+            "album_artist" => {
+                if v.album_artist.is_empty() {
+                    v.artist.clone()
+                } else {
+                    v.album_artist.clone()
+                }
+            }
+            "album" => v.album.clone(),
+            "track_number" | "track" => num(v.track_number),
+            "disc_number" | "disc" => num(v.disc_number),
+            "year" => {
+                if v.year > 0 {
+                    v.year.to_string()
+                } else {
+                    String::new()
+                }
+            }
+            "genre" => v.genre.clone(),
+            "codec" => v.codec.clone(),
+            "ext" => v.ext.clone(),
+            "quality" => v.quality.clone(),
+            "tag" => v.tag.clone(),
+            "release_date" | "releasedate" => v.release_date.clone(),
+            "isrc" => v.isrc.clone(),
+            "id" | "song_id" => v.song_id.clone(),
+            "url_artist" | "urlartist" => v.url_artist.clone(),
+            _ => return c[0].to_owned(), // an unknown variable stays as it is
+        };
+        sanitize_path_component(&value)
+    });
+    let mut path = go_clean(&s);
+    // The extension of the cleaned path cannot decide this: "Mr. Brightside" has an "extension" of ". Brightside". Only
+    // an actual trailing ".<ext>" means one was supplied.
+    if !v.ext.is_empty() && !path.to_lowercase().ends_with(&format!(".{}", v.ext.to_lowercase())) {
+        path = format!("{path}.{}", v.ext);
+    }
+    path
+}
+
+/// `formatNumber`: applies a template's number format. The format arrives from the client, so anything beyond zero
+/// padding falls back to plain decimal instead of reaching a formatter that would do unexpected things with it.
+pub fn format_number(format: &str, n: i64) -> String {
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^0?[0-9]{0,2}d$").expect("a valid pattern"));
+    if !RE.is_match(format) {
+        return n.to_string();
+    }
+    let digits = &format[..format.len() - 1];
+    let zero = digits.starts_with('0');
+    let width: usize = digits.trim_start_matches('0').parse().unwrap_or(0);
+    // Go's %d: a leading 0 flag pads with zeros (after the sign), otherwise with spaces.
+    let body = n.unsigned_abs().to_string();
+    let sign = if n < 0 { "-" } else { "" };
+    let used = sign.len() + body.len();
+    if used >= width {
+        format!("{sign}{body}")
+    } else if zero {
+        format!("{sign}{}{body}", "0".repeat(width - used))
+    } else {
+        format!("{}{sign}{body}", " ".repeat(width - used))
+    }
+}
+
+/// `slugify`: a URL-safe lowercase slug (spaces, underscores and dots to hyphens, everything else that is not a letter
+/// or digit dropped). Used for `{url_artist}`.
+pub fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    for r in s.to_lowercase().chars() {
+        match r {
+            'a'..='z' | '0'..='9' => out.push(r),
+            ' ' | '_' | '.' => out.push('-'),
+            _ => {}
+        }
+    }
+    while out.contains("--") {
+        out = out.replace("--", "-");
+    }
+    out.trim_matches('-').to_owned()
+}
+
+/// `sanitizePathComponent`: replaces the characters that are forbidden in file and folder names on common systems. It
+/// keeps path separators out of a value (a value is one component) by swapping them for look-alikes.
+pub fn sanitize_path_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            ':' => out.push('\u{a789}'),
+            '/' => out.push('\u{2044}'),
+            '\\' => out.push('\u{29f5}'),
+            '?' => out.push('\u{ff1f}'),
+            '*' => out.push('\u{ff0a}'),
+            '"' => out.push('\u{ff02}'),
+            '<' => out.push('\u{ff1c}'),
+            '>' => out.push('\u{ff1e}'),
+            '|' => out.push('\u{ff5c}'),
+            c => out.push(c),
+        }
+    }
+    let mut s = out.trim_matches(char::is_whitespace).to_owned();
+    // A value of only dots (".", "..") is a path element, not a name: after cleaning it would walk out of the export
+    // folder.
+    if !s.is_empty() && s.trim_matches('.').is_empty() {
+        s = s.replace('.', "\u{ff0e}");
+    }
+    if cfg!(windows) {
+        s = windows_safe_name(&s);
+    }
+    s
+}
+
+/// `windowsSafeName`: makes one path component valid on Windows: no trailing dots or spaces (Windows strips them, so the
+/// file would not land under the name the template made) and no reserved device names (CON, NUL, COM1, LPT1, ...). It
+/// only changes names that would otherwise fail or move.
+pub fn windows_safe_name(s: &str) -> String {
+    let mut s = s.to_owned();
+    let t = s.trim_end_matches(['.', ' ']);
+    if t != s && !t.is_empty() {
+        s = t.to_owned();
+    }
+    let base = s.split('.').next().unwrap_or("");
+    let up = base.trim_end_matches(' ').to_uppercase();
+    let mut reserved = matches!(up.as_str(), "CON" | "PRN" | "AUX" | "NUL");
+    let b = up.as_bytes();
+    if b.len() == 4 && (up.starts_with("COM") || up.starts_with("LPT")) && (b'1'..=b'9').contains(&b[3]) {
+        reserved = true;
+    }
+    if reserved { format!("_{s}") } else { s }
+}
