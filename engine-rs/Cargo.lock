@@ -49,6 +49,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bad-apple-archtest"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "bad-apple-core"
 version = "0.0.0"
 dependencies = [
@@ -114,6 +121,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "bad-apple-e2e"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-core",
+ "anyhow",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -276,10 +292,16 @@ dependencies = [
 [[package]]
 name = "bad-apple-vlc"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-vlc-sys",
+]
 
 [[package]]
 name = "bad-apple-vlc-sys"
 version = "0.0.0"
+dependencies = [
+ "libloading",
+]
 
 [[package]]
 name = "adler2"

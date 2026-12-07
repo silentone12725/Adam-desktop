@@ -13,3 +13,6 @@ unsafe_code = "allow"
 
 [lints.clippy]
 all = "warn"
+
+[dependencies]
+libloading = "0.8"
