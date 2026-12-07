@@ -15,14 +15,14 @@ import (
 )
 
 // registerVLCRoutes wires the libvlc-backed playback control endpoints.
-func (s *APIServer) registerVLCRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/vlc/load", cors(s.handleVLCLoad))
-	mux.HandleFunc("POST /api/v1/vlc/pause", cors(s.handleVLCPause))
-	mux.HandleFunc("POST /api/v1/vlc/resume", cors(s.handleVLCResume))
-	mux.HandleFunc("POST /api/v1/vlc/stop", cors(s.handleVLCStop))
-	mux.HandleFunc("GET /api/v1/vlc/time", cors(s.handleVLCTime))
-	mux.HandleFunc("POST /api/v1/vlc/seek", cors(s.handleVLCSeek))
-	mux.HandleFunc("POST /api/v1/vlc/volume", cors(s.handleVLCVolume))
+func (s *APIServer) registerVLCRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/vlc/load", routeVLC, cors(s.handleVLCLoad))
+	t.handleFunc("POST /api/v1/vlc/pause", routeVLC, cors(s.handleVLCPause))
+	t.handleFunc("POST /api/v1/vlc/resume", routeVLC, cors(s.handleVLCResume))
+	t.handleFunc("POST /api/v1/vlc/stop", routeVLC, cors(s.handleVLCStop))
+	t.handleFunc("GET /api/v1/vlc/time", routeVLC, cors(s.handleVLCTime))
+	t.handleFunc("POST /api/v1/vlc/seek", routeVLC, cors(s.handleVLCSeek))
+	t.handleFunc("POST /api/v1/vlc/volume", routeVLC, cors(s.handleVLCVolume))
 }
 
 // alacCacheVersion is bumped whenever a bug fix changes which bytes are written

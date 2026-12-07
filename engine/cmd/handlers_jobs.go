@@ -5,9 +5,9 @@ import (
 )
 
 // registerJobsRoutes wires cache-warm job status and cancellation.
-func (s *APIServer) registerJobsRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/jobs/{id}", cors(s.handleJobStatus))
-	mux.HandleFunc("DELETE /api/v1/jobs/{id}", cors(s.handleJobCancel))
+func (s *APIServer) registerJobsRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/jobs/{id}", routeJSON, cors(s.handleJobStatus))
+	t.handleFunc("DELETE /api/v1/jobs/{id}", routeJSON, cors(s.handleJobCancel))
 }
 
 // handleJobStatus returns a snapshot of a cache-warming job.

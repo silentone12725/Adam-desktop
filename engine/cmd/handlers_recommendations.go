@@ -10,10 +10,10 @@ import (
 )
 
 // registerRecommendationsRoutes wires the personalised-feed endpoints.
-func (s *APIServer) registerRecommendationsRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/recommendations", cors(s.recommendationsHandler(ampapi.KindRecommendations)))
-	mux.HandleFunc("GET /api/v1/recommendations/heavy-rotation", cors(s.recommendationsHandler(ampapi.KindHeavyRotation)))
-	mux.HandleFunc("GET /api/v1/recommendations/recently-played", cors(s.recommendationsHandler(ampapi.KindRecentlyPlayed)))
+func (s *APIServer) registerRecommendationsRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/recommendations", routeJSON, cors(s.recommendationsHandler(ampapi.KindRecommendations)))
+	t.handleFunc("GET /api/v1/recommendations/heavy-rotation", routeJSON, cors(s.recommendationsHandler(ampapi.KindHeavyRotation)))
+	t.handleFunc("GET /api/v1/recommendations/recently-played", routeJSON, cors(s.recommendationsHandler(ampapi.KindRecentlyPlayed)))
 }
 
 // Personalised feeds. These endpoints are intentionally "dormant": nothing in

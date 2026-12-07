@@ -13,15 +13,15 @@ import (
 )
 
 // registerDRMRoutes wires the DRM wrapper lifecycle, authentication, and session management.
-func (s *APIServer) registerDRMRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/drm/status", cors(s.handleDRMStatus))
-	mux.HandleFunc("POST /api/v1/drm/authenticate", cors(s.handleDRMAuthenticate))
-	mux.HandleFunc("POST /api/v1/drm/challenge", cors(s.handleDRMChallenge))
-	mux.HandleFunc("POST /api/v1/drm/authenticate/cancel", cors(s.handleDRMCancelSignIn))
-	mux.HandleFunc("POST /api/v1/drm/logout", cors(s.handleDRMLogout))
-	mux.HandleFunc("DELETE /api/v1/drm/session", cors(s.handleDRMClearSession))
-	mux.HandleFunc("POST /api/v1/drm/forget-device", cors(s.handleDRMForgetDevice))
-	s.registerIdentityRoutes(mux)
+func (s *APIServer) registerDRMRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/drm/status", routeJSON, cors(s.handleDRMStatus))
+	t.handleFunc("POST /api/v1/drm/authenticate", routeJSON, cors(s.handleDRMAuthenticate))
+	t.handleFunc("POST /api/v1/drm/challenge", routeJSON, cors(s.handleDRMChallenge))
+	t.handleFunc("POST /api/v1/drm/authenticate/cancel", routeJSON, cors(s.handleDRMCancelSignIn))
+	t.handleFunc("POST /api/v1/drm/logout", routeJSON, cors(s.handleDRMLogout))
+	t.handleFunc("DELETE /api/v1/drm/session", routeJSON, cors(s.handleDRMClearSession))
+	t.handleFunc("POST /api/v1/drm/forget-device", routeJSON, cors(s.handleDRMForgetDevice))
+	s.registerIdentityRoutes(t)
 }
 
 // drmStatusResponse embeds the DRM snapshot and adds backend-selection info

@@ -23,15 +23,15 @@ import (
 )
 
 // registerPlaybackRoutes wires session creation, streaming, and context signalling.
-func (s *APIServer) registerPlaybackRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/v1/playback", cors(s.handleCreatePlayback))
-	mux.HandleFunc("GET /api/v1/playback/{id}/audio", cors(s.handlePlaybackAudio))
-	mux.HandleFunc("POST /api/v1/playback/{id}/precache", cors(s.handlePlaybackPrecache))
-	mux.HandleFunc("POST /api/v1/playback/{id}/touch", cors(s.handlePlaybackTouch))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}", cors(s.handleDeletePlayback))
+func (s *APIServer) registerPlaybackRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/playback", routeJSON, cors(s.handleCreatePlayback))
+	t.handleFunc("GET /api/v1/playback/{id}/audio", routeRange, cors(s.handlePlaybackAudio))
+	t.handleFunc("POST /api/v1/playback/{id}/precache", routeJSON, cors(s.handlePlaybackPrecache))
+	t.handleFunc("POST /api/v1/playback/{id}/touch", routeJSON, cors(s.handlePlaybackTouch))
+	t.handleFunc("DELETE /api/v1/playback/{id}", routeJSON, cors(s.handleDeletePlayback))
 
 	// Playback context — renderer signals user intent; scheduler decides what to warm.
-	mux.HandleFunc("PUT /api/v1/playback/context", cors(s.handlePlaybackContext))
+	t.handleFunc("PUT /api/v1/playback/context", routeJSON, cors(s.handlePlaybackContext))
 }
 
 // parseRangeStart extracts the start offset from an HTTP Range header value.

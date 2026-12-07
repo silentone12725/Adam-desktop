@@ -16,26 +16,26 @@ import (
 )
 
 // registerSystemRoutes wires health, capabilities, SSE, metrics, and debug endpoints.
-func (s *APIServer) registerSystemRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/v1/status", cors(s.handleStatus))
-	mux.HandleFunc("GET /api/v1/tools", cors(s.handleTools))
-	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
-	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
-	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
-	mux.HandleFunc("GET /api/v1/diagnostics", cors(s.handleDiagnostics))
+func (s *APIServer) registerSystemRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/status", routeJSON, cors(s.handleStatus))
+	t.handleFunc("GET /api/v1/tools", routeJSON, cors(s.handleTools))
+	t.handleFunc("GET /api/v1/capabilities", routeJSON, cors(s.handleCapabilities))
+	t.handleFunc("GET /api/v1/events", routeSSE, cors(s.handleEvents))
+	t.handleFunc("GET /api/v1/metrics", routeJSON, cors(s.handleMetrics))
+	t.handleFunc("GET /api/v1/diagnostics", routeJSON, cors(s.handleDiagnostics))
 
 	// Benchmark/diagnostics surface (additive; no effect on playback).
 	// /api/v1/debug/runtime exposes scalar runtime metrics the harness samples
 	// (goroutines, heap, GC) — things only the engine process itself can report.
 	// /debug/pprof/* serves standard profiles for flamegraphs.
-	mux.HandleFunc("GET /api/v1/debug/runtime", cors(s.handleRuntimeStats))
+	t.handleFunc("GET /api/v1/debug/runtime", routeJSON, cors(s.handleRuntimeStats))
 	// pprof heap dumps expose in-memory key material; only register when ADAM_DEBUG=1.
 	if os.Getenv("ADAM_DEBUG") == "1" {
-		mux.HandleFunc("GET /debug/pprof/", httppprof.Index)
-		mux.HandleFunc("GET /debug/pprof/cmdline", httppprof.Cmdline)
-		mux.HandleFunc("GET /debug/pprof/profile", httppprof.Profile)
-		mux.HandleFunc("GET /debug/pprof/symbol", httppprof.Symbol)
-		mux.HandleFunc("GET /debug/pprof/trace", httppprof.Trace)
+		t.handleFunc("GET /debug/pprof/", routeDebug, httppprof.Index)
+		t.handleFunc("GET /debug/pprof/cmdline", routeDebug, httppprof.Cmdline)
+		t.handleFunc("GET /debug/pprof/profile", routeDebug, httppprof.Profile)
+		t.handleFunc("GET /debug/pprof/symbol", routeDebug, httppprof.Symbol)
+		t.handleFunc("GET /debug/pprof/trace", routeDebug, httppprof.Trace)
 	}
 }
 
