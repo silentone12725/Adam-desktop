@@ -222,6 +222,11 @@ pub fn query_unescape(s: &str) -> Result<String, UrlError> {
     Ok(bytes_to_string(&unescape(&string_to_bytes(s), QUERY_COMPONENT)?))
 }
 
+/// Go's `url.PathUnescape`: `%XX` escapes decoded, a `+` left as it is.
+pub fn path_unescape(s: &str) -> Result<String, UrlError> {
+    Ok(bytes_to_string(&unescape(&string_to_bytes(s), PATH)?))
+}
+
 /// Go's `url.Values`: a key's values in the order they were added; `encode` sorts by key.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Values(std::collections::BTreeMap<String, Vec<String>>);

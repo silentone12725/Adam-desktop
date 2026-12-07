@@ -18,6 +18,13 @@ workspace = true
 bad-apple-core = { path = "../core" }
 bad-apple-drm = { path = "../drm" }
 anyhow = "1.0.105"
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "server-graceful", "http1", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 rustix = { version = "1", features = ["process"] }

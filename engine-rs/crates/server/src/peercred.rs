@@ -68,10 +68,14 @@ pub fn scan_proc_net(path: &std::path::Path, local: &str, remote: &str) -> io::R
 
 /// `peerUID`: the uid of the process on the other end of a loopback TCP connection, given the server's accepted socket.
 pub fn peer_uid(conn: &TcpStream, paths: &[PathBuf]) -> Result<u32, String> {
-    let (client, server) = match (conn.peer_addr(), conn.local_addr()) {
-        (Ok(c), Ok(s)) => (c, s),
-        _ => return Err("not a TCP connection".into()),
-    };
+    match (conn.peer_addr(), conn.local_addr()) {
+        (Ok(c), Ok(s)) => peer_uid_for(c, s, paths),
+        _ => Err("not a TCP connection".into()),
+    }
+}
+
+/// [`peer_uid`] from the two addresses of the connection.
+pub fn peer_uid_for(client: SocketAddr, server: SocketAddr, paths: &[PathBuf]) -> Result<u32, String> {
     // The client socket's own entry has *its* local address on the left: our remote one.
     let (want_local, want_remote) = (proc_addr(&client), proc_addr(&server));
     let mut first_err: Option<String> = None;
@@ -142,6 +146,11 @@ pub fn guard_listener(listener: TcpListener, allow_other_users: bool) -> (Option
         )),
         listener,
     )
+}
+
+/// The server's own user.
+pub fn effective_uid() -> u32 {
+    geteuid()
 }
 
 #[cfg(unix)]
