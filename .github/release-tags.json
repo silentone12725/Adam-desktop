@@ -1,0 +1,6 @@
+{
+  "_comment": "Vetted release tags and the commit each one is allowed to resolve to. Add an entry with scripts/record-release-tag.sh vX.Y.Z and review it in a PR. A release whose tag is missing here, or resolves elsewhere, is not trusted as evidence.",
+  "tags": {
+    "v1.5.0": "58711213993e56e9c8e23d1cd1d0a7a6c2ce5f2b"
+  }
+}
