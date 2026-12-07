@@ -73,7 +73,27 @@ impl Tool {
     }
 }
 
+/// `exec.ExitError`'s text: "exit status 1", or "signal: killed" for a tool a signal ended.
 fn exit_error(status: ExitStatus) -> io::Error {
+    if let Some(code) = status.code() {
+        return io::Error::other(format!("exit status {code}"));
+    }
+    #[cfg(unix)]
+    if let Some(sig) = std::os::unix::process::ExitStatusExt::signal(&status) {
+        let name = match sig {
+            1 => "hangup",
+            2 => "interrupt",
+            3 => "quit",
+            4 => "illegal instruction",
+            6 => "aborted",
+            9 => "killed",
+            11 => "segmentation fault",
+            13 => "broken pipe",
+            15 => "terminated",
+            n => return io::Error::other(format!("signal: {n}")),
+        };
+        return io::Error::other(format!("signal: {name}"));
+    }
     io::Error::other(status.to_string())
 }
 
@@ -133,6 +153,11 @@ pub fn process_alive(pid: u32) -> bool {
 
 /// `exec.LookPath`: the executable `name` names, searching `PATH` for a bare name.
 pub fn look_path(name: &str) -> Option<PathBuf> {
+    look_path_in(name, std::env::var_os("PATH").as_deref())
+}
+
+/// [`look_path`] with the search path given (tests).
+pub fn look_path_in(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
     let is_exe = |p: &Path| {
         p.metadata().is_ok_and(|m| {
             m.is_file() && {
@@ -151,9 +176,7 @@ pub fn look_path(name: &str) -> Option<PathBuf> {
         let p = PathBuf::from(name);
         return is_exe(&p).then_some(p);
     }
-    std::env::split_paths(&std::env::var_os("PATH")?)
-        .map(|d| d.join(name))
-        .find(|p| is_exe(p))
+    std::env::split_paths(path?).map(|d| d.join(name)).find(|p| is_exe(p))
 }
 
 // ── which tools a request may name ──

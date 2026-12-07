@@ -4,10 +4,13 @@
 //! and metadata tags. Jobs are enqueued on a [`Manager`] and processed by a single worker; progress goes out as structured
 //! events that the API layer forwards over SSE. The manager knows nothing about HTTP or a UI.
 
+pub mod ffmpeg;
 pub mod fs;
 pub mod job;
 pub mod manager;
+pub mod mp4tag;
 pub mod resolve;
+pub mod tagger;
 pub mod template;
 pub mod throttle;
 pub mod tools;
@@ -22,5 +25,9 @@ impl Manager {
     }
 }
 
+#[cfg(test)]
+mod ffmpeg_tests;
+#[cfg(test)]
+mod mp4tag_tests;
 #[cfg(test)]
 mod tests;

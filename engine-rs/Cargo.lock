@@ -110,8 +110,10 @@ name = "bad-apple-export"
 version = "0.0.0"
 dependencies = [
  "bad-apple-core",
+ "bad-apple-http",
  "bad-apple-playback",
  "anyhow",
+ "base64 0.22.1",
  "getrandom 0.4.3",
  "regex",
  "rustix",
