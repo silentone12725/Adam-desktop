@@ -22,31 +22,31 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 215 | 214 | 0 | 1 | 0 |
+| engine/cmd | 218 | 217 | 0 | 1 | 0 |
 | engine/core/apple | 38 | 0 | 30 | 8 | 0 |
-| engine/core/archtest | 13 | 13 | 0 | 0 | 0 |
-| engine/core/autoeq | 17 | 17 | 0 | 0 | 0 |
-| engine/core/cavern | 11 | 11 | 0 | 0 | 0 |
+| engine/core/archtest | 13 | 0 | 11 | 2 | 0 |
+| engine/core/autoeq | 17 | 0 | 17 | 0 | 0 |
+| engine/core/cavern | 11 | 0 | 10 | 1 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
 | engine/core/drm | 139 | 0 | 32 | 107 | 0 |
-| engine/core/e2e | 10 | 10 | 0 | 0 | 0 |
-| engine/core/export | 137 | 137 | 0 | 0 | 0 |
+| engine/core/e2e | 10 | 6 | 4 | 0 | 0 |
+| engine/core/export | 137 | 0 | 128 | 8 | 1 |
 | engine/core/fairplay | 43 | 0 | 34 | 9 | 0 |
-| engine/core/ffmpeg | 14 | 14 | 0 | 0 | 0 |
+| engine/core/ffmpeg | 14 | 0 | 14 | 0 | 0 |
 | engine/core/hls | 39 | 0 | 34 | 3 | 2 |
 | engine/core/library | 28 | 0 | 28 | 0 | 0 |
 | engine/core/media | 1 | 0 | 1 | 0 | 0 |
 | engine/core/pipeline | 14 | 0 | 10 | 0 | 4 |
 | engine/core/playback | 56 | 0 | 54 | 0 | 2 |
 | engine/core/prefetch | 32 | 0 | 32 | 0 | 0 |
-| engine/core/tracer | 1 | 1 | 0 | 0 | 0 |
-| engine/core/vlc | 10 | 10 | 0 | 0 | 0 |
+| engine/core/tracer | 1 | 0 | 1 | 0 | 0 |
+| engine/core/vlc | 10 | 0 | 10 | 0 | 0 |
 | engine/internal/appdir | 8 | 0 | 8 | 0 | 0 |
 | engine/internal/m3u8safe | 3 | 0 | 2 | 1 | 0 |
 | engine/internal/pq | 10 | 0 | 10 | 0 | 0 |
 | engine/internal/ring | 6 | 0 | 6 | 0 | 0 |
 | engine/internal/safehttp | 5 | 0 | 4 | 1 | 0 |
-| engine/internal/vlog | 2 | 2 | 0 | 0 | 0 |
+| engine/internal/vlog | 2 | 0 | 2 | 0 | 0 |
 | engine/utils/aacstream | 87 | 0 | 47 | 39 | 1 |
 | engine/utils/aacstream/cdm | 24 | 0 | 20 | 4 | 0 |
 | engine/utils/aacstream/wvkey | 4 | 0 | 4 | 0 | 0 |
@@ -54,21 +54,21 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1069 | 429 | 434 | 197 | 9 |
+| **all** | 1072 | 223 | 631 | 208 | 10 |
 
 ## Ledger
 
 | package | test | kind | file | behaviour | status | rust_tests | reason |
 |---|---|---|---|---|---|---|---|
-| engine/cmd | TestALACGate_BackgroundParksUntilForegroundHasStartBytes | Test | engine/cmd/alacgate_test.go:37 |  | open |  |  |
-| engine/cmd | TestALACGate_ContextCancelUnparks | Test | engine/cmd/alacgate_test.go:87 |  | open |  |  |
-| engine/cmd | TestALACGate_DoneReleases | Test | engine/cmd/alacgate_test.go:58 |  | open |  |  |
-| engine/cmd | TestALACGate_NewForegroundSupersedes | Test | engine/cmd/alacgate_test.go:79 |  | open |  |  |
-| engine/cmd | TestALACGate_NilIsTransparent | Test | engine/cmd/alacgate_test.go:105 |  | open |  |  |
-| engine/cmd | TestALACGate_NoHoldNeverParks | Test | engine/cmd/alacgate_test.go:72 |  | open |  |  |
+| engine/cmd | TestALACGate_BackgroundParksUntilForegroundHasStartBytes | Test | engine/cmd/alacgate_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::background_parks_until_the_foreground_has_its_start_bytes |  |
+| engine/cmd | TestALACGate_ContextCancelUnparks | Test | engine/cmd/alacgate_test.go:87 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::a_cancelled_context_unparks |  |
+| engine/cmd | TestALACGate_DoneReleases | Test | engine/cmd/alacgate_test.go:58 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::done_releases |  |
+| engine/cmd | TestALACGate_NewForegroundSupersedes | Test | engine/cmd/alacgate_test.go:79 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::a_new_foreground_supersedes |  |
+| engine/cmd | TestALACGate_NilIsTransparent | Test | engine/cmd/alacgate_test.go:105 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::no_gate_is_transparent |  |
+| engine/cmd | TestALACGate_NoHoldNeverParks | Test | engine/cmd/alacgate_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::no_hold_never_parks |  |
 | engine/cmd | TestALACRangeRequestsDuringADownloadInProgress | Test | engine/cmd/handlers_session_test.go:387 |  | open |  |  |
 | engine/cmd | TestAcceptLanguageIsReducedToTheFirstTag | Test | engine/cmd/handlers_misc_test.go:237 |  | open |  |  |
-| engine/cmd | TestAllowLocalOriginsOptIn | Test | engine/cmd/cors_guard_test.go:138 |  | open |  |  |
+| engine/cmd | TestAllowLocalOriginsOptIn | Test | engine/cmd/cors_guard_test.go:138 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::local_origins_are_an_opt_in |  |
 | engine/cmd | TestArtworkSizeClamp_AboveMax | Test | engine/cmd/http_middleware_test.go:105 |  | open |  |  |
 | engine/cmd | TestArtworkSizeClamp_BelowMin | Test | engine/cmd/http_middleware_test.go:93 |  | open |  |  |
 | engine/cmd | TestArtworkSizeClamp_InRange | Test | engine/cmd/http_middleware_test.go:114 |  | open |  |  |
@@ -77,7 +77,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestAudioForUnknownAndVideoOnlySessions | Test | engine/cmd/handlers_session_test.go:282 |  | open |  |  |
 | engine/cmd | TestAudioServesACommittedCacheFileWithRanges | Test | engine/cmd/handlers_session_test.go:293 |  | open |  |  |
 | engine/cmd | TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached | Test | engine/cmd/handlers_session_test.go:359 |  | open |  |  |
-| engine/cmd | TestCORSGuard | Test | engine/cmd/cors_guard_test.go:11 |  | open |  |  |
+| engine/cmd | TestCORSGuard | Test | engine/cmd/cors_guard_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::the_cors_guard |  |
 | engine/cmd | TestCORSHeadersForPrivateNetworkPreflight | Test | engine/cmd/handlers_misc_test.go:354 |  | open |  |  |
 | engine/cmd | TestCacheConfigAppliesToSchedulerAndDiskCache | Test | engine/cmd/handlers_data_test.go:65 |  | open |  |  |
 | engine/cmd | TestCacheConfigValidation | Test | engine/cmd/handlers_data_test.go:46 |  | open |  |  |
@@ -87,16 +87,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestCatalogIDRe | Test | engine/cmd/vlcgate_test.go:49 |  | open |  |  |
 | engine/cmd | TestCatalogParamsValidation | Test | engine/cmd/cors_guard_test.go:54 |  | open |  |  |
 | engine/cmd | TestCatalogRoutesRejectMalformedIDsAndStorefronts | Test | engine/cmd/handlers_data_test.go:460 |  | open |  |  |
-| engine/cmd | TestCircuitBreakerStates | Test | engine/cmd/cors_guard_test.go:113 |  | open |  |  |
-| engine/cmd | TestCircuitBreaker_ConcurrentSafe | Test | engine/cmd/circuitbreaker_test.go:64 |  | open |  |  |
-| engine/cmd | TestCircuitBreaker_RecordSuccessClearsFailures | Test | engine/cmd/circuitbreaker_test.go:51 |  | open |  |  |
-| engine/cmd | TestCircuitBreaker_ResetsAfterTimeout | Test | engine/cmd/circuitbreaker_test.go:34 |  | open |  |  |
-| engine/cmd | TestCircuitBreaker_StartsClose | Test | engine/cmd/circuitbreaker_test.go:8 |  | open |  |  |
-| engine/cmd | TestCircuitBreaker_TripsAtThreshold | Test | engine/cmd/circuitbreaker_test.go:18 |  | open |  |  |
-| engine/cmd | TestClampQuality | Test | engine/cmd/quality_clamp_test.go:11 |  | open |  |  |
+| engine/cmd | TestCircuitBreakerStates | Test | engine/cmd/cors_guard_test.go:113 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::the_states_through_a_trial |  |
+| engine/cmd | TestCircuitBreaker_ConcurrentSafe | Test | engine/cmd/circuitbreaker_test.go:64 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::it_is_safe_to_share |  |
+| engine/cmd | TestCircuitBreaker_RecordSuccessClearsFailures | Test | engine/cmd/circuitbreaker_test.go:51 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::a_success_clears_the_failures |  |
+| engine/cmd | TestCircuitBreaker_ResetsAfterTimeout | Test | engine/cmd/circuitbreaker_test.go:34 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::it_resets_after_the_timeout |  |
+| engine/cmd | TestCircuitBreaker_StartsClose | Test | engine/cmd/circuitbreaker_test.go:8 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::it_starts_closed |  |
+| engine/cmd | TestCircuitBreaker_TripsAtThreshold | Test | engine/cmd/circuitbreaker_test.go:18 | behaviour ported from the Go test into the named Rust test | ported | breaker::tests::it_trips_at_the_threshold |  |
+| engine/cmd | TestClampQuality | Test | engine/cmd/quality_clamp_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::quality_is_clamped_to_what_fairplay_allows |  |
+| engine/cmd | TestConcurrentStopsSucceedAndCancelPendingLoad | Test | engine/cmd/vlc_load_order_test.go:90 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::concurrent_stops_all_succeed_and_cancel_a_pending_load |  |
 | engine/cmd | TestConfigCompatWrite | Test | engine/cmd/config_compat_test.go:73 | Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each | covered-by-another-test | config::tests::matches_yaml_v2_on_every_go_fixture_case |  |
-| engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:133 | A content failure must actively RESET the breaker, since it proves the | open |  |  |
-| engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:213 |  | open |  |  |
+| engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:134 | A content failure must actively RESET the breaker, since it proves the | open |  |  |
+| engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:214 |  | open |  |  |
 | engine/cmd | TestCreatePlaybackFailureStatusesAndCircuitBreaker | Test | engine/cmd/handlers_session_test.go:174 |  | open |  |  |
 | engine/cmd | TestCreatePlaybackOpensASessionAndAnnouncesIt | Test | engine/cmd/handlers_session_test.go:138 |  | open |  |  |
 | engine/cmd | TestCreatePlaybackValidation | Test | engine/cmd/handlers_session_test.go:118 |  | open |  |  |
@@ -105,6 +106,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestDRMEndpointsWithoutABackend | Test | engine/cmd/handlers_data_test.go:398 |  | open |  |  |
 | engine/cmd | TestDRMRequestValidation | Test | engine/cmd/handlers_data_test.go:417 |  | open |  |  |
 | engine/cmd | TestDRMStatusReportsSessionAgeOnceFairPlayWasReady | Test | engine/cmd/handlers_data_test.go:435 |  | open |  |  |
+| engine/cmd | TestDeletePlaybackOnlyStopsTheOwningVLCSession | Test | engine/cmd/handlers_playback_test.go:253 |  | open |  |  |
 | engine/cmd | TestDeletePlaybackReleasesAndAnnounces | Test | engine/cmd/handlers_session_test.go:207 |  | open |  |  |
 | engine/cmd | TestDeletePlaybackRemovesAnEphemeralMVFile | Test | engine/cmd/handlers_session_test.go:233 |  | open |  |  |
 | engine/cmd | TestDiagnosticsHandlerIsAJSONGet | Test | engine/cmd/diagnostics_test.go:72 |  | open |  |  |
@@ -120,17 +122,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestEpoch_SinceIsRecentTimestamp | Test | engine/cmd/lifecycle_test.go:44 |  | open |  |  |
 | engine/cmd | TestEpoch_StartsAtGenerationOne | Test | engine/cmd/lifecycle_test.go:10 |  | open |  |  |
 | engine/cmd | TestEventBusIDsAreStrictlyOrdered | Test | engine/cmd/handlers_misc_test.go:340 |  | open |  |  |
-| engine/cmd | TestEventBus_ConcurrentEmitAndSubscribe | Test | engine/cmd/eventbus_test.go:153 |  | open |  |  |
-| engine/cmd | TestEventBus_EmitDeliveredToSubscriber | Test | engine/cmd/eventbus_test.go:15 |  | open |  |  |
-| engine/cmd | TestEventBus_IDsMonotonicallyIncreasing | Test | engine/cmd/eventbus_test.go:31 |  | open |  |  |
-| engine/cmd | TestEventBus_LastEventIDFromBeforeARestartIsTruncated | Test | engine/cmd/eventbus_test.go:218 | After an engine restart event IDs start over, so a client's Last-Event-ID can be | open |  |  |
-| engine/cmd | TestEventBus_NoReplayOnFirstConnect | Test | engine/cmd/eventbus_test.go:85 |  | open |  |  |
-| engine/cmd | TestEventBus_ReplayAfterReconnect | Test | engine/cmd/eventbus_test.go:55 |  | open |  |  |
-| engine/cmd | TestEventBus_RingBoundsEmptyBus | Test | engine/cmd/eventbus_test.go:113 |  | open |  |  |
-| engine/cmd | TestEventBus_RingBoundsNonEmpty | Test | engine/cmd/eventbus_test.go:121 |  | open |  |  |
-| engine/cmd | TestEventBus_SlowConsumerIsDisconnected | Test | engine/cmd/eventbus_test.go:180 | A consumer that stops reading must be disconnected, not silently dropped from: it | open |  |  |
-| engine/cmd | TestEventBus_TruncatedWhenRingEvicted | Test | engine/cmd/eventbus_test.go:98 |  | open |  |  |
-| engine/cmd | TestEventBus_UnsubscribeClosesChan | Test | engine/cmd/eventbus_test.go:136 |  | open |  |  |
+| engine/cmd | TestEventBus_ConcurrentEmitAndSubscribe | Test | engine/cmd/eventbus_test.go:153 | behaviour ported from the Go test into the named Rust test | ported | events::tests::emit_and_subscribe_race_cleanly |  |
+| engine/cmd | TestEventBus_EmitDeliveredToSubscriber | Test | engine/cmd/eventbus_test.go:15 | behaviour ported from the Go test into the named Rust test | ported | events::tests::an_emitted_event_reaches_a_subscriber |  |
+| engine/cmd | TestEventBus_IDsMonotonicallyIncreasing | Test | engine/cmd/eventbus_test.go:31 | behaviour ported from the Go test into the named Rust test | ported | events::tests::ids_increase |  |
+| engine/cmd | TestEventBus_LastEventIDFromBeforeARestartIsTruncated | Test | engine/cmd/eventbus_test.go:218 | After an engine restart event IDs start over, so a client's Last-Event-ID can be | ported | events::tests::a_last_event_id_from_before_a_restart_is_truncated |  |
+| engine/cmd | TestEventBus_NoReplayOnFirstConnect | Test | engine/cmd/eventbus_test.go:85 | behaviour ported from the Go test into the named Rust test | ported | events::tests::a_first_connect_has_no_replay |  |
+| engine/cmd | TestEventBus_ReplayAfterReconnect | Test | engine/cmd/eventbus_test.go:55 | behaviour ported from the Go test into the named Rust test | ported | events::tests::a_reconnect_replays_what_it_missed |  |
+| engine/cmd | TestEventBus_RingBoundsEmptyBus | Test | engine/cmd/eventbus_test.go:113 | behaviour ported from the Go test into the named Rust test | ported | events::tests::ring_bounds |  |
+| engine/cmd | TestEventBus_RingBoundsNonEmpty | Test | engine/cmd/eventbus_test.go:121 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | events::tests::ring_bounds |  |
+| engine/cmd | TestEventBus_SlowConsumerIsDisconnected | Test | engine/cmd/eventbus_test.go:180 | A consumer that stops reading must be disconnected, not silently dropped from: it | ported | events::tests::a_slow_consumer_is_disconnected |  |
+| engine/cmd | TestEventBus_TruncatedWhenRingEvicted | Test | engine/cmd/eventbus_test.go:98 | behaviour ported from the Go test into the named Rust test | ported | events::tests::an_evicted_id_is_truncated |  |
+| engine/cmd | TestEventBus_UnsubscribeClosesChan | Test | engine/cmd/eventbus_test.go:136 | behaviour ported from the Go test into the named Rust test | ported | events::tests::unsubscribing_closes_the_channel |  |
 | engine/cmd | TestEventsAskTheClientToResyncWhenItsHistoryIsUnknown | Test | engine/cmd/handlers_stream_test.go:176 |  | open |  |  |
 | engine/cmd | TestEventsEndWhenTheServerShutsDown | Test | engine/cmd/handlers_stream_test.go:219 |  | open |  |  |
 | engine/cmd | TestEventsIgnoreAMalformedLastEventID | Test | engine/cmd/handlers_stream_test.go:196 |  | open |  |  |
@@ -167,7 +169,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestImprovement02_TranscodePathAdvertisesNoRanges | Test | engine/cmd/improvements_decision_test.go:31 | ── #2 The live video/transcode path advertises no byte ranges ── | open |  |  |
 | engine/cmd | TestImprovement04_CoalescingIsSafeAtFragmentBoundaries | Test | engine/cmd/flush_coalescing_decision_test.go:66 |  | open |  |  |
 | engine/cmd | TestImprovement04_FlushesOnEveryWrite | Test | engine/cmd/improvements_decision_test.go:51 | ── #4 firstByteWriter flushes on every write ── | open |  |  |
-| engine/cmd | TestInvalidateALACCacheRemovesBothTiersOnce | Test | engine/cmd/quality_clamp_test.go:70 | Files cached before the tiers were told apart do not say which tier they hold, so the version bump must | open |  |  |
+| engine/cmd | TestInvalidateALACCacheRemovesBothTiersOnce | Test | engine/cmd/quality_clamp_test.go:70 | Files cached before the tiers were told apart do not say which tier they hold, so the version bump must | ported | gates::tests::the_stale_alac_cache_is_removed_once |  |
 | engine/cmd | TestInvalidateALACCacheRemovesOnlyALACFilesOnce | Test | engine/cmd/handlers_vlc_test.go:13 |  | open |  |  |
 | engine/cmd | TestInvalidateALACCacheToleratesMissingDir | Test | engine/cmd/handlers_vlc_test.go:48 |  | open |  |  |
 | engine/cmd | TestItunLive | Test | engine/cmd/itun_live_test.go:22 | Live check of the itun progressive-MV path against Apple, with the DRM session on disk. | open |  | hint: tag-only; build: adamplay_backend && itunlive |
@@ -182,19 +184,19 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLifecycle_OnFairPlayReadyCancelsOldTimer | Test | engine/cmd/lifecycle_test.go:104 |  | open |  |  |
 | engine/cmd | TestLifecycle_OnFairPlayReadySchedulesCallback | Test | engine/cmd/lifecycle_test.go:81 |  | open |  |  |
 | engine/cmd | TestLifecycle_OnFairPlayReadySetsTimestamp | Test | engine/cmd/lifecycle_test.go:64 |  | open |  |  |
-| engine/cmd | TestListenerAdmitsOwnUserAndDropsOthers | Test | engine/cmd/peercred_test.go:48 |  | open |  |  |
-| engine/cmd | TestListenerClosesRefusedConnections | Test | engine/cmd/peercred_test.go:88 |  | open |  |  |
+| engine/cmd | TestListenerAdmitsOwnUserAndDropsOthers | Test | engine/cmd/peercred_test.go:48 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::the_listener_admits_its_own_user_and_drops_others |  |
+| engine/cmd | TestListenerClosesRefusedConnections | Test | engine/cmd/peercred_test.go:88 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::a_refused_connection_is_closed |  |
 | engine/cmd | TestLoadCachedSeekOfAMissingEntryFails | Test | engine/cmd/handlers_vseg_state_test.go:318 |  | open |  |  |
 | engine/cmd | TestLoadConfig | Test | engine/cmd/handlers_misc_test.go:396 |  | open |  |  |
-| engine/cmd | TestLoadOrderNewestLoadsLast | Test | engine/cmd/vlc_load_order_test.go:33 | Loads that finish out of order must still leave the newest one playing. | open |  |  |
-| engine/cmd | TestLoadOrderSupersedesOlderRequests | Test | engine/cmd/vlc_load_order_test.go:10 |  | open |  |  |
+| engine/cmd | TestLoadOrderNewestLoadsLast | Test | engine/cmd/vlc_load_order_test.go:37 | Loads that finish out of order must still leave the newest one playing. | ported | gates::tests::the_newest_load_goes_last |  |
+| engine/cmd | TestLoadOrderSupersedesOlderRequests | Test | engine/cmd/vlc_load_order_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::newer_loads_supersede_older_ones |  |
 | engine/cmd | TestLogColorTagsOnlyOnATerminal | Test | engine/cmd/handlers_misc_test.go:424 |  | open |  |  |
-| engine/cmd | TestLoopbackCAOnlyVouchesForLoopbackNames | Test | engine/cmd/tlslocal_test.go:155 |  | open |  |  |
-| engine/cmd | TestLoopbackCertIsASelfSignedCAWithPathLengthZero | Test | engine/cmd/tlslocal_test.go:105 | Electron's main-process TLS stack accepts a self-signed certificate as a trust anchor only when it is a CA, so | open |  |  |
+| engine/cmd | TestLoopbackCAOnlyVouchesForLoopbackNames | Test | engine/cmd/tlslocal_test.go:155 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::the_ca_only_vouches_for_loopback_names |  |
+| engine/cmd | TestLoopbackCertIsASelfSignedCAWithPathLengthZero | Test | engine/cmd/tlslocal_test.go:105 | Electron's main-process TLS stack accepts a self-signed certificate as a trust anchor only when it is a CA, so | ported | tls::tests::the_certificate_is_a_self_signed_ca_with_path_length_zero |  |
 | engine/cmd | TestLoopbackHostAndOriginParsing | Test | engine/cmd/handlers_misc_test.go:369 |  | open |  |  |
 | engine/cmd | TestLyricsParamsValidation | Test | engine/cmd/cors_guard_test.go:89 |  | open |  |  |
 | engine/cmd | TestLyricsRejectsAnythingThatCouldEscapeThePathSegment | Test | engine/cmd/handlers_data_test.go:482 |  | open |  |  |
-| engine/cmd | TestMVAudioStreamDefersHeadersUntilFirstByte | Test | engine/cmd/handlers_playback_test.go:176 |  | open |  |  |
+| engine/cmd | TestMVAudioStreamDefersHeadersUntilFirstByte | Test | engine/cmd/handlers_playback_test.go:177 |  | open |  |  |
 | engine/cmd | TestMVCacheEndpoints | Test | engine/cmd/handlers_data_test.go:162 |  | open |  |  |
 | engine/cmd | TestMVPrefsRoundTripThroughTheirFile | Test | engine/cmd/handlers_misc_test.go:439 |  | open |  |  |
 | engine/cmd | TestMaxBytesReader_ExactSizeBodyAccepted | Test | engine/cmd/http_middleware_test.go:42 |  | open |  |  |
@@ -204,7 +206,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestMetricsAveragesAndP95 | Test | engine/cmd/handlers_data_test.go:499 |  | open |  |  |
 | engine/cmd | TestNoRouteRegisteredOutsideTheWrapper | Test | engine/cmd/routes_test.go:106 | TestNoRouteRegisteredOutsideTheWrapper parses every non-test source file and | open |  |  |
 | engine/cmd | TestNoSecretInterpolatedIntoLogs | Test | engine/cmd/nosecretlog_test.go:99 |  | open |  |  |
-| engine/cmd | TestOpenFailureClassification | Test | engine/cmd/handlers_playback_test.go:24 | The session-open circuit breaker fails EVERY subsequent open (songs included) | open |  |  |
+| engine/cmd | TestOpenFailureClassification | Test | engine/cmd/handlers_playback_test.go:25 | The session-open circuit breaker fails EVERY subsequent open (songs included) | open |  |  |
 | engine/cmd | TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey | Test | engine/cmd/handlers_misc_test.go:129 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceJoinsADownloadAlreadyInProgress | Test | engine/cmd/handlers_misc_test.go:112 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceReadsACommittedFile | Test | engine/cmd/handlers_misc_test.go:66 |  | open |  |  |
@@ -213,28 +215,28 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestParseRangeStart | Test | engine/cmd/handlers_session_test.go:79 |  | open |  |  |
 | engine/cmd | TestParseSeekSeconds | Test | engine/cmd/vlcgate_test.go:38 |  | open |  |  |
 | engine/cmd | TestPeerSIDMatchAcceptsAClientRunningAsTheSameUser | Test | engine/cmd/peercred_windows_test.go:11 | A client in this very process runs as the engine's own user, so the check must accept it. | open |  | hint: tag-only; build: windows |
-| engine/cmd | TestPeerUIDFindsTheClientOnALoopbackConnection | Test | engine/cmd/peercred_test.go:14 | The kernel's socket table must tell us the uid of the client on a real loopback | open |  |  |
+| engine/cmd | TestPeerUIDFindsTheClientOnALoopbackConnection | Test | engine/cmd/peercred_test.go:14 | The kernel's socket table must tell us the uid of the client on a real loopback | ported | peercred::tests::the_peer_uid_is_found_on_a_loopback_connection |  |
 | engine/cmd | TestPickedExportRoots | Test | engine/cmd/export_picked_test.go:9 |  | open |  |  |
 | engine/cmd | TestPinnedCancelKeepsFileReadableAfterCommit | Test | engine/cmd/vseg_pin_test.go:14 | A fragment request arriving after the producer committed must still read the | open |  |  |
-| engine/cmd | TestPlaybackCacheQualifierSeparatesTheALACTiers | Test | engine/cmd/quality_clamp_test.go:46 |  | open |  |  |
+| engine/cmd | TestPlaybackCacheQualifierSeparatesTheALACTiers | Test | engine/cmd/quality_clamp_test.go:46 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::the_cache_qualifier_separates_the_alac_tiers |  |
 | engine/cmd | TestPlaybackContextRejectsBadBodies | Test | engine/cmd/handlers_data_test.go:236 |  | open |  |  |
 | engine/cmd | TestPlaybackContextSubmitsAJob | Test | engine/cmd/handlers_data_test.go:223 |  | open |  |  |
 | engine/cmd | TestPlaybackLive | Test | engine/cmd/playback_live_test.go:43 | Live check of the real playback pipeline against Apple: open a session, stream it through the | open |  | hint: tag-only; build: adamplay_backend && drmlive |
-| engine/cmd | TestPlaybackTouchKeepsSessionAlive | Test | engine/cmd/handlers_playback_test.go:227 |  | open |  |  |
+| engine/cmd | TestPlaybackTouchKeepsSessionAlive | Test | engine/cmd/handlers_playback_test.go:228 |  | open |  |  |
 | engine/cmd | TestPprofIsRegisteredOnlyInDebugMode | Test | engine/cmd/route_wiring_test.go:117 |  | open |  |  |
 | engine/cmd | TestPrecacheStartsABackgroundDownload | Test | engine/cmd/handlers_session_test.go:272 |  | open |  |  |
 | engine/cmd | TestPrecacheStatuses | Test | engine/cmd/handlers_session_test.go:252 |  | open |  |  |
 | engine/cmd | TestPreflightAllowsTheIdentityTokenHeader | Test | engine/cmd/handlers_identity_test.go:375 | The page calls these routes with fetch from music.apple.com, so the preflight must allow the token header or | open |  |  |
 | engine/cmd | TestPrivateTempDirIsPrivate | Test | engine/cmd/handlers_misc_test.go:329 |  | open |  |  |
-| engine/cmd | TestPublishLoopbackCertFailsOnAMissingDirectory | Test | engine/cmd/tlslocal_test.go:93 |  | open |  |  |
-| engine/cmd | TestPublishLoopbackCertMatchesTheServedCertificate | Test | engine/cmd/tlslocal_test.go:23 |  | open |  |  |
-| engine/cmd | TestPublishLoopbackCertReplacesThePreviousRunAndLeavesNoTempFiles | Test | engine/cmd/tlslocal_test.go:70 |  | open |  |  |
+| engine/cmd | TestPublishLoopbackCertFailsOnAMissingDirectory | Test | engine/cmd/tlslocal_test.go:93 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::a_missing_directory_is_an_error |  |
+| engine/cmd | TestPublishLoopbackCertMatchesTheServedCertificate | Test | engine/cmd/tlslocal_test.go:23 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::the_published_files_match_the_served_certificate |  |
+| engine/cmd | TestPublishLoopbackCertReplacesThePreviousRunAndLeavesNoTempFiles | Test | engine/cmd/tlslocal_test.go:70 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::a_new_start_replaces_the_previous_run_and_leaves_no_temp_files |  |
 | engine/cmd | TestRecommendationsMapsUpstreamErrors | Test | engine/cmd/handlers_recommendations_test.go:89 |  | open |  |  |
 | engine/cmd | TestRecommendationsProxiesAndSendsTokens | Test | engine/cmd/handlers_recommendations_test.go:35 |  | open |  |  |
 | engine/cmd | TestRecommendationsRoutesToKindPaths | Test | engine/cmd/handlers_recommendations_test.go:55 |  | open |  |  |
 | engine/cmd | TestRecommendationsValidationAndAuth | Test | engine/cmd/handlers_recommendations_test.go:71 |  | open |  |  |
-| engine/cmd | TestRequireToken | Test | engine/cmd/peercred_test.go:111 |  | open |  |  |
-| engine/cmd | TestResponsesAreNosniff | Test | engine/cmd/cors_guard_test.go:78 |  | open |  |  |
+| engine/cmd | TestRequireToken | Test | engine/cmd/peercred_test.go:111 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::the_token_check |  |
+| engine/cmd | TestResponsesAreNosniff | Test | engine/cmd/cors_guard_test.go:78 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::responses_are_nosniff |  |
 | engine/cmd | TestRouteInventoryIsCurrent | Test | engine/cmd/routes_test.go:170 |  | open |  |  |
 | engine/cmd | TestRouteTableRecordsEveryRoute | Test | engine/cmd/routes_test.go:58 |  | open |  |  |
 | engine/cmd | TestRoutesRejectTheWrongMethod | Test | engine/cmd/route_wiring_test.go:105 |  | open |  |  |
@@ -248,6 +250,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestStartVsegSessionDirectReportsPlanFailure | Test | engine/cmd/vseg_direct_test.go:221 |  | open |  |  |
 | engine/cmd | TestStartVsegSessionFromWithoutASeekableStream | Test | engine/cmd/handlers_vseg_state_test.go:310 |  | open |  |  |
 | engine/cmd | TestStatusEndpoint | Test | engine/cmd/handlers_data_test.go:551 |  | open |  |  |
+| engine/cmd | TestStopSupersedesAnOpeningLoad | Test | engine/cmd/vlc_load_order_test.go:73 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::a_stop_supersedes_an_opening_load |  |
 | engine/cmd | TestStreamingMediaNeverHangsOnAClosedContext | Test | engine/cmd/handlers_misc_test.go:492 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_AAConlyBaseline | Test | engine/cmd/http_middleware_test.go:124 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_Atmos | Test | engine/cmd/http_middleware_test.go:148 |  | open |  |  |
@@ -258,8 +261,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestUnknownJobIsNotFoundForStatusAndCancel | Test | engine/cmd/handlers_data_test.go:214 |  | open |  |  |
 | engine/cmd | TestUnknownRoutesAreNotFoundBehindTheGuard | Test | engine/cmd/route_wiring_test.go:134 |  | open |  |  |
 | engine/cmd | TestVLCEndpointsWithoutLibVLC | Test | engine/cmd/handlers_vlc_test.go:53 | Without libvlc every VLC endpoint must answer 503, not panic on a nil player. | open |  |  |
-| engine/cmd | TestVLCGate | Test | engine/cmd/vlcgate_test.go:8 |  | open |  |  |
-| engine/cmd | TestVLCGateConcurrent | Test | engine/cmd/vlcgate_test.go:27 |  | open |  |  |
+| engine/cmd | TestVLCGate | Test | engine/cmd/vlcgate_test.go:8 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::the_vlc_gate |  |
+| engine/cmd | TestVLCGateConcurrent | Test | engine/cmd/vlcgate_test.go:27 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::the_vlc_gate_is_safe_to_share |  |
 | engine/cmd | TestVLCSessionGateOwnership | Test | engine/cmd/handlers_misc_test.go:42 |  | open |  |  |
 | engine/cmd | TestVsegCodecIsCopyable | Test | engine/cmd/vseg_direct_test.go:196 |  | open |  |  |
 | engine/cmd | TestVsegFinishWithErrMarksTheSessionFailedAndDiscardsTheFile | Test | engine/cmd/handlers_vseg_state_test.go:275 |  | open |  |  |
