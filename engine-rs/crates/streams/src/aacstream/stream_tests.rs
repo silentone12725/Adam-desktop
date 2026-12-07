@@ -395,3 +395,24 @@ fn the_no_senc_error_is_recognised_by_identity_message_and_wrapping() {
     )));
     assert!(!is_no_senc_box(&anyhow::anyhow!("other")));
 }
+
+#[test]
+fn normalising_a_bare_fragment_keeps_its_decode_time() {
+    use bad_apple_mp4::{Box as B, Moof, Tfdt, Tfhd, Traf};
+    let traf = Traf {
+        children: vec![B::Tfhd(Tfhd::create(7)), B::Tfdt(Tfdt::create(441000))],
+    };
+    let mut frag = Fragment::new();
+    frag.add_child(B::Moof(Moof {
+        children: vec![B::Traf(traf)],
+        start_pos: 0,
+    }));
+    normalise_audio_frag(&mut frag);
+    let traf = frag.moof().unwrap().traf().unwrap();
+    assert_eq!(
+        traf.tfdt().unwrap().base_media_decode_time(),
+        441000,
+        "seek streams need absolute decode times"
+    );
+    assert_eq!((traf.tfhd().unwrap().track_id, traf.tfdt().unwrap().version), (1, 1));
+}

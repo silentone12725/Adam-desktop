@@ -2,12 +2,16 @@
 //! streaming code: the content-key cache, the seek-priority gate, the on-disk segment caches and licence acquisition.
 
 pub mod cache;
+pub mod download;
 pub mod errors;
 pub mod keycache;
 pub mod license;
+pub mod mvdec;
 pub mod priority;
 pub mod stream;
 
+#[cfg(test)]
+mod download_tests;
 #[cfg(test)]
 mod stream_tests;
 #[cfg(test)]

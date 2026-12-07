@@ -28,7 +28,7 @@ use crate::wvkey::LicenseResponse;
 /// The key cache, the hold counter and the identity are process-wide: tests that use them take turns.
 static SERIAL: Mutex<()> = Mutex::new(());
 
-fn serial() -> MutexGuard<'static, ()> {
+pub(super) fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(|e| e.into_inner())
 }
 

@@ -330,7 +330,7 @@ fn walk(dir: &Path, f: &mut dyn FnMut(&Path, &fs::Metadata)) {
     }
 }
 
-fn create_private_dir(p: &Path) -> std::io::Result<()> {
+pub(super) fn create_private_dir(p: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;
@@ -343,7 +343,7 @@ fn create_private_dir(p: &Path) -> std::io::Result<()> {
 }
 
 /// The OS cache root earlier versions kept these caches under (`os.UserCacheDir`).
-fn os_user_cache_dir() -> Option<PathBuf> {
+pub(super) fn os_user_cache_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         std::env::var_os("LocalAppData").map(PathBuf::from)

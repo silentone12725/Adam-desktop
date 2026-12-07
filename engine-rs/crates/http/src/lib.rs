@@ -98,6 +98,24 @@ impl Client {
         }
     }
 
+    /// The music-video segment client (`mvHTTPClient`): IPv4 only, 10 s to connect, 15 s to the response headers, no
+    /// overall timeout (a 14 MB segment at 2 Mbps takes about a minute; body reads end with the caller's context).
+    /// A body read that never ends is bounded at an hour.
+    pub fn mv() -> Client {
+        let config = ureq::Agent::config_builder()
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(None)
+            .timeout_recv_response(Some(Duration::from_secs(15)))
+            .timeout_recv_body(Some(Duration::from_secs(3600)))
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .ip_family(ureq::config::IpFamily::Ipv4Only)
+            .build();
+        Client {
+            agent: ureq::Agent::new_with_config(config),
+        }
+    }
+
     /// The playlist client: 15 s overall, so a stalled CDN connection fails fast instead of hanging a session
     /// open past its caller's own deadline.
     pub fn playlist() -> Client {
