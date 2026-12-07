@@ -72,7 +72,8 @@ impl EpochManager {
 pub struct SseEvent {
     pub id: i64,
     pub kind: String,
-    pub data: serde_json::Value,
+    /// The payload, already serialised as Go's `json.Marshal` would (struct fields in declaration order).
+    pub data: String,
     /// The engine epoch when it was emitted.
     pub generation: u64,
 }
@@ -149,7 +150,9 @@ impl EventBus {
     /// `emit`: assigns an ID, appends to the ring and broadcasts, all under one lock so IDs, ring writes and fan-out are
     /// atomic with respect to each other. A subscriber that cannot keep up is disconnected, not skipped: it would otherwise
     /// keep a stale view believing it is current, and reconnects with `Last-Event-ID` to a replay (or a resync signal).
-    pub fn emit(&self, kind: &str, data: serde_json::Value) {
+    pub fn emit<T: serde::Serialize>(&self, kind: &str, data: &T) {
+        let data = bad_apple_core::gojson::marshal(data)
+            .map_or_else(|_| "null".to_owned(), |b| String::from_utf8_lossy(&b).into_owned());
         // The epoch is read outside the bus lock: an event emitted just before an advance carries the old generation, which
         // is right, since it was produced before the boundary.
         let generation = self.epoch.current().generation;
@@ -248,7 +251,7 @@ mod tests {
     fn an_emitted_event_reaches_a_subscriber() {
         let b = bus();
         let s = b.subscribe_and_replay(-1);
-        b.emit("test.event", serde_json::json!({"k": "v"}));
+        b.emit("test.event", &serde_json::json!({"k": "v"}));
         assert_eq!(recv(&s).kind, "test.event");
     }
 
@@ -257,7 +260,7 @@ mod tests {
         let b = bus();
         let s = b.subscribe_and_replay(-1);
         for k in ["a", "b", "c"] {
-            b.emit(k, serde_json::Value::Null);
+            b.emit(k, &serde_json::Value::Null);
         }
         let mut prev = 0;
         for _ in 0..3 {
@@ -272,7 +275,7 @@ mod tests {
         let b = bus();
         let s = b.subscribe_and_replay(-1);
         for k in ["ev1", "ev2", "ev3"] {
-            b.emit(k, serde_json::Value::Null);
+            b.emit(k, &serde_json::Value::Null);
         }
         let mut last = 0;
         for _ in 0..3 {
@@ -292,7 +295,7 @@ mod tests {
     #[test]
     fn a_first_connect_has_no_replay() {
         let b = bus();
-        b.emit("old", serde_json::Value::Null);
+        b.emit("old", &serde_json::Value::Null);
         let s = b.subscribe_and_replay(-1);
         assert!(s.replay.is_empty() && !s.truncated);
     }
@@ -301,7 +304,7 @@ mod tests {
     fn an_evicted_id_is_truncated() {
         let b = bus();
         for _ in 0..RING_SIZE + 10 {
-            b.emit("fill", serde_json::Value::Null);
+            b.emit("fill", &serde_json::Value::Null);
         }
         assert!(
             b.subscribe_and_replay(1).truncated,
@@ -313,8 +316,8 @@ mod tests {
     fn ring_bounds() {
         let b = bus();
         assert_eq!(b.ring_bounds(), (0, 0), "an empty bus");
-        b.emit("x", serde_json::Value::Null);
-        b.emit("y", serde_json::Value::Null);
+        b.emit("x", &serde_json::Value::Null);
+        b.emit("y", &serde_json::Value::Null);
         let (oldest, newest) = b.ring_bounds();
         assert!(oldest != 0 && newest != 0 && oldest <= newest, "{oldest} {newest}");
     }
@@ -337,7 +340,7 @@ mod tests {
         for _ in 0..10 {
             let b = b.clone();
             hs.push(std::thread::spawn(move || {
-                b.emit("concurrent", serde_json::Value::Null)
+                b.emit("concurrent", &serde_json::Value::Null)
             }));
         }
         for _ in 0..5 {
@@ -362,7 +365,7 @@ mod tests {
         let fast = b.subscribe_and_replay(-1);
         let mut got = 0;
         for i in 0..200 {
-            b.emit("tick", serde_json::Value::Null);
+            b.emit("tick", &serde_json::Value::Null);
             match fast.events.try_recv() {
                 Ok(_) => got += 1,
                 Err(_) => panic!("the fast subscriber missed event {i}"),
@@ -382,8 +385,8 @@ mod tests {
     #[test]
     fn a_last_event_id_from_before_a_restart_is_truncated() {
         let b = bus();
-        b.emit("a", serde_json::Value::Null);
-        b.emit("b", serde_json::Value::Null);
+        b.emit("a", &serde_json::Value::Null);
+        b.emit("b", &serde_json::Value::Null);
         let s = b.subscribe_and_replay(500);
         assert!(s.truncated && s.replay.is_empty(), "truncated with no replay");
         let s = b.subscribe_and_replay(1);
@@ -402,9 +405,9 @@ mod tests {
         let epoch = Arc::new(EpochManager::new());
         let b = EventBus::new(epoch.clone());
         let s = b.subscribe_and_replay(-1);
-        b.emit("a", serde_json::Value::Null);
+        b.emit("a", &serde_json::Value::Null);
         epoch.advance(EpochReason::SessionChanged);
-        b.emit("b", serde_json::Value::Null);
+        b.emit("b", &serde_json::Value::Null);
         assert_eq!((recv(&s).generation, recv(&s).generation), (1, 2));
         assert_eq!(epoch.current().reason, EpochReason::SessionChanged);
     }

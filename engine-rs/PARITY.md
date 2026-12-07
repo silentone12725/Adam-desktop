@@ -109,9 +109,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestDeletePlaybackOnlyStopsTheOwningVLCSession | Test | engine/cmd/handlers_playback_test.go:253 |  | open |  |  |
 | engine/cmd | TestDeletePlaybackReleasesAndAnnounces | Test | engine/cmd/handlers_session_test.go:207 |  | open |  |  |
 | engine/cmd | TestDeletePlaybackRemovesAnEphemeralMVFile | Test | engine/cmd/handlers_session_test.go:233 |  | open |  |  |
-| engine/cmd | TestDiagnosticsHandlerIsAJSONGet | Test | engine/cmd/diagnostics_test.go:72 |  | open |  |  |
-| engine/cmd | TestDiagnosticsLeaksNoPathsOrProbeErrors | Test | engine/cmd/diagnostics_test.go:45 | Nothing from the probe except the version and encoder booleans may reach the body, and no path-shaped value. | open |  |  |
-| engine/cmd | TestDiagnosticsWithMissingRuntimeInfo | Test | engine/cmd/diagnostics_test.go:28 | A bare server (no DRM, cache, VLC) must still answer, with the optional sections omitted. | open |  |  |
+| engine/cmd | TestDiagnosticsHandlerIsAJSONGet | Test | engine/cmd/diagnostics_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::the_diagnostics_handler_is_a_json_get_that_ignores_the_query |  |
+| engine/cmd | TestDiagnosticsLeaksNoPathsOrProbeErrors | Test | engine/cmd/diagnostics_test.go:45 | Nothing from the probe except the version and encoder booleans may reach the body, and no path-shaped value. | ported | handlers::system::tests::diagnostics_leak_no_paths_or_probe_errors |  |
+| engine/cmd | TestDiagnosticsWithMissingRuntimeInfo | Test | engine/cmd/diagnostics_test.go:28 | A bare server (no DRM, cache, VLC) must still answer, with the optional sections omitted. | ported | handlers::system::tests::diagnostics_survive_missing_runtime_info |  |
 | engine/cmd | TestDirectSeekDisabledByRequestOrEnv | Test | engine/cmd/vseg_direct_test.go:207 |  | open |  |  |
 | engine/cmd | TestDirectSeekServesFragmentsWithoutFFmpeg | Test | engine/cmd/vseg_direct_test.go:142 |  | open |  |  |
 | engine/cmd | TestDiskAudioCache_TailErrorsOnDiscard | Test | engine/cmd/export_cache_test.go:59 |  | open |  |  |
@@ -257,7 +257,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestStreamsFromTraits_HiRes | Test | engine/cmd/http_middleware_test.go:159 |  | open |  |  |
 | engine/cmd | TestStreamsFromTraits_Lossless | Test | engine/cmd/http_middleware_test.go:134 |  | open |  |  |
 | engine/cmd | TestTokensSurviveConcurrentUse | Test | engine/cmd/handlers_misc_test.go:292 |  | open |  |  |
-| engine/cmd | TestToolsReportsFFmpegAvailabilityHonestly | Test | engine/cmd/handlers_status_flags_test.go:37 |  | open |  |  |
+| engine/cmd | TestToolsReportsFFmpegAvailabilityHonestly | Test | engine/cmd/handlers_status_flags_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::the_tools_report_ffmpeg_honestly |  |
 | engine/cmd | TestUnknownJobIsNotFoundForStatusAndCancel | Test | engine/cmd/handlers_data_test.go:214 |  | open |  |  |
 | engine/cmd | TestUnknownRoutesAreNotFoundBehindTheGuard | Test | engine/cmd/route_wiring_test.go:134 |  | open |  |  |
 | engine/cmd | TestVLCEndpointsWithoutLibVLC | Test | engine/cmd/handlers_vlc_test.go:53 | Without libvlc every VLC endpoint must answer 503, not panic on a nil player. | open |  |  |

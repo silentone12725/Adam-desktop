@@ -263,7 +263,13 @@ name = "bad-apple-server"
 version = "0.0.0"
 dependencies = [
  "bad-apple-core",
+ "bad-apple-diskcache",
  "bad-apple-drm",
+ "bad-apple-export",
+ "bad-apple-library",
+ "bad-apple-playback",
+ "bad-apple-prefetch",
+ "bad-apple-vlc",
  "anyhow",
  "bytes",
  "getrandom 0.4.3",
