@@ -195,6 +195,7 @@ dependencies = [
  "bad-apple-appdir",
  "bad-apple-core",
  "bad-apple-http",
+ "bad-apple-mp4",
  "aes",
  "anyhow",
  "base64 0.22.1",

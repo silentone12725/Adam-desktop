@@ -6,6 +6,9 @@ pub mod errors;
 pub mod keycache;
 pub mod license;
 pub mod priority;
+pub mod stream;
 
+#[cfg(test)]
+mod stream_tests;
 #[cfg(test)]
 mod tests;

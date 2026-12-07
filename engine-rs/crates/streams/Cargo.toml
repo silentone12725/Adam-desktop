@@ -19,6 +19,7 @@ prost-types = "0.14"
 bad-apple-appdir = { version = "0.0.0", path = "../appdir" }
 bad-apple-core = { version = "0.0.0", path = "../core" }
 bad-apple-http = { version = "0.0.0", path = "../http" }
+bad-apple-mp4 = { version = "0.0.0", path = "../mp4" }
 aes = "0.8"
 anyhow = "1.0.105"
 cbc = { version = "0.1", features = ["alloc"] }
