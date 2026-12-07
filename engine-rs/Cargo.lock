@@ -119,12 +119,14 @@ dependencies = [
  "bad-apple-hls",
  "bad-apple-http",
  "bad-apple-mp4",
+ "bad-apple-streams",
  "aes",
  "anyhow",
  "base64 0.22.1",
  "cbc",
  "flate2",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

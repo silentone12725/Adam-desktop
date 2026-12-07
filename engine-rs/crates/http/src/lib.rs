@@ -164,10 +164,20 @@ impl Client {
         let mut current = url.to_string();
         let mut headers = headers.to_vec();
         loop {
-            let hop = Hop::of(&current).ok_or_else(|| anyhow!("parse {:?}: invalid URL", redact_url(&current)))?;
+            let hop = Hop::of(&current).ok_or_else(|| {
+                anyhow::Error::new(bad_apple_core::NetError(format!(
+                    "parse {:?}: invalid URL",
+                    redact_url(&current)
+                )))
+            })?;
             if !via.is_empty() {
-                check_redirect(&hop, &mut headers, &via)
-                    .map_err(|e| anyhow!("{} {:?}: {e}", req.verb(), redact_url(&current)))?;
+                check_redirect(&hop, &mut headers, &via).map_err(|e| {
+                    anyhow::Error::new(bad_apple_core::NetError(format!(
+                        "{} {:?}: {e}",
+                        req.verb(),
+                        redact_url(&current)
+                    )))
+                })?;
             }
             via.push(hop);
             let resp = match &req {
@@ -186,7 +196,13 @@ impl Client {
                     r.send(&body[..])
                 }
             }
-            .map_err(|e| anyhow!("{} {:?}: {e}", req.verb(), redact_url(&current)))?;
+            .map_err(|e| {
+                anyhow::Error::new(bad_apple_core::NetError(format!(
+                    "{} {:?}: {e}",
+                    req.verb(),
+                    redact_url(&current)
+                )))
+            })?;
             let status = resp.status().as_u16();
             let location = resp
                 .headers()

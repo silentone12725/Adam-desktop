@@ -4,13 +4,14 @@
 //! the init segment is encoded into memory and handed to the writer in one `write_all` (Go's `Encode(w)` may split
 //! the same bytes over several writes; the bytes are the same).
 
-use std::io::{BufReader, Read, Write};
-use std::sync::OnceLock;
+use std::io::{self, BufReader, Read, Write};
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::{Result, anyhow};
 use bad_apple_core::context::Context;
 use bad_apple_core::pipeline::{actual_start_from_context, seek_target_from_context};
+use bad_apple_core::{UnexpectedEof, wrap};
 use bad_apple_mp4::{Box as Mp4Box, Error as Mp4Error, Fragment, InitSegment, Tfdt, Trak};
 
 use super::errors::is_no_senc_box;
@@ -39,6 +40,53 @@ fn handler_type(trak: &Trak) -> Option<[u8; 4]> {
         Mp4Box::Hdlr(h) => Some(h.handler_type.0),
         _ => None,
     })
+}
+
+/// Keeps the first error the input returned, as it was. The MP4 layer turns a failed read into text, which would hide
+/// what kind of failure it was (a network error says nothing about the key; a decrypt error might).
+struct Tracked<R> {
+    inner: R,
+    slot: Arc<Mutex<Option<io::Error>>>,
+}
+
+impl<R: Read> Read for Tracked<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.inner.read(buf) {
+            Err(e) if e.kind() != io::ErrorKind::Interrupted => {
+                let (kind, text) = (e.kind(), e.to_string());
+                self.slot.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert(e);
+                Err(io::Error::new(kind, text))
+            }
+            r => r,
+        }
+    }
+}
+
+type Slot = Arc<Mutex<Option<io::Error>>>;
+
+fn tracked<R: Read>(r: R) -> (BufReader<Tracked<R>>, Slot) {
+    let slot: Slot = Arc::default();
+    let t = Tracked {
+        inner: r,
+        slot: slot.clone(),
+    };
+    (BufReader::with_capacity(READ_AHEAD, t), slot)
+}
+
+/// The input's own error when it failed (that is what stopped the parse), else the parse error.
+fn cause(slot: &Slot, parse: anyhow::Error) -> anyhow::Error {
+    slot.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .map_or(parse, anyhow::Error::from)
+}
+
+/// The MP4 layer's error as an error value: its `UnexpectedEof` is `io.ErrUnexpectedEOF`, which callers look for.
+fn mp4_err(e: Mp4Error) -> anyhow::Error {
+    match e {
+        Mp4Error::UnexpectedEof => UnexpectedEof.into(),
+        e => anyhow!("{e}"),
+    }
 }
 
 /// `audioTimescale`: the timescale of the first track that has one, 44100 (standard AAC) when there is none.
@@ -146,7 +194,7 @@ pub fn read_init_segment(r: &mut impl Read) -> Result<(InitSegment, u64)> {
     let mut has_moov = false;
     let mut i = 0;
     while i < 64 && !has_moov {
-        let b = bad_apple_mp4::decode_box(offset, r).map_err(|e| anyhow!("init box {i}: {e}"))?;
+        let b = bad_apple_mp4::decode_box(offset, r).map_err(|e| wrap(format!("init box {i}"), mp4_err(e)))?;
         offset += b.size();
         match &b {
             Mp4Box::Ftyp(_) => init.add_child(b),
@@ -174,8 +222,10 @@ pub fn read_next_fragment(r: &mut impl Read, offset: &mut u64) -> Result<Option<
         let b = match bad_apple_mp4::decode_box(*offset, r) {
             Ok(b) => b,
             Err(Mp4Error::Eof) if !has_moof => return Ok(None),
-            Err(Mp4Error::Eof | Mp4Error::UnexpectedEof) => return Err(anyhow!("truncated fragment: unexpected EOF")),
-            Err(e) => return Err(anyhow!("{e}")),
+            Err(Mp4Error::Eof | Mp4Error::UnexpectedEof) => {
+                return Err(wrap("truncated fragment", UnexpectedEof.into()));
+            }
+            Err(e) => return Err(mp4_err(e)),
         };
         *offset += b.size();
         match &b {
@@ -276,13 +326,13 @@ fn log_decrypt_result(n: usize, err: Option<&anyhow::Error>, frag: &Fragment) {
 fn write_init(init: &InitSegment, w: &mut dyn Write) -> Result<()> {
     let mut buf = Vec::new();
     init.encode(&mut buf).map_err(|e| anyhow!("write init: {e}"))?;
-    w.write_all(&buf).map_err(|e| anyhow!("write init: {e}"))
+    w.write_all(&buf).map_err(|e| wrap("write init", e.into()))
 }
 
 fn write_frag(frag: &mut Fragment, w: &mut dyn Write) -> Result<()> {
     let mut buf = Vec::new();
     frag.encode(&mut buf).map_err(|e| anyhow!("write fragment: {e}"))?;
-    w.write_all(&buf).map_err(|e| anyhow!("write fragment: {e}"))
+    w.write_all(&buf).map_err(|e| wrap("write fragment", e.into()))
 }
 
 /// `DecryptMP4Streaming`: decrypts an fMP4 stream fragment by fragment and writes each as soon as it is done. It copes
@@ -290,8 +340,8 @@ fn write_frag(frag: &mut Fragment, w: &mut dyn Write) -> Result<()> {
 /// `senc` (not encrypted), which passes through. Video fragments are left untouched (their `elst`-aligned decode
 /// times must not change or Chrome reports `CHUNK_DEMUXER_ERROR_APPEND_FAILED`); audio gets [`normalise_audio_frag`].
 pub fn decrypt_mp4_streaming(ctx: &Context, r: impl Read, key: &[u8], w: &mut dyn Write) -> Result<()> {
-    let mut br = BufReader::with_capacity(READ_AHEAD, r);
-    let (mut init, mut offset) = read_init_segment(&mut br).map_err(|e| anyhow!("init segment: {e}"))?;
+    let (mut br, slot) = tracked(r);
+    let (mut init, mut offset) = read_init_segment(&mut br).map_err(|e| wrap("init segment", cause(&slot, e)))?;
     if debug() {
         log_init(&init, key.len());
     }
@@ -311,7 +361,7 @@ pub fn decrypt_mp4_streaming(ctx: &Context, r: impl Read, key: &[u8], w: &mut dy
     let mut n = 0usize;
     loop {
         ctx.check().map_err(anyhow::Error::from)?;
-        let frag = read_next_fragment(&mut br, &mut offset).map_err(|e| anyhow!("read fragment: {e}"))?;
+        let frag = read_next_fragment(&mut br, &mut offset).map_err(|e| wrap("read fragment", cause(&slot, e)))?;
         let Some(mut frag) = frag else {
             eprintln!("[INTERCEPT] stream done after {n} fragments");
             return Ok(());
@@ -342,8 +392,8 @@ pub fn decrypt_mp4_streaming(ctx: &Context, r: impl Read, key: &[u8], w: &mut dy
 /// Apple's decode times repeat, so they are made monotonic from the start, or from the seek's actual start; on a
 /// seek, leading fragments that end before the target are dropped.
 pub fn passthrough_streaming(ctx: &Context, r: impl Read, w: &mut dyn Write) -> Result<()> {
-    let mut br = BufReader::with_capacity(READ_AHEAD, r);
-    let (init, mut offset) = read_init_segment(&mut br).map_err(|e| anyhow!("init segment: {e}"))?;
+    let (mut br, slot) = tracked(r);
+    let (init, mut offset) = read_init_segment(&mut br).map_err(|e| wrap("init segment", cause(&slot, e)))?;
     write_init(&init, w)?;
 
     let timescale = audio_timescale(&init);
@@ -359,7 +409,7 @@ pub fn passthrough_streaming(ctx: &Context, r: impl Read, w: &mut dyn Write) -> 
 
     loop {
         ctx.check().map_err(anyhow::Error::from)?;
-        let frag = read_next_fragment(&mut br, &mut offset).map_err(|e| anyhow!("read fragment: {e}"))?;
+        let frag = read_next_fragment(&mut br, &mut offset).map_err(|e| wrap("read fragment", cause(&slot, e)))?;
         let Some(mut frag) = frag else { return Ok(()) };
         if seeking {
             let dur = frag_duration_ticks(&frag);

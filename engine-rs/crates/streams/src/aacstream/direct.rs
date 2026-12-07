@@ -37,6 +37,11 @@ impl std::fmt::Display for DirectUnsupported {
 
 impl std::error::Error for DirectUnsupported {}
 
+/// `ErrDirectUnsupported` by itself, with nothing after it.
+pub fn direct_unsupported() -> anyhow::Error {
+    DirectUnsupported(None).into()
+}
+
 fn unsupported(detail: impl Into<String>) -> anyhow::Error {
     DirectUnsupported(Some(detail.into())).into()
 }

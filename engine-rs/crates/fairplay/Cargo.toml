@@ -16,9 +16,11 @@ bad-apple-mp4 = { path = "../mp4" }
 bad-apple-alacstream = { path = "../alacstream" }
 bad-apple-hls = { path = "../hls" }
 bad-apple-http = { path = "../http" }
+bad-apple-streams = { path = "../streams" }
 anyhow = "1.0.105"
 
 [dev-dependencies]
+tempfile = "3"
 bad-apple-drm = { path = "../drm" }
 aes = "0.8.4"
 cbc = "0.1.2"

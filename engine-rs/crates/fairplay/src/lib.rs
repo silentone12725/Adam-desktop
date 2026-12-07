@@ -3,6 +3,9 @@
 //! player reads. Byte-exactness with Go matters here more than anywhere: this is the lossless path.
 
 pub mod cbcs;
+pub mod license;
 
 #[cfg(test)]
 mod cbcs_tests;
+#[cfg(test)]
+mod license_tests;

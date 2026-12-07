@@ -28,7 +28,52 @@ pub mod yaml_v2;
 /// Whether `err`, or anything in its source chain (this includes errors that travelled through a
 /// pipe), is an `E`: Go's `errors.Is` for sentinel types.
 pub fn is<E: std::error::Error + Send + Sync + 'static>(err: &anyhow::Error) -> bool {
-    err.chain().any(|e| e.is::<E>())
+    let first: &(dyn std::error::Error + 'static) = err.as_ref();
+    chain_has::<E>(first)
+}
+
+/// Walks `first` and its sources. An `io::Error` made with `io::Error::other(e)` hides `e` from `source()` (it reports
+/// `e`'s own source), so the error it carries is looked at too.
+fn chain_has<E: std::error::Error + 'static>(first: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cur = Some(first);
+    while let Some(e) = cur {
+        if e.is::<E>() {
+            return true;
+        }
+        if let Some(inner) = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+            let inner: &(dyn std::error::Error + 'static) = inner;
+            if chain_has::<E>(inner) {
+                return true;
+            }
+        }
+        cur = e.source();
+    }
+    false
+}
+
+/// Whether `err` is, or carries, an `io::Error` of one of these kinds (Go's `errors.Is(err, io.ErrClosedPipe)` and
+/// the like, where the sentinel is an `io::Error` here).
+pub fn has_io_kind(err: &anyhow::Error, kinds: &[std::io::ErrorKind]) -> bool {
+    fn walk(first: &(dyn std::error::Error + 'static), kinds: &[std::io::ErrorKind]) -> bool {
+        let mut cur = Some(first);
+        while let Some(e) = cur {
+            if let Some(io) = e.downcast_ref::<std::io::Error>() {
+                if kinds.contains(&io.kind()) {
+                    return true;
+                }
+                if let Some(inner) = io.get_ref() {
+                    let inner: &(dyn std::error::Error + 'static) = inner;
+                    if walk(inner, kinds) {
+                        return true;
+                    }
+                }
+            }
+            cur = e.source();
+        }
+        false
+    }
+    let first: &(dyn std::error::Error + 'static) = err.as_ref();
+    walk(first, kinds)
 }
 
 /// An error wrapped the way Go's `fmt.Errorf("...: %w", err)` does: it reads `prefix: inner` and [`is`] still finds
@@ -88,6 +133,31 @@ mod wrap_tests {
         assert!(!is::<std::fmt::Error>(&e));
     }
 }
+
+/// A request that failed in transport (Go's `*url.Error`, which is a `net.Error`): a timeout, a refused or reset
+/// connection, a failed TLS handshake. Look for it with [`is`]. It is not an answer from the server (an HTTP status).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetError(pub String);
+
+impl std::fmt::Display for NetError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NetError {}
+
+/// `io.ErrUnexpectedEOF`: a stream that ended inside a unit that has to be whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnexpectedEof;
+
+impl std::fmt::Display for UnexpectedEof {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unexpected EOF")
+    }
+}
+
+impl std::error::Error for UnexpectedEof {}
 
 /// `aacstream.ErrLicenceRefused` (re-exported by `fairplay`): Apple's licence server answered with an error, refusing to
 /// grant the key (a quality tier this client may not play, say), as opposed to a request that failed in transit. Look for
