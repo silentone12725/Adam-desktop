@@ -327,7 +327,7 @@ fn the_file_is_rewritten_in_place_and_nothing_is_left_behind() {
     fs::copy(fixtures().join("input-plain.m4a"), &p).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
     let inode = fs::metadata(&p).unwrap().ino();
-    let name = "keep.m4a_tmp_";
+    let name = "keep.m4a_tmp_"; // the scratch name starts with the file name
     let temps = || {
         fs::read_dir(std::env::temp_dir())
             .unwrap()

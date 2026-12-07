@@ -1,9 +1,15 @@
-//! Will port engine/core/autoeq, engine/core/cavern and engine/core/ffmpeg (behind the `dsp` feature, unwired).
+//! Port of `engine/core/autoeq`, `engine/core/cavern` and `engine/core/ffmpeg`: headphone EQ, lossless Atmos binaural
+//! rendering through CavernPipeServer, and the FFmpeg binaural stages. None of it is wired into playback yet (the `dsp`
+//! feature is for the server to switch on when it is).
+
+pub mod autoeq;
+pub mod cavern;
+pub mod ffmpeg;
+mod proc;
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn skeleton_builds() {
-        assert_eq!(2 + 2, 4);
-    }
-}
+mod autoeq_tests;
+#[cfg(test)]
+mod cavern_tests;
+#[cfg(test)]
+mod ffmpeg_tests;

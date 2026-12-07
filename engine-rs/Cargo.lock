@@ -104,6 +104,17 @@ dependencies = [
 [[package]]
 name = "bad-apple-dsp"
 version = "0.0.0"
+dependencies = [
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "anyhow",
+ "base64 0.22.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "bad-apple-export"

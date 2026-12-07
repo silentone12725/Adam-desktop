@@ -808,8 +808,10 @@ fn ilst_body(t: &Tags) -> Result<Vec<u8>> {
     Ok(b)
 }
 
-/// `getTempPath`: the library's scratch file in the system temp directory.
+/// `getTempPath`: the library's scratch file in the system temp directory. Go names it by file name and millisecond only, so
+/// two files of one name tagged in the same millisecond share it; a counter and the process ID keep them apart here.
 fn temp_path(path: &Path) -> PathBuf {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -817,7 +819,8 @@ fn temp_path(path: &Path) -> PathBuf {
     let ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    std::env::temp_dir().join(format!("{name}_tmp_{ms}"))
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!("{name}_tmp_{ms}_{}_{n}", std::process::id()))
 }
 
 /// `moveMP4`: copies the finished file over the original in place (keeping its inode and mode), then removes the copy.

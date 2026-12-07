@@ -326,34 +326,34 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/archtest | TestArchPlaybackDoesNotImportRunv3 | Test | engine/core/archtest/arch_test.go:82 |  | open |  |  |
 | engine/core/archtest | TestArchRunv2ImportedOnlyByFairplay | Test | engine/core/archtest/arch_test.go:192 | TestArchAlacstreamImportedOnlyByFairplay: only engine/fairplay may import | open |  |  |
 | engine/core/archtest | TestArchRunv3ImportedOnlyByFairplay | Test | engine/core/archtest/arch_test.go:68 | TestArchRunv3ImportedOnlyByFairplay: among engine packages, only | open |  |  |
-| engine/core/autoeq | TestAPORoundTrip | Test | engine/core/autoeq/apo_test.go:10 | ExportAPO and parseAPO are the two halves of EqualizerAPO text import/export; what one | open |  |  |
-| engine/core/autoeq | TestDecodeFRCurveKeepsOnlyTheAudibleRange | Test | engine/core/autoeq/autoeq_fetch_test.go:103 |  | open |  |  |
-| engine/core/autoeq | TestDefaultTarget | Test | engine/core/autoeq/autoeq_fetch_test.go:121 |  | open |  |  |
-| engine/core/autoeq | TestF16ToF32 | Test | engine/core/autoeq/autoeq_fetch_test.go:72 |  | open |  |  |
-| engine/core/autoeq | TestFFmpegChain | Test | engine/core/autoeq/autoeq_fetch_test.go:130 |  | open |  |  |
-| engine/core/autoeq | TestFetchBandsFailures | Test | engine/core/autoeq/autoeq_fetch_test.go:307 |  | open |  |  |
-| engine/core/autoeq | TestFetchBandsFallsBackToTheDefaultTarget | Test | engine/core/autoeq/autoeq_fetch_test.go:286 |  | open |  |  |
-| engine/core/autoeq | TestFetchBandsMapsFilterTypesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:257 |  | open |  |  |
-| engine/core/autoeq | TestFetchFRDecodesCurvesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:320 |  | open |  |  |
-| engine/core/autoeq | TestFetchFRRejectsIncompleteResponses | Test | engine/core/autoeq/autoeq_fetch_test.go:341 |  | open |  |  |
-| engine/core/autoeq | TestFetchIndexErrors | Test | engine/core/autoeq/autoeq_fetch_test.go:216 |  | open |  |  |
-| engine/core/autoeq | TestFetchIndexParsesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:191 |  | open |  |  |
-| engine/core/autoeq | TestFetchTargetsParsesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:234 |  | open |  |  |
-| engine/core/autoeq | TestParseAPOIgnoresNoiseAndRequiresABand | Test | engine/core/autoeq/autoeq_fetch_test.go:177 |  | open |  |  |
-| engine/core/autoeq | TestParseAPORejectsTextWithoutFilters | Test | engine/core/autoeq/apo_test.go:41 |  | open |  |  |
-| engine/core/autoeq | TestSettingsRoundTripAndBadFiles | Test | engine/core/autoeq/autoeq_fetch_test.go:150 |  | open |  |  |
-| engine/core/autoeq | TestSlugify | Test | engine/core/autoeq/autoeq_fetch_test.go:58 |  | open |  |  |
-| engine/core/cavern | TestCavernBinaryAndStreamWithoutServer | Test | engine/core/cavern/cavern_test.go:165 |  | open |  |  |
-| engine/core/cavern | TestEnsureHRTFEnablesHeadphoneVirtualizer | Test | engine/core/cavern/cavern_test.go:134 |  | open |  |  |
-| engine/core/cavern | TestFeedSocketFramesInputAndEndsWithEOF | Test | engine/core/cavern/cavern_test.go:97 |  | open |  |  |
-| engine/core/cavern | TestFeedSocketReportsSourceError | Test | engine/core/cavern/cavern_test.go:124 |  | open |  |  |
-| engine/core/cavern | TestReadSocketCopiesChunksUntilEOS | Test | engine/core/cavern/cavern_test.go:57 |  | open |  |  |
-| engine/core/cavern | TestReadSocketErrors | Test | engine/core/cavern/cavern_test.go:73 |  | open |  |  |
-| engine/core/cavern | TestStreamEndToEndThroughTheServer | Test | engine/core/cavern/stream_fake_server_test.go:86 |  | open |  |  |
-| engine/core/cavern | TestStreamReportsAFailingWriter | Test | engine/core/cavern/stream_fake_server_test.go:132 |  | open |  |  |
-| engine/core/cavern | TestStreamReportsAServerThatNeverAppears | Test | engine/core/cavern/stream_fake_server_test.go:102 |  | open |  |  |
-| engine/core/cavern | TestStreamStopsWhenTheContextIsCancelled | Test | engine/core/cavern/stream_fake_server_test.go:115 |  | open |  |  |
-| engine/core/cavern | TestStreamingWAVHeader | Test | engine/core/cavern/cavern_test.go:36 |  | open |  |  |
+| engine/core/autoeq | TestAPORoundTrip | Test | engine/core/autoeq/apo_test.go:10 | ExportAPO and parseAPO are the two halves of EqualizerAPO text import/export; what one | ported | autoeq_tests::an_apo_export_reads_back |  |
+| engine/core/autoeq | TestDecodeFRCurveKeepsOnlyTheAudibleRange | Test | engine/core/autoeq/autoeq_fetch_test.go:103 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::a_decoded_curve_keeps_only_the_audible_range |  |
+| engine/core/autoeq | TestDefaultTarget | Test | engine/core/autoeq/autoeq_fetch_test.go:121 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::the_default_target_follows_the_form |  |
+| engine/core/autoeq | TestF16ToF32 | Test | engine/core/autoeq/autoeq_fetch_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::half_floats_decode |  |
+| engine/core/autoeq | TestFFmpegChain | Test | engine/core/autoeq/autoeq_fetch_test.go:130 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::the_ffmpeg_chain |  |
+| engine/core/autoeq | TestFetchBandsFailures | Test | engine/core/autoeq/autoeq_fetch_test.go:307 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::band_failures |  |
+| engine/core/autoeq | TestFetchBandsFallsBackToTheDefaultTarget | Test | engine/core/autoeq/autoeq_fetch_test.go:286 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::bands_fall_back_to_the_default_target |  |
+| engine/core/autoeq | TestFetchBandsMapsFilterTypesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:257 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::bands_map_the_filter_types_and_cache |  |
+| engine/core/autoeq | TestFetchFRDecodesCurvesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:320 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::a_frequency_response_decodes_and_caches |  |
+| engine/core/autoeq | TestFetchFRRejectsIncompleteResponses | Test | engine/core/autoeq/autoeq_fetch_test.go:341 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::incomplete_frequency_responses_are_rejected |  |
+| engine/core/autoeq | TestFetchIndexErrors | Test | engine/core/autoeq/autoeq_fetch_test.go:216 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::index_errors_surface |  |
+| engine/core/autoeq | TestFetchIndexParsesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:191 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::the_index_parses_and_caches |  |
+| engine/core/autoeq | TestFetchTargetsParsesAndCaches | Test | engine/core/autoeq/autoeq_fetch_test.go:234 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::targets_parse_and_cache |  |
+| engine/core/autoeq | TestParseAPOIgnoresNoiseAndRequiresABand | Test | engine/core/autoeq/autoeq_fetch_test.go:177 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::apo_noise_is_ignored_and_a_band_is_required |  |
+| engine/core/autoeq | TestParseAPORejectsTextWithoutFilters | Test | engine/core/autoeq/apo_test.go:41 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::apo_text_without_filters_is_an_error |  |
+| engine/core/autoeq | TestSettingsRoundTripAndBadFiles | Test | engine/core/autoeq/autoeq_fetch_test.go:150 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::settings_round_trip_and_bad_files |  |
+| engine/core/autoeq | TestSlugify | Test | engine/core/autoeq/autoeq_fetch_test.go:58 | behaviour ported from the Go test into the named Rust test | ported | autoeq_tests::slugs |  |
+| engine/core/cavern | TestCavernBinaryAndStreamWithoutServer | Test | engine/core/cavern/cavern_test.go:165 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | cavern_tests::the_binary_is_found_by_env_then_path,cavern_tests::streaming_without_a_server_is_not_found |  |
+| engine/core/cavern | TestEnsureHRTFEnablesHeadphoneVirtualizer | Test | engine/core/cavern/cavern_test.go:134 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::ensure_hrtf_enables_the_headphone_virtualizer |  |
+| engine/core/cavern | TestFeedSocketFramesInputAndEndsWithEOF | Test | engine/core/cavern/cavern_test.go:97 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::feed_socket_frames_the_input_and_ends_with_the_marker |  |
+| engine/core/cavern | TestFeedSocketReportsSourceError | Test | engine/core/cavern/cavern_test.go:124 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::feed_socket_reports_a_source_error |  |
+| engine/core/cavern | TestReadSocketCopiesChunksUntilEOS | Test | engine/core/cavern/cavern_test.go:57 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::read_socket_copies_chunks_until_the_end_marker |  |
+| engine/core/cavern | TestReadSocketErrors | Test | engine/core/cavern/cavern_test.go:73 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::read_socket_errors |  |
+| engine/core/cavern | TestStreamEndToEndThroughTheServer | Test | engine/core/cavern/stream_fake_server_test.go:86 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::a_stream_runs_end_to_end_through_the_server |  |
+| engine/core/cavern | TestStreamReportsAFailingWriter | Test | engine/core/cavern/stream_fake_server_test.go:132 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::a_failing_writer_is_an_error |  |
+| engine/core/cavern | TestStreamReportsAServerThatNeverAppears | Test | engine/core/cavern/stream_fake_server_test.go:102 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::a_server_that_never_appears_is_an_error |  |
+| engine/core/cavern | TestStreamStopsWhenTheContextIsCancelled | Test | engine/core/cavern/stream_fake_server_test.go:115 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::a_cancelled_context_stops_the_stream |  |
+| engine/core/cavern | TestStreamingWAVHeader | Test | engine/core/cavern/cavern_test.go:36 | behaviour ported from the Go test into the named Rust test | ported | cavern_tests::the_streaming_wav_header |  |
 | engine/core/diskcache | TestAAC_TTFB_StreamingVsFullDownload | Test | engine/core/diskcache/aac_ttfb_decision_test.go:43 |  | ported | tests::aac_ttfb_streaming_vs_full_download |  |
 | engine/core/diskcache | TestClearOnMissingDirErrors | Test | engine/core/diskcache/coverage_test.go:90 |  | ported | tests::clear_on_a_missing_dir_errors |  |
 | engine/core/diskcache | TestCommitKeepsKeyClaimedUntilRenamed | Test | engine/core/diskcache/streaming_test.go:278 | While a writer is committing, the key must stay claimed until the rename is | ported | tests::commit_keeps_the_key_claimed_until_renamed |  |
@@ -722,20 +722,20 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/fairplay | TestUpstreamKeyURIs | Test | engine/core/fairplay/cbcs_keys_test.go:78 | Like upstream, only the keys on segments 0 and 1 are used; later tags are ignored. | ported | cbcs_tests::upstream_key_uris_ignore_tags_after_the_first_content_key |  |
 | engine/core/fairplay | TestWarmCBCSKeyOpensOnlyTrackKeys | Test | engine/core/fairplay/cbcs_patch_test.go:120 | WarmCBCSKey opens the track's key ahead of playback; the shared prefetch key | ported | cbcs_tests::warming_opens_only_track_keys |  |
 | engine/core/fairplay | TestWarmLicensePoolReturnsWhenCancelled | Test | engine/core/fairplay/license_wrappers_test.go:226 | behaviour ported from the Go test into the named Rust test | ported | license_tests::warming_the_licence_pool_returns_when_cancelled |  |
-| engine/core/ffmpeg | TestCollectWAVPathsNeedsAllEightChannels | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:317 |  | open |  |  |
-| engine/core/ffmpeg | TestEQFilterChainAndAppendEQ | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:97 |  | open |  |  |
-| engine/core/ffmpeg | TestExtractHRTFSetReusesAMatchingStamp | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:335 |  | open |  |  |
-| engine/core/ffmpeg | TestNearestSOFAMeasurement | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:236 |  | open |  |  |
-| engine/core/ffmpeg | TestParseSOFABlobAcceptsWellFormed | Test | engine/core/ffmpeg/sofa_blob_test.go:39 |  | open |  |  |
-| engine/core/ffmpeg | TestParseSOFABlobRejectsHostileDimensions | Test | engine/core/ffmpeg/sofa_blob_test.go:17 |  | open |  |  |
-| engine/core/ffmpeg | TestRunFFmpegReportsFailures | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:195 |  | open |  |  |
-| engine/core/ffmpeg | TestRunFFmpegStopsWhenTheContextIsCancelled | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:218 |  | open |  |  |
-| engine/core/ffmpeg | TestStreamCrossfeedFilterArguments | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:119 |  | open |  |  |
-| engine/core/ffmpeg | TestStreamHRTFStereoBuildsOneInputPerSpeaker | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:167 |  | open |  |  |
-| engine/core/ffmpeg | TestStreamMultichannelUsesTheCustomHRTF | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:141 |  | open |  |  |
-| engine/core/ffmpeg | TestStreamWithoutFFmpegOnPath | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:210 |  | open |  |  |
-| engine/core/ffmpeg | TestWavSampleRate | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:292 |  | open |  |  |
-| engine/core/ffmpeg | TestWriteStereoWAVHeaderAndData | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:255 |  | open |  |  |
+| engine/core/ffmpeg | TestCollectWAVPathsNeedsAllEightChannels | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:317 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::all_eight_channels_make_a_set |  |
+| engine/core/ffmpeg | TestEQFilterChainAndAppendEQ | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:97 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::the_eq_chain_is_appended_when_one_is_saved |  |
+| engine/core/ffmpeg | TestExtractHRTFSetReusesAMatchingStamp | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:335 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_matching_stamp_skips_the_extraction |  |
+| engine/core/ffmpeg | TestNearestSOFAMeasurement | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:236 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::the_nearest_measurement |  |
+| engine/core/ffmpeg | TestParseSOFABlobAcceptsWellFormed | Test | engine/core/ffmpeg/sofa_blob_test.go:39 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_well_formed_sofa_blob_parses |  |
+| engine/core/ffmpeg | TestParseSOFABlobRejectsHostileDimensions | Test | engine/core/ffmpeg/sofa_blob_test.go:17 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_hostile_sofa_blob_is_an_error |  |
+| engine/core/ffmpeg | TestRunFFmpegReportsFailures | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:195 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::ffmpeg_failures_are_reported |  |
+| engine/core/ffmpeg | TestRunFFmpegStopsWhenTheContextIsCancelled | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:218 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_cancelled_context_stops_ffmpeg |  |
+| engine/core/ffmpeg | TestStreamCrossfeedFilterArguments | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:119 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::the_crossfeed_filter_arguments |  |
+| engine/core/ffmpeg | TestStreamHRTFStereoBuildsOneInputPerSpeaker | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:167 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::stereo_hrtf_has_one_input_per_speaker |  |
+| engine/core/ffmpeg | TestStreamMultichannelUsesTheCustomHRTF | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:141 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::multichannel_uses_the_custom_hrtf |  |
+| engine/core/ffmpeg | TestStreamWithoutFFmpegOnPath | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:210 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_stream_without_ffmpeg_on_the_path_is_not_found |  |
+| engine/core/ffmpeg | TestWavSampleRate | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:292 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_wav_sample_rate |  |
+| engine/core/ffmpeg | TestWriteStereoWAVHeaderAndData | Test | engine/core/ffmpeg/ffmpeg_pipeline_test.go:255 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::a_stereo_wav_has_the_header_and_the_data |  |
 | engine/core/hls | BenchmarkOpenMaster | Benchmark | engine/core/hls/hls_test.go:424 | benchmark | inapplicable |  | benchmark |
 | engine/core/hls | BenchmarkOpenMedia | Benchmark | engine/core/hls/hls_test.go:439 | benchmark | inapplicable |  | benchmark |
 | engine/core/hls | FuzzParseMaster | Fuzz | engine/core/hls/hls_fuzz_test.go:16 | cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_master.rs, seeded the same way (about 520,000 runs, no crash); it also runs the selection functions on whatever parses | covered-by-another-test | go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics |  |
@@ -906,7 +906,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/prefetch | TestWorkQueueCloseWakesBlockedPop | Test | engine/core/prefetch/lifecycle_test.go:74 | behaviour ported from the Go test into the named Rust test | ported | tests::closing_the_queue_wakes_a_blocked_pop |  |
 | engine/core/prefetch | TestWorkQueueEvictsLowestScore | Test | engine/core/prefetch/prefetch_queue_test.go:17 | behaviour ported from the Go test into the named Rust test | ported | tests::a_full_queue_evicts_the_lowest_score |  |
 | engine/core/prefetch | TestWorkQueuePushAfterCloseReturnsItem | Test | engine/core/prefetch/prefetch_queue_test.go:5 | behaviour ported from the Go test into the named Rust test | ported | tests::a_closed_queue_hands_the_item_back |  |
-| engine/core/tracer | TestTracerIsAnInertNonNilStub | Test | engine/core/tracer/tracer_test.go:8 |  | open |  |  |
+| engine/core/tracer | TestTracerIsAnInertNonNilStub | Test | engine/core/tracer/tracer_test.go:8 | behaviour ported from the Go test into the named Rust test | ported | tracer::tests::every_call_is_a_no_op |  |
 | engine/core/vlc | TestCallbackEntryPointsOverAMemorySource | Test | engine/core/vlc/player_closed_test.go:112 |  | open |  | hint: build: cgo |
 | engine/core/vlc | TestCallbackMediaTellsDataEndFromReadFailure | Test | engine/core/vlc/callbacks_eof_test.go:18 | libvlc reaching its end only means the track's data ended when the source said so with a clean EOF. A failed read | open |  | hint: build: cgo |
 | engine/core/vlc | TestClosedPlayerMethodsAreSafeNoOps | Test | engine/core/vlc/player_closed_test.go:34 | A Player with no libvlc media player behind it is what Close leaves, and what every method must survive. | open |  | hint: build: cgo |
@@ -949,8 +949,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/internal/safehttp | TestClientEndToEndStripsToken | Test | engine/internal/safehttp/safehttp_test.go:52 | Runs against two local servers through adam-http's client | ported | tests::a_cross_host_redirect_does_not_carry_the_token |  |
 | engine/internal/safehttp | TestRedactURL | Test | engine/internal/safehttp/safehttp_test.go:9 |  | ported | safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url |  |
 | engine/internal/safehttp | TestURLCompatWrite | Test | engine/internal/safehttp/compat_test.go:53 | Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each | covered-by-another-test | gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus |  |
-| engine/internal/vlog | TestPrintfFormatsAndReportsTheCaller | Test | engine/internal/vlog/vlog_test.go:29 |  | open |  |  |
-| engine/internal/vlog | TestPrintfIsSilentUnlessEnabled | Test | engine/internal/vlog/vlog_test.go:20 |  | open |  |  |
+| engine/internal/vlog | TestPrintfFormatsAndReportsTheCaller | Test | engine/internal/vlog/vlog_test.go:29 | behaviour ported from the Go test into the named Rust test | ported | vlog::tests::the_message_is_formatted_when_enabled |  |
+| engine/internal/vlog | TestPrintfIsSilentUnlessEnabled | Test | engine/internal/vlog/vlog_test.go:20 | behaviour ported from the Go test into the named Rust test | ported | vlog::tests::nothing_is_printed_unless_enabled |  |
 | engine/utils/aacstream | BenchmarkImprovement07_PerFragmentLogging | Benchmark | engine/utils/aacstream/improvements_decision_test.go:159 | ── #7 Per-fragment debug logging overhead ── | inapplicable |  | benchmark |
 | engine/utils/aacstream | FuzzMVLiveIndex | Fuzz | engine/utils/aacstream/mvindex_fuzz_test.go:19 | FuzzMVLiveIndex feeds arbitrary bytes (as FFmpeg output would arrive, split | ported | aacstream::mvindex_tests::the_fuzz_seeds_never_panic_the_index |  |
 | engine/utils/aacstream | TestAcquireKeyCollapsesConcurrentRequests | Test | engine/utils/aacstream/aacstream_license_test.go:194 | behaviour ported from the Go test into the named Rust test | covered-by-another-test | aacstream::tests::simultaneous_opens_of_one_track_ask_apple_once |  |
