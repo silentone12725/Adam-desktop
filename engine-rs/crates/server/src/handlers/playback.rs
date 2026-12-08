@@ -67,6 +67,25 @@ pub fn is_not_found_failure(err: &str) -> bool {
         .any(|n| s.contains(n))
 }
 
+/// The I/O error kinds a network path produces.
+fn is_network_kind(k: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(
+        k,
+        ConnectionRefused
+            | ConnectionReset
+            | ConnectionAborted
+            | NotConnected
+            | TimedOut
+            | BrokenPipe
+            | UnexpectedEof
+            | AddrNotAvailable
+            | HostUnreachable
+            | NetworkUnreachable
+            | NetworkDown
+    )
+}
+
 /// `isTransportFailure`: Apple's servers (or the network path to them) are unreachable, as opposed to a per-track content
 /// problem. Only these may trip the session-open circuit breaker.
 pub fn is_transport_failure(err: &anyhow::Error) -> bool {
@@ -81,10 +100,13 @@ pub fn is_transport_failure(err: &anyhow::Error) -> bool {
     {
         return false;
     }
-    if err
-        .chain()
-        .any(|c| c.downcast_ref::<CtxError>() == Some(&CtxError::DeadlineExceeded) || c.is::<std::io::Error>())
-    {
+    // Go counts only `net.Error`: an I/O error from the disk cache (permission denied, disk full) is not an outage, and
+    // three of them in a row would otherwise open the breaker and refuse every track as "Apple servers unreachable".
+    if err.chain().any(|c| {
+        c.downcast_ref::<CtxError>() == Some(&CtxError::DeadlineExceeded)
+            || c.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| is_network_kind(e.kind()))
+    }) {
         return true;
     }
     let s = s.to_lowercase();
@@ -559,6 +581,17 @@ fn context(e: &Engine, r: &Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_io_errors_are_not_outages_but_network_ones_are() {
+        use std::io::{Error, ErrorKind};
+        for k in [ErrorKind::PermissionDenied, ErrorKind::StorageFull, ErrorKind::NotFound] {
+            assert!(!is_transport_failure(&anyhow::Error::new(Error::from(k))), "{k:?}");
+        }
+        for k in [ErrorKind::ConnectionReset, ErrorKind::TimedOut, ErrorKind::BrokenPipe] {
+            assert!(is_transport_failure(&anyhow::Error::new(Error::from(k))), "{k:?}");
+        }
+    }
+
     use super::*;
     use crate::app::{App, test_request};
 

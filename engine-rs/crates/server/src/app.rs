@@ -175,11 +175,15 @@ impl App {
                     req.header("authorization"),
                     Some(&query_token),
                 ) {
-                    return None;
+                    // A request no route answers (a 404, a 405, a redirect) never reads its body: Go does not take it in
+                    // either, nor answer `Expect: 100-continue` for it with a `100 Continue`.
+                    if matches!(self.mux.lookup(&req.method, &req.path), Match::Found { .. }) {
+                        return None;
+                    }
                 }
             }
         }
-        // Refused or a preflight: `handle` builds the answer, and it never looks at a body in these cases.
+        // Refused, a preflight, or no route: `handle` builds the answer, and it never looks at a body in these cases.
         let head = Request {
             method: req.method.clone(),
             path: req.path.clone(),

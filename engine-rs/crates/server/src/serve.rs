@@ -163,8 +163,20 @@ async fn serve_request(app: Arc<App>, req: hyper::Request<Incoming>) -> Result<h
             RespBody::Full(None)
         }
         AppBody::Stream(mut r) => {
+            // Each open stream holds a blocking thread for as long as the client keeps it: past this many, a client that
+            // opens them and never reads would leave no thread for any other request.
+            let Ok(permit) = STREAMS.try_acquire() else {
+                drop(r);
+                let mut busy =
+                    hyper::Response::new(RespBody::Full(Some(Bytes::from_static(b"too many open streams\n"))));
+                *busy.status_mut() = hyper::StatusCode::SERVICE_UNAVAILABLE;
+                busy.headers_mut()
+                    .insert("Retry-After", hyper::header::HeaderValue::from_static("1"));
+                return Ok(busy);
+            };
             let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(4);
             tokio::task::spawn_blocking(move || {
+                let _permit = permit;
                 let mut buf = vec![0u8; 64 << 10];
                 loop {
                     match r.read(&mut buf) {
@@ -247,6 +259,10 @@ pub fn tls_config(c: &LoopbackCert) -> Result<rustls::ServerConfig, rustls::Erro
 
 /// How long a connection may sit with nothing moving and no request in flight before it is closed (`IdleTimeout`).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Open response streams at once (audio, video, events). Blocking threads number 512 by default and every handler needs one.
+const MAX_OPEN_STREAMS: usize = 256;
+static STREAMS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(MAX_OPEN_STREAMS);
 
 /// How long a client has to finish the TLS handshake.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -679,6 +695,24 @@ mod tests {
             "{:?}",
             &buf[..n]
         );
+        stop(srv).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_no_route_answers_gets_no_100_continue() {
+        let cert = loopback_cert().unwrap();
+        let srv = start(app(Arc::default()), 0, &cert, false).unwrap();
+        let mut s = connect(srv.addr(), cert.cert_der(), &[b"http/1.1"]).await;
+        s.write_all(b"POST /nope HTTP/1.1\r\nHost: 127.0.0.1\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buf = [0u8; 2048];
+        let n = tokio::time::timeout(Duration::from_secs(3), s.read(&mut buf))
+            .await
+            .expect("answered")
+            .unwrap();
+        let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+        assert!(text.starts_with("HTTP/1.1 404"), "{text}");
         stop(srv).await;
     }
 

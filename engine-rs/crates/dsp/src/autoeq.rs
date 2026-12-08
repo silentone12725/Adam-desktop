@@ -480,7 +480,7 @@ impl AutoEq {
             target.to_owned()
         };
         let try_cache = |t: &str| -> Option<Settings> {
-            let slug = format!("{}_bands.json", slugify(&format!("{source}_{name}_{t}")));
+            let slug = cache_file("bands", source, form, name, rig, &t);
             let raw = fs::read(dir.join(slug)).ok()?;
             serde_json::from_slice::<Settings>(&raw)
                 .ok()
@@ -529,7 +529,7 @@ impl AutoEq {
                 })
                 .collect(),
         };
-        let slug = format!("{}_bands.json", slugify(&format!("{source}_{name}_{used}")));
+        let slug = cache_file("bands", source, form, name, rig, &used);
         if let Ok(out) = bad_apple_core::gojson::marshal(&s) {
             let _ = write_private(&dir.join(slug), &out);
         }
@@ -596,7 +596,7 @@ impl AutoEq {
         } else {
             target.to_owned()
         };
-        if let Some(d) = fr_from_cache(&dir, source, name, &target) {
+        if let Some(d) = fr_from_cache(&dir, source, form, name, rig, &target) {
             return Ok(d);
         }
         let req = EqualizeRequest::new(
@@ -613,7 +613,7 @@ impl AutoEq {
         );
         let (result, used) = self.post_equalize(ctx, req, form)?;
         if used != target
-            && let Some(d) = fr_from_cache(&dir, source, name, &used)
+            && let Some(d) = fr_from_cache(&dir, source, form, name, rig, &used)
         {
             return Ok(d);
         }
@@ -638,7 +638,7 @@ impl AutoEq {
             corrected = decode_fr_curve(&freq, &eq).unwrap_or_default();
         }
         let d = FrData { original, corrected };
-        let slug = format!("{}_fr.json", slugify(&format!("{source}_{name}_{used}")));
+        let slug = cache_file("fr", source, form, name, rig, &used);
         if let Ok(out) = bad_apple_core::gojson::marshal(&d) {
             let _ = write_private(&dir.join(slug), &out);
         }
@@ -655,8 +655,21 @@ pub fn default_target(form: &str) -> String {
     }
 }
 
-fn fr_from_cache(dir: &Path, source: &str, name: &str, target: &str) -> Option<FrData> {
-    let slug = format!("{}_fr.json", slugify(&format!("{source}_{name}_{target}")));
+/// The cache file for one model. The readable part is `slugify`'s, which maps "HD 58X" and "HD-58X" to the same text, and
+/// leaves out the rig and the form, so the exact inputs are folded into a hash that goes with it.
+fn cache_file(kind: &str, source: &str, form: &str, name: &str, rig: &str, target: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a
+    for b in [source, form, name, rig, target]
+        .iter()
+        .flat_map(|s| s.bytes().chain(std::iter::once(0)))
+    {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{}-{h:016x}_{kind}.json", slugify(&format!("{source}_{name}_{target}")))
+}
+
+fn fr_from_cache(dir: &Path, source: &str, form: &str, name: &str, rig: &str, target: &str) -> Option<FrData> {
+    let slug = cache_file("fr", source, form, name, rig, target);
     let raw = fs::read(dir.join(slug)).ok()?;
     serde_json::from_slice::<FrData>(&raw)
         .ok()
@@ -784,6 +797,36 @@ fn decode_base64(s: &str) -> std::result::Result<Vec<u8>, base64::DecodeError> {
     let clean: String = s.chars().filter(|c| *c != '\r' && *c != '\n').collect();
     let cfg = base64::engine::GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true);
     base64::engine::GeneralPurpose::new(&base64::alphabet::STANDARD, cfg).decode(clean)
+}
+
+#[cfg(test)]
+mod cache_key_tests {
+    use super::cache_file;
+
+    #[test]
+    fn models_that_slugify_alike_get_their_own_cache_files() {
+        let a = cache_file("fr", "oratory1990", "over-ear", "HD 58X", "GRAS 43AG", "Harman");
+        assert_ne!(
+            a,
+            cache_file("fr", "oratory1990", "over-ear", "HD-58X", "GRAS 43AG", "Harman")
+        );
+        assert_ne!(
+            a,
+            cache_file("fr", "oratory1990", "over-ear", "HD 58X", "711", "Harman")
+        );
+        assert_ne!(
+            a,
+            cache_file("fr", "oratory1990", "in-ear", "HD 58X", "GRAS 43AG", "Harman")
+        );
+        assert_eq!(
+            a,
+            cache_file("fr", "oratory1990", "over-ear", "HD 58X", "GRAS 43AG", "Harman")
+        );
+        assert!(
+            a.starts_with("oratory1990_hd_58x_harman-") && a.ends_with("_fr.json"),
+            "{a}"
+        );
+    }
 }
 
 /// `slugify`: lower case, anything but a-z and 0-9 becomes `_`, per character.
