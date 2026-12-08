@@ -20,6 +20,8 @@ mod live_tests;
 pub mod logcolor;
 pub mod nosecretlog;
 pub mod peercred;
+#[cfg(test)]
+mod route_inventory_tests;
 pub mod router;
 pub mod serve;
 pub mod servecontent;

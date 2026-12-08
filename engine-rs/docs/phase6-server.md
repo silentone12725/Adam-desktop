@@ -38,9 +38,18 @@ tests (`engine/core/e2e` and the two `cmd` ones) are `#[ignore]`d and need crede
 * **Phase 7 pieces:** `ADAM_ENGINE_IMPL` (`electron/platform.mjs`, `test/engine-impl.test.mjs`),
   `scripts/build-engine-rs.sh`, and the CI job.
 
+## Route gate and differential contract
+
+`contract/routes.json` (69 API routes + `/fonts/`) is checked against the real assembly by
+`route_inventory_tests.rs`, and drives the harness: every row's sample, preflight, own-origin and HEAD variants go to both
+engines, compared under `header-classes.json` and `volatile-fields.json`; scenarios cover the identity token table, cache,
+library and `/fonts/`; after each group the profile trees are compared under `state-classes.json`. See `contract/README.md` for
+exactly what is and is not covered. Differences the harness found and fixed in the Rust engine: whole floats written as `0.0`
+instead of `0`; `syncedAt` in UTC instead of the local offset; MV cache size and clear ignoring the decrypted-track folder;
+`/fonts/` content type of `index.html`, `Last-Modified` on 412 and 416 answers; saved identity folders created 0755 instead of 0700.
+
 ## Not done yet
 
-1. The harness does not yet have `header-classes.json`, `volatile-fields.json`, `state-classes.json`, golden captures or
-   the state-directory comparison; `contract/parser-exceptions.json` is empty.
+1. Golden captures and the HTTP/2 comparison are not done; `contract/parser-exceptions.json` is empty.
 2. Sign-in, lossless and the real FairPlay path run only against the user's account (not run here).
 3. Installers and the cutover (Phase 7 beyond the above).

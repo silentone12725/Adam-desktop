@@ -1,0 +1,197 @@
+{
+ "rules": [
+  {
+   "glob": "home",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "cfg",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "data",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "tmp",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "work",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "certs",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "cache",
+   "class": "deterministic",
+   "reason": "top-level profile directory, must exist in both"
+  },
+  {
+   "glob": "cfg/pulse",
+   "class": "excluded",
+   "reason": "libpulse client state created when libvlc opens an audio output; third-party, random contents"
+  },
+  {
+   "glob": "cfg/pulse/**",
+   "class": "excluded",
+   "reason": "same"
+  },
+  {
+   "glob": "tmp/pulse-*",
+   "class": "excluded",
+   "reason": "libpulse runtime directory (random name), third-party"
+  },
+  {
+   "glob": "tmp/pulse-*/**",
+   "class": "excluded",
+   "reason": "same",
+   "may_be_unused": true
+  },
+  {
+   "glob": "certs/loopback-cert.pem",
+   "class": "random",
+   "reason": "the loopback CA is generated per profile; the harness checks it is PEM and consistent with its fingerprint",
+   "pem": true,
+   "mode": "0600"
+  },
+  {
+   "glob": "certs/loopback-cert.sha256",
+   "class": "random",
+   "reason": "SHA-256 of the CA's DER, 64 lowercase hex characters and a newline; it must be the fingerprint of this profile's PEM",
+   "regex": "[0-9a-f]{64}\\n",
+   "pem_for_fingerprint": "certs/loopback-cert.pem"
+  },
+  {
+   "glob": "cache/adam",
+   "class": "deterministic",
+   "reason": "engine cache directory"
+  },
+  {
+   "glob": "cache/adam/engine",
+   "class": "deterministic",
+   "reason": "engine cache directory"
+  },
+  {
+   "glob": "cache/adam/engine/mv-dec",
+   "class": "deterministic",
+   "reason": "per-track MV cache directory"
+  },
+  {
+   "glob": "cache/adam/engine/mv-segments",
+   "class": "deterministic",
+   "reason": "MV segment cache directory"
+  },
+  {
+   "glob": "cache/adam/engine/segments",
+   "class": "deterministic",
+   "reason": "segment cache directory"
+  },
+  {
+   "glob": "cache/adam/engine/mv-prefs.json",
+   "class": "canonicalized",
+   "reason": "MV cache preference written by PUT /cache/mv"
+  },
+  {
+   "glob": "cache/adam/library.key",
+   "class": "random",
+   "reason": "32 random bytes, 0600",
+   "size": 32,
+   "mode": "0600"
+  },
+  {
+   "glob": "cache/adam/library.enc",
+   "class": "canonicalized",
+   "reason": "nonce + AES-256-GCM of the library JSON, decrypted with this profile's library.key; syncedAt is time-dependent",
+   "decrypt": "library",
+   "key": "cache/adam/library.key",
+   "drop": [
+    "syncedAt"
+   ]
+  },
+  {
+   "glob": "cache/adam/playback",
+   "class": "deterministic",
+   "reason": "playback disk cache directory"
+  },
+  {
+   "glob": "cache/adam/playback/.alac_ver",
+   "class": "deterministic",
+   "reason": "the ALAC cache version marker",
+   "may_be_unused": true
+  },
+  {
+   "glob": "cache/adam/playback/*.tmp",
+   "class": "must_be_absent",
+   "reason": "an unfinished cache download must not survive a clean shutdown",
+   "may_be_unused": true
+  },
+  {
+   "glob": "tmp/adam-*",
+   "class": "deterministic",
+   "reason": "per-user private temp directory"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm",
+   "class": "deterministic",
+   "reason": "DRM base directory when none is configured"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/files",
+   "class": "deterministic",
+   "reason": "DRM session files directory"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/files/engine-session.lock",
+   "class": "presence",
+   "reason": "only existence and mode are compared; the lock must be released after a clean shutdown",
+   "unlocked": true
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/files/device-id",
+   "class": "random",
+   "reason": "the Android ID: 16 lowercase hex characters and a newline, created with the session",
+   "regex": "[0-9a-f]{16}\\n",
+   "mode": "0600"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/files/device-profile",
+   "class": "deterministic",
+   "reason": "the chosen device profile name (written by identity apply)"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/identities",
+   "class": "deterministic",
+   "reason": "saved identities folder"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/identities/@*",
+   "class": "deterministic",
+   "reason": "one saved identity, paired between the engines by label (its folder name is random)"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/identities/@*/device-id",
+   "class": "random",
+   "reason": "the saved identity's Android ID: 16 lowercase hex characters and a newline",
+   "regex": "[0-9a-f]{16}\\n",
+   "mode": "0600"
+  },
+  {
+   "glob": "tmp/adam-*/adam-drm/identities/@*/meta.json",
+   "class": "canonicalized",
+   "reason": "identity metadata (format, label, profile, created); key order is not part of the format",
+   "drop": [
+    "created"
+   ],
+   "mode": "0600"
+  }
+ ]
+}
