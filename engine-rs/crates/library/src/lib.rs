@@ -141,7 +141,7 @@ struct DiskCache {
 }
 
 /// `time.Format(time.RFC3339)` in UTC (seconds precision).
-pub(crate) fn format_rfc3339(t: OffsetDateTime) -> String {
+pub fn format_rfc3339(t: OffsetDateTime) -> String {
     let t = t.to_offset(time::UtcOffset::UTC);
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",

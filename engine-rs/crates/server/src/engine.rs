@@ -1,13 +1,15 @@
 //! `APIServer`'s state: the subsystems the handlers use. Every optional piece is `None` where Go's is nil (no DRM layer, no disk
 //! cache, no libvlc), and the handlers answer for that case.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bad_apple_ampapi::Api;
 use bad_apple_core::context::{Canceller, Context};
 use bad_apple_core::ring::Buffer;
 use bad_apple_diskcache::Cache;
 use bad_apple_drm::manager::DrmManager;
+use bad_apple_library::Store;
 use bad_apple_prefetch::Scheduler;
 use bad_apple_vlc::Player;
 
@@ -28,6 +30,16 @@ pub struct Engine {
     pub disk_cache: Option<Cache>,
     /// `None` when libvlc is not available.
     pub vlc: Option<Arc<Player>>,
+    /// `None` when the library store is not initialised.
+    pub lib_store: Option<Arc<Store>>,
+    /// The Apple catalog client (developer token lookup).
+    pub amp: Option<Arc<Api>>,
+    /// The bearer token cached from the most recent browser request.
+    cached_token: Mutex<String>,
+    /// The MusicKit JS Music-User-Token pushed by the renderer.
+    mk_music_token: Mutex<String>,
+    /// The `media-user-token` of the config file / DRM session, the fallback for the one above.
+    pub media_user_token: Mutex<String>,
     /// Cancelled by `stop`, to end background work and open event streams.
     pub shutdown_ctx: Context,
     shutdown: Canceller,
@@ -48,8 +60,51 @@ impl Engine {
             scheduler: None,
             disk_cache: None,
             vlc: None,
+            lib_store: None,
+            amp: None,
+            cached_token: Mutex::new(String::new()),
+            mk_music_token: Mutex::new(String::new()),
+            media_user_token: Mutex::new(String::new()),
             shutdown_ctx,
             shutdown,
+        }
+    }
+
+    /// `token`: the cached bearer token.
+    pub fn token(&self) -> String {
+        self.cached_token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// `setToken`: an empty token is ignored.
+    pub fn set_token(&self, tok: &str) {
+        if !tok.is_empty() {
+            *self.cached_token.lock().unwrap_or_else(|e| e.into_inner()) = tok.to_owned();
+        }
+    }
+
+    /// `musicUserToken`: the one the renderer pushed, else the session's.
+    pub fn music_user_token(&self) -> String {
+        let t = self.mk_music_token.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if t.is_empty() {
+            self.media_user_token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        } else {
+            t
+        }
+    }
+
+    /// `setMusicUserToken`: a changed token reports the web session to the DRM layer, which starts its backend.
+    pub fn set_music_user_token(&self, tok: &str) {
+        if tok.is_empty() {
+            return;
+        }
+        let changed = {
+            let mut g = self.mk_music_token.lock().unwrap_or_else(|e| e.into_inner());
+            let c = *g != tok;
+            *g = tok.to_owned();
+            c
+        };
+        if changed && let Some(dm) = &self.dm {
+            dm.note_web_session();
         }
     }
 
