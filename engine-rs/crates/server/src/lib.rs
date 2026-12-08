@@ -12,4 +12,6 @@ pub mod handlers;
 pub mod peercred;
 pub mod router;
 pub mod serve;
+pub mod servecontent;
+pub mod stream;
 pub mod tls;

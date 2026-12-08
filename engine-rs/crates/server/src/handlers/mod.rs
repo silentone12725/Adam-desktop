@@ -7,7 +7,9 @@ pub mod export;
 pub mod library;
 pub mod metadata;
 pub mod mvprefs;
+pub mod playback;
 pub mod system;
+pub mod vseg;
 
 use crate::app::{Request, Response};
 use crate::engine::Engine;

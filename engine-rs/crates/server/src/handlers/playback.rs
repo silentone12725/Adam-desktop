@@ -1,0 +1,597 @@
+//! `handlers_playback.go`: session creation, audio streaming, precache and context signalling.
+
+use std::io::{Read, Write};
+use std::sync::{Arc, LazyLock};
+use std::time::{Duration, Instant};
+
+use bad_apple_core::context::{Context, CtxError};
+use bad_apple_core::pipeline::{self, StreamKind};
+use bad_apple_diskcache::StreamingPutWriter;
+use bad_apple_playback::OpenRequest;
+use bad_apple_prefetch::job::ContextPayload;
+use regex::Regex;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::lang;
+use crate::app::{Body, Handler, Request, Response};
+use crate::engine::Engine;
+use crate::gates::{clamp_quality, gated_writer, playback_cache_qualifier};
+use crate::router::Mux;
+use crate::servecontent::serve_content;
+use crate::stream::stream_media;
+
+fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
+    Arc::new(f)
+}
+
+/// `registerPlaybackRoutes`.
+pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
+    let (a, b, c, d, f, g) = (e.clone(), e.clone(), e.clone(), e.clone(), e.clone(), e.clone());
+    mux.handle("POST /api/v1/playback", handler(move |r| create(&a, &r)));
+    mux.handle("GET /api/v1/playback/{id}/audio", handler(move |r| audio(&b, &r)));
+    mux.handle(
+        "POST /api/v1/playback/{id}/precache",
+        handler(move |r| precache(&c, &r)),
+    );
+    mux.handle("POST /api/v1/playback/{id}/touch", handler(move |r| touch(&d, &r)));
+    mux.handle("DELETE /api/v1/playback/{id}", handler(move |r| delete(&f, &r)));
+    // Playback context: the renderer signals user intent; the scheduler decides what to warm.
+    mux.handle("PUT /api/v1/playback/context", handler(move |r| context(&g, &r)));
+}
+
+/// `parseRangeStart`: the start offset of a `Range` value (`bytes=X-` or `bytes=X-Y`); 0 for anything else.
+pub fn parse_range_start(h: &str) -> i64 {
+    let Some(s) = h.strip_prefix("bytes=") else { return 0 };
+    let s = s.split('-').next().unwrap_or("");
+    s.parse().unwrap_or(0)
+}
+
+// Status codes must match as whole numbers: open errors carry catalog IDs (e.g. 1502443) that contain "502" or "404".
+static SERVER_ERR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b50[0-4]\b").expect("static regex"));
+static NOT_FOUND_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b404\b").expect("static regex"));
+
+/// `isNotFoundFailure`: a per-track content failure (the asset does not exist, or is not available in this storefront). It is
+/// addressed to one track and must not be reported as a server outage.
+pub fn is_not_found_failure(err: &str) -> bool {
+    let s = err.to_lowercase();
+    // Transport markers first: "503 Service Unavailable" is an outage, not a missing track.
+    if SERVER_ERR_RE.is_match(&s) || s.contains("timeout") || s.contains("connection") {
+        return false;
+    }
+    if NOT_FOUND_RE.is_match(&s) {
+        return true;
+    }
+    ["not found", "no playable", "no video variant", "no audio alternative"]
+        .iter()
+        .any(|n| s.contains(n))
+}
+
+/// `isTransportFailure`: Apple's servers (or the network path to them) are unreachable, as opposed to a per-track content
+/// problem. Only these may trip the session-open circuit breaker.
+pub fn is_transport_failure(err: &anyhow::Error) -> bool {
+    let s = err.to_string();
+    if is_not_found_failure(&s) {
+        return false;
+    }
+    // The client went away (user skipped): not an outage.
+    if err
+        .chain()
+        .any(|c| c.downcast_ref::<CtxError>() == Some(&CtxError::Canceled))
+    {
+        return false;
+    }
+    if err
+        .chain()
+        .any(|c| c.downcast_ref::<CtxError>() == Some(&CtxError::DeadlineExceeded) || c.is::<std::io::Error>())
+    {
+        return true;
+    }
+    let s = s.to_lowercase();
+    if s.contains("context canceled") {
+        return false;
+    }
+    [
+        "connection refused",
+        "connection reset",
+        "no such host",
+        "network is unreachable",
+        "i/o timeout",
+        "timeout",
+        "eof",
+        "tls",
+        "dial tcp",
+        "broken pipe",
+        "deadline exceeded",
+    ]
+    .iter()
+    .any(|n| s.contains(n))
+        || SERVER_ERR_RE.is_match(&s)
+    // Unclassified: content-level, so an unknown per-track error can never lock out the whole app.
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PlaybackCaps {
+    lossless: bool,
+    #[serde(rename = "hiRes")]
+    hi_res: bool,
+    video: bool,
+    atmos: bool,
+}
+
+/// `PlaybackRequest`: the `POST /api/v1/playback` body.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PlaybackRequest {
+    #[serde(rename = "assetId")]
+    asset_id: String,
+    storefront: String,
+    token: String,
+    #[serde(rename = "mediaUserToken")]
+    mut_: String,
+    capabilities: PlaybackCaps,
+    #[serde(rename = "mvMaxHeight")]
+    mv_max_height: i32,
+}
+
+fn decode<T: for<'de> Deserialize<'de>>(r: &Request, limit: usize) -> Option<T> {
+    if r.body.len() > limit {
+        return None;
+    }
+    let mut de = serde_json::Deserializer::from_slice(&r.body);
+    T::deserialize(&mut de).ok()
+}
+
+fn no_pm() -> Response {
+    Response::error(503, "playback unavailable")
+}
+
+fn create(e: &Engine, r: &Request) -> Response {
+    let Some(mut req) = decode::<PlaybackRequest>(r, 64 << 10) else {
+        return Response::error(400, "invalid request body");
+    };
+    if req.asset_id.is_empty() {
+        return Response::error(400, "assetId is required");
+    }
+    // Prefer request-level tokens (from MusicKit in the renderer) over the cached ones.
+    let token = if req.token.is_empty() {
+        e.token()
+    } else {
+        req.token.clone()
+    };
+    let mut_ = if req.mut_.is_empty() {
+        e.music_user_token()
+    } else {
+        req.mut_.clone()
+    };
+    if token.is_empty() || mut_.is_empty() {
+        return Response::error(
+            401,
+            "not authenticated — provide token+mediaUserToken in request body or configure them",
+        );
+    }
+    e.set_token(&token);
+    // The media-user-token cookie of the web session is the Music-User-Token paired with the web developer JWT above.
+    e.set_music_user_token(&mut_);
+    let sf = if req.storefront.is_empty() {
+        e.storefront()
+    } else {
+        req.storefront.clone()
+    };
+
+    // The renderer's idea of what is available can be stale (FairPlay not up yet, or lost since): serve AAC rather than open
+    // a lossless session that cannot decrypt.
+    let caps = &mut req.capabilities;
+    let (l, h, a, dropped) = clamp_quality(caps.lossless, caps.hi_res, caps.atmos, &e.drm_capabilities());
+    if dropped {
+        eprintln!(
+            "[playback] {}: DRM not ready (lossless {}->{} hiRes {}->{} atmos {}->{}), opening as AAC",
+            req.asset_id, caps.lossless, l, caps.hi_res, h, caps.atmos, a
+        );
+        (caps.lossless, caps.hi_res, caps.atmos) = (l, h, a);
+    }
+    let Some(pm) = &e.pm else { return no_pm() };
+    let caps = &req.capabilities;
+
+    // A session the scheduler already opened at the matching quality skips the webplayback round trip.
+    let mut sess = None;
+    if !caps.atmos
+        && !caps.video
+        && let Some(sched) = &e.scheduler
+        && let Some(id) = sched.take_pre_warmed(&req.asset_id, caps.lossless, caps.hi_res)
+    {
+        sess = pm.get_session(&id);
+    }
+    let sess = match sess {
+        Some(s) => s,
+        None => {
+            // Circuit breaker: fast-fail when Apple servers are repeatedly unreachable.
+            if !e.open_cb.allow() {
+                return Response::error(
+                    503,
+                    "playback resolution failed: Apple servers appear unreachable (circuit open)",
+                );
+            }
+            let t0 = Instant::now();
+            let opened = pm.open(
+                &r.ctx,
+                &OpenRequest {
+                    asset_id: req.asset_id.clone(),
+                    storefront: sf,
+                    token,
+                    mut_,
+                    lossless: caps.lossless,
+                    hi_res: caps.hi_res,
+                    video: caps.video,
+                    atmos: caps.atmos,
+                    language: lang(r),
+                    mv_max_height: req.mv_max_height,
+                    ..Default::default()
+                },
+            );
+            let lat_ms = t0.elapsed().as_millis() as i64;
+            match opened {
+                Err(err) => {
+                    // Only transport-level failures may trip the breaker: a per-track failure says nothing about Apple's
+                    // reachability, and counting those let three bad tracks in a row fail every later open.
+                    if is_transport_failure(&err) {
+                        e.open_cb.record_failure();
+                    } else {
+                        e.open_cb.record_success(); // a content failure proves the round trip worked
+                    }
+                    let status = if is_not_found_failure(&err.to_string()) {
+                        404
+                    } else {
+                        500
+                    };
+                    return Response::error(status, &format!("playback resolution failed: {err}"));
+                }
+                Ok(s) => {
+                    e.open_cb.record_success();
+                    e.open_latency.record(lat_ms);
+                    s
+                }
+            }
+        }
+    };
+    e.events.emit(
+        "playback.created",
+        &json!({"sessionId": sess.id, "assetId": sess.asset_id, "codec": sess.codec}),
+    );
+    Response::json(201, &*sess)
+}
+
+/// `startCacheDownload`: fills `spw` from the session's audio stream in the background. The context is detached from any
+/// client, so the cache still commits when the listener disconnects mid-track (skip).
+pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWriter>) {
+    let Some(pm) = e.pm.clone() else {
+        spw.discard();
+        return;
+    };
+    let (ctx, cancel) = e.shutdown_ctx.with_timeout(Duration::from_secs(15 * 60));
+    let (e, id) = (e.clone(), id.to_owned());
+    std::thread::spawn(move || {
+        let w = SpwWriter(spw.clone());
+        let mut gw = gated_writer(Some(&e.alac), &ctx, &id, w);
+        let res = pm.stream(&ctx, &id, StreamKind::Audio, &mut gw);
+        e.alac.done(&id);
+        match res {
+            Err(err) => {
+                eprintln!("[cache] startCacheDownload pm.Stream ERROR: session={id} err={err}");
+                spw.discard();
+            }
+            Ok(()) => {
+                let _ = spw.commit();
+            }
+        }
+        drop(cancel);
+    });
+}
+
+/// A streaming cache writer as an `io::Write`.
+pub struct SpwWriter(pub Arc<StreamingPutWriter>);
+
+impl Write for SpwWriter {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<usize> {
+        self.0.write(p)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Copies a streaming cache reader to the client as the response body.
+fn reader_body(reader: impl Read + Send + 'static) -> Body {
+    Body::Stream(Box::new(reader))
+}
+
+fn audio(e: &Arc<Engine>, r: &Request) -> Response {
+    let id = r.param("id").to_owned();
+    eprintln!(
+        "[audio] GET id={id} t={:?} Range={:?}",
+        r.query("t"),
+        r.header("range").unwrap_or("")
+    );
+    let Some(pm) = e.pm.clone() else { return no_pm() };
+    let Some(sess) = pm.get_session(&id) else {
+        return Response::error(404, "session not found or expired");
+    };
+    if !sess.capabilities.audio {
+        return Response::error(404, "no audio stream in this session");
+    }
+    // ?t=<seconds> seeks to an approximate time offset; X-Actual-Start reports the real segment start.
+    let seek_sec = r
+        .query("t")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| *v > 0.0 && v.is_finite())
+        .unwrap_or(0.0);
+
+    if sess.kind == "mv" {
+        // MV sessions stream audio straight to MSE: no disk cache, so a song cache entry of the same asset is never hit.
+        eprintln!("[INTERCEPT] MV audio stream START id={id} codec={}", sess.codec);
+        let ctx = r.ctx.clone();
+        return stream_media(&r.ctx, "audio/mp4", move |dst| {
+            pm.stream(&ctx, &id, StreamKind::Audio, dst).map_err(|e| e.to_string())
+        });
+    }
+
+    if let Some(dc) = &e.disk_cache
+        && seek_sec == 0.0
+    {
+        let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
+        if let Some(f) = dc.get(&sess.asset_id, &qualifier) {
+            return serve_content(r, "audio/mp4", f);
+        }
+        // ALAC cache miss: stream to the client while downloading in the background, which cuts first-play latency from the
+        // whole lossless download to the first buffer fill. The download uses a detached context, so the file is always
+        // committed even when the client disconnects, and the next play is a cache hit.
+        if sess.codec == "alac" {
+            if let Some(range) = r.header("range").filter(|h| !h.is_empty())
+                && let Some(spw) = dc.get_streaming(&sess.asset_id, &qualifier)
+            {
+                let offset = parse_range_start(range);
+                let written = spw.written();
+                eprintln!("[audio] ALAC Range seek id={id} offset={offset} written={written}");
+                if offset > written {
+                    // Not downloaded yet: unsatisfiable, so the renderer falls back to a reload at the position.
+                    return Response::new(416).header("Content-Range", &format!("bytes */{written}"));
+                }
+                // A ranged response, so the player does not reset its position counter. The true size is unknown while
+                // streaming: a 1 GiB sentinel stands in (no ALAC file is that large).
+                const SENTINEL: i64 = 1 << 30;
+                return Response::new(206)
+                    .header("Content-Type", "audio/mp4")
+                    .header("Accept-Ranges", "bytes")
+                    .header("Content-Range", &format!("bytes {offset}-{}/{SENTINEL}", SENTINEL - 1))
+                    .body(reader_body(spw.new_reader_at(offset)));
+            }
+            if let Ok(Some(spw)) = dc.begin_streaming_put(&sess.asset_id, &qualifier) {
+                start_cache_download(e, &id, spw.clone());
+                return Response::new(200)
+                    .header("Content-Type", "audio/mp4")
+                    .header("Accept-Ranges", "bytes")
+                    .body(reader_body(spw.new_reader()));
+            }
+        }
+        // Non-ALAC cache miss (AAC and the rest): stream to the client while caching in the background, so first-play TTFB is
+        // the first segment, not the whole track. MSE reads sequentially, so no Range handling is needed.
+        if let Ok(Some(spw)) = dc.begin_streaming_put(&sess.asset_id, &qualifier) {
+            start_cache_download(e, &id, spw.clone());
+            return cached_aac_stream(&r.ctx, spw.new_reader());
+        }
+        // Another thread is already caching this key: stream without caching.
+        let ctx = r.ctx.clone();
+        return stream_media(&r.ctx, "audio/mp4", move |dst| {
+            pm.stream(&ctx, &id, StreamKind::Audio, dst).map_err(|e| e.to_string())
+        });
+    }
+
+    if seek_sec > 0.0 {
+        eprintln!("[engine] seek id={id} codec={} seekSec={seek_sec:.3}", sess.codec);
+        let mut seek_ctx = r.ctx.clone();
+        let mut actual_hdr = None;
+        if let Some(actual) = pm.get_seek_start(&id, StreamKind::Audio, seek_sec) {
+            actual_hdr = Some(format!("{actual:.3}"));
+            eprintln!("[engine] seek actualStart={actual:.3} (requested={seek_sec:.3})");
+            seek_ctx = pipeline::context_with_actual_start(&seek_ctx, actual);
+            // The exact requested time lets passthrough trim leading fragments within the segment.
+            seek_ctx = pipeline::context_with_seek_target(&seek_ctx, seek_sec);
+        }
+        let mut resp = stream_media(&r.ctx, "audio/mp4", move |dst| {
+            pm.stream_from(&seek_ctx, &id, StreamKind::Audio, seek_sec, dst)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        });
+        if let Some(h) = actual_hdr {
+            resp.set("X-Actual-Start", &h);
+        }
+        return resp;
+    }
+    let ctx = r.ctx.clone();
+    stream_media(&r.ctx, "audio/mp4", move |dst| {
+        pm.stream(&ctx, &id, StreamKind::Audio, dst).map_err(|e| e.to_string())
+    })
+}
+
+/// The AAC miss path: the streaming reader surfaces the download error as a read error. Before any byte reached the client the
+/// headers are not committed, so that is a clean 502 instead of an empty 200.
+fn cached_aac_stream(ctx: &Context, mut reader: bad_apple_diskcache::StreamingReader) -> Response {
+    let mut first = vec![0u8; 64 << 10];
+    match reader.read(&mut first) {
+        Ok(0) => Response::new(200).header("Content-Type", "audio/mp4"),
+        Ok(n) => {
+            first.truncate(n);
+            Response::new(200)
+                .header("Content-Type", "audio/mp4")
+                .body(Body::Stream(Box::new(std::io::Cursor::new(first).chain(reader))))
+        }
+        Err(err) if ctx.err().is_none() => Response::json(502, &json!({"error": err.to_string()})),
+        Err(_) => Response::new(200),
+    }
+}
+
+/// Triggers a background disk-cache download for a session so the player can load it instantly on the next track change.
+fn precache(e: &Arc<Engine>, r: &Request) -> Response {
+    let id = r.param("id").to_owned();
+    let Some(pm) = e.pm.clone() else { return no_pm() };
+    let Some(sess) = pm.get_session(&id) else {
+        return Response::error(404, "session not found or expired");
+    };
+    let Some(dc) = e.disk_cache.clone() else {
+        return Response::new(204);
+    };
+    let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
+    if dc.path(&sess.asset_id, &qualifier).is_some() {
+        return Response::new(204); // already in cache
+    }
+    let (ctx, cancel) = e.shutdown_ctx.with_timeout(Duration::from_secs(10 * 60));
+    let e = e.clone();
+    std::thread::spawn(move || {
+        let mut pw = match dc.begin_put(&sess.asset_id, &qualifier) {
+            Ok(Some(pw)) => pw,
+            _ => {
+                e.alac.done(&id);
+                return;
+            }
+        };
+        let res = {
+            let mut gw = gated_writer(Some(&e.alac), &ctx, &id, &mut pw);
+            pm.stream(&ctx, &id, StreamKind::Audio, &mut gw)
+        };
+        e.alac.done(&id);
+        if res.is_err() {
+            pw.discard();
+            return;
+        }
+        if pw.commit().is_err() {
+            return;
+        }
+        eprintln!(
+            "[precache] disk cache populated assetId={} sessionId={id}",
+            sess.asset_id
+        );
+        drop(cancel);
+    });
+    Response::new(202)
+}
+
+fn delete(e: &Arc<Engine>, r: &Request) -> Response {
+    let id = r.param("id");
+    // Cancel any active vseg (segmented video) producer for this session.
+    super::vseg::stop_session(e, id);
+    let Some(pm) = &e.pm else { return no_pm() };
+    // If this session's MV faststart file was written under "caching disabled", it existed only to serve this playback.
+    if let Some(sess) = pm.get_session(id) {
+        let ephemeral = e
+            .mv_ephemeral
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .remove(&sess.asset_id);
+        if ephemeral && let Some(dc) = &e.disk_cache {
+            dc.remove(&sess.asset_id, "mv-dl");
+            eprintln!(
+                "[video-dl] ephemeral mv-dl removed assetID={} (caching disabled)",
+                sess.asset_id
+            );
+        }
+    }
+    // Recheck session liveness in the load critical section before attaching media.
+    e.vlc_loads.with_player(|| {
+        pm.release(id);
+        if let Some(v) = &e.vlc
+            && e.vlc_gate.owns(id)
+        {
+            e.vlc_gate.clear();
+            v.stop();
+        }
+    });
+    e.events.emit("playback.deleted", &json!({"sessionId": id}));
+    Response::new(204)
+}
+
+/// Keeps a session alive while the renderer still has it open: a session's expiry only slides when something looks it up, so a
+/// track paused for hours would otherwise be swept. A 404 tells the renderer to reopen the track at its saved position.
+fn touch(e: &Engine, r: &Request) -> Response {
+    match e.pm.as_ref().and_then(|pm| pm.get_session(r.param("id"))) {
+        Some(_) => Response::new(204),
+        None => Response::error(404, "session not found or expired"),
+    }
+}
+
+/// `PUT /api/v1/playback/context`: the renderer says "the user is looking at this content", the scheduler warms the cache.
+fn context(e: &Engine, r: &Request) -> Response {
+    let Some(mut payload) = decode::<ContextPayload>(r, 512 << 10) else {
+        return Response::error(400, "invalid request body");
+    };
+    // Warm only what playback could open: lossless sessions cannot decrypt without a ready FairPlay session.
+    let (l, h, _, _) = clamp_quality(payload.lossless, payload.hi_res, false, &e.drm_capabilities());
+    (payload.lossless, payload.hi_res) = (l, h);
+    let Some(s) = &e.scheduler else {
+        return Response::error(503, "scheduler unavailable");
+    };
+    Response::json(202, &json!({"jobId": s.submit(&payload)}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{App, test_request};
+
+    fn call(method: &str, path: &str, body: &str) -> Response {
+        let e = Arc::new(Engine::bare(20025));
+        let mut a = App::new(e.port);
+        register(&e, &mut a.mux);
+        let mut r = test_request(method, path, "127.0.0.1:20025");
+        r.body = body.as_bytes().to_vec();
+        a.handle(r)
+    }
+
+    #[test]
+    fn range_starts_parse_like_go() {
+        for (h, want) in [
+            ("bytes=100-", 100),
+            ("bytes=5-9", 5),
+            ("bytes=-5", 0),
+            ("items=3-", 0),
+            ("bytes=x-", 0),
+            ("", 0),
+        ] {
+            assert_eq!(parse_range_start(h), want, "{h}");
+        }
+    }
+
+    /// Catalog ids such as 1502443 contain "502" and "404" as substrings: only whole numbers are status codes.
+    #[test]
+    fn failures_are_classified_by_whole_status_codes() {
+        assert!(is_not_found_failure("catalog: HTTP 404"));
+        assert!(is_not_found_failure("song 1404443: not found"));
+        assert!(!is_not_found_failure("HTTP 503 not found upstream"));
+        assert!(!is_not_found_failure("1502443 is fine"));
+        assert!(!is_not_found_failure("dial: connection refused: not found"));
+        let t = |m: &str| is_transport_failure(&anyhow::anyhow!("{}", m.to_owned()));
+        assert!(t("HTTP 502 bad gateway"));
+        assert!(t("read tcp: i/o timeout"));
+        assert!(!t("asset 1502443 unavailable"));
+        assert!(!t("HTTP 404 not found"));
+        assert!(!t("context canceled"));
+        assert!(is_transport_failure(&anyhow::Error::new(CtxError::DeadlineExceeded)));
+        assert!(!is_transport_failure(&anyhow::Error::new(CtxError::Canceled)));
+    }
+
+    #[test]
+    fn create_validates_before_it_opens_anything() {
+        assert_eq!(call("POST", "/api/v1/playback", "x").status, 400);
+        let r = call("POST", "/api/v1/playback", "{}");
+        assert_eq!((r.status, r.bytes()), (400, &b"assetId is required\n"[..]));
+        assert_eq!(call("POST", "/api/v1/playback", r#"{"assetId":"1"}"#).status, 401);
+    }
+
+    #[test]
+    fn unknown_sessions_are_404() {
+        assert_eq!(call("POST", "/api/v1/playback/s/touch", "").status, 404);
+        assert_eq!(call("PUT", "/api/v1/playback/context", "x").status, 400);
+    }
+}

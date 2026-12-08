@@ -1,6 +1,7 @@
 //! `APIServer`'s state: the subsystems the handlers use. Every optional piece is `None` where Go's is nil (no DRM layer, no disk
 //! cache, no libvlc), and the handlers answer for that case.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,6 +19,7 @@ use bad_apple_vlc::Player;
 
 use crate::breaker::CircuitBreaker;
 use crate::events::{EpochManager, EventBus};
+use crate::gates::{AlacGate, LoadOrder, VlcGate};
 
 pub struct Engine {
     pub port: u16,
@@ -40,6 +42,16 @@ pub struct Engine {
     pub lyrics: Option<Arc<Lyrics>>,
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
+    /// The playback session manager (`pm`).
+    pub pm: Option<Arc<bad_apple_playback::Manager>>,
+    /// Foreground-first scheduling of ALAC cache downloads.
+    pub alac: Arc<AlacGate>,
+    /// Which playback session owns the libvlc player.
+    pub vlc_gate: VlcGate,
+    /// `/vlc/load` requests in arrival order.
+    pub vlc_loads: LoadOrder,
+    /// Asset ids of music videos whose faststart file was written with caching disabled, to be removed at release.
+    pub mv_ephemeral: Mutex<HashSet<String>>,
     /// The export job manager (`em`).
     pub export: Option<Arc<ExportManager>>,
     /// The bearer token cached from the most recent browser request.
@@ -72,6 +84,11 @@ impl Engine {
             amp: None,
             lyrics: None,
             export: None,
+            pm: None,
+            alac: Arc::new(AlacGate::new()),
+            vlc_gate: VlcGate::default(),
+            vlc_loads: LoadOrder::default(),
+            mv_ephemeral: Mutex::new(HashSet::new()),
             artwork_http: None,
             cached_token: Mutex::new(String::new()),
             mk_music_token: Mutex::new(String::new()),
@@ -98,6 +115,11 @@ impl Engine {
             return sf;
         }
         bad_apple_drm::session::normalize_storefront_id(&sf).to_owned()
+    }
+
+    /// `drmCapabilities`: what the DRM layer can decrypt right now (nothing without one).
+    pub fn drm_capabilities(&self) -> bad_apple_drm::state::CapabilityState {
+        self.dm.as_ref().map(|dm| dm.status().capabilities).unwrap_or_default()
     }
 
     /// `token`: the cached bearer token.
