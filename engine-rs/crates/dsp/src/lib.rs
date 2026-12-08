@@ -9,7 +9,7 @@ mod proc;
 
 #[cfg(test)]
 mod autoeq_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod cavern_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod ffmpeg_tests;

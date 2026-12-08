@@ -284,7 +284,7 @@ fn the_default_template_never_escapes_the_export_folder() {
         );
         let out = go_clean(&format!("{rooted}/{rel}"));
         assert!(
-            out == rooted || out.starts_with(&format!("{rooted}/")),
+            out == rooted || out.starts_with(&format!("{rooted}{}", std::path::MAIN_SEPARATOR)),
             "escaped the export folder: rel={rel:?} out={out:?}"
         );
     }
@@ -311,6 +311,7 @@ fn number_formats_only_zero_pad() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn output_roots_confine_exports() {
     let root = tempfile::tempdir().unwrap();
@@ -358,6 +359,7 @@ fn output_roots_confine_exports() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn enqueue_refuses_an_output_dir_outside_the_roots() {
     let m = Manager::bare(
@@ -716,6 +718,7 @@ fn tool_paths_are_names_not_commands() {
 }
 
 #[cfg(unix)]
+#[cfg(unix)]
 #[test]
 fn a_tool_file_must_be_an_ordinary_private_executable() {
     use std::os::unix::fs::{PermissionsExt, symlink};
@@ -766,6 +769,7 @@ fn a_tool_file_must_be_an_ordinary_private_executable() {
     );
 }
 
+#[cfg(unix)]
 #[cfg(unix)]
 #[test]
 fn a_group_writable_directory_is_not_trusted() {

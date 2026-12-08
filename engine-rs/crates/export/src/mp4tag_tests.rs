@@ -319,6 +319,7 @@ fn the_chunk_offsets_follow_the_new_ilst() {
     assert_eq!(b[0] as usize, m + 8);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_file_is_rewritten_in_place_and_nothing_is_left_behind() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};

@@ -19,7 +19,9 @@ use bad_apple_playback::{Manager as Playback, OpenRequest};
 
 use crate::api::ExportApi;
 use crate::ffmpeg::{FFmpegUnavailable, find_vlc_in};
-use crate::ffmpeg_tests::{art_server, fake_tool, read_log, write_file};
+use crate::ffmpeg_tests::{art_server, write_file};
+#[cfg(unix)]
+use crate::ffmpeg_tests::{fake_tool, read_log};
 use crate::job::*;
 use crate::manager::*;
 use crate::pipeline::{Song, export_audio_qualifier};
@@ -469,6 +471,7 @@ fn a_single_track_is_not_a_collection() {
 
 // ── fetchMVLyrics ──
 
+#[cfg(unix)]
 #[test]
 fn mv_lyrics_are_formatted_and_embedded() {
     let d = tempfile::tempdir().unwrap();
@@ -500,6 +503,7 @@ fn mv_lyrics_are_formatted_and_embedded() {
     assert!(gone(format!("{}.srt", s(&tmp))), "the temporary .srt must be removed");
 }
 
+#[cfg(unix)]
 #[test]
 fn mv_lyrics_tolerate_failures() {
     let d = tempfile::tempdir().unwrap();
@@ -762,6 +766,7 @@ fn a_lyrics_sidecar_is_written_next_to_the_file() {
     assert_eq!(h.phase(), Phase::Done, "{}", h.job().error);
 }
 
+#[cfg(unix)]
 #[test]
 fn post_process_converts_to_flac_or_keeps_the_m4a() {
     let d = tempfile::tempdir().unwrap();
@@ -850,6 +855,7 @@ fn flac_manager(search: &Path) -> Manager {
     m
 }
 
+#[cfg(unix)]
 #[test]
 fn flac_conversion_with_ffmpeg_only() {
     let d = tempfile::tempdir().unwrap();
@@ -876,6 +882,7 @@ fn flac_conversion_with_ffmpeg_only() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn flac_conversion_falls_back_to_m4a_when_ffmpeg_fails() {
     let d = tempfile::tempdir().unwrap();
@@ -893,13 +900,14 @@ fn flac_conversion_falls_back_to_m4a_when_ffmpeg_fails() {
     assert_eq!(content(&tmp), "alac", "the source must be untouched");
 }
 
+#[cfg(unix)]
 #[test]
 fn flac_conversion_through_vlc_then_tag() {
     let d = tempfile::tempdir().unwrap();
     let (ff, log) = fake_tool(d.path(), "ffmpeg", false);
     let vdir = tempfile::tempdir().unwrap();
     let vlc = vdir.path().join("vlc");
-    fs::write(
+    crate::ffmpeg_tests::install_script(
         &vlc,
         "#!/bin/sh\nfor a; do\n  case \"$a\" in\n    '#transcode'*) d=\"${a##*dst=}\"; d=\"${d%\\}}\"; printf rawflac > \"$d\" ;;\n  esac\ndone\n",
     )
@@ -1200,6 +1208,7 @@ fn execute_writes_a_lyrics_sidecar_for_a_song() {
     assert_eq!(content(side), "[00:00.50]la la");
 }
 
+#[cfg(unix)]
 #[test]
 fn execute_exports_a_music_video() {
     let d = tempfile::tempdir().unwrap();
@@ -1225,6 +1234,7 @@ fn execute_exports_a_music_video() {
     assert!(h.leftovers(".video").is_empty() && h.leftovers(".audio").is_empty());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_music_video_with_lyrics_embeds_them_and_writes_a_sidecar() {
     let d = tempfile::tempdir().unwrap();
@@ -1368,6 +1378,7 @@ fn execute_recovers_from_a_panic() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn video_audio_streaming_failures() {
     for (name, p, fail, wants) in [

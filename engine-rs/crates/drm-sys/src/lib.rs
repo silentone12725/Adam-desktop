@@ -11,6 +11,11 @@ mod hybris;
 pub use hybris::{AuthHandler, DecryptError, FairplayError, HybrisLib, KeyCtx, LoadError, SetupError};
 
 #[cfg(windows)]
+pub mod winpeer;
+#[cfg(windows)]
+pub mod winstats;
+
+#[cfg(windows)]
 mod winlock {
     use std::fs::File;
     use std::io;

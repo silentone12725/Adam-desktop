@@ -12,13 +12,14 @@ pub fn go_clean(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
     }
-    // A Windows drive prefix ("C:") is kept as it is.
-    let (vol, rest) =
-        if win && path.len() >= 2 && path.as_bytes()[1] == b':' && path.as_bytes()[0].is_ascii_alphabetic() {
-            (&path[..2], &path[2..])
-        } else {
-            ("", path)
-        };
+    // A Windows volume prefix is kept as it is: a drive ("C:") or a verbatim drive (`\\?\C:`, what canonicalising gives).
+    let (vol, rest) = if win && path.starts_with("\\\\?\\") && path.len() >= 6 && path.as_bytes()[5] == b':' {
+        (&path[..6], &path[6..])
+    } else if win && path.len() >= 2 && path.as_bytes()[1] == b':' && path.as_bytes()[0].is_ascii_alphabetic() {
+        (&path[..2], &path[2..])
+    } else {
+        ("", path)
+    };
     let rooted = rest.chars().next().is_some_and(is_sep);
     let mut out: Vec<&str> = Vec::new();
     for part in rest.split(is_sep) {

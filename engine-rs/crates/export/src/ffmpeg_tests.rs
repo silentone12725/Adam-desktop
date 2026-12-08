@@ -3,6 +3,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -65,9 +66,28 @@ fn ffmpeg_encoders_are_read_after_the_separator() {
     );
 }
 
+/// Writes an executable test script. A script that was just written can fail to start with ETXTBSY ("Text file
+/// busy") when another test thread forks while the write handle is open: the child holds a copy of it until it execs.
+/// So the script answers a warm-up run (`ADAM_WARMUP`) without doing anything, and this waits until it starts.
+#[cfg(unix)]
+pub(crate) fn install_script(p: &Path, text: impl AsRef<str>) -> std::io::Result<()> {
+    let text = text.as_ref();
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    fs::write(p, format!("{first}\n[ -n \"$ADAM_WARMUP\" ] && exit 0\n{rest}"))?;
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755))?;
+    for _ in 0..200 {
+        match std::process::Command::new(p).env("ADAM_WARMUP", "1").output() {
+            Err(e) if e.raw_os_error() == Some(26) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => break,
+        }
+    }
+    Ok(())
+}
+
 /// A script called `name` in a new directory. It logs its arguments, exits 1 when `fail`, and otherwise copies the first
 /// `-i` input to the last argument (`fakeTool`; the log path and the failure are baked in, not read from the environment,
 /// so tests can run side by side).
+#[cfg(unix)]
 pub(crate) fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf) {
     let log = dir.join(format!("{name}.calls.log"));
     let script = format!(
@@ -76,11 +96,12 @@ pub(crate) fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf)
         if fail { "exit 1\n" } else { "" }
     );
     let p = dir.join(name);
-    fs::write(&p, script).unwrap();
+    install_script(&p, script).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
     (s(&p), log)
 }
 
+#[cfg(unix)]
 pub(crate) fn read_log(p: &Path) -> String {
     fs::read_to_string(p).unwrap_or_default()
 }
@@ -90,11 +111,12 @@ pub(crate) fn write_file(p: &Path, content: &str) {
     fs::write(p, content).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 fn a_probe_runs_the_binary() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("ffmpeg");
-    fs::write(
+    install_script(
         &p,
         format!(
             "#!/bin/sh\ncase \"$2\" in\n-version) echo \"ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\" ;;\n-encoders) cat <<'EOF'\n{SAMPLE_ENCODERS}EOF\n;;\nesac\n"
@@ -111,11 +133,12 @@ fn a_probe_runs_the_binary() {
     assert!(enc["aac"] && enc["flac"] && !enc["libx264"], "encoders: {enc:?}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_probe_reports_a_broken_binary() {
     let script = |d: &Path, body: &str| {
         let p = d.join("ffmpeg");
-        fs::write(&p, format!("#!/bin/sh\n{body}")).unwrap();
+        install_script(&p, format!("#!/bin/sh\n{body}")).unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
         s(&p)
     };
@@ -134,6 +157,8 @@ fn a_probe_reports_a_broken_binary() {
     );
 }
 
+// Unix paths: on Windows these are not absolute.
+#[cfg(unix)]
 #[test]
 fn a_probe_refuses_what_exports_refuse() {
     assert_eq!(probe_ffmpeg(&bg(), "/nonexistent/dir/ffmpeg").error, "not found");
@@ -177,6 +202,7 @@ fn sanitize_meta_replaces_line_breaks_and_nul() {
     assert_eq!(sanitize_meta("plain ünïcode"), "plain ünïcode");
 }
 
+#[cfg(unix)]
 #[test]
 fn look_ffmpeg_and_find_vlc() {
     let d = tempfile::tempdir().unwrap();
@@ -210,6 +236,7 @@ fn look_ffmpeg_and_find_vlc() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn run_ffmpeg_builds_the_command_and_reports_failure() {
     let d = tempfile::tempdir().unwrap();
@@ -284,6 +311,7 @@ fn run_ffmpeg_builds_the_command_and_reports_failure() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn tag_flac_mux_and_subtitle_commands() {
     let d = tempfile::tempdir().unwrap();
@@ -330,6 +358,7 @@ fn tag_flac_mux_and_subtitle_commands() {
     assert!(tag_flac(&bg(), &bad, &s(&raw), "", &s(&out), &TrackMeta::default()).is_err());
 }
 
+#[cfg(unix)]
 #[test]
 fn run_vlc_to_flac_escapes_the_destination() {
     let d = tempfile::tempdir().unwrap();

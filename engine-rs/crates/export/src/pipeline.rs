@@ -213,7 +213,7 @@ impl Manager {
         let out_path = go_clean(&format!("{}/{rel_path}", req.output_dir));
         // Path traversal guard: the final path must be inside the output directory.
         let clean_dir = go_clean(&req.output_dir);
-        if !out_path.starts_with(&format!("{clean_dir}/")) {
+        if !out_path.starts_with(&format!("{clean_dir}{}", std::path::MAIN_SEPARATOR)) {
             self.fail(id, "filename template escapes output directory");
             return;
         }
@@ -466,7 +466,10 @@ impl Manager {
             self.fail(id, &format!("mkdir {dir}: {e}"));
             return None;
         }
-        let tmp_path = format!("{dir}/.{id}.am-export.tmp");
+        let tmp_path = Path::new(&dir)
+            .join(format!(".{id}.am-export.tmp"))
+            .to_string_lossy()
+            .into_owned();
 
         // Prefer bytes playback already fetched: the committed cache, then the tail of an in-progress playback
         // download, and only then the network.
@@ -522,7 +525,7 @@ impl Manager {
                 Ok(f) => f,
                 Err(e) => {
                     pm.release(&sess.id);
-                    self.fail(id, &format!("create temp: {e}"));
+                    self.fail(id, &format!("create temp {tmp_path}: {e}"));
                     return None;
                 }
             };
