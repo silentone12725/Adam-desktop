@@ -548,7 +548,25 @@ fn start_session_from(e: &Arc<Engine>, id: &str, asset_id: &str, start_sec: f64)
 /// `directSeekEnabled`: whether fragment-level seeks may be used for this request. `ADAM_MV_DIRECT_SEEK=0` disables them
 /// globally; `?direct=0` disables one request (the player sets it after its own validation of the direct output failed).
 fn direct_seek_enabled(r: &Request) -> bool {
-    std::env::var("ADAM_MV_DIRECT_SEEK").as_deref() != Ok("0") && r.query("direct") != "0"
+    direct_seek_enabled_with(r, std::env::var("ADAM_MV_DIRECT_SEEK").ok().as_deref())
+}
+
+/// [`direct_seek_enabled`] over the value of `ADAM_MV_DIRECT_SEEK`.
+fn direct_seek_enabled_with(r: &Request, env: Option<&str>) -> bool {
+    env != Some("0") && r.query("direct") != "0"
+}
+
+/// `installReleaseHook`: frees a session's server-side resources however the session ends. `DELETE /playback/{id}` does this
+/// itself; a session that simply expires, or whose client vanished, would otherwise leave its producers running and its cache
+/// file pinned.
+pub fn install_release_hook(e: &Arc<Engine>) {
+    let Some(pm) = &e.pm else { return };
+    let w = Arc::downgrade(e);
+    pm.set_release_hook(move |id| {
+        if let Some(e) = w.upgrade() {
+            stop_session(&e, id);
+        }
+    });
 }
 
 /// `vsegCodecIsCopyable`: the stream's video can be handed to the browser as is. The FFmpeg path stream-copies H.264 and
@@ -1218,5 +1236,446 @@ mod tests {
         assert_eq!(got, b"23456789");
         pc();
         pc(); // idempotent: a second cancel must not drop another reference
+    }
+
+    // ── the handlers against producers seeded with output that is already on disk ──
+
+    use crate::testutil::{DirectFixture, FakeVideoProvider, FakeVideoSource, Rig, body_of, direct_fixture, rig, song};
+    use std::sync::atomic::AtomicI32;
+
+    fn video_rig(fx: &DirectFixture, direct_ok: bool) -> (Rig, String) {
+        let r = rig(FakeVideoProvider(Arc::new(FakeVideoSource {
+            fx: fx.clone(),
+            direct_ok,
+        })));
+        install_release_hook(&r.e);
+        let id = r.open_video("mv-test").id.clone();
+        (r, id)
+    }
+
+    /// Installs a producer whose output is already on disk, so the HTTP handlers can be exercised without starting FFmpeg.
+    /// With `finish` set the producer counts as done (a clean end, or failed when `perr` is set).
+    fn seed(
+        r: &Rig,
+        id: &str,
+        asset: &str,
+        fx: &DirectFixture,
+        finish: bool,
+        perr: Option<&str>,
+    ) -> (Arc<VsegSession>, Arc<AtomicI32>) {
+        let spw =
+            r.e.disk_cache
+                .as_ref()
+                .expect("cache")
+                .begin_streaming_put(asset, "mv-vseg")
+                .expect("put")
+                .expect("writer");
+        let idx = MvLiveIndex::new();
+        let put = |b: &[u8]| {
+            spw.write(b).expect("write");
+            idx.write(b);
+        };
+        put(&fx.init);
+        for f in &fx.frags {
+            put(f);
+        }
+        let cancelled = Arc::new(AtomicI32::new(0));
+        let c2 = cancelled.clone();
+        let vs = Arc::new(VsegSession {
+            spw: spw.clone(),
+            idx,
+            cancel_fn: Box::new(move || {
+                c2.fetch_add(1, Ordering::SeqCst);
+            }),
+            ephemeral: false,
+            direct: false,
+            fin: RwLock::default(),
+        });
+        if finish {
+            vs.idx.finalize(spw.written());
+            vs.finish(perr.map(str::to_owned));
+        }
+        let state = Arc::new(VsegState::default());
+        {
+            let mut g = state.lock();
+            g.base = Some(vs.clone());
+            g.active = Some(vs.clone());
+        }
+        r.e.vseg_states.lock().expect("lock").insert(id.to_owned(), state);
+        (vs, cancelled)
+    }
+
+    fn vget(r: &Rig, id: &str, tail: &str) -> crate::app::Response {
+        r.call("GET", &format!("/api/v1/playback/{id}{tail}"), "")
+    }
+
+    #[test]
+    fn the_init_segment_is_served() {
+        let fx = direct_fixture(3);
+        let (r, id) = video_rig(&fx, false);
+        seed(&r, &id, "mv-test", &fx, true, None);
+        let resp = vget(&r, &id, "/vseg/init");
+        assert_eq!((resp.status, resp.get("Content-Type")), (200, Some("video/mp4")));
+        assert_eq!(body_of(resp), fx.init);
+    }
+
+    #[test]
+    fn init_when_the_producer_failed_or_ended_empty() {
+        let (r, id) = video_rig(&direct_fixture(1), false);
+        let nothing = DirectFixture {
+            init: Vec::new(),
+            frags: Vec::new(),
+        };
+        let (vs, _) = seed(&r, &id, "mv-test", &nothing, false, None);
+        {
+            let mut f = vs.fin.write().expect("lock");
+            f.done = true;
+            f.err = Some("ffmpeg exited".into());
+        }
+        assert_eq!(vget(&r, &id, "/vseg/init").status, 500, "a failed producer");
+        vs.fin.write().expect("lock").err = None;
+        let resp = vget(&r, &id, "/vseg/init");
+        assert_eq!(resp.status, 404, "a stream that ended with no init");
+        assert!(String::from_utf8_lossy(resp.bytes()).contains("without init"));
+    }
+
+    #[test]
+    fn init_stops_waiting_when_the_client_leaves() {
+        let fx = direct_fixture(1);
+        let (r, id) = video_rig(&fx, false);
+        // Nothing written and never finishing: a session with an empty file.
+        let spw =
+            r.e.disk_cache
+                .as_ref()
+                .expect("cache")
+                .begin_streaming_put("mv-test", "mv-vseg")
+                .expect("put")
+                .expect("writer");
+        let vs = Arc::new(VsegSession {
+            spw,
+            idx: MvLiveIndex::new(),
+            cancel_fn: Box::new(|| {}),
+            ephemeral: false,
+            direct: false,
+            fin: RwLock::default(),
+        });
+        let state = Arc::new(VsegState::default());
+        {
+            let mut g = state.lock();
+            g.base = Some(vs.clone());
+            g.active = Some(vs);
+        }
+        r.e.vseg_states.lock().expect("lock").insert(id.clone(), state);
+        let (ctx, cancel) = Context::background().with_cancel();
+        let mut req = crate::app::test_request("GET", &format!("/api/v1/playback/{id}/vseg/init"), "127.0.0.1:20025");
+        req.ctx = ctx;
+        let app = Arc::new(r.app);
+        let a2 = app.clone();
+        let h = std::thread::spawn(move || a2.handle(req));
+        std::thread::sleep(Duration::from_millis(50));
+        cancel.cancel();
+        let t0 = Instant::now();
+        h.join().expect("thread");
+        assert!(
+            t0.elapsed() < Duration::from_secs(2),
+            "the init handler kept waiting after its client went away"
+        );
+    }
+
+    #[test]
+    fn segments_are_served_by_index_and_bounds_are_checked() {
+        let fx = direct_fixture(3);
+        let (r, id) = video_rig(&fx, false);
+        seed(&r, &id, "mv-test", &fx, true, None);
+        for (i, frag) in fx.frags.iter().enumerate() {
+            let resp = vget(&r, &id, &format!("/vseg/seg/{i}"));
+            assert_eq!(resp.status, 200, "segment {i}");
+            assert_eq!(&body_of(resp), frag, "segment {i}");
+        }
+        assert_eq!(vget(&r, &id, "/vseg/seg/3").status, 404, "past the last fragment");
+        for bad in ["abc", "-1", "1.5"] {
+            assert_eq!(vget(&r, &id, &format!("/vseg/seg/{bad}")).status, 400, "index {bad:?}");
+        }
+        assert_eq!(
+            vget(&r, &id, "/vseg/seg/").status,
+            404,
+            "the route needs a segment number"
+        );
+    }
+
+    #[test]
+    fn the_segment_of_a_failed_producer_is_an_error() {
+        let fx = direct_fixture(1);
+        let (r, id) = video_rig(&fx, false);
+        seed(
+            &r,
+            &id,
+            "mv-test",
+            &DirectFixture {
+                init: Vec::new(),
+                frags: Vec::new(),
+            },
+            true,
+            Some("boom"),
+        );
+        assert_eq!(vget(&r, &id, "/vseg/seg/0").status, 500);
+    }
+
+    #[test]
+    fn the_handlers_require_a_video_session() {
+        let r = rig(song(""));
+        let sess = r.open("audio-only");
+        for tail in ["/vseg/init", "/vseg/seg/0", "/vseg/manifest", "/vseg/seek?t=1"] {
+            let resp = vget(&r, &sess.id, tail);
+            assert_eq!(resp.status, 404, "{tail}");
+            assert!(
+                String::from_utf8_lossy(resp.bytes()).contains("no video stream"),
+                "{tail}"
+            );
+            assert_eq!(vget(&r, "nope", tail).status, 404, "{tail} on an unknown session");
+        }
+    }
+
+    #[test]
+    fn the_manifest() {
+        let fx = direct_fixture(3);
+        let (r, id) = video_rig(&fx, false);
+        let m = |r: &Rig| -> serde_json::Value {
+            serde_json::from_slice(vget(r, &id, "/vseg/manifest").bytes()).expect("json")
+        };
+        let empty = m(&r);
+        assert_eq!(
+            (empty["frags"].clone(), empty["done"].clone(), empty["err"].clone()),
+            (serde_json::json!([]), false.into(), false.into())
+        );
+        let (vs, _) = seed(&r, &id, "mv-test", &fx, true, None);
+        let out = m(&r);
+        assert_eq!(out["frags"].as_array().map(Vec::len), Some(3));
+        assert_eq!((out["done"].clone(), out["err"].clone()), (true.into(), false.into()));
+        assert!(out["timescale"].as_u64().unwrap_or(0) > 0);
+        vs.fin.write().expect("lock").err = Some("late failure".into());
+        assert_eq!(m(&r)["err"], true, "a failed producer is reported as err:true");
+    }
+
+    #[test]
+    fn seek_validation_and_an_instant_seek_from_base() {
+        let fx = direct_fixture(4);
+        let (r, id) = video_rig(&fx, false);
+        for bad in ["", "abc", "-1", "NaN", "Inf", "-Inf"] {
+            assert_eq!(vget(&r, &id, &format!("/vseg/seek?t={bad}")).status, 400, "t={bad:?}");
+        }
+        seed(&r, &id, "mv-test", &fx, true, None);
+        let resp = vget(&r, &id, "/vseg/seek?t=0.5");
+        assert_eq!(resp.status, 200, "{}", String::from_utf8_lossy(resp.bytes()));
+        let v: serde_json::Value = serde_json::from_slice(resp.bytes()).expect("json");
+        assert_eq!((v["n"].clone(), v["reinit"].clone()), (0.into(), false.into()), "{v}");
+    }
+
+    #[test]
+    fn a_stop_cancels_the_producers_and_forgets_the_state() {
+        let fx = direct_fixture(1);
+        let (r, id) = video_rig(&fx, false);
+        let (vs, cancelled) = seed(&r, &id, "mv-test", &fx, false, None);
+        let c2 = cancelled.clone();
+        let seek = Arc::new(VsegSession {
+            spw: vs.spw.clone(),
+            idx: MvLiveIndex::new(),
+            cancel_fn: Box::new(move || {
+                c2.fetch_add(10, Ordering::SeqCst);
+            }),
+            ephemeral: false,
+            direct: false,
+            fin: RwLock::default(),
+        });
+        state_for(&r.e, &id).expect("state").lock().active = Some(seek);
+        assert_eq!(r.call("DELETE", &format!("/api/v1/playback/{id}/vseg"), "").status, 204);
+        assert_eq!(
+            cancelled.load(Ordering::SeqCst),
+            11,
+            "both the base (1) and the active seek (10) producer are cancelled"
+        );
+        assert!(state_for(&r.e, &id).is_none(), "the vseg state survived a stop");
+        assert_eq!(
+            r.call("DELETE", &format!("/api/v1/playback/{id}/vseg"), "").status,
+            204,
+            "stopping twice"
+        );
+    }
+
+    #[test]
+    fn setting_the_active_producer_replaces_only_seek_producers() {
+        let fx = direct_fixture(1);
+        let (r, id) = video_rig(&fx, false);
+        let (_, base_cancelled) = seed(&r, &id, "mv-test", &fx, false, None);
+        let counter = |n: &Arc<AtomicI32>| {
+            let n = n.clone();
+            Box::new(move || {
+                n.fetch_add(1, Ordering::SeqCst);
+            }) as Box<dyn Fn() + Send + Sync>
+        };
+        let spw =
+            r.e.disk_cache
+                .as_ref()
+                .expect("cache")
+                .begin_streaming_put("other", "q")
+                .expect("put")
+                .expect("writer");
+        let make = |n: &Arc<AtomicI32>| {
+            Arc::new(VsegSession {
+                spw: spw.clone(),
+                idx: MvLiveIndex::new(),
+                cancel_fn: counter(n),
+                ephemeral: false,
+                direct: false,
+                fin: RwLock::default(),
+            })
+        };
+        let (c1, c2) = (Arc::new(AtomicI32::new(0)), Arc::new(AtomicI32::new(0)));
+        let (first, second) = (make(&c1), make(&c2));
+        set_active(&r.e, &id, &first);
+        set_active(&r.e, &id, &second);
+        assert_eq!(
+            base_cancelled.load(Ordering::SeqCst),
+            0,
+            "replacing the active producer cancelled the base producer"
+        );
+        assert_eq!(
+            (c1.load(Ordering::SeqCst), c2.load(Ordering::SeqCst)),
+            (1, 0),
+            "seek producers cancelled: first 1, second 0"
+        );
+        // A session with no state yet gets one, with the seek producer active and not cancelled.
+        set_active(&r.e, "fresh", &second);
+        assert_eq!(c2.load(Ordering::SeqCst), 0);
+        assert!(
+            state_for(&r.e, "fresh").is_some(),
+            "installing the first producer lost it"
+        );
+        spw.discard();
+    }
+
+    #[test]
+    fn a_setup_failure_marks_the_session_failed_and_discards_the_file() {
+        let fx = direct_fixture(1);
+        let (r, _) = video_rig(&fx, false);
+        let dc = r.e.disk_cache.clone().expect("cache");
+        let spw = dc
+            .begin_streaming_put("finish-err", "mv-vseg")
+            .expect("put")
+            .expect("writer");
+        let vs = Arc::new(VsegSession {
+            spw,
+            idx: MvLiveIndex::new(),
+            cancel_fn: Box::new(|| {}),
+            ephemeral: false,
+            direct: false,
+            fin: RwLock::default(),
+        });
+        finish_with_err("x", &vs, "ffmpeg start: not found".into());
+        let (done, err) = vs.state();
+        assert!(done && err.is_some(), "session not marked failed");
+        assert!(
+            dc.path("finish-err", "mv-vseg").is_none(),
+            "a failed producer left a committed cache file"
+        );
+    }
+
+    #[test]
+    fn a_video_seek_on_a_session_with_no_video_stream_is_refused() {
+        let r = rig(song(""));
+        let sess = r.open("audio-only-seek");
+        assert!(start_session_from(&r.e, &sess.id, &sess.asset_id, 5.0).is_err());
+    }
+
+    #[test]
+    fn loading_a_missing_cached_seek_fails() {
+        let fx = direct_fixture(1);
+        let (r, _) = video_rig(&fx, false);
+        assert!(load_cached_seek(&r.e, "never-cached", "mv-vseg-seek-1.000").is_err());
+    }
+
+    // ── fragment-level seeks ──
+
+    #[test]
+    fn a_direct_seek_serves_fragments_without_ffmpeg() {
+        let fx = direct_fixture(6);
+        let (r, id) = video_rig(&fx, true);
+        let resp = vget(&r, &id, "/vseg/seek?t=2.4");
+        assert_eq!(resp.status, 200, "{}", String::from_utf8_lossy(resp.bytes()));
+        let v: serde_json::Value = serde_json::from_slice(resp.bytes()).expect("json");
+        assert_eq!(
+            (
+                v["direct"].clone(),
+                v["n"].clone(),
+                v["t"].clone(),
+                v["tsOffset"].clone(),
+                v["reinit"].clone()
+            ),
+            (true.into(), 0.into(), 2.into(), (-10).into(), true.into()),
+            "{v}"
+        );
+        assert_eq!(body_of(vget(&r, &id, "/vseg/init")), fx.init, "the decrypted init");
+        for i in 0..4 {
+            // fragments 2..5 of the fixture
+            let got = vget(&r, &id, &format!("/vseg/seg/{i}"));
+            assert_eq!(got.status, 200, "seg/{i}");
+            assert_eq!(body_of(got), fx.frags[2 + i], "seg/{i}");
+        }
+        assert_eq!(
+            vget(&r, &id, "/vseg/seg/4").status,
+            404,
+            "past the end is the player's end-of-stream signal"
+        );
+        // A second direct seek keeps the init kind: no re-append needed.
+        let again: serde_json::Value = serde_json::from_slice(vget(&r, &id, "/vseg/seek?t=4.1").bytes()).expect("json");
+        assert_eq!(
+            (again["direct"].clone(), again["reinit"].clone(), again["t"].clone()),
+            (true.into(), false.into(), 4.into()),
+            "{again}"
+        );
+        assert_eq!(
+            body_of(vget(&r, &id, "/vseg/seg/0")),
+            fx.frags[4],
+            "the second direct session starts at fragment 4"
+        );
+    }
+
+    #[test]
+    fn direct_seeks_can_be_disabled_by_request_or_environment() {
+        let q = |t: &str| {
+            let (p, qs) = t.split_once('?').unwrap_or((t, ""));
+            let mut r = crate::app::test_request("GET", p, "h");
+            r.raw_query = qs.to_owned();
+            r
+        };
+        assert!(direct_seek_enabled_with(&q("/seek?t=1"), None), "on by default");
+        assert!(
+            !direct_seek_enabled_with(&q("/seek?t=1&direct=0"), None),
+            "?direct=0 disables it for the request"
+        );
+        assert!(
+            !direct_seek_enabled_with(&q("/seek?t=1"), Some("0")),
+            "ADAM_MV_DIRECT_SEEK=0 disables it"
+        );
+        assert!(direct_seek_enabled_with(&q("/seek?t=1"), Some("1")));
+    }
+
+    #[test]
+    fn a_failed_direct_plan_is_reported_so_the_handler_can_fall_back() {
+        let fx = direct_fixture(3);
+        let (r, id) = video_rig(&fx, false);
+        assert!(start_session_direct(&r.e, &id, "mv-test", 1.0).is_err());
+    }
+
+    /// A session that goes away without a DELETE (expiry, reaper) must still stop its vseg producers: they otherwise run on,
+    /// and pin the cache file, until the process exits.
+    #[test]
+    fn releasing_a_session_stops_its_vseg_producers() {
+        let fx = direct_fixture(4);
+        let (r, id) = video_rig(&fx, true);
+        assert_eq!(vget(&r, &id, "/vseg/seek?t=1").status, 200);
+        assert!(state_for(&r.e, &id).is_some(), "no vseg state after a seek");
+        r.e.pm.as_ref().expect("pm").release(&id); // what the reaper does for an expired session
+        assert!(state_for(&r.e, &id).is_none(), "vseg state survived the session");
     }
 }

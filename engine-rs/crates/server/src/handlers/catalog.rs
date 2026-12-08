@@ -163,11 +163,14 @@ mod tests {
     use std::io::Cursor;
     use std::sync::Mutex;
 
+    /// A request as recorded: its URL and headers.
+    type Seen = (String, Vec<(String, String)>);
+
     /// Answers every request with `status` and `body`, and remembers the last request.
     struct FakeApple {
         status: u16,
         body: &'static str,
-        seen: Mutex<Option<(String, Vec<(String, String)>)>>,
+        seen: Mutex<Option<Seen>>,
     }
 
     /// Shares the recorder with the client the engine owns.

@@ -171,9 +171,21 @@ fn precache_starts_a_background_download() {
 }
 
 #[test]
-fn audio_for_unknown_sessions() {
-    let r = rig(song(""));
-    assert_eq!(r.call("GET", "/api/v1/playback/nope/audio", "").status, 404);
+fn audio_for_unknown_and_video_only_sessions() {
+    use crate::testutil::{FakeVideoProvider, FakeVideoSource, direct_fixture};
+    let r = rig(FakeVideoProvider(Arc::new(FakeVideoSource {
+        fx: direct_fixture(1),
+        direct_ok: false,
+    })));
+    assert_eq!(
+        r.call("GET", "/api/v1/playback/nope/audio", "").status,
+        404,
+        "unknown session"
+    );
+    let sess = r.open_video("vid-1");
+    let resp = r.call("GET", &format!("/api/v1/playback/{}/audio", sess.id), "");
+    assert_eq!(resp.status, 404, "video-only session");
+    assert!(String::from_utf8_lossy(resp.bytes()).contains("no audio stream"));
 }
 
 #[test]

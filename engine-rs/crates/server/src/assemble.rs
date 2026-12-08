@@ -262,16 +262,6 @@ impl ApiServer {
                 acct,
             );
             let pm = PlaybackManager::new_with_provider(provider);
-            {
-                let w = weak.clone();
-                // Frees a session's server-side resources however the session ends: a session that simply expires, or whose
-                // client vanished, would otherwise leave its producers running and its cache file pinned.
-                pm.set_release_hook(move |id| {
-                    if let Some(e) = w.upgrade() {
-                        crate::handlers::vseg::stop_session(&e, id);
-                    }
-                });
-            }
             e.pm = Some(pm.clone());
 
             // The prefetch scheduler resolves credentials at submit time, so token rotations are picked up.
@@ -355,6 +345,7 @@ impl ApiServer {
             e
         });
 
+        crate::handlers::vseg::install_release_hook(&engine);
         let mut app = App::new(port);
         app.api_token = std::env::var("ADAM_API_TOKEN").unwrap_or_default();
         app.allow_local_origins = std::env::var("ADAM_ALLOW_LOCAL_ORIGINS").as_deref() == Ok("1");

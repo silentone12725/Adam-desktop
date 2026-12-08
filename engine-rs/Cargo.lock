@@ -275,6 +275,7 @@ dependencies = [
  "bad-apple-http",
  "bad-apple-library",
  "bad-apple-lyrics",
+ "bad-apple-mp4",
  "bad-apple-playback",
  "bad-apple-prefetch",
  "bad-apple-streams",

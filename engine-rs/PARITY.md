@@ -22,7 +22,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 218 | 23 | 153 | 40 | 2 |
+| engine/cmd | 218 | 3 | 173 | 40 | 2 |
 | engine/core/apple | 38 | 0 | 30 | 8 | 0 |
 | engine/core/archtest | 13 | 0 | 11 | 2 | 0 |
 | engine/core/autoeq | 17 | 0 | 17 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1072 | 29 | 784 | 247 | 12 |
+| **all** | 1072 | 9 | 804 | 247 | 12 |
 
 ## Ledger
 
@@ -74,7 +74,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestArtworkSizeClamp_InRange | Test | engine/cmd/http_middleware_test.go:114 | sizes in range are unchanged | covered-by-another-test | handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped |  |
 | engine/cmd | TestAudioCacheMissFailureBeforeAnyByteIsABadGatewayAndCachesNothing | Test | engine/cmd/handlers_session_test.go:346 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_cache_miss_failure_before_any_byte_is_a_bad_gateway_and_caches_nothing |  |
 | engine/cmd | TestAudioCacheMissStreamsWhileCachingThenReplaysFromCache | Test | engine/cmd/handlers_session_test.go:321 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_cache_miss_streams_while_caching_then_replays_from_cache |  |
-| engine/cmd | TestAudioForUnknownAndVideoOnlySessions | Test | engine/cmd/handlers_session_test.go:282 |  | open |  |  |
+| engine/cmd | TestAudioForUnknownAndVideoOnlySessions | Test | engine/cmd/handlers_session_test.go:282 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_for_unknown_and_video_only_sessions |  |
 | engine/cmd | TestAudioServesACommittedCacheFileWithRanges | Test | engine/cmd/handlers_session_test.go:293 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_serves_a_committed_cache_file_with_ranges |  |
 | engine/cmd | TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached | Test | engine/cmd/handlers_session_test.go:359 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_while_another_session_is_caching_the_same_track_streams_uncached |  |
 | engine/cmd | TestCORSGuard | Test | engine/cmd/cors_guard_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::the_cors_guard |  |
@@ -112,8 +112,8 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestDiagnosticsHandlerIsAJSONGet | Test | engine/cmd/diagnostics_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::the_diagnostics_handler_is_a_json_get_that_ignores_the_query |  |
 | engine/cmd | TestDiagnosticsLeaksNoPathsOrProbeErrors | Test | engine/cmd/diagnostics_test.go:45 | Nothing from the probe except the version and encoder booleans may reach the body, and no path-shaped value. | ported | handlers::system::tests::diagnostics_leak_no_paths_or_probe_errors |  |
 | engine/cmd | TestDiagnosticsWithMissingRuntimeInfo | Test | engine/cmd/diagnostics_test.go:28 | A bare server (no DRM, cache, VLC) must still answer, with the optional sections omitted. | ported | handlers::system::tests::diagnostics_survive_missing_runtime_info |  |
-| engine/cmd | TestDirectSeekDisabledByRequestOrEnv | Test | engine/cmd/vseg_direct_test.go:207 |  | open |  |  |
-| engine/cmd | TestDirectSeekServesFragmentsWithoutFFmpeg | Test | engine/cmd/vseg_direct_test.go:142 |  | open |  |  |
+| engine/cmd | TestDirectSeekDisabledByRequestOrEnv | Test | engine/cmd/vseg_direct_test.go:207 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::direct_seeks_can_be_disabled_by_request_or_environment |  |
+| engine/cmd | TestDirectSeekServesFragmentsWithoutFFmpeg | Test | engine/cmd/vseg_direct_test.go:142 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_direct_seek_serves_fragments_without_ffmpeg |  |
 | engine/cmd | TestDiskAudioCache_TailErrorsOnDiscard | Test | engine/cmd/export_cache_test.go:59 | behaviour ported from the Go test into the named Rust test | ported | adapters::tests::a_tail_errors_when_the_producer_discards |  |
 | engine/cmd | TestDiskAudioCache_TailOnlyWhileStreaming | Test | engine/cmd/export_cache_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | adapters::tests::a_tail_exists_only_while_a_playback_download_is_running |  |
 | engine/cmd | TestDowngradeExportCapabilities | Test | engine/cmd/handlers_export_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | handlers::export::tests::downgrade_export_capabilities_table |  |
@@ -186,7 +186,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLifecycle_OnFairPlayReadySetsTimestamp | Test | engine/cmd/lifecycle_test.go:64 | ready sets the timestamp to now | covered-by-another-test | lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after |  |
 | engine/cmd | TestListenerAdmitsOwnUserAndDropsOthers | Test | engine/cmd/peercred_test.go:48 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::the_listener_admits_its_own_user_and_drops_others |  |
 | engine/cmd | TestListenerClosesRefusedConnections | Test | engine/cmd/peercred_test.go:88 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::a_refused_connection_is_closed |  |
-| engine/cmd | TestLoadCachedSeekOfAMissingEntryFails | Test | engine/cmd/handlers_vseg_state_test.go:318 |  | open |  |  |
+| engine/cmd | TestLoadCachedSeekOfAMissingEntryFails | Test | engine/cmd/handlers_vseg_state_test.go:318 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::loading_a_missing_cached_seek_fails |  |
 | engine/cmd | TestLoadConfig | Test | engine/cmd/handlers_misc_test.go:396 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::load_config_reports_missing_and_malformed_files_and_defaults_the_storefront |  |
 | engine/cmd | TestLoadOrderNewestLoadsLast | Test | engine/cmd/vlc_load_order_test.go:37 | Loads that finish out of order must still leave the newest one playing. | ported | gates::tests::the_newest_load_goes_last |  |
 | engine/cmd | TestLoadOrderSupersedesOlderRequests | Test | engine/cmd/vlc_load_order_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::newer_loads_supersede_older_ones |  |
@@ -242,13 +242,13 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestRoutesRejectTheWrongMethod | Test | engine/cmd/route_wiring_test.go:105 | behaviour ported from the Go test into the named Rust test | ported | handlers::route_tests::routes_reject_the_wrong_method |  |
 | engine/cmd | TestRuntimeStatsIncludesSchedulerOnlyWhenPresent | Test | engine/cmd/handlers_data_test.go:535 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::runtime_stats_include_the_scheduler_only_when_present |  |
 | engine/cmd | TestScannerFlagsSecretInterpolation | Test | engine/cmd/nosecretlog_test.go:80 | behaviour ported from the Go test into the named Rust test | ported | nosecretlog::tests::the_scanner_flags_secret_interpolation |  |
-| engine/cmd | TestSessionReleaseStopsVsegProducers | Test | engine/cmd/vseg_direct_test.go:231 | A session that goes away without a DELETE (expiry, reaper) must still stop its vseg | open |  |  |
-| engine/cmd | TestSetActiveVsegSessionReplacesOnlySeekProducers | Test | engine/cmd/handlers_vseg_state_test.go:249 |  | open |  |  |
+| engine/cmd | TestSessionReleaseStopsVsegProducers | Test | engine/cmd/vseg_direct_test.go:231 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::releasing_a_session_stops_its_vseg_producers |  |
+| engine/cmd | TestSetActiveVsegSessionReplacesOnlySeekProducers | Test | engine/cmd/handlers_vseg_state_test.go:249 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::setting_the_active_producer_replaces_only_seek_producers |  |
 | engine/cmd | TestStartFailsCleanlyWhenThePortIsTaken | Test | engine/cmd/handlers_stream_test.go:340 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_fails_cleanly_when_the_port_is_taken |  |
 | engine/cmd | TestStartReleasesThePortWhenThePinnedCertCannotBePublished | Test | engine/cmd/handlers_stream_test.go:353 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_releases_the_port_when_the_pinned_cert_cannot_be_published |  |
 | engine/cmd | TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort | Test | engine/cmd/handlers_stream_test.go:292 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_serves_over_pinned_loopback_tls_and_stop_releases_the_port |  |
-| engine/cmd | TestStartVsegSessionDirectReportsPlanFailure | Test | engine/cmd/vseg_direct_test.go:221 |  | open |  |  |
-| engine/cmd | TestStartVsegSessionFromWithoutASeekableStream | Test | engine/cmd/handlers_vseg_state_test.go:310 |  | open |  |  |
+| engine/cmd | TestStartVsegSessionDirectReportsPlanFailure | Test | engine/cmd/vseg_direct_test.go:221 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_failed_direct_plan_is_reported_so_the_handler_can_fall_back |  |
+| engine/cmd | TestStartVsegSessionFromWithoutASeekableStream | Test | engine/cmd/handlers_vseg_state_test.go:310 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_video_seek_on_a_session_with_no_video_stream_is_refused |  |
 | engine/cmd | TestStatusEndpoint | Test | engine/cmd/handlers_data_test.go:551 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::the_status_endpoint |  |
 | engine/cmd | TestStopSupersedesAnOpeningLoad | Test | engine/cmd/vlc_load_order_test.go:73 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::a_stop_supersedes_an_opening_load |  |
 | engine/cmd | TestStreamingMediaNeverHangsOnAClosedContext | Test | engine/cmd/handlers_misc_test.go:492 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::streaming_media_never_hangs_on_a_closed_context |  |
@@ -264,18 +264,18 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestVLCGate | Test | engine/cmd/vlcgate_test.go:8 | only the current session may drive the player | covered-by-another-test | gates::tests::the_vlc_gate |  |
 | engine/cmd | TestVLCGateConcurrent | Test | engine/cmd/vlcgate_test.go:27 | the gate is safe to share between threads | covered-by-another-test | gates::tests::the_vlc_gate_is_safe_to_share |  |
 | engine/cmd | TestVLCSessionGateOwnership | Test | engine/cmd/handlers_misc_test.go:42 | the gate owns exactly the session it was given, never the empty id, and nothing once cleared | covered-by-another-test | gates::tests::the_vlc_gate |  |
-| engine/cmd | TestVsegCodecIsCopyable | Test | engine/cmd/vseg_direct_test.go:196 |  | open |  |  |
-| engine/cmd | TestVsegFinishWithErrMarksTheSessionFailedAndDiscardsTheFile | Test | engine/cmd/handlers_vseg_state_test.go:275 |  | open |  |  |
-| engine/cmd | TestVsegHandlersRequireAVideoSession | Test | engine/cmd/handlers_vseg_state_test.go:148 |  | open |  |  |
-| engine/cmd | TestVsegInitKindFlipsOnlyWhenTheKindChanges | Test | engine/cmd/handlers_vseg_state_test.go:294 |  | open |  |  |
-| engine/cmd | TestVsegInitServesTheInitSegment | Test | engine/cmd/handlers_vseg_state_test.go:49 |  | open |  |  |
-| engine/cmd | TestVsegInitStopsWaitingWhenTheClientLeaves | Test | engine/cmd/handlers_vseg_state_test.go:86 |  | open |  |  |
-| engine/cmd | TestVsegInitWhenTheProducerFailedOrEndedEmpty | Test | engine/cmd/handlers_vseg_state_test.go:66 |  | open |  |  |
-| engine/cmd | TestVsegManifest | Test | engine/cmd/handlers_vseg_state_test.go:163 |  | open |  |  |
-| engine/cmd | TestVsegSeekValidationAndInstantSeekFromBase | Test | engine/cmd/handlers_vseg_state_test.go:198 |  | open |  |  |
-| engine/cmd | TestVsegSegmentOfAFailedProducerIsAnError | Test | engine/cmd/handlers_vseg_state_test.go:139 |  | open |  |  |
-| engine/cmd | TestVsegSegmentsAreServedByIndexAndBoundsAreChecked | Test | engine/cmd/handlers_vseg_state_test.go:108 |  | open |  |  |
-| engine/cmd | TestVsegStopCancelsProducersAndForgetsTheState | Test | engine/cmd/handlers_vseg_state_test.go:224 |  | open |  |  |
+| engine/cmd | TestVsegCodecIsCopyable | Test | engine/cmd/vseg_direct_test.go:196 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_video_codec_is_the_first_of_the_codecs_string |  |
+| engine/cmd | TestVsegFinishWithErrMarksTheSessionFailedAndDiscardsTheFile | Test | engine/cmd/handlers_vseg_state_test.go:275 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_setup_failure_marks_the_session_failed_and_discards_the_file |  |
+| engine/cmd | TestVsegHandlersRequireAVideoSession | Test | engine/cmd/handlers_vseg_state_test.go:148 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_handlers_require_a_video_session |  |
+| engine/cmd | TestVsegInitKindFlipsOnlyWhenTheKindChanges | Test | engine/cmd/handlers_vseg_state_test.go:294 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_init_kind_reports_only_a_flip |  |
+| engine/cmd | TestVsegInitServesTheInitSegment | Test | engine/cmd/handlers_vseg_state_test.go:49 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_init_segment_is_served |  |
+| engine/cmd | TestVsegInitStopsWaitingWhenTheClientLeaves | Test | engine/cmd/handlers_vseg_state_test.go:86 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::init_stops_waiting_when_the_client_leaves |  |
+| engine/cmd | TestVsegInitWhenTheProducerFailedOrEndedEmpty | Test | engine/cmd/handlers_vseg_state_test.go:66 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::init_when_the_producer_failed_or_ended_empty |  |
+| engine/cmd | TestVsegManifest | Test | engine/cmd/handlers_vseg_state_test.go:163 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_manifest |  |
+| engine/cmd | TestVsegSeekValidationAndInstantSeekFromBase | Test | engine/cmd/handlers_vseg_state_test.go:198 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::seek_validation_and_an_instant_seek_from_base |  |
+| engine/cmd | TestVsegSegmentOfAFailedProducerIsAnError | Test | engine/cmd/handlers_vseg_state_test.go:139 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::the_segment_of_a_failed_producer_is_an_error |  |
+| engine/cmd | TestVsegSegmentsAreServedByIndexAndBoundsAreChecked | Test | engine/cmd/handlers_vseg_state_test.go:108 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::segments_are_served_by_index_and_bounds_are_checked |  |
+| engine/cmd | TestVsegStopCancelsProducersAndForgetsTheState | Test | engine/cmd/handlers_vseg_state_test.go:224 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_stop_cancels_the_producers_and_forgets_the_state |  |
 | engine/cmd | TestWaitForGrowth | Test | engine/cmd/vseg_wait_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::waiting_for_growth_ends_with_the_client_and_wakes_on_new_bytes |  |
 | engine/cmd | TestWiredRoutesAreTheRecordedAPIRoutes | Test | engine/cmd/routes_test.go:87 | the registered routes are the recorded API routes, no more and no fewer | covered-by-another-test | handlers::inventory_tests::the_routes_are_the_go_inventory_exactly |  |
 | engine/core/apple | TestAudioFormatFields | Test | engine/core/apple/provider_http_test.go:43 |  | ported | tests::small_helpers |  |

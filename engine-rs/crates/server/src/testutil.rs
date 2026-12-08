@@ -366,3 +366,171 @@ pub async fn http1(addr: SocketAddr, der: &[u8], raw: &str) -> String {
     let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out)).await;
     String::from_utf8_lossy(&out).into_owned()
 }
+
+// ── a video session for the vseg tests ──
+
+use bad_apple_core::pipeline::{DirectInfo, DirectSeekable, SeekableSource, Stage};
+use bad_apple_mp4::{Fragment, InitSegment, SYNC_SAMPLE_FLAGS, Sample};
+
+/// A clear fMP4 on a raw timeline offset by 10 s from the playlist's.
+#[derive(Clone)]
+pub struct DirectFixture {
+    pub init: Vec<u8>,
+    /// moof+mdat, one second each; `frags[i]` starts at raw 10+i.
+    pub frags: Vec<Vec<u8>>,
+}
+
+pub fn direct_fixture(n: usize) -> DirectFixture {
+    let mut init = InitSegment::create_empty();
+    init.add_empty_track(24, "video", "und");
+    let init = init.encode_to_vec().expect("init");
+    let frags = (0..n)
+        .map(|i| {
+            let mut f = Fragment::create(i as u32 + 1, 1);
+            f.add_full_sample(
+                Sample {
+                    flags: SYNC_SAMPLE_FLAGS,
+                    dur: 24,
+                    size: 6000,
+                    composition_time_offset: 0,
+                },
+                (10 + i as u64) * 24,
+                &vec![i as u8 + 1; 6000],
+            );
+            f.encode_to_vec().expect("fragment")
+        })
+        .collect();
+    DirectFixture { init, frags }
+}
+
+/// A video source over a fixture. With `direct_ok` it also plans fragment-level seeks.
+pub struct FakeVideoSource {
+    pub fx: DirectFixture,
+    pub direct_ok: bool,
+}
+
+struct FromSource {
+    fx: DirectFixture,
+    from: usize,
+}
+
+impl Source for FromSource {
+    fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+        ctx.check()?;
+        w.write_all(&self.fx.init)?;
+        for fr in &self.fx.frags[self.from..] {
+            w.write_all(fr)?;
+        }
+        Ok(())
+    }
+}
+
+impl Source for FakeVideoSource {
+    fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+        FromSource {
+            fx: self.fx.clone(),
+            from: 0,
+        }
+        .stream(ctx, w)
+    }
+
+    fn as_seekable(&self) -> Option<&dyn SeekableSource> {
+        Some(self)
+    }
+}
+
+impl SeekableSource for FakeVideoSource {
+    fn source_from(&self, start_sec: f64) -> (Arc<dyn Source>, f64) {
+        let from = (start_sec as usize).min(self.fx.frags.len());
+        (
+            Arc::new(FromSource {
+                fx: self.fx.clone(),
+                from,
+            }),
+            from as f64,
+        )
+    }
+
+    fn as_direct(&self) -> Option<&dyn DirectSeekable> {
+        Some(self)
+    }
+}
+
+impl DirectSeekable for FakeVideoSource {
+    fn direct_source_from(&self, _: &Context, start_sec: f64) -> Result<(Arc<dyn Source>, DirectInfo)> {
+        if !self.direct_ok {
+            return Err(anyhow!("unexpected EOF"));
+        }
+        let from = (start_sec as usize).min(self.fx.frags.len());
+        Ok((
+            Arc::new(FromSource {
+                fx: self.fx.clone(),
+                from,
+            }),
+            DirectInfo {
+                start_sec: from as f64,
+                ts_offset: -10.0,
+            },
+        ))
+    }
+}
+
+struct IdentityStage;
+
+impl Stage for IdentityStage {
+    fn process(&self, _: &Context, r: &mut dyn std::io::Read, w: &mut dyn Write) -> Result<()> {
+        std::io::copy(r, w)?;
+        Ok(())
+    }
+}
+
+/// Opens a music-video session (kind "mv", one H.264 video track) over a [`FakeVideoSource`].
+pub struct FakeVideoProvider(pub Arc<FakeVideoSource>);
+
+impl Provider for FakeVideoProvider {
+    fn open(&self, _: &Context, _: &MediaOpen) -> Result<MediaSession> {
+        let src = self.0.clone();
+        Ok(MediaSession {
+            kind: "mv".into(),
+            tracks: vec![Track {
+                kind: StreamKind::Video,
+                codec: Codec::H264,
+                codec_string: "avc1.640028".into(),
+                sample_rate: 0,
+                bit_depth: 0,
+                bit_rate: 0,
+                channel_count: 0,
+                codec_mime_type: String::new(),
+                spatial_audio: String::new(),
+                open: Arc::new(move |_| {
+                    Ok(Stream {
+                        kind: StreamKind::Video,
+                        codec: Codec::H264,
+                        stages: vec![Arc::new(IdentityStage)],
+                        ..Stream::new(src.clone())
+                    })
+                }),
+            }],
+            ..Default::default()
+        })
+    }
+}
+
+impl Rig {
+    /// Opens a video session straight on the manager.
+    pub fn open_video(&self, asset: &str) -> Arc<bad_apple_playback::Session> {
+        self.e
+            .pm
+            .as_ref()
+            .expect("pm")
+            .open(
+                &Context::background(),
+                &bad_apple_playback::OpenRequest {
+                    asset_id: asset.into(),
+                    video: true,
+                    ..Default::default()
+                },
+            )
+            .expect("open")
+    }
+}

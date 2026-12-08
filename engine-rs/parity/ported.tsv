@@ -591,3 +591,23 @@ engine/cmd	TestWaitForGrowth	ported	handlers::vseg::tests::waiting_for_growth_en
 engine/cmd	TestPinnedCancelKeepsFileReadableAfterCommit	ported	handlers::vseg::tests::a_pinned_cancel_keeps_the_file_readable_after_commit	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestVLCGate	covered-by-another-test	gates::tests::the_vlc_gate	only the current session may drive the player	
 engine/cmd	TestVLCGateConcurrent	covered-by-another-test	gates::tests::the_vlc_gate_is_safe_to_share	the gate is safe to share between threads	
+engine/cmd	TestAudioForUnknownAndVideoOnlySessions	ported	handlers::session_tests::audio_for_unknown_and_video_only_sessions	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitServesTheInitSegment	ported	handlers::vseg::tests::the_init_segment_is_served	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitWhenTheProducerFailedOrEndedEmpty	ported	handlers::vseg::tests::init_when_the_producer_failed_or_ended_empty	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitStopsWaitingWhenTheClientLeaves	ported	handlers::vseg::tests::init_stops_waiting_when_the_client_leaves	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSegmentsAreServedByIndexAndBoundsAreChecked	ported	handlers::vseg::tests::segments_are_served_by_index_and_bounds_are_checked	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSegmentOfAFailedProducerIsAnError	ported	handlers::vseg::tests::the_segment_of_a_failed_producer_is_an_error	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegHandlersRequireAVideoSession	ported	handlers::vseg::tests::the_handlers_require_a_video_session	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegManifest	ported	handlers::vseg::tests::the_manifest	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSeekValidationAndInstantSeekFromBase	ported	handlers::vseg::tests::seek_validation_and_an_instant_seek_from_base	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegStopCancelsProducersAndForgetsTheState	ported	handlers::vseg::tests::a_stop_cancels_the_producers_and_forgets_the_state	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestSetActiveVsegSessionReplacesOnlySeekProducers	ported	handlers::vseg::tests::setting_the_active_producer_replaces_only_seek_producers	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegFinishWithErrMarksTheSessionFailedAndDiscardsTheFile	ported	handlers::vseg::tests::a_setup_failure_marks_the_session_failed_and_discards_the_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitKindFlipsOnlyWhenTheKindChanges	ported	handlers::vseg::tests::the_init_kind_reports_only_a_flip	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartVsegSessionFromWithoutASeekableStream	ported	handlers::vseg::tests::a_video_seek_on_a_session_with_no_video_stream_is_refused	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLoadCachedSeekOfAMissingEntryFails	ported	handlers::vseg::tests::loading_a_missing_cached_seek_fails	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDirectSeekServesFragmentsWithoutFFmpeg	ported	handlers::vseg::tests::a_direct_seek_serves_fragments_without_ffmpeg	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegCodecIsCopyable	ported	handlers::vseg::tests::the_video_codec_is_the_first_of_the_codecs_string	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDirectSeekDisabledByRequestOrEnv	ported	handlers::vseg::tests::direct_seeks_can_be_disabled_by_request_or_environment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartVsegSessionDirectReportsPlanFailure	ported	handlers::vseg::tests::a_failed_direct_plan_is_reported_so_the_handler_can_fall_back	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestSessionReleaseStopsVsegProducers	ported	handlers::vseg::tests::releasing_a_session_stops_its_vseg_producers	behaviour ported from the Go test into the named Rust test	
