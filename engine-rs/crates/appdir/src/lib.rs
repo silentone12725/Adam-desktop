@@ -97,6 +97,51 @@ fn exists(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
 
+/// Moves one file or folder: a rename, or when that cannot be done (another filesystem, a file held open on Windows) a copy
+/// followed by removing the original. A failure is said aloud: a silently skipped move can leave the keys and the session
+/// in the old folder while the new, empty one is used.
+fn move_entry(src: &Path, dst: &Path) -> bool {
+    let Err(rename_err) = fs::rename(src, dst) else {
+        return true;
+    };
+    let copied = copy_all(src, dst);
+    match copied.and_then(|()| remove_all(src)) {
+        Ok(()) => true,
+        Err(e) => {
+            eprintln!(
+                "WARN could not move {} to {}: rename: {rename_err}; copy: {e}",
+                src.display(),
+                dst.display()
+            );
+            false
+        }
+    }
+}
+
+fn copy_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let m = fs::symlink_metadata(src)?;
+    if m.is_dir() {
+        fs::create_dir_all(dst)?;
+        for e in fs::read_dir(src)? {
+            let e = e?;
+            copy_all(&e.path(), &dst.join(e.file_name()))?;
+        }
+        Ok(())
+    } else if m.is_file() {
+        fs::copy(src, dst).map(|_| ())
+    } else {
+        Ok(()) // links and special files are not carried over
+    }
+}
+
+fn remove_all(p: &Path) -> std::io::Result<()> {
+    if fs::symlink_metadata(p)?.is_dir() {
+        fs::remove_dir_all(p)
+    } else {
+        fs::remove_file(p)
+    }
+}
+
 /// Moves everything in `src` into `dst` without overwriting: a whole-directory rename when `dst`
 /// does not exist, otherwise entry by entry (recursing into directories present in both). Files
 /// that exist on both sides keep the `dst` copy and the `src` copy stays where it is.
@@ -105,7 +150,7 @@ fn merge(src: &Path, dst: &Path) {
         Ok(m) if m.is_dir() => {}
         _ => return,
     }
-    if !exists(dst) && dst.parent().is_some_and(|p| mkdir_all(p).is_ok()) && fs::rename(src, dst).is_ok() {
+    if !exists(dst) && dst.parent().is_some_and(|p| mkdir_all(p).is_ok()) && move_entry(src, dst) {
         return;
     }
     if mkdir_all(dst).is_err() {
@@ -117,7 +162,7 @@ fn merge(src: &Path, dst: &Path) {
     for e in ents {
         let (s, d) = (src.join(e.file_name()), dst.join(e.file_name()));
         if !exists(&d) {
-            let _ = fs::rename(&s, &d);
+            move_entry(&s, &d);
         } else if e.file_type().is_ok_and(|t| t.is_dir()) {
             merge(&s, &d);
         }

@@ -268,7 +268,7 @@ def main():
                     out, closed = exchange(e.port, raw, wait=0.6, chunks=ch)
                     res[e.name] = normalise(out, closed, e.port)
                 if res["go"] != res["rust"]:
-                    fails.append((f"fuzz#{i} seed={a.seed} chunks={'y' if chunks else 'n'} {raw0[:160]!r}", res))
+                    fails.append((f"fuzz#{i} seed={a.seed} chunks={'y' if chunks else 'n'} {raw0!r}", res))
                 else:
                     passed += 1
         for name, res in fails:

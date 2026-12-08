@@ -24,8 +24,9 @@ pub fn parse_range(s: &str, size: i64) -> Result<Vec<HttpRange>, RangeError> {
     if s.is_empty() {
         return Ok(Vec::new());
     }
+    // RFC 9110 14.2: a range unit that is not understood is ignored, and the whole file is sent.
     let Some(rest) = s.strip_prefix("bytes=") else {
-        return Err(RangeError::Invalid);
+        return Ok(Vec::new());
     };
     let mut ranges = Vec::new();
     let mut no_overlap = false;
@@ -49,6 +50,11 @@ pub fn parse_range(s: &str, size: i64) -> Result<Vec<HttpRange>, RangeError> {
             }
             if i > size {
                 i = size;
+            }
+            if i == 0 {
+                // A suffix of no bytes cannot be satisfied (RFC 9110 14.1.2), not even by an empty section.
+                no_overlap = true;
+                continue;
             }
             HttpRange {
                 start: size - i,
@@ -365,7 +371,10 @@ mod tests {
         assert_eq!(parse_range("bytes=0-1, 4-5", 10), Ok(vec![hr(0, 2), hr(4, 2)]));
         assert_eq!(parse_range("bytes=20-30", 10), Err(RangeError::NoOverlap));
         assert_eq!(parse_range("bytes=20-30,1-2", 10), Ok(vec![hr(1, 2)]));
-        for bad in ["items=0-1", "bytes=a-b", "bytes=5-2", "bytes=--3", "bytes=3", "bytes=-"] {
+        // RFC 9110 14.2 (Go answers 416 to these two): an unknown unit is ignored, and a suffix of no bytes cannot be met.
+        assert_eq!(parse_range("items=0-1", 10), Ok(vec![]));
+        assert_eq!(parse_range("bytes=-0", 10), Err(RangeError::NoOverlap));
+        for bad in ["bytes=a-b", "bytes=5-2", "bytes=--3", "bytes=3", "bytes=-"] {
             assert_eq!(parse_range(bad, 10), Err(RangeError::Invalid), "{bad}");
         }
     }
@@ -390,8 +399,10 @@ mod tests {
     fn unsatisfiable_and_invalid_ranges_are_416() {
         let r = serve_content(&req("GET", "bytes=50-"), "audio/mp4", file(b"0123456789"));
         assert_eq!((r.status, r.get("Content-Range")), (416, Some("bytes */10")));
-        let r = serve_content(&req("GET", "junk"), "audio/mp4", file(b"0123456789"));
+        let r = serve_content(&req("GET", "bytes=a-b"), "audio/mp4", file(b"0123456789"));
         assert_eq!((r.status, r.bytes()), (416, &b"invalid range\n"[..]));
+        let r = serve_content(&req("GET", "junk"), "audio/mp4", file(b"0123456789"));
+        assert_eq!(r.status, 200, "an unknown range unit is ignored");
         // An empty file ignores the header.
         assert_eq!(
             serve_content(&req("GET", "bytes=5-"), "audio/mp4", file(b"")).status,

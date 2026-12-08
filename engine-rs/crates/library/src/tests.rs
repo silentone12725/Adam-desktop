@@ -291,6 +291,8 @@ fn ingest_stores_everything_and_resolves_catalog_ids() {
 
 #[test]
 fn a_new_payload_replaces_the_old_one() {
+    // Go replaced all four tables whatever the payload held, so a sync that lost its album list wiped the albums; the
+    // tables the payload leaves empty now keep their rows.
     let s = temp_store();
     s.ingest(&full_payload());
     s.ingest(&IngestPayload {
@@ -298,10 +300,10 @@ fn a_new_payload_replaces_the_old_one() {
         ..Default::default()
     });
     let (songs, albums, playlists, _) = s.stats();
-    assert_eq!((songs, albums, playlists), (1, 0, 0));
+    assert_eq!((songs, albums, playlists), (1, 1, 1));
     assert!(
-        s.playlist_tracks("p.1").is_none(),
-        "playlist tracks of the old payload must be gone"
+        s.playlist_tracks("p.1").is_some(),
+        "playlist tracks the payload did not mention stay"
     );
 }
 

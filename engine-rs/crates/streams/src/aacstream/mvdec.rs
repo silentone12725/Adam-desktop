@@ -46,6 +46,10 @@ pub fn mv_dec_dir_path() -> PathBuf {
         }
         let dir = d.as_ref().expect("just set");
         let _ = create_private_dir(dir);
+        // A clear that was cut short by a crash leaves its renamed-aside folder behind; nothing else would remove it.
+        let mut stale = dir.clone().into_os_string();
+        stale.push(".clearing");
+        let _ = std::fs::remove_dir_all(PathBuf::from(stale));
         TOTAL.store(count(dir), Ordering::SeqCst);
     });
     DIR.lock()

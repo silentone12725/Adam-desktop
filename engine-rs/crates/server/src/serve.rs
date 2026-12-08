@@ -104,39 +104,46 @@ async fn serve_request(app: Arc<App>, req: hyper::Request<Incoming>) -> Result<h
         .map(|a| a.as_str().to_owned())
         .or_else(|| headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.clone()))
         .unwrap_or_default();
-    let mut body_failed = false;
-    let collected = tokio::time::timeout(BODY_TIMEOUT, Limited::new(body, MAX_REQUEST_BODY).collect())
-        .await
-        .unwrap_or_else(|_| Err(Box::new(io::Error::new(io::ErrorKind::TimedOut, "request body timed out")) as _));
-    let body = match collected {
-        Ok(c) => c.to_bytes().to_vec(),
-        // A body that cannot be read (bad chunk framing, a client that left) reaches the handler as an empty one, so it
-        // answers with its own "bad request", as Go's does when its decoder fails.
-        Err(e) if e.downcast_ref::<http_body_util::LengthLimitError>().is_none() => {
-            body_failed = true;
-            Vec::new()
-        }
-        Err(_) => {
-            let mut r = hyper::Response::new(RespBody::Full(Some(Bytes::from_static(b"request body too large\n"))));
-            *r.status_mut() = hyper::StatusCode::PAYLOAD_TOO_LARGE;
-            return Ok(r);
-        }
-    };
-    let request = Request {
+    let mut request = Request {
         method: parts.method.as_str().to_owned(),
         path: parts.uri.path().to_owned(),
         raw_query: parts.uri.query().unwrap_or("").to_owned(),
         host,
         headers,
-        body,
+        body: Vec::new(),
         params: Vec::new(),
         ctx: ctx.clone(),
     };
+    // Refused (or a preflight) from the head alone: answered without reading the body.
+    let early = app.screen(&request);
+    let mut body_failed = false;
+    if early.is_none() {
+        let collected = tokio::time::timeout(BODY_TIMEOUT, Limited::new(body, MAX_REQUEST_BODY).collect())
+            .await
+            .unwrap_or_else(|_| Err(Box::new(io::Error::new(io::ErrorKind::TimedOut, "request body timed out")) as _));
+        request.body = match collected {
+            Ok(c) => c.to_bytes().to_vec(),
+            // A body that cannot be read (bad chunk framing, a client that left) reaches the handler as an empty one, so
+            // it answers with its own "bad request", as Go's does when its decoder fails.
+            Err(e) if e.downcast_ref::<http_body_util::LengthLimitError>().is_none() => {
+                body_failed = true;
+                Vec::new()
+            }
+            Err(_) => {
+                let mut r = hyper::Response::new(RespBody::Full(Some(Bytes::from_static(b"request body too large\n"))));
+                *r.status_mut() = hyper::StatusCode::PAYLOAD_TOO_LARGE;
+                return Ok(r);
+            }
+        };
+    }
     let head = parts.method == hyper::Method::HEAD;
     // The handlers block (disk, network, a player): they run on the blocking pool, not on a runtime worker.
-    let resp = match tokio::task::spawn_blocking(move || app.handle(request)).await {
-        Ok(r) => r,
-        Err(_) => crate::app::Response::error(500, "internal server error"),
+    let resp = match early {
+        Some(r) => r,
+        None => match tokio::task::spawn_blocking(move || app.handle(request)).await {
+            Ok(r) => r,
+            Err(_) => crate::app::Response::error(500, "internal server error"),
+        },
     };
 
     let mut out = hyper::Response::builder().status(resp.status);
@@ -648,6 +655,30 @@ mod tests {
         )
         .await;
         assert!(text.contains("first") && text.contains("second"), "{text}");
+        stop(srv).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_request_is_answered_without_waiting_for_its_body() {
+        let cert = loopback_cert().unwrap();
+        let srv = start(app(Arc::default()), 0, &cert, false).unwrap();
+        let mut s = connect(srv.addr(), cert.cert_der(), &[b"http/1.1"]).await;
+        // The head promises 50 MB from a forbidden origin and no body ever follows.
+        s.write_all(
+            b"POST /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.test\r\nContent-Length: 50000000\r\n\r\n",
+        )
+        .await
+        .unwrap();
+        let mut buf = [0u8; 1024];
+        let n = tokio::time::timeout(Duration::from_secs(3), s.read(&mut buf))
+            .await
+            .expect("answered at once")
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&buf[..n]).starts_with("HTTP/1.1 403"),
+            "{:?}",
+            &buf[..n]
+        );
         stop(srv).await;
     }
 

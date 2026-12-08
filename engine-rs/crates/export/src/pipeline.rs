@@ -77,6 +77,26 @@ fn create_0644(p: &Path, truncate: bool) -> io::Result<File> {
     o.open(p)
 }
 
+/// Removes the `.<id>.am-export.tmp` files of earlier exports that never finished (the process was killed) from the folder
+/// being exported to. Only day-old ones: another export may be writing right now.
+fn sweep_stale_tmp(dir: &Path) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') && name.ends_with(".am-export.tmp") {
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(24 * 3600));
+            if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+}
+
 fn dir_of(p: &str) -> String {
     match Path::new(p).parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_string_lossy().into_owned(),
@@ -466,6 +486,7 @@ impl Manager {
             self.fail(id, &format!("mkdir {dir}: {e}"));
             return None;
         }
+        sweep_stale_tmp(Path::new(&dir));
         let tmp_path = Path::new(&dir)
             .join(format!(".{id}.am-export.tmp"))
             .to_string_lossy()

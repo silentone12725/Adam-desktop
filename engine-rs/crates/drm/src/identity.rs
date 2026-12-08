@@ -262,6 +262,24 @@ pub(crate) fn write_private(path: &Path, b: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Removes the `.tmp-*` folders a save left behind when the process died part-way. Only old ones: the lock is held by the
+/// caller, but a save from another process could be under way.
+fn sweep_stale_tmp(dir: &Path) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > Duration::from_secs(3600));
+        if name.starts_with(".tmp-") && old {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 pub(crate) fn rfc3339_now() -> String {
     OffsetDateTime::now_utc()
         .replace_nanosecond(0)
@@ -401,6 +419,7 @@ impl IdentityStore {
         let Ok(rd) = fs::read_dir(&self.dir) else {
             return Vec::new();
         };
+        sweep_stale_tmp(&self.dir);
         let mut out = Vec::new();
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();

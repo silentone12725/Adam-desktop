@@ -149,6 +149,50 @@ impl App {
         }
     }
 
+    /// What the guard and the token say about a request, judged from its head alone: the answer when it is refused (or
+    /// is a preflight), `None` when it may go on. The server asks before it reads the body, so a refused caller cannot make
+    /// the engine take in 64 MiB first.
+    pub fn screen(&self, req: &Request) -> Option<Response> {
+        let port = self.port.to_string();
+        let env = GuardEnv {
+            engine_port: &port,
+            allow_local_origins: self.allow_local_origins,
+        };
+        match guard::check(
+            &req.method,
+            &req.host,
+            req.header("origin"),
+            req.header("access-control-request-private-network"),
+            env,
+        ) {
+            Verdict::Reject(_) | Verdict::Preflight(_) => {}
+            Verdict::Pass(_) => {
+                let query_token = req.query("access_token");
+                if guard::token_ok(
+                    &self.api_token,
+                    &req.method,
+                    req.header("x-api-token"),
+                    req.header("authorization"),
+                    Some(&query_token),
+                ) {
+                    return None;
+                }
+            }
+        }
+        // Refused or a preflight: `handle` builds the answer, and it never looks at a body in these cases.
+        let head = Request {
+            method: req.method.clone(),
+            path: req.path.clone(),
+            raw_query: req.raw_query.clone(),
+            host: req.host.clone(),
+            headers: req.headers.clone(),
+            body: Vec::new(),
+            params: Vec::new(),
+            ctx: req.ctx.clone(),
+        };
+        Some(self.handle(head))
+    }
+
     /// Answers a request: guard, then token, then the route.
     pub fn handle(&self, mut req: Request) -> Response {
         let port = self.port.to_string();
@@ -174,6 +218,15 @@ impl App {
         };
         let mut resp = self.route(&mut req);
         for (k, v) in headers {
+            if k == "Vary"
+                && let Some(old) = resp.get("Vary").map(str::to_owned)
+            {
+                // A handler's own Vary (Accept-Encoding, say) stays; Origin joins it.
+                if !old.split(',').any(|p| p.trim().eq_ignore_ascii_case("origin")) {
+                    resp.set("Vary", &format!("{old}, {v}"));
+                }
+                continue;
+            }
             resp.set(k, &v);
         }
         resp

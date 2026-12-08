@@ -120,6 +120,8 @@ pub fn cors_headers(origin: Option<&str>, private_network: Option<&str>, env: Gu
     if private_network == Some("true") {
         h.push(("Access-Control-Allow-Private-Network", "true".to_owned()));
     }
+    // The allowed origin is echoed back, so a cache must not hand one origin's answer to another (RFC 9111 4.1).
+    h.push(("Vary", "Origin".to_owned()));
     h
 }
 
