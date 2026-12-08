@@ -17,6 +17,7 @@
     "clean": "bash ../scripts/clean.sh",
     "build:drm": "make -C ../drm libdrm_client.so android-stubs",
     "build:engine": "bash ../scripts/build-renderer.sh",
+    "build:rs": "bash ../scripts/build-engine-rs.sh dist/resources",
     "build:go": "bash ../scripts/build-engine.sh dist/resources -ldflags=\"-w -s\" -trimpath",
     "build:vlc": "bash ../scripts/bundle-vlc.sh",
     "dist:win": "powershell -ExecutionPolicy Bypass -File ../scripts/build-windows.ps1",

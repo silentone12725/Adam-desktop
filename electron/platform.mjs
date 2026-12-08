@@ -174,3 +174,32 @@ export function hasSessionBus(env = process.env, exists = existsSync) {
 
 // Delay before the next MPRIS reconnect: 2 s, doubling to a 60 s ceiling.
 export const mprisRetryDelay = (failures) => Math.min(2000 * 2 ** Math.max(0, failures - 1), 60000);
+
+// Which engine implementation to run. `ADAM_ENGINE_IMPL=rust` selects `engine-rs[.exe]`; anything else (or nothing) is the Go
+// engine, `engine[.exe]`. The default flips when the Rust engine becomes the supported one.
+export const engineImpl = (env = process.env) => (String(env.ADAM_ENGINE_IMPL || '').toLowerCase() === 'rust' ? 'rust' : 'go');
+export const rustEngineFileName = (plat = process.platform) => (plat === 'win32' ? 'engine-rs.exe' : 'engine-rs');
+const impls = (plat) => ({ go: engineFileName(plat), rust: rustEngineFileName(plat) });
+
+// The engine binary: ADAM_ENGINE_BIN exactly as given, else <resources>/<name> when packaged, else dist/resources/<name> in
+// development when it exists (and <resources>/<name> when it does not, so the "not found" message names the real place).
+export function resolveEngineBin({ env = process.env, plat = process.platform, packaged, resourcesPath, devDir, exists }) {
+    if (env.ADAM_ENGINE_BIN) return env.ADAM_ENGINE_BIN;
+    const name = impls(plat)[engineImpl(env)];
+    const pkg = nodePath.join(resourcesPath, name);
+    if (packaged) return pkg;
+    const dev = nodePath.join(devDir, name);
+    return exists(dev) ? dev : pkg;
+}
+
+// Both implementations' binaries in the places `resolveEngineBin` looks, so an orphan of the one that is not selected is
+// recovered too and switching `ADAM_ENGINE_IMPL` never ends in "port in use".
+export function engineBinCandidates({ plat = process.platform, packaged, resourcesPath, devDir, exists }) {
+    const out = [];
+    for (const name of Object.values(impls(plat))) {
+        const pkg = nodePath.join(resourcesPath, name);
+        const dev = nodePath.join(devDir, name);
+        for (const p of packaged ? [pkg] : [dev, pkg]) if (!out.includes(p) && (p === pkg || exists(p))) out.push(p);
+    }
+    return out;
+}

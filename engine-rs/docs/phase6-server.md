@@ -27,21 +27,20 @@ Every Go test of `engine/cmd` has a row in `PARITY.md` that names a Rust test (`
 tests (`engine/core/e2e` and the two `cmd` ones) are `#[ignore]`d and need credentials: run them with
 `cargo test -p bad-apple-e2e -p bad-apple-server -- --ignored live_`.
 
+## Done since
+
+* **`GoHeadGuard`** (`headguard.rs`) and the differential harness (`scripts/diff_engines.py`, `contract/`): the same
+  request streams go to the Go and the Rust engine and every response is compared; 97 curated cases plus seeded fuzz
+  streams (`--fuzz N --seed S`). Known gap: with `Expect: 100-continue`, hyper sends `100 Continue` at once where Go
+  sends it only when the handler reads the body.
+* **Idle timeout** (2 minutes, `serve.rs`) and the **Windows peer check** (`drm-sys/winpeer.rs`, `winstats.rs`); the
+  workspace tests and the Electron contract tests pass on the Windows VM.
+* **Phase 7 pieces:** `ADAM_ENGINE_IMPL` (`electron/platform.mjs`, `test/engine-impl.test.mjs`),
+  `scripts/build-engine-rs.sh`, and the CI job.
+
 ## Not done yet
 
-These are the parts of the plan that need either a second engine to compare against or a Windows machine, and so are not
-covered by the Rust tests above:
-
-1. **`GoHeadGuard` and `FuzzRequestStream`:** hyper rejects malformed HTTP/1 request heads before the guard runs, so the
-   status, headers and body of those 400s are hyper's, not Go's. The differential parser fuzz against the Go engine is not
-   written, and the exceptions list (`contract/parser-exceptions.md`) does not exist yet.
-2. **The differential harness** (both engines, one fixture tree, `volatile-fields.json`, `header-classes.json`,
-   `state-classes.json`), the golden captures, and the schema layer of the route inventory.
-3. **Idle timeout:** Go closes a keep-alive connection after 2 minutes idle; the Rust server has the head read timeout and the
-   header limit but no idle timer yet.
-4. **Windows:** the owner-SID peer check (`GetExtendedTcpTable`, `peercred_windows.go`) is not ported; on Windows the peer
-   check is skipped. This needs the native Windows CI job to build and test.
-5. **Sign-in, lossless and the real FairPlay path** run only against the user's account; the code is wired
-   (`assemble.rs`) and the live tests are in place, but they were not run here.
-6. **Phase 7:** the Electron spawn-contract tests against both binaries, `ADAM_ENGINE_IMPL`, `scripts/build-engine.sh`
-   for Rust, and the installers.
+1. The harness does not yet have `header-classes.json`, `volatile-fields.json`, `state-classes.json`, golden captures or
+   the state-directory comparison; `contract/parser-exceptions.json` is empty.
+2. Sign-in, lossless and the real FairPlay path run only against the user's account (not run here).
+3. Installers and the cutover (Phase 7 beyond the above).

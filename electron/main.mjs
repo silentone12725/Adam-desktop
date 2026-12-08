@@ -19,7 +19,7 @@ import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSyn
 import { readFile as readFileAsync } from 'fs/promises';
 import os from 'os';
 import { isatty } from 'tty';
-import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
+import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, resolveEngineBin, engineBinCandidates, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
 import { createWinIntegration, APP_USER_MODEL_ID } from './win-integration.mjs';
 import { parseLink, isLinkArg, playsOnOpen, intentPageUrl, storefrontOf, withStorefront } from './deeplink.mjs';
 import { createLinkSchemeManager } from './link-schemes.mjs';
@@ -348,10 +348,9 @@ app.on('second-instance', (_e, argv) => {
 //  1. ADAM_ENGINE_BIN environment variable (manual override / CI)
 //  2. <resources>/engine  (packaged Electron — app.isPackaged)
 //  3. dist/resources/engine  (dev: electron . from electron/ dir)
-const _resPkgBin  = path.join(process.resourcesPath, engineFileName());
-const _resDevBin  = path.join(__dirname, 'dist', 'resources', engineFileName());
-const ENGINE_BIN  = process.env.ADAM_ENGINE_BIN ||
-    (app.isPackaged ? _resPkgBin : (existsSync(_resDevBin) ? _resDevBin : _resPkgBin));
+//  ADAM_ENGINE_IMPL=rust picks engine-rs[.exe] in the same two places (below ADAM_ENGINE_BIN in precedence).
+const _engineBinArgs = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, devDir: path.join(__dirname, 'dist', 'resources'), exists: existsSync };
+const ENGINE_BIN  = resolveEngineBin(_engineBinArgs);
 
 // Bundled VLC libs shipped alongside the engine binary so a system VLC
 // upgrade/removal can't break audio playback.
@@ -467,10 +466,13 @@ const engineLifecycle = createEngineLifecycle({
         // Only an orphan of this exact engine (binary, data directory, port) is recovered, and
         // the session lock file is never deleted: a replacement inode would let two engines
         // own the session at once.
-        await recoverOrphanEngine({
-            lockPath: path.join(drmFilesDir, 'engine-session.lock'),
-            binary: ENGINE_BIN, dataDir: ENGINE_DATA_DIR, port: ENGINE_PORT,
-        });
+        // Either implementation may have left an orphan, so switching ADAM_ENGINE_IMPL never ends in "port in use".
+        for (const binary of new Set([ENGINE_BIN, ...engineBinCandidates(_engineBinArgs)])) {
+            await recoverOrphanEngine({
+                lockPath: path.join(drmFilesDir, 'engine-session.lock'),
+                binary, dataDir: ENGINE_DATA_DIR, port: ENGINE_PORT,
+            });
+        }
         let portFree = false;
         for (let i = 0; i < 20 && !isQuitting; i++) {
             if (await isPortFree(ENGINE_PORT)) { portFree = true; break; }

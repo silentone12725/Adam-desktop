@@ -69,6 +69,23 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # The Go and Rust engines side by side: the same raw requests, in disjoint profiles, must get the same answers.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Differential run against the Go engine
+        working-directory: .
+        run: |
+          (cd engine && CGO_ENABLED=0 go build -o /tmp/engine-go ./cmd)
+          (cd engine-rs && cargo build -p bad-apple-server)
+          python3 -I engine-rs/scripts/diff_engines.py --go /tmp/engine-go --rust "$PWD/engine-rs/target/debug/engine-rs" --fuzz 100 --seed 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Spawn contract against the Rust engine
+        working-directory: electron
+        run: ADAM_TEST_ENGINE="$PWD/../engine-rs/target/debug/engine-rs" node --test test/engine-contract.test.mjs test/engine-hard-loss.test.mjs
 
   engine-rs-windows:
     name: Rust engine (Windows)
