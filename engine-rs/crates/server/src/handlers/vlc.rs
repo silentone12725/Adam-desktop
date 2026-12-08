@@ -68,7 +68,10 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         #[serde(rename = "startMs")]
         start_ms: i64,
     }
-    let Some(player) = e.vlc.clone() else { return no_vlc() };
+    let player = e.vlc.clone();
+    if player.is_none() && !e.direct.enabled() {
+        return no_vlc();
+    }
     let req: Req = match decode(r) {
         Ok(v) => v,
         Err(resp) => return resp,
@@ -85,6 +88,12 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
     if req.start_ms < 0 || (sess.duration_ms > 0 && req.start_ms > sess.duration_ms) {
         return Response::error(400, "startMs outside track duration");
     }
+    // The opt-in direct player gets the first look at a lossless track; anything it cannot or may not play comes back here.
+    if let Some(resp) = crate::direct::try_load(e, r, &req.session_id, &sess, req.start_ms) {
+        return resp;
+    }
+    let Some(player) = player else { return no_vlc() };
+    e.direct.stop_for_vlc();
     let load_seq = e.vlc_loads.begin();
     let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
     // The player is about to wait on this session's bytes: let its download go first. Nothing to protect when the file is
@@ -172,18 +181,27 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
 }
 
 fn pause(e: &Arc<Engine>, _: &Request) -> Response {
+    if let Some(resp) = crate::direct::pause(e) {
+        return resp;
+    }
     let Some(p) = &e.vlc else { return no_vlc() };
     p.pause();
     Response::new(200)
 }
 
 fn resume(e: &Arc<Engine>, _: &Request) -> Response {
+    if let Some(resp) = crate::direct::resume(e) {
+        return resp;
+    }
     let Some(p) = &e.vlc else { return no_vlc() };
     p.resume();
     Response::new(200)
 }
 
 fn time(e: &Arc<Engine>, _: &Request) -> Response {
+    if let Some(resp) = crate::direct::time(e) {
+        return resp;
+    }
     let Some(p) = &e.vlc else { return no_vlc() };
     let (pos_ms, length_ms, state) = p.time();
     let (volume, muted) = p.volume();
@@ -207,11 +225,17 @@ fn seek(e: &Arc<Engine>, r: &Request) -> Response {
         #[serde(rename = "sessionId")]
         session_id: String,
     }
-    let Some(p) = &e.vlc else { return no_vlc() };
+    if e.vlc.is_none() && !e.direct.is_active() {
+        return no_vlc();
+    }
     let req: Req = match decode(r) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if let Some(resp) = crate::direct::seek(e, &req.session_id, req.pos_ms) {
+        return resp;
+    }
+    let Some(p) = &e.vlc else { return no_vlc() };
     eprintln!("[vlc seek] API recv posMs={} sessionId={}", req.pos_ms, req.session_id);
     let owned = e.vlc_loads.with_player(|| {
         let owned = e.vlc_gate.owns(&req.session_id);
@@ -227,6 +251,9 @@ fn seek(e: &Arc<Engine>, r: &Request) -> Response {
 }
 
 fn stop(e: &Arc<Engine>, _: &Request) -> Response {
+    if let Some(resp) = crate::direct::stop(e) {
+        return resp;
+    }
     let Some(p) = &e.vlc else { return no_vlc() };
     e.vlc_loads.stop(|| {
         e.vlc_gate.clear();
@@ -241,11 +268,17 @@ fn volume(e: &Arc<Engine>, r: &Request) -> Response {
     struct Req {
         volume: i32,
     }
-    let Some(p) = &e.vlc else { return no_vlc() };
+    if e.vlc.is_none() && !e.direct.is_active() {
+        return no_vlc();
+    }
     let req: Req = match decode(r) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if let Some(resp) = crate::direct::volume(e, req.volume) {
+        return resp;
+    }
+    let Some(p) = &e.vlc else { return no_vlc() };
     p.set_volume(req.volume);
     Response::new(200)
 }

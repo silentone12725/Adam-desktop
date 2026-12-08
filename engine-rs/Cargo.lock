@@ -288,6 +288,7 @@ dependencies = [
 name = "bad-apple-server"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-alac",
  "bad-apple-ampapi",
  "bad-apple-appdir",
  "bad-apple-apple",
@@ -303,7 +304,11 @@ dependencies = [
  "bad-apple-lyrics",
  "bad-apple-mp4",
  "bad-apple-playback",
+ "bad-apple-player",
  "bad-apple-prefetch",
+ "bad-apple-sink",
+ "bad-apple-sink-alsa",
+ "bad-apple-sink-wasapi",
  "bad-apple-streams",
  "bad-apple-vlc",
  "anyhow",

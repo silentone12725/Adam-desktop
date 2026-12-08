@@ -145,3 +145,35 @@ pub fn pack_samples(container: Container, samples: &[i32], out: &mut Vec<u8>) {
         }
     }
 }
+
+/// A boxed sink is a sink, so a caller can pick the backend at run time (`Box<dyn AudioOutputSink>`) and still hand it to
+/// code that takes `impl AudioOutputSink`.
+impl<T: AudioOutputSink + ?Sized> AudioOutputSink for Box<T> {
+    fn open(&mut self, want: StreamFormat) -> Result<Negotiated, SinkError> {
+        (**self).open(want)
+    }
+    fn write(&mut self, frames: &[i32]) -> Result<usize, SinkError> {
+        (**self).write(frames)
+    }
+    fn delay_frames(&self) -> u64 {
+        (**self).delay_frames()
+    }
+    fn pause(&mut self) {
+        (**self).pause();
+    }
+    fn resume(&mut self) {
+        (**self).resume();
+    }
+    fn flush(&mut self) {
+        (**self).flush();
+    }
+    fn drain(&mut self) {
+        (**self).drain();
+    }
+    fn close(&mut self) {
+        (**self).close();
+    }
+    fn events(&mut self) -> Option<Receiver<DeviceEvent>> {
+        (**self).events()
+    }
+}
