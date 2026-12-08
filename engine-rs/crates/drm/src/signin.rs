@@ -258,6 +258,9 @@ impl PauseFile {
         if f.kind != FailureKind::InvalidCredentials && f.kind != FailureKind::Locked {
             return;
         }
+        // Two sign-ins failing together must both be counted: the read-modify-write is one step.
+        static PAUSE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _held = PAUSE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut p = self.read();
         let secs = |d: Duration| time::Duration::seconds(d.as_secs() as i64);
         if now - p.last > secs(WRONG_ATTEMPTS_EXPIRE) || (p.until != zero_time() && now > p.until) {
@@ -276,13 +279,10 @@ impl PauseFile {
     }
 }
 
+/// Writes a private file whole or not at all (a temp file, fsynced, renamed over the old one): a crash mid-write must not
+/// leave half a file that reads back as "no failures yet".
 pub(crate) fn write_private(path: &Path, b: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(path)?.write_all(b)
+    crate::identity::write_private(path, b)
 }
 
 /// `setupError`: a sign-in failure about this installation (missing libraries) rather than the account. The app keeps a

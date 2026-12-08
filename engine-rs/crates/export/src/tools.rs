@@ -229,8 +229,25 @@ fn native(p: &str) -> String {
 /// symlinks, which must still carry the tool's name) owned by root or the current user and not writable by anyone else,
 /// in a folder nobody else can write to. A bare name is left to the PATH lookup.
 pub fn check_tool_executable(p: &str, names: &[&str]) -> io::Result<()> {
+    resolve_tool_executable(p, names).map(|_| ())
+}
+
+/// Whether a Windows path names a file on another machine (`\\host\share`, `//host/share`, `\\?\UNC\...`). Even looking such a
+/// file up makes this machine open a connection to the host and hand over the user's credentials.
+pub fn is_unc(p: &str) -> bool {
+    let q = p.replace('/', "\\");
+    let up = q.to_ascii_uppercase();
+    up.starts_with("\\\\?\\UNC\\") || (q.starts_with("\\\\") && !q.starts_with("\\\\?\\") && !q.starts_with("\\\\.\\"))
+}
+
+/// [`check_tool_executable`], giving back the path the checks were made on (symlinks resolved). Running that path rather
+/// than the one that was asked for closes the gap in which a link could be swapped for another file after the check.
+pub fn resolve_tool_executable(p: &str, names: &[&str]) -> io::Result<String> {
     if p.is_empty() || !Path::new(p).is_absolute() {
-        return Ok(());
+        return Ok(p.to_owned());
+    }
+    if cfg!(windows) && is_unc(p) {
+        return Err(io::Error::other(format!("{p} is on a network share")));
     }
     let resolved = std::fs::canonicalize(p).map_err(|e| io::Error::new(e.kind(), format!("{p}: {e}")))?;
     let base = resolved
@@ -244,7 +261,8 @@ pub fn check_tool_executable(p: &str, names: &[&str]) -> io::Result<()> {
         )));
     }
     let info = std::fs::metadata(&resolved)?;
-    check_tool_trust(&resolved, &info)
+    check_tool_trust(&resolved, &info)?;
+    Ok(resolved.to_string_lossy().into_owned())
 }
 
 /// `checkToolTrust`: a regular, executable file owned by root or the current user, not writable by anyone else, in a
@@ -280,6 +298,12 @@ pub fn check_tool_trust(resolved: &Path, info: &std::fs::Metadata) -> io::Result
 
 #[cfg(not(unix))]
 pub fn check_tool_trust(resolved: &Path, info: &std::fs::Metadata) -> io::Result<()> {
+    if is_unc(&resolved.to_string_lossy()) {
+        return Err(io::Error::other(format!(
+            "{} is on a network share",
+            resolved.display()
+        )));
+    }
     let is_exe = resolved.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
     if !info.is_file() || !is_exe {
         return Err(io::Error::other(format!(

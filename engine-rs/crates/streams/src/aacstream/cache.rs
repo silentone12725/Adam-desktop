@@ -146,11 +146,7 @@ impl SegmentCache {
     }
 
     pub fn cache_path(&self, key: &str) -> PathBuf {
-        self.directory().join(&key[..2]).join(key)
-    }
-
-    fn miss(&self) {
-        self.lock().misses += 1;
+        self.directory().join(key.get(..2).unwrap_or("__")).join(key)
     }
 
     /// `Get`: the cached bytes for `url`. The stored hash is verified on every read; a mismatch deletes the corrupt entry
@@ -161,13 +157,18 @@ impl SegmentCache {
         }
         let key = cache_key(url);
         let path = self.cache_path(&key);
+        // A file that is gone or unreadable has to leave the index too, or its size is counted against the limit for ever.
         let Ok(raw) = fs::read(&path) else {
-            self.miss();
+            let mut g = self.lock();
+            g.misses += 1;
+            g.remove(&key);
             return None;
         };
         if raw.len() < 32 {
             let _ = fs::remove_file(&path);
-            self.miss();
+            let mut g = self.lock();
+            g.misses += 1;
+            g.remove(&key);
             return None;
         }
         let (stored, content) = raw.split_at(32);

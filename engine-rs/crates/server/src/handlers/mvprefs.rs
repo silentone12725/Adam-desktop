@@ -85,7 +85,9 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     o.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(path)?.write_all(data)
+    let mut f = o.open(path)?;
+    f.write_all(data)?;
+    f.sync_all() // before the rename: a power cut must not leave a renamed file whose data never reached the disk
 }
 
 /// Serialises the tests that touch the process-wide MV cache settings.

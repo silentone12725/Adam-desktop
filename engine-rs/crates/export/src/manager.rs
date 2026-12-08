@@ -22,8 +22,11 @@ use crate::fs::{default_output_dir, normalize_output_dir, path_within, resolve_e
 use crate::job::*;
 use crate::tagger::artwork_client;
 use crate::throttle::{BwController, FgStatsFunc};
-use crate::tools::{check_tool_executable, valid_tool_path};
+use crate::tools::{resolve_tool_executable, valid_tool_path};
 use bad_apple_http::HttpGet;
+
+/// How many finished jobs the manager remembers.
+const MAX_FINISHED_JOBS: usize = 500;
 
 /// The square pixel size requested from Apple's CDN when none is given.
 pub const DEFAULT_ARTWORK_SIZE: i64 = 3000;
@@ -253,8 +256,11 @@ impl Manager {
         if !valid_tool_path(&req.options.vlc_path, &["vlc", "cvlc"]) {
             return Err(anyhow!("options.vlcPath must name a vlc or cvlc binary"));
         }
-        check_tool_executable(&req.options.ffmpeg_path, &["ffmpeg"]).map_err(|e| anyhow!("options.ffmpegPath: {e}"))?;
-        check_tool_executable(&req.options.vlc_path, &["vlc", "cvlc"]).map_err(|e| anyhow!("options.vlcPath: {e}"))?;
+        // The job runs the file that was checked, not the path that could point somewhere else by then.
+        req.options.ffmpeg_path = resolve_tool_executable(&req.options.ffmpeg_path, &["ffmpeg"])
+            .map_err(|e| anyhow!("options.ffmpegPath: {e}"))?;
+        req.options.vlc_path = resolve_tool_executable(&req.options.vlc_path, &["vlc", "cvlc"])
+            .map_err(|e| anyhow!("options.vlcPath: {e}"))?;
         if req.output_dir.is_empty() {
             req.output_dir = default_output_dir();
         }
@@ -309,6 +315,20 @@ impl Manager {
             snapshot = job.clone();
             st.jobs.insert(id.clone(), Entry { job, handle });
             st.requests.insert(id.clone(), stored);
+            // Finished jobs are kept to be listed and retried, but not without end: the oldest go first.
+            let mut done: Vec<(i64, String)> = st
+                .jobs
+                .iter()
+                .filter(|(_, e)| e.job.phase.is_terminal())
+                .map(|(k, e)| (e.job.queue_pos, k.clone()))
+                .collect();
+            if done.len() > MAX_FINISHED_JOBS {
+                done.sort();
+                for (_, k) in &done[..done.len() - MAX_FINISHED_JOBS] {
+                    st.jobs.remove(k);
+                    st.requests.remove(k);
+                }
+            }
         }
         self.emit(&id, 0, "");
         Ok(snapshot)

@@ -546,8 +546,8 @@ fn background_download(disk_key: &str, fetch_url: &str, range_hdr: &str) {
 
 /// `DownloadSegmentsParallel`: fetches up to `concurrency` segments at once and writes them to `w` in playlist order.
 /// The launcher is a thread of its own so the drain loop starts at once: segments already in the cache reach the
-/// decryptor without waiting for slow network segments to be launched. Memory is at most `concurrency` segments in
-/// flight.
+/// decryptor without waiting for slow network segments to be launched. Memory is at most `concurrency` segments: one
+/// permit is held from the launch of a segment until the writer has taken it.
 pub fn download_segments_parallel(ctx: &Context, urls: &[String], w: &mut dyn Write, concurrency: usize) -> Result<()> {
     eprintln!(
         "[dl] DownloadSegmentsParallel nURLs={} concurrency={concurrency} firstURL={}",
@@ -569,7 +569,7 @@ pub fn download_segments_parallel(ctx: &Context, urls: &[String], w: &mut dyn Wr
                 }
                 return;
             }
-            let (c, s, tx) = (lctx.clone(), lsem.clone(), txs[i].clone());
+            let (c, tx) = (lctx.clone(), txs[i].clone());
             std::thread::spawn(move || {
                 let t0 = Instant::now();
                 let r = fetch_segment(&c, &url);
@@ -581,8 +581,9 @@ pub fn download_segments_parallel(ctx: &Context, urls: &[String], w: &mut dyn Wr
                     ),
                     Err(e) => eprintln!("[dl] seg#{i} error elapsed={:.2}s: {e}", t0.elapsed().as_secs_f64()),
                 }
+                // The permit stays held until the writer has taken this segment: it is released in the loop below. Letting go
+                // here would let a paused client leave the launcher fetching on, with the whole track waiting in memory.
                 let _ = tx.send(r);
-                s.release();
             });
         }
     });
@@ -594,7 +595,10 @@ pub fn download_segments_parallel(ctx: &Context, urls: &[String], w: &mut dyn Wr
                 canceller.cancel();
                 return Err(wrap(format!("segment {i}"), e));
             }
-            Ok(data) => w.write_all(&data)?,
+            Ok(data) => {
+                w.write_all(&data)?;
+                sem.release();
+            }
         }
     }
     Ok(())

@@ -1759,3 +1759,22 @@ fn an_artwork_download_is_bounded_and_cancellable() {
         .expect("cancelling the job did not stop the artwork download");
     assert!(failed, "a cancelled download reported success");
 }
+
+#[test]
+fn network_share_paths_are_recognised() {
+    for p in [
+        "\\\\host\\share\\ffmpeg.exe",
+        "//host/share/ffmpeg.exe",
+        "\\\\?\\UNC\\host\\share\\ffmpeg.exe",
+    ] {
+        assert!(crate::tools::is_unc(p), "{p}");
+    }
+    for p in [
+        "C:\\tools\\ffmpeg.exe",
+        "\\\\?\\C:\\tools\\ffmpeg.exe",
+        "/usr/bin/ffmpeg",
+        "ffmpeg",
+    ] {
+        assert!(!crate::tools::is_unc(p), "{p}");
+    }
+}

@@ -105,7 +105,10 @@ async fn serve_request(app: Arc<App>, req: hyper::Request<Incoming>) -> Result<h
         .or_else(|| headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.clone()))
         .unwrap_or_default();
     let mut body_failed = false;
-    let body = match Limited::new(body, MAX_REQUEST_BODY).collect().await {
+    let collected = tokio::time::timeout(BODY_TIMEOUT, Limited::new(body, MAX_REQUEST_BODY).collect())
+        .await
+        .unwrap_or_else(|_| Err(Box::new(io::Error::new(io::ErrorKind::TimedOut, "request body timed out")) as _));
+    let body = match collected {
         Ok(c) => c.to_bytes().to_vec(),
         // A body that cannot be read (bad chunk framing, a client that left) reaches the handler as an empty one, so it
         // answers with its own "bad request", as Go's does when its decoder fails.
@@ -237,6 +240,15 @@ pub fn tls_config(c: &LoopbackCert) -> Result<rustls::ServerConfig, rustls::Erro
 
 /// How long a connection may sit with nothing moving and no request in flight before it is closed (`IdleTimeout`).
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long a client has to finish the TLS handshake.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Open connections at once. A browser and the app use a handful; more is a client gone wrong or a flood.
+const MAX_CONNECTIONS: usize = 1024;
+
+/// How long a request body may take to arrive in full, a loopback transfer of at most [`MAX_REQUEST_BODY`].
+const BODY_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What a connection has been doing: when bytes last moved either way, and how many requests it is serving.
 struct Activity {
@@ -393,35 +405,25 @@ pub fn start_with_idle(
             return;
         };
         let graceful = GracefulShutdown::new();
+        let conns = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
         loop {
             let (stream, remote) = tokio::select! {
                 r = listener.accept() => match r {
                     Ok(x) => x,
-                    Err(_) => continue,
+                    Err(_) => {
+                        // Out of descriptors, say: retrying at once would spin a core until something is freed.
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
                 },
                 _ = stop_rx.changed() => break,
             };
-            if let Some(check) = &check {
-                let check = check.clone();
-                let local = stream.local_addr().ok();
-                let verdict = tokio::task::spawn_blocking(move || match local {
-                    Some(l) => check(remote, l),
-                    None => Err("not a TCP connection".to_owned()),
-                })
-                .await
-                .unwrap_or_else(|e| Err(e.to_string()));
-                match verdict {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        eprintln!("WARN refusing connection from another user");
-                        continue;
-                    }
-                    Err(e) => {
-                        eprintln!("WARN refusing connection: could not identify the client user err={e}");
-                        continue;
-                    }
-                }
-            }
+            // Too many open connections: refuse the next one rather than let one client use up every descriptor.
+            let Ok(slot) = conns.clone().try_acquire_owned() else {
+                eprintln!("WARN refusing connection: too many open connections");
+                continue;
+            };
+            let check = check.clone();
             let (app, acceptor) = (app.clone(), acceptor.clone());
             let mut builder = auto::Builder::new(TokioExecutor::new());
             builder
@@ -433,7 +435,33 @@ pub fn start_with_idle(
                 .max_buf_size(64 << 10);
             let watch = graceful.watcher();
             tokio::spawn(async move {
-                let Ok(tls) = acceptor.accept(stream).await else { return };
+                let _slot = slot;
+                // The per-user check runs here, not in the accept loop, so a client that is about to be refused cannot hold
+                // everyone else up while the check reads the connection table.
+                if let Some(check) = check {
+                    let local = stream.local_addr().ok();
+                    let verdict = tokio::task::spawn_blocking(move || match local {
+                        Some(l) => check(remote, l),
+                        None => Err("not a TCP connection".to_owned()),
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                    match verdict {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            eprintln!("WARN refusing connection from another user");
+                            return;
+                        }
+                        Err(e) => {
+                            eprintln!("WARN refusing connection: could not identify the client user err={e}");
+                            return;
+                        }
+                    }
+                }
+                // A client that opens a connection and never speaks TLS must not hold it for ever.
+                let Ok(Ok(tls)) = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream)).await else {
+                    return;
+                };
                 // An HTTP/1.1 connection reads through Go's request-head rules; HTTP/2 has its own framing.
                 let tls = if tls.get_ref().1.alpn_protocol() == Some(b"h2") {
                     MaybeGuarded::Plain(tls)

@@ -506,7 +506,8 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     let mut f = o.open(path)?;
-    f.write_all(data)
+    f.write_all(data)?;
+    f.sync_all() // before the rename: a power cut must not leave a renamed file whose data never reached the disk
 }
 
 fn load_tx(tx: &rusqlite::Transaction<'_>, dc: &DiskCache) -> rusqlite::Result<()> {
