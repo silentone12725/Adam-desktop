@@ -204,6 +204,116 @@ mod tests {
     }
 
     #[test]
+    fn downgrade_export_capabilities_table() {
+        let ready = CapabilityState {
+            cbcs: true,
+            alac: true,
+            atmos: true,
+            hi_res: false,
+        };
+        let ready_hi = CapabilityState { hi_res: true, ..ready };
+        let none = CapabilityState::default();
+        let caps = |l: bool, h: bool, a: bool, v: bool, p: bool, lp: bool| ExportCapabilities {
+            lossless: l,
+            hi_res: h,
+            atmos: a,
+            video: v,
+            playlist: p,
+            library_playlist: lp,
+        };
+        // (name, in, have, want, dropped)
+        let cases = [
+            (
+                "lossless without DRM becomes AAC",
+                caps(true, false, false, false, false, false),
+                none,
+                caps(false, false, false, false, false, false),
+                true,
+            ),
+            (
+                "atmos without DRM becomes AAC",
+                caps(false, false, true, false, false, false),
+                none,
+                caps(false, false, false, false, false, false),
+                true,
+            ),
+            (
+                "both without DRM",
+                caps(true, false, true, false, false, false),
+                none,
+                caps(false, false, false, false, false, false),
+                true,
+            ),
+            (
+                "lossless with DRM is untouched",
+                caps(true, false, false, false, false, false),
+                ready,
+                caps(true, false, false, false, false, false),
+                false,
+            ),
+            (
+                "atmos with DRM is untouched",
+                caps(false, false, true, false, false, false),
+                ready,
+                caps(false, false, true, false, false, false),
+                false,
+            ),
+            (
+                "AAC request is untouched",
+                caps(false, false, false, false, false, false),
+                none,
+                caps(false, false, false, false, false, false),
+                false,
+            ),
+            (
+                "music video does not need FairPlay",
+                caps(true, false, false, true, false, false),
+                none,
+                caps(false, false, false, true, false, false),
+                true,
+            ),
+            (
+                "playlist flags survive",
+                caps(true, false, false, false, true, true),
+                none,
+                caps(false, false, false, false, true, true),
+                true,
+            ),
+            (
+                "hi-res with DRM ready is untouched",
+                caps(true, true, false, false, false, false),
+                ready_hi,
+                caps(true, true, false, false, false, false),
+                false,
+            ),
+            (
+                "hi-res without DRM becomes AAC",
+                caps(true, true, false, false, false, false),
+                none,
+                caps(false, false, false, false, false, false),
+                true,
+            ),
+            (
+                "hi-res the engine disallows keeps lossless",
+                caps(true, true, false, false, false, false),
+                ready,
+                caps(true, false, false, false, false, false),
+                true,
+            ),
+            (
+                "hi-res without lossless is dropped",
+                caps(false, true, false, false, false, false),
+                ready_hi,
+                caps(false, false, false, false, false, false),
+                true,
+            ),
+        ];
+        for (name, input, have, want, dropped) in cases {
+            assert_eq!(downgrade_export_capabilities(input, &have), (want, dropped), "{name}");
+        }
+    }
+
+    #[test]
     fn retry_without_tokens_is_unauthorised() {
         assert_eq!(call("POST", "/api/v1/export/j/retry", "").status, 401);
     }

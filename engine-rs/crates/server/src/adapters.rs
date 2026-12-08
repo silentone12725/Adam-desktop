@@ -147,3 +147,55 @@ impl CbcsDialer for DrmDialer {
         self.0.in_process()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn a_tail_exists_only_while_a_playback_download_is_running() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dc = Cache::new(dir.path()).expect("cache");
+        let a = DiskAudioCache(dc.clone());
+        assert!(
+            a.tail_reader("1", "aac").is_none(),
+            "tail reported with no in-progress download"
+        );
+        let sw = dc.begin_streaming_put("1", "aac").expect("put").expect("writer");
+        sw.write(b"hello ").expect("write");
+        let mut r = a
+            .tail_reader("1", "aac")
+            .expect("no tail while the playback download is in progress");
+        assert!(
+            a.tail_reader("1", "alac").is_none(),
+            "tail reported for a different qualifier"
+        );
+        let h = std::thread::spawn(move || {
+            let mut b = Vec::new();
+            r.read_to_end(&mut b).expect("tail read");
+            b
+        });
+        sw.write(b"world").expect("write");
+        sw.commit().expect("commit");
+        assert_eq!(h.join().expect("thread"), b"hello world");
+        assert!(a.path("1", "aac").is_some(), "committed entry not visible via path");
+        assert!(a.tail_reader("1", "aac").is_none(), "tail still reported after commit");
+    }
+
+    #[test]
+    fn a_tail_errors_when_the_producer_discards() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dc = Cache::new(dir.path()).expect("cache");
+        let a = DiskAudioCache(dc.clone());
+        let sw = dc.begin_streaming_put("1", "aac").expect("put").expect("writer");
+        sw.write(b"partial").expect("write");
+        let mut r = a.tail_reader("1", "aac").expect("tail");
+        sw.discard();
+        let mut b = Vec::new();
+        assert!(
+            r.read_to_end(&mut b).is_err(),
+            "tail read succeeded after the producer discarded"
+        );
+    }
+}

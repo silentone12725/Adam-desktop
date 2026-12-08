@@ -28,7 +28,12 @@ fn prefs_path() -> PathBuf {
 }
 
 fn load() {
-    let Ok(data) = std::fs::read(prefs_path()) else { return };
+    load_from(&prefs_path());
+}
+
+/// `loadMVPrefs`: a missing or corrupt file keeps the current settings.
+fn load_from(path: &std::path::Path) {
+    let Ok(data) = std::fs::read(path) else { return };
     let Ok(p) = serde_json::from_slice::<Prefs>(&data) else {
         return;
     };
@@ -52,23 +57,40 @@ fn init() {
 
 fn save() {
     init();
+    save_to(&prefs_path());
+}
+
+/// `saveMVPrefs`: through a temp file, so a crash mid-write cannot leave half a file that the next start discards.
+fn save_to(path: &std::path::Path) {
     let _g = SAVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let p = Prefs {
         enabled: mv_cache_enabled(),
         max_bytes: PREF_MAX_BYTES.load(Ordering::SeqCst),
     };
     let Ok(data) = serde_json::to_vec(&p) else { return };
-    let path = prefs_path();
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let mut tmp = path.clone().into_os_string();
+    let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    if std::fs::write(&tmp, data).is_err() || std::fs::rename(&tmp, &path).is_err() {
+    if write_private(&tmp, &data).is_err() || std::fs::rename(&tmp, path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
 }
+
+fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(path)?.write_all(data)
+}
+
+/// Serialises the tests that touch the process-wide MV cache settings.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// `MVCacheGetInfo`: (enabled, max bytes, size bytes, quality label).
 pub fn get_info() -> (bool, i64, i64, String) {
@@ -104,4 +126,54 @@ pub fn set_max_bytes(n: i64) {
     }
     set_mv_cache_max_bytes(n);
     save();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefs_round_trip_through_their_file() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        init();
+        let (enabled, max) = (mv_cache_enabled(), mv_cache_max_bytes());
+        let pref = PREF_MAX_BYTES.load(Ordering::SeqCst);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("engine").join("mv-prefs.json");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+
+        std::fs::write(&path, br#"{"enabled":true,"maxBytes":7777}"#).expect("write");
+        load_from(&path);
+        assert_eq!(
+            (mv_cache_max_bytes(), PREF_MAX_BYTES.load(Ordering::SeqCst)),
+            (7777, 7777)
+        );
+
+        // Disabled: the size is remembered but the cache is off.
+        std::fs::write(&path, br#"{"enabled":false,"maxBytes":8888}"#).expect("write");
+        load_from(&path);
+        assert!(!mv_cache_enabled());
+        assert_eq!(PREF_MAX_BYTES.load(Ordering::SeqCst), 8888);
+
+        // A corrupt file keeps the current settings.
+        std::fs::write(&path, b"{not json").expect("write");
+        load_from(&path);
+        assert_eq!(PREF_MAX_BYTES.load(Ordering::SeqCst), 8888);
+
+        save_to(&path);
+        let p: Prefs = serde_json::from_slice(&std::fs::read(&path).expect("read")).expect("json");
+        assert!(!p.enabled && p.max_bytes == 8888);
+        assert!(
+            !path.with_extension("json.tmp").exists(),
+            "the temp file from the atomic write was left behind"
+        );
+        #[cfg(unix)]
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).expect("meta").permissions()) & 0o777,
+            0o600
+        );
+
+        set_mv_cache_max_bytes(if enabled { max } else { 0 });
+        PREF_MAX_BYTES.store(pref, Ordering::SeqCst);
+    }
 }

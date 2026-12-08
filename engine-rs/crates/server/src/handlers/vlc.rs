@@ -254,7 +254,12 @@ fn volume(e: &Arc<Engine>, r: &Request) -> Response {
 /// `openVLCSource`: a libvlc callback source for the session's audio: the committed cache file, a reader on the in-progress
 /// download, or a freshly started download. `None` when no cache reader can be had, in which case the caller falls back to
 /// the loopback HTTP endpoint.
-fn open_vlc_source(e: &Arc<Engine>, id: &str, asset_id: &str, codec: &str) -> io::Result<Option<Box<dyn Source>>> {
+pub(crate) fn open_vlc_source(
+    e: &Arc<Engine>,
+    id: &str,
+    asset_id: &str,
+    codec: &str,
+) -> io::Result<Option<Box<dyn Source>>> {
     let Some(dc) = &e.disk_cache else { return Ok(None) };
     // A download can commit between the checks below; retry once to pick up the committed file.
     for _ in 0..2 {

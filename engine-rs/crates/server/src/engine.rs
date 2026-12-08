@@ -194,3 +194,17 @@ impl Engine {
         self.shutdown.cancel();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A build with no DRM layer reports no capabilities, so nothing lossless is ever opened.
+    #[test]
+    fn drm_capabilities_are_none_without_a_layer() {
+        assert_eq!(
+            Engine::bare(20025).drm_capabilities(),
+            bad_apple_drm::state::CapabilityState::default()
+        );
+    }
+}

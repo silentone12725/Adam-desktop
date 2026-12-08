@@ -122,13 +122,13 @@ fn watch_signals(stop: Stop) {
 /// `main` with a port: config, the server, then wait for a reason to stop.
 fn run(port: i64) -> ExitCode {
     // The config file is read from the working directory; a missing or broken one means defaults, not a crash.
-    let (mut cfg, err) = bad_apple_core::config::ConfigSet::load_or_defaults(std::path::Path::new("config.yaml"));
-    if let Some(e) = err {
-        eprintln!("load config failed ({e}); using defaults");
-    }
-    if cfg.storefront.len() != 2 {
-        cfg.storefront = "us".into();
-    }
+    let cfg = match bad_apple_server::assemble::load_config(std::path::Path::new(".")) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("load config failed ({e}); using defaults");
+            bad_apple_core::config::ConfigSet::defaults()
+        }
+    };
     bad_apple_streams::aacstream::cache::warm_cache();
     let Ok(port) = u16::try_from(port) else {
         eprintln!("ERROR API server failed to start err=listen tcp: address {port}: invalid port");

@@ -463,3 +463,59 @@ engine/cmd	TestMVAudioStreamDefersHeadersUntilFirstByte	ported	handlers::session
 engine/cmd	TestCountingWriterCountsBytesActuallyWritten	ported	handlers::playback::tests::the_counting_writer_counts_the_bytes_actually_written	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestPlaybackTouchKeepsSessionAlive	ported	handlers::session_tests::a_touch_keeps_a_session_alive_and_an_unknown_one_is_404	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestDeletePlaybackOnlyStopsTheOwningVLCSession	ported	handlers::session_tests::delete_playback_only_stops_the_owning_vlc_session	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheConfigValidation	ported	handlers::data_tests::cache_config_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheConfigAppliesToSchedulerAndDiskCache	ported	handlers::data_tests::cache_config_applies_to_the_scheduler_and_the_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheStatsWithoutAndWithDiskCache	ported	handlers::data_tests::cache_stats_without_and_with_a_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCachePlaybackDeleteClearsOnlyWhatWasAsked	ported	handlers::data_tests::cache_playback_delete_clears_only_what_was_asked	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCachePlaybackDeleteWithoutDiskCache	ported	handlers::data_tests::cache_playback_delete_without_a_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVCacheEndpoints	ported	handlers::data_tests::mv_cache_endpoints	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestUnknownJobIsNotFoundForStatusAndCancel	ported	handlers::data_tests::an_unknown_job_is_not_found_for_status_and_cancel	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackContextSubmitsAJob	ported	handlers::data_tests::playback_context_submits_a_job	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackContextRejectsBadBodies	ported	handlers::data_tests::playback_context_rejects_bad_bodies	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryEndpointsWithoutAStore	ported	handlers::data_tests::library_endpoints_without_a_store	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibrarySyncIsGone	ported	handlers::data_tests::library_sync_is_gone	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryTokenStoresBothTokens	ported	handlers::data_tests::library_token_stores_both_tokens	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryIngestThenQuery	ported	handlers::data_tests::library_ingest_then_query	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryIngestRejectsBadBody	ported	handlers::data_tests::library_ingest_rejects_a_bad_body	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryPlaylistTracksInvalidAndUncachedIDs	ported	handlers::data_tests::library_playlist_tracks_invalid_and_uncached_ids	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMEndpointsWithoutABackend	ported	handlers::data_tests::drm_endpoints_without_a_backend	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMRequestValidation	ported	handlers::data_tests::drm_request_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMStatusReportsSessionAgeOnceFairPlayWasReady	ported	handlers::data_tests::drm_status_reports_the_session_age_once_fairplay_was_ready	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogRoutesRejectMalformedIDsAndStorefronts	ported	handlers::data_tests::catalog_routes_reject_malformed_ids_and_storefronts	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLyricsRejectsAnythingThatCouldEscapeThePathSegment	ported	handlers::data_tests::lyrics_reject_anything_that_could_escape_the_path_segment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMetricsAveragesAndP95	ported	handlers::data_tests::metrics_averages_and_p95	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRuntimeStatsIncludesSchedulerOnlyWhenPresent	ported	handlers::data_tests::runtime_stats_include_the_scheduler_only_when_present	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStatusEndpoint	ported	handlers::data_tests::the_status_endpoint	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogParamsValidation	covered-by-another-test	handlers::data_tests::catalog_routes_reject_malformed_ids_and_storefronts	catalogParams refuses a malformed id or storefront before any upstream call	
+engine/cmd	TestLyricsParamsValidation	covered-by-another-test	handlers::data_tests::lyrics_reject_anything_that_could_escape_the_path_segment	the lyrics id, storefront and type are validated as plain path segments	
+engine/cmd	TestEveryVLCEndpointAnswers503WithoutAPlayer	ported	handlers::vlc::tests::without_libvlc_every_route_is_unavailable	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCSessionGateOwnership	covered-by-another-test	gates::tests::the_vlc_gate	the gate owns exactly the session it was given, never the empty id, and nothing once cleared	
+engine/cmd	TestOpenVLCSourceWithoutADiskCacheFallsBackToHTTP	ported	handlers::misc_tests::open_vlc_source_without_a_disk_cache_falls_back_to_http	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceReadsACommittedFile	ported	handlers::misc_tests::open_vlc_source_reads_a_committed_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceStartsADownloadAndStreamsItWhileItGrows	ported	handlers::misc_tests::open_vlc_source_starts_a_download_and_streams_it_while_it_grows	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceJoinsADownloadAlreadyInProgress	ported	handlers::misc_tests::open_vlc_source_joins_a_download_already_in_progress	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey	ported	handlers::misc_tests::open_vlc_source_falls_back_when_a_plain_precache_holds_the_key	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateNeedsCredentials	ported	handlers::misc_tests::export_create_needs_credentials	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateRejectsBadRequests	ported	handlers::misc_tests::export_create_rejects_bad_requests	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateAfterTheQueueClosedIsRejectedAndDowngradesUndecryptableQuality	ported	handlers::misc_tests::export_create_after_the_queue_closed_is_rejected	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportJobLookupsForUnknownIDs	ported	handlers::misc_tests::export_job_lookups_for_unknown_ids	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportRetryNeedsCredentialsThenReportsUnknownJobs	ported	handlers::misc_tests::export_retry_needs_credentials_then_reports_unknown_jobs	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAcceptLanguageIsReducedToTheFirstTag	ported	handlers::misc_tests::accept_language_is_reduced_to_the_first_tag	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMediaUserTokenAndStorefrontComeFromTheSessionFiles	ported	handlers::misc_tests::the_media_user_token_and_storefront_come_from_the_session_files	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestTokensSurviveConcurrentUse	ported	handlers::misc_tests::tokens_survive_concurrent_use	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportRootsDefaultToHomeAndHonourTheEnvironment	ported	handlers::misc_tests::export_roots_default_to_home_and_honour_the_environment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrivateTempDirIsPrivate	ported	handlers::misc_tests::the_private_temp_dir_is_private	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventBusIDsAreStrictlyOrdered	covered-by-another-test	events::tests::ids_increase,events::tests::unsubscribing_closes_the_channel	ids are strictly ordered and an unsubscribed channel closes	
+engine/cmd	TestCORSHeadersForPrivateNetworkPreflight	covered-by-another-test	guard::tests::private_network_access_is_echoed,guard::tests::the_cors_guard	a private-network preflight answers 204 with Allow-Private-Network and Last-Event-ID in the allowed headers	
+engine/cmd	TestLoopbackHostAndOriginParsing	covered-by-another-test	guard::tests::the_host_rule_is_exact,guard::tests::local_origins_are_an_opt_in	only loopback hosts pass and only the engine's own port is an allowed loopback origin	
+engine/cmd	TestLoadConfig	ported	handlers::misc_tests::load_config_reports_missing_and_malformed_files_and_defaults_the_storefront	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLogColorTagsOnlyOnATerminal	ported	logcolor::tests::colour_tags_only_on_a_terminal	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVPrefsRoundTripThroughTheirFile	ported	handlers::mvprefs::tests::prefs_round_trip_through_their_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStreamingMediaNeverHangsOnAClosedContext	ported	handlers::misc_tests::streaming_media_never_hangs_on_a_closed_context	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPickedExportRoots	ported	handlers::misc_tests::the_picked_export_roots_are_read_from_the_file_electron_writes	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestHandleExportPriority_BadRequestAndNotFound	ported	handlers::misc_tests::export_priority_bad_request_and_not_found	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDowngradeExportCapabilities	ported	handlers::export::tests::downgrade_export_capabilities_table	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDiskAudioCache_TailOnlyWhileStreaming	ported	adapters::tests::a_tail_exists_only_while_a_playback_download_is_running	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDiskAudioCache_TailErrorsOnDiscard	ported	adapters::tests::a_tail_errors_when_the_producer_discards	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMCapabilitiesAreNoneWithoutALayer	ported	engine::tests::drm_capabilities_are_none_without_a_layer	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMAvailabilityIsReportedForABuildWithoutDRM	covered-by-another-test	handlers::system::tests::a_build_without_drm_says_so,handlers::data_tests::drm_status_reports_the_session_age_once_fairplay_was_ready	capabilities and the DRM status both say available=false for a build with no DRM layer	

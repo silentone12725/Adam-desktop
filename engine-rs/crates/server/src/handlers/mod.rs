@@ -3,12 +3,16 @@
 pub mod audioanalysis;
 pub mod cache;
 pub mod catalog;
+#[cfg(test)]
+mod data_tests;
 pub mod drm;
 pub mod export;
 pub mod fonts;
 pub mod identity;
 pub mod library;
 pub mod metadata;
+#[cfg(test)]
+mod misc_tests;
 pub mod mvprefs;
 pub mod playback;
 #[cfg(test)]

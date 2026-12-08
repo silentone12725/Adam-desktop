@@ -53,7 +53,12 @@ pub struct ApiServer {
 /// `pickedExportRoots`: the folders the user chose in the app's native folder dialog. The Electron main process writes them,
 /// one per line, to the file named by `ADAM_EXPORT_PICKED`; the page cannot write it, so it cannot widen the roots itself.
 pub fn picked_export_roots() -> Vec<String> {
-    let Some(f) = std::env::var_os("ADAM_EXPORT_PICKED").filter(|f| !f.is_empty()) else {
+    picked_export_roots_from(std::env::var_os("ADAM_EXPORT_PICKED"))
+}
+
+/// [`picked_export_roots`] over the value of `ADAM_EXPORT_PICKED`.
+pub fn picked_export_roots_from(file: Option<std::ffi::OsString>) -> Vec<String> {
+    let Some(f) = file.filter(|f| !f.is_empty()) else {
         return Vec::new();
     };
     let Ok(text) = std::fs::read_to_string(f) else {
@@ -69,20 +74,32 @@ pub fn picked_export_roots() -> Vec<String> {
 /// `exportRoots`: the directories exports may write into. The request that names the output directory comes from a web page,
 /// so by default it is confined to the user's home; `ADAM_EXPORT_ROOTS` (a platform path list) replaces that.
 pub fn export_roots() -> Vec<String> {
-    if let Some(v) = std::env::var_os("ADAM_EXPORT_ROOTS").filter(|v| !v.is_empty()) {
+    export_roots_from(&|k| std::env::var_os(k))
+}
+
+/// [`export_roots`] over an environment lookup (a test supplies its own).
+pub fn export_roots_from(get: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<String> {
+    if let Some(v) = get("ADAM_EXPORT_ROOTS").filter(|v| !v.is_empty()) {
         return std::env::split_paths(&v)
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
     }
-    match std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
+    match get(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
         Some(h) if !h.is_empty() => vec![PathBuf::from(h).to_string_lossy().into_owned()],
         _ => Vec::new(),
     }
 }
 
+/// `loadConfig`: `config.yaml` from `dir`. A missing or malformed file is an error (the caller then uses the defaults); a
+/// storefront that is not two letters becomes `us`.
+pub fn load_config(dir: &Path) -> Result<bad_apple_core::config::ConfigSet, String> {
+    let text = std::fs::read_to_string(dir.join("config.yaml")).map_err(|e| format!("open config.yaml: {e}"))?;
+    bad_apple_core::config::ConfigSet::parse(&text)
+}
+
 /// Where the DRM session lives when no directory is configured. It holds the Apple session, so it must not be a name in the
 /// shared temp directory that another user could have created first.
-fn private_temp_dir() -> PathBuf {
+pub fn private_temp_dir() -> PathBuf {
     match bad_apple_appdir::private_temp() {
         Ok(d) => d,
         Err(e) => {
