@@ -9,6 +9,7 @@ pub mod events;
 pub mod gates;
 pub mod guard;
 pub mod handlers;
+pub mod httpdate;
 pub mod lifecycle;
 pub mod peercred;
 pub mod router;

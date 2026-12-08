@@ -163,13 +163,87 @@ fn boundary() -> String {
 
 /// `ServeContent(w, r, "", time.Time{}, file)` with `Content-Type` already decided.
 pub fn serve_content(r: &Request, ctype: &str, file: File) -> Response {
+    serve_content_at(r, ctype, file, None)
+}
+
+fn not_modified(mut resp: Response) -> Response {
+    // RFC 7232 4.1: with no ETag, Last-Modified is what guides cache updates, so it stays.
+    resp.headers.retain(|(k, _)| {
+        !(k.eq_ignore_ascii_case("Content-Type")
+            || k.eq_ignore_ascii_case("Content-Length")
+            || k.eq_ignore_ascii_case("Content-Encoding"))
+    });
+    resp.status = 304;
+    resp.body = Body::Empty;
+    resp
+}
+
+/// `ServeContent` with a modification time (Unix seconds, `None` for Go's zero time) and no ETag: `Last-Modified`, the
+/// conditional request headers and `If-Range`, then the range rules.
+pub fn serve_content_at(r: &Request, ctype: &str, file: File, modtime: Option<i64>) -> Response {
+    let mut range_req = r.header("range").unwrap_or("").to_owned();
+    let get_or_head = r.method == "GET" || r.method == "HEAD";
+    let mut pre = Response::new(200);
+    if let Some(m) = modtime {
+        pre.set("Last-Modified", &crate::httpdate::format(m));
+    }
+    // checkPreconditions (RFC 7232 section 6); there is no ETag, so a specific If-Match never matches and a specific
+    // If-None-Match always does.
+    let mut cond_false = false;
+    if let Some(im) = r.header("if-match") {
+        cond_false = im.trim() != "*" && !im.split(',').any(|t| t.trim() == "*");
+    } else if let (Some(ius), Some(m)) = (r.header("if-unmodified-since"), modtime)
+        && let Some(t) = crate::httpdate::parse(ius)
+    {
+        cond_false = m > t;
+    }
+    if cond_false {
+        return Response::new(412);
+    }
+    match r.header("if-none-match") {
+        Some(inm) if inm.trim() == "*" || inm.split(',').any(|t| t.trim() == "*") => {
+            return if get_or_head {
+                not_modified(pre)
+            } else {
+                Response::new(412)
+            };
+        }
+        Some(_) => {}
+        None => {
+            if get_or_head
+                && let (Some(ims), Some(m)) = (r.header("if-modified-since"), modtime)
+                && let Some(t) = crate::httpdate::parse(ims)
+                && m <= t
+            {
+                return not_modified(pre);
+            }
+        }
+    }
+    if !range_req.is_empty()
+        && get_or_head
+        && let Some(ir) = r.header("if-range")
+    {
+        let ok = !ir.starts_with('"')
+            && !ir.starts_with("W/")
+            && modtime.is_some_and(|m| crate::httpdate::parse(ir) == Some(m));
+        if !ok {
+            range_req.clear();
+        }
+    }
+    let mut resp = serve_ranges(r, ctype, file, &range_req);
+    if let Some(m) = modtime {
+        resp.set("Last-Modified", &crate::httpdate::format(m));
+    }
+    resp
+}
+
+fn serve_ranges(r: &Request, ctype: &str, file: File, range_req: &str) -> Response {
     let size = match file.metadata() {
         Ok(m) => m.len() as i64,
         Err(e) => return Response::error(500, &format!("seeker can't seek: {e}")),
     };
     let head = r.method == "HEAD";
     let mut resp = Response::new(200).header("Content-Type", ctype);
-    let range_req = r.header("range").unwrap_or("");
     let mut ranges = Vec::new();
     if !range_req.is_empty() && (r.method == "GET" || head) {
         match parse_range(range_req, size) {

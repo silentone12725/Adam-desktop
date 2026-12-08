@@ -5,6 +5,7 @@ pub mod cache;
 pub mod catalog;
 pub mod drm;
 pub mod export;
+pub mod fonts;
 pub mod identity;
 pub mod library;
 pub mod metadata;
@@ -53,5 +54,74 @@ pub fn go_num(v: f64) -> serde_json::Value {
         serde_json::json!(v as i64)
     } else {
         serde_json::json!(v)
+    }
+}
+
+/// `registerRoutes`: every route, in production order. A fonts folder adds the bundled-fonts file server.
+pub fn register_all(
+    e: &std::sync::Arc<Engine>,
+    mux: &mut crate::router::Mux<crate::app::Handler>,
+    fonts_dir: Option<std::path::PathBuf>,
+) {
+    if let Some(dir) = fonts_dir {
+        fonts::register(dir, mux);
+    }
+    system::register(e, mux);
+    playback::register(e, mux);
+    vseg::register(e, mux);
+    cache::register(e, mux);
+    metadata::register(e, mux);
+    audioanalysis::register(e, mux);
+    export::register(e, mux);
+    drm::register(e, mux);
+    library::register(e, mux);
+    catalog::register(e, mux);
+    vlc::register(e, mux);
+}
+
+#[cfg(test)]
+mod inventory_tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// The checked-in route inventory of the Go engine (`verification/routes`).
+    fn inventory(file: &str) -> BTreeSet<(String, String)> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../verification/routes")
+            .join(file);
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).expect("inventory file")).expect("json");
+        v.as_array()
+            .expect("array")
+            .iter()
+            .map(|r| {
+                (
+                    r["method"].as_str().expect("method").to_owned(),
+                    r["path"].as_str().expect("path").to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    fn registered(fonts: bool) -> BTreeSet<(String, String)> {
+        let e = std::sync::Arc::new(Engine::bare(20025));
+        let mut mux = crate::router::Mux::new();
+        register_all(&e, &mut mux, fonts.then(|| std::path::PathBuf::from("fonts")));
+        mux.patterns()
+            .map(|p| match p.split_once(' ') {
+                Some((m, path)) => (m.to_owned(), path.to_owned()),
+                None => ("ANY".to_owned(), p.to_owned()),
+            })
+            .collect()
+    }
+
+    /// The Rust server registers exactly the 69 API routes of the Go engine plus `/fonts/`, nothing else.
+    #[test]
+    fn the_routes_are_the_go_inventory_exactly() {
+        let api = inventory("routes.json");
+        assert_eq!(api.len(), 69);
+        let mut want = api.clone();
+        want.extend(inventory("static-routes.json"));
+        assert_eq!(registered(true), want);
+        assert_eq!(registered(false), api);
     }
 }
