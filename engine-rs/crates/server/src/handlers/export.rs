@@ -49,7 +49,7 @@ fn decode<T: for<'de> Deserialize<'de>>(r: &Request, limit: usize) -> Option<T> 
 }
 
 fn media_user_token(e: &Engine) -> String {
-    e.media_user_token.lock().unwrap_or_else(|x| x.into_inner()).clone()
+    e.media_user_token()
 }
 
 fn create(e: &Engine, r: &Request) -> Response {

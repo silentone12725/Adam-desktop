@@ -1,0 +1,149 @@
+//! The seams between crates: what the Apple provider needs of the FairPlay package and of the DRM manager, and what exports
+//! need of the disk cache.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use bad_apple_apple::AccountTokenSource;
+use bad_apple_apple::fairplay::{FairPlay, LicenseRequest as AppleLicenseRequest};
+use bad_apple_core::cbcs::CbcsDialer;
+use bad_apple_core::context::Context;
+use bad_apple_core::pipeline::{Decryptor, Source};
+use bad_apple_diskcache::Cache;
+use bad_apple_drm::backend::DrmProvider;
+use bad_apple_drm::manager::DrmManager;
+use bad_apple_export::AudioCache;
+use bad_apple_fairplay::cbcs::{CbcsEnv, cbcs_seekable_source, first_audio_key_uri, warm_cbcs_key};
+use bad_apple_fairplay::license::{
+    LicenseRequest, hls_mv_video_source, hls_seekable_source, new_provider, passthrough_decryptor,
+};
+use bad_apple_hls::{CbcsMedia, Media};
+use bad_apple_http::HttpStream;
+
+/// `core/fairplay` as the Apple provider sees it.
+pub struct FairPlayAdapter {
+    licenses: Arc<dyn bad_apple_fairplay::license::LicenseProvider>,
+    http: Arc<dyn HttpStream>,
+}
+
+impl FairPlayAdapter {
+    pub fn new() -> FairPlayAdapter {
+        FairPlayAdapter {
+            licenses: new_provider(),
+            http: Arc::new(bad_apple_http::Client::streaming()),
+        }
+    }
+}
+
+impl Default for FairPlayAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FairPlay for FairPlayAdapter {
+    fn open_license(&self, ctx: &Context, req: &AppleLicenseRequest) -> Result<Arc<dyn Decryptor>> {
+        self.licenses.open(
+            ctx,
+            &LicenseRequest {
+                asset_id: req.asset_id.clone(),
+                kid_base64: req.kid_base64.clone(),
+                uri_prefix: req.uri_prefix.clone(),
+                token: req.token.clone(),
+                media_user_token: req.media_user_token.clone(),
+            },
+        )
+    }
+
+    fn passthrough_decryptor(&self) -> Arc<dyn Decryptor> {
+        passthrough_decryptor()
+    }
+
+    fn hls_seekable_source(&self, med: &Media) -> Arc<dyn Source> {
+        hls_seekable_source(med)
+    }
+
+    fn hls_mv_video_source(&self, med: &Media) -> Arc<dyn Source> {
+        hls_mv_video_source(med)
+    }
+
+    fn cbcs_seekable_source(
+        &self,
+        asset_id: &str,
+        dialer: &Arc<dyn CbcsDialer>,
+        media: &CbcsMedia,
+        duration_ms: i64,
+    ) -> Arc<dyn Source> {
+        let env = CbcsEnv {
+            dialer: dialer.clone(),
+            http: self.http.clone(),
+        };
+        Arc::new(cbcs_seekable_source(env, asset_id, media, duration_ms))
+    }
+
+    fn warm_cbcs_key(&self, dialer: &Arc<dyn CbcsDialer>, asset_id: &str, key_uri: &str) {
+        warm_cbcs_key(&Context::background(), Some(dialer), asset_id, key_uri);
+    }
+
+    fn first_audio_key_uri(&self, key_uris: &[String]) -> String {
+        first_audio_key_uri(key_uris)
+    }
+}
+
+/// `drmAccountAdapter`: the DRM manager as the provider's account token source.
+pub struct DrmAccountAdapter {
+    pub dm: Arc<DrmManager>,
+    /// `APIServer.musicUserToken`: the in-memory MusicKit token pushed by the renderer, then the session's.
+    pub get_mut: Arc<dyn Fn() -> String + Send + Sync>,
+}
+
+impl AccountTokenSource for DrmAccountAdapter {
+    fn music_token(&self, ctx: &Context) -> Result<(String, String)> {
+        let account = self.dm.get_account(ctx);
+        // Prefer the in-memory MusicKit token (pushed by the renderer at startup).
+        let mut_ = (self.get_mut)();
+        if !mut_.is_empty() {
+            return account.map(|a| (a.dev_token, mut_));
+        }
+        account.map(|a| (a.dev_token, a.music_token))
+    }
+
+    fn progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)> {
+        self.dm.get_progressive_mv_url(ctx, adam_id)
+    }
+
+    fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
+        self.dm.decrypt_itun_samples(ctx, adam_id, samples)
+    }
+}
+
+/// `diskAudioCache`: the disk cache as exports reuse it: a file path, and a reader on a download that is still running, only
+/// while its writer is active.
+pub struct DiskAudioCache(pub Cache);
+
+impl AudioCache for DiskAudioCache {
+    fn path(&self, asset_id: &str, qualifier: &str) -> Option<String> {
+        self.0
+            .path(asset_id, qualifier)
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
+    fn tail_reader(&self, asset_id: &str, qualifier: &str) -> Option<Box<dyn std::io::Read + Send>> {
+        let spw = self.0.get_streaming(asset_id, qualifier)?;
+        let r = spw.new_reader_if_active()?;
+        Some(Box::new(r))
+    }
+}
+
+/// The DRM manager as the CBCS dialer: it starts the backend when a session exists, then opens an in-process pipe.
+pub struct DrmDialer(pub Arc<DrmManager>);
+
+impl CbcsDialer for DrmDialer {
+    fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn bad_apple_core::cbcs::Conn>> {
+        self.0.dial_cbcs(ctx)
+    }
+
+    fn in_process(&self) -> bool {
+        self.0.in_process()
+    }
+}

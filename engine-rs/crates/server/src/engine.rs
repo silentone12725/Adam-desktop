@@ -45,7 +45,7 @@ pub struct Engine {
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
     /// Epoch advances and the FairPlay session-age clock.
-    pub lifecycle: Lifecycle,
+    pub lifecycle: Arc<Lifecycle>,
     /// The configured DRM backend name (`adamplay`), empty when there is none.
     pub backend_name: String,
     /// The device identity store and the token its changes need.
@@ -68,8 +68,8 @@ pub struct Engine {
     cached_token: Mutex<String>,
     /// The MusicKit JS Music-User-Token pushed by the renderer.
     mk_music_token: Mutex<String>,
-    /// The `media-user-token` of the config file / DRM session, the fallback for the one above.
-    pub media_user_token: Mutex<String>,
+    /// The session files (`mediaUserToken`, storefront); present even when there is no DRM layer.
+    pub session: Option<Arc<bad_apple_drm::session::SessionManager>>,
     /// Cancelled by `stop`, to end background work and open event streams.
     pub shutdown_ctx: Context,
     shutdown: Canceller,
@@ -80,7 +80,7 @@ impl Engine {
     pub fn bare(port: u16) -> Engine {
         let epoch = Arc::new(EpochManager::new());
         let (shutdown_ctx, shutdown) = Context::background().with_cancel();
-        let lifecycle = Lifecycle::new(epoch.clone());
+        let lifecycle = Arc::new(Lifecycle::new(epoch.clone()));
         Engine {
             port,
             events: Arc::new(EventBus::new(epoch.clone())),
@@ -107,7 +107,7 @@ impl Engine {
             artwork_http: None,
             cached_token: Mutex::new(String::new()),
             mk_music_token: Mutex::new(String::new()),
-            media_user_token: Mutex::new(String::new()),
+            session: None,
             shutdown_ctx,
             shutdown,
         }
@@ -115,17 +115,35 @@ impl Engine {
 
     /// The clients that reach Apple: catalog, lyrics and the artwork proxy.
     pub fn with_network(mut self) -> Engine {
+        self.with_network_in_place();
+        self
+    }
+
+    /// [`with_network`](Self::with_network) on an engine that is still being built.
+    pub fn with_network_in_place(&mut self) {
         let plain: Arc<dyn HttpGet> = Arc::new(bad_apple_http::Client::new(Duration::from_secs(30)));
         self.amp = Some(Arc::new(Api::new(plain.clone())));
         self.lyrics = Some(Arc::new(Lyrics::new(plain)));
         self.artwork_http = Some(Arc::new(bad_apple_http::Client::new(Duration::from_secs(10))));
-        self
+    }
+
+    /// `webSessionTokens`: only what the web player supplied (never the credential files, which the session manager consults
+    /// itself): the token source for the DRM session.
+    pub fn web_music_token(&self) -> String {
+        self.mk_music_token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// `mediaUserToken`: the token in the session files (empty when there is none).
+    pub fn media_user_token(&self) -> String {
+        self.session.as_ref().map(|s| s.read_music_token()).unwrap_or_default()
     }
 
     /// `storefront`: the session's storefront id, normalised (empty when there is none).
     pub fn storefront(&self) -> String {
-        let Some(dm) = &self.dm else { return String::new() };
-        let sf = dm.session().read_storefront_id();
+        let Some(session) = &self.session else {
+            return String::new();
+        };
+        let sf = session.read_storefront_id();
         if sf.is_empty() {
             return sf;
         }
@@ -152,11 +170,7 @@ impl Engine {
     /// `musicUserToken`: the one the renderer pushed, else the session's.
     pub fn music_user_token(&self) -> String {
         let t = self.mk_music_token.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if t.is_empty() {
-            self.media_user_token.lock().unwrap_or_else(|e| e.into_inner()).clone()
-        } else {
-            t
-        }
+        if t.is_empty() { self.media_user_token() } else { t }
     }
 
     /// `setMusicUserToken`: a changed token reports the web session to the DRM layer, which starts its backend.

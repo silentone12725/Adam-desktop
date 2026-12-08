@@ -259,7 +259,7 @@ fn lyrics(e: &Engine, r: &Request) -> Response {
     let Some(l) = &e.lyrics else {
         return Response::error(503, "apple client unavailable");
     };
-    let mut_ = e.media_user_token.lock().unwrap_or_else(|x| x.into_inner()).clone();
+    let mut_ = e.media_user_token();
     match l.get_context(&r.ctx, &sf, &id, &lrc_type, &lang(r), &format, &e.token(), &mut_) {
         Err(err) => Response::error(404, &err.to_string()),
         Ok(text) => {

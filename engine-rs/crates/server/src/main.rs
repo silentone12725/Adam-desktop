@@ -79,6 +79,96 @@ fn parse(args: &[String]) -> Parsed {
     Parsed::Port(port)
 }
 
+/// Why the engine stops: it sends the first reason it gets.
+type Stop = std::sync::mpsc::SyncSender<&'static str>;
+
+/// SIGINT, SIGTERM and SIGHUP stop the engine cleanly; a second signal means the first shutdown is taking too long.
+fn watch_signals(stop: Stop) {
+    std::thread::spawn(move || {
+        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
+            return;
+        };
+        rt.block_on(async move {
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{SignalKind, signal};
+                let (Ok(mut a), Ok(mut b), Ok(mut c)) = (
+                    signal(SignalKind::interrupt()),
+                    signal(SignalKind::terminate()),
+                    signal(SignalKind::hangup()),
+                ) else {
+                    return;
+                };
+                let mut next = async || {
+                    tokio::select! { _ = a.recv() => (), _ = b.recv() => (), _ = c.recv() => () }
+                };
+                next().await;
+                let _ = stop.try_send("signal");
+                next().await;
+            }
+            #[cfg(not(unix))]
+            {
+                // Windows has no signal that reaches a child: only Ctrl-C and Ctrl-Break; the stdin pipe is the stop request.
+                let _ = tokio::signal::ctrl_c().await;
+                let _ = stop.try_send("signal");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+            eprintln!("ERROR Second signal during shutdown: exiting now");
+            std::process::exit(1);
+        });
+    });
+}
+
+/// `main` with a port: config, the server, then wait for a reason to stop.
+fn run(port: i64) -> ExitCode {
+    // The config file is read from the working directory; a missing or broken one means defaults, not a crash.
+    let (mut cfg, err) = bad_apple_core::config::ConfigSet::load_or_defaults(std::path::Path::new("config.yaml"));
+    if let Some(e) = err {
+        eprintln!("load config failed ({e}); using defaults");
+    }
+    if cfg.storefront.len() != 2 {
+        cfg.storefront = "us".into();
+    }
+    bad_apple_streams::aacstream::cache::warm_cache();
+    let Ok(port) = u16::try_from(port) else {
+        eprintln!("ERROR API server failed to start err=listen tcp: address {port}: invalid port");
+        return ExitCode::from(1);
+    };
+    let srv = bad_apple_server::assemble::ApiServer::new(
+        port,
+        &bad_apple_server::assemble::ServerConfig {
+            drm_binary_path: cfg.drm_binary_path.clone(),
+            drm_base_dir: cfg.drm_base_dir.clone(),
+            export_floor_kbps: cfg.export_throttle_floor_kbps,
+        },
+    );
+    if let Err(e) = srv.start() {
+        eprintln!("ERROR API server failed to start err={e}");
+        return ExitCode::from(1);
+    }
+    let (tx, rx) = std::sync::mpsc::sync_channel::<&'static str>(1);
+    watch_signals(tx.clone());
+    // Windows has no signal that reaches a child, and a parent that is killed outright cannot send one. The parent therefore
+    // holds the engine's stdin open, and its closing is the stop request on every platform and however the parent went away.
+    if std::env::var("ADAM_EXIT_ON_STDIN_EOF").as_deref() == Ok("1") {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            let _ = tx.try_send("parent closed stdin");
+        });
+    }
+    let reason = rx.recv().unwrap_or("stopped");
+    eprintln!("INFO Shutting down API server reason={reason:?}");
+    // A stop that hangs must not leave the engine running with nobody to stop it.
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        eprintln!("ERROR Shutdown timed out: exiting");
+        std::process::exit(1);
+    });
+    srv.stop();
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match parse(&args) {
@@ -92,10 +182,7 @@ fn main() -> ExitCode {
             eprintln!("{USAGE}");
             ExitCode::SUCCESS
         }
-        Parsed::Port(p) if p > 0 => {
-            eprintln!("engine-rs: not implemented (would serve the API on port {p})");
-            ExitCode::SUCCESS
-        }
+        Parsed::Port(p) if p > 0 => run(p),
         // Go: slog.Error("Usage: engine --api <port>"); os.Exit(1)
         Parsed::Port(_) => {
             eprintln!("ERROR Usage: engine --api <port>");

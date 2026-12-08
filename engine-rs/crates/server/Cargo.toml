@@ -18,9 +18,13 @@ workspace = true
 bad-apple-ampapi = { path = "../ampapi" }
 bad-apple-appdir = { path = "../appdir" }
 bad-apple-core = { path = "../core" }
+bad-apple-apple = { path = "../apple" }
 bad-apple-diskcache = { path = "../diskcache" }
 bad-apple-drm = { path = "../drm" }
+bad-apple-drm-sys = { path = "../drm-sys" }
+bad-apple-fairplay = { path = "../fairplay" }
 bad-apple-export = { path = "../export" }
+bad-apple-hls = { path = "../hls" }
 bad-apple-http = { path = "../http" }
 bad-apple-library = { path = "../library" }
 bad-apple-lyrics = { path = "../lyrics" }
@@ -35,7 +39,7 @@ http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "server-graceful", "http1", "http2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
-tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros", "io-util", "signal"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 regex = "1"

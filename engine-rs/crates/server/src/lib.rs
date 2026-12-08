@@ -2,7 +2,9 @@
 //! (the request guard, the event bus, the circuit breaker, the gates, the loopback certificate and the peer check); the
 //! binary in `main.rs` assembles them.
 
+pub mod adapters;
 pub mod app;
+pub mod assemble;
 pub mod breaker;
 pub mod engine;
 pub mod events;
