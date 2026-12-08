@@ -11,6 +11,8 @@ pub mod library;
 pub mod metadata;
 pub mod mvprefs;
 pub mod playback;
+#[cfg(test)]
+mod session_tests;
 pub mod system;
 pub mod vlc;
 pub mod vseg;

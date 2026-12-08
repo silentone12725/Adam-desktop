@@ -22,7 +22,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 218 | 217 | 0 | 1 | 0 |
+| engine/cmd | 218 | 149 | 66 | 3 | 0 |
 | engine/core/apple | 38 | 0 | 30 | 8 | 0 |
 | engine/core/archtest | 13 | 0 | 11 | 2 | 0 |
 | engine/core/autoeq | 17 | 0 | 17 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1072 | 223 | 631 | 208 | 10 |
+| **all** | 1072 | 155 | 697 | 210 | 10 |
 
 ## Ledger
 
@@ -66,17 +66,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestALACGate_NewForegroundSupersedes | Test | engine/cmd/alacgate_test.go:79 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::a_new_foreground_supersedes |  |
 | engine/cmd | TestALACGate_NilIsTransparent | Test | engine/cmd/alacgate_test.go:105 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::no_gate_is_transparent |  |
 | engine/cmd | TestALACGate_NoHoldNeverParks | Test | engine/cmd/alacgate_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::no_hold_never_parks |  |
-| engine/cmd | TestALACRangeRequestsDuringADownloadInProgress | Test | engine/cmd/handlers_session_test.go:387 |  | open |  |  |
+| engine/cmd | TestALACRangeRequestsDuringADownloadInProgress | Test | engine/cmd/handlers_session_test.go:387 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::alac_range_requests_during_a_download_in_progress |  |
 | engine/cmd | TestAcceptLanguageIsReducedToTheFirstTag | Test | engine/cmd/handlers_misc_test.go:237 |  | open |  |  |
 | engine/cmd | TestAllowLocalOriginsOptIn | Test | engine/cmd/cors_guard_test.go:138 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::local_origins_are_an_opt_in |  |
 | engine/cmd | TestArtworkSizeClamp_AboveMax | Test | engine/cmd/http_middleware_test.go:105 |  | open |  |  |
 | engine/cmd | TestArtworkSizeClamp_BelowMin | Test | engine/cmd/http_middleware_test.go:93 |  | open |  |  |
 | engine/cmd | TestArtworkSizeClamp_InRange | Test | engine/cmd/http_middleware_test.go:114 |  | open |  |  |
-| engine/cmd | TestAudioCacheMissFailureBeforeAnyByteIsABadGatewayAndCachesNothing | Test | engine/cmd/handlers_session_test.go:346 |  | open |  |  |
-| engine/cmd | TestAudioCacheMissStreamsWhileCachingThenReplaysFromCache | Test | engine/cmd/handlers_session_test.go:321 |  | open |  |  |
+| engine/cmd | TestAudioCacheMissFailureBeforeAnyByteIsABadGatewayAndCachesNothing | Test | engine/cmd/handlers_session_test.go:346 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_cache_miss_failure_before_any_byte_is_a_bad_gateway_and_caches_nothing |  |
+| engine/cmd | TestAudioCacheMissStreamsWhileCachingThenReplaysFromCache | Test | engine/cmd/handlers_session_test.go:321 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_cache_miss_streams_while_caching_then_replays_from_cache |  |
 | engine/cmd | TestAudioForUnknownAndVideoOnlySessions | Test | engine/cmd/handlers_session_test.go:282 |  | open |  |  |
-| engine/cmd | TestAudioServesACommittedCacheFileWithRanges | Test | engine/cmd/handlers_session_test.go:293 |  | open |  |  |
-| engine/cmd | TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached | Test | engine/cmd/handlers_session_test.go:359 |  | open |  |  |
+| engine/cmd | TestAudioServesACommittedCacheFileWithRanges | Test | engine/cmd/handlers_session_test.go:293 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_serves_a_committed_cache_file_with_ranges |  |
+| engine/cmd | TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached | Test | engine/cmd/handlers_session_test.go:359 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::audio_while_another_session_is_caching_the_same_track_streams_uncached |  |
 | engine/cmd | TestCORSGuard | Test | engine/cmd/cors_guard_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | guard::tests::the_cors_guard |  |
 | engine/cmd | TestCORSHeadersForPrivateNetworkPreflight | Test | engine/cmd/handlers_misc_test.go:354 |  | open |  |  |
 | engine/cmd | TestCacheConfigAppliesToSchedulerAndDiskCache | Test | engine/cmd/handlers_data_test.go:65 |  | open |  |  |
@@ -96,19 +96,19 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestClampQuality | Test | engine/cmd/quality_clamp_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::quality_is_clamped_to_what_fairplay_allows |  |
 | engine/cmd | TestConcurrentStopsSucceedAndCancelPendingLoad | Test | engine/cmd/vlc_load_order_test.go:90 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::concurrent_stops_all_succeed_and_cancel_a_pending_load |  |
 | engine/cmd | TestConfigCompatWrite | Test | engine/cmd/config_compat_test.go:73 | Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each | covered-by-another-test | config::tests::matches_yaml_v2_on_every_go_fixture_case |  |
-| engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:134 | A content failure must actively RESET the breaker, since it proves the | open |  |  |
-| engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:214 |  | open |  |  |
-| engine/cmd | TestCreatePlaybackFailureStatusesAndCircuitBreaker | Test | engine/cmd/handlers_session_test.go:174 |  | open |  |  |
-| engine/cmd | TestCreatePlaybackOpensASessionAndAnnouncesIt | Test | engine/cmd/handlers_session_test.go:138 |  | open |  |  |
-| engine/cmd | TestCreatePlaybackValidation | Test | engine/cmd/handlers_session_test.go:118 |  | open |  |  |
+| engine/cmd | TestContentFailuresDoNotAccumulate | Test | engine/cmd/handlers_playback_test.go:134 | behaviour ported from the Go test into the named Rust test | ported | handlers::playback::tests::content_failures_do_not_accumulate |  |
+| engine/cmd | TestCountingWriterCountsBytesActuallyWritten | Test | engine/cmd/handlers_playback_test.go:214 | behaviour ported from the Go test into the named Rust test | ported | handlers::playback::tests::the_counting_writer_counts_the_bytes_actually_written |  |
+| engine/cmd | TestCreatePlaybackFailureStatusesAndCircuitBreaker | Test | engine/cmd/handlers_session_test.go:174 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::create_playback_failure_statuses_and_the_circuit_breaker |  |
+| engine/cmd | TestCreatePlaybackOpensASessionAndAnnouncesIt | Test | engine/cmd/handlers_session_test.go:138 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::create_playback_opens_a_session_and_announces_it |  |
+| engine/cmd | TestCreatePlaybackValidation | Test | engine/cmd/handlers_session_test.go:118 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::create_playback_validation |  |
 | engine/cmd | TestDRMAvailabilityIsReportedForABuildWithoutDRM | Test | engine/cmd/handlers_status_flags_test.go:12 | Without a DRM manager (a build without adamplay_backend) the session can never become ready, which the rest | open |  |  |
 | engine/cmd | TestDRMCapabilitiesAreNoneWithoutALayer | Test | engine/cmd/quality_clamp_test.go:39 |  | open |  |  |
 | engine/cmd | TestDRMEndpointsWithoutABackend | Test | engine/cmd/handlers_data_test.go:398 |  | open |  |  |
 | engine/cmd | TestDRMRequestValidation | Test | engine/cmd/handlers_data_test.go:417 |  | open |  |  |
 | engine/cmd | TestDRMStatusReportsSessionAgeOnceFairPlayWasReady | Test | engine/cmd/handlers_data_test.go:435 |  | open |  |  |
-| engine/cmd | TestDeletePlaybackOnlyStopsTheOwningVLCSession | Test | engine/cmd/handlers_playback_test.go:253 |  | open |  |  |
-| engine/cmd | TestDeletePlaybackReleasesAndAnnounces | Test | engine/cmd/handlers_session_test.go:207 |  | open |  |  |
-| engine/cmd | TestDeletePlaybackRemovesAnEphemeralMVFile | Test | engine/cmd/handlers_session_test.go:233 |  | open |  |  |
+| engine/cmd | TestDeletePlaybackOnlyStopsTheOwningVLCSession | Test | engine/cmd/handlers_playback_test.go:253 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::delete_playback_only_stops_the_owning_vlc_session |  |
+| engine/cmd | TestDeletePlaybackReleasesAndAnnounces | Test | engine/cmd/handlers_session_test.go:207 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::delete_playback_releases_and_announces |  |
+| engine/cmd | TestDeletePlaybackRemovesAnEphemeralMVFile | Test | engine/cmd/handlers_session_test.go:233 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::delete_playback_removes_an_ephemeral_mv_file |  |
 | engine/cmd | TestDiagnosticsHandlerIsAJSONGet | Test | engine/cmd/diagnostics_test.go:72 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::the_diagnostics_handler_is_a_json_get_that_ignores_the_query |  |
 | engine/cmd | TestDiagnosticsLeaksNoPathsOrProbeErrors | Test | engine/cmd/diagnostics_test.go:45 | Nothing from the probe except the version and encoder booleans may reach the body, and no path-shaped value. | ported | handlers::system::tests::diagnostics_leak_no_paths_or_probe_errors |  |
 | engine/cmd | TestDiagnosticsWithMissingRuntimeInfo | Test | engine/cmd/diagnostics_test.go:28 | A bare server (no DRM, cache, VLC) must still answer, with the optional sections omitted. | ported | handlers::system::tests::diagnostics_survive_missing_runtime_info |  |
@@ -148,7 +148,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestExportJobLookupsForUnknownIDs | Test | engine/cmd/handlers_misc_test.go:195 |  | open |  |  |
 | engine/cmd | TestExportRetryNeedsCredentialsThenReportsUnknownJobs | Test | engine/cmd/handlers_misc_test.go:216 |  | open |  |  |
 | engine/cmd | TestExportRootsDefaultToHomeAndHonourTheEnvironment | Test | engine/cmd/handlers_misc_test.go:314 |  | open |  |  |
-| engine/cmd | TestFirstByteWriterSetHeaderOnlyBeforeTheFirstByte | Test | engine/cmd/handlers_session_test.go:97 |  | open |  |  |
+| engine/cmd | TestFirstByteWriterSetHeaderOnlyBeforeTheFirstByte | Test | engine/cmd/handlers_session_test.go:97 | headers are decided with the first byte, never after | covered-by-another-test | stream::tests::bytes_flow_with_the_headers_of_the_first_one |  |
 | engine/cmd | TestFmtArtworkURL_SubstitutesSize | Test | engine/cmd/http_middleware_test.go:66 |  | open |  |  |
 | engine/cmd | TestFmtArtworkURL_ZeroWidth | Test | engine/cmd/http_middleware_test.go:75 |  | open |  |  |
 | engine/cmd | TestGuardWrapsEveryRoute | Test | engine/cmd/route_wiring_test.go:144 |  | open |  |  |
@@ -196,7 +196,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLoopbackHostAndOriginParsing | Test | engine/cmd/handlers_misc_test.go:369 |  | open |  |  |
 | engine/cmd | TestLyricsParamsValidation | Test | engine/cmd/cors_guard_test.go:89 |  | open |  |  |
 | engine/cmd | TestLyricsRejectsAnythingThatCouldEscapeThePathSegment | Test | engine/cmd/handlers_data_test.go:482 |  | open |  |  |
-| engine/cmd | TestMVAudioStreamDefersHeadersUntilFirstByte | Test | engine/cmd/handlers_playback_test.go:177 |  | open |  |  |
+| engine/cmd | TestMVAudioStreamDefersHeadersUntilFirstByte | Test | engine/cmd/handlers_playback_test.go:177 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::an_mv_audio_stream_defers_its_headers_until_the_first_byte |  |
 | engine/cmd | TestMVCacheEndpoints | Test | engine/cmd/handlers_data_test.go:162 |  | open |  |  |
 | engine/cmd | TestMVPrefsRoundTripThroughTheirFile | Test | engine/cmd/handlers_misc_test.go:439 |  | open |  |  |
 | engine/cmd | TestMaxBytesReader_ExactSizeBodyAccepted | Test | engine/cmd/http_middleware_test.go:42 |  | open |  |  |
@@ -206,13 +206,13 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestMetricsAveragesAndP95 | Test | engine/cmd/handlers_data_test.go:499 |  | open |  |  |
 | engine/cmd | TestNoRouteRegisteredOutsideTheWrapper | Test | engine/cmd/routes_test.go:106 | TestNoRouteRegisteredOutsideTheWrapper parses every non-test source file and | open |  |  |
 | engine/cmd | TestNoSecretInterpolatedIntoLogs | Test | engine/cmd/nosecretlog_test.go:99 |  | open |  |  |
-| engine/cmd | TestOpenFailureClassification | Test | engine/cmd/handlers_playback_test.go:25 | The session-open circuit breaker fails EVERY subsequent open (songs included) | open |  |  |
+| engine/cmd | TestOpenFailureClassification | Test | engine/cmd/handlers_playback_test.go:25 | behaviour ported from the Go test into the named Rust test | ported | handlers::playback::tests::open_failure_classification |  |
 | engine/cmd | TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey | Test | engine/cmd/handlers_misc_test.go:129 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceJoinsADownloadAlreadyInProgress | Test | engine/cmd/handlers_misc_test.go:112 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceReadsACommittedFile | Test | engine/cmd/handlers_misc_test.go:66 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceStartsADownloadAndStreamsItWhileItGrows | Test | engine/cmd/handlers_misc_test.go:95 |  | open |  |  |
 | engine/cmd | TestOpenVLCSourceWithoutADiskCacheFallsBackToHTTP | Test | engine/cmd/handlers_misc_test.go:59 |  | open |  |  |
-| engine/cmd | TestParseRangeStart | Test | engine/cmd/handlers_session_test.go:79 |  | open |  |  |
+| engine/cmd | TestParseRangeStart | Test | engine/cmd/handlers_session_test.go:79 | behaviour ported from the Go test into the named Rust test | ported | handlers::playback::tests::range_starts_parse_like_go |  |
 | engine/cmd | TestParseSeekSeconds | Test | engine/cmd/vlcgate_test.go:38 |  | open |  |  |
 | engine/cmd | TestPeerSIDMatchAcceptsAClientRunningAsTheSameUser | Test | engine/cmd/peercred_windows_test.go:11 | A client in this very process runs as the engine's own user, so the check must accept it. | open |  | hint: tag-only; build: windows |
 | engine/cmd | TestPeerUIDFindsTheClientOnALoopbackConnection | Test | engine/cmd/peercred_test.go:14 | The kernel's socket table must tell us the uid of the client on a real loopback | ported | peercred::tests::the_peer_uid_is_found_on_a_loopback_connection |  |
@@ -222,10 +222,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestPlaybackContextRejectsBadBodies | Test | engine/cmd/handlers_data_test.go:236 |  | open |  |  |
 | engine/cmd | TestPlaybackContextSubmitsAJob | Test | engine/cmd/handlers_data_test.go:223 |  | open |  |  |
 | engine/cmd | TestPlaybackLive | Test | engine/cmd/playback_live_test.go:43 | Live check of the real playback pipeline against Apple: open a session, stream it through the | open |  | hint: tag-only; build: adamplay_backend && drmlive |
-| engine/cmd | TestPlaybackTouchKeepsSessionAlive | Test | engine/cmd/handlers_playback_test.go:228 |  | open |  |  |
+| engine/cmd | TestPlaybackTouchKeepsSessionAlive | Test | engine/cmd/handlers_playback_test.go:228 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::a_touch_keeps_a_session_alive_and_an_unknown_one_is_404 |  |
 | engine/cmd | TestPprofIsRegisteredOnlyInDebugMode | Test | engine/cmd/route_wiring_test.go:117 |  | open |  |  |
-| engine/cmd | TestPrecacheStartsABackgroundDownload | Test | engine/cmd/handlers_session_test.go:272 |  | open |  |  |
-| engine/cmd | TestPrecacheStatuses | Test | engine/cmd/handlers_session_test.go:252 |  | open |  |  |
+| engine/cmd | TestPrecacheStartsABackgroundDownload | Test | engine/cmd/handlers_session_test.go:272 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::precache_starts_a_background_download |  |
+| engine/cmd | TestPrecacheStatuses | Test | engine/cmd/handlers_session_test.go:252 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::precache_statuses |  |
 | engine/cmd | TestPreflightAllowsTheIdentityTokenHeader | Test | engine/cmd/handlers_identity_test.go:375 | The page calls these routes with fetch from music.apple.com, so the preflight must allow the token header or | open |  |  |
 | engine/cmd | TestPrivateTempDirIsPrivate | Test | engine/cmd/handlers_misc_test.go:329 |  | open |  |  |
 | engine/cmd | TestPublishLoopbackCertFailsOnAMissingDirectory | Test | engine/cmd/tlslocal_test.go:93 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::a_missing_directory_is_an_error |  |

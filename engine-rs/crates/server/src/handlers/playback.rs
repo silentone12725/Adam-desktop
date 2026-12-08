@@ -289,6 +289,24 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
     });
 }
 
+/// `countingWriter`: counts the bytes the inner writer actually accepted, which can be fewer than offered.
+pub struct CountingWriter<'a> {
+    pub w: &'a mut dyn Write,
+    pub n: i64,
+}
+
+impl Write for CountingWriter<'_> {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<usize> {
+        let n = self.w.write(p)?;
+        self.n += n as i64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.w.flush()
+    }
+}
+
 /// A streaming cache writer as an `io::Write`.
 pub struct SpwWriter(pub Arc<StreamingPutWriter>);
 
@@ -334,7 +352,12 @@ fn audio(e: &Arc<Engine>, r: &Request) -> Response {
         eprintln!("[INTERCEPT] MV audio stream START id={id} codec={}", sess.codec);
         let ctx = r.ctx.clone();
         return stream_media(&r.ctx, "audio/mp4", move |dst| {
-            pm.stream(&ctx, &id, StreamKind::Audio, dst).map_err(|e| e.to_string())
+            // The counter sits inside the first-byte writer's reach: writing straight to the response would commit a 200
+            // before a pre-first-byte pipeline error could become a 502.
+            let mut cw = CountingWriter { w: dst, n: 0 };
+            let res = pm.stream(&ctx, &id, StreamKind::Audio, &mut cw);
+            eprintln!("[INTERCEPT] MV audio stream END id={id} totalBytes={}", cw.n);
+            res.map_err(|e| e.to_string())
         });
     }
 
@@ -579,6 +602,136 @@ mod tests {
         assert!(!t("context canceled"));
         assert!(is_transport_failure(&anyhow::Error::new(CtxError::DeadlineExceeded)));
         assert!(!is_transport_failure(&anyhow::Error::new(CtxError::Canceled)));
+    }
+
+    /// The session-open circuit breaker fails EVERY later open once it trips, so misclassifying a per-track content failure as
+    /// a transport failure locks the whole app out after three bad tracks. Guard both directions.
+    #[test]
+    fn open_failure_classification() {
+        use std::io::{Error, ErrorKind};
+        let plain = |m: &str| anyhow::anyhow!("{}", m.to_owned());
+        // (name, error, not found, transport)
+        let cases: Vec<(&str, anyhow::Error, bool, bool)> = vec![
+            (
+                "id containing 502 with an unrelated content error",
+                plain("open 1502443: no playable asset"),
+                true,
+                false,
+            ),
+            (
+                "id containing 404 with a server error",
+                plain("webplayback 1404221: HTTP 503"),
+                false,
+                true,
+            ),
+            (
+                "mv catalog 404",
+                plain("MV catalog lookup us/1440818980: 404 Not Found"),
+                true,
+                false,
+            ),
+            ("song not found", plain("catalog: song 123 not found"), true, false),
+            (
+                "no h264 variant",
+                plain("no video variant at or below 1080p"),
+                true,
+                false,
+            ),
+            (
+                "no audio rendition",
+                plain("no audio alternative matching priorities [x]"),
+                true,
+                false,
+            ),
+            (
+                "connection refused",
+                plain("dial tcp 17.0.0.1:443: connect: connection refused"),
+                false,
+                true,
+            ),
+            (
+                "dns failure is transport, not a missing track",
+                plain(
+                    "Get \"https://amp-api.music.apple.com\": dial tcp: lookup amp-api.music.apple.com: no such host",
+                ),
+                false,
+                true,
+            ),
+            (
+                "deadline exceeded",
+                anyhow::Error::new(CtxError::DeadlineExceeded).context("open"),
+                false,
+                true,
+            ),
+            (
+                "a network error in the chain",
+                anyhow::Error::new(Error::new(ErrorKind::TimedOut, "i/o timeout")).context("fetch"),
+                false,
+                true,
+            ),
+            (
+                "apple 503 is an outage",
+                plain("HTTP 503 Service Unavailable from https://amp-api.music.apple.com"),
+                false,
+                true,
+            ),
+            ("apple 500", plain("HTTP 500 Internal Server Error"), false, true),
+            (
+                "context canceled",
+                anyhow::Error::new(CtxError::Canceled).context("stream"),
+                false,
+                false,
+            ),
+            (
+                "unclassified defaults to non-transport",
+                plain("something entirely unexpected happened"),
+                false,
+                false,
+            ),
+        ];
+        for (name, err, not_found, transport) in cases {
+            assert_eq!(is_not_found_failure(&err.to_string()), not_found, "{name}: not found");
+            assert_eq!(is_transport_failure(&err), transport, "{name}: transport");
+        }
+    }
+
+    /// A content failure must actively reset the breaker, since it proves the round trip to Apple worked.
+    #[test]
+    fn content_failures_do_not_accumulate() {
+        let cb = crate::breaker::CircuitBreaker::new(3, Duration::from_secs(60));
+        let not_found = anyhow::anyhow!("MV catalog lookup us/999: 404 Not Found");
+        for _ in 0..10 {
+            if is_transport_failure(&not_found) {
+                cb.record_failure();
+            } else {
+                cb.record_success();
+            }
+        }
+        assert!(cb.allow(), "a run of unavailable tracks must not fail every later open");
+        let refused = anyhow::anyhow!("dial tcp 17.0.0.1:443: connect: connection refused");
+        for _ in 0..3 {
+            if is_transport_failure(&refused) {
+                cb.record_failure();
+            }
+        }
+        assert!(!cb.allow(), "genuine outages must still fast-fail");
+    }
+
+    #[test]
+    fn the_counting_writer_counts_the_bytes_actually_written() {
+        struct Short;
+        impl Write for Short {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Ok(2)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut inner = Short;
+        let mut w = CountingWriter { w: &mut inner, n: 0 };
+        assert_eq!(w.write(b"audio").expect("write"), 2);
+        assert_eq!(w.n, 2);
     }
 
     #[test]

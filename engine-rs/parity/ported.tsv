@@ -443,3 +443,23 @@ engine/utils/aacstream	TestAcquireKeyCollapsesConcurrentRequests	covered-by-anot
 engine/utils/aacstream	TestAcquireKeyWaiterStopsWhenItsContextEnds	covered-by-another-test	aacstream::tests::a_waiter_stops_when_its_own_context_ends	behaviour ported from the Go test into the named Rust test
 engine/utils/aacstream	TestWarmLicensePoolDoesNotFailWithoutANetwork	covered-by-another-test	aacstream::tests::warming_the_pool_never_fails	behaviour ported from the Go test into the named Rust test
 engine/utils/aacstream	TestRetryHelpers	covered-by-another-test	aacstream::tests::the_retry_helpers_stop_when_they_should	behaviour ported from the Go test into the named Rust test
+engine/cmd	TestParseRangeStart	ported	handlers::playback::tests::range_starts_parse_like_go	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestFirstByteWriterSetHeaderOnlyBeforeTheFirstByte	covered-by-another-test	stream::tests::bytes_flow_with_the_headers_of_the_first_one	headers are decided with the first byte, never after	
+engine/cmd	TestCreatePlaybackValidation	ported	handlers::session_tests::create_playback_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCreatePlaybackOpensASessionAndAnnouncesIt	ported	handlers::session_tests::create_playback_opens_a_session_and_announces_it	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCreatePlaybackFailureStatusesAndCircuitBreaker	ported	handlers::session_tests::create_playback_failure_statuses_and_the_circuit_breaker	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackReleasesAndAnnounces	ported	handlers::session_tests::delete_playback_releases_and_announces	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackRemovesAnEphemeralMVFile	ported	handlers::session_tests::delete_playback_removes_an_ephemeral_mv_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrecacheStatuses	ported	handlers::session_tests::precache_statuses	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrecacheStartsABackgroundDownload	ported	handlers::session_tests::precache_starts_a_background_download	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioServesACommittedCacheFileWithRanges	ported	handlers::session_tests::audio_serves_a_committed_cache_file_with_ranges	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioCacheMissStreamsWhileCachingThenReplaysFromCache	ported	handlers::session_tests::audio_cache_miss_streams_while_caching_then_replays_from_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioCacheMissFailureBeforeAnyByteIsABadGatewayAndCachesNothing	ported	handlers::session_tests::audio_cache_miss_failure_before_any_byte_is_a_bad_gateway_and_caches_nothing	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached	ported	handlers::session_tests::audio_while_another_session_is_caching_the_same_track_streams_uncached	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestALACRangeRequestsDuringADownloadInProgress	ported	handlers::session_tests::alac_range_requests_during_a_download_in_progress	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenFailureClassification	ported	handlers::playback::tests::open_failure_classification	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestContentFailuresDoNotAccumulate	ported	handlers::playback::tests::content_failures_do_not_accumulate	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVAudioStreamDefersHeadersUntilFirstByte	ported	handlers::session_tests::an_mv_audio_stream_defers_its_headers_until_the_first_byte	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCountingWriterCountsBytesActuallyWritten	ported	handlers::playback::tests::the_counting_writer_counts_the_bytes_actually_written	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackTouchKeepsSessionAlive	ported	handlers::session_tests::a_touch_keeps_a_session_alive_and_an_unknown_one_is_404	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackOnlyStopsTheOwningVLCSession	ported	handlers::session_tests::delete_playback_only_stops_the_owning_vlc_session	behaviour ported from the Go test into the named Rust test	
