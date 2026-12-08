@@ -110,6 +110,14 @@ pub struct Credentials {
     pub unattended: bool,
 }
 
+impl Drop for Credentials {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.email.zeroize();
+        self.password.zeroize();
+    }
+}
+
 impl std::fmt::Debug for Credentials {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // never print the password

@@ -165,17 +165,15 @@ impl Store {
 }
 
 fn ingest_tx(tx: &Transaction<'_>, p: &IngestPayload) -> rusqlite::Result<()> {
-    // A table the payload has nothing for keeps what it holds: the renderer fetches the four lists one by one, and one
-    // that failed part-way must not wipe its table while the others are replaced.
-    for (q, empty) in [
-        ("DELETE FROM songs", p.songs.is_empty()),
-        ("DELETE FROM albums", p.albums.is_empty()),
-        ("DELETE FROM playlists", p.playlists.is_empty()),
-        ("DELETE FROM playlist_tracks", p.playlist_tracks.is_empty()),
+    // All four tables are replaced whatever the payload holds, as Go does: a table kept for an empty list would leave the
+    // previous account's playlists in the cache after a sign-in as someone else, or a deleted playlist for ever.
+    for q in [
+        "DELETE FROM songs",
+        "DELETE FROM albums",
+        "DELETE FROM playlists",
+        "DELETE FROM playlist_tracks",
     ] {
-        if !empty {
-            tx.execute(q, [])?;
-        }
+        tx.execute(q, [])?;
     }
     for item in &p.songs {
         let album_id = item.relationships.albums.data.first().map_or("", |a| a.id.as_str());

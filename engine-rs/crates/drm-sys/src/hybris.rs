@@ -46,6 +46,9 @@ pub enum SetupError {
     Nul(&'static str),
     /// Longer than the C buffers hold (`username` 319, `password` 249: the wrapper appends up to six code digits).
     TooLong(&'static str),
+    /// A path the library cannot open: it reads paths as bytes in the system's own encoding, so a name it cannot be given
+    /// exactly (a non-ASCII folder on Windows with no short name, or bytes that are not UTF-8) would open another folder.
+    BadPath(&'static str),
     Failed(i32),
 }
 
@@ -56,6 +59,10 @@ impl std::fmt::Display for SetupError {
             SetupError::MissingLib64(p) => write!(f, "Apple's libraries are missing: {p}"),
             SetupError::Nul(w) => write!(f, "{w} contains a NUL byte"),
             SetupError::TooLong(w) => write!(f, "{w} is too long"),
+            SetupError::BadPath(w) => write!(
+                f,
+                "the {w} cannot be passed to the library: it holds characters it cannot open"
+            ),
             SetupError::Failed(c) => write!(f, "hybris_backend_init failed with code {c}"),
         }
     }
@@ -127,6 +134,10 @@ pub struct HybrisLib {
     open_kd: OpenKd,
     decrypt: Decrypt,
     auth: AuthCell,
+    /// One `hybris_fairplay_init` at a time. A sign-in that was cancelled or timed out is still running in native code, and
+    /// the library keeps the user name, password and last error in static buffers with no lock of their own: a second
+    /// sign-in started meanwhile would write them while the first reads (and frees) them.
+    init_lock: Mutex<()>,
 }
 
 impl HybrisLib {
@@ -152,6 +163,7 @@ impl HybrisLib {
             auth: AuthCell {
                 handler: Mutex::new(None),
             },
+            init_lock: Mutex::new(()),
             _lib: lib,
         };
         Ok(Box::leak(Box::new(h)))
@@ -177,9 +189,9 @@ impl HybrisLib {
         if !lib64_dir.is_dir() {
             return Err(SetupError::MissingLib64(lib64_dir.display().to_string()));
         }
-        let l = cstr(&linker_dir.to_string_lossy(), "linker directory")?;
-        let b = cstr(&lib64_dir.to_string_lossy(), "library directory")?;
-        let c = core.map(|p| cstr(&p.to_string_lossy(), "core path")).transpose()?;
+        let l = path_arg(linker_dir, "linker directory")?;
+        let b = path_arg(lib64_dir, "library directory")?;
+        let c = core.map(|p| path_arg(p, "core path")).transpose()?;
         // SAFETY: the strings live for the call; the C side copies what it keeps (setenv).
         let rc = unsafe {
             (self.backend_init)(
@@ -212,18 +224,33 @@ impl HybrisLib {
                 return Err(setup(SetupError::TooLong("password")));
             }
         }
-        let base = cstr(&base_dir.to_string_lossy(), "base directory").map_err(setup)?;
+        // The C side copies these into fixed buffers (1024 and 512 bytes) and cuts what does not fit, so a long path would
+        // quietly point at another folder.
+        if base_dir.as_os_str().len() > 1023 {
+            return Err(setup(SetupError::TooLong("base directory")));
+        }
+        if device_info.len() > 511 {
+            return Err(setup(SetupError::TooLong("device info")));
+        }
+        let base = path_arg(base_dir, "base directory").map_err(setup)?;
         let dev = cstr(device_info, "device info").map_err(setup)?;
-        let lib64 = cstr(&lib64_dir.to_string_lossy(), "library directory").map_err(setup)?;
+        let lib64 = path_arg(lib64_dir, "library directory").map_err(setup)?;
         let mut user = credentials
             .map(|(u, _)| cstr(u, "username"))
             .transpose()
             .map_err(setup)?;
-        let mut pass = credentials
-            .map(|(_, p)| cstr(p, "password"))
-            .transpose()
-            .map_err(setup)?;
+        let mut pass = match credentials.map(|(_, p)| cstr(p, "password")).transpose() {
+            Ok(p) => p,
+            Err(e) => {
+                // The user name copy must not outlive this early return unwiped.
+                if let Some(u) = user.as_mut() {
+                    std::mem::take(u).into_bytes().zeroize();
+                }
+                return Err(setup(e));
+            }
+        };
         let ptr = |c: &Option<CString>| c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        let _one_at_a_time = self.init_lock.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: strings are borrowed for the call (the C side copies them into its own buffers); `auth` is a field
         // of a leaked, never-freed struct, so the retained user-data pointer stays valid for the rest of the process.
         let rc = unsafe {
@@ -284,6 +311,39 @@ impl HybrisLib {
             c => Err(DecryptError::Failed(c)),
         }
     }
+}
+
+/// A path as the C library will read it. Windows: ASCII as it is, anything else as its 8.3 short name (which is ASCII), because
+/// the library opens files with the ANSI code page. Elsewhere the bytes must be UTF-8, as `to_string_lossy` would have
+/// replaced the rest and opened a different folder.
+fn path_arg(p: &Path, what: &'static str) -> Result<CString, SetupError> {
+    let s = p.to_str().ok_or(SetupError::BadPath(what))?;
+    #[cfg(windows)]
+    if !s.is_ascii() {
+        return cstr(&short_path(p).ok_or(SetupError::BadPath(what))?, what);
+    }
+    cstr(s, what)
+}
+
+/// `GetShortPathNameW`: the 8.3 name of an existing path, when the volume keeps one and it is plain ASCII.
+#[cfg(windows)]
+fn short_path(p: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated; a null buffer asks for the length needed.
+    let need = unsafe { GetShortPathNameW(wide.as_ptr(), std::ptr::null_mut(), 0) };
+    if need == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; need as usize];
+    // SAFETY: `buf` holds `need` UTF-16 units, as asked.
+    let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), need) } as usize;
+    if n == 0 || n >= buf.len() {
+        return None;
+    }
+    let s = String::from_utf16(&buf[..n]).ok()?;
+    s.is_ascii().then_some(s)
 }
 
 fn cstr(s: &str, what: &'static str) -> Result<CString, SetupError> {
@@ -564,5 +624,27 @@ mod tests {
         // A second call is idempotent.
         l.backend_init(&root.join("hybris-linker"), &root.join("rootfs/system/lib64"), None)
             .unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod path_tests {
+    use super::*;
+
+    /// A folder with non-ASCII characters is handed over as its ASCII short name, or refused: never as a path that opens
+    /// another folder.
+    #[test]
+    fn a_non_ascii_folder_becomes_a_short_name_or_an_error() {
+        let d = tempfile::tempdir().expect("temp dir");
+        let dir = d.path().join("Jos\u{e9} Caf\u{e9}");
+        std::fs::create_dir(&dir).expect("create");
+        match path_arg(&dir, "base directory") {
+            Ok(c) => {
+                let s = c.to_str().expect("utf-8").to_owned();
+                assert!(s.is_ascii(), "{s}");
+                assert!(std::fs::metadata(&s).is_ok(), "{s} opens the same folder");
+            }
+            Err(e) => assert!(matches!(e, SetupError::BadPath(_)), "{e:?}"),
+        }
     }
 }

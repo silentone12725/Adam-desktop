@@ -6,7 +6,22 @@ line, headers (names case-insensitive, `Date` dropped, each engine's own port no
 the connection. It covers the Host and Origin rules, preflight, the router, plain API answers and a catalogue of malformed
 heads and bodies; `--fuzz N --seed S` adds N mutated streams (the differential `FuzzRequestStream`).
 
-`parser-exceptions.json` lists the cases that are allowed to differ, each with the reason. It is empty: every case matches.
+`parser-exceptions.json` lists the cases that are allowed to differ, each with the reason. It is empty: the cases that differ
+below are not head-parser differences, or are approved changes to the wire contract.
+
+## Known differences from the Go engine
+
+Approved by the user on 2026-12-08, and the reason each stays:
+
+* **`Expect: 100-continue`:** hyper sends `100 Continue` as soon as it has read the head; Go sends it only when the handler
+  reads the body. A route that never reads the body (a 404, say) therefore answers with an extra interim response. No client
+  of the engine sends `Expect`.
+* **Ranges** (`servecontent.rs`): an unknown range unit is ignored and the whole file sent (RFC 9110 14.2), and `bytes=-0` is
+  a 416. Go answers 416 to the first and a malformed 206 to the second.
+* **`Vary: Origin`** is added to every response that carries the CORS headers (Go sends none).
+* **`next` links** from the catalog must be API paths, and library-playlist paging stops after 200 pages.
+* The harness case `get /api/v1/vlc/time` differs only when the Go engine under test is built without cgo (no libvlc) and the
+  machine has VLC: use the cgo Go build for a like-for-like run.
 
 The Rust side of the head rules is `crates/server/src/headguard.rs` (`GoHeadGuard`): hyper refuses malformed heads before any
 of the server's code runs, so HTTP/1.1 connections read through a scanner that applies Go's checks, in Go's order, and answers

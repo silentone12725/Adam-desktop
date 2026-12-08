@@ -80,7 +80,10 @@ where
     let done_tx = tx.clone();
     std::thread::spawn(move || {
         let mut w = PipeWriter { tx };
-        let r = produce(&mut w);
+        // A panic in the producer (a slicing slip in a parser, say) must end the stream as a failure: with both senders
+        // gone the reader would take it for a clean end, and a cut-off track would look complete.
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| produce(&mut w)))
+            .unwrap_or_else(|_| Err("the producer panicked".to_owned()));
         let _ = done_tx.send(Msg::Done(r));
     });
     Body::Stream(Box::new(PipeReader {
@@ -100,7 +103,10 @@ where
     let done_tx = tx.clone();
     std::thread::spawn(move || {
         let mut w = PipeWriter { tx };
-        let r = produce(&mut w);
+        // A panic in the producer (a slicing slip in a parser, say) must end the stream as a failure: with both senders
+        // gone the reader would take it for a clean end, and a cut-off track would look complete.
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| produce(&mut w)))
+            .unwrap_or_else(|_| Err("the producer panicked".to_owned()));
         let _ = done_tx.send(Msg::Done(r));
     });
     match rx.recv() {
@@ -133,6 +139,12 @@ mod tests {
             let _ = s.read_to_end(&mut out);
         }
         out
+    }
+
+    #[test]
+    fn a_panicking_producer_is_a_502_not_an_empty_success() {
+        let r = stream_media(&Context::background(), "audio/mp4", |_| panic!("boom"));
+        assert_eq!(r.status, 502);
     }
 
     #[test]

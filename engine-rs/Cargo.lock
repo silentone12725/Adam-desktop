@@ -96,6 +96,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "time",
+ "zeroize",
 ]
 
 [[package]]

@@ -42,7 +42,9 @@ struct Symbols {
 /// The loaded library. Keep it alive for as long as any handle made from it.
 pub struct Lib {
     sym: Symbols,
-    _lib: libloading::Library,
+    /// Never unloaded: libvlc starts threads and registers exit handlers that must not outlive the code they point to (the
+    /// DRM library is kept loaded for the same reason).
+    _lib: std::mem::ManuallyDrop<libloading::Library>,
 }
 
 // The function pointers are plain `extern "C"` entry points; libvlc is thread-safe for what the engine does with it.
@@ -174,7 +176,9 @@ unsafe extern "C" fn read_cb(opaque: *mut c_void, buf: *mut u8, len: usize) -> i
     std::panic::catch_unwind(|| {
         // SAFETY: libvlc gives a buffer of len bytes.
         let p = unsafe { std::slice::from_raw_parts_mut(buf, len) };
-        callbacks(opaque).read(p)
+        // A source that claims more than it was given would make libvlc read past its own buffer.
+        let n = callbacks(opaque).read(p);
+        if n > len as isize { -1 } else { n }
     })
     .unwrap_or(-1)
 }
@@ -186,6 +190,17 @@ unsafe extern "C" fn seek_cb(opaque: *mut c_void, offset: u64) -> c_int {
 /// libvlc closing its handle does not release the source: the player owns it.
 unsafe extern "C" fn close_cb(_: *mut c_void) {}
 
+/// `libvlc_get_version`: "3.0.21 Vetinari" and the like.
+fn version_of(lib: &libloading::Library) -> Option<String> {
+    // SAFETY: the declared type is the C signature in libvlc's headers; the string is static and NUL-terminated.
+    unsafe {
+        let f: libloading::Symbol<unsafe extern "C" fn() -> *const std::ffi::c_char> =
+            lib.get(b"libvlc_get_version\0").ok()?;
+        let p = f();
+        (!p.is_null()).then(|| std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned())
+    }
+}
+
 impl Lib {
     /// Loads libvlc from the system.
     pub fn load() -> Result<Arc<Lib>, String> {
@@ -194,13 +209,20 @@ impl Lib {
         } else if cfg!(target_os = "macos") {
             &["libvlc.dylib", "/Applications/VLC.app/Contents/MacOS/lib/libvlc.dylib"]
         } else {
-            &["libvlc.so.5", "libvlc.so"]
+            &["libvlc.so.5"] // VLC 3 only: the unversioned name can be VLC 4, whose calls take other arguments
         };
         let mut last = String::new();
         for n in names {
             // SAFETY: loading a shared library runs its initialisers; libvlc's are the ones every VLC user accepts.
             match unsafe { libloading::Library::new(n) } {
-                Ok(lib) => return Self::bind(lib),
+                Ok(lib) => {
+                    if let Some(v) = version_of(&lib)
+                        && !v.starts_with("3.")
+                    {
+                        return Err(format!("vlc: {n} is libvlc {v}; this engine drives libvlc 3"));
+                    }
+                    return Self::bind(lib);
+                }
                 Err(e) => last = e.to_string(),
             }
         }
@@ -237,7 +259,10 @@ impl Lib {
             audio_get_mute: sym!(b"libvlc_audio_get_mute"),
             audio_set_mute: sym!(b"libvlc_audio_set_mute"),
         };
-        Ok(Arc::new(Lib { sym, _lib: lib }))
+        Ok(Arc::new(Lib {
+            sym,
+            _lib: std::mem::ManuallyDrop::new(lib),
+        }))
     }
 
     /// `libvlc_new(0, nil)`.

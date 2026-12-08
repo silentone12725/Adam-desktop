@@ -78,16 +78,14 @@ fn parse_version(v: &[u8]) -> Option<(u64, u64)> {
     if v == b"HTTP/1.0" {
         return Some((1, 0));
     }
+    // Go takes exactly "HTTP/X.Y" with one digit each; "HTTP/1.11" or "HTTP/01.1" is malformed, not version 1.11.
     let rest = v.strip_prefix(b"HTTP/")?;
-    let dot = rest.iter().position(|b| *b == b'.')?;
-    let num = |s: &[u8]| -> Option<u64> {
-        if s.is_empty() || !s.iter().all(u8::is_ascii_digit) {
-            return None;
+    match rest {
+        [maj, b'.', min] if maj.is_ascii_digit() && min.is_ascii_digit() => {
+            Some((u64::from(maj - b'0'), u64::from(min - b'0')))
         }
-        std::str::from_utf8(s).ok()?.parse().ok()
-    };
-    let (maj, min) = (num(&rest[..dot])?, num(&rest[dot + 1..])?);
-    (min <= 1_000_000 && maj <= 1_000_000).then_some((maj, min))
+        _ => None,
+    }
 }
 
 /// `url.ParseRequestURI` as far as it can fail: `*`, an absolute path, or an absolute URI, with valid escapes and no control
@@ -214,6 +212,9 @@ impl HeadParse {
             };
             last.1.push(b' ');
             last.1.extend_from_slice(trim(raw));
+            if !trim(raw).iter().all(|b| valid_value_byte(*b) || *b >= 0x80) {
+                self.bad_value = true;
+            }
             return Ok(());
         }
         let Some(colon) = raw.iter().position(|b| *b == b':') else {
@@ -443,6 +444,12 @@ impl Scanner {
                         used = i + 1;
                         parse.size += 1;
                         parse.line.push(*b);
+                        // Go looks one byte past a header line (to see whether it folds into the next) and checks the
+                        // value then: a bad byte is answered as soon as the next line begins, not at the blank line.
+                        if parse.line.len() == 1 && parse.bad_value && *b != b' ' && *b != b'\t' {
+                            verdict = Some(Err(bad_request()));
+                            break;
+                        }
                         if parse.size > MAX_HEAD {
                             verdict = Some(Err(status_reply(431, "Request Header Fields Too Large", None)));
                             break;
@@ -776,6 +783,28 @@ mod tests {
             reply.expect("refused"),
             "HTTP/1.1 501 Not Implemented\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nUnsupported transfer encoding"
         );
+    }
+
+    #[test]
+    fn a_bad_value_is_answered_when_the_next_line_starts() {
+        // Go checks a header's value once it has seen the byte after the line, so the head need not be finished.
+        let (out, reply) = run(b"GET /x HTTP/1.1\r\nHost: a\rb\nOrigin: https:");
+        assert!(out.is_empty());
+        assert!(reply.unwrap().starts_with("HTTP/1.1 400 Bad Request"));
+        // A folded continuation is still part of the same value.
+        let (_, reply) = run(b"GET /x HTTP/1.1\r\nHost: a\r\nX-A: ok\r\n \x01\r\nY: 1\r\n\r\n");
+        assert!(reply.is_some());
+        // And a head that simply stops short of any next line stays unanswered.
+        let (_, reply) = run(b"GET /x HTTP/1.1\r\nHost: a\r\n");
+        assert!(reply.is_none());
+    }
+
+    #[test]
+    fn only_one_digit_each_makes_a_version() {
+        for v in ["HTTP/1.11", "HTTP/01.1", "HTTP/1.", "HTTP/.1", "HTTP/1"] {
+            let (out, reply) = run(format!("GET /x {v}\r\nHost: a\r\n\r\n").as_bytes());
+            assert!(out.is_empty() && reply.is_some(), "{v}");
+        }
     }
 
     #[test]

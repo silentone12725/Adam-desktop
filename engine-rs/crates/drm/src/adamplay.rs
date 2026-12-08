@@ -468,7 +468,10 @@ impl DrmBackend for AdamplayBackend {
             }
         }
         let mut g = lock(&self.inner);
-        g.config = cfg.clone();
+        // Only the directories are kept for later: the password must not stay in memory for the life of the process.
+        let mut kept = cfg.clone();
+        kept.credentials = crate::backend::Credentials::default();
+        g.config = kept;
         self.start_state_loop();
 
         let base_dir = self.base_dir_of(cfg);

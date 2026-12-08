@@ -85,10 +85,23 @@ impl World {
             stdin.display()
         );
         let p = dir.join("ffmpeg");
-        fs::write(&p, script).unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        write_exec(&p, &script);
         self.env.search_path = Some(dir.into_os_string());
         (args, stdin)
+    }
+}
+
+/// Writes an executable test script. A script just written can fail to start with "Text file busy" when another test thread
+/// forks while the write handle is open, so the script answers a warm-up run (`ADAM_WARMUP`) and this waits until it starts.
+fn write_exec(p: &Path, text: &str) {
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    fs::write(p, format!("{first}\n[ -n \"$ADAM_WARMUP\" ] && exit 0\n{rest}")).unwrap();
+    fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+    for _ in 0..200 {
+        match std::process::Command::new(p).env("ADAM_WARMUP", "1").output() {
+            Err(e) if e.raw_os_error() == Some(26) => std::thread::sleep(Duration::from_millis(10)),
+            _ => break,
+        }
     }
 }
 
@@ -300,8 +313,7 @@ fn a_cancelled_context_stops_ffmpeg() {
     let mut w = world();
     let dir = tempfile::tempdir_in(w.root.path()).unwrap().keep();
     let p = dir.join("ffmpeg");
-    fs::write(&p, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+    write_exec(&p, "#!/bin/sh\nexec sleep 30\n");
     w.env.search_path = Some(dir.into_os_string());
     w.write_eq(&Settings::default());
     let (ctx, _c) = bg().with_timeout(Duration::from_millis(150));

@@ -29,8 +29,8 @@ use crate::headguard::HeadGuard;
 use crate::peercred;
 use crate::tls::LoopbackCert;
 
-/// The largest request body read (handlers apply their own, smaller limits).
-const MAX_REQUEST_BODY: usize = 64 << 20;
+/// The largest request body read: the library sync's own limit (handlers apply their own, smaller ones).
+const MAX_REQUEST_BODY: usize = 100 << 20;
 
 /// Cancels a request's context when dropped: the connection ended, or the response was fully sent.
 struct CancelOnDrop(Option<Canceller>);

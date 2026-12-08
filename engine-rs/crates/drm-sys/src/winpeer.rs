@@ -5,12 +5,14 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, LocalFree};
 use windows_sys::Win32::NetworkManagement::IpHelper::GetExtendedTcpTable;
-use windows_sys::Win32::Security::{EqualSid, GetLengthSid, GetTokenInformation, TOKEN_QUERY, TokenUser};
-use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+use windows_sys::Win32::Security::{
+    EqualSid, GetLengthSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, TOKEN_QUERY, TokenUser,
+};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 const AF_INET: u32 = 2;
@@ -86,12 +88,6 @@ fn process_user_sid(pid: u32) -> Option<Sid> {
     }
 }
 
-fn session_of(pid: u32) -> Option<u32> {
-    let mut s = 0u32;
-    // SAFETY: an out pointer for the session id.
-    (unsafe { ProcessIdToSessionId(pid, &mut s) } != 0).then_some(s)
-}
-
 /// `ownerPid`: the pid owning the client end (local = client, remote = server) of a loopback IPv4 connection.
 pub fn owner_pid(client: SocketAddr, server: SocketAddr) -> Result<u32, String> {
     let (IpAddr::V4(c), IpAddr::V4(s)) = (client.ip(), server.ip()) else {
@@ -138,23 +134,81 @@ pub fn owner_pid(client: SocketAddr, server: SocketAddr) -> Result<u32, String> 
     Err("TCP table kept growing".into())
 }
 
+/// The owner SID of a process object, for a process whose token cannot be opened. A process is owned by the user who started
+/// it (or by Administrators when it is elevated), so this tells another user's process from ours without the token.
+fn process_owner_sid(pid: u32) -> Option<Sid> {
+    const READ_CONTROL: u32 = 0x0002_0000;
+    // SAFETY: an open of a process by pid; the handle is closed below.
+    let h = unsafe { OpenProcess(READ_CONTROL, 0, pid) };
+    if h.is_null() {
+        return None;
+    }
+    let mut owner: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut sd: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: out pointers for the owner SID (inside the descriptor) and the descriptor, which `LocalFree` releases.
+    let rc = unsafe {
+        GetSecurityInfo(
+            h,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut sd,
+        )
+    };
+    // SAFETY: `h` is the handle opened above.
+    unsafe { CloseHandle(h) };
+    if rc != 0 || owner.is_null() {
+        return None;
+    }
+    // SAFETY: `owner` points at a valid SID inside the descriptor, which is alive until the `LocalFree` below.
+    let len = unsafe { GetLengthSid(owner) } as usize;
+    // SAFETY: `len` bytes of a valid SID follow the pointer.
+    let bytes = unsafe { std::slice::from_raw_parts(owner as *const u8, len) }.to_vec();
+    // SAFETY: the descriptor came from `GetSecurityInfo` and is freed exactly once.
+    unsafe { LocalFree(sd) };
+    Some(Sid(bytes))
+}
+
 /// Whether the process on the other end of the loopback connection runs as the same user as the engine. A readable token gives
-/// the exact user; an unreadable one falls back to the logon session, since another user's processes live in another session.
+/// the exact user; failing that, the owner of the process object does. When neither can be read the connection is refused: a
+/// comparison of logon sessions would let another user's process in the same session (`runas`) through.
 pub fn same_user(self_sid: &Sid, client: SocketAddr, server: SocketAddr) -> Result<bool, String> {
     let pid = owner_pid(client, server)?;
     if let Some(sid) = process_user_sid(pid) {
         return Ok(sid.equal(self_sid));
     }
-    let Some(peer) = session_of(pid) else {
-        return Ok(false);
-    };
-    // SAFETY: no arguments.
-    let ours = session_of(unsafe { GetCurrentProcessId() }).ok_or("our own session is unknown")?;
-    Ok(peer == ours)
+    // The owner is the user, except that an administrator's processes are owned by the Administrators group: so the peer is
+    // compared with this process's own owner, which is the same for the same user either way.
+    let ours = current_pid();
+    Ok(match (process_owner_sid(pid), process_owner_sid(ours)) {
+        (Some(peer), Some(own)) => peer.equal(&own),
+        _ => false,
+    })
+}
+
+fn current_pid() -> u32 {
+    std::process::id()
 }
 
 #[cfg(test)]
 mod tests {
+    /// A process's owner SID, read without opening its token, is the user who started it, or the Administrators group when
+    /// that user is an administrator. Either way a child process of ours has the same owner as we do.
+    #[test]
+    fn a_child_process_has_the_same_owner_as_we_do() {
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "ping -n 4 127.0.0.1 >nul"])
+            .spawn()
+            .expect("spawn");
+        let mine = process_owner_sid(std::process::id()).expect("our owner");
+        let theirs = process_owner_sid(child.id()).expect("the child's owner");
+        let _ = child.kill();
+        assert!(mine.equal(&theirs));
+    }
+
     use super::*;
     use std::io::Read;
     use std::net::{TcpListener, TcpStream};

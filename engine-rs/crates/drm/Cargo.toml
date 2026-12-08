@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+zeroize = "1"
 bad-apple-core = { path = "../core" }
 bad-apple-drm-sys = { path = "../drm-sys" }
 anyhow = "1.0.105"
