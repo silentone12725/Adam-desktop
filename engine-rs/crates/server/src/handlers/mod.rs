@@ -18,6 +18,8 @@ mod misc_tests;
 pub mod mvprefs;
 pub mod playback;
 #[cfg(test)]
+mod route_tests;
+#[cfg(test)]
 mod session_tests;
 pub mod system;
 pub mod vlc;

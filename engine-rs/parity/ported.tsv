@@ -550,3 +550,44 @@ engine/cmd	TestLifecycle_OnFairPlayReadySetsTimestamp	covered-by-another-test	li
 engine/cmd	TestLifecycle_OnFairPlayReadySchedulesCallback	ported	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestLifecycle_OnFairPlayReadyCancelsOldTimer	covered-by-another-test	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due,lifecycle::tests::a_lost_session_cancels_its_timer	a second ready snapshot does not double-fire the refresh and a lost session cancels its timer	
 engine/cmd	TestLifecycle_OnDRMStateChangedIdempotent	covered-by-another-test	lifecycle::tests::the_epoch_advances_only_when_the_session_changes	the epoch advances only when the DRM session string changes	
+engine/cmd	TestRecommendationsProxiesAndSendsTokens	ported	handlers::catalog::tests::recommendations_proxy_the_feed_and_send_both_tokens	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsRoutesToKindPaths	ported	handlers::catalog::tests::recommendation_kinds_route_to_their_own_paths	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsValidationAndAuth	ported	handlers::catalog::tests::recommendations_validate_their_query_and_need_a_user_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsMapsUpstreamErrors	ported	handlers::catalog::tests::upstream_errors_map_to_their_own_status_or_a_bad_gateway	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestInvalidateALACCacheRemovesOnlyALACFilesOnce	ported	gates::tests::invalidating_the_alac_cache_removes_only_alac_files_once	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestInvalidateALACCacheToleratesMissingDir	ported	gates::tests::invalidating_the_alac_cache_tolerates_a_missing_folder	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCEndpointsWithoutLibVLC	covered-by-another-test	handlers::vlc::tests::without_libvlc_every_route_is_unavailable	every VLC endpoint answers 503 without a player instead of failing on a missing one	
+engine/cmd	TestHandshakeNoiseFilterDropsOnlyEOFHandshakes	inapplicable		Go's http.Server ErrorLog filter for aborted TLS handshakes; the Rust server (hyper and rustls) logs no handshake noise	go-runtime
+engine/cmd	TestMaxBytesReader_OversizedBodyRejects	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a body over the limit is refused with a 400	
+engine/cmd	TestMaxBytesReader_ExactSizeBodyAccepted	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a body of exactly the limit is read	
+engine/cmd	TestMaxBytesReader_SmallBodyAccepted	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a small body is read	
+engine/cmd	TestFmtArtworkURL_SubstitutesSize	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	the artwork template takes the size for {w} and {h}	
+engine/cmd	TestFmtArtworkURL_ZeroWidth	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	a zero size is substituted as 0	
+engine/cmd	TestArtworkSizeClamp_BelowMin	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes below 50 become 50	
+engine/cmd	TestArtworkSizeClamp_AboveMax	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes above 3000 become 3000	
+engine/cmd	TestArtworkSizeClamp_InRange	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes in range are unchanged	
+engine/cmd	TestStreamsFromTraits_AAConlyBaseline	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	no traits gives the AAC baseline only	
+engine/cmd	TestStreamsFromTraits_Lossless	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	lossless adds ALAC beside AAC	
+engine/cmd	TestStreamsFromTraits_Atmos	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	atmos adds E-AC-3	
+engine/cmd	TestStreamsFromTraits_HiRes	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	hi-res ALAC has a sample rate and a bit depth	
+engine/cmd	TestHandleMetrics_ResponseShape	ported	handlers::data_tests::the_metrics_response_has_its_documented_shape	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestImprovement02_TranscodePathAdvertisesNoRanges	ported	stream::tests::the_transcode_path_advertises_no_ranges	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestImprovement04_FlushesOnEveryWrite	covered-by-another-test	stream::tests::every_write_is_its_own_chunk	every write reaches the client as a chunk of its own	
+engine/cmd	TestImprovement04_CoalescingIsSafeAtFragmentBoundaries	ported	stream::tests::coalescing_is_safe_only_at_fragment_boundaries	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestScannerFlagsSecretInterpolation	ported	nosecretlog::tests::the_scanner_flags_secret_interpolation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestNoSecretInterpolatedIntoLogs	ported	nosecretlog::tests::no_secret_is_interpolated_into_the_logs	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRouteTableRecordsEveryRoute	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly,handlers::route_tests::every_registered_pattern_is_reached_by_a_sample_request	exactly the 69 API routes and /fonts/ are registered and each sample request reaches its own pattern	
+engine/cmd	TestWiredRoutesAreTheRecordedAPIRoutes	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly	the registered routes are the recorded API routes, no more and no fewer	
+engine/cmd	TestNoRouteRegisteredOutsideTheWrapper	ported	handlers::route_tests::no_route_is_registered_outside_the_handlers	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRouteInventoryIsCurrent	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly	the checked-in route inventory equals what the server registers	
+engine/cmd	TestEveryDocumentedRouteIsRegisteredWithItsMethod	ported	handlers::route_tests::every_documented_route_is_registered_with_its_method	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRoutesRejectTheWrongMethod	ported	handlers::route_tests::routes_reject_the_wrong_method	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPprofIsRegisteredOnlyInDebugMode	inapplicable		Go's net/http/pprof debug routes are not ported; Rust may add its own diagnostics later	race-or-pprof
+engine/cmd	TestUnknownRoutesAreNotFoundBehindTheGuard	ported	handlers::route_tests::unknown_routes_are_not_found_behind_the_guard	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestGuardWrapsEveryRoute	ported	handlers::route_tests::the_guard_wraps_every_route	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestParseSeekSeconds	ported	handlers::vseg::tests::seek_times_must_be_finite_and_not_negative	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogIDRe	ported	handlers::library::tests::catalog_id_pattern_matches_go	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestWaitForGrowth	ported	handlers::vseg::tests::waiting_for_growth_ends_with_the_client_and_wakes_on_new_bytes	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPinnedCancelKeepsFileReadableAfterCommit	ported	handlers::vseg::tests::a_pinned_cancel_keeps_the_file_readable_after_commit	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCGate	covered-by-another-test	gates::tests::the_vlc_gate	only the current session may drive the player	
+engine/cmd	TestVLCGateConcurrent	covered-by-another-test	gates::tests::the_vlc_gate_is_safe_to_share	the gate is safe to share between threads	

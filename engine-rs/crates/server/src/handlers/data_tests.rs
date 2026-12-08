@@ -532,3 +532,17 @@ fn the_status_endpoint() {
     assert_eq!((r.status, r.bytes()), (200, &b"{\"status\":\"ok\"}\n"[..]));
     assert_eq!(r.get("Access-Control-Allow-Origin"), Some("https://music.apple.com"));
 }
+
+#[test]
+fn the_metrics_response_has_its_documented_shape() {
+    let t = build(|_| {});
+    for ms in [10, 20, 30] {
+        t.e.open_latency.record(ms);
+    }
+    let r = t.call("GET", "/api/v1/metrics", "");
+    assert_eq!(r.status, 200);
+    let body = String::from_utf8_lossy(r.bytes()).into_owned();
+    for key in ["sessionOpen", "avgMs", "p95Ms", "circuitBreaker", "state"] {
+        assert!(body.contains(key), "metrics response missing {key:?}: {body}");
+    }
+}

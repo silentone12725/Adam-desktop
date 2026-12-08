@@ -673,6 +673,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn invalidating_the_alac_cache_removes_only_alac_files_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = ["123-aac.m4a", "456.mp4", "notes.txt", "in-progress-alac.m4a.tmp"];
+        let drop = ["123-alac.m4a", "789-alac.m4a"];
+        for n in keep.iter().chain(drop.iter()) {
+            std::fs::write(dir.path().join(n), "x").unwrap();
+        }
+        invalidate_alac_cache_if_stale(dir.path());
+        for n in drop {
+            assert!(
+                !dir.path().join(n).exists(),
+                "{n} from an older decrypt path must be deleted"
+            );
+        }
+        for n in keep {
+            assert!(dir.path().join(n).exists(), "{n} must be kept");
+        }
+        let ver = std::fs::read_to_string(dir.path().join(".alac_ver")).unwrap();
+        assert_eq!(ver.trim(), ALAC_CACHE_VERSION);
+        // Files committed after the migration survive later start-ups.
+        let fresh = dir.path().join("999-alac.m4a");
+        std::fs::write(&fresh, "x").unwrap();
+        invalidate_alac_cache_if_stale(dir.path());
+        assert!(
+            fresh.exists(),
+            "a current-version cache file was deleted on the next start"
+        );
+    }
+
+    #[test]
+    fn invalidating_the_alac_cache_tolerates_a_missing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        invalidate_alac_cache_if_stale(&dir.path().join("absent"));
+    }
+
     /// Files cached before the tiers were told apart do not say which tier they hold, so the version bump must remove them,
     /// the hi-res ones included, and leave everything else.
     #[test]

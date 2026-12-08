@@ -1172,4 +1172,51 @@ mod tests {
         assert!(state_for(&e, "s").is_none());
         stop_session(&e, "s"); // again: nothing to do
     }
+
+    #[test]
+    fn waiting_for_growth_ends_with_the_client_and_wakes_on_new_bytes() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dc = bad_apple_diskcache::Cache::new(dir.path()).expect("cache");
+        let spw = dc.begin_streaming_put("mv", "vseg").expect("put").expect("writer");
+        let (ctx, cancel) = Context::background().with_cancel();
+        let (spw2, ctx2) = (spw.clone(), ctx.clone());
+        let h = std::thread::spawn(move || wait_for_growth(&ctx2, &spw2, 0));
+        std::thread::sleep(Duration::from_millis(20));
+        cancel.cancel(); // client disconnect with no producer progress
+        assert_eq!(h.join().expect("thread"), Err("context canceled".to_owned()));
+
+        let spw3 = spw.clone();
+        let h = std::thread::spawn(move || wait_for_growth(&Context::background(), &spw3, 0));
+        std::thread::sleep(Duration::from_millis(20));
+        spw.write(b"x").expect("write");
+        assert_eq!(
+            h.join().expect("thread"),
+            Ok(()),
+            "wait_for_growth did not wake on new bytes"
+        );
+        spw.discard();
+    }
+
+    /// A fragment request arriving after the producer committed must still read the bytes: without the pin the cache file is
+    /// closed once the writer's own reference is dropped.
+    #[test]
+    fn a_pinned_cancel_keeps_the_file_readable_after_commit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dc = bad_apple_diskcache::Cache::new(dir.path()).expect("cache");
+        let spw = dc
+            .begin_streaming_put("asset", "mv-vseg")
+            .expect("put")
+            .expect("writer");
+        let (_ctx, c) = Context::background().with_cancel();
+        let pc = pinned_cancel(&spw, c);
+        spw.write(b"0123456789").expect("write");
+        spw.commit().expect("commit");
+        let mut rd = spw.new_reader_at(2);
+        let mut got = Vec::new();
+        rd.read_to_end(&mut got).expect("read");
+        rd.close();
+        assert_eq!(got, b"23456789");
+        pc();
+        pc(); // idempotent: a second cancel must not drop another reference
+    }
 }

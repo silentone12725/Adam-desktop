@@ -90,6 +90,11 @@ fn sscan_int(s: &str) -> Option<i64> {
     t[..end].parse().ok()
 }
 
+/// The requested artwork size: `fmt.Sscanf("%d")` of the query, 500 when it is not a number, then clamped to 50..=3000.
+pub fn artwork_size(q: &str) -> i64 {
+    sscan_int(q).unwrap_or(500).clamp(50, 3000)
+}
+
 /// `streamsFromTraits`.
 pub fn streams_from_traits(traits: &[String]) -> Vec<StreamInfo> {
     let has = |n: &str| traits.iter().any(|t| t == n);
@@ -202,7 +207,7 @@ fn artwork(e: &Engine, r: &Request) -> Response {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let size = sscan_int(&r.query("size")).unwrap_or(500).clamp(50, 3000);
+    let size = artwork_size(&r.query("size"));
     let (Some(amp), Some(http)) = (&e.amp, &e.artwork_http) else {
         return Response::error(503, "apple client unavailable");
     };
@@ -367,6 +372,46 @@ mod tests {
         assert_eq!(r.status, 200);
         let a = app(Fake(vec![("/songs/1", 200, SONG)]));
         assert_eq!(get(&a, "/api/v1/artwork/1?size=100").status, 502);
+    }
+
+    #[test]
+    fn artwork_urls_take_their_size_and_the_size_is_clamped() {
+        assert_eq!(
+            fmt_artwork_url("https://cdn.example.com/{w}x{h}bb.jpg", 300),
+            "https://cdn.example.com/300x300bb.jpg"
+        );
+        assert!(fmt_artwork_url("{w}/{h}/img.jpg", 0).contains('0'));
+        for (q, want) in [
+            ("0", 50),
+            ("-100", 50),
+            ("49", 50),
+            ("3001", 3000),
+            ("99999", 3000),
+            ("", 500),
+            ("abc", 500),
+        ] {
+            assert_eq!(artwork_size(q), want, "size={q:?}");
+        }
+        for s in [50, 500, 1000, 3000] {
+            assert_eq!(artwork_size(&s.to_string()), s);
+        }
+    }
+
+    #[test]
+    fn the_streams_of_a_song_follow_its_traits() {
+        let t = |v: &[&str]| streams_from_traits(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let streams = t(&[]);
+        assert_eq!(streams.len(), 1, "AAC is the only baseline stream");
+        assert_eq!(streams[0].codec, "AAC");
+        let codecs = |v: &[StreamInfo]| v.iter().map(|s| s.codec.clone()).collect::<Vec<_>>();
+        assert_eq!(codecs(&t(&["lossless"])), ["ALAC", "AAC"]);
+        assert!(codecs(&t(&["atmos"])).contains(&"E-AC-3".to_owned()));
+        let hi = t(&["hi-res-lossless"]);
+        let alac = hi.iter().find(|s| s.codec == "ALAC").expect("ALAC for hi-res-lossless");
+        assert!(
+            alac.sample_rate != 0 && alac.bit_depth != 0,
+            "hi-res ALAC has a rate and a depth"
+        );
     }
 
     #[test]

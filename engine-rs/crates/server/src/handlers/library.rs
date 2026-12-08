@@ -291,10 +291,32 @@ mod tests {
 
     #[test]
     fn catalog_id_pattern_matches_go() {
-        for ok in ["1", "p.abc", "l.1_2-3", "A"] {
+        for ok in [
+            "1440935467",
+            "pl.u-abc123",
+            "p.xyz",
+            "i.AbC_9",
+            "us",
+            "a..b",
+            "1",
+            "p.abc",
+            "l.1_2-3",
+            "A",
+        ] {
             assert!(CATALOG_ID_RE.is_match(ok), "{ok}");
         }
-        for bad in ["", ".", "..", ".x", "a/b", "a?b", &"a".repeat(65)] {
+        for bad in [
+            "",
+            ".",
+            "..",
+            ".hidden",
+            ".x",
+            "a/b",
+            "a?b",
+            "a#b",
+            "a b",
+            &"a".repeat(65),
+        ] {
             assert!(!CATALOG_ID_RE.is_match(bad), "{bad}");
         }
     }

@@ -178,6 +178,20 @@ mod tests {
         assert_eq!(put("/api/v1/cache/config", r#"{"persistLimitMB":10}"#).status, 503);
     }
 
+    /// The body limit is exact: a body of the limit's size is read, one byte more is refused.
+    #[test]
+    fn the_body_limit_is_exact() {
+        let pad = |total: usize| {
+            let fixed = r#"{"persistLimitMB":1,"pad":""}"#.len();
+            format!(r#"{{"persistLimitMB":1,"pad":"{}"}}"#, "x".repeat(total - fixed))
+        };
+        assert_eq!(pad(BODY_LIMIT).len(), BODY_LIMIT);
+        // Read and valid, so it reaches the missing scheduler.
+        assert_eq!(put("/api/v1/cache/config", &pad(BODY_LIMIT)).status, 503);
+        assert_eq!(put("/api/v1/cache/config", &pad(BODY_LIMIT + 1)).status, 400);
+        assert_eq!(put("/api/v1/cache/config", r#"{"persistLimitMB":1}"#).status, 503);
+    }
+
     #[test]
     fn mv_put_rejects_a_bad_body() {
         assert_eq!(put("/api/v1/cache/mv", "[1]").status, 400);

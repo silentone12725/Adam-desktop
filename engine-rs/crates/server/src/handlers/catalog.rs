@@ -152,3 +152,143 @@ fn recommendations(e: &Engine, r: &Request, kind: RecommendationKind) -> Respons
         },
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{App, test_request};
+    use bad_apple_ampapi::Api;
+    use bad_apple_core::context::Context;
+    use bad_apple_http::{HttpGet, HttpResponse};
+    use std::io::Cursor;
+    use std::sync::Mutex;
+
+    /// Answers every request with `status` and `body`, and remembers the last request.
+    struct FakeApple {
+        status: u16,
+        body: &'static str,
+        seen: Mutex<Option<(String, Vec<(String, String)>)>>,
+    }
+
+    /// Shares the recorder with the client the engine owns.
+    struct Shared(Arc<FakeApple>);
+
+    impl HttpGet for Shared {
+        fn get(&self, _: &Context, url: &str, headers: &[(&str, &str)]) -> anyhow::Result<HttpResponse> {
+            *self.0.seen.lock().expect("lock") = Some((
+                url.to_owned(),
+                headers
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+            ));
+            Ok(HttpResponse {
+                status: self.0.status,
+                body: Box::new(Cursor::new(self.0.body.as_bytes().to_vec())),
+            })
+        }
+    }
+
+    fn fake(status: u16, body: &'static str) -> Arc<FakeApple> {
+        Arc::new(FakeApple {
+            status,
+            body,
+            seen: Mutex::new(None),
+        })
+    }
+
+    fn app(f: &Arc<FakeApple>, user_token: bool) -> App {
+        let mut e = Engine::bare(20025);
+        let mut api = Api::new(Arc::new(Shared(f.clone())));
+        api.amp_base_url = "http://apple.test".into();
+        e.amp = Some(Arc::new(api));
+        let e = Arc::new(e);
+        e.set_token("dev-token");
+        if user_token {
+            e.set_music_user_token("user-token");
+        }
+        let mut a = App::new(e.port);
+        register(&e, &mut a.mux);
+        a
+    }
+
+    fn get(a: &App, target: &str) -> Response {
+        let (p, q) = target.split_once('?').unwrap_or((target, ""));
+        let mut r = test_request("GET", p, "127.0.0.1:20025");
+        r.raw_query = q.to_owned();
+        a.handle(r)
+    }
+
+    #[test]
+    fn recommendations_proxy_the_feed_and_send_both_tokens() {
+        let f = fake(200, r#"{"data":[{"id":"x"}]}"#);
+        let r = get(
+            &app(&f, true),
+            "/api/v1/recommendations?limit=5&offset=2&types=playlists,albums",
+        );
+        assert_eq!((r.status, r.bytes()), (200, &br#"{"data":[{"id":"x"}]}"#[..]));
+        let (url, headers) = f.seen.lock().expect("lock").clone().expect("a request");
+        let h = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+        assert_eq!(
+            (h("Authorization"), h("Music-User-Token")),
+            (Some("Bearer dev-token"), Some("user-token"))
+        );
+        assert_eq!(
+            url,
+            "http://apple.test/v1/me/recommendations?l=en-US&limit=5&offset=2&types=playlists%2Calbums"
+        );
+    }
+
+    #[test]
+    fn recommendation_kinds_route_to_their_own_paths() {
+        for (route, want) in [
+            (
+                "/api/v1/recommendations/heavy-rotation",
+                "http://apple.test/v1/me/history/heavy-rotation?l=en-US",
+            ),
+            (
+                "/api/v1/recommendations/recently-played",
+                "http://apple.test/v1/me/recent/played?l=en-US",
+            ),
+        ] {
+            let f = fake(200, "{}");
+            assert_eq!(get(&app(&f, true), route).status, 200, "{route}");
+            assert_eq!(f.seen.lock().expect("lock").clone().expect("request").0, want);
+        }
+    }
+
+    #[test]
+    fn recommendations_validate_their_query_and_need_a_user_token() {
+        for q in [
+            "limit=0",
+            "limit=51",
+            "limit=abc",
+            "offset=-1",
+            "types=../x",
+            "types=a,b,c,d,e,f,g,h,i,j,k",
+        ] {
+            let f = fake(200, "{}");
+            assert_eq!(
+                get(&app(&f, true), &format!("/api/v1/recommendations?{q}")).status,
+                400,
+                "{q}"
+            );
+            assert!(f.seen.lock().expect("lock").is_none(), "{q}: nothing may reach Apple");
+        }
+        let f = fake(200, "{}");
+        assert_eq!(
+            get(&app(&f, false), "/api/v1/recommendations").status,
+            401,
+            "no user token"
+        );
+    }
+
+    #[test]
+    fn upstream_errors_map_to_their_own_status_or_a_bad_gateway() {
+        for (upstream, want) in [(401, 401), (403, 403), (500, 502), (429, 502)] {
+            let f = fake(upstream, r#"{"errors":[]}"#);
+            let r = get(&app(&f, true), "/api/v1/recommendations");
+            assert_eq!(r.status, want, "upstream {upstream}");
+        }
+    }
+}
