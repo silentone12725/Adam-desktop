@@ -21,7 +21,9 @@ bad-apple-core = { path = "../core" }
 bad-apple-diskcache = { path = "../diskcache" }
 bad-apple-drm = { path = "../drm" }
 bad-apple-export = { path = "../export" }
+bad-apple-http = { path = "../http" }
 bad-apple-library = { path = "../library" }
+bad-apple-lyrics = { path = "../lyrics" }
 bad-apple-playback = { path = "../playback" }
 bad-apple-prefetch = { path = "../prefetch" }
 bad-apple-streams = { path = "../streams" }
