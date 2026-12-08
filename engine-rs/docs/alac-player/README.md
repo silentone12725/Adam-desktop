@@ -20,9 +20,9 @@ The player is additive code behind a switch that is off by default.
 | 1 | Reader and decoder, no OS needed (`adam-alac`) | **Done** |
 | 2 | Player core with a fake sink (`adam-player`, `adam-sink`) | **Done** |
 | 3 | Fixtures and the decode-equality gate | **Done**, except the fairplay-pipeline pass (below) |
-| 4 | Linux ALSA backend (`adam-sink-alsa`) | Not started |
-| 5 | Windows WASAPI backend (`adam-sink-wasapi`) | Not started |
-| 6 | Route wiring and rollout | Not started |
+| 4 | Linux ALSA backend (`adam-sink-alsa`) | **Built and tested without hardware**; opened a real card here (negotiation only); needs a DAC for the rest |
+| 5 | Windows WASAPI backend (`adam-sink-wasapi`) | **Built**; compiles, lints and passes its tests on the Windows VM; needs a DAC |
+| 6 | Route wiring and rollout | **Built**: `adam-server` `direct` module, `GET`/`PUT /api/v1/audio/output`, Settings switch (off by default) |
 | 7 | Opt-in soak | Not started |
 
 Phases 4, 5 and 7 need hardware or testers; 6 needs the engine's playback routes.
@@ -34,6 +34,11 @@ Phases 4, 5 and 7 need hardware or testers; 6 needs the engine's playback routes
 | `adam-alac` | fMP4 packet reader with a seek index built as it reads, edit-list (`edts/elst`) trim, Symphonia decoder wrapper, `PcmStream`, fixture builders | 9 decode-equality + 16 reader |
 | `adam-sink` | the `Sink` trait and format types, `VolumeCurve`, `FileSink`, `FakeSink`, `status_label` | 12 |
 | `adam-player` | the state machine and the `Player` API: a decode thread feeds a bounded ring, a sink thread drains it; position is frames written minus the sink's delay, never wall-clock time | 23 |
+
+| `adam-sink-alsa` | `hw:` devices only; exact rate, channels and format read back from the device; PipeWire released through `pw-cli` for this session only and restored; underrun recovery; libasound loaded with `dlopen`; `examples/dac_spike` | 20 (fake device) + 2 (real library) |
+| `adam-sink-wasapi` | exclusive, event-driven; one worker thread owns the COM objects and the real-time thread class; the device is released on `pause()` and reopened on `resume()` | 4 portable + 3 on Windows |
+| `adam-server` (`direct.rs`, `handlers/audio_output.rs`) | `Direct`: the player behind the `vlc/*` routes, per-track fallback to libvlc with a reason, `Read + Seek` over the cache's `Source`s | 5 + 3 + route tests |
+| Electron (`src/engine/direct-output.js`) | Settings > Audio Quality > Direct audio output, accent `#fc3c44`, default off | 8 |
 
 Also: fuzz targets `alac_packets` and `alac_decoder` (`engine-rs/fuzz`), 30 s each with no crash; 11 FFmpeg-encoded fixtures
 (376 KB) under `crates/alac/testdata`, regenerated with `cargo run -p bad-apple-alac --example gen_fixtures`.
@@ -73,20 +78,21 @@ cargo +nightly fuzz run alac_decoder -- -max_total_time=30   # from engine-rs/fu
 
 ## Not done yet
 
-* **Phase 3 leftover:** the §9 fixture pass through the existing `crates/fairplay` pipeline needs CBCS-encrypted fixtures.
-* **Phase 4, ALSA:** exact-rate negotiation with read-back, `Busy` on errno 16, the PipeWire request from D3, and a write that
-  cannot block for longer than one device buffer.
-* **Phase 5, WASAPI:** a `cargo check` on the Windows VM first (there is no Windows target in the Linux build environment), then
-  release on pause and focus loss, the error mapping, the MMCSS call.
-* **Hardware spike (D7)** on a physical DAC, for both backends.
-* **Phase 6, wiring:**
-  * the second `vlc` route implementation and `GET /api/v1/audio/output`;
-  * the Settings switch (accent `#fc3c44`, default off);
-  * EQ, Atmos and binaural forcing VLC;
-  * an `bad_apple_player::Source` over the engine's `StreamingReader`, with its `abort`;
-  * a fall back to VLC when the player reports `Failed`;
-  * engine shutdown through `Player::stop` and `Drop`.
-* **Phase 7, soak:** opt-in nightly with the switch on for testers; no regression in the default VLC path.
+* **Phase 3 leftover:** the section 9 fixture pass through the existing `crates/fairplay` pipeline needs CBCS-encrypted fixtures.
+* **Hardware (D7):** `cargo run -p bad-apple-sink-alsa --example dac_spike -- --device hw:2,0 --rate 96000 --bits 24` on a DAC, and the same for WASAPI
+  on Windows. Exact negotiation, the buffer-realign retry (WASAPI), `Busy` handling and release on pause can only be shown there.
+* **Windows:** the server compiles there and the sink crate's tests pass; nothing has played through a real endpoint (the VM has none).
+* **Focus loss:** not wired on purpose. The device is released on pause, stop and the end of the queue. Releasing it when the window
+  merely loses focus would stop music whenever another app is clicked; an opt-in setting could be added if wanted.
+* **Real account:** lossless playback through the switch, the libvlc fall back and the Windows exclusive-mode warning end to end.
+* **Phase 7, soak:** opt-in nightly with the switch on for testers; no regression in the default libvlc path.
+
+## How it is wired
+
+`vlc/load` asks `Direct::wants` first: switch on, a lossless song, no spatial audio (those stay on libvlc), and this session not
+already failed. If the direct player cannot play the track, libvlc loads it and `GET /api/v1/audio/output` says why
+(`fallback_reason`). `pause`, `resume`, `stop`, `seek`, `volume` and `time` answer from the direct player only while it holds the
+track. With the switch off nothing in the libvlc path changes (the existing route tests are unchanged and pass).
 
 ## Updating this file
 
