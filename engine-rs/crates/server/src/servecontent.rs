@@ -204,14 +204,16 @@ pub fn serve_content_at(r: &Request, ctype: &str, file: File, modtime: Option<i6
         cond_false = m > t;
     }
     if cond_false {
-        return Response::new(412);
+        pre.status = 412; // `w.WriteHeader(412)`: the Last-Modified set above stays
+        return pre;
     }
     match r.header("if-none-match") {
         Some(inm) if inm.trim() == "*" || inm.split(',').any(|t| t.trim() == "*") => {
             return if get_or_head {
                 not_modified(pre)
             } else {
-                Response::new(412)
+                pre.status = 412;
+                pre
             };
         }
         Some(_) => {}
@@ -237,7 +239,10 @@ pub fn serve_content_at(r: &Request, ctype: &str, file: File, modtime: Option<i6
         }
     }
     let mut resp = serve_ranges(r, ctype, file, &range_req);
-    if let Some(m) = modtime {
+    // `serveError` drops Last-Modified (and Cache-Control, ETag, Content-Encoding) from an error answer
+    if let Some(m) = modtime
+        && resp.status < 400
+    {
         resp.set("Last-Modified", &crate::httpdate::format(m));
     }
     resp

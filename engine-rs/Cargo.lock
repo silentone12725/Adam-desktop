@@ -210,6 +210,7 @@ version = "0.0.0"
 dependencies = [
  "bad-apple-core",
  "bad-apple-http",
+ "bad-apple-localtime",
  "aes-gcm",
  "anyhow",
  "getrandom 0.4.3",
@@ -218,6 +219,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+]
+
+[[package]]
+name = "bad-apple-localtime"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
