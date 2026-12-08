@@ -22,14 +22,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 218 | 3 | 173 | 40 | 2 |
+| engine/cmd | 218 | 0 | 175 | 40 | 3 |
 | engine/core/apple | 38 | 0 | 30 | 8 | 0 |
 | engine/core/archtest | 13 | 0 | 11 | 2 | 0 |
 | engine/core/autoeq | 17 | 0 | 17 | 0 | 0 |
 | engine/core/cavern | 11 | 0 | 10 | 1 | 0 |
 | engine/core/diskcache | 39 | 0 | 37 | 2 | 0 |
 | engine/core/drm | 139 | 0 | 32 | 107 | 0 |
-| engine/core/e2e | 10 | 6 | 4 | 0 | 0 |
+| engine/core/e2e | 10 | 0 | 10 | 0 | 0 |
 | engine/core/export | 137 | 0 | 128 | 8 | 1 |
 | engine/core/fairplay | 43 | 0 | 34 | 9 | 0 |
 | engine/core/ffmpeg | 14 | 0 | 14 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1072 | 9 | 804 | 247 | 12 |
+| **all** | 1072 | 0 | 812 | 247 | 13 |
 
 ## Ledger
 
@@ -172,7 +172,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestInvalidateALACCacheRemovesBothTiersOnce | Test | engine/cmd/quality_clamp_test.go:70 | Files cached before the tiers were told apart do not say which tier they hold, so the version bump must | ported | gates::tests::the_stale_alac_cache_is_removed_once |  |
 | engine/cmd | TestInvalidateALACCacheRemovesOnlyALACFilesOnce | Test | engine/cmd/handlers_vlc_test.go:13 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::invalidating_the_alac_cache_removes_only_alac_files_once |  |
 | engine/cmd | TestInvalidateALACCacheToleratesMissingDir | Test | engine/cmd/handlers_vlc_test.go:48 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::invalidating_the_alac_cache_tolerates_a_missing_folder |  |
-| engine/cmd | TestItunLive | Test | engine/cmd/itun_live_test.go:22 | Live check of the itun progressive-MV path against Apple, with the DRM session on disk. | open |  | hint: tag-only; build: adamplay_backend && itunlive |
+| engine/cmd | TestItunLive | Test | engine/cmd/itun_live_test.go:22 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path (the retired download and in-place decrypt steps are not ported: handlers_itun.go is empty in Go) | ported | live_tests::live_itun_progressive_url |  |
 | engine/cmd | TestLibraryEndpointsWithoutAStore | Test | engine/cmd/handlers_data_test.go:251 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_endpoints_without_a_store |  |
 | engine/cmd | TestLibraryIngestRejectsBadBody | Test | engine/cmd/handlers_data_test.go:360 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_ingest_rejects_a_bad_body |  |
 | engine/cmd | TestLibraryIngestThenQuery | Test | engine/cmd/handlers_data_test.go:294 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_ingest_then_query |  |
@@ -214,14 +214,14 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestOpenVLCSourceWithoutADiskCacheFallsBackToHTTP | Test | engine/cmd/handlers_misc_test.go:59 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::open_vlc_source_without_a_disk_cache_falls_back_to_http |  |
 | engine/cmd | TestParseRangeStart | Test | engine/cmd/handlers_session_test.go:79 | behaviour ported from the Go test into the named Rust test | ported | handlers::playback::tests::range_starts_parse_like_go |  |
 | engine/cmd | TestParseSeekSeconds | Test | engine/cmd/vlcgate_test.go:38 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::seek_times_must_be_finite_and_not_negative |  |
-| engine/cmd | TestPeerSIDMatchAcceptsAClientRunningAsTheSameUser | Test | engine/cmd/peercred_windows_test.go:11 | A client in this very process runs as the engine's own user, so the check must accept it. | open |  | hint: tag-only; build: windows |
+| engine/cmd | TestPeerSIDMatchAcceptsAClientRunningAsTheSameUser | Test | engine/cmd/peercred_windows_test.go:11 | A Windows-only test of the owner-SID lookup through GetExtendedTcpTable; the Windows peer check is a Phase 7 item for the native Windows CI job | inapplicable |  | other-os-stub |
 | engine/cmd | TestPeerUIDFindsTheClientOnALoopbackConnection | Test | engine/cmd/peercred_test.go:14 | The kernel's socket table must tell us the uid of the client on a real loopback | ported | peercred::tests::the_peer_uid_is_found_on_a_loopback_connection |  |
 | engine/cmd | TestPickedExportRoots | Test | engine/cmd/export_picked_test.go:9 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::the_picked_export_roots_are_read_from_the_file_electron_writes |  |
 | engine/cmd | TestPinnedCancelKeepsFileReadableAfterCommit | Test | engine/cmd/vseg_pin_test.go:14 | behaviour ported from the Go test into the named Rust test | ported | handlers::vseg::tests::a_pinned_cancel_keeps_the_file_readable_after_commit |  |
 | engine/cmd | TestPlaybackCacheQualifierSeparatesTheALACTiers | Test | engine/cmd/quality_clamp_test.go:46 | behaviour ported from the Go test into the named Rust test | ported | gates::tests::the_cache_qualifier_separates_the_alac_tiers |  |
 | engine/cmd | TestPlaybackContextRejectsBadBodies | Test | engine/cmd/handlers_data_test.go:236 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::playback_context_rejects_bad_bodies |  |
 | engine/cmd | TestPlaybackContextSubmitsAJob | Test | engine/cmd/handlers_data_test.go:223 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::playback_context_submits_a_job |  |
-| engine/cmd | TestPlaybackLive | Test | engine/cmd/playback_live_test.go:43 | Live check of the real playback pipeline against Apple: open a session, stream it through the | open |  | hint: tag-only; build: adamplay_backend && drmlive |
+| engine/cmd | TestPlaybackLive | Test | engine/cmd/playback_live_test.go:43 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live_tests::live_playback |  |
 | engine/cmd | TestPlaybackTouchKeepsSessionAlive | Test | engine/cmd/handlers_playback_test.go:228 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::a_touch_keeps_a_session_alive_and_an_unknown_one_is_404 |  |
 | engine/cmd | TestPprofIsRegisteredOnlyInDebugMode | Test | engine/cmd/route_wiring_test.go:117 | Go's net/http/pprof debug routes are not ported; Rust may add its own diagnostics later | inapplicable |  | race-or-pprof |
 | engine/cmd | TestPrecacheStartsABackgroundDownload | Test | engine/cmd/handlers_session_test.go:272 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::precache_starts_a_background_download |  |
@@ -539,12 +539,12 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/core/e2e | TestE2E_MVSession | Test | engine/core/e2e/e2e_test.go:93 | behaviour ported from the Go test into the named Rust test | ported | offline::an_mv_session |  |
 | engine/core/e2e | TestE2E_SongSession | Test | engine/core/e2e/e2e_test.go:81 | behaviour ported from the Go test into the named Rust test | ported | offline::a_song_session |  |
 | engine/core/e2e | TestE2E_TwoSessionsConcurrent | Test | engine/core/e2e/e2e_test.go:110 | behaviour ported from the Go test into the named Rust test | ported | offline::two_sessions_run_concurrently |  |
-| engine/core/e2e | TestIntegration_AAC | Test | engine/core/e2e/integration_test.go:195 | TestIntegration_AAC streams an AAC track through the engine (CTR/Widevine path). | open |  |  |
-| engine/core/e2e | TestIntegration_ALAC | Test | engine/core/e2e/integration_test.go:157 | TestIntegration_ALAC streams an ALAC track through the engine and records | open |  |  |
-| engine/core/e2e | TestIntegration_Atmos | Test | engine/core/e2e/integration_test.go:229 | TestIntegration_Atmos streams an Atmos track (if AM_TEST_ATMOS_ID is set). | open |  |  |
-| engine/core/e2e | TestIntegration_CancelMidStream | Test | engine/core/e2e/integration_test.go:333 | TestIntegration_CancelMidStream verifies that cancelling the context | open |  |  |
-| engine/core/e2e | TestIntegration_ConcurrentSessions | Test | engine/core/e2e/integration_test.go:268 | TestIntegration_ConcurrentSessions opens N sessions simultaneously and | open |  |  |
-| engine/core/e2e | TestIntegration_MV4K | Test | engine/core/e2e/mv_4k_integration_test.go:90 |  | open |  |  |
+| engine/core/e2e | TestIntegration_AAC | Test | engine/core/e2e/integration_test.go:195 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_aac |  |
+| engine/core/e2e | TestIntegration_ALAC | Test | engine/core/e2e/integration_test.go:157 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_alac |  |
+| engine/core/e2e | TestIntegration_Atmos | Test | engine/core/e2e/integration_test.go:229 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_atmos |  |
+| engine/core/e2e | TestIntegration_CancelMidStream | Test | engine/core/e2e/integration_test.go:333 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_cancel_mid_stream |  |
+| engine/core/e2e | TestIntegration_ConcurrentSessions | Test | engine/core/e2e/integration_test.go:268 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_concurrent_sessions |  |
+| engine/core/e2e | TestIntegration_MV4K | Test | engine/core/e2e/mv_4k_integration_test.go:90 | ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path | ported | live::live_integration_mv_4k |  |
 | engine/core/export | FuzzRenderTemplateContainment | Fuzz | engine/core/export/template_fuzz_test.go:13 | FuzzRenderTemplateContainment: catalog metadata must never move the default | ported | tests::the_default_template_never_escapes_the_export_folder |  |
 | engine/core/export | TestArtworkDownloadIsBoundedAndCancellable | Test | engine/core/export/hardening_test.go:65 | behaviour ported from the Go test into the named Rust test | ported | tests::an_artwork_download_is_bounded_and_cancellable |  |
 | engine/core/export | TestArtworkURLSubstitutesSizeAndDefaults | Test | engine/core/export/coverage_test.go:195 | behaviour ported from the Go test into the named Rust test | ported | ffmpeg_tests::artwork_url_substitutes_size_and_defaults |  |

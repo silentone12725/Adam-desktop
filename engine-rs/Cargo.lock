@@ -127,8 +127,14 @@ dependencies = [
 name = "bad-apple-e2e"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-apple",
  "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "bad-apple-playback",
+ "bad-apple-server",
  "anyhow",
+ "serde_json",
  "sha2 0.10.9",
 ]
 

@@ -14,3 +14,11 @@ workspace = true
 bad-apple-core = { path = "../core" }
 anyhow = "1.0.105"
 sha2 = "0.10"
+
+[dev-dependencies]
+bad-apple-apple = { path = "../apple" }
+bad-apple-http = { path = "../http" }
+bad-apple-mp4 = { path = "../mp4" }
+bad-apple-playback = { path = "../playback" }
+bad-apple-server = { path = "../server" }
+serde_json = "1.0.157"

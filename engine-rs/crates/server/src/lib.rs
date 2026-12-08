@@ -13,6 +13,8 @@ pub mod guard;
 pub mod handlers;
 pub mod httpdate;
 pub mod lifecycle;
+#[cfg(test)]
+mod live_tests;
 pub mod logcolor;
 pub mod nosecretlog;
 pub mod peercred;
