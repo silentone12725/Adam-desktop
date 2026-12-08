@@ -3,6 +3,7 @@
 pub mod audioanalysis;
 pub mod cache;
 pub mod catalog;
+pub mod export;
 pub mod library;
 pub mod metadata;
 pub mod mvprefs;

@@ -9,6 +9,7 @@ use bad_apple_core::context::{Canceller, Context};
 use bad_apple_core::ring::Buffer;
 use bad_apple_diskcache::Cache;
 use bad_apple_drm::manager::DrmManager;
+use bad_apple_export::Manager as ExportManager;
 use bad_apple_http::HttpGet;
 use bad_apple_library::Store;
 use bad_apple_lyrics::Lyrics;
@@ -39,6 +40,8 @@ pub struct Engine {
     pub lyrics: Option<Arc<Lyrics>>,
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
+    /// The export job manager (`em`).
+    pub export: Option<Arc<ExportManager>>,
     /// The bearer token cached from the most recent browser request.
     cached_token: Mutex<String>,
     /// The MusicKit JS Music-User-Token pushed by the renderer.
@@ -68,6 +71,7 @@ impl Engine {
             lib_store: None,
             amp: None,
             lyrics: None,
+            export: None,
             artwork_http: None,
             cached_token: Mutex::new(String::new()),
             mk_music_token: Mutex::new(String::new()),
