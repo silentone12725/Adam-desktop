@@ -20,6 +20,8 @@ use bad_apple_vlc::Player;
 use crate::breaker::CircuitBreaker;
 use crate::events::{EpochManager, EventBus};
 use crate::gates::{AlacGate, LoadOrder, VlcGate};
+use crate::handlers::identity::IdentityApi;
+use crate::lifecycle::Lifecycle;
 
 pub struct Engine {
     pub port: u16,
@@ -42,6 +44,12 @@ pub struct Engine {
     pub lyrics: Option<Arc<Lyrics>>,
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
+    /// Epoch advances and the FairPlay session-age clock.
+    pub lifecycle: Lifecycle,
+    /// The configured DRM backend name (`adamplay`), empty when there is none.
+    pub backend_name: String,
+    /// The device identity store and the token its changes need.
+    pub identity: IdentityApi,
     /// The playback session manager (`pm`).
     pub pm: Option<Arc<bad_apple_playback::Manager>>,
     /// Foreground-first scheduling of ALAC cache downloads.
@@ -70,6 +78,7 @@ impl Engine {
     pub fn bare(port: u16) -> Engine {
         let epoch = Arc::new(EpochManager::new());
         let (shutdown_ctx, shutdown) = Context::background().with_cancel();
+        let lifecycle = Lifecycle::new(epoch.clone());
         Engine {
             port,
             events: Arc::new(EventBus::new(epoch.clone())),
@@ -84,6 +93,9 @@ impl Engine {
             amp: None,
             lyrics: None,
             export: None,
+            lifecycle,
+            backend_name: String::new(),
+            identity: IdentityApi::default(),
             pm: None,
             alac: Arc::new(AlacGate::new()),
             vlc_gate: VlcGate::default(),

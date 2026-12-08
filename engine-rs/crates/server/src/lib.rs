@@ -9,9 +9,12 @@ pub mod events;
 pub mod gates;
 pub mod guard;
 pub mod handlers;
+pub mod lifecycle;
 pub mod peercred;
 pub mod router;
 pub mod serve;
 pub mod servecontent;
 pub mod stream;
+#[cfg(test)]
+pub(crate) mod testutil;
 pub mod tls;

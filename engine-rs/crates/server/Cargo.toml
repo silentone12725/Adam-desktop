@@ -29,6 +29,7 @@ bad-apple-prefetch = { path = "../prefetch" }
 bad-apple-streams = { path = "../streams" }
 bad-apple-vlc = { path = "../vlc" }
 anyhow = "1.0.105"
+base64 = "0.22"
 bytes = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1", "http2"] }
