@@ -32,17 +32,36 @@ struct Inner {
     issued: Option<Instant>,
 }
 
+/// Reads `ADAM_DEVICE_PROFILE`.
+type EnvFn = Arc<dyn Fn() -> String + Send + Sync>;
+
 /// `identityAPI`: the store (created on first use) and the change token.
 #[derive(Default)]
 pub struct IdentityApi {
     inner: Mutex<Inner>,
+    /// Where the device-profile variable comes from; the process environment when `None`.
+    env: Option<EnvFn>,
 }
 
 impl IdentityApi {
+    /// A store that reads the device-profile variable through `env` (tests set it without touching the process).
+    pub fn with_env(env: impl Fn() -> String + Send + Sync + 'static) -> IdentityApi {
+        IdentityApi {
+            env: Some(Arc::new(env)),
+            ..Default::default()
+        }
+    }
+
     fn store_for(&self, base_dir: &std::path::Path) -> Arc<IdentityStore> {
         let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if g.store.is_none() || g.base_dir != base_dir {
-            g.store = Some(Arc::new(IdentityStore::new(base_dir)));
+            g.store = Some(Arc::new(match &self.env {
+                Some(env) => {
+                    let env = env.clone();
+                    IdentityStore::with_env(base_dir, move || env())
+                }
+                None => IdentityStore::new(base_dir),
+            }));
             g.base_dir = base_dir.to_owned();
         }
         g.store.clone().expect("just set")

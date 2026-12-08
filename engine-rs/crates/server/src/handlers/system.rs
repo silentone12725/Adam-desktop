@@ -630,6 +630,30 @@ mod tests {
     }
 
     #[test]
+    fn a_malformed_last_event_id_behaves_like_a_first_connect() {
+        let (a, e) = app_with(Engine::bare(1));
+        e.events.emit("old", &json!(null));
+        let mut q = test_request("GET", "/api/v1/events", "127.0.0.1");
+        q.headers.push(("last-event-id".into(), "not-a-number".into()));
+        let Body::Stream(mut s) = a.handle(q).body else {
+            panic!()
+        };
+        let mut buf = [0u8; 8192];
+        let n = s.read(&mut buf).unwrap();
+        let first = String::from_utf8_lossy(&buf[..n]).into_owned();
+        assert!(
+            first.contains("event: engine.snapshot") && !first.contains("event: old"),
+            "{first}"
+        );
+        e.events.emit("fresh", &json!(null));
+        let n = s.read(&mut buf).unwrap();
+        assert!(
+            String::from_utf8_lossy(&buf[..n]).contains("event: fresh"),
+            "no replay for a bad id"
+        );
+    }
+
+    #[test]
     fn the_stream_ends_with_the_client_or_the_server() {
         let (a, e) = app_with(Engine::bare(1));
         let (ctx, c) = Context::background().with_cancel();

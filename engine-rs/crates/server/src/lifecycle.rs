@@ -54,6 +54,11 @@ impl Lifecycle {
     /// `OnFairPlayReady`: resets the session-age clock and schedules `on_refresh_due` shortly before the session expires, so
     /// the page can pre-warm before it does and avoid the lossless stall.
     pub fn on_fair_play_ready(&self, on_refresh_due: impl FnOnce() + Send + 'static) {
+        self.on_fair_play_ready_after(DRM_SESSION_TTL - DRM_REFRESH_LEAD_TIME, on_refresh_due);
+    }
+
+    /// [`on_fair_play_ready`](Self::on_fair_play_ready) with the refresh due after `delay` (a test makes it short).
+    pub fn on_fair_play_ready_after(&self, delay: Duration, on_refresh_due: impl FnOnce() + Send + 'static) {
         let mut g = self.ready.lock().unwrap_or_else(|e| e.into_inner());
         // Every DRM snapshot that carries "ready" arrives here, not only the transition into it: a later event must not
         // restart the session-age clock or push the refresh back.
@@ -70,7 +75,7 @@ impl Lifecycle {
         std::thread::spawn(move || {
             let (m, cv) = &*t;
             let mut cancelled = m.lock().unwrap_or_else(|e| e.into_inner());
-            let deadline = std::time::Instant::now() + (DRM_SESSION_TTL - DRM_REFRESH_LEAD_TIME);
+            let deadline = std::time::Instant::now() + delay;
             while !*cancelled {
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
@@ -108,6 +113,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_epoch_starts_at_generation_one_and_advances_with_its_reason() {
+        let before = time::OffsetDateTime::now_utc();
+        let em = EpochManager::new();
+        let after = time::OffsetDateTime::now_utc();
+        let cur = em.current();
+        assert_eq!((cur.generation, cur.reason), (1, EpochReason::EngineStart));
+        assert!(cur.since >= before && cur.since <= after, "since is a recent timestamp");
+        let info = em.advance(EpochReason::SessionChanged);
+        assert_eq!((info.generation, info.reason), (2, EpochReason::SessionChanged));
+        assert_eq!(em.advance(EpochReason::SessionChanged).generation, 3);
+        assert_eq!(em.current().generation, 3, "current reflects the latest advance");
+    }
+
+    #[test]
     fn the_epoch_advances_only_when_the_session_changes() {
         let epoch = Arc::new(EpochManager::new());
         let l = Lifecycle::new(epoch.clone());
@@ -117,6 +136,52 @@ mod tests {
         assert_eq!(epoch.current().generation, g0 + 1);
         l.on_drm_state_changed("b");
         assert_eq!(epoch.current().generation, g0 + 2);
+    }
+
+    #[test]
+    fn the_ready_time_is_unset_before_ready_and_set_to_now_after() {
+        let l = Lifecycle::new(Arc::new(EpochManager::new()));
+        assert!(l.drm_ready_since().is_none(), "zero before OnFairPlayReady");
+        let before = SystemTime::now();
+        l.on_fair_play_ready(|| {});
+        let after = SystemTime::now();
+        let ts = l.drm_ready_since().expect("set");
+        assert!(ts >= before && ts <= after, "{ts:?} not in [{before:?}, {after:?}]");
+        l.on_fair_play_lost();
+    }
+
+    #[test]
+    fn the_refresh_callback_fires_once_when_it_is_due() {
+        let l = Lifecycle::new(Arc::new(EpochManager::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx2 = tx.clone();
+        l.on_fair_play_ready_after(Duration::from_millis(10), move || {
+            let _ = tx.send(());
+        });
+        // A second ready snapshot of the same session must not schedule a second timer.
+        l.on_fair_play_ready_after(Duration::from_millis(10), move || {
+            let _ = tx2.send(());
+        });
+        rx.recv_timeout(Duration::from_millis(500))
+            .expect("the proactive refresh callback was not fired");
+        assert!(
+            rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "the refresh fired twice"
+        );
+    }
+
+    #[test]
+    fn a_lost_session_cancels_its_timer() {
+        let l = Lifecycle::new(Arc::new(EpochManager::new()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        l.on_fair_play_ready_after(Duration::from_millis(50), move || {
+            let _ = tx.send(());
+        });
+        l.on_fair_play_lost();
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "a cancelled timer fired"
+        );
     }
 
     #[test]

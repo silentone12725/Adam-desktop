@@ -20,11 +20,19 @@ pub struct NullBackend {
 
 impl NullBackend {
     pub fn new() -> Arc<NullBackend> {
-        let (_tx, rx) = sync_channel(1);
-        Arc::new(NullBackend {
-            running: AtomicBool::new(false),
-            rx: Mutex::new(Some(rx)),
-        })
+        NullBackend::with_events().0
+    }
+
+    /// A backend and the sender of the events it reports (how a test moves the authentication state).
+    pub fn with_events() -> (Arc<NullBackend>, std::sync::mpsc::SyncSender<DrmEvent>) {
+        let (tx, rx) = sync_channel(4);
+        (
+            Arc::new(NullBackend {
+                running: AtomicBool::new(false),
+                rx: Mutex::new(Some(rx)),
+            }),
+            tx,
+        )
     }
 }
 
@@ -76,6 +84,23 @@ impl DrmBackend for NullBackend {
             .take()
             .unwrap_or_else(|| sync_channel(1).1)
     }
+}
+
+/// A DRM manager over a [`NullBackend`] and `dir`, and the sender of the backend's events.
+pub fn drm_manager_with_events(dir: &std::path::Path) -> (Arc<DrmManager>, std::sync::mpsc::SyncSender<DrmEvent>) {
+    let (backend, tx) = NullBackend::with_events();
+    let cfg = BackendConfig {
+        base_dir: dir.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let m = DrmManager::new(
+        backend,
+        Arc::new(SessionManager::new(dir)),
+        None,
+        cfg,
+        RestartPolicy::default(),
+    );
+    (m, tx)
 }
 
 /// A DRM manager over a [`NullBackend`] and `dir`.
@@ -247,4 +272,97 @@ pub fn commit_cache_file(c: &bad_apple_diskcache::Cache, asset: &str, qualifier:
     let mut pw = c.begin_put(asset, qualifier).expect("put").expect("writer");
     pw.write_all(b"cached").expect("write");
     pw.commit().expect("commit");
+}
+
+// ── a client that pins the loopback certificate, as Electron does ──
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerifier};
+use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// Pins one certificate by its DER, as Electron does: the loopback certificate is a CA, which a web verifier refuses as an
+/// end entity.
+#[derive(Debug)]
+pub struct Pin(pub Vec<u8>);
+
+#[allow(deprecated)]
+impl ServerCertVerifier for Pin {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        if end_entity.as_ref() == self.0.as_slice() {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General("not the pinned certificate".into()))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature_with_raw_key(
+            m,
+            &rustls::pki_types::SubjectPublicKeyInfoDer::from(c.as_ref().to_vec()),
+            d,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
+        .map_err(|_| rustls::Error::General("tls12 unsupported".into()))
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(
+            m,
+            c,
+            d,
+            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+        )
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::ring::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
+    }
+}
+
+pub async fn connect(
+    addr: SocketAddr,
+    der: &[u8],
+    alpn: &[&[u8]],
+) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
+    let mut cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Pin(der.to_vec())))
+        .with_no_client_auth();
+    cfg.alpn_protocols = alpn.iter().map(|a| a.to_vec()).collect();
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    tokio_rustls::TlsConnector::from(Arc::new(cfg))
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .expect("the handshake with the pinned certificate")
+}
+
+/// One HTTP/1.1 request, read to the close.
+pub async fn http1(addr: SocketAddr, der: &[u8], raw: &str) -> String {
+    let mut s = connect(addr, der, &[b"http/1.1"]).await;
+    s.write_all(raw.as_bytes()).await.unwrap();
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out)).await;
+    String::from_utf8_lossy(&out).into_owned()
 }

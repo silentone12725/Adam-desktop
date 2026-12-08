@@ -22,7 +22,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 
 | package | total | open | ported | covered | inapplicable |
 |---|---|---|---|---|---|
-| engine/cmd | 218 | 93 | 115 | 10 | 0 |
+| engine/cmd | 218 | 62 | 135 | 21 | 0 |
 | engine/core/apple | 38 | 0 | 30 | 8 | 0 |
 | engine/core/archtest | 13 | 0 | 11 | 2 | 0 |
 | engine/core/autoeq | 17 | 0 | 17 | 0 | 0 |
@@ -54,7 +54,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/utils/ampapi | 12 | 0 | 5 | 7 | 0 |
 | engine/utils/lyrics | 22 | 0 | 8 | 14 | 0 |
 | engine/utils/mvlabel | 1 | 0 | 1 | 0 | 0 |
-| **all** | 1072 | 99 | 746 | 217 | 10 |
+| **all** | 1072 | 68 | 766 | 228 | 10 |
 
 ## Ledger
 
@@ -117,10 +117,10 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestDiskAudioCache_TailErrorsOnDiscard | Test | engine/cmd/export_cache_test.go:59 | behaviour ported from the Go test into the named Rust test | ported | adapters::tests::a_tail_errors_when_the_producer_discards |  |
 | engine/cmd | TestDiskAudioCache_TailOnlyWhileStreaming | Test | engine/cmd/export_cache_test.go:11 | behaviour ported from the Go test into the named Rust test | ported | adapters::tests::a_tail_exists_only_while_a_playback_download_is_running |  |
 | engine/cmd | TestDowngradeExportCapabilities | Test | engine/cmd/handlers_export_test.go:37 | behaviour ported from the Go test into the named Rust test | ported | handlers::export::tests::downgrade_export_capabilities_table |  |
-| engine/cmd | TestEpoch_AdvanceIncrementsGeneration | Test | engine/cmd/lifecycle_test.go:20 |  | open |  |  |
-| engine/cmd | TestEpoch_CurrentReturnsLatest | Test | engine/cmd/lifecycle_test.go:35 |  | open |  |  |
-| engine/cmd | TestEpoch_SinceIsRecentTimestamp | Test | engine/cmd/lifecycle_test.go:44 |  | open |  |  |
-| engine/cmd | TestEpoch_StartsAtGenerationOne | Test | engine/cmd/lifecycle_test.go:10 |  | open |  |  |
+| engine/cmd | TestEpoch_AdvanceIncrementsGeneration | Test | engine/cmd/lifecycle_test.go:20 | each advance increments the generation and records its reason | covered-by-another-test | lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason |  |
+| engine/cmd | TestEpoch_CurrentReturnsLatest | Test | engine/cmd/lifecycle_test.go:35 | current reflects the latest advance | covered-by-another-test | lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason |  |
+| engine/cmd | TestEpoch_SinceIsRecentTimestamp | Test | engine/cmd/lifecycle_test.go:44 | since is the time the epoch began | covered-by-another-test | lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason |  |
+| engine/cmd | TestEpoch_StartsAtGenerationOne | Test | engine/cmd/lifecycle_test.go:10 | a new epoch starts at generation 1 with reason engine-start | covered-by-another-test | lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason |  |
 | engine/cmd | TestEventBusIDsAreStrictlyOrdered | Test | engine/cmd/handlers_misc_test.go:340 | ids are strictly ordered and an unsubscribed channel closes | covered-by-another-test | events::tests::ids_increase,events::tests::unsubscribing_closes_the_channel |  |
 | engine/cmd | TestEventBus_ConcurrentEmitAndSubscribe | Test | engine/cmd/eventbus_test.go:153 | behaviour ported from the Go test into the named Rust test | ported | events::tests::emit_and_subscribe_race_cleanly |  |
 | engine/cmd | TestEventBus_EmitDeliveredToSubscriber | Test | engine/cmd/eventbus_test.go:15 | behaviour ported from the Go test into the named Rust test | ported | events::tests::an_emitted_event_reaches_a_subscriber |  |
@@ -133,13 +133,13 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestEventBus_SlowConsumerIsDisconnected | Test | engine/cmd/eventbus_test.go:180 | A consumer that stops reading must be disconnected, not silently dropped from: it | ported | events::tests::a_slow_consumer_is_disconnected |  |
 | engine/cmd | TestEventBus_TruncatedWhenRingEvicted | Test | engine/cmd/eventbus_test.go:98 | behaviour ported from the Go test into the named Rust test | ported | events::tests::an_evicted_id_is_truncated |  |
 | engine/cmd | TestEventBus_UnsubscribeClosesChan | Test | engine/cmd/eventbus_test.go:136 | behaviour ported from the Go test into the named Rust test | ported | events::tests::unsubscribing_closes_the_channel |  |
-| engine/cmd | TestEventsAskTheClientToResyncWhenItsHistoryIsUnknown | Test | engine/cmd/handlers_stream_test.go:176 |  | open |  |  |
-| engine/cmd | TestEventsEndWhenTheServerShutsDown | Test | engine/cmd/handlers_stream_test.go:219 |  | open |  |  |
-| engine/cmd | TestEventsIgnoreAMalformedLastEventID | Test | engine/cmd/handlers_stream_test.go:196 |  | open |  |  |
-| engine/cmd | TestEventsReplayWhatTheClientMissed | Test | engine/cmd/handlers_stream_test.go:152 |  | open |  |  |
-| engine/cmd | TestEventsStartWithASnapshotThenDeliverLiveEvents | Test | engine/cmd/handlers_stream_test.go:111 |  | open |  |  |
-| engine/cmd | TestEventsTellASlowClientToReconnect | Test | engine/cmd/handlers_stream_test.go:235 |  | open |  |  |
-| engine/cmd | TestEventsUnsubscribeWhenTheClientLeaves | Test | engine/cmd/handlers_stream_test.go:210 |  | open |  |  |
+| engine/cmd | TestEventsAskTheClientToResyncWhenItsHistoryIsUnknown | Test | engine/cmd/handlers_stream_test.go:176 | an id this bus never issued gets replay.truncated with history_evicted | covered-by-another-test | handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs |  |
+| engine/cmd | TestEventsEndWhenTheServerShutsDown | Test | engine/cmd/handlers_stream_test.go:219 | the stream ends when the server shuts down | covered-by-another-test | handlers::system::tests::the_stream_ends_with_the_client_or_the_server |  |
+| engine/cmd | TestEventsIgnoreAMalformedLastEventID | Test | engine/cmd/handlers_stream_test.go:196 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::a_malformed_last_event_id_behaves_like_a_first_connect |  |
+| engine/cmd | TestEventsReplayWhatTheClientMissed | Test | engine/cmd/handlers_stream_test.go:152 | a client that reconnects with Last-Event-ID gets the events it missed, in order | covered-by-another-test | handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs |  |
+| engine/cmd | TestEventsStartWithASnapshotThenDeliverLiveEvents | Test | engine/cmd/handlers_stream_test.go:111 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::the_stream_opens_with_a_snapshot_then_live_events |  |
+| engine/cmd | TestEventsTellASlowClientToReconnect | Test | engine/cmd/handlers_stream_test.go:235 | behaviour ported from the Go test into the named Rust test | ported | handlers::system::tests::a_slow_consumer_is_told_to_reconnect |  |
+| engine/cmd | TestEventsUnsubscribeWhenTheClientLeaves | Test | engine/cmd/handlers_stream_test.go:210 | the stream ends and unsubscribes when the client leaves | covered-by-another-test | handlers::system::tests::the_stream_ends_with_the_client_or_the_server |  |
 | engine/cmd | TestEveryDocumentedRouteIsRegisteredWithItsMethod | Test | engine/cmd/route_wiring_test.go:93 |  | open |  |  |
 | engine/cmd | TestEveryVLCEndpointAnswers503WithoutAPlayer | Test | engine/cmd/handlers_misc_test.go:24 | behaviour ported from the Go test into the named Rust test | ported | handlers::vlc::tests::without_libvlc_every_route_is_unavailable |  |
 | engine/cmd | TestExportCreateAfterTheQueueClosedIsRejectedAndDowngradesUndecryptableQuality | Test | engine/cmd/handlers_misc_test.go:183 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::export_create_after_the_queue_closed_is_rejected |  |
@@ -155,17 +155,17 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestHandleExportPriority_BadRequestAndNotFound | Test | engine/cmd/handlers_export_test.go:15 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::export_priority_bad_request_and_not_found |  |
 | engine/cmd | TestHandleMetrics_ResponseShape | Test | engine/cmd/http_middleware_test.go:177 |  | open |  |  |
 | engine/cmd | TestHandshakeNoiseFilterDropsOnlyEOFHandshakes | Test | engine/cmd/handlers_vlc_test.go:72 |  | open |  |  |
-| engine/cmd | TestIdentityApplyIsRefusedWhileSignedIn | Test | engine/cmd/handlers_identity_test.go:166 |  | open |  |  |
-| engine/cmd | TestIdentityApplyPresetWipesTheOldIdentity | Test | engine/cmd/handlers_identity_test.go:144 |  | open |  |  |
-| engine/cmd | TestIdentityApplyValidatesTheTarget | Test | engine/cmd/handlers_identity_test.go:192 |  | open |  |  |
-| engine/cmd | TestIdentityChangesNeedTheToken | Test | engine/cmd/handlers_identity_test.go:128 |  | open |  |  |
-| engine/cmd | TestIdentityExportImportOverHTTP | Test | engine/cmd/handlers_identity_test.go:271 |  | open |  |  |
-| engine/cmd | TestIdentityFailuresNeverEchoInternalDetail | Test | engine/cmd/handlers_identity_test.go:358 |  | open |  |  |
-| engine/cmd | TestIdentityRoutesAnswer503WithoutDRM | Test | engine/cmd/handlers_identity_test.go:323 |  | open |  |  |
-| engine/cmd | TestIdentitySaveApplyAndRestoreFlow | Test | engine/cmd/handlers_identity_test.go:217 |  | open |  |  |
-| engine/cmd | TestIdentitySaveRejectsBadLabels | Test | engine/cmd/handlers_identity_test.go:260 |  | open |  |  |
-| engine/cmd | TestIdentityStateRouteHidesSecretsAndIssuesAToken | Test | engine/cmd/handlers_identity_test.go:106 |  | open |  |  |
-| engine/cmd | TestIdentityTokenRotatesButTheLastOneStillWorks | Test | engine/cmd/handlers_identity_test.go:336 |  | open |  |  |
+| engine/cmd | TestIdentityApplyIsRefusedWhileSignedIn | Test | engine/cmd/handlers_identity_test.go:166 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::applying_is_refused_while_signed_in |  |
+| engine/cmd | TestIdentityApplyPresetWipesTheOldIdentity | Test | engine/cmd/handlers_identity_test.go:144 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::applying_a_preset_wipes_the_old_identity |  |
+| engine/cmd | TestIdentityApplyValidatesTheTarget | Test | engine/cmd/handlers_identity_test.go:192 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::applying_validates_the_target |  |
+| engine/cmd | TestIdentityChangesNeedTheToken | Test | engine/cmd/handlers_identity_test.go:128 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::changes_need_the_token |  |
+| engine/cmd | TestIdentityExportImportOverHTTP | Test | engine/cmd/handlers_identity_test.go:271 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::export_and_import_over_http |  |
+| engine/cmd | TestIdentityFailuresNeverEchoInternalDetail | Test | engine/cmd/handlers_identity_test.go:358 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::failures_never_echo_internal_detail |  |
+| engine/cmd | TestIdentityRoutesAnswer503WithoutDRM | Test | engine/cmd/handlers_identity_test.go:323 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::identity_routes_answer_503_without_drm |  |
+| engine/cmd | TestIdentitySaveApplyAndRestoreFlow | Test | engine/cmd/handlers_identity_test.go:217 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::save_apply_and_restore_flow |  |
+| engine/cmd | TestIdentitySaveRejectsBadLabels | Test | engine/cmd/handlers_identity_test.go:260 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::saving_rejects_bad_labels |  |
+| engine/cmd | TestIdentityStateRouteHidesSecretsAndIssuesAToken | Test | engine/cmd/handlers_identity_test.go:106 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::the_state_route_hides_secrets_and_issues_a_token |  |
+| engine/cmd | TestIdentityTokenRotatesButTheLastOneStillWorks | Test | engine/cmd/handlers_identity_test.go:336 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::the_token_rotates_but_the_last_one_still_works |  |
 | engine/cmd | TestImprovement02_TranscodePathAdvertisesNoRanges | Test | engine/cmd/improvements_decision_test.go:31 | ── #2 The live video/transcode path advertises no byte ranges ── | open |  |  |
 | engine/cmd | TestImprovement04_CoalescingIsSafeAtFragmentBoundaries | Test | engine/cmd/flush_coalescing_decision_test.go:66 |  | open |  |  |
 | engine/cmd | TestImprovement04_FlushesOnEveryWrite | Test | engine/cmd/improvements_decision_test.go:51 | ── #4 firstByteWriter flushes on every write ── | open |  |  |
@@ -179,11 +179,11 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestLibraryPlaylistTracksInvalidAndUncachedIDs | Test | engine/cmd/handlers_data_test.go:369 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_playlist_tracks_invalid_and_uncached_ids |  |
 | engine/cmd | TestLibrarySyncIsGone | Test | engine/cmd/handlers_data_test.go:266 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_sync_is_gone |  |
 | engine/cmd | TestLibraryTokenStoresBothTokens | Test | engine/cmd/handlers_data_test.go:272 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::library_token_stores_both_tokens |  |
-| engine/cmd | TestLifecycle_DRMReadySinceZeroBeforeReady | Test | engine/cmd/lifecycle_test.go:56 |  | open |  |  |
-| engine/cmd | TestLifecycle_OnDRMStateChangedIdempotent | Test | engine/cmd/lifecycle_test.go:124 |  | open |  |  |
-| engine/cmd | TestLifecycle_OnFairPlayReadyCancelsOldTimer | Test | engine/cmd/lifecycle_test.go:104 |  | open |  |  |
-| engine/cmd | TestLifecycle_OnFairPlayReadySchedulesCallback | Test | engine/cmd/lifecycle_test.go:81 |  | open |  |  |
-| engine/cmd | TestLifecycle_OnFairPlayReadySetsTimestamp | Test | engine/cmd/lifecycle_test.go:64 |  | open |  |  |
+| engine/cmd | TestLifecycle_DRMReadySinceZeroBeforeReady | Test | engine/cmd/lifecycle_test.go:56 | behaviour ported from the Go test into the named Rust test | ported | lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after |  |
+| engine/cmd | TestLifecycle_OnDRMStateChangedIdempotent | Test | engine/cmd/lifecycle_test.go:124 | the epoch advances only when the DRM session string changes | covered-by-another-test | lifecycle::tests::the_epoch_advances_only_when_the_session_changes |  |
+| engine/cmd | TestLifecycle_OnFairPlayReadyCancelsOldTimer | Test | engine/cmd/lifecycle_test.go:104 | a second ready snapshot does not double-fire the refresh and a lost session cancels its timer | covered-by-another-test | lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due,lifecycle::tests::a_lost_session_cancels_its_timer |  |
+| engine/cmd | TestLifecycle_OnFairPlayReadySchedulesCallback | Test | engine/cmd/lifecycle_test.go:81 | behaviour ported from the Go test into the named Rust test | ported | lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due |  |
+| engine/cmd | TestLifecycle_OnFairPlayReadySetsTimestamp | Test | engine/cmd/lifecycle_test.go:64 | ready sets the timestamp to now | covered-by-another-test | lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after |  |
 | engine/cmd | TestListenerAdmitsOwnUserAndDropsOthers | Test | engine/cmd/peercred_test.go:48 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::the_listener_admits_its_own_user_and_drops_others |  |
 | engine/cmd | TestListenerClosesRefusedConnections | Test | engine/cmd/peercred_test.go:88 | behaviour ported from the Go test into the named Rust test | ported | peercred::tests::a_refused_connection_is_closed |  |
 | engine/cmd | TestLoadCachedSeekOfAMissingEntryFails | Test | engine/cmd/handlers_vseg_state_test.go:318 |  | open |  |  |
@@ -226,7 +226,7 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestPprofIsRegisteredOnlyInDebugMode | Test | engine/cmd/route_wiring_test.go:117 |  | open |  |  |
 | engine/cmd | TestPrecacheStartsABackgroundDownload | Test | engine/cmd/handlers_session_test.go:272 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::precache_starts_a_background_download |  |
 | engine/cmd | TestPrecacheStatuses | Test | engine/cmd/handlers_session_test.go:252 | behaviour ported from the Go test into the named Rust test | ported | handlers::session_tests::precache_statuses |  |
-| engine/cmd | TestPreflightAllowsTheIdentityTokenHeader | Test | engine/cmd/handlers_identity_test.go:375 | The page calls these routes with fetch from music.apple.com, so the preflight must allow the token header or | open |  |  |
+| engine/cmd | TestPreflightAllowsTheIdentityTokenHeader | Test | engine/cmd/handlers_identity_test.go:375 | behaviour ported from the Go test into the named Rust test | ported | handlers::identity_tests::the_preflight_allows_the_identity_token_header |  |
 | engine/cmd | TestPrivateTempDirIsPrivate | Test | engine/cmd/handlers_misc_test.go:329 | behaviour ported from the Go test into the named Rust test | ported | handlers::misc_tests::the_private_temp_dir_is_private |  |
 | engine/cmd | TestPublishLoopbackCertFailsOnAMissingDirectory | Test | engine/cmd/tlslocal_test.go:93 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::a_missing_directory_is_an_error |  |
 | engine/cmd | TestPublishLoopbackCertMatchesTheServedCertificate | Test | engine/cmd/tlslocal_test.go:23 | behaviour ported from the Go test into the named Rust test | ported | tls::tests::the_published_files_match_the_served_certificate |  |
@@ -244,9 +244,9 @@ A file cell of `(removed from Go)` means the Go test no longer exists; delete th
 | engine/cmd | TestScannerFlagsSecretInterpolation | Test | engine/cmd/nosecretlog_test.go:80 |  | open |  |  |
 | engine/cmd | TestSessionReleaseStopsVsegProducers | Test | engine/cmd/vseg_direct_test.go:231 | A session that goes away without a DELETE (expiry, reaper) must still stop its vseg | open |  |  |
 | engine/cmd | TestSetActiveVsegSessionReplacesOnlySeekProducers | Test | engine/cmd/handlers_vseg_state_test.go:249 |  | open |  |  |
-| engine/cmd | TestStartFailsCleanlyWhenThePortIsTaken | Test | engine/cmd/handlers_stream_test.go:340 |  | open |  |  |
-| engine/cmd | TestStartReleasesThePortWhenThePinnedCertCannotBePublished | Test | engine/cmd/handlers_stream_test.go:353 |  | open |  |  |
-| engine/cmd | TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort | Test | engine/cmd/handlers_stream_test.go:292 |  | open |  |  |
+| engine/cmd | TestStartFailsCleanlyWhenThePortIsTaken | Test | engine/cmd/handlers_stream_test.go:340 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_fails_cleanly_when_the_port_is_taken |  |
+| engine/cmd | TestStartReleasesThePortWhenThePinnedCertCannotBePublished | Test | engine/cmd/handlers_stream_test.go:353 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_releases_the_port_when_the_pinned_cert_cannot_be_published |  |
+| engine/cmd | TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort | Test | engine/cmd/handlers_stream_test.go:292 | behaviour ported from the Go test into the named Rust test | ported | assemble::tests::start_serves_over_pinned_loopback_tls_and_stop_releases_the_port |  |
 | engine/cmd | TestStartVsegSessionDirectReportsPlanFailure | Test | engine/cmd/vseg_direct_test.go:221 |  | open |  |  |
 | engine/cmd | TestStartVsegSessionFromWithoutASeekableStream | Test | engine/cmd/handlers_vseg_state_test.go:310 |  | open |  |  |
 | engine/cmd | TestStatusEndpoint | Test | engine/cmd/handlers_data_test.go:551 | behaviour ported from the Go test into the named Rust test | ported | handlers::data_tests::the_status_endpoint |  |

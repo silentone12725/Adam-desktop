@@ -9,6 +9,8 @@ pub mod drm;
 pub mod export;
 pub mod fonts;
 pub mod identity;
+#[cfg(test)]
+mod identity_tests;
 pub mod library;
 pub mod metadata;
 #[cfg(test)]

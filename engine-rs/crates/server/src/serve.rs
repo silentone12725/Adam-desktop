@@ -297,102 +297,18 @@ pub fn start(app: Arc<App>, port: u16, cert: &LoopbackCert, check_peers: bool) -
 #[cfg(test)]
 #[allow(deprecated)] // the test verifier names the ring provider's signature algorithms directly
 mod tests {
-    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerifier};
-    use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
     use crate::app::Response;
+    use crate::testutil::{connect, http1};
     use crate::tls::loopback_cert;
-
-    /// Pins one certificate by its DER, as Electron does: the loopback certificate is a CA, which a web verifier refuses as an
-    /// end entity.
-    #[derive(Debug)]
-    struct Pin(Vec<u8>);
-
-    impl ServerCertVerifier for Pin {
-        fn verify_server_cert(
-            &self,
-            end_entity: &CertificateDer<'_>,
-            _: &[CertificateDer<'_>],
-            _: &ServerName<'_>,
-            _: &[u8],
-            _: UnixTime,
-        ) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
-            if end_entity.as_ref() == self.0.as_slice() {
-                Ok(rustls::client::danger::ServerCertVerified::assertion())
-            } else {
-                Err(rustls::Error::General("not the pinned certificate".into()))
-            }
-        }
-
-        fn verify_tls12_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &rustls::DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature_with_raw_key(
-                m,
-                &rustls::pki_types::SubjectPublicKeyInfoDer::from(c.as_ref().to_vec()),
-                d,
-                &rustls::crypto::ring::default_provider().signature_verification_algorithms,
-            )
-            .map_err(|_| rustls::Error::General("tls12 unsupported".into()))
-        }
-
-        fn verify_tls13_signature(
-            &self,
-            m: &[u8],
-            c: &CertificateDer<'_>,
-            d: &rustls::DigitallySignedStruct,
-        ) -> Result<HandshakeSignatureValid, rustls::Error> {
-            rustls::crypto::verify_tls13_signature(
-                m,
-                c,
-                d,
-                &rustls::crypto::ring::default_provider().signature_verification_algorithms,
-            )
-        }
-
-        fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-            rustls::crypto::ring::default_provider()
-                .signature_verification_algorithms
-                .supported_schemes()
-        }
-    }
 
     /// `stop` blocks, so it runs off the runtime the test is driven by.
     async fn stop(srv: Server) {
         tokio::task::spawn_blocking(move || srv.stop(Duration::from_secs(2)))
             .await
             .unwrap();
-    }
-
-    async fn connect(
-        addr: SocketAddr,
-        der: &[u8],
-        alpn: &[&[u8]],
-    ) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
-        let mut cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(Pin(der.to_vec())))
-            .with_no_client_auth();
-        cfg.alpn_protocols = alpn.iter().map(|a| a.to_vec()).collect();
-        let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
-        tokio_rustls::TlsConnector::from(Arc::new(cfg))
-            .connect(ServerName::try_from("localhost").unwrap(), tcp)
-            .await
-            .expect("the handshake with the pinned certificate")
-    }
-
-    /// One HTTP/1.1 request, read to the close.
-    async fn http1(addr: SocketAddr, der: &[u8], raw: &str) -> String {
-        let mut s = connect(addr, der, &[b"http/1.1"]).await;
-        s.write_all(raw.as_bytes()).await.unwrap();
-        let mut out = Vec::new();
-        let _ = tokio::time::timeout(Duration::from_secs(5), s.read_to_end(&mut out)).await;
-        String::from_utf8_lossy(&out).into_owned()
     }
 
     fn app(seen: Arc<std::sync::Mutex<Option<Context>>>) -> Arc<App> {

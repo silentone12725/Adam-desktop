@@ -519,3 +519,34 @@ engine/cmd	TestDiskAudioCache_TailOnlyWhileStreaming	ported	adapters::tests::a_t
 engine/cmd	TestDiskAudioCache_TailErrorsOnDiscard	ported	adapters::tests::a_tail_errors_when_the_producer_discards	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestDRMCapabilitiesAreNoneWithoutALayer	ported	engine::tests::drm_capabilities_are_none_without_a_layer	behaviour ported from the Go test into the named Rust test	
 engine/cmd	TestDRMAvailabilityIsReportedForABuildWithoutDRM	covered-by-another-test	handlers::system::tests::a_build_without_drm_says_so,handlers::data_tests::drm_status_reports_the_session_age_once_fairplay_was_ready	capabilities and the DRM status both say available=false for a build with no DRM layer	
+engine/cmd	TestIdentityStateRouteHidesSecretsAndIssuesAToken	ported	handlers::identity_tests::the_state_route_hides_secrets_and_issues_a_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityChangesNeedTheToken	ported	handlers::identity_tests::changes_need_the_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyPresetWipesTheOldIdentity	ported	handlers::identity_tests::applying_a_preset_wipes_the_old_identity	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyIsRefusedWhileSignedIn	ported	handlers::identity_tests::applying_is_refused_while_signed_in	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyValidatesTheTarget	ported	handlers::identity_tests::applying_validates_the_target	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentitySaveApplyAndRestoreFlow	ported	handlers::identity_tests::save_apply_and_restore_flow	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentitySaveRejectsBadLabels	ported	handlers::identity_tests::saving_rejects_bad_labels	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityExportImportOverHTTP	ported	handlers::identity_tests::export_and_import_over_http	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityRoutesAnswer503WithoutDRM	ported	handlers::identity_tests::identity_routes_answer_503_without_drm	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityTokenRotatesButTheLastOneStillWorks	ported	handlers::identity_tests::the_token_rotates_but_the_last_one_still_works	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityFailuresNeverEchoInternalDetail	ported	handlers::identity_tests::failures_never_echo_internal_detail	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPreflightAllowsTheIdentityTokenHeader	ported	handlers::identity_tests::the_preflight_allows_the_identity_token_header	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsStartWithASnapshotThenDeliverLiveEvents	ported	handlers::system::tests::the_stream_opens_with_a_snapshot_then_live_events	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsReplayWhatTheClientMissed	covered-by-another-test	handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs	a client that reconnects with Last-Event-ID gets the events it missed, in order	
+engine/cmd	TestEventsAskTheClientToResyncWhenItsHistoryIsUnknown	covered-by-another-test	handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs	an id this bus never issued gets replay.truncated with history_evicted	
+engine/cmd	TestEventsIgnoreAMalformedLastEventID	ported	handlers::system::tests::a_malformed_last_event_id_behaves_like_a_first_connect	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsUnsubscribeWhenTheClientLeaves	covered-by-another-test	handlers::system::tests::the_stream_ends_with_the_client_or_the_server	the stream ends and unsubscribes when the client leaves	
+engine/cmd	TestEventsEndWhenTheServerShutsDown	covered-by-another-test	handlers::system::tests::the_stream_ends_with_the_client_or_the_server	the stream ends when the server shuts down	
+engine/cmd	TestEventsTellASlowClientToReconnect	ported	handlers::system::tests::a_slow_consumer_is_told_to_reconnect	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort	ported	assemble::tests::start_serves_over_pinned_loopback_tls_and_stop_releases_the_port	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartFailsCleanlyWhenThePortIsTaken	ported	assemble::tests::start_fails_cleanly_when_the_port_is_taken	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartReleasesThePortWhenThePinnedCertCannotBePublished	ported	assemble::tests::start_releases_the_port_when_the_pinned_cert_cannot_be_published	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEpoch_StartsAtGenerationOne	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	a new epoch starts at generation 1 with reason engine-start	
+engine/cmd	TestEpoch_AdvanceIncrementsGeneration	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	each advance increments the generation and records its reason	
+engine/cmd	TestEpoch_CurrentReturnsLatest	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	current reflects the latest advance	
+engine/cmd	TestEpoch_SinceIsRecentTimestamp	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	since is the time the epoch began	
+engine/cmd	TestLifecycle_DRMReadySinceZeroBeforeReady	ported	lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLifecycle_OnFairPlayReadySetsTimestamp	covered-by-another-test	lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after	ready sets the timestamp to now	
+engine/cmd	TestLifecycle_OnFairPlayReadySchedulesCallback	ported	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLifecycle_OnFairPlayReadyCancelsOldTimer	covered-by-another-test	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due,lifecycle::tests::a_lost_session_cancels_its_timer	a second ready snapshot does not double-fire the refresh and a lost session cancels its timer	
+engine/cmd	TestLifecycle_OnDRMStateChangedIdempotent	covered-by-another-test	lifecycle::tests::the_epoch_advances_only_when_the_session_changes	the epoch advances only when the DRM session string changes	

@@ -381,9 +381,27 @@ impl ApiServer {
         }
     }
 
+    /// An engine that is already built, with its routes: what [`ApiServer::new`] ends with, and what a test starts from.
+    pub fn with_engine(engine: Arc<Engine>, app: App, session_dir: PathBuf, drm_ready: bool) -> ApiServer {
+        ApiServer {
+            engine,
+            app: Arc::new(app),
+            session_dir,
+            drm_ready,
+            eager_start: false,
+            session_lock: Mutex::new(None),
+            server: Mutex::new(None),
+        }
+    }
+
     /// `Start`: acquires the exclusive session lock, binds the listener and serves in the background. When another engine
     /// instance already owns the session this fails, so two never share the single-user Apple session.
     pub fn start(&self) -> Result<(), String> {
+        self.start_with_cert_dir(std::env::var_os(LOOPBACK_CERT_DIR_ENV).map(PathBuf::from))
+    }
+
+    /// [`start`](Self::start) publishing the loopback certificate into `cert_dir` (`ADAM_LOOPBACK_CERT_DIR`).
+    pub fn start_with_cert_dir(&self, cert_dir: Option<PathBuf>) -> Result<(), String> {
         let e = &self.engine;
         if self.drm_ready {
             let lock = acquire_session_lock(&self.session_dir).map_err(|err| format!("acquire session lock: {err}"))?;
@@ -404,10 +422,13 @@ impl ApiServer {
             }
         };
         // The process that started the engine pins this certificate, so the files must exist before the first handshake.
-        if let Some(dir) = std::env::var_os(LOOPBACK_CERT_DIR_ENV).filter(|d| !d.is_empty())
-            && let Err(err) = publish_loopback_cert(Path::new(&dir), &cert)
+        if let Some(dir) = cert_dir.filter(|d| !d.as_os_str().is_empty())
+            && let Err(err) = publish_loopback_cert(&dir, &cert)
         {
-            eprintln!("ERROR cannot publish the loopback certificate dir={dir:?} err={err}");
+            eprintln!(
+                "ERROR cannot publish the loopback certificate dir={} err={err}",
+                dir.display()
+            );
             release_lock();
             return Err(format!("publish loopback certificate: {err}"));
         }
@@ -493,4 +514,104 @@ fn create_private_dir(p: &Path) -> bool {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
     b.create(p).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Pin, http1};
+    use base64::Engine as _;
+    use rustls::pki_types::ServerName;
+
+    fn server(port: u16) -> ApiServer {
+        let e = Arc::new(Engine::bare(port));
+        let mut app = App::new(port);
+        crate::handlers::system::register(&e, &mut app.mux);
+        ApiServer::with_engine(e, app, PathBuf::new(), false)
+    }
+
+    fn free_port() -> u16 {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        l.local_addr().expect("addr").port()
+    }
+
+    fn pem_to_der(pem: &str) -> Vec<u8> {
+        let body: String = pem.lines().filter(|l| !l.starts_with("-----")).collect();
+        base64::engine::general_purpose::STANDARD.decode(body).expect("base64")
+    }
+
+    fn rt() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime")
+    }
+
+    #[test]
+    fn start_serves_over_pinned_loopback_tls_and_stop_releases_the_port() {
+        let certs = tempfile::tempdir().expect("tempdir");
+        let port = free_port();
+        let s = server(port);
+        s.start_with_cert_dir(Some(certs.path().to_path_buf())).expect("start");
+        let pem = std::fs::read_to_string(certs.path().join("loopback-cert.pem"))
+            .expect("the certificate was not published before serving");
+        let der = pem_to_der(&pem);
+        let addr: std::net::SocketAddr = ([127, 0, 0, 1], port).into();
+        let got = rt().block_on(http1(
+            addr,
+            &der,
+            "GET /api/v1/status HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        ));
+        assert!(
+            got.starts_with("HTTP/1.1 200") && got.trim_end().ends_with("{\"status\":\"ok\"}"),
+            "{got}"
+        );
+
+        // A client that does not hold the pinned certificate is refused at the handshake.
+        let refused = rt().block_on(async {
+            let cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(Pin(b"some other certificate".to_vec())))
+                .with_no_client_auth();
+            let tcp = tokio::net::TcpStream::connect(addr).await.expect("tcp");
+            tokio_rustls::TlsConnector::from(Arc::new(cfg))
+                .connect(ServerName::try_from("localhost").expect("name"), tcp)
+                .await
+                .is_err()
+        });
+        assert!(
+            refused,
+            "a client with another certificate pinned accepted the engine's"
+        );
+
+        s.stop();
+        assert!(
+            std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err(),
+            "the port still accepts connections after stop"
+        );
+    }
+
+    #[test]
+    fn start_fails_cleanly_when_the_port_is_taken() {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        let s = server(l.local_addr().expect("addr").port());
+        assert!(
+            s.start_with_cert_dir(None).is_err(),
+            "start succeeded on a port that is already in use"
+        );
+    }
+
+    #[test]
+    fn start_releases_the_port_when_the_pinned_cert_cannot_be_published() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let not_a_dir = d.path().join("file");
+        std::fs::write(&not_a_dir, "x").expect("write");
+        let port = free_port();
+        let s = server(port);
+        assert!(
+            s.start_with_cert_dir(Some(not_a_dir.join("sub"))).is_err(),
+            "start succeeded although the certificate could not be published for pinning"
+        );
+        std::net::TcpListener::bind(("127.0.0.1", port)).expect("a failed start left the port bound");
+    }
 }
