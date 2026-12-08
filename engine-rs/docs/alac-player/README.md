@@ -19,7 +19,7 @@ The player is additive code behind a switch that is off by default.
 | 0 | Decisions D1 to D7 | D1 to D6 decided; D7 open (see below) |
 | 1 | Reader and decoder, no OS needed (`adam-alac`) | **Done** |
 | 2 | Player core with a fake sink (`adam-player`, `adam-sink`) | **Done** |
-| 3 | Fixtures and the decode-equality gate | **Done**, except the fairplay-pipeline pass (below) |
+| 3 | Fixtures and the decode-equality gate | **Done**, including the pass through the real fairplay decryption (`adam-fairplay`: `an_encrypted_alac_file_decrypts_into_the_same_audio_as_the_clear_file`, both fragment shapes, with a wrong-key control) |
 | 4 | Linux ALSA backend (`adam-sink-alsa`) | **Built and tested without hardware**; opened a real card here (negotiation only); needs a DAC for the rest |
 | 5 | Windows WASAPI backend (`adam-sink-wasapi`) | **Built**; compiles, lints and passes its tests on the Windows VM; needs a DAC |
 | 6 | Route wiring and rollout | **Built**: `adam-server` `direct` module, `GET`/`PUT /api/v1/audio/output`, Settings switch (off by default) |
@@ -78,7 +78,6 @@ cargo +nightly fuzz run alac_decoder -- -max_total_time=30   # from engine-rs/fu
 
 ## Not done yet
 
-* **Phase 3 leftover:** the section 9 fixture pass through the existing `crates/fairplay` pipeline needs CBCS-encrypted fixtures.
 * **Hardware (D7):** `cargo run -p bad-apple-sink-alsa --example dac_spike -- --device hw:2,0 --rate 96000 --bits 24` on a DAC, and the same for WASAPI
   on Windows. Exact negotiation, the buffer-realign retry (WASAPI), `Busy` handling and release on pause can only be shown there.
 * **Windows:** the server compiles there and the sink crate's tests pass; nothing has played through a real endpoint (the VM has none).

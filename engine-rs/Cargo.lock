@@ -8,6 +8,8 @@ version = "0.0.0"
 dependencies = [
  "bad-apple-alac",
  "bad-apple-mp4",
+ "aes",
+ "cbc",
  "sha2 0.10.9",
  "symphonia-codec-alac",
  "symphonia-core",
@@ -175,6 +177,7 @@ dependencies = [
 name = "bad-apple-fairplay"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-alac",
  "bad-apple-alacstream",
  "bad-apple-core",
  "bad-apple-drm",

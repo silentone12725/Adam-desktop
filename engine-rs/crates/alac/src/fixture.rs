@@ -377,6 +377,37 @@ impl BuildOpts {
 
 /// An fMP4 file: `ftyp`, `moov`, then `moof` + `mdat` pairs.
 pub fn build_fmp4(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
+    build_fmp4_inner(set, o, None)
+}
+
+/// How the engine's CBCS path sees an Apple Music ALAC file: full-sample encryption (pattern 0:0) with AES-128-CBC, the same
+/// constant IV for every sample, no subsamples, and a `senc` box in every `traf`. The `tenc` carries the constant IV.
+#[derive(Debug, Clone, Copy)]
+pub struct Cbcs {
+    pub key: [u8; 16],
+    pub iv: [u8; 16],
+}
+
+/// [`build_fmp4`] with every sample encrypted as `cbcs` describes, so the real decryption path can be run over it.
+pub fn build_fmp4_cbcs(set: &PacketSet, o: &BuildOpts, cbcs: Cbcs) -> Vec<u8> {
+    build_fmp4_inner(set, o, Some(cbcs))
+}
+
+/// What Apple's key service does to one sample on the way out: the whole 16-byte blocks are encrypted, CBC from the constant IV;
+/// the tail that is not a whole block stays as it is.
+fn cbcs_encrypt_sample(sample: &[u8], c: &Cbcs) -> Vec<u8> {
+    use aes::cipher::{BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
+    let mut out = sample.to_vec();
+    let n = out.len() & !0xf;
+    if n > 0 {
+        let enc = cbc::Encryptor::<aes::Aes128>::new_from_slices(&c.key, &c.iv).expect("16-byte key and IV");
+        enc.encrypt_padded_mut::<NoPadding>(&mut out[..n], n)
+            .expect("whole blocks");
+    }
+    out
+}
+
+fn build_fmp4_inner(set: &PacketSet, o: &BuildOpts, cbcs: Option<Cbcs>) -> Vec<u8> {
     assert!(
         set.packets.len() >= o.packets_needed(),
         "not enough packets for the shape"
@@ -384,7 +415,7 @@ pub fn build_fmp4(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
     let rate = set.cookie.sample_rate;
     let mut file = Vec::new();
     file.extend(boxed(b"ftyp", b"M4A \0\0\0\0M4A isomiso6"));
-    file.extend(moov(set, o));
+    file.extend(moov(set, o, cbcs.as_ref()));
     let mut next = 0usize;
     let mut time = o.first_tfdt;
     for (fi, truns) in o.moofs.iter().enumerate() {
@@ -400,14 +431,17 @@ pub fn build_fmp4(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
             }
         };
         // The moof's size depends on the data offsets, which depend on its size: build it twice.
-        let mut moof = build_moof(set, o, fi as u32 + 1, tfdt, truns, pk, 0);
-        moof = build_moof(set, o, fi as u32 + 1, tfdt, truns, pk, moof.len());
+        let mut moof = build_moof(set, o, fi as u32 + 1, tfdt, truns, pk, 0, cbcs.is_some());
+        moof = build_moof(set, o, fi as u32 + 1, tfdt, truns, pk, moof.len(), cbcs.is_some());
         file.extend(&moof);
         let payload: usize = pk.iter().map(|p| p.0.len()).sum();
         file.extend(((8 + payload) as u32).to_be_bytes());
         file.extend(b"mdat");
         for p in pk {
-            file.extend(&p.0);
+            match &cbcs {
+                Some(c) => file.extend(cbcs_encrypt_sample(&p.0, c)),
+                None => file.extend(&p.0),
+            }
         }
         time += pk.iter().map(|p| u64::from(dur_of(p))).sum::<u64>();
     }
@@ -415,6 +449,7 @@ pub fn build_fmp4(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
     file
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_moof(
     set: &PacketSet,
     o: &BuildOpts,
@@ -423,6 +458,7 @@ fn build_moof(
     truns: &[usize],
     pk: &[(Vec<u8>, u32)],
     moof_len: usize,
+    with_senc: bool,
 ) -> Vec<u8> {
     let mfhd = full_box(b"mfhd", 0, 0, &be32(seq));
     // tfhd: default-base-is-moof, plus the defaults this shape carries.
@@ -441,6 +477,10 @@ fn build_moof(
     let mut traf = Vec::new();
     traf.extend(&tfhd);
     traf.extend(&tfdt_box);
+    if with_senc {
+        // No per-sample IV (the IV is constant) and no subsamples: the box is just the sample count.
+        traf.extend(full_box(b"senc", 0, 0, &be32(pk.len() as u32)));
+    }
     let mut data_at = moof_len + 8; // after the mdat header
     let mut i = 0;
     for &n in truns {
@@ -467,7 +507,7 @@ fn build_moof(
     boxed(b"moof", &moof)
 }
 
-fn moov(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
+fn moov(set: &PacketSet, o: &BuildOpts, cbcs: Option<&Cbcs>) -> Vec<u8> {
     let rate = set.cookie.sample_rate;
     let movie_ts = if o.movie_timescale == 0 {
         rate
@@ -552,7 +592,7 @@ fn moov(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
         c.extend(be32(0));
         entry.extend(full_box(b"chan", 0, 0, &c));
     }
-    let entry_box = if o.encrypted {
+    let entry_box = if o.encrypted || cbcs.is_some() {
         let frma = boxed(b"frma", b"alac");
         let mut schm = Vec::new();
         schm.extend(b"cbcs");
@@ -560,6 +600,13 @@ fn moov(set: &PacketSet, o: &BuildOpts) -> Vec<u8> {
         let schm = full_box(b"schm", 0, 0, &schm);
         let mut tenc = vec![0u8, 0, 1, 9];
         tenc.extend([0u8; 16]);
+        if let Some(c) = cbcs {
+            // version 0: reserved, pattern 0:0, protected, no per-sample IV; the KID, then the constant IV (size and bytes).
+            tenc = vec![0u8, 0, 1, 0];
+            tenc.extend([0u8; 16]);
+            tenc.push(16);
+            tenc.extend(c.iv);
+        }
         let tenc = full_box(b"tenc", 0, 0, &tenc);
         let schi = boxed(b"schi", &tenc);
         let mut sinf = frma;
