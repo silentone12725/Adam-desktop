@@ -2145,3 +2145,105 @@ fn a_lyrics_sidecar_never_overwrites_another_file_and_takes_only_known_extension
     crate::pipeline::write_lyrics_sidecar(&dest, "vtt", "v", "skip");
     assert!(d.path().join("Song (1).vtt").exists());
 }
+
+// ── tracks that cannot be queued ──
+
+/// A request whose tracks all fail to queue: the copy each track makes names a tool path that is not ffmpeg.
+fn unqueueable(asset: &str, caps: ExportCapabilities) -> ExportRequest {
+    let mut req = ExportRequest {
+        asset_id: asset.into(),
+        output_dir: out_dir(),
+        capabilities: caps,
+        ..Default::default()
+    };
+    req.options.ffmpeg_path = "/usr/bin/bash".into();
+    req
+}
+
+fn failed_with_the_reason(m: &Manager, id: &str) {
+    let job = m.read().jobs.get(id).map(|e| e.job.clone());
+    let job = job.unwrap_or_else(|| panic!("job {id} vanished although none of its tracks was queued"));
+    assert_eq!(job.phase, Phase::Failed, "{job:?}");
+    assert!(
+        job.error.contains("no track could be queued") && job.error.contains("ffmpegPath"),
+        "the error must say why: {:?}",
+        job.error
+    );
+}
+
+#[test]
+fn an_album_whose_tracks_cannot_be_queued_fails_instead_of_vanishing() {
+    let api = Arc::new(FakeApi::default());
+    FakeApi::set(&api.song, r#"{"data":[]}"#);
+    FakeApi::set(&api.album, ALBUM_JSON);
+    let m = queue_only(api);
+    insert_job(&m, "album-job", "a1", Phase::Resolving);
+    let req = unqueueable("a1", ExportCapabilities::default());
+    let r = m.fetch_song_attrs_or_expand(&bg(), "us", &req, "album-job", "en");
+    assert!(matches!(r, Ok(Song::Expanded)));
+    failed_with_the_reason(&m, "album-job");
+    assert!(
+        requests_of(&m).iter().all(|r| r.asset_id != "t1" && r.asset_id != "t2"),
+        "no track may have been queued"
+    );
+}
+
+#[test]
+fn a_library_playlist_whose_tracks_cannot_be_queued_fails_instead_of_vanishing() {
+    let api = Arc::new(FakeApi::default());
+    FakeApi::set(
+        &api.library,
+        r#"{"data":[{"type":"library-songs","attributes":{"playParams":{"catalogId":"c1"}}}]}"#,
+    );
+    let m = queue_only(api);
+    insert_job(&m, "pl", "p.1", Phase::Resolving);
+    let req = unqueueable(
+        "p.1",
+        ExportCapabilities {
+            playlist: true,
+            library_playlist: true,
+            ..Default::default()
+        },
+    );
+    assert!(m.expand_collection(&bg(), &req, "pl", "us", "en"));
+    failed_with_the_reason(&m, "pl");
+}
+
+#[test]
+fn a_catalog_playlist_whose_tracks_cannot_be_queued_fails_instead_of_vanishing() {
+    let api = Arc::new(FakeApi::default());
+    FakeApi::set(
+        &api.playlist,
+        r#"{"data":[{"relationships":{"tracks":{"data":[{"id":"s1","type":"songs"},{"id":"s2","type":"songs"}]}}}]}"#,
+    );
+    let m = queue_only(api);
+    insert_job(&m, "pl", "pl.1", Phase::Resolving);
+    let req = unqueueable(
+        "pl.1",
+        ExportCapabilities {
+            playlist: true,
+            ..Default::default()
+        },
+    );
+    assert!(m.expand_collection(&bg(), &req, "pl", "us", "en"));
+    failed_with_the_reason(&m, "pl");
+}
+
+#[test]
+fn a_retry_says_why_it_cannot_queue_and_tells_unknown_from_unretryable() {
+    let m = queue_only(Arc::new(FakeApi::default()));
+    assert!(matches!(m.retry_checked("nope", "t", "m"), Ok(None)));
+    insert_job(&m, "done", "x", Phase::Done);
+    assert!(
+        matches!(m.retry_checked("done", "t", "m"), Ok(None)),
+        "a finished job is not retryable"
+    );
+    insert_job(&m, "bad", "x", Phase::Failed);
+    let mut stored = unqueueable("x", ExportCapabilities::default());
+    stored.token.clear();
+    m.write().requests.insert("bad".into(), stored);
+    let Err(e) = m.retry_checked("bad", "t", "m") else {
+        panic!("a request that cannot be queued must be an error, not 'not retryable'")
+    };
+    assert!(e.to_string().contains("ffmpegPath"), "{e}");
+}
