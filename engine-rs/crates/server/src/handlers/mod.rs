@@ -46,3 +46,12 @@ pub fn catalog_params(e: &Engine, r: &Request) -> Result<(String, String), Respo
     }
     Ok((sf, id))
 }
+
+/// A number as Go's `encoding/json` writes a float64: a whole number has no fraction.
+pub fn go_num(v: f64) -> serde_json::Value {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        serde_json::json!(v as i64)
+    } else {
+        serde_json::json!(v)
+    }
+}

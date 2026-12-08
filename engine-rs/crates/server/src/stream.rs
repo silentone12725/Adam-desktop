@@ -69,6 +69,28 @@ impl Read for PipeReader {
     }
 }
 
+/// A body filled by `produce` on its own thread, with no wait for the first byte: the caller has set the headers already. An
+/// error from `produce` ends the body with a read error, which the server turns into a dropped connection (Go's
+/// `http.ErrAbortHandler`), so the client sees a failed fetch instead of a short body that looks complete.
+pub fn pipe_body<F>(produce: F) -> Body
+where
+    F: FnOnce(&mut dyn Write) -> Result<(), String> + Send + 'static,
+{
+    let (tx, rx) = sync_channel::<Msg>(8);
+    let done_tx = tx.clone();
+    std::thread::spawn(move || {
+        let mut w = PipeWriter { tx };
+        let r = produce(&mut w);
+        let _ = done_tx.send(Msg::Done(r));
+    });
+    Body::Stream(Box::new(PipeReader {
+        rx,
+        buf: Vec::new(),
+        pos: 0,
+        done: false,
+    }))
+}
+
 /// `streamMedia`: runs `produce` on its own thread, writing into the response. `content_type` is set with the first byte.
 pub fn stream_media<F>(ctx: &Context, content_type: &str, produce: F) -> Response
 where

@@ -1,7 +1,7 @@
 //! `APIServer`'s state: the subsystems the handlers use. Every optional piece is `None` where Go's is nil (no DRM layer, no disk
 //! cache, no libvlc), and the handlers answer for that case.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,6 +60,8 @@ pub struct Engine {
     pub vlc_loads: LoadOrder,
     /// Asset ids of music videos whose faststart file was written with caching disabled, to be removed at release.
     pub mv_ephemeral: Mutex<HashSet<String>>,
+    /// Segmented-video producers by playback session id.
+    pub vseg_states: Mutex<HashMap<String, Arc<crate::handlers::vseg::VsegState>>>,
     /// The export job manager (`em`).
     pub export: Option<Arc<ExportManager>>,
     /// The bearer token cached from the most recent browser request.
@@ -93,6 +95,7 @@ impl Engine {
             amp: None,
             lyrics: None,
             export: None,
+            vseg_states: Mutex::new(HashMap::new()),
             lifecycle,
             backend_name: String::new(),
             identity: IdentityApi::default(),
