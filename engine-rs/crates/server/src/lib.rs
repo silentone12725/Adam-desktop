@@ -13,6 +13,7 @@ pub mod guard;
 pub mod handlers;
 pub mod headguard;
 pub mod httpdate;
+mod jsonin;
 pub mod lifecycle;
 #[cfg(test)]
 mod live_tests;

@@ -45,8 +45,7 @@ fn decode<T: for<'de> Deserialize<'de>>(r: &Request) -> Result<T, Response> {
     if r.body.len() > 4 << 10 {
         return Err(Response::error(400, "invalid JSON: http: request body too large"));
     }
-    let mut de = serde_json::Deserializer::from_slice(&r.body);
-    T::deserialize(&mut de).map_err(|e| Response::error(400, &format!("invalid JSON: {e}")))
+    crate::jsonin::from_slice(&r.body).map_err(|e| Response::error(400, &format!("invalid JSON: {e}")))
 }
 
 /// Why a load did not reach the player.

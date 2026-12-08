@@ -42,8 +42,7 @@ fn decode<T: for<'de> Deserialize<'de>>(r: &Request, limit: usize) -> Option<T> 
     if r.body.len() > limit {
         return None;
     }
-    let mut de = serde_json::Deserializer::from_slice(&r.body);
-    T::deserialize(&mut de).ok()
+    crate::jsonin::from_slice(&r.body).ok()
 }
 
 #[derive(Serialize)]

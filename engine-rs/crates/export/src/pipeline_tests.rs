@@ -2126,3 +2126,22 @@ fn a_network_export_is_throttled_during_playback() {
     let _ = play_done.recv_timeout(Duration::from_secs(10));
     it.pm.close();
 }
+
+#[test]
+fn a_lyrics_sidecar_never_overwrites_another_file_and_takes_only_known_extensions() {
+    let d = tempfile::tempdir().unwrap();
+    let audio = d.path().join("Song (1).m4a");
+    fs::write(&audio, "audio").unwrap();
+    let dest = audio.to_string_lossy().into_owned();
+    // An audio extension asked for as the lyrics format is not honoured: the file would be overwritten by text.
+    crate::pipeline::write_lyrics_sidecar(&dest, "m4a", "lyrics", "rename");
+    assert_eq!(fs::read_to_string(&audio).unwrap(), "audio");
+    assert_eq!(fs::read_to_string(d.path().join("Song (1).lrc")).unwrap(), "lyrics");
+    // An earlier sidecar stays unless the policy is to overwrite.
+    crate::pipeline::write_lyrics_sidecar(&dest, "lrc", "new", "skip");
+    assert_eq!(fs::read_to_string(d.path().join("Song (1).lrc")).unwrap(), "lyrics");
+    crate::pipeline::write_lyrics_sidecar(&dest, "lrc", "new", "overwrite");
+    assert_eq!(fs::read_to_string(d.path().join("Song (1).lrc")).unwrap(), "new");
+    crate::pipeline::write_lyrics_sidecar(&dest, "vtt", "v", "skip");
+    assert!(d.path().join("Song (1).vtt").exists());
+}

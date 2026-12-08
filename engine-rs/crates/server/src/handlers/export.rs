@@ -44,8 +44,7 @@ fn decode<T: for<'de> Deserialize<'de>>(r: &Request, limit: usize) -> Option<T> 
     if r.body.len() > limit {
         return None;
     }
-    let mut de = serde_json::Deserializer::from_slice(&r.body);
-    T::deserialize(&mut de).ok()
+    crate::jsonin::from_slice(&r.body).ok()
 }
 
 fn media_user_token(e: &Engine) -> String {
@@ -124,10 +123,11 @@ fn retry(e: &Engine, r: &Request) -> Response {
         );
     }
     let Some(em) = &e.export else { return no_manager() };
-    match em.retry(id, &token, &mut_) {
-        Some(j) => Response::json(202, &j),
-        None if em.get(id).is_none() => Response::error(404, "job not found"),
-        None => Response::error(400, "job is not in a retryable state (must be failed or cancelled)"),
+    match em.retry_checked(id, &token, &mut_) {
+        Ok(Some(j)) => Response::json(202, &j),
+        Ok(None) if em.get(id).is_none() => Response::error(404, "job not found"),
+        Ok(None) => Response::error(400, "job is not in a retryable state (must be failed or cancelled)"),
+        Err(e) => Response::error(400, &e.to_string()),
     }
 }
 

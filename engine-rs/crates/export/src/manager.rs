@@ -407,16 +407,25 @@ impl Manager {
     /// `Retry`: re-enqueues the original request of a failed or cancelled job with the current credentials (stored
     /// requests carry none). `None` when the job is unknown or not in a retryable state.
     pub fn retry(&self, id: &str, token: &str, mut_: &str) -> Option<ExportJob> {
+        self.retry_checked(id, token, mut_).ok().flatten()
+    }
+
+    /// [`Manager::retry`] that says why when the request cannot be queued again (the tool path is gone, the queue closed),
+    /// instead of reporting it as a job that was not retryable.
+    pub fn retry_checked(&self, id: &str, token: &str, mut_: &str) -> Result<Option<ExportJob>> {
         let (phase, mut req) = {
             let st = self.read();
-            (st.jobs.get(id)?.job.phase, st.requests.get(id)?.clone())
+            let (Some(e), Some(r)) = (st.jobs.get(id), st.requests.get(id)) else {
+                return Ok(None);
+            };
+            (e.job.phase, r.clone())
         };
         if phase != Phase::Failed && phase != Phase::Cancelled {
-            return None;
+            return Ok(None);
         }
         req.token = token.to_owned();
         req.mut_ = mut_.to_owned();
-        self.enqueue(req).ok()
+        self.enqueue(req).map(Some)
     }
 
     // ── confinement ──

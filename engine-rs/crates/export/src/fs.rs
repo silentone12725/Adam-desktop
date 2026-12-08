@@ -4,6 +4,39 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// `filepath.volumeNameLen` for Windows paths: the length of the drive or share prefix of `path`, 0 when it has none. Pure
+/// text, so it is tested on every platform.
+pub(crate) fn volume_len(path: &str) -> usize {
+    let b = path.as_bytes();
+    let sep = |c: u8| c == b'\\' || c == b'/';
+    // The end of a `host<sep>share` pair starting at `at`, or 0 when either part is missing.
+    let unc = |at: usize| -> usize {
+        let Some(h) = b[at..].iter().position(|c| sep(*c)) else {
+            return 0;
+        };
+        let host_end = at + h;
+        if h == 0 {
+            return 0;
+        }
+        let share = host_end + 1;
+        let s = b[share..].iter().position(|c| sep(*c)).unwrap_or(b.len() - share);
+        if s == 0 { 0 } else { share + s }
+    };
+    if b.len() >= 8 && b[..4] == *b"\\\\?\\" && b[4..7].eq_ignore_ascii_case(b"UNC") && sep(b[7]) {
+        return unc(8);
+    }
+    if b.len() >= 6 && b[..4] == *b"\\\\?\\" && b[5] == b':' {
+        return 6;
+    }
+    if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        return 2;
+    }
+    if b.len() >= 3 && sep(b[0]) && sep(b[1]) && !sep(b[2]) && b[2] != b'.' && b[2] != b'?' {
+        return unc(2);
+    }
+    0
+}
+
 /// `filepath.Clean`: the shortest equivalent path by lexical rules (on Windows both separators are read and `\` is
 /// written).
 pub fn go_clean(path: &str) -> String {
@@ -12,14 +45,10 @@ pub fn go_clean(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
     }
-    // A Windows volume prefix is kept as it is: a drive ("C:") or a verbatim drive (`\\?\C:`, what canonicalising gives).
-    let (vol, rest) = if win && path.starts_with("\\\\?\\") && path.len() >= 6 && path.as_bytes()[5] == b':' {
-        (&path[..6], &path[6..])
-    } else if win && path.len() >= 2 && path.as_bytes()[1] == b':' && path.as_bytes()[0].is_ascii_alphabetic() {
-        (&path[..2], &path[2..])
-    } else {
-        ("", path)
-    };
+    // A Windows volume prefix is kept as it is: a drive ("C:"), a verbatim drive (`\\?\C:`, what canonicalising gives) or a
+    // network share (`\\host\share`, `\\?\UNC\host\share`).
+    let n = if win { volume_len(path) } else { 0 };
+    let (vol, rest) = (&path[..n], &path[n..]);
     let rooted = rest.chars().next().is_some_and(is_sep);
     let mut out: Vec<&str> = Vec::new();
     for part in rest.split(is_sep) {

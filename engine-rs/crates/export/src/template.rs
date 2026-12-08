@@ -99,7 +99,33 @@ pub fn render_template(t: &FilenameTemplate, v: &TemplateVar) -> String {
     if !v.ext.is_empty() && !path.to_lowercase().ends_with(&format!(".{}", v.ext.to_lowercase())) {
         path = format!("{path}.{}", v.ext);
     }
-    path
+    limit_components(&path)
+}
+
+/// The longest a file or folder name may be: 255 bytes on every filesystem the exporter writes to.
+const MAX_COMPONENT_BYTES: usize = 255;
+
+/// Cuts each component of a relative path to [`MAX_COMPONENT_BYTES`], on a character boundary and keeping the extension of
+/// the last one. A long title would otherwise fail only at the end, when the finished file is moved into place.
+pub(crate) fn limit_components(path: &str) -> String {
+    let n = path.split('/').count();
+    path.split('/')
+        .enumerate()
+        .map(|(i, part)| {
+            if part.len() <= MAX_COMPONENT_BYTES {
+                return part.to_owned();
+            }
+            let ext_at = if i + 1 == n { part.rfind('.') } else { None };
+            let ext = ext_at.map_or("", |at| &part[at..]);
+            let ext = if ext.len() <= 16 { ext } else { "" };
+            let mut keep = MAX_COMPONENT_BYTES - ext.len();
+            while !part.is_char_boundary(keep) {
+                keep -= 1;
+            }
+            format!("{}{ext}", part[..keep].trim_end())
+        })
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// `formatNumber`: applies a template's number format. The format arrives from the client, so anything beyond zero
@@ -157,6 +183,8 @@ pub fn sanitize_path_component(s: &str) -> String {
             '<' => out.push('\u{ff1c}'),
             '>' => out.push('\u{ff1e}'),
             '|' => out.push('\u{ff5c}'),
+            // A control character (a NUL, a newline in a title) is no part of a name any filesystem takes.
+            c if c.is_control() => out.push('_'),
             c => out.push(c),
         }
     }

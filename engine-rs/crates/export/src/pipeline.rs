@@ -77,6 +77,62 @@ fn create_0644(p: &Path, truncate: bool) -> io::Result<File> {
     o.open(p)
 }
 
+/// What queueing the tracks of an album or playlist came to. The container job goes away when its tracks are queued; when
+/// none could be, it fails instead, so the user sees why nothing was exported rather than a job that vanished.
+#[derive(Default)]
+struct Children {
+    queued: usize,
+    first_err: Option<String>,
+}
+
+impl Children {
+    fn add(&mut self, r: Result<ExportJob>) {
+        match r {
+            Ok(_) => self.queued += 1,
+            Err(e) => {
+                eprintln!("[export] could not queue a track: {e}");
+                self.first_err.get_or_insert_with(|| e.to_string());
+            }
+        }
+    }
+
+    fn finish(self, m: &Manager, id: &str) {
+        match self.first_err {
+            Some(e) if self.queued == 0 => m.fail(id, &format!("no track could be queued: {e}")),
+            _ => m.forget(id),
+        }
+    }
+}
+
+/// The extension a lyrics sidecar may take. Anything else (an audio extension, a path) would let a request name a file the
+/// sidecar then overwrites.
+fn sidecar_ext(format: &str) -> &'static str {
+    match format {
+        "ttml" => "ttml",
+        "srt" => "srt",
+        "vtt" => "vtt",
+        _ => "lrc",
+    }
+}
+
+/// Writes `<track>.<ext>` beside the exported file at `dest`. An existing file stays unless the policy is to overwrite, and a
+/// link in the way is replaced rather than followed.
+pub(crate) fn write_lyrics_sidecar(dest: &str, format: &str, text: &str, policy: &str) {
+    let stem = dest.strip_suffix(ext_of(dest)).unwrap_or(dest);
+    let path = std::path::PathBuf::from(format!("{stem}.{}", sidecar_ext(format)));
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o644);
+    if policy == "overwrite" {
+        let _ = fs::remove_file(&path);
+    }
+    if let Ok(mut f) = o.open(&path) {
+        use std::io::Write;
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
 /// Removes the `.<id>.am-export.tmp` files of earlier exports that never finished (the process was killed) from the folder
 /// being exported to. Only day-old ones: another export may be writing right now.
 fn sweep_stale_tmp(dir: &Path) {
@@ -336,6 +392,7 @@ impl Manager {
                     .and_then(|d| d.relationships.tracks.data.as_ref())
                     .filter(|t| !t.is_empty());
                 if let Some(tracks) = tracks {
+                    let mut children = Children::default();
                     for t in tracks {
                         if t.r#type != "songs" && t.r#type != "music-videos" {
                             continue;
@@ -345,9 +402,9 @@ impl Manager {
                         if t.r#type == "music-videos" {
                             tr.capabilities.video = true;
                         }
-                        let _ = self.enqueue(tr);
+                        children.add(self.enqueue(tr));
                     }
-                    self.forget(id);
+                    children.finish(self, id);
                     return Ok(Song::Expanded);
                 }
             }
@@ -411,6 +468,7 @@ impl Manager {
                 );
                 return true;
             };
+            let mut children = Children::default();
             for t in tracks {
                 let catalog_id = &t.attributes.play_params.catalog_id;
                 if catalog_id.is_empty() {
@@ -423,8 +481,9 @@ impl Manager {
                 if t.r#type == "library-music-videos" {
                     tr.capabilities.video = true;
                 }
-                let _ = self.enqueue(tr);
+                children.add(self.enqueue(tr));
             }
+            children.finish(self, id);
         } else {
             let r = self.api.playlist(ctx, sf, &req.asset_id, lang, &req.token, &req.mut_);
             let tracks = r
@@ -441,6 +500,7 @@ impl Manager {
                 );
                 return true;
             };
+            let mut children = Children::default();
             for t in tracks {
                 if t.r#type != "songs" && t.r#type != "music-videos" {
                     continue;
@@ -451,10 +511,10 @@ impl Manager {
                 if t.r#type == "music-videos" {
                     tr.capabilities.video = true;
                 }
-                let _ = self.enqueue(tr);
+                children.add(self.enqueue(tr));
             }
+            children.finish(self, id);
         }
-        self.forget(id);
         true
     }
 
@@ -807,13 +867,6 @@ impl Manager {
             }
         }
 
-        // ── LRC sidecar ──
-        if opts.save_lrc_sidecar && !lrc.is_empty() {
-            let ext = or_default(&opts.lrc_format, "lrc");
-            let stem = final_path.strip_suffix(ext_of(&final_path)).unwrap_or(&final_path);
-            let _ = fs::write(format!("{stem}.{ext}"), lrc.as_bytes());
-        }
-
         // ── format conversion (optional) ──
         if opts.convert_to_flac && req.capabilities.lossless && !req.capabilities.video {
             (tmp_path, final_path) = self.convert_flac(ctx, req, meta, &tmp_path, &final_path);
@@ -838,6 +891,11 @@ impl Manager {
         // enforced atomically here.
         match move_no_clobber(Path::new(&tmp_path), &final_path, &opts.overwrite_policy) {
             Ok(dest) => {
+                // The sidecar goes beside the file where it landed (not where it was meant to go: a rename policy moves it),
+                // after the move, and never over something else.
+                if opts.save_lrc_sidecar && !lrc.is_empty() {
+                    write_lyrics_sidecar(&dest, &opts.lrc_format, &lrc, &opts.overwrite_policy);
+                }
                 self.set_output(id, &dest);
                 self.advance(id, Phase::Done, 100);
             }

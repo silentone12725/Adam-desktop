@@ -1778,3 +1778,37 @@ fn network_share_paths_are_recognised() {
         assert!(!crate::tools::is_unc(p), "{p}");
     }
 }
+
+#[test]
+fn long_names_are_cut_to_a_filesystem_limit_and_keep_their_extension() {
+    let long = "é".repeat(200); // 400 bytes
+    let p = crate::template::limit_components(&format!("{long}/{long}.m4a"));
+    let parts: Vec<&str> = p.split('/').collect();
+    assert!(parts.iter().all(|c| c.len() <= 255), "{p}");
+    assert!(parts[1].ends_with(".m4a") && std::str::from_utf8(parts[1].as_bytes()).is_ok());
+    assert_eq!(crate::template::limit_components("a/b.flac"), "a/b.flac");
+    assert_eq!(crate::template::sanitize_path_component("a\u{0}b\nc"), "a_b_c");
+}
+
+#[test]
+fn windows_volumes_include_network_shares() {
+    use crate::fs::volume_len;
+    let v = |s: &str| s[..volume_len(s)].to_owned();
+    assert_eq!(v("C:\\music\\a"), "C:");
+    assert_eq!(v("\\\\?\\C:\\music"), "\\\\?\\C:");
+    assert_eq!(v("\\\\nas\\music\\a\\b"), "\\\\nas\\music");
+    assert_eq!(v("//nas/music/a"), "//nas/music");
+    assert_eq!(v("\\\\?\\UNC\\nas\\music\\a"), "\\\\?\\UNC\\nas\\music");
+    assert_eq!(v("\\\\nas"), "");
+    assert_eq!(v("\\\\nas\\"), "");
+    assert_eq!(v("\\music\\a"), "");
+    assert_eq!(v("music"), "");
+}
+
+#[test]
+fn a_volume_probe_never_slices_inside_a_character() {
+    for s in ["Ünï/çødé", "é:\\x", "\\\\é\\é", "日本語/日本語", "\\\\?\\é"] {
+        let n = crate::fs::volume_len(s);
+        assert!(s.is_char_boundary(n), "{s}");
+    }
+}
