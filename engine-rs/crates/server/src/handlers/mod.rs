@@ -9,6 +9,7 @@ pub mod metadata;
 pub mod mvprefs;
 pub mod playback;
 pub mod system;
+pub mod vlc;
 pub mod vseg;
 
 use crate::app::{Request, Response};
