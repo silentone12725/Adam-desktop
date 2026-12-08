@@ -312,6 +312,7 @@ mod tests {
         let mut a = App::new(e.port);
         register(&e, &mut a.mux);
         super::super::catalog::register(&e, &mut a.mux);
+        super::super::audioanalysis::register(&e, &mut a.mux);
         a
     }
 
@@ -393,6 +394,23 @@ mod tests {
         }
         let r = get(&a, "/api/v1/recommendations?limit=5&types=albums,playlists");
         assert_eq!(r.status, 401);
+    }
+
+    #[test]
+    fn audio_analysis_is_trimmed_in_go_field_order() {
+        let body = r#"{"data":[{"relationships":{"audio-analysis":{"data":[{"attributes":{
+            "fadeIn":{"startInMilliseconds":0,"endInMilliseconds":1500},"bpm":120,"key":"C","loudness":{"main":-7.5}}}]}}}]}"#;
+        let a = app(Fake(vec![("/songs/9", 200, body)]));
+        let r = get(&a, "/api/v1/audioanalysis/9");
+        assert_eq!(
+            String::from_utf8_lossy(r.bytes()),
+            "{\"assetId\":\"9\",\"fadeIn\":{\"startMs\":0,\"endMs\":1500},\"bpm\":120,\"key\":\"C\",\"loudness\":{\"main\":-7.5}}\n"
+        );
+        assert_eq!(r.get("Cache-Control"), Some("private, max-age=86400"));
+        let a = app(Fake(vec![("/songs/9", 200, r#"{"data":[]}"#)]));
+        assert_eq!(get(&a, "/api/v1/audioanalysis/9").status, 204);
+        let a = app(Fake(vec![]));
+        assert_eq!(get(&a, "/api/v1/audioanalysis/9").status, 502);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The route handlers, one module per Go `handlers_*.go`.
 
+pub mod audioanalysis;
 pub mod cache;
 pub mod catalog;
 pub mod library;
