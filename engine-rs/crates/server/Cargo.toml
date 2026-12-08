@@ -15,6 +15,7 @@ path = "src/main.rs"
 workspace = true
 
 [dependencies]
+bad-apple-appdir = { path = "../appdir" }
 bad-apple-core = { path = "../core" }
 bad-apple-diskcache = { path = "../diskcache" }
 bad-apple-drm = { path = "../drm" }
@@ -22,6 +23,7 @@ bad-apple-export = { path = "../export" }
 bad-apple-library = { path = "../library" }
 bad-apple-playback = { path = "../playback" }
 bad-apple-prefetch = { path = "../prefetch" }
+bad-apple-streams = { path = "../streams" }
 bad-apple-vlc = { path = "../vlc" }
 anyhow = "1.0.105"
 bytes = "1"

@@ -262,6 +262,7 @@ dependencies = [
 name = "bad-apple-server"
 version = "0.0.0"
 dependencies = [
+ "bad-apple-appdir",
  "bad-apple-core",
  "bad-apple-diskcache",
  "bad-apple-drm",
@@ -269,6 +270,7 @@ dependencies = [
  "bad-apple-library",
  "bad-apple-playback",
  "bad-apple-prefetch",
+ "bad-apple-streams",
  "bad-apple-vlc",
  "anyhow",
  "bytes",

@@ -1,0 +1,185 @@
+//! `handlers_cache.go`: disk-cache config and stats, and the MV cache endpoints.
+
+use std::sync::Arc;
+
+use bad_apple_prefetch::scheduler::CacheConfig;
+use bad_apple_streams::aacstream::cache::clear_segment_cache;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::mvprefs;
+use crate::app::{Handler, Request, Response};
+use crate::engine::Engine;
+use crate::router::Mux;
+
+/// `MaxBytesReader(4<<10)`.
+const BODY_LIMIT: usize = 4 << 10;
+
+fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
+    Arc::new(f)
+}
+
+/// `registerCacheRoutes`.
+pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
+    let (a, b, c) = (e.clone(), e.clone(), e.clone());
+    mux.handle("PUT /api/v1/cache/config", handler(move |r| config(&a, &r)));
+    mux.handle("GET /api/v1/cache/stats", handler(move |_| stats(&b)));
+    mux.handle(
+        "DELETE /api/v1/cache/playback",
+        handler(move |r| playback_delete(&c, &r)),
+    );
+    mux.handle("GET /api/v1/cache/mv", handler(|_| mv_info()));
+    mux.handle("PUT /api/v1/cache/mv", handler(|r| mv_put(&r)));
+    mux.handle("DELETE /api/v1/cache/mv", handler(|_| mv_clear()));
+}
+
+/// `json.NewDecoder(r.Body).Decode`: the first value only, trailing bytes ignored, over-long bodies refused.
+fn decode<T: for<'de> Deserialize<'de>>(r: &Request) -> Option<T> {
+    if r.body.len() > BODY_LIMIT {
+        return None;
+    }
+    let mut de = serde_json::Deserializer::from_slice(&r.body);
+    T::deserialize(&mut de).ok()
+}
+
+fn no_scheduler() -> Response {
+    Response::error(503, "scheduler unavailable")
+}
+
+fn config(e: &Engine, r: &Request) -> Response {
+    let Some(cfg) = decode::<CacheConfig>(r) else {
+        return Response::error(400, "invalid request body");
+    };
+    if let Err(err) = cfg.validate() {
+        return Response::error(400, &format!("invalid cache config: {err}"));
+    }
+    let Some(s) = &e.scheduler else { return no_scheduler() };
+    s.set_cache_config(cfg);
+    if let Some(dc) = &e.disk_cache {
+        dc.set_config(cfg.persist_limit_mb, cfg.persist_ttl_days);
+    }
+    Response::json(200, &s.get_cache_config())
+}
+
+fn stats(e: &Engine) -> Response {
+    let Some(s) = &e.scheduler else { return no_scheduler() };
+    let cfg = s.get_cache_config();
+    let mut prewarm_limit = cfg.prewarm_limit_mb * 1024 * 1024;
+    if prewarm_limit == 0 {
+        prewarm_limit = 1024 * 1024 * 1024; // 1 GB default shown in the UI
+    }
+    let mut persist = json!({"available": false});
+    if let Some(dc) = &e.disk_cache {
+        let (size, count) = dc.stats();
+        let mut limit = cfg.persist_limit_mb * 1024 * 1024;
+        if limit == 0 {
+            limit = 500 * 1024 * 1024; // 500 MB default shown in the UI
+        }
+        persist = json!({
+            "available": true, "sizeBytes": size, "limitBytes": limit,
+            "ttlDays": cfg.persist_ttl_days, "count": count,
+        });
+    }
+    Response::json(
+        200,
+        &json!({
+            "persistent": persist,
+            "prewarm": {"entries": s.prewarm_count(), "sizeBytes": 0, "limitBytes": prewarm_limit},
+        }),
+    )
+}
+
+fn mv_value() -> Value {
+    let (enabled, max, size, quality) = mvprefs::get_info();
+    json!({"enabled": enabled, "maxBytes": max, "sizeBytes": size, "quality": quality})
+}
+
+fn mv_info() -> Response {
+    Response::json(200, &mv_value())
+}
+
+fn mv_clear() -> Response {
+    match mvprefs::clear() {
+        Ok(()) => Response::new(204),
+        Err(err) => Response::error(500, &err.to_string()),
+    }
+}
+
+fn mv_put(r: &Request) -> Response {
+    #[derive(Deserialize)]
+    struct Body {
+        enabled: Option<bool>,
+        #[serde(rename = "maxBytes")]
+        max_bytes: Option<i64>,
+    }
+    let Some(b) = decode::<Body>(r) else {
+        return Response::error(400, "invalid request body");
+    };
+    if let Some(n) = b.max_bytes {
+        mvprefs::set_max_bytes(n);
+    }
+    if let Some(on) = b.enabled {
+        mvprefs::set_enabled(on);
+    }
+    Response::json(200, &mv_value())
+}
+
+fn playback_delete(e: &Engine, r: &Request) -> Response {
+    let what = r.query("what"); // "prewarm", "persistent", "segments", or "" (all)
+    if (what.is_empty() || what == "prewarm")
+        && let Some(s) = &e.scheduler
+    {
+        s.clear_pre_warmed();
+    }
+    if (what.is_empty() || what == "persistent")
+        && let Some(dc) = &e.disk_cache
+    {
+        let _ = dc.clear();
+    }
+    if what.is_empty() || what == "segments" {
+        let _ = clear_segment_cache();
+    }
+    Response::new(204)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{App, test_request};
+
+    fn put(path: &str, body: &str) -> Response {
+        let e = Arc::new(Engine::bare(20025));
+        let mut a = App::new(e.port);
+        register(&e, &mut a.mux);
+        let mut r = test_request("PUT", path, "127.0.0.1:20025");
+        r.body = body.as_bytes().to_vec();
+        a.handle(r)
+    }
+
+    #[test]
+    fn config_rejects_bad_bodies_and_values() {
+        let r = put("/api/v1/cache/config", "not json");
+        assert_eq!((r.status, r.bytes()), (400, &b"invalid request body\n"[..]));
+        let r = put(
+            "/api/v1/cache/config",
+            &format!("{{\"junk\":\"{}\"}}", "x".repeat(5000)),
+        );
+        assert_eq!(r.status, 400);
+        let r = put("/api/v1/cache/config", r#"{"persistLimitMB":-1}"#);
+        assert_eq!(r.status, 400);
+        assert!(
+            String::from_utf8_lossy(r.bytes())
+                .starts_with("invalid cache config: persistLimitMB must be between 0 and ")
+        );
+    }
+
+    #[test]
+    fn a_valid_config_without_a_scheduler_is_unavailable() {
+        assert_eq!(put("/api/v1/cache/config", r#"{"persistLimitMB":10}"#).status, 503);
+    }
+
+    #[test]
+    fn mv_put_rejects_a_bad_body() {
+        assert_eq!(put("/api/v1/cache/mv", "[1]").status, 400);
+    }
+}
