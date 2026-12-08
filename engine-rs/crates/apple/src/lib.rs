@@ -8,10 +8,14 @@
 //! fake HTTP client) instead of package variables; `log.Printf` lines go to stderr without Go's timestamp prefix.
 
 pub mod fairplay;
+mod faststart;
 mod provider;
 mod webplayback;
 
-pub use provider::{AccountTokenSource, AppleMusicProvider, AssetFlavor, new_provider_with_cbcs};
+pub use faststart::{DEFAULT_TTL, Entry as FastStartEntry, FastStart};
+pub use provider::{
+    AccountTokenSource, AppleMusicProvider, AssetFlavor, new_provider_with_cbcs, new_provider_with_fast_start,
+};
 
 #[cfg(test)]
 mod tests;

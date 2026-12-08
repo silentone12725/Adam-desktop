@@ -138,6 +138,12 @@ fn playback_delete(e: &Engine, r: &Request) -> Response {
     if what.is_empty() || what == "segments" {
         let _ = clear_segment_cache();
     }
+    // What the next open would have skipped looking up goes with the songs it belonged to.
+    if (what.is_empty() || what == "persistent")
+        && let Some(f) = &e.fast_start
+    {
+        f.clear();
+    }
     Response::new(204)
 }
 
@@ -153,6 +159,30 @@ mod tests {
         let mut r = test_request("PUT", path, "127.0.0.1:20025");
         r.body = body.as_bytes().to_vec();
         a.handle(r)
+    }
+
+    #[test]
+    fn clearing_the_songs_clears_what_the_fast_start_cache_remembered_of_them() {
+        let fast = Arc::new(bad_apple_apple::FastStart::new(None, bad_apple_apple::DEFAULT_TTL));
+        let key = bad_apple_apple::FastStart::key("1", "us", "en-US", true, false, false, "m");
+        let mut engine = Engine::bare(20025);
+        engine.fast_start = Some(fast.clone());
+        let e = Arc::new(engine);
+        let mut a = App::new(e.port);
+        register(&e, &mut a.mux);
+        let delete = |a: &App, q: &str| {
+            let mut r = test_request("DELETE", "/api/v1/cache/playback", "127.0.0.1:20025");
+            r.raw_query = q.to_owned();
+            a.handle(r).status
+        };
+        fast.put(&key, bad_apple_apple::FastStartEntry::new("alac", "https://cdn/a.m3u8"));
+        assert_eq!(delete(&a, "what=prewarm"), 204);
+        assert!(fast.get(&key).is_some(), "the pre-warm queue is not the songs");
+        assert_eq!(delete(&a, "what=persistent"), 204);
+        assert!(fast.get(&key).is_none());
+        fast.put(&key, bad_apple_apple::FastStartEntry::new("alac", "https://cdn/a.m3u8"));
+        assert_eq!(delete(&a, ""), 204);
+        assert!(fast.get(&key).is_none(), "everything goes");
     }
 
     #[test]

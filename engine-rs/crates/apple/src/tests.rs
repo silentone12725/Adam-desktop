@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::io::{Cursor, Read};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bad_apple_core::context::Context;
 use bad_apple_core::media::{OpenRequest, Provider};
@@ -15,6 +17,7 @@ use crate::provider::{
     audio_format_fields, cap_by_refusal, declared_duration_ms, describe_variants, first_video_variant, fmt_artwork,
     make_seekable_track_opener, open_video_with_fallback, quality_line, quality_name, remember_refusal,
 };
+use crate::{DEFAULT_TTL, FastStart, FastStartEntry};
 
 fn gz_lines(name: &str) -> Vec<Value> {
     let path = format!("{}/../../testdata/compat/apple/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -1266,4 +1269,180 @@ fn a_provider_built_by_the_public_constructor_opens_songs() {
             .to_string()
             .contains("song 1 not found in us")
     );
+}
+
+// ── the fast-start cache ──
+
+fn lossless_router() -> Arc<Router> {
+    let r = Router::new();
+    r.route("https://cdn.test/master.m3u8", 200, ENHANCED_MASTER);
+    r.route("https://cdn.test/alac_44.m3u8", 200, CBCS_PLAYLIST);
+    r.route(SONG_URL, 200, &song_json("https://cdn.test/master.m3u8", &["lossless"]));
+    r
+}
+
+fn lossless_req() -> OpenRequest {
+    OpenRequest {
+        lossless: true,
+        mut_: "mut".into(),
+        ..req("1", "t")
+    }
+}
+
+fn fast_key_of(r: &OpenRequest) -> String {
+    FastStart::key(
+        &r.asset_id,
+        &r.storefront,
+        &r.language,
+        r.lossless,
+        r.hi_res,
+        r.atmos,
+        &r.mut_,
+    )
+}
+
+#[test]
+fn a_replay_skips_the_catalog_and_the_master_playlist() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let first = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!((r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")), (1, 1));
+    (first.tracks[0].open)(&ctx).unwrap();
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 1);
+
+    let again = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(
+        (r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")),
+        (1, 1),
+        "nothing asked of the network"
+    );
+    // The media playlist is still fetched fresh when the stream opens: that is where its URLs come from.
+    (again.tracks[0].open)(&ctx).unwrap();
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 2);
+    let (a, b) = (&first.tracks[0], &again.tracks[0]);
+    assert_eq!(
+        (a.codec, a.sample_rate, a.bit_depth),
+        (b.codec, b.sample_rate, b.bit_depth)
+    );
+    assert_eq!(first.metadata.title, again.metadata.title);
+    assert_eq!(first.metadata.artwork_url, again.metadata.artwork_url);
+    assert_eq!(first.metadata.duration_ms, again.metadata.duration_ms);
+    assert_eq!(fast.stats().hits, 1);
+}
+
+#[test]
+fn another_quality_or_account_is_a_miss() {
+    let r = lossless_router();
+    let p = lossless_provider(&r, true).with_fast_start(Arc::new(FastStart::new(None, DEFAULT_TTL)));
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    p.open_song(
+        &ctx,
+        &OpenRequest {
+            hi_res: true,
+            ..lossless_req()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.count(SONG_URL), 2, "hi-res is a different answer");
+    p.open_song(
+        &ctx,
+        &OpenRequest {
+            mut_: "someone else".into(),
+            ..lossless_req()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.count(SONG_URL), 3, "so is another account");
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 3, "while the first is still held");
+}
+
+#[test]
+fn an_expired_entry_is_resolved_again() {
+    let r = lossless_router();
+    let now = Arc::new(std::sync::atomic::AtomicI64::new(5_000_000));
+    let c = now.clone();
+    let fast = Arc::new(FastStart::with_clock(
+        None,
+        Duration::from_secs(60),
+        Arc::new(move || c.load(Ordering::SeqCst)),
+    ));
+    let p = lossless_provider(&r, true).with_fast_start(fast);
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    now.fetch_add(61, Ordering::SeqCst);
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 2);
+}
+
+#[test]
+fn a_stale_entry_heals_itself_once_when_its_playlist_will_not_open() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let rq = lossless_req();
+    let mut stale = FastStartEntry::new("alac", "https://cdn.test/gone.m3u8");
+    stale.sample_rate = 44_100;
+    stale.bit_depth = 16;
+    stale.title = "Song".into();
+    fast.put(&fast_key_of(&rq), stale);
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let s = p.open_song(&ctx, &rq).unwrap();
+    assert_eq!(r.count(SONG_URL), 0, "the session came from the cache");
+    // The stream opens through the song resolved again.
+    (s.tracks[0].open)(&ctx).expect("healed");
+    assert_eq!(r.count("https://cdn.test/gone.m3u8"), 1);
+    assert_eq!((r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")), (1, 1));
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 1);
+    assert_eq!(fast.stats().forgotten, 1);
+    assert_eq!(
+        fast.get(&fast_key_of(&rq)).unwrap().playlist_url,
+        "https://cdn.test/alac_44.m3u8",
+        "the good answer is kept"
+    );
+}
+
+#[test]
+fn a_song_that_cannot_open_even_afresh_fails_with_its_error_and_is_not_kept_stale() {
+    let r = lossless_router();
+    r.route("https://cdn.test/alac_44.m3u8", 404, "");
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let s = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert!(
+        (s.tracks[0].open)(&ctx).is_err(),
+        "no cache involved yet: the first open simply fails"
+    );
+    let again = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert!(
+        (again.tracks[0].open)(&ctx).is_err(),
+        "healed once, failed again, and the error reaches the caller"
+    );
+    assert_eq!(fast.stats().forgotten, 1);
+}
+
+#[test]
+fn an_entry_with_an_unknown_codec_is_dropped_and_the_song_resolved() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let rq = lossless_req();
+    fast.put(&fast_key_of(&rq), FastStartEntry::new("wat", "https://cdn.test/x.m3u8"));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let s = p.open_song(&Context::background(), &rq).unwrap();
+    assert_eq!(s.tracks[0].codec, Codec::Alac);
+    assert_eq!(r.count(SONG_URL), 1);
+}
+
+#[test]
+fn without_the_cache_every_open_resolves_as_before() {
+    let r = lossless_router();
+    let p = lossless_provider(&r, true);
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 2);
 }

@@ -35,6 +35,8 @@ pub struct Engine {
     pub dm: Option<Arc<DrmManager>>,
     pub scheduler: Option<Arc<Scheduler>>,
     pub disk_cache: Option<Cache>,
+    /// What resolving a song came to, kept so a replay starts without the lookups (`None`: `ADAM_NO_FAST_START=1`).
+    pub fast_start: Option<Arc<bad_apple_apple::FastStart>>,
     /// `None` when libvlc is not available.
     pub vlc: Option<Arc<Player>>,
     /// `None` when the library store is not initialised.
@@ -90,6 +92,7 @@ impl Engine {
             dm: None,
             scheduler: None,
             disk_cache: None,
+            fast_start: None,
             vlc: None,
             lib_store: None,
             amp: None,

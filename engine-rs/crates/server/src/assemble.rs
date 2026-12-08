@@ -255,12 +255,26 @@ impl ApiServer {
             *session_dir_out.lock().unwrap_or_else(|x| x.into_inner()) = PathBuf::from(&drm_base_dir);
 
             // The playback manager gets nil interfaces when there is no DRM layer: ALAC and Atmos then fail cleanly.
-            let provider: Arc<dyn Provider> = new_provider_with_cbcs(
-                Arc::new(bad_apple_http::Client::new(Duration::from_secs(30))),
-                Arc::new(FairPlayAdapter::new()),
-                dialer,
-                acct,
-            );
+            // Opening a song asks the network for the catalog entry and the playlists; a replay can skip those. Off with
+            // ADAM_NO_FAST_START=1.
+            let fast_start = (std::env::var("ADAM_NO_FAST_START").as_deref() != Ok("1")).then(|| {
+                Arc::new(bad_apple_apple::FastStart::new(
+                    Some(bad_apple_appdir::cache().join("fast-start")),
+                    bad_apple_apple::DEFAULT_TTL,
+                ))
+            });
+            e.fast_start = fast_start.clone();
+            let http = Arc::new(bad_apple_http::Client::new(Duration::from_secs(30)));
+            let provider: Arc<dyn Provider> = match fast_start {
+                Some(fast) => bad_apple_apple::new_provider_with_fast_start(
+                    http,
+                    Arc::new(FairPlayAdapter::new()),
+                    dialer,
+                    acct,
+                    fast,
+                ),
+                None => new_provider_with_cbcs(http, Arc::new(FairPlayAdapter::new()), dialer, acct),
+            };
             let pm = PlaybackManager::new_with_provider(provider);
             e.pm = Some(pm.clone());
 

@@ -799,6 +799,20 @@ fn decode_base64(s: &str) -> std::result::Result<Vec<u8>, base64::DecodeError> {
     base64::engine::GeneralPurpose::new(&base64::alphabet::STANDARD, cfg).decode(clean)
 }
 
+/// `slugify`: lower case, anything but a-z and 0-9 becomes `_`, per character.
+pub fn slugify(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod cache_key_tests {
     use super::cache_file;
@@ -827,18 +841,4 @@ mod cache_key_tests {
             "{a}"
         );
     }
-}
-
-/// `slugify`: lower case, anything but a-z and 0-9 becomes `_`, per character.
-pub fn slugify(s: &str) -> String {
-    s.to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_lowercase() || c.is_ascii_digit() {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
 }
