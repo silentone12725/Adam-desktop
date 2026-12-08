@@ -1,6 +1,10 @@
 //! The boxes that describe encryption: `sinf` and what is inside it, `pssh`, the sample-group boxes, the
 //! auxiliary-information boxes and `senc`; and `DecryptInit`, which reads them out of an init segment.
 
+/// How many samples a `senc` may claim beyond what its data holds. Go fills the missing ones with empty entries, so a
+/// small excess is kept the same; billions would be gigabytes of nothing.
+const MAX_UNBACKED_SAMPLES: u32 = 1 << 20;
+
 use crate::framing::{Error, Fourcc, Header, encode_header, msg};
 use crate::init::{AudioSampleEntry, InitSegment, Trex, container_size, decode_children};
 use crate::sr::Sr;
@@ -506,7 +510,8 @@ impl SampleGroupEntry {
                     num_output_samples: Vec::new(),
                     num_total_samples: Vec::new(),
                 };
-                let remaining = (length.wrapping_sub(e.size() as u32) as i64) / 4;
+                // A length smaller than the entry wraps to billions; no more pairs can exist than the data holds.
+                let remaining = ((length.wrapping_sub(e.size() as u32) as i64) / 4).min(sr.remaining() as i64 / 4);
                 if remaining > 0 {
                     let (mut out, mut tot) = (Vec::new(), Vec::new());
                     for _ in 0..remaining {
@@ -927,6 +932,15 @@ impl Senc {
                 match ivs {
                     0 => {}
                     8 | 16 => {
+                        // A count of billions would push billions of empty vectors before the data ran out.
+                        if u64::from(self.sample_count) * u64::from(ivs) > sr.remaining() as u64
+                            && self.sample_count > MAX_UNBACKED_SAMPLES
+                        {
+                            return msg(format!(
+                                "senc: {} samples do not fit in {} bytes",
+                                self.sample_count, left
+                            ));
+                        }
                         for _ in 0..self.sample_count {
                             self.ivs.push(sr.bytes(u64::from(ivs)));
                         }
@@ -964,6 +978,9 @@ impl Senc {
 
     fn parse_and_fill(&mut self, sr: &mut Sr, iv_size: u8) -> bool {
         let mut ok = true;
+        if self.sample_count as usize > sr.remaining() && self.sample_count > MAX_UNBACKED_SAMPLES {
+            return false; // every sample takes at least a byte, so this count cannot be real
+        }
         self.sub_samples = vec![Vec::new(); self.sample_count as usize];
         for i in 0..self.sample_count as usize {
             if iv_size > 0 {

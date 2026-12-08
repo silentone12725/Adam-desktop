@@ -49,6 +49,9 @@ enum RespBody {
     Chan {
         rx: mpsc::Receiver<io::Result<Bytes>>,
         _cancel: CancelOnDrop,
+        /// Keeps the connection counted as busy for as long as the body is still being sent, so a paused player or a slow
+        /// source does not read as an idle connection.
+        busy: Option<Busy>,
     },
 }
 
@@ -169,7 +172,11 @@ async fn serve_request(app: Arc<App>, req: hyper::Request<Incoming>) -> Result<h
                     }
                 }
             });
-            RespBody::Chan { rx, _cancel: guard }
+            RespBody::Chan {
+                rx,
+                _cancel: guard,
+                busy: None,
+            }
         }
     };
     let body = if head && matches!(body, RespBody::Chan { .. }) {
@@ -236,6 +243,23 @@ struct Activity {
     started: std::time::Instant,
     last_ms: std::sync::atomic::AtomicU64,
     inflight: std::sync::atomic::AtomicUsize,
+}
+
+/// One request being served on a connection: counted while it lives, so the idle timer leaves the connection alone.
+struct Busy(Arc<Activity>);
+
+impl Busy {
+    fn new(act: &Arc<Activity>) -> Busy {
+        act.inflight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Busy(act.clone())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.touch();
+        self.0.inflight.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl Activity {
@@ -429,10 +453,14 @@ pub fn start_with_idle(
                 let svc = service_fn(move |req| {
                     let (app, act) = (app.clone(), a2.clone());
                     async move {
-                        act.inflight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        let r = serve_request(app, req).await;
-                        act.touch();
-                        act.inflight.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                        let busy = Busy::new(&act);
+                        let mut r = serve_request(app, req).await;
+                        // A streamed body outlives this call: the count moves into it and ends with the last byte sent.
+                        if let Ok(resp) = &mut r
+                            && let RespBody::Chan { busy: slot, .. } = resp.body_mut()
+                        {
+                            *slot = Some(busy);
+                        }
                         r
                     }
                 });
@@ -502,6 +530,31 @@ mod tests {
             }),
         );
         a.mux.handle(
+            "GET /api/v1/stalled",
+            Arc::new(|_| {
+                // A source that goes quiet for longer than the idle timeout, as a CDN stall or a full player buffer does.
+                struct Stall(u8);
+                impl Read for Stall {
+                    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+                        self.0 += 1;
+                        match self.0 {
+                            1 => {
+                                b[..6].copy_from_slice(b"first\n");
+                                Ok(6)
+                            }
+                            2 => {
+                                std::thread::sleep(Duration::from_millis(900));
+                                b[..7].copy_from_slice(b"second\n");
+                                Ok(7)
+                            }
+                            _ => Ok(0),
+                        }
+                    }
+                }
+                Response::new(200).body(AppBody::Stream(Box::new(Stall(0))))
+            }),
+        );
+        a.mux.handle(
             "GET /api/v1/forever",
             Arc::new(move |r| {
                 struct Never(Context);
@@ -553,6 +606,20 @@ mod tests {
         )
         .await;
         assert!(text.contains("chunk3"), "{text}");
+        stop(srv).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_response_stalled_past_the_idle_timeout_is_not_cut_off() {
+        let cert = loopback_cert().unwrap();
+        let srv = start_with_idle(app(Arc::default()), 0, &cert, false, Duration::from_millis(300)).unwrap();
+        let text = http1(
+            srv.addr(),
+            cert.cert_der(),
+            "GET /api/v1/stalled HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(text.contains("first") && text.contains("second"), "{text}");
         stop(srv).await;
     }
 

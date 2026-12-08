@@ -94,6 +94,11 @@ impl Context {
         });
         {
             let mut st = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(e) = st.err {
+                // The parent ended before this child was made: the cancel pass has come and gone, so the child would never
+                // be told and its sleeps would run to the end.
+                node.state.lock().unwrap_or_else(|e| e.into_inner()).err = Some(e);
+            }
             st.children.retain(|w| w.strong_count() > 0);
             st.children.push(Arc::downgrade(&node));
         }
@@ -297,5 +302,15 @@ mod tests {
         let t = Instant::now();
         assert_eq!(Context::background().sleep(Duration::from_millis(20)), Ok(()));
         assert!(t.elapsed() >= Duration::from_millis(20));
+    }
+
+    #[test]
+    fn a_child_made_after_its_parent_was_cancelled_is_already_done() {
+        let (parent, cancel) = Context::background().with_cancel();
+        cancel.cancel();
+        let (child, _c) = parent.with_cancel();
+        let t = Instant::now();
+        assert_eq!(child.sleep(Duration::from_secs(5)), Err(CtxError::Canceled));
+        assert!(t.elapsed() < Duration::from_secs(1));
     }
 }

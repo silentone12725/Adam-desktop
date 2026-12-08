@@ -51,14 +51,18 @@ fn month(s: &str) -> Option<i64> {
     MONTHS.iter().position(|m| *m == s).map(|i| i as i64 + 1)
 }
 
+/// A run of ASCII digits (at most `max`), as a number: `parse` would also take a sign.
+fn num(s: &str, max: usize) -> Option<i64> {
+    if s.is_empty() || s.len() > max || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok()
+}
+
 fn hms(s: &str) -> Option<i64> {
     let mut it = s.split(':');
-    let (h, m, sec): (i64, i64, i64) = (
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
-        it.next()?.parse().ok()?,
-    );
-    if it.next().is_some() || !(0..24).contains(&h) || !(0..60).contains(&m) || !(0..61).contains(&sec) {
+    let (h, m, sec): (i64, i64, i64) = (num(it.next()?, 2)?, num(it.next()?, 2)?, num(it.next()?, 2)?);
+    if it.next().is_some() || !(0..24).contains(&h) || !(0..60).contains(&m) || !(0..60).contains(&sec) {
         return None;
     }
     Some(h * 3600 + m * 60 + sec)
@@ -73,13 +77,11 @@ pub fn parse(s: &str) -> Option<i64> {
     let f: Vec<&str> = s.split(' ').filter(|p| !p.is_empty()).collect();
     let (y, m, d, t) = match f.as_slice() {
         // Mon, 02 Jan 2006 15:04:05 GMT
-        [wd, d, m, y, t, "GMT"] if wd.ends_with(',') && wd.len() == 4 => {
-            (y.parse().ok()?, month(m)?, d.parse().ok()?, hms(t)?)
-        }
+        [wd, d, m, y, t, "GMT"] if wd.ends_with(',') && wd.len() == 4 => (num(y, 4)?, month(m)?, num(d, 2)?, hms(t)?),
         // Monday, 02-Jan-06 15:04:05 GMT
         [wd, dmy, t, "GMT"] if wd.ends_with(',') => {
             let mut p = dmy.split('-');
-            let (d, m, y): (i64, i64, i64) = (p.next()?.parse().ok()?, month(p.next()?)?, p.next()?.parse().ok()?);
+            let (d, m, y): (i64, i64, i64) = (num(p.next()?, 2)?, month(p.next()?)?, num(p.next()?, 2)?);
             if p.next().is_some() {
                 return None;
             }
@@ -87,7 +89,7 @@ pub fn parse(s: &str) -> Option<i64> {
             (if y >= 69 { 1900 + y } else { 2000 + y }, m, d, hms(t)?)
         }
         // Mon Jan _2 15:04:05 2006
-        [_, m, d, t, y] => (y.parse().ok()?, month(m)?, d.parse().ok()?, hms(t)?),
+        [_, m, d, t, y] => (num(y, 4)?, month(m)?, num(d, 2)?, hms(t)?),
         _ => return None,
     };
     valid_day(y, m, d).then(|| days_from_civil(y, m, d) * 86_400 + t)
@@ -96,6 +98,20 @@ pub fn parse(s: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signs_leap_seconds_and_huge_fields_are_refused() {
+        for s in [
+            "Mon, +2 Jan 2006 15:04:05 GMT",
+            "Mon, 02 Jan +2006 15:04:05 GMT",
+            "Mon, 02 Jan 2006 15:04:60 GMT",
+            "Mon, 02 Jan 99999999999999999 15:04:05 GMT",
+            "Mon, 02 Jan 2006 +5:04:05 GMT",
+        ] {
+            assert_eq!(parse(s), None, "{s}");
+        }
+        assert!(parse("Mon, 02 Jan 2006 15:04:05 GMT").is_some());
+    }
 
     #[test]
     fn dates_round_trip_in_the_three_formats() {

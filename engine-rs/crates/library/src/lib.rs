@@ -327,6 +327,7 @@ impl Inner {
             .map_err(|e| anyhow!("write key: {e}"))?;
         tmp.write_all(&key)
             .and_then(|()| tmp.flush())
+            .and_then(|()| tmp.as_file().sync_all()) // a crash must not leave a zero-length key behind the link
             .map_err(|e| anyhow!("write key: {e}"))?;
         match fs::hard_link(tmp.path(), &self.key_path) {
             Ok(()) => {

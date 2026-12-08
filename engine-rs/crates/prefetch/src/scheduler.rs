@@ -469,7 +469,11 @@ impl Scheduler {
         while let Some(item) = self.wq.pop() {
             // Yield to active playback before spending bandwidth on warming.
             self.await_playback_idle(&item.ctx);
-            self.warm(&item);
+            // One bad track (a panic in a parser, say) must not take the worker with it: the pool would run dry, the job
+            // would never finish, and the queue would fill with nobody to take from it.
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.warm(&item))).is_err() {
+                self.cancelled_item(&item.job, true);
+            }
         }
     }
 

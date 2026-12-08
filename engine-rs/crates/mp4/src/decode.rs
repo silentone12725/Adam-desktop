@@ -104,6 +104,35 @@ fn decode_payload(h: &Header, start_pos: u64, sr: &mut Sr) -> Result<Box, Error>
     }
 }
 
+/// How deep containers may nest. Real files nest about 8 levels (`moov/trak/mdia/minf/stbl/stsd/...`); a hostile one
+/// nests a box inside itself 8 bytes at a time, which overflows the stack and aborts the process.
+const MAX_DEPTH: u32 = 64;
+
+thread_local! {
+    static DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// One level of box nesting on this thread, given back when dropped.
+struct Depth;
+
+impl Depth {
+    fn enter() -> Result<Depth, Error> {
+        DEPTH.with(|d| {
+            if d.get() >= MAX_DEPTH {
+                return msg(format!("boxes nested deeper than {MAX_DEPTH} levels"));
+            }
+            d.set(d.get() + 1);
+            Ok(Depth)
+        })
+    }
+}
+
+impl Drop for Depth {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
 /// Decoding errors come out wrapped, so a bare end of stream inside a box is no longer a clean one; an
 /// unexpected end stays recognisable.
 fn wrap(h: &Header, start_pos: u64, e: Error) -> Error {
@@ -249,6 +278,7 @@ fn decode_audio_entry_from_stream(h: &Header, start_pos: u64, body: &[u8]) -> Re
 
 /// `mp4.DecodeBox`: reads one box that starts at `start_pos`.
 pub fn decode_box(start_pos: u64, r: &mut impl Read) -> Result<Box, Error> {
+    let _depth = Depth::enter()?;
     let h = decode_header(r)?;
     decode_after_header(&h, start_pos, r)
 }
@@ -323,6 +353,7 @@ fn decode_header_sr(sr: &mut Sr) -> Result<Header, Error> {
 
 /// `DecodeBoxSR`: reads one box from the cursor.
 pub(crate) fn decode_box_sr(start_pos: u64, sr: &mut Sr) -> Result<Box, Error> {
+    let _depth = Depth::enter()?;
     let h = decode_header_sr(sr)?;
     let max_size = sr.remaining() as u64 + h.hdrlen;
     // An mdat is let through so that the first kilobytes of a file can be parsed for its init part.

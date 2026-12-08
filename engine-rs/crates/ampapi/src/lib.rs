@@ -27,6 +27,12 @@ const MAX_TOKEN_PAGE_BYTES: u64 = 32 << 20;
 /// Bounds "next"-link pagination so a looping or runaway API response cannot keep a request going forever.
 pub const MAX_TRACK_PAGES: usize = 200;
 
+/// Whether a "next" link is a path on the API itself: one leading slash, and nothing that turns the text appended to the
+/// host into another host (`@evil.test/x`, `.evil.test`, `//evil.test`, a backslash).
+fn is_api_path(next: &str) -> bool {
+    next.starts_with('/') && !next.starts_with("//") && !next.contains(['@', '\\'])
+}
+
 /// Apple's HTTP status for a personalised feed, so callers can map it (401 token expired, 403 no subscription).
 #[derive(Debug)]
 pub struct StatusError {
@@ -406,6 +412,12 @@ impl Api {
                 return (out, Some(anyhow!("track pagination exceeded {MAX_TRACK_PAGES} pages")));
             }
             pages += 1;
+            if !is_api_path(&next) {
+                return (
+                    out,
+                    Some(anyhow!("refusing a next link that is not an API path: {next:?}")),
+                );
+            }
             let raw = format!("{}{}", self.api_base, next);
             let mut url = match gourl::parse(&raw) {
                 Ok(u) => u,
@@ -461,7 +473,13 @@ impl Api {
         let auth = bearer(&token);
         let mut out = LibraryPlaylistTrackResp::default();
         let mut all: Vec<LibraryPlaylistTrackItem> = Vec::new();
+        let mut pages = 0usize;
         while !next.is_empty() {
+            // Go has no limit here, so a server that never stops answering with a next link kept it requesting for ever.
+            pages += 1;
+            if pages > MAX_TRACK_PAGES {
+                bail!("library playlist {id}: pagination exceeded {MAX_TRACK_PAGES} pages");
+            }
             let resp = self
                 .http
                 .get(ctx, &next, &Self::headers(&auth, vec![("Media-User-Token", mut_token)]))?;
@@ -471,10 +489,18 @@ impl Api {
                 bail!("library playlist HTTP {status}");
             }
             all.extend(page.data.unwrap_or_default());
-            next = if page.next.starts_with('/') {
-                format!("{AMP}{}", page.next)
-            } else {
+            // Both requests carry the user's tokens, so a link may only lead back to the API.
+            next = if page.next.is_empty() {
                 page.next
+            } else if is_api_path(&page.next) {
+                format!("{AMP}{}", page.next)
+            } else if page.next.starts_with(&format!("{AMP}/")) && !page.next[AMP.len()..].contains(['@', '\\']) {
+                page.next
+            } else {
+                bail!(
+                    "library playlist {id}: refusing a next link that leaves the API: {:?}",
+                    page.next
+                );
             };
         }
         if all.is_empty() {

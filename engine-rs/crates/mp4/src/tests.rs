@@ -327,3 +327,22 @@ fn decode_file_agrees_with_go() {
         bad.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// A box nested inside itself, 8 bytes a level, used to overflow the stack and abort the whole engine.
+#[test]
+fn deeply_nested_containers_are_refused_not_a_stack_overflow() {
+    for name in [b"traf", b"trak", b"moov"] {
+        let depth = 20_000u32;
+        let mut data = Vec::new();
+        for i in 0..depth {
+            data.extend_from_slice(&(8 * (depth - i)).to_be_bytes());
+            data.extend_from_slice(name);
+        }
+        let r = std::thread::Builder::new()
+            .stack_size(512 << 10)
+            .spawn(move || crate::decode::decode_box(0, &mut std::io::Cursor::new(data)).is_err())
+            .unwrap()
+            .join();
+        assert_eq!(r.ok(), Some(true), "{}", String::from_utf8_lossy(name));
+    }
+}

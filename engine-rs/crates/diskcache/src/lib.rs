@@ -643,8 +643,10 @@ impl StreamingPutWriter {
         if err.is_err() {
             let _ = fs::remove_file(&self.name);
         }
-        self.cache.release(&self.key);
+        // Out of the streaming map first: once the key is released a new writer may register under it, and removing by key
+        // afterwards would drop that one instead.
         lock(&self.cache.0.streaming).remove(&self.key);
+        self.cache.release(&self.key);
         {
             let mut st = lock(&self.st);
             st.done = true;
@@ -668,8 +670,10 @@ impl StreamingPutWriter {
             return;
         }
         let _ = fs::remove_file(&self.name);
-        self.cache.release(&self.key);
+        // Out of the streaming map first: once the key is released a new writer may register under it, and removing by key
+        // afterwards would drop that one instead.
         lock(&self.cache.0.streaming).remove(&self.key);
+        self.cache.release(&self.key);
         {
             let mut st = lock(&self.st);
             st.done = true;

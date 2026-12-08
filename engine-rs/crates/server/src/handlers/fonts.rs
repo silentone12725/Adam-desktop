@@ -117,11 +117,25 @@ fn mtime(m: &std::fs::Metadata) -> Option<i64> {
     Some(t.as_secs() as i64)
 }
 
+/// The file a request name points at inside `dir`. A name with a backslash, a drive colon or a NUL byte is refused on
+/// Windows (`Path::join` would drop `dir` for `C:/...`, and `\` climbs like `/`), as `http.Dir` refuses a name holding the
+/// platform separator.
+fn joined(dir: &Path, name: &str) -> std::io::Result<std::path::PathBuf> {
+    let rel = clean(&format!("/{name}"));
+    let rel = rel.trim_start_matches('/');
+    if rel.contains('\0') || (cfg!(windows) && rel.contains(['\\', ':'])) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "invalid character in file path",
+        ));
+    }
+    Ok(dir.join(rel))
+}
+
 /// `http.Dir.Open`: the name is cleaned as a rooted path, so ".." cannot climb out of the folder. A directory has no file to
 /// hold open (Windows refuses to open one), so it comes back with its metadata alone.
 fn open(dir: &Path, name: &str) -> std::io::Result<(Option<File>, std::fs::Metadata)> {
-    let rel = clean(&format!("/{name}"));
-    let full = dir.join(rel.trim_start_matches('/'));
+    let full = joined(dir, name)?;
     let md = std::fs::metadata(&full)?;
     if md.is_dir() {
         return Ok((None, md));
@@ -130,8 +144,9 @@ fn open(dir: &Path, name: &str) -> std::io::Result<(Option<File>, std::fs::Metad
 }
 
 fn dir_list(dir: &Path, name: &str, r: &Request, md: &std::fs::Metadata) -> Response {
-    let rel = clean(&format!("/{name}"));
-    let full = dir.join(rel.trim_start_matches('/'));
+    let Ok(full) = joined(dir, name) else {
+        return Response::error(404, "404 page not found");
+    };
     let Ok(rd) = std::fs::read_dir(&full) else {
         return Response::error(500, "Error reading directory");
     };
@@ -246,6 +261,18 @@ fn serve(dir: &Path, r: &Request) -> Response {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_name_that_leaves_the_folder_is_refused() {
+        let d = Path::new("/srv/fonts");
+        assert!(joined(d, "a\0b").is_err());
+        assert_eq!(joined(d, "../../etc/passwd").unwrap(), d.join("etc/passwd"));
+        if cfg!(windows) {
+            for n in ["C:/Windows/win.ini", "..\\..\\x", "a\\b", "C:x"] {
+                assert!(joined(d, n).is_err(), "{n}");
+            }
+        }
+    }
+
     use super::*;
     use crate::app::test_request;
 

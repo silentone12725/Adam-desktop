@@ -498,6 +498,11 @@ impl DrmManager {
             if self.backend.running() {
                 return Ok(());
             }
+            // A request still in flight when the engine shuts down must not load the libraries again behind its back:
+            // nothing would stop that backend, and the session lock is let go right after.
+            if self.closed.load(Ordering::SeqCst) {
+                return Err(anyhow!("the engine is shutting down"));
+            }
             if !self.session.has_session() {
                 return Err(NotAuthenticatedError.into());
             }
