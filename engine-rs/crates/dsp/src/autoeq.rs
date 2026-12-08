@@ -480,7 +480,7 @@ impl AutoEq {
             target.to_owned()
         };
         let try_cache = |t: &str| -> Option<Settings> {
-            let slug = cache_file("bands", source, form, name, rig, &t);
+            let slug = cache_file("bands", source, form, name, rig, t);
             let raw = fs::read(dir.join(slug)).ok()?;
             serde_json::from_slice::<Settings>(&raw)
                 .ok()
