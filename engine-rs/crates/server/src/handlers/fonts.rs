@@ -117,13 +117,16 @@ fn mtime(m: &std::fs::Metadata) -> Option<i64> {
     Some(t.as_secs() as i64)
 }
 
-fn open(dir: &Path, name: &str) -> std::io::Result<(File, std::fs::Metadata)> {
-    // http.Dir.Open: the name is cleaned as a rooted path, so ".." cannot climb out of the folder.
+/// `http.Dir.Open`: the name is cleaned as a rooted path, so ".." cannot climb out of the folder. A directory has no file to
+/// hold open (Windows refuses to open one), so it comes back with its metadata alone.
+fn open(dir: &Path, name: &str) -> std::io::Result<(Option<File>, std::fs::Metadata)> {
     let rel = clean(&format!("/{name}"));
     let full = dir.join(rel.trim_start_matches('/'));
-    let f = File::open(&full)?;
-    let md = f.metadata()?;
-    Ok((f, md))
+    let md = std::fs::metadata(&full)?;
+    if md.is_dir() {
+        return Ok((None, md));
+    }
+    Ok((Some(File::open(&full)?), md))
 }
 
 fn dir_list(dir: &Path, name: &str, r: &Request, md: &std::fs::Metadata) -> Response {
@@ -221,6 +224,9 @@ fn serve(dir: &Path, r: &Request) -> Response {
     if md.is_dir() {
         return dir_list(dir, &name, r, &dir_md);
     }
+    let Some(mut f) = f else {
+        return Response::error(500, "500 Internal Server Error");
+    };
     let file_name = Path::new(&name)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

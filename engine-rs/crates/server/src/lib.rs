@@ -11,6 +11,7 @@ pub mod events;
 pub mod gates;
 pub mod guard;
 pub mod handlers;
+pub mod headguard;
 pub mod httpdate;
 pub mod lifecycle;
 #[cfg(test)]

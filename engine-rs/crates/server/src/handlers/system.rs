@@ -67,7 +67,7 @@ fn metrics(e: &Engine) -> Response {
     Response::json(
         200,
         &json!({
-            "sessionOpen": {"count": samples.len(), "avgMs": avg, "p95Ms": p95, "samples": snap},
+            "sessionOpen": {"count": samples.len(), "avgMs": super::go_num(avg), "p95Ms": super::go_num(p95), "samples": snap},
             "circuitBreaker": {"state": e.open_cb.state()},
         }),
     )
@@ -100,7 +100,14 @@ fn runtime_stats(e: &Engine) -> Response {
     Response::json(200, &m)
 }
 
+/// Threads, resident bytes and virtual bytes of this process.
+#[cfg(windows)]
+fn proc_status() -> (u64, u64, u64) {
+    bad_apple_drm_sys::winstats::process_stats()
+}
+
 /// Threads, resident bytes and virtual bytes of this process (zeros where `/proc` is not there).
+#[cfg(not(windows))]
 fn proc_status() -> (u64, u64, u64) {
     let Ok(s) = std::fs::read_to_string("/proc/self/status") else {
         return (0, 0, 0);

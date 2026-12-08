@@ -3,7 +3,7 @@
 //!
 //! - a path no pattern matches is `404`;
 //! - a path some pattern matches, but not for this method, is `405` with an `Allow` header (a `GET` pattern also serves `HEAD`);
-//! - a path that is not clean (`//`, `.`, `..`) is redirected, with `301`, to its cleaned form;
+//! - a path that is not clean (`//`, `.`, `..`) is redirected, with `307`, to its cleaned form;
 //! - a subtree pattern `/x/` redirects `/x` to `/x/`.
 
 use bad_apple_core::gourl;
@@ -39,7 +39,7 @@ pub enum Match<'a, H> {
     NotFound,
     /// The methods the path does serve, sorted.
     MethodNotAllowed(Vec<String>),
-    /// 301 to this path.
+    /// 307 to this path.
     Redirect(String),
 }
 

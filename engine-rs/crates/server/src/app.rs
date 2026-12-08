@@ -215,10 +215,10 @@ impl App {
                 } else {
                     format!("{to}?{}", req.raw_query)
                 };
-                let mut r = Response::new(301).header("Location", &to);
+                let mut r = Response::new(307).header("Location", &to);
                 if req.method == "GET" || req.method == "HEAD" {
                     r = r.header("Content-Type", "text/html; charset=utf-8").body(Body::Bytes(
-                        format!("<a href=\"{}\">Moved Permanently</a>.\n\n", html_escape(&to)).into_bytes(),
+                        format!("<a href=\"{}\">Temporary Redirect</a>.\n\n", html_escape(&to)).into_bytes(),
                     ));
                 }
                 r
@@ -299,7 +299,7 @@ mod tests {
         let r = a.handle(test_request("GET", "/api/v1/drm/logout", "127.0.0.1"));
         assert_eq!((r.status, r.get("Allow")), (405, Some("POST")));
         let r = a.handle(test_request("GET", "//api/v1/status", "127.0.0.1"));
-        assert_eq!((r.status, r.get("Location")), (301, Some("/api/v1/status")));
+        assert_eq!((r.status, r.get("Location")), (307, Some("/api/v1/status")));
     }
 
     #[test]

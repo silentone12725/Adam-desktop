@@ -499,7 +499,7 @@ fn metrics_averages_and_p95() {
     let v = t.json("GET", "/api/v1/metrics", "");
     assert_eq!(
         (v["sessionOpen"]["count"].clone(), v["sessionOpen"]["avgMs"].clone()),
-        (json!(0), json!(0.0))
+        (json!(0), json!(0))
     );
     for i in 1..=100 {
         t.e.open_latency.record(i);

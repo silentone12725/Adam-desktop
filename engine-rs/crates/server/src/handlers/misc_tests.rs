@@ -206,10 +206,11 @@ fn export_create_after_the_queue_closed_is_rejected() {
     t.r.e.export.as_ref().expect("em").stop();
     // Lossless and Atmos are asked for, but this build has no DRM: the request is downgraded, then refused because the
     // queue is closed, which is the one outcome that needs no worker (and so no network).
-    let body = format!(
-        r#"{{"assetId":"1","token":"t","mut":"m","outputDir":"{}","capabilities":{{"lossless":true,"atmos":true}}}}"#,
-        t.root.path().display()
-    );
+    let body = serde_json::json!({
+        "assetId":"1","token":"t","mut":"m","outputDir":t.root.path(),
+        "capabilities":{"lossless":true,"atmos":true}
+    })
+    .to_string();
     let r = t.r.call("POST", "/api/v1/export", &body);
     assert_eq!(r.status, 400);
     assert!(

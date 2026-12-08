@@ -149,6 +149,42 @@ pub fn guard_listener(listener: TcpListener, allow_other_users: bool) -> (Option
 }
 
 /// The server's own user.
+/// Decides for one accepted connection (client address, server address) whether it may be served: `Ok(true)` for the engine's
+/// own user, `Ok(false)` for another one, `Err` when the user could not be identified.
+pub type PeerCheck = std::sync::Arc<dyn Fn(SocketAddr, SocketAddr) -> Result<bool, String> + Send + Sync>;
+
+/// The per-user check of this platform, or `None` when it is off (`ADAM_ALLOW_OTHER_USERS=1`) or the platform has no table to
+/// read.
+#[cfg(not(windows))]
+pub fn platform_checker(check_peers: bool) -> Option<PeerCheck> {
+    let paths = proc_net_paths();
+    if !check_peers || !paths[0].exists() {
+        return None;
+    }
+    let euid = effective_uid();
+    Some(std::sync::Arc::new(move |client, server| {
+        peer_uid_for(client, server, &paths).map(|u| u == euid || u == 0)
+    }))
+}
+
+/// The owner-SID check over `GetExtendedTcpTable`. When the engine's own user cannot be determined the API is left open to
+/// every local user, with a warning, as the Go engine does.
+#[cfg(windows)]
+pub fn platform_checker(check_peers: bool) -> Option<PeerCheck> {
+    if !check_peers {
+        return None;
+    }
+    match bad_apple_drm_sys::winpeer::current_user_sid() {
+        Ok(me) => Some(std::sync::Arc::new(move |client, server| {
+            bad_apple_drm_sys::winpeer::same_user(&me, client, server)
+        })),
+        Err(e) => {
+            eprintln!("WARN cannot determine the engine's user; the engine API is open to every local user err={e}");
+            None
+        }
+    }
+}
+
 pub fn effective_uid() -> u32 {
     geteuid()
 }

@@ -37,6 +37,24 @@ fn parse_go_int(s: &str) -> Option<i64> {
     i64::try_from(if neg { -v } else { v }).ok()
 }
 
+/// Whether `s` is a well-formed integer that does not fit an `i64` (Go's `ErrRange`, as opposed to a syntax error).
+fn is_out_of_range(s: &str) -> bool {
+    let t = s.strip_prefix(['+', '-']).unwrap_or(s);
+    let (radix, digits) = match t.get(..2) {
+        Some("0x" | "0X") => (16, &t[2..]),
+        Some("0b" | "0B") => (2, &t[2..]),
+        Some("0o" | "0O") => (8, &t[2..]),
+        _ if t.len() > 1 && t.starts_with('0') => (8, &t[1..]),
+        _ => (10, t),
+    };
+    let clean: String = digits.chars().filter(|c| *c != '_').collect();
+    !clean.is_empty()
+        && clean.chars().all(|c| c.is_digit(radix))
+        && i128::from_str_radix(&clean, radix).map_or(true, |v| {
+            i64::try_from(if s.starts_with('-') { -v } else { v }).is_err()
+        })
+}
+
 /// Go's flag package accepts `-api`, `--api`, `-api=N` and `--api=N`; parsing stops at the first non-flag.
 fn parse(args: &[String]) -> Parsed {
     let mut port = 0;
@@ -73,7 +91,14 @@ fn parse(args: &[String]) -> Parsed {
         };
         match parse_go_int(&value) {
             Some(n) => port = n,
-            None => return Parsed::Error(format!("invalid value \"{value}\" for flag -api: parse error")),
+            None => {
+                let why = if is_out_of_range(&value) {
+                    "value out of range"
+                } else {
+                    "parse error"
+                };
+                return Parsed::Error(format!("invalid value \"{value}\" for flag -api: {why}"));
+            }
         }
     }
     Parsed::Port(port)
@@ -205,6 +230,12 @@ mod tests {
         assert_eq!(p(&["-api=20030"]), Parsed::Port(20030));
         assert_eq!(p(&[]), Parsed::Port(0));
         assert_eq!(p(&["--api", "0x10"]), Parsed::Port(16));
+    }
+
+    #[test]
+    fn a_number_beyond_the_integer_range_says_so() {
+        assert!(matches!(p(&["--api", "99999999999999999999"]), Parsed::Error(m) if m.ends_with("value out of range")));
+        assert!(matches!(p(&["--api", "12ab"]), Parsed::Error(m) if m.ends_with("parse error")));
     }
 
     #[test]
