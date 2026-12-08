@@ -108,7 +108,48 @@ jobs:
             engine-rs\target
           key: engine-rs-${{ runner.os }}-${{ hashFiles('engine-rs/**/Cargo.toml', 'engine-rs/rust-toolchain.toml') }}
           restore-keys: engine-rs-${{ runner.os }}-
+      - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # What compiling cannot show: stdin-EOF shutdown with no SIGTERM, LockFileEx exclusion, the peer check, the pinned
+      # loopback certificate, all through Electron's real lifecycle code.
+      - run: cargo build -p bad-apple-server
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Spawn contract against the Rust engine
+        working-directory: electron
+        shell: bash
+        run: ADAM_TEST_ENGINE="$PWD/../engine-rs/target/debug/engine-rs.exe" node --test test/engine-impl.test.mjs test/engine-contract.test.mjs test/engine-hard-loss.test.mjs test/platform.test.mjs
+
+  engine-rs-supply-chain:
+    name: Rust engine (advisories, licences, sources)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: engine-rs/Cargo.toml
+
+  engine-rs-sanitizers:
+    name: Rust engine (AddressSanitizer on the FFI wrappers)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - run: rustup toolchain install nightly --profile minimal
+      # The crates that hold every `unsafe` block, run against their fake C libraries under AddressSanitizer. Leak detection is
+      # off: a test deliberately leaks the loaded library, as the engine does. (miri cannot run these: it has no dlopen.)
+      - name: AddressSanitizer
+        env:
+          RUSTFLAGS: -Zsanitizer=address
+          ASAN_OPTIONS: detect_leaks=0
+        run: cargo +nightly test --target x86_64-unknown-linux-gnu -p bad-apple-drm-sys -p bad-apple-vlc-sys -p bad-apple-vlc
 
   electron:
     name: Electron app
