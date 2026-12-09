@@ -97,3 +97,15 @@ track. With the switch off nothing in the libvlc path changes (the existing rout
 
 Change the table and the "Not done yet" list in the same commit as the work. Keep numbers (tests, speeds) next to where they
 were measured.
+
+## Playing regular `.m4a` files (local library and picked files)
+
+`POST /api/v1/audio/local` with `{"path": "/abs/file.m4a", "startMs": 0}` plays a regular ALAC file through the direct player and
+answers `{"sessionId": "local-N", "lengthMs": ...}`. Pause, resume, time, volume and stop are the existing `vlc/*` routes; `vlc/seek`
+takes the returned session id. Rust engine only, listed in `RUST_ONLY` in `handlers/mod.rs`.
+
+* Only the direct player plays these. With the switch off or no device layer the route answers 409; libvlc is never involved.
+* The path is confined (the request comes from a web page): the music folder (`XDG_MUSIC_DIR`, else `~/Music`), or files and folders the
+  user picked, listed one absolute path per line in the file named by `ADAM_LOCAL_PICKED`, which the Electron main process
+  must write (the page cannot). Paths are resolved first, so `..` and symlinks out of a folder are refused (403). Not ALAC: 415.
+* **Not built:** the Electron side (a native file/folder dialog that writes `ADAM_LOCAL_PICKED`) and any UI to start a local file.

@@ -232,6 +232,25 @@ impl Direct {
         Ok(Track::new(stream).with_abort(abort))
     }
 
+    /// Opens a regular `.m4a` file for the direct player: the track, and its length in milliseconds when the file says.
+    /// `Err` carries the reason and whether the file is simply not ALAC (`true`) rather than unreadable.
+    pub fn prepare_file(&self, file: std::fs::File) -> Result<(Track, i64), (String, bool)> {
+        let stream = PcmStream::open(file, SymphoniaDecoder::new()).map_err(|e| {
+            let not_alac = !matches!(&e, bad_apple_alac::StreamError::Read(bad_apple_alac::ReadError::Io(_)));
+            (format!("reading the file: {e}"), not_alac)
+        })?;
+        let rate = u64::from(stream.info().sample_rate.max(1));
+        let frames = stream.total_frames().or_else(|| {
+            stream
+                .reader()
+                .index()
+                .last()
+                .map(|l| (l.start + l.frames).saturating_sub(stream.info().trim.start))
+        });
+        let length_ms = frames.map_or(0, |f| (f * 1000 / rate) as i64);
+        Ok((Track::new(stream), length_ms))
+    }
+
     fn player(&self) -> Result<Arc<Player>, String> {
         let mut g = self.lock();
         if let Some(p) = &g.player {

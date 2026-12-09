@@ -13,6 +13,7 @@ pub mod identity;
 #[cfg(test)]
 mod identity_tests;
 pub mod library;
+pub mod local_audio;
 pub mod metadata;
 #[cfg(test)]
 mod misc_tests;
@@ -89,6 +90,7 @@ pub fn register_all(
     catalog::register(e, mux);
     vlc::register(e, mux);
     audio_output::register(e, mux);
+    local_audio::register(e, mux);
 }
 
 #[cfg(test)]
@@ -128,7 +130,11 @@ mod inventory_tests {
 
     /// Routes only the Rust engine has: the direct-output player's status and switch (custom-player-spec.md section 8). The Go
     /// engine never gets this backend, so it has no such route.
-    const RUST_ONLY: [(&str, &str); 2] = [("GET", "/api/v1/audio/output"), ("PUT", "/api/v1/audio/output")];
+    const RUST_ONLY: [(&str, &str); 3] = [
+        ("GET", "/api/v1/audio/output"),
+        ("PUT", "/api/v1/audio/output"),
+        ("POST", "/api/v1/audio/local"),
+    ];
 
     /// The Rust server registers the 69 API routes of the Go engine plus `/fonts/`, and only the routes of [`RUST_ONLY`] besides.
     #[test]
