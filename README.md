@@ -468,7 +468,7 @@ To test the first-launch download on Windows, install with `%APPDATA%\adam\drm\r
 
 ### Linux
 
-You need Node.js 22 with npm, Go (the version in `engine/go.mod`) with CGO, `gcc`, `make`, `zstd` and `tar`, the system VLC with its development files (`libvlc-dev`, or `vlc` on Arch), and `libcurl` and OpenSSL 3 development files. Run `git lfs pull` once: the bundled FFmpeg and the Android linker are stored in Git LFS.
+You need Node.js 22 with npm, Go 1.26 or newer (the version in `engine/go.mod`) with CGO, `gcc`, `make`, `zstd` and `tar`, the system VLC with its development files (`libvlc-dev`, or `vlc` on Arch), and the `libcurl` and OpenSSL development files. The release build links OpenSSL 3 and ships it as a fallback; a build against OpenSSL 4 works but ships no fallback. Run `git lfs pull` once: the bundled FFmpeg and the Android linker are stored in Git LFS.
 
 ```bash
 make -C drm                           # DRM library + Android stub libraries
