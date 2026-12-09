@@ -295,12 +295,36 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
     std::thread::spawn(move || {
         let w = SpwWriter(spw.clone());
         let mut gw = gated_writer(Some(&e.alac), &ctx, &id, w);
-        let res = pm.stream(&ctx, &id, StreamKind::Audio, &mut gw);
+        let from = spw.resume_state().and_then(|s| decode_point(&s));
+        let resumable = pm.can_resume(&id, StreamKind::Audio);
+        let res = if resumable {
+            let sp = spw.clone();
+            let mut progress = move |p: &bad_apple_core::pipeline::ResumePoint| {
+                // Only a point that matches what the file holds is worth keeping.
+                if p.out_bytes as i64 == sp.written() {
+                    let _ = sp.checkpoint(&encode_point(p));
+                }
+            };
+            pm.stream_resumable(&ctx, &id, StreamKind::Audio, &mut gw, from.as_ref(), &mut progress)
+        } else if from.is_some() {
+            // The file holds the start of a download this stream cannot carry on: nothing to build on.
+            Err(anyhow::anyhow!(
+                "a partial download exists but this stream cannot resume"
+            ))
+        } else {
+            pm.stream(&ctx, &id, StreamKind::Audio, &mut gw)
+        };
         e.alac.done(&id);
         match res {
             Err(err) => {
                 eprintln!("[cache] startCacheDownload pm.Stream ERROR: session={id} err={err}");
-                spw.discard();
+                if err.downcast_ref::<bad_apple_core::pipeline::ResumeRefused>().is_some()
+                    || from.is_some() && !resumable
+                {
+                    spw.discard(); // the next play starts from nothing
+                } else {
+                    spw.keep_partial(); // a checkpoint made it resumable; with none this is a discard
+                }
             }
             Ok(()) => {
                 let _ = spw.commit();
@@ -308,6 +332,31 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
         }
         drop(cancel);
     });
+}
+
+fn encode_point(p: &bad_apple_core::pipeline::ResumePoint) -> String {
+    format!(
+        "v1 {} {} {} {} {} {} {}",
+        p.fragments, p.out_bytes, p.source_offset, p.init_end, p.accumulated_tfdt, p.source_len, p.fingerprint
+    )
+}
+
+fn decode_point(s: &str) -> Option<bad_apple_core::pipeline::ResumePoint> {
+    let mut it = s.split(' ');
+    (it.next()? == "v1").then_some(())?;
+    let mut n = || it.next()?.parse::<u64>().ok();
+    let (fragments, out_bytes, source_offset, init_end, accumulated_tfdt, source_len) =
+        (n()?, n()?, n()?, n()?, n()?, n()?);
+    let fingerprint = it.next()?.to_owned();
+    it.next().is_none().then_some(bad_apple_core::pipeline::ResumePoint {
+        fragments,
+        out_bytes,
+        source_offset,
+        init_end,
+        accumulated_tfdt,
+        source_len,
+        fingerprint,
+    })
 }
 
 /// `countingWriter`: counts the bytes the inner writer actually accepted, which can be fewer than offered.

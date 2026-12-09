@@ -276,6 +276,34 @@ pub fn run(ctx: &Context, stream: &Stream, dst: &mut dyn Write) -> Result<()> {
     run_chain(ctx, stream.source.as_ref(), &stream.stages, dst)
 }
 
+/// The stream cannot be taken up again: its source does not offer it, or stages sit between the source and the output (their state
+/// is not part of a resume point). The caller streams from the start instead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotResumable;
+
+impl std::fmt::Display for NotResumable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this stream cannot be resumed")
+    }
+}
+
+impl std::error::Error for NotResumable {}
+
+/// [`run`] for a stream that can be resumed: only a source that offers it and has no stage after it. `progress` hears of every
+/// fragment written; `from` takes the stream up where a point left off. [`NotResumable`] before anything is written otherwise.
+pub fn run_resumable(
+    ctx: &Context,
+    stream: &Stream,
+    dst: &mut dyn Write,
+    from: Option<&ResumePoint>,
+    progress: &mut dyn FnMut(&ResumePoint),
+) -> Result<()> {
+    let Some(src) = stream.source.as_resumable().filter(|_| stream.stages.is_empty()) else {
+        return Err(NotResumable.into());
+    };
+    recover("source", || src.stream_resumable(ctx, dst, from, progress))
+}
+
 /// Chains the stages with in-memory pipes: the last stage writes straight to `dst`, every earlier
 /// one writes into a pipe that becomes the next stage's input.
 fn run_chain(ctx: &Context, src: &dyn Source, stages: &[Arc<dyn Stage>], dst: &mut dyn Write) -> Result<()> {
