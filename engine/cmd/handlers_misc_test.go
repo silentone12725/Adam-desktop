@@ -138,6 +138,48 @@ func TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey(t *testing.T) {
 	}
 }
 
+// The engine's port speaks only TLS, so a load that cannot have a source waits for one instead of handing libvlc a URL.
+func TestAwaitVLCSourceWaitsForAPlainPrecacheToCommit(t *testing.T) {
+	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return errors.New("must not start a download") }})
+	pw, err := s.diskCache.BeginPut("asset", "q")
+	if err != nil || pw == nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(250 * time.Millisecond)
+		pw.Write([]byte("committed bytes"))
+		pw.Commit()
+	}()
+	src, err := s.awaitVLCSource(context.Background(), "id", "asset", "q")
+	if err != nil || src == nil {
+		t.Fatalf("got (%v, %v)", src, err)
+	}
+	defer src.Close()
+	if src.Size() != int64(len("committed bytes")) {
+		t.Fatalf("size = %d, want the committed file", src.Size())
+	}
+}
+
+func TestAwaitVLCSourceGivesUpWhenTheCallerGoes(t *testing.T) {
+	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return nil }})
+	pw, err := s.diskCache.BeginPut("asset", "q")
+	if err != nil || pw == nil {
+		t.Fatal(err)
+	}
+	defer pw.Discard()
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if src, err := s.awaitVLCSource(ctx, "id", "asset", "q"); src != nil || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("got (%v, %v), want the context's error", src, err)
+	}
+}
+
+func TestAwaitVLCSourceWithoutADiskCacheSaysSo(t *testing.T) {
+	if _, err := (&APIServer{}).awaitVLCSource(context.Background(), "id", "asset", "q"); !errors.Is(err, errNoDiskCache) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // ── export: what is rejected before any work is queued ───────────────────────
 
 func newExportServer(t *testing.T) (*APIServer, string) {

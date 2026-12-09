@@ -621,6 +621,18 @@ int hybris_backend_init(
      * android_dlopen calls see a valid fs base.
      */
 #ifdef _WIN32
+    /* rdfsbase and wrfsbase fault (#UD) on a CPU without FSGSBASE and on a Windows that has not enabled it (before 10
+     * version 1709), which would end the whole engine. Ask the OS first and fail the init, so lossless stays off. */
+#ifndef PF_RDWRFSGSBASE_AVAILABLE
+#define PF_RDWRFSGSBASE_AVAILABLE 22
+#endif
+    if (!IsProcessorFeaturePresent(PF_RDWRFSGSBASE_AVAILABLE)) {
+        fprintf(stderr, "[drm] this computer or Windows version does not support the instructions the FairPlay "
+                        "runtime needs (FSGSBASE); lossless is unavailable\n");
+        fflush(stderr);
+        pthread_mutex_unlock(&g_hybris.lock);
+        return -1;
+    }
     fprintf(stderr, "[drm] calling setup_bionic_fs_base_win\n");
     fflush(stderr);
     if (!g_host_fs_saved) {
@@ -753,15 +765,45 @@ static void wrapper_state_cb(const char *state, void *ud)
     fprintf(stderr, "[hybris] wrapper state: %s\n", state);
 }
 
+/* One FairPlay init or sign-in at a time. A background session-reuse init and a sign-in (or a retry after a stop and a
+ * start) used to overlap: both saw fairplay_inited == 0, and both ran the whole init, building the request context and
+ * the lease twice. Taken here, the second caller waits and then finds FairPlay up. */
+static pthread_mutex_t g_fp_init_lock = PTHREAD_MUTEX_INITIALIZER;
+
+extern void recovery_set_active(int on);
+extern void (*g_drm_shutdown_hook)(void);
+
+/* drm_shutdown ends the session: the lease-recovery worker must stop re-requesting leases for it. */
+static void recovery_deactivate(void) { recovery_set_active(0); }
+
+static int hybris_fairplay_init_locked(const char *base_dir, const char *device_info,
+                                       const char *lib64_dir,
+                                       const char *username, const char *password,
+                                       drm_auth_cb_t auth_cb, void *auth_ud);
+
 int hybris_fairplay_init(const char *base_dir, const char *device_info,
                          const char *lib64_dir,
                          const char *username, const char *password,
                          drm_auth_cb_t auth_cb, void *auth_ud)
 {
     if (!g_hybris.initialized || !g_hybris.appmusic_available) return -1;
+    pthread_mutex_lock(&g_fp_init_lock);
+    int rc = hybris_fairplay_init_locked(base_dir, device_info, lib64_dir, username, password, auth_cb, auth_ud);
+    pthread_mutex_unlock(&g_fp_init_lock);
+    return rc;
+}
+
+static int hybris_fairplay_init_locked(const char *base_dir, const char *device_info,
+                                       const char *lib64_dir,
+                                       const char *username, const char *password,
+                                       drm_auth_cb_t auth_cb, void *auth_ud)
+{
     hybris_commit_thread_stack();
+    g_drm_shutdown_hook = recovery_deactivate;
     if (__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
-        /* Already initialized — if new credentials are supplied, log in now. */
+        /* Already initialized: the session is in use again, so lease recovery runs again (drm_shutdown stopped it). */
+        recovery_set_active(1);
+        /* If new credentials are supplied, log in now. */
         if (username && password)
             return aml_lib_login_guarded(username, password);
         return 0;

@@ -586,7 +586,8 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	if drmBackend != nil {
 		s.backendName = "adamplay"
 		slog.Info("DRM backend", "name", "adamplay")
-		s.dm = drm.NewDRMManager(
+		// Deferred: the sign-out replay deletes account files, so it waits for Start to take the session lock.
+		s.dm = drm.NewDRMManagerDeferred(
 			drmBackend,
 			drmSession,
 			func(snap drm.DRMSnapshot) {
@@ -632,7 +633,6 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	// Eager-start decision (executed in Start(), after the session lock is held):
 	// if a session DB exists, initialise DRM immediately so process/fairplay
 	// state is visible without waiting for the first playback request.
-	s.eagerStart = s.drmReady && drmSession.HasSession()
 
 	// PlaybackManager receives DRMManager as the CBCSDialer for ALAC/Atmos.
 	// DRMManager.DialCBCS auto-starts DRM if a session exists, then returns an
@@ -763,6 +763,11 @@ func (s *APIServer) Start() error {
 		}
 		s.sessionLock = lock
 	}
+	// With the lock held this process owns the session: only now may a sign-out left on disk be completed.
+	if s.dm != nil {
+		s.dm.BeginService()
+	}
+	s.eagerStart = s.drmReady && s.session.HasSession()
 
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
 	if err == nil {

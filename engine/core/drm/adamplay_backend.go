@@ -95,7 +95,12 @@ type adamplayBackend struct {
 	stateBox        unsafe.Pointer     // C-allocated cell holding stateHandle; the pointer handed to C
 	accountFallback func() AccountInfo // web-session token when no credential files exist (guarded by mu)
 
-	// In-flight accounting for calls into the C library (guarded by mu). Stop must not
+	// st guards running, gen, active and drained. It is separate from mu because Start holds mu for a whole sign-in
+	// (minutes, with a verification-code wait), and a playback request that only needs to register a call must not wait
+	// for that. Lock order: mu, then st; never st then mu.
+	st sync.Mutex
+
+	// In-flight accounting for calls into the C library (guarded by st). Stop must not
 	// tear the library down under a running call, and key contexts handed out by one
 	// Start are meaningless after the next, so each Start gets a generation.
 	active      int           // calls currently inside the C library
@@ -130,8 +135,8 @@ var errBackendStopped = errors.New("DRM backend is not running")
 // state (key contexts) belongs to, or 0 for calls that carry none. The returned func
 // must be called when the call is done.
 func (b *adamplayBackend) enter(gen uint64) (leave func(), err error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.st.Lock()
+	defer b.st.Unlock()
 	if !b.running || (gen != 0 && gen != b.gen) {
 		return nil, errBackendStopped
 	}
@@ -140,19 +145,25 @@ func (b *adamplayBackend) enter(gen uint64) (leave func(), err error) {
 }
 
 func (b *adamplayBackend) leave() {
-	b.mu.Lock()
+	b.st.Lock()
 	b.active--
 	if b.active == 0 && b.drained != nil {
 		close(b.drained)
 		b.drained = nil
 	}
-	b.mu.Unlock()
+	b.st.Unlock()
 }
 
 func (b *adamplayBackend) currentGen() uint64 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.st.Lock()
+	defer b.st.Unlock()
 	return b.gen
+}
+
+func (b *adamplayBackend) setRunning(on bool) {
+	b.st.Lock()
+	b.running = on
+	b.st.Unlock()
 }
 
 // AdamplayBackend creates the in-process Widevine DRM backend
@@ -291,8 +302,10 @@ func (b *adamplayBackend) Start(ctx context.Context, cfg BackendConfig) error {
 		hybrisLinkerDir = filepath.Join(filepath.Dir(exePath), "hybris-linker")
 	}
 
+	b.st.Lock()
 	b.running = true
 	b.gen++
+	b.st.Unlock()
 
 	// Emit initial state — AAC is ready; ALAC state is determined below.
 	b.emitState(DRMState{
@@ -311,7 +324,7 @@ func (b *adamplayBackend) Start(ctx context.Context, cfg BackendConfig) error {
 		// runHybrisInit (sync.Mutex is not re-entrant).
 		if err := b.signIn(ctx, baseDir, lib64Dir, hybrisLinkerDir, cfg); err != nil {
 			// A sign-in that did not complete leaves no half-started backend behind.
-			b.running = false
+			b.setRunning(false)
 			b.stopEpoch.Add(1)
 			C.drm_shutdown()
 			return err
@@ -415,7 +428,7 @@ func (b *adamplayBackend) runHybrisInit(baseDir, lib64Dir, hybrisLinkerDir strin
 		// the next start to take for a signed-in session.
 		return errBackendStopped
 	}
-	_ = os.WriteFile(filepath.Join(baseDir, "session-ready"), []byte("1"), 0o600)
+	_ = writePrivate(filepath.Join(baseDir, "session-ready"), []byte("1"))
 	log.Printf("[drm] hybris: FairPlay ready via Android libraries (%s)", lib64Dir)
 	// enter() takes b.mu, so this waits until Start has returned.
 	go b.warmDefaultKeyContext()
@@ -473,10 +486,7 @@ func (b *adamplayBackend) emitFairPlayReady() {
 func (b *adamplayBackend) Authenticate(ctx context.Context) error {
 	// For native backend, authentication is handled by callbacks
 	// Just verify we're running
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	if !b.running {
+	if !b.Running() {
 		return fmt.Errorf("backend not running")
 	}
 
@@ -486,15 +496,15 @@ func (b *adamplayBackend) Authenticate(ctx context.Context) error {
 // quiesce refuses new calls into the C library and waits (bounded) for the ones already
 // inside it to finish. It reports whether everything drained in time.
 func (b *adamplayBackend) quiesce(timeout time.Duration) bool {
-	b.stopEpoch.Add(1) // before taking mu: Start holds it for a whole sign-in
-	b.mu.Lock()
+	b.stopEpoch.Add(1) // Start holds mu for a whole sign-in; st is never held that long
+	b.st.Lock()
 	b.running = false
 	var wait chan struct{}
 	if b.active > 0 {
 		b.drained = make(chan struct{})
 		wait = b.drained
 	}
-	b.mu.Unlock()
+	b.st.Unlock()
 
 	if wait == nil {
 		return true
@@ -518,10 +528,12 @@ func (b *adamplayBackend) RetryFairPlay(mut string) {
 	}
 	defer b.retrying.Store(false)
 	b.mu.Lock()
-	if b.hybrisReady || !b.running || mut == "" {
+	if b.hybrisReady || !b.Running() || mut == "" {
 		b.mu.Unlock()
 		return
 	}
+	// A stop (sign-out, shutdown) while this retry runs must win: nothing below may mark FairPlay ready or write a token.
+	epoch := b.stopEpoch.Load()
 	// If the background init goroutine is still running, let it finish first.
 	initDone := b.hybrisInitDone
 	b.mu.Unlock()
@@ -549,13 +561,19 @@ func (b *adamplayBackend) RetryFairPlay(mut string) {
 	// A web MUT alone is not enough for getPersistentKey — that uses the
 	// reqCtx Apple ID session from mpl_db. Without a real session the retry
 	// would set hybrisReady=true while ALAC still fails with SVError: Invalid CKC.
+	if b.stopEpoch.Load() != epoch {
+		return
+	}
 	markerPath := filepath.Join(baseDir, "session-ready")
 	if _, err := os.Stat(markerPath); err != nil {
 		log.Printf("[drm] RetryFairPlay: session-ready marker absent — skipping (login required for ALAC)")
 		return
 	}
 	tokenFile := filepath.Join(baseDir, "MUSIC_TOKEN")
-	if err := os.WriteFile(tokenFile, []byte(mut), 0o600); err == nil {
+	if b.stopEpoch.Load() != epoch {
+		return
+	}
+	if err := writePrivate(tokenFile, []byte(mut)); err == nil {
 		log.Printf("[drm] RetryFairPlay: wrote web MUT to MUSIC_TOKEN (%d bytes)", len(mut))
 	}
 	lib64Dir := filepath.Join(filepath.Dir(baseDir), "rootfs", "system", "lib64")
@@ -568,14 +586,21 @@ func (b *adamplayBackend) RetryFairPlay(mut string) {
 	C.free(unsafe.Pointer(cLib64))
 	if fpRet != 0 {
 		log.Printf("[drm] RetryFairPlay: hybris_fairplay_init still failed: ret=%d", fpRet)
-	} else {
-		b.mu.Lock()
+		return
+	}
+	b.mu.Lock()
+	stopped := b.stopEpoch.Load() != epoch
+	if !stopped {
 		b.hybrisReady = true
 		b.hybrisUp.Store(true)
-		b.mu.Unlock()
-		b.emitFairPlayReady()
-		log.Printf("[drm] RetryFairPlay: FairPlay ready via web MUT")
 	}
+	b.mu.Unlock()
+	if stopped {
+		log.Printf("[drm] RetryFairPlay: stopped while the retry ran; not marking FairPlay ready")
+		return
+	}
+	b.emitFairPlayReady()
+	log.Printf("[drm] RetryFairPlay: FairPlay ready via web MUT")
 }
 
 // Stop shuts down the native DRM backend. New calls are refused at once; calls already
@@ -598,8 +623,8 @@ func (b *adamplayBackend) Stop() error {
 
 // Running reports whether the backend is currently operational
 func (b *adamplayBackend) Running() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.st.Lock()
+	defer b.st.Unlock()
 	return b.running
 }
 

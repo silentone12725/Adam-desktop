@@ -58,6 +58,9 @@ int drm_lib_init(const drm_lib_config_t *cfg);
 /* drm_lib_abort_init — release the init lock after drm_lib_init did not return (exception barrier only). */
 void drm_lib_abort_init(void);
 
+/* drm_lib_forget_credentials — wipe the stored sign-in account (the guarded login calls it when it did not return normally). */
+void drm_lib_forget_credentials(void);
+
 /* ── DRM operations ──────────────────────────────────────────────────────────*/
 
 /* drm_lib_open_kd_ctx — acquire a FairPlay key-delivery context for

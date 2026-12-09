@@ -118,11 +118,22 @@ type DRMManager struct {
 	// player session. Called during NoteWebSession to give the backend a fresh
 	// token so it can write MUSIC_TOKEN and retry hybris FairPlay init.
 	getWebMUT func() string
+
+	beginOnce sync.Once // BeginService runs once
 }
 
-// NewDRMManager creates a DRMManager with the given backend.
-// sink receives every DRMSnapshot and forwards it to SSE.
+// NewDRMManager creates a DRMManager with the given backend and starts it: a sign-out left on disk is completed and the
+// session state is read straight away. sink receives every DRMSnapshot and forwards it to SSE.
 func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, cfg BackendConfig, policy RestartPolicy) *DRMManager {
+	m := NewDRMManagerDeferred(backend, session, sink, cfg, policy)
+	m.BeginService()
+	return m
+}
+
+// NewDRMManagerDeferred creates the manager without touching the session files: the replay of a sign-out left on disk
+// deletes the account files, so a process that does not yet own the session (another engine may be running on it) must
+// not do it. The owner calls BeginService once it holds the session lock.
+func NewDRMManagerDeferred(backend DRMBackend, session *SessionManager, sink EventSink, cfg BackendConfig, policy RestartPolicy) *DRMManager {
 	shutCtx, shutStop := context.WithCancel(context.Background())
 	m := &DRMManager{
 		backend:      backend,
@@ -141,6 +152,17 @@ func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, 
 	})
 	backend.SetAuthSource(m.auth)
 	m.setManagerState(ManagerReady)
+	return m
+}
+
+// BeginService completes a sign-out left on disk, reads the session state and starts watching backend events. It runs
+// once; later calls do nothing.
+func (m *DRMManager) BeginService() {
+	m.beginOnce.Do(m.beginService)
+}
+
+func (m *DRMManager) beginService() {
+	backend, session := m.backend, m.session
 	// Complete a sign-out left on disk (interrupted, or recorded by the main process)
 	// before reading session state, so the next start never shows a stale session.
 	// Bounded: if it does not finish in time the gate stays closed and the pass
@@ -176,7 +198,6 @@ func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, 
 	}
 	m.mu.Unlock()
 	go m.watchEvents()
-	return m
 }
 
 // ── DRMProvider implementation ────────────────────────────────────────────────

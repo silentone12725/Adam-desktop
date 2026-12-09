@@ -18,9 +18,16 @@
 #include <cstdlib>
 #include <csignal>
 #include <exception>
+#include <mutex>
+#include <pthread.h>
 
 extern "C" {
 #include "drm_lib.h"
+}
+
+extern "C" {
+void refresh_decrypt_ctx(void);
+extern pthread_mutex_t g_fp_call_mutex;
 }
 
 /* ── Thread-local recovery state ────────────────────────────────────────────*/
@@ -54,37 +61,46 @@ __attribute__((constructor)) static void install_sigabrt_handler()
     sigaction(SIGABRT, &sa, nullptr);
 }
 
-/* Own the SIGABRT slot for the duration of a guarded call (see aml_open_kd_ctx_guarded). */
-static void arm_sigabrt(struct sigaction *old_sa)
+/* Own the SIGABRT slot for the duration of a guarded call. The Go runtime re-installs its own SIGABRT handler at various
+ * points, so a one-time install at load is not enough. Guarded calls on different threads overlap (a sign-in and a key
+ * open, the recovery worker), and each used to save and restore the handler on its own: the first to finish put Go's
+ * handler back while another was still inside Android code, or left a stale one behind. The slot is therefore owned by a
+ * count: the first guarded call in installs ours and remembers what was there, the last one out puts that back. */
+static std::mutex g_sig_mu;
+static int g_sig_users = 0;
+static struct sigaction g_sig_prev;
+
+static void arm_sigabrt()
 {
-    struct sigaction sa{};
-    sa.sa_handler = sigabrt_handler;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_NODEFER;
-    sigaction(SIGABRT, &sa, old_sa);
+    std::lock_guard<std::mutex> lk(g_sig_mu);
+    if (g_sig_users++ == 0) {
+        struct sigaction sa{};
+        sa.sa_handler = sigabrt_handler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = SA_NODEFER;
+        sigaction(SIGABRT, &sa, &g_sig_prev);
+    }
+}
+
+static void disarm_sigabrt()
+{
+    std::lock_guard<std::mutex> lk(g_sig_mu);
+    if (--g_sig_users == 0)
+        sigaction(SIGABRT, &g_sig_prev, nullptr);
 }
 
 /* ── Guarded entry points ────────────────────────────────────────────────────*/
 
 extern "C" void *aml_open_kd_ctx_guarded(const char *adam, const char *uri)
 {
-    /* Reinstall our SIGABRT handler on every entry.  The Go runtime
-     * re-installs its own SIGABRT handler at various points (goroutine
-     * scheduling, GC, etc.), so a one-time constructor install is not
-     * sufficient — we must own the slot for the duration of this call. */
-    struct sigaction sa{}, old_sa{};
-    sa.sa_handler = sigabrt_handler;
-    sigemptyset(&sa.sa_mask);
-    sa.sa_flags = SA_NODEFER;
-    sigaction(SIGABRT, &sa, &old_sa);
-
     void *result = nullptr;
 
+    arm_sigabrt();
     g_recovery_valid = true;
     if (sigsetjmp(g_recovery_jmp, 1) != 0) {
         /* Jumped back from SIGABRT handler after SVError */
         g_recovery_valid = false;
-        sigaction(SIGABRT, &old_sa, nullptr);
+        disarm_sigabrt();
         fprintf(stderr, "[guard] key context: SVError escaped (Invalid CKC or FPS failure)\n");
         fflush(stderr);
         return nullptr;
@@ -101,22 +117,22 @@ extern "C" void *aml_open_kd_ctx_guarded(const char *adam, const char *uri)
     }
 
     g_recovery_valid = false;
-    sigaction(SIGABRT, &old_sa, nullptr);
+    disarm_sigabrt();
     return result;
 }
 
 extern "C" int aml_lib_login_guarded(const char *username, const char *password)
 {
     int result = -1;
-    struct sigaction old_sa{};
 
-    arm_sigabrt(&old_sa);
+    arm_sigabrt();
     g_recovery_valid = true;
     if (sigsetjmp(g_recovery_jmp, 1) != 0) {
         g_recovery_valid = false;
-        sigaction(SIGABRT, &old_sa, nullptr);
+        disarm_sigabrt();
         fprintf(stderr, "[guard] drm_lib_login: exception escaped\n");
         fflush(stderr);
+        drm_lib_forget_credentials(); /* the normal return path forgets them; this one skips it */
         return -1;
     }
 
@@ -125,26 +141,27 @@ extern "C" int aml_lib_login_guarded(const char *username, const char *password)
     } catch (const std::exception &e) {
         fprintf(stderr, "[guard] drm_lib_login exception: %s\n", e.what());
         fflush(stderr);
+        drm_lib_forget_credentials();
     } catch (...) {
         fprintf(stderr, "[guard] drm_lib_login: unknown C++ exception\n");
         fflush(stderr);
+        drm_lib_forget_credentials();
     }
 
     g_recovery_valid = false;
-    sigaction(SIGABRT, &old_sa, nullptr);
+    disarm_sigabrt();
     return result;
 }
 
 extern "C" int aml_lib_init_guarded(const drm_lib_config_t *cfg)
 {
     int result = -1;
-    struct sigaction old_sa{};
 
-    arm_sigabrt(&old_sa);
+    arm_sigabrt();
     g_recovery_valid = true;
     if (sigsetjmp(g_recovery_jmp, 1) != 0) {
         g_recovery_valid = false;
-        sigaction(SIGABRT, &old_sa, nullptr);
+        disarm_sigabrt();
         fprintf(stderr, "[guard] drm_lib_init: SVError escaped\n");
         fflush(stderr);
         drm_lib_abort_init();
@@ -164,8 +181,41 @@ extern "C" int aml_lib_init_guarded(const drm_lib_config_t *cfg)
     }
 
     g_recovery_valid = false;
-    sigaction(SIGABRT, &old_sa, nullptr);
+    disarm_sigabrt();
     return result;
+}
+
+/* The recovery worker's lease refresh runs the same Apple code as a key open (requestLease, getKdContext) and its
+ * failure mode is the same: an SVError that escapes as SIGABRT. Unguarded, that aborts the whole engine on the worker
+ * thread, which is exactly when Apple rejects a new lease and the design expects to retry. refresh_decrypt_ctx holds
+ * g_fp_call_mutex across the call, so a recovered abort releases it here. */
+extern "C" void aml_refresh_decrypt_ctx_guarded(void)
+{
+    arm_sigabrt();
+    g_recovery_valid = true;
+    if (sigsetjmp(g_recovery_jmp, 1) != 0) {
+        g_recovery_valid = false;
+        disarm_sigabrt();
+        fprintf(stderr, "[guard] refresh_decrypt_ctx: SVError escaped; the recovery worker will retry\n");
+        fflush(stderr);
+        pthread_mutex_unlock(&g_fp_call_mutex);
+        return;
+    }
+
+    try {
+        refresh_decrypt_ctx();
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] refresh_decrypt_ctx exception: %s\n", e.what());
+        fflush(stderr);
+        pthread_mutex_unlock(&g_fp_call_mutex);
+    } catch (...) {
+        fprintf(stderr, "[guard] refresh_decrypt_ctx: unknown C++ exception\n");
+        fflush(stderr);
+        pthread_mutex_unlock(&g_fp_call_mutex);
+    }
+
+    g_recovery_valid = false;
+    disarm_sigabrt();
 }
 #else
 
@@ -194,7 +244,21 @@ extern "C" int aml_lib_login_guarded(const char *username, const char *password)
     } catch (...) {
         fprintf(stderr, "[guard] drm_lib_login: unknown C++ exception\n");
     }
+    drm_lib_forget_credentials(); /* the normal return path forgets them; an exception skips it */
     return -1;
+}
+
+extern "C" void aml_refresh_decrypt_ctx_guarded(void)
+{
+    try {
+        refresh_decrypt_ctx();
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] refresh_decrypt_ctx exception: %s\n", e.what());
+        pthread_mutex_unlock(&g_fp_call_mutex);
+    } catch (...) {
+        fprintf(stderr, "[guard] refresh_decrypt_ctx: unknown C++ exception\n");
+        pthread_mutex_unlock(&g_fp_call_mutex);
+    }
 }
 
 extern "C" int aml_lib_init_guarded(const drm_lib_config_t *cfg)

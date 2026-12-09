@@ -85,6 +85,10 @@ int drm_init(const struct drm_config *cfg)
     return 0;
 }
 
+/* Set by the FairPlay layer, which this file must not link against (its unit test builds it alone): run when the session
+ * ends, so work done for that session (lease recovery) stops with it. */
+void (*g_drm_shutdown_hook)(void) = NULL;
+
 void drm_shutdown(void)
 {
     pthread_mutex_lock(&g_init_lock);
@@ -93,6 +97,8 @@ void drm_shutdown(void)
     g_state_cb = NULL;
     g_state_ud = NULL;
     pthread_mutex_unlock(&g_init_lock);
+    if (g_drm_shutdown_hook)
+        g_drm_shutdown_hook();
 }
 
 /* ── drm_get_account ──────────────────────────────────────────────────────── */
@@ -130,6 +136,11 @@ char *drm_get_account(void)
     char mt_path[4096], sf_path[4096];
 
     pthread_mutex_lock(&g_init_lock);
+    /* Before init or after shutdown there is no base directory: an empty one would make these "/MUSIC_TOKEN". */
+    if (!g_initialized || g_base_dir[0] == '\0') {
+        pthread_mutex_unlock(&g_init_lock);
+        return NULL;
+    }
     /* A path that does not fit would be cut short and read the wrong file: refuse it. */
     int mt_n = snprintf(mt_path, sizeof(mt_path), "%s/MUSIC_TOKEN", g_base_dir);
     int sf_n = snprintf(sf_path, sizeof(sf_path), "%s/STOREFRONT_ID", g_base_dir);
