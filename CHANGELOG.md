@@ -2,8 +2,8 @@
 
 All notable changes to Adam (formerly Apple Music Linux), from the first release. The format follows Keep a
 Changelog, and releases are numbered MAJOR.MINOR.PATCH (the early ones were published as
-pre-releases). Narrative release notes for 1.4.0, 1.5.0 and 1.6.0 are in releases/; earlier ones are on
-the project's Releases page.
+pre-releases). Each release has short notes in releases/ and on the project's Releases page; this file holds
+everything that changed.
 
 ## 1.6.0 - 2026-12-09
 
@@ -11,9 +11,9 @@ the project's Releases page.
 - **Lossless on Windows.** The Windows installer now includes the lossless (ALAC) and FairPlay runtime, with the same Apple Account sign-in as Linux. A sideloadable **MSIX** package is published beside it.
 - **Device identity.** Choose which Android device Apple sees at sign-in, save up to ten identities, and export or import them as encrypted files.
 - **Sign-in that explains itself.** Apple's refusals now say why (wrong password, locked account, terms to accept, wrong code), a wrong-password dialog no longer gets stuck, and "Can't get to your devices?" can send the code by text or call.
-- **Your data, your call.** Optional usage statistics (off until you answer; exactly what is sent is listed below), Settings → Your data → **Delete all Adam data**, an uninstaller that can remove your data, and a rolling log with tokens and paths removed.
+- **Your data, your call.** Optional usage statistics (off until you answer; exactly what is sent is listed in the README), Settings → Your data → **Delete all Adam data**, an uninstaller that can remove your data, and a rolling log with tokens and paths removed.
 - **Faster, steadier.** The window opens sooner, Windows' first launch no longer stalls on VLC, clicks made while the page starts are replayed, and every exit path (including a hard kill) shuts the engine down cleanly.
-- **Hardened.** The engine's certificate is pinned and name-constrained, your Apple token no longer follows redirects to other hosts, the page can no longer read or write your sign-in secrets, and four audits of the engine, app and native library are fixed (listed below).
+- **Hardened.** The engine's certificate is pinned and name-constrained, your Apple token no longer follows redirects to other hosts, the page can no longer read or write your sign-in secrets, and four audits of the engine, app and native library are fixed.
 - **Linux packages carry their dependencies.** OpenSSL 3 and `libidn` ship with Adam, and a missing system library is named instead of "Failed to fetch".
 - **Up Next history**, a new **Blue** theme preset, **launch at login** on every Linux session, and a **Downloads** folder chooser that works on any drive.
 
