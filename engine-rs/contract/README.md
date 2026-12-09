@@ -56,6 +56,9 @@ Approved by the user on 2026-12-08, and the reason each stays:
   a 416. Go answers 416 to the first and a malformed 206 to the second.
 * **`Vary: Origin`** is added to every response that carries the CORS headers (Go sends none).
 * **`next` links** from the catalog must be API paths, and library-playlist paging stops after 200 pages.
+* **Resumable downloads (Rust only):** a cache download cut off after a checkpoint leaves `<file>.tmp` and `<file>.tmp.resume`
+  (good byte count, then the resume state) and the next play carries on from there; start-up and shutdown keep a partial whose
+  note the file backs and remove the rest. Go removes every `.tmp`. Compare the profiles of a run that is not cut off.
 * The Go engine built without cgo has no libvlc and no DRM layer; always compare against the cgo build (`-tags adamplay_backend`).
 
 The Rust side of the head rules is `crates/server/src/headguard.rs` (`GoHeadGuard`): hyper refuses malformed heads before any

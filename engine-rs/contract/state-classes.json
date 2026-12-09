@@ -131,7 +131,13 @@
   {
    "glob": "cache/adam/playback/*.tmp",
    "class": "must_be_absent",
-   "reason": "an unfinished cache download must not survive a clean shutdown",
+   "reason": "an unfinished cache download must not survive a clean shutdown, unless it has a resume note (Rust only, see below)",
+   "may_be_unused": true
+  },
+  {
+   "glob": "cache/adam/playback/*.tmp.resume",
+   "class": "excluded",
+   "reason": "Rust only: the note beside a cut-off download that can be resumed (good byte count and state); Go has none",
    "may_be_unused": true
   },
   {
