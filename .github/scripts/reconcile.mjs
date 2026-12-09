@@ -222,9 +222,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (!repo || !process.env.GH_TOKEN) { console.error('GITHUB_REPOSITORY and GH_TOKEN are required'); process.exit(2); }
     let manifest = { tags: {} };
     try { manifest = JSON.parse(readFileSync('.github/release-tags.json', 'utf8')); } catch { /* no manifest: no release is trusted */ }
-    const result = await reconcile({ client: createClient({ repo }), git: createGit(process.cwd()), manifest, dryRun: process.argv.includes('--dry-run'), log: console.log });
+    const client = createClient({ repo });
+    const result = await reconcile({ client, git: createGit(process.cwd()), manifest, dryRun: process.argv.includes('--dry-run'), log: console.log });
     const lines = ['## Adam issue tracker', '', `Actions: ${result.actions.length}${result.aborted ? ' (aborted)' : ''}`, ...result.actions.map((a) => `- ${a}`), '', ...result.summary.map((s) => `- ${s}`), ...result.errors.map((e) => `- ERROR ${e}`)];
     console.log(lines.join('\n'));
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
-    process.exit(result.aborted || result.errors.length ? 1 : 0);
+    const failed = result.aborted || result.errors.length > 0;
+    // GitHub's own errors, the network and rate limits are not ours to fix, and the next run (every 3 hours, or the next event)
+    // reconciles everything again: say so, but do not fail the run. A real error still does.
+    if (failed && client.onlyTransientFailures()) {
+        console.log('::warning::GitHub API errors that were not ours (retried, still failing); nothing was changed that should not have been, and the next run will reconcile again.');
+        process.exit(0);
+    }
+    process.exit(failed ? 1 : 0);
 }

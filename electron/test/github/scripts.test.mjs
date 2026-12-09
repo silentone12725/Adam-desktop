@@ -121,3 +121,41 @@ test('record-release-tag: refuses a commit that is not on main, an ambiguous ref
         assert.equal(incomparable.status, 1); assert.match(incomparable.stderr, /not comparable/);
     } finally { t.done(); }
 });
+
+// ── a failure that is not ours must not fail the run ─────────────────────────────────────────────────────────────────
+import { createClient, isTransient } from '../../../.github/scripts/github-client.mjs';
+
+test('isTransient: network trouble, GitHub 5xx and rate limits are transient; our own mistakes are not', () => {
+    for (const [s, m] of [[0, 'dial tcp: i/o timeout'], [0, 'read: connection reset by peer'], [502, 'HTTP 502'], [503, ''], [429, ''], [408, ''], [403, 'API rate limit exceeded'], [403, 'You have exceeded a secondary rate limit']]) {
+        assert.equal(isTransient(s, m), true, `${s} ${m}`);
+    }
+    for (const [s, m] of [[404, 'Not Found'], [422, 'Validation Failed'], [401, 'Bad credentials'], [403, 'Resource not accessible by integration'], [0, 'gh: command not found'], [0, 'Unexpected token < in JSON']]) {
+        assert.equal(isTransient(s, m), false, `${s} ${m}`);
+    }
+});
+
+test('the client retries a transient failure, and reports whether only such failures remain', () => {
+    const calls = [];
+    const err = (m) => Object.assign(new Error(m), { stderr: m });
+    const script = [err('HTTP 502: Bad Gateway'), err('HTTP 502: Bad Gateway'), JSON.stringify({ ok: 1 })];
+    const c = createClient({ repo: 'o/r', run: () => { calls.push(1); const r = script.shift(); if (r instanceof Error) throw r; return r; }, sleep: () => {} });
+    assert.deepEqual(c.get('/x').data, { ok: 1 });
+    assert.equal(calls.length, 3);
+    assert.equal(c.onlyTransientFailures(), false, 'nothing failed in the end');
+
+    const down = createClient({ repo: 'o/r', run: () => { throw err('HTTP 503: unavailable'); }, sleep: () => {} });
+    assert.equal(down.get('/x').ok, false);
+    assert.equal(down.onlyTransientFailures(), true);
+
+    const mine = createClient({ repo: 'o/r', run: () => { throw err('HTTP 404: Not Found'); }, sleep: () => {} });
+    let tries = 0;
+    const counted = createClient({ repo: 'o/r', run: () => { tries++; throw err('HTTP 404: Not Found'); }, sleep: () => {} });
+    counted.get('/x');
+    assert.equal(tries, 1, 'a permanent error is not retried');
+    mine.get('/x');
+    assert.equal(mine.onlyTransientFailures(), false);
+    // A permanent failure anywhere keeps the run red even if others were transient.
+    const mixed = createClient({ repo: 'o/r', run: (_c, a) => { throw err(a.at(-1).includes('/a') ? 'HTTP 503' : 'HTTP 404'); }, sleep: () => {} });
+    mixed.get('/a'); mixed.get('/b');
+    assert.equal(mixed.onlyTransientFailures(), false);
+});
