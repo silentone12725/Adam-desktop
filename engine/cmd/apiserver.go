@@ -967,6 +967,8 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.Header().Set("Access-Control-Allow-Origin", "https://music.apple.com")
 	}
+	// The allowed origin depends on the request's, so a cache must not hand one origin's answer to another.
+	w.Header().Add("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control, X-Adam-Identity-Token")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Type, Content-Length")

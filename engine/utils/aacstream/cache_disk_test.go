@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -329,4 +330,46 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("condition not met in time")
+}
+
+// A consumer that stops reading must not let the whole track pile up in memory: only `concurrency` segments are
+// ever fetched ahead of what has been written.
+func TestDownloadSegmentsParallelFetchesNoMoreThanItsWindowAhead(t *testing.T) {
+	var fetched atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched.Add(1)
+		fmt.Fprint(w, "x-", r.URL.Path)
+	}))
+	defer srv.Close()
+	var urls []string
+	for i := 0; i < 12; i++ {
+		urls = append(urls, fmt.Sprintf("%s/win-seg%d", srv.URL, i))
+	}
+	release := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- DownloadSegmentsParallel(context.Background(), urls, &blockingWriter{release: release}, 3)
+	}()
+	time.Sleep(300 * time.Millisecond) // the writer is blocked on segment 0
+	if n := fetched.Load(); n > 3 {
+		t.Errorf("%d segments fetched while nothing was consumed, want at most 3", n)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n := fetched.Load(); n != 12 {
+		t.Errorf("fetched %d of 12", n)
+	}
+}
+
+// blockingWriter blocks its first write until released.
+type blockingWriter struct {
+	release chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingWriter) Write(p []byte) (int, error) {
+	b.once.Do(func() { <-b.release })
+	return len(p), nil
 }

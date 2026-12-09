@@ -38,7 +38,7 @@ import { acrylicBackend, normalizeAcrylic, acrylicOverlayScript } from './acryli
 import https from 'https';
 import { autoAuthenticate } from './drm-autoauth.mjs';
 import { sealLocal, openLocal } from './local-secret.mjs';
-import { fetchFairPlayLibs } from './fairplay-fetch.mjs';
+import { fetchFairPlayLibs, fairPlayLibsComplete } from './fairplay-fetch.mjs';
 import { setCompositionBackdrop, setNativeCaptionDrag, removeCompositionBackdrop } from './composition-backdrop.mjs';
 import { cleanZoom, cleanBgBlur } from './src/engine/view-limits.js';
 import { cleanBlur, cleanGlassOpacity, artNavAlpha } from './src/engine/sidebar-glass.js';
@@ -88,7 +88,12 @@ app.setPath('userData', path.join(CONFIG_DIR, 'electron-session'));
 app.commandLine.appendSwitch('disk-cache-size', String(256 * 1024 * 1024));
 
 function loadPrefs() {
-    try { return JSON.parse(readFile(PREF_FILE, 'utf8')); } catch { return {}; }
+    try { return JSON.parse(readFile(PREF_FILE, 'utf8')); } catch (e) {
+        // A missing file is a fresh install. Anything else (a locked or corrupt file) is kept once beside the original,
+        // because the next save writes a file holding only what that save changed.
+        if (e?.code !== 'ENOENT') { try { if (!existsSync(`${PREF_FILE}.unreadable`)) copyFileSync(PREF_FILE, `${PREF_FILE}.unreadable`); } catch { /* nothing to keep */ } }
+        return {};
+    }
 }
 function savePrefs(p) {
     ensurePrivateDir(CONFIG_DIR);
@@ -533,7 +538,7 @@ function ensureFairPlayLibs() {
     if (!app.isPackaged) return;
     if (IS_WIN) return ensureFairPlayLibsWindows();
     if (!IS_LINUX) return;
-    if (existsSync(path.join(FAIRPLAY_LIB64, 'libandroidappmusic.so'))) return;
+    if (fairPlayLibsComplete(path.join(process.resourcesPath, 'fairplay-libs.lock'), FAIRPLAY_LIB64)) return;
     const script = path.join(process.resourcesPath, 'fetch-fairplay-libs.sh');
     if (!existsSync(script)) return;
     console.log('[Adam] Downloading the FairPlay libraries for lossless playback...');
@@ -555,7 +560,7 @@ function ensureFairPlayLibs() {
 function ensureFairPlayLibsWindows() {
     const res = process.resourcesPath;
     if (!existsSync(path.join(res, 'libdrm_client.dll'))) return;
-    if (['libandroidappmusic.so', 'libdl.so'].every(n => existsSync(path.join(FAIRPLAY_LIB64, n)))) return;
+    if (fairPlayLibsComplete(path.join(res, 'fairplay-libs.lock'), FAIRPLAY_LIB64)) return;
     console.log('[Adam] Downloading the FairPlay libraries for lossless playback...');
     fetchFairPlayLibs({
         lockPath: path.join(res, 'fairplay-libs.lock'), stubsDir: path.join(res, 'android-stubs'),
@@ -1014,7 +1019,8 @@ function createWindow() {
         },
     });
 
-    if (_acrylicBackend && IS_WIN) setNativeCaptionDrag(win);
+    // The backdrop DLL or koffi can fail to load on some Windows builds: the window must still open, just without it.
+    if (_acrylicBackend && IS_WIN) { try { setNativeCaptionDrag(win); } catch (e) { console.warn('[Adam] native caption drag unavailable:', e?.message || e); } }
     if (_acrylicBackend) _applyAcrylic();
 
     win.on('page-title-updated', (e) => e.preventDefault());
@@ -1555,6 +1561,12 @@ function createWindow() {
         event.preventDefault();
         if (_httpsHost(url)) shell.openExternal(url).catch(() => {});
     });
+    // will-navigate does not fire for a server redirect: an open redirect on an Apple URL would otherwise take this
+    // window, with its session, to another site.
+    win.webContents.on('will-redirect', (event, url) => {
+        if (_navigationAllowed(url)) return;
+        event.preventDefault();
+    });
 
     // While something plays, Apple's page asks before it is left (beforeunload). Electron has no dialog for that,
     // so without this handler it silently refuses every load Adam starts itself: an opened link, a reload, a retry.
@@ -1895,7 +1907,8 @@ ipcMain.on = (channel, fn) => _ipcOn(channel, (event, ...args) => {
         console.warn(`[Adam] refused IPC message ${channel} from ${event.senderFrame?.url || 'unknown'}`);
         return;
     }
-    fn(event, ...args);
+    // A throw here (a prefs write failing on a full disk, say) would reach uncaughtException and end the app.
+    try { fn(event, ...args); } catch (e) { console.error(`[Adam] IPC message ${channel} failed:`, e?.message || e); }
 });
 
 // Argument checks for the handlers a page can reach: a compromised page must not be able to

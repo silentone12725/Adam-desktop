@@ -355,6 +355,21 @@ func TestIdentityTokenRotatesButTheLastOneStillWorks(t *testing.T) {
 	}
 }
 
+// Nobody asking for a new token must not leave the old one valid forever.
+func TestIdentityTokenLapsesWithoutARenewal(t *testing.T) {
+	var a identityAPI
+	tok := a.token()
+	a.mu.Lock()
+	a.issued = time.Now().Add(-2*identityTokenTTL - time.Second)
+	a.mu.Unlock()
+	if a.valid(tok) {
+		t.Fatal("a token two periods past its issue must be refused even if no new one was requested")
+	}
+	if a.valid("") {
+		t.Fatal("empty token")
+	}
+}
+
 func TestIdentityFailuresNeverEchoInternalDetail(t *testing.T) {
 	r := newIdentityRig(t)
 	st, _ := r.state()

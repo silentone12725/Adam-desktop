@@ -190,6 +190,9 @@ func (p *DirectPlan) mapFragments(ctx context.Context, rng rangeReader, ts uint6
 		} else {
 			break
 		}
+		if moofSize < 0 || mdatSize < 0 || mdatSize > total-off || moofSize > total-off-mdatSize {
+			return fmt.Errorf("%w: fragment sizes run past the file", ErrDirectUnsupported)
+		}
 		off += moofSize + mdatSize
 		if off >= total {
 			break

@@ -386,12 +386,30 @@ func (s *Store) save() {
 	}
 	// Write-then-rename so a crash mid-save never leaves a truncated library.enc.
 	tmp := s.encPath + ".tmp"
-	if err := os.WriteFile(tmp, enc, 0o600); err != nil {
+	if err := writeFileSync(tmp, enc, 0o600); err != nil {
 		log.Printf("[library] save write: %v", err)
+		os.Remove(tmp)
 		return
 	}
 	if err := os.Rename(tmp, s.encPath); err != nil {
 		os.Remove(tmp)
 		log.Printf("[library] save rename: %v", err)
 	}
+}
+
+// writeFileSync writes and fsyncs, so a power loss after the rename cannot leave an empty file under the final name.
+func writeFileSync(path string, data []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }

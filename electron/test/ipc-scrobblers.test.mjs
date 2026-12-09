@@ -96,6 +96,17 @@ test('the authorize window only allows popups to last.fm and the two sign-in pro
     assert.equal(fake.BrowserWindow.instances[0].loaded.length, 2);
 });
 
+test('the authorize window denies every permission request', async () => {
+    Object.assign(store, { lastfm_api_key: 'KEY', lastfm_secret: 'SEC' });
+    responder = () => ({ token: 'T' });
+    await fake.ipc.call('lastfm:auth');
+    const sess = fake.BrowserWindow.instances.at(-1).webContents.session;
+    assert.equal(sess.permissionHandlers.length, 1);
+    let granted = null;
+    sess.permissionHandlers[0]({}, 'media', ok => { granted = ok; });
+    assert.equal(granted, false);
+});
+
 test('lastfm:auth reports Last.fm errors and network failures without throwing', async () => {
     Object.assign(store, { lastfm_api_key: 'KEY', lastfm_secret: 'SEC' });
     responder = () => ({ message: 'Invalid API key' });

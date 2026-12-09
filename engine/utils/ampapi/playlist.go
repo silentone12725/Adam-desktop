@@ -128,7 +128,16 @@ func GetLibraryPlaylistTracksContext(ctx context.Context, id, language, token, m
 
 	out := &LibraryPlaylistTrackResp{}
 	next := baseURL
-	for next != "" {
+	seen := map[string]bool{}
+	for pages := 0; next != ""; pages++ {
+		// A looping or endless "next" must end, and a link to another host must not receive the user's tokens.
+		if pages >= maxTrackPages || seen[next] {
+			return nil, fmt.Errorf("library playlist %s: pagination does not end", id)
+		}
+		seen[next] = true
+		if u, perr := url.Parse(next); perr != nil || u.Scheme != "https" || u.Host != "amp-api.music.apple.com" {
+			return nil, fmt.Errorf("library playlist %s: next link leaves the Apple Music API", id)
+		}
 		resp, err := fetch(next)
 		if err != nil {
 			return nil, err

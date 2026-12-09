@@ -174,11 +174,32 @@ HEADER_BYTES=$(head -n "$SENTINEL_LINE" "$0" | wc -c)
 PAYLOAD_START=$((HEADER_BYTES + 1))
 
 echo "Installing Adam $VERSION..."
-mkdir -p "$INSTALL_DIR"
 
-tail -c +"$PAYLOAD_START" "$0" \
-    | zstd -d --long=31 -q \
-    | tar -x --strip-components=1 -C "$INSTALL_DIR"
+# Extract beside the install and swap it in only when every step succeeded: a truncated download must not leave a
+# half-written install that the next run calls "already installed", and files of the version being replaced (outside-asar
+# bundles the app prefers, for one) must not survive into the new one. Plain sh has no pipefail, so each stage is its own
+# command with its own status.
+STAGE="$INSTALL_DIR.new.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" || { echo "Error: cannot create $STAGE"; exit 1; }
+if ! tail -c +"$PAYLOAD_START" "$0" | zstd -d --long=31 -q > "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (decompression failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+if ! tar -x --strip-components=1 -C "$STAGE" -f "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (extraction failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+rm -f "$STAGE.tar"
+if [ ! -x "$STAGE/adam" ]; then
+    echo "Error: the installer did not contain the Adam program. Download it again."
+    rm -rf "$STAGE"
+    exit 1
+fi
+rm -rf "$INSTALL_DIR"
+mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
 
 # ── permissions ───────────────────────────────────────────────────────────────
 chmod +x \
@@ -230,7 +251,7 @@ cat > "$DESKTOP_DIR/adam.desktop" <<EOF
 Name=Adam
 GenericName=Music Player
 Comment=Apple Music desktop client for Linux and Windows
-Exec=$BIN_DIR/adam %u
+Exec="$BIN_DIR/adam" %u
 Icon=$APP_ICON
 Type=Application
 Categories=AudioVideo;Music;Network;
