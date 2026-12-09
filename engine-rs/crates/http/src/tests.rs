@@ -253,3 +253,113 @@ fn a_307_keeps_the_post() {
         ("POST".to_string(), "POST".to_string())
     );
 }
+
+// ── ranged downloads ──
+
+/// A server that answers `GET /file` with `body`: only the asked range (206) when it honours `Range`, the whole file (200) when
+/// it does not. The `Range` headers it received are recorded.
+fn range_server(body: Vec<u8>, honour: bool) -> (String, Arc<Mutex<Vec<String>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let ranges: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = ranges.clone();
+    std::thread::spawn(move || {
+        for conn in l.incoming() {
+            let Ok(mut conn) = conn else { continue };
+            let (body, seen) = (body.clone(), seen.clone());
+            std::thread::spawn(move || {
+                let mut r = BufReader::new(conn.try_clone().unwrap());
+                let mut range = String::new();
+                loop {
+                    let mut h = String::new();
+                    if r.read_line(&mut h).unwrap_or(0) <= 2 {
+                        break;
+                    }
+                    if let Some(v) = h
+                        .trim_end()
+                        .strip_prefix("Range: ")
+                        .or_else(|| h.trim_end().strip_prefix("range: "))
+                    {
+                        range = v.to_owned();
+                    }
+                }
+                seen.lock().unwrap().push(range.clone());
+                let (status, slice) = match range.strip_prefix("bytes=").filter(|_| honour) {
+                    Some(spec) => {
+                        let (a, b) = spec.split_once('-').unwrap();
+                        let start: usize = a.parse().unwrap();
+                        let end: usize = b.parse().map_or(body.len() - 1, |e: usize| e.min(body.len() - 1));
+                        ("206 Partial Content", body[start..=end].to_vec())
+                    }
+                    None => ("200 OK", body.clone()),
+                };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    slice.len()
+                );
+                let _ = conn.write_all(head.as_bytes());
+                let _ = conn.write_all(&slice);
+            });
+        }
+    });
+    (format!("http://{addr}/file"), ranges)
+}
+
+fn read_stream(r: StreamResponse) -> Vec<u8> {
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut { r.body }, &mut out).unwrap();
+    out
+}
+
+fn file() -> Vec<u8> {
+    (0..=255u8).cycle().take(1000).collect()
+}
+
+#[test]
+fn a_range_is_asked_for_and_a_server_that_honours_it_sends_only_that() {
+    let (url, ranges) = range_server(file(), true);
+    let c = Client::new(Duration::from_secs(10));
+    let ctx = Context::background();
+    let r = c.get_stream_range(&ctx, &url, 100, None).unwrap();
+    assert_eq!((r.status, r.content_length), (206, Some(900)));
+    assert_eq!(read_stream(r), file()[100..]);
+    let r = c.get_stream_range(&ctx, &url, 100, Some(199)).unwrap();
+    assert_eq!(read_stream(r), file()[100..200]);
+    assert_eq!(*ranges.lock().unwrap(), ["bytes=100-", "bytes=100-199"]);
+}
+
+#[test]
+fn a_server_that_ignores_the_range_gets_the_same_result_by_dropping_the_start() {
+    let (url, _) = range_server(file(), false);
+    let c = Client::new(Duration::from_secs(10));
+    let ctx = Context::background();
+    let r = c.get_stream_range(&ctx, &url, 300, None).unwrap();
+    assert_eq!((r.status, r.content_length), (206, Some(700)));
+    assert_eq!(read_stream(r), file()[300..]);
+    let r = c.get_stream_range(&ctx, &url, 300, Some(399)).unwrap();
+    assert_eq!((r.status, r.content_length), (206, Some(100)));
+    assert_eq!(read_stream(r), file()[300..400]);
+}
+
+#[test]
+fn the_default_range_method_works_over_any_stream() {
+    struct Whole(Vec<u8>);
+    impl HttpStream for Whole {
+        fn get_stream(&self, _: &Context, _: &str) -> anyhow::Result<StreamResponse> {
+            Ok(StreamResponse {
+                status: 200,
+                content_length: Some(self.0.len() as u64),
+                headers: Vec::new(),
+                body: Box::new(std::io::Cursor::new(self.0.clone())),
+            })
+        }
+    }
+    let w = Whole(file());
+    let ctx = Context::background();
+    let r = w.get_stream_range(&ctx, "x", 990, None).unwrap();
+    assert_eq!((r.status, r.content_length), (206, Some(10)));
+    assert_eq!(read_stream(r), file()[990..]);
+    assert_eq!(read_stream(w.get_stream_range(&ctx, "x", 0, Some(0)).unwrap()), vec![0]);
+    // Past the end: nothing, not an error.
+    assert!(read_stream(w.get_stream_range(&ctx, "x", 5000, None).unwrap()).is_empty());
+}

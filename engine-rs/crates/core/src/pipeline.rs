@@ -84,6 +84,57 @@ pub trait Source: Send + Sync {
     fn as_url(&self) -> Option<&dyn UrlSource> {
         None
     }
+    /// Reached when a download that was cut off can be taken up again where it stopped.
+    fn as_resumable(&self) -> Option<&dyn ResumableSource> {
+        None
+    }
+}
+
+/// Where a download that writes a fragmented MP4 can be taken up again: after a whole fragment, with everything needed to carry
+/// on as if it had never stopped (the bytes that follow must be the same as in an uninterrupted run).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ResumePoint {
+    /// Fragments written in full.
+    pub fragments: u64,
+    /// Bytes written to the output (the init segment and those fragments).
+    pub out_bytes: u64,
+    /// Where the next fragment starts in the source file.
+    pub source_offset: u64,
+    /// Where the init segment ends in the source file (the first fragment starts here).
+    pub init_end: u64,
+    /// The decode time the written fragments cover: the running total the next fragment's time stamp is built on.
+    pub accumulated_tfdt: u64,
+    /// The length of the source file; 0 when it was not known.
+    pub source_len: u64,
+    /// Identifies the source file and its keys, so a point made for one file is never applied to another.
+    pub fingerprint: String,
+}
+
+/// A resume point does not belong to the source it was given: the file or its keys are not the ones it was made for. Nothing has
+/// been written when this is returned, so the caller starts again from the beginning.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumeRefused(pub String);
+
+impl std::fmt::Display for ResumeRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot resume: {}", self.0)
+    }
+}
+
+impl std::error::Error for ResumeRefused {}
+
+/// A source whose output can be resumed after a failure.
+pub trait ResumableSource: Source {
+    /// Streams as [`Source::stream`] does, calling `progress` with the point after each fragment once it is fully written. With
+    /// `from`, takes up where that point left off and writes only what follows it. Returns [`ResumeRefused`], before writing
+    /// anything, when `from` is not for this source.
+    fn stream_resumable(
+        &self,
+        ctx: &Context,
+        w: &mut dyn Write,
+        from: Option<&ResumePoint>,
+        progress: &mut dyn FnMut(&ResumePoint),
+    ) -> Result<()>;
 }
 
 /// A source that can produce a new source starting at an approximate time offset. Seeking is
