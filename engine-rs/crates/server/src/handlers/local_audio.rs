@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_file_in_the_music_folder_resolves() {
         let (_d, music, _) = tree();
-        let got = resolve(music.join("a/x.m4a").to_str().unwrap(), &[music.clone()]).unwrap();
+        let got = resolve(music.join("a/x.m4a").to_str().unwrap(), std::slice::from_ref(&music)).unwrap();
         assert!(got.ends_with("a/x.m4a"));
     }
 
@@ -302,9 +302,9 @@ mod tests {
     fn bad_paths_are_told_apart() {
         let (_d, music, _) = tree();
         assert_eq!(resolve("", &[]).unwrap_err().0, 400);
-        assert_eq!(resolve("rel/x.m4a", &[music.clone()]).unwrap_err().0, 400);
+        assert_eq!(resolve("rel/x.m4a", std::slice::from_ref(&music)).unwrap_err().0, 400);
         assert_eq!(
-            resolve(music.join("none.m4a").to_str().unwrap(), &[music.clone()])
+            resolve(music.join("none.m4a").to_str().unwrap(), std::slice::from_ref(&music))
                 .unwrap_err()
                 .0,
             404
