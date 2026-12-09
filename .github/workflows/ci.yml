@@ -2,7 +2,12 @@ name: CI
 
 # Unfinished work is skipped: draft pull requests, pull requests titled "[WIP] ..." or "WIP: ...", and pushes whose
 # message contains "[wip]". Mark the draft ready for review (or drop the WIP from the title) and CI runs. A commit
-# message containing "[skip ci]" is skipped by GitHub itself. The Windows build is manual (see the windows job).
+# message containing "[skip ci]" is skipped by GitHub itself.
+#
+# A red run means something needs a person: a failing check or test. Steps that only fetch packages are retried (a mirror
+# hiccup is not a finding), and a stuck step is cut off by its timeout instead of hanging for six hours. The Windows
+# build of the Go engine is made on the maintainer's Windows machine (the MSYS2 runner image moves to new OpenSSL versions
+# faster than the DRM library follows, so a runner job would fail for reasons unrelated to the change).
 on:
   push:
     branches: [main]
@@ -17,6 +22,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_NET_RETRY: 10 # crates.io hiccups are not findings
+
 jobs:
   engine:
     name: Go engine
@@ -24,6 +32,7 @@ jobs:
       ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
       && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: engine
@@ -36,13 +45,22 @@ jobs:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
       - name: Install libvlc headers
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry sudo apt-get update
+          retry sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base
       # Generated files (protoc output) are left as generated: gofmt's alignment changes between Go releases.
       - name: gofmt
         run: test -z "$(gofmt -s -l $(git ls-files '*.go' | xargs grep -L '^// Code generated .* DO NOT EDIT\.$') | tee /dev/stderr)"
       - run: go vet ./...
+      # The download is retried; the analysis itself is not (a finding is a finding).
+      - name: Install staticcheck
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
       - name: staticcheck
-        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+        run: |
+          "$(go env GOPATH)/bin/staticcheck" ./...
       - run: go test ./...
 
   engine-rs:
@@ -51,6 +69,7 @@ jobs:
       ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
       && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: engine-rs
@@ -93,6 +112,7 @@ jobs:
       ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
       && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
     runs-on: windows-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: engine-rs
@@ -124,6 +144,7 @@ jobs:
   engine-rs-supply-chain:
     name: Rust engine (advisories, licences, sources)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -135,6 +156,7 @@ jobs:
   engine-rs-sanitizers:
     name: Rust engine (AddressSanitizer on the FFI wrappers)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: engine-rs
@@ -142,7 +164,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: false
-      - run: rustup toolchain install nightly --profile minimal
+      - name: Install the nightly toolchain
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry rustup toolchain install nightly --profile minimal
       # The crates that hold every `unsafe` block, run against their fake C libraries under AddressSanitizer. Leak detection is
       # off: a test deliberately leaks the loaded library, as the engine does. (miri cannot run these: it has no dlopen.)
       - name: AddressSanitizer
@@ -157,6 +182,7 @@ jobs:
       ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
       && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: electron
@@ -169,7 +195,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: electron/package-lock.json
-      - run: npm ci --ignore-scripts
+      - name: Install dependencies
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry npm ci --ignore-scripts
       - run: npm run lint
       - name: No key, certificate password or secret file is tracked
         run: sh ../scripts/check-secrets.sh
@@ -185,13 +214,15 @@ jobs:
       ${{ !(github.event_name == 'pull_request' && (github.event.pull_request.draft || contains(github.event.pull_request.title, '[WIP]') || startsWith(github.event.pull_request.title, 'WIP:')))
       && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[wip]')) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: false
       - name: clang-format (same version as .clang-format was applied with)
         run: |
-          pip install --user clang-format==23.1.1
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry pip install --user clang-format==23.1.1
           export PATH="$HOME/.local/bin:$PATH"
           clang-format --version
           make -C drm format-check
@@ -200,40 +231,3 @@ jobs:
           for f in scripts/*.sh electron/build.sh; do
             case "$(head -1 "$f")" in *bash*) bash -n "$f" ;; *) sh -n "$f" ;; esac
           done
-
-  windows:
-    name: Windows build
-    # Manual only (Actions tab > CI > Run workflow): the Windows DRM runtime is not released yet.
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          lfs: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        id: msys2
-        with:
-          msystem: UCRT64
-          path-type: inherit
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-openssl
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: engine/go.mod
-          cache-dependency-path: engine/go.sum
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-      - name: Install VLC
-        run: choco install vlc --no-progress -y
-      - name: Build the DRM DLL, engine and VLC subset
-        shell: pwsh
-        run: scripts\build-windows.ps1 -Msys "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin" -SkipInstaller
-      - name: Windows platform tests
-        working-directory: electron
-        shell: pwsh
-        run: |
-          npm ci --ignore-scripts
-          node --test test/platform.test.mjs test/drm-session-dir.test.mjs

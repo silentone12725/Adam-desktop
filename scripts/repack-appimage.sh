@@ -12,6 +12,9 @@ set -euo pipefail
 IN="${1:?usage: repack-appimage.sh IN.AppImage OUT.AppImage}"
 OUT="${2:?usage: repack-appimage.sh IN.AppImage OUT.AppImage}"
 
+# The extraction below runs in a scratch directory, so the input must not be a relative path.
+IN="$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")"
+
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
 RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
 TOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
@@ -29,7 +32,7 @@ fetch "$TOOL_URL" "$TOOL_SHA256" "$work/appimagetool"
 chmod +x "$work/appimagetool"
 
 # --appimage-extract needs no FUSE; run the tool the same way so CI containers need none either.
-( cd "$work" && "$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")" --appimage-extract >/dev/null )
+( cd "$work" && "$IN" --appimage-extract >/dev/null )
 ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --no-appstream \
     --runtime-file "$work/runtime" "$work/squashfs-root" "$OUT"
 chmod +x "$OUT"
