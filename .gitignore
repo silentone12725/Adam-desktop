@@ -220,3 +220,8 @@ drm/tests/tlsver_test
 
 # Wrangler local cache
 /telemetry-worker/.wrangler/
+
+# compiled test binaries (built by make -C drm test)
+drm/tests/test_drm_linux
+drm/tests/music_token_request_test
+drm/tests/subscription_status_test
