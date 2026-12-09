@@ -21,7 +21,7 @@ export const engineFileName = (plat = process.platform) => (plat === 'win32' ? '
 
 // Environment additions that let the engine find its bundled native libraries.
 // Linux uses LD_LIBRARY_PATH; Windows resolves DLLs through PATH (and the exe's own folder).
-export function engineLibEnv({ plat = process.platform, env = process.env, vlcDir, ffDir, resDir, hasVlc, hasFfmpeg }) {
+export function engineLibEnv({ plat = process.platform, env = process.env, vlcDir, ffDir, resDir, hasVlc, hasFfmpeg, sslFallbackDir = '' }) {
     const sep = plat === 'win32' ? ';' : ':';
     const path = plat === 'win32' ? nodePath.win32 : nodePath.posix; // the target's separators, not the host's
     const out = {};
@@ -34,10 +34,12 @@ export function engineLibEnv({ plat = process.platform, env = process.env, vlcDi
         out.PATH = [...dirs, env.PATH || env.Path].filter(Boolean).join(sep);
         return out;
     }
-    if (hasVlc) {
-        out.LD_LIBRARY_PATH = [vlcDir, path.join(ffDir, 'lib'), env.LD_LIBRARY_PATH].filter(Boolean).join(sep);
-        out.VLC_PLUGIN_PATH = path.join(vlcDir, 'plugins');
+    // sslFallbackDir is the OpenSSL 3 shipped beside the engine, given only when the system has none (see runtime-deps.mjs):
+    // anything on LD_LIBRARY_PATH beats the system's copy, so it must not be there when the system has a newer OpenSSL.
+    if (hasVlc || sslFallbackDir) {
+        out.LD_LIBRARY_PATH = [hasVlc && vlcDir, hasVlc && path.join(ffDir, 'lib'), sslFallbackDir, env.LD_LIBRARY_PATH].filter(Boolean).join(sep);
     }
+    if (hasVlc) out.VLC_PLUGIN_PATH = path.join(vlcDir, 'plugins');
     if (hasFfmpeg) out.PATH = [path.join(ffDir, 'bin'), env.PATH].filter(Boolean).join(sep);
     return out;
 }

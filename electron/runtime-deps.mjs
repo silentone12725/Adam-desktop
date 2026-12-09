@@ -42,3 +42,16 @@ export function missingEngineLibs(enginePath, env = process.env, run = spawnSync
         return parseMissing(r.stdout);
     } catch { return []; }
 }
+
+// Whether the missing libraries are OpenSSL 3 (which the shipped fallback can stand in for).
+export const needsSslFallback = (missing) => missing.some(s => /^lib(ssl|crypto)\.so\.3$/.test(s));
+
+// Without a fallback: [] = nothing missing. With one the engine is checked twice: as it is, and, when only OpenSSL 3 is
+// missing, with the shipped OpenSSL 3 on the library path. { missing, useFallback }: the libraries still missing after the
+// best attempt, and whether the fallback directory has to be on the path to get there.
+export function resolveEngineLibs(enginePath, makeEnv, fallbackDir, check = missingEngineLibs) {
+    const first = check(enginePath, makeEnv(''));
+    if (!first.length || !fallbackDir || !needsSslFallback(first)) return { missing: first, useFallback: false };
+    const second = check(enginePath, makeEnv(fallbackDir));
+    return second.length < first.length ? { missing: second, useFallback: true } : { missing: first, useFallback: false };
+}

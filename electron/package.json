@@ -115,6 +115,10 @@
         {
           "from": "../third_party/ffmpeg",
           "to": "ffmpeg"
+        },
+        {
+          "from": "dist/resources/openssl-fallback",
+          "to": "openssl-fallback"
         }
       ]
     },

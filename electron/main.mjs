@@ -39,7 +39,7 @@ import https from 'https';
 import { autoAuthenticate } from './drm-autoauth.mjs';
 import { sealLocal, openLocal } from './local-secret.mjs';
 import { fetchFairPlayLibs, fairPlayLibsComplete } from './fairplay-fetch.mjs';
-import { missingEngineLibs, describeMissing } from './runtime-deps.mjs';
+import { resolveEngineLibs, describeMissing } from './runtime-deps.mjs';
 import { setCompositionBackdrop, setNativeCaptionDrag, removeCompositionBackdrop } from './composition-backdrop.mjs';
 import { cleanZoom, cleanBgBlur } from './src/engine/view-limits.js';
 import { cleanBlur, cleanGlassOpacity, artNavAlpha } from './src/engine/sidebar-glass.js';
@@ -488,13 +488,14 @@ const engineLifecycle = createEngineLifecycle({
         }
         for (const f of [FINGERPRINT_FILE, PEM_FILE]) { try { unlinkSync(path.join(ENGINE_DATA_DIR, f)); } catch {} }
         ensureEngineConfig();
-        warnAboutMissingLibs();
+        checkEngineLibs();
     },
     spawn: () => {
         const libEnv = engineLibEnv({
             vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
             hasVlc: existsSync(_vlcDir),
             hasFfmpeg: existsSync(path.join(_ffDir, 'bin', IS_WIN ? 'ffmpeg.exe' : 'ffmpeg')),
+            sslFallbackDir: _sslFallbackDir,
         });
         // Windows env names are case-insensitive: spreading process.env keeps "Path", so drop it
         // before adding our PATH or the child would see two competing entries.
@@ -527,16 +528,24 @@ const engineLifecycle = createEngineLifecycle({
 });
 
 // A system library the engine links against (OpenSSL 3, libcurl, libvlc) that is not installed ends the engine at once and
-// silently; the page then only says "Failed to fetch". Said once per run, naming what is missing.
+// silently; the page then only says "Failed to fetch". OpenSSL 3 alone is covered by the copy shipped in
+// resources/openssl-fallback, used only when the system has none; anything else is named, once per run, with the package
+// that provides it.
+const _sslFallbackShipped = path.join(path.dirname(ENGINE_BIN), 'openssl-fallback');
+let _sslFallbackDir = '';
 let _missingLibsShown = false;
-function warnAboutMissingLibs() {
-    if (!IS_LINUX || _missingLibsShown || !existsSync(ENGINE_BIN)) return;
-    const env = { ...process.env, ...engineLibEnv({
-        vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
-        hasVlc: existsSync(_vlcDir), hasFfmpeg: existsSync(path.join(_ffDir, 'bin', 'ffmpeg')),
-    }) };
-    const missing = missingEngineLibs(ENGINE_BIN, env);
-    if (!missing.length) return;
+const _linuxEngineEnv = (sslFallbackDir) => ({ ...process.env, ...engineLibEnv({
+    vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
+    hasVlc: existsSync(_vlcDir), hasFfmpeg: existsSync(path.join(_ffDir, 'bin', 'ffmpeg')), sslFallbackDir,
+}) });
+function checkEngineLibs() {
+    if (!IS_LINUX || !existsSync(ENGINE_BIN)) return;
+    const fallback = existsSync(path.join(_sslFallbackShipped, 'libssl.so.3')) && existsSync(path.join(_sslFallbackShipped, 'libcrypto.so.3'))
+        ? _sslFallbackShipped : '';
+    const { missing, useFallback } = resolveEngineLibs(ENGINE_BIN, _linuxEngineEnv, fallback);
+    _sslFallbackDir = useFallback ? fallback : '';
+    if (useFallback) console.warn('[Adam] this system has no OpenSSL 3; using the copy shipped with Adam');
+    if (!missing.length || _missingLibsShown) return;
     _missingLibsShown = true;
     let osRelease = '';
     try { osRelease = readFileSync('/etc/os-release', 'utf8'); } catch { /* unknown distribution */ }

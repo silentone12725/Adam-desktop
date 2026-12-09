@@ -202,19 +202,33 @@ rm -rf "$INSTALL_DIR"
 mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
 
 # ── system libraries ──────────────────────────────────────────────────────────
-# The engine links OpenSSL 3, libcurl and libvlc from the system. When one is missing it exits at once and silently, and
-# the app then only says "Failed to fetch": say which one is missing now instead (the install carries on).
-if command -v ldd >/dev/null 2>&1 && [ -x "$INSTALL_DIR/resources/engine" ]; then
-    missing_libs=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-        ldd "$INSTALL_DIR/resources/engine" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p' | sort -u | tr '\n' ' ')
-    if [ -n "$missing_libs" ]; then
-        echo ""
-        echo "Warning: these system libraries are missing, so Adam's engine cannot start: $missing_libs"
-        echo "  Debian/Ubuntu:  sudo apt install libssl3t64 libcurl4t64 libvlc5   (libssl3 libcurl4 before Ubuntu 24.04)"
-        echo "  Fedora:         sudo dnf install openssl-libs libcurl vlc-libs     (openssl3-libs where OpenSSL 4 is the default)"
-        echo "  Arch:           install vlc and curl; with OpenSSL 4, an OpenSSL 3 compatibility package"
-        echo ""
-    fi
+# The app (GTK 3, NSS and the other libraries Electron needs) and the engine (OpenSSL 3, libcurl, libvlc) link system
+# libraries. When one is missing the program exits at once and silently, and the app then only says "Failed to fetch" or
+# does not open: say which are missing now instead (the install carries on). OpenSSL 3 alone is covered by the copy shipped
+# in resources/openssl-fallback, which the app puts on the library path when the system has none.
+missing_libs=""
+for prog in "$INSTALL_DIR/adam" "$INSTALL_DIR/resources/engine"; do
+    [ -x "$prog" ] || continue
+    command -v ldd >/dev/null 2>&1 || break
+    found=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$prog" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p')
+    missing_libs="$missing_libs $found"
+done
+missing_libs=$(printf '%s\n' $missing_libs | sed '/^$/d' | sort -u | tr '\n' ' ')
+missing_libs=${missing_libs% }
+if [ -n "$missing_libs" ] && [ -f "$INSTALL_DIR/resources/openssl-fallback/libssl.so.3" ]; then
+    # Only OpenSSL 3 missing: the shipped copy stands in for it.
+    other=$(printf '%s\n' $missing_libs | grep -Ev '^lib(ssl|crypto)\.so\.3$' | tr '\n' ' ' || true)
+    missing_libs=${other% }
+fi
+if [ -n "$missing_libs" ]; then
+    echo ""
+    echo "Warning: these system libraries are missing, so Adam cannot start or play: $missing_libs"
+    echo "  Debian/Ubuntu:  sudo apt install libgtk-3-0t64 libnss3 libasound2t64 libcurl4t64 libpulse0 libdbus-1-3"
+    echo "                  (without the t64 suffix before Ubuntu 24.04)"
+    echo "  Fedora:         sudo dnf install gtk3 nss alsa-lib libcurl pulseaudio-libs dbus-libs"
+    echo "  Arch:           sudo pacman -S gtk3 nss alsa-lib curl libpulse dbus"
+    echo ""
 fi
 
 # ── permissions ───────────────────────────────────────────────────────────────

@@ -64,6 +64,10 @@ jobs:
       # hybris-linker/q.so, needs 2.38; Ubuntu 24.04, Fedora 39, Debian 13) fails to start on older systems. Fail the build here.
       - name: Check the glibc baseline
         run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.38
+      # What the package still needs from the user's system (OpenSSL 3 is shipped as a fallback; GTK, NSS, libcurl, libdbus,
+      # PulseAudio and ALSA are not). A report for the release notes and the missing-library messages, not a gate.
+      - name: Survey the system libraries the package needs
+        run: scripts/survey-deps.sh electron/dist/linux-unpacked
       # electron-builder's runtime needs libfuse2 and the host libc; the static type2 runtime needs neither.
       - name: Repack on the static AppImage runtime
         run: |
