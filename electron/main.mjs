@@ -39,6 +39,7 @@ import https from 'https';
 import { autoAuthenticate } from './drm-autoauth.mjs';
 import { sealLocal, openLocal } from './local-secret.mjs';
 import { fetchFairPlayLibs, fairPlayLibsComplete } from './fairplay-fetch.mjs';
+import { missingEngineLibs, describeMissing } from './runtime-deps.mjs';
 import { setCompositionBackdrop, setNativeCaptionDrag, removeCompositionBackdrop } from './composition-backdrop.mjs';
 import { cleanZoom, cleanBgBlur } from './src/engine/view-limits.js';
 import { cleanBlur, cleanGlassOpacity, artNavAlpha } from './src/engine/sidebar-glass.js';
@@ -487,6 +488,7 @@ const engineLifecycle = createEngineLifecycle({
         }
         for (const f of [FINGERPRINT_FILE, PEM_FILE]) { try { unlinkSync(path.join(ENGINE_DATA_DIR, f)); } catch {} }
         ensureEngineConfig();
+        warnAboutMissingLibs();
     },
     spawn: () => {
         const libEnv = engineLibEnv({
@@ -523,6 +525,25 @@ const engineLifecycle = createEngineLifecycle({
         if (!isQuitting && existsSync(ENGINE_BIN)) dialog.showErrorBox('Playback engine could not start', error.message);
     },
 });
+
+// A system library the engine links against (OpenSSL 3, libcurl, libvlc) that is not installed ends the engine at once and
+// silently; the page then only says "Failed to fetch". Said once per run, naming what is missing.
+let _missingLibsShown = false;
+function warnAboutMissingLibs() {
+    if (!IS_LINUX || _missingLibsShown || !existsSync(ENGINE_BIN)) return;
+    const env = { ...process.env, ...engineLibEnv({
+        vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
+        hasVlc: existsSync(_vlcDir), hasFfmpeg: existsSync(path.join(_ffDir, 'bin', 'ffmpeg')),
+    }) };
+    const missing = missingEngineLibs(ENGINE_BIN, env);
+    if (!missing.length) return;
+    _missingLibsShown = true;
+    let osRelease = '';
+    try { osRelease = readFileSync('/etc/os-release', 'utf8'); } catch { /* unknown distribution */ }
+    const text = describeMissing(missing, osRelease);
+    console.error(`[Adam] ${text}`);
+    if (!isQuitting) dialog.showErrorBox('Adam is missing system libraries', text);
+}
 
 function startEngine() { return engineLifecycle.start(); }
 function stopEngine() { return engineLifecycle.stop(); }

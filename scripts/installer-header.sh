@@ -201,6 +201,22 @@ fi
 rm -rf "$INSTALL_DIR"
 mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
 
+# ── system libraries ──────────────────────────────────────────────────────────
+# The engine links OpenSSL 3, libcurl and libvlc from the system. When one is missing it exits at once and silently, and
+# the app then only says "Failed to fetch": say which one is missing now instead (the install carries on).
+if command -v ldd >/dev/null 2>&1 && [ -x "$INSTALL_DIR/resources/engine" ]; then
+    missing_libs=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$INSTALL_DIR/resources/engine" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p' | sort -u | tr '\n' ' ')
+    if [ -n "$missing_libs" ]; then
+        echo ""
+        echo "Warning: these system libraries are missing, so Adam's engine cannot start: $missing_libs"
+        echo "  Debian/Ubuntu:  sudo apt install libssl3t64 libcurl4t64 libvlc5   (libssl3 libcurl4 before Ubuntu 24.04)"
+        echo "  Fedora:         sudo dnf install openssl-libs libcurl vlc-libs     (openssl3-libs where OpenSSL 4 is the default)"
+        echo "  Arch:           install vlc and curl; with OpenSSL 4, an OpenSSL 3 compatibility package"
+        echo ""
+    fi
+fi
+
 # ── permissions ───────────────────────────────────────────────────────────────
 chmod +x \
     "$INSTALL_DIR/adam" \
