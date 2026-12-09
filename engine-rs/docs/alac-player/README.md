@@ -31,7 +31,7 @@ Phases 4, 5 and 7 need hardware or testers; 6 needs the engine's playback routes
 
 | Crate | Holds | Tests |
 |---|---|---|
-| `adam-alac` | fMP4 packet reader with a seek index built as it reads, edit-list (`edts/elst`) trim, Symphonia decoder wrapper, `PcmStream`, fixture builders | 9 decode-equality + 16 reader |
+| `adam-alac` | fMP4 packet reader with a seek index built as it reads, and regular progressive `.m4a` files (`stsz`/`stts`/`stsc`/`stco`/`co64`, `moov` before or after `mdat`; the 11 FFmpeg sources decode to the pinned PCM with no re-boxing), edit-list (`edts/elst`) trim, Symphonia decoder wrapper, `PcmStream`, fixture builders | 13 decode-equality + 16 reader |
 | `adam-sink` | the `Sink` trait and format types, `VolumeCurve`, `FileSink`, `FakeSink`, `status_label` | 12 |
 | `adam-player` | the state machine and the `Player` API: a decode thread feeds a bounded ring, a sink thread drains it; position is frames written minus the sink's delay, never wall-clock time | 23 |
 

@@ -59,6 +59,7 @@ struct PacketLoc {
     frames: u32,
 }
 
+#[derive(Debug)]
 struct ParsedFragment {
     entry: FragmentEntry,
     moof_end: u64,
@@ -89,6 +90,9 @@ pub struct FragmentReader<R> {
     next_packet: usize,
     /// The index of the next fragment to load once `cur` is used up.
     next_fragment: usize,
+    /// A progressive file (`stbl` sample tables, no fragments): one "fragment" holding every packet, built when it was
+    /// opened and never replaced.
+    progressive: bool,
 }
 
 struct BoxHead {
@@ -118,7 +122,7 @@ impl<R: Read + Seek> FragmentReader<R> {
                         _ => return Err(ReadError::Malformed("moov did not decode as a moov".into())),
                     }
                 }
-                b"moof" | b"mdat" => return Err(ReadError::Malformed("fragment data before moov".into())),
+                b"moof" => return Err(ReadError::Malformed("fragment data before moov".into())),
                 _ => {
                     pos = pos
                         .checked_add(size)
@@ -128,7 +132,7 @@ impl<R: Read + Seek> FragmentReader<R> {
         };
         let (moov, frontier_pos) = moov;
         let (info, trex) = parse_moov(&moov)?;
-        Ok(FragmentReader {
+        let mut r = FragmentReader {
             src,
             info,
             trex,
@@ -138,7 +142,15 @@ impl<R: Read + Seek> FragmentReader<R> {
             cur: None,
             next_packet: 0,
             next_fragment: 0,
-        })
+            progressive: false,
+        };
+        if let Some(f) = parse_progressive(&moov, r.info.track_id)? {
+            r.index.push(f.entry);
+            r.cur = Some((0, f));
+            r.next_fragment = 1;
+            r.progressive = true;
+        }
+        Ok(r)
     }
 
     pub fn info(&self) -> &StreamInfo {
@@ -183,7 +195,9 @@ impl<R: Read + Seek> FragmentReader<R> {
         }
         let i = self.index.partition_point(|e| e.start + e.frames <= target);
         let i = i.min(self.index.len() - 1);
-        self.cur = None;
+        if !self.progressive {
+            self.cur = None;
+        }
         if !self.load_fragment(i)? {
             return Err(ReadError::Malformed("indexed fragment vanished".into()));
         }
@@ -204,6 +218,10 @@ impl<R: Read + Seek> FragmentReader<R> {
     /// Loads fragment `i` into `cur`: from the index when known, else the next one found in the file. `false` at the end
     /// of the file.
     fn load_fragment(&mut self, i: usize) -> Result<bool, ReadError> {
+        if self.progressive {
+            self.next_packet = 0;
+            return Ok(i == 0);
+        }
         while i >= self.index.len() {
             if !self.discover()? {
                 return Ok(false);
@@ -226,6 +244,9 @@ impl<R: Read + Seek> FragmentReader<R> {
 
     /// Finds the next fragment of this track after the frontier and appends it to the index. `false` at the end.
     fn discover(&mut self) -> Result<bool, ReadError> {
+        if self.progressive {
+            return Ok(false);
+        }
         let mut pos = self.frontier_pos;
         loop {
             let Some(h) = read_head(&mut self.src, pos)? else {
@@ -392,6 +413,115 @@ fn parse_moof(
     }))
 }
 
+/// The packets of a progressive file, from the track's sample tables: `stsz` sizes, `stts` durations, and `stsc` with
+/// `stco`/`co64` for where each chunk starts. `None` when the track has no samples in its tables (a fragmented file).
+fn parse_progressive(moov: &Moov, track_id: u32) -> Result<Option<ParsedFragment>, ReadError> {
+    let Some(stbl) = moov
+        .traks()
+        .find(|t| t.tkhd().is_some_and(|h| h.track_id == track_id))
+        .and_then(|t| t.mdia())
+        .and_then(|m| m.minf())
+        .and_then(|m| m.stbl())
+    else {
+        return Ok(None);
+    };
+    let mut stsz = None;
+    let mut stsc = None;
+    let mut offsets: Option<Vec<u64>> = None;
+    for b in &stbl.children {
+        match b {
+            Mp4Box::Stsz(z) => stsz = Some(z),
+            Mp4Box::Stsc(c) => stsc = Some(c),
+            Mp4Box::Stco(c) => offsets = Some(c.chunk_offset.iter().map(|&o| u64::from(o)).collect()),
+            Mp4Box::Co64(c) => offsets = Some(c.chunk_offset.clone()),
+            _ => {}
+        }
+    }
+    let Some(stsz) = stsz else { return Ok(None) };
+    let count = stsz.sample_number as usize;
+    if count == 0 {
+        return Ok(None);
+    }
+    let bad = |m: &str| ReadError::Malformed(format!("progressive file: {m}"));
+    let stts = stbl.stts().ok_or_else(|| bad("no stts"))?;
+    let stsc = stsc.ok_or_else(|| bad("no stsc"))?;
+    let offsets = offsets.ok_or_else(|| bad("no stco or co64"))?;
+    let size_of = |i: usize| -> Result<u32, ReadError> {
+        let s = if stsz.sample_uniform_size > 0 {
+            stsz.sample_uniform_size
+        } else {
+            *stsz
+                .sample_size
+                .get(i)
+                .ok_or_else(|| bad("stsz shorter than its count"))?
+        };
+        if s == 0 || s > MAX_PACKET_BYTES {
+            return Err(bad(&format!("sample of {s} bytes")));
+        }
+        Ok(s)
+    };
+    // Durations: the stts runs expanded lazily.
+    let mut runs = stts.sample_count.iter().zip(&stts.sample_time_delta);
+    let (mut run_left, mut run_delta) = (0u32, 0u32);
+    let mut next_duration = || -> Result<u32, ReadError> {
+        while run_left == 0 {
+            let (&c, &d) = runs.next().ok_or_else(|| bad("stts has fewer samples than stsz"))?;
+            (run_left, run_delta) = (c, d);
+        }
+        run_left -= 1;
+        if run_delta == 0 {
+            return Err(bad("sample of zero duration"));
+        }
+        Ok(run_delta)
+    };
+    let mut packets = Vec::with_capacity(count);
+    let (mut sample, mut time) = (0usize, 0u64);
+    'chunks: for (ci, &chunk_off) in offsets.iter().enumerate() {
+        let chunk_no = ci as u32 + 1;
+        let per_chunk = stsc
+            .entries
+            .iter()
+            .rev()
+            .find(|(first, _)| *first <= chunk_no)
+            .map(|(_, n)| *n)
+            .ok_or_else(|| bad("stsc does not cover the first chunk"))?;
+        let mut off = chunk_off;
+        for _ in 0..per_chunk {
+            if sample == count {
+                break 'chunks;
+            }
+            let size = size_of(sample)?;
+            let frames = next_duration()?;
+            packets.push(PacketLoc {
+                offset: off,
+                size,
+                start: time,
+                frames,
+            });
+            off = off
+                .checked_add(u64::from(size))
+                .ok_or_else(|| bad("offset overflows"))?;
+            time = time
+                .checked_add(u64::from(frames))
+                .ok_or_else(|| bad("media time overflows"))?;
+            sample += 1;
+        }
+    }
+    if sample != count {
+        return Err(bad(&format!("the chunks hold {sample} samples, stsz says {count}")));
+    }
+    Ok(Some(ParsedFragment {
+        entry: FragmentEntry {
+            moof_offset: 0,
+            start: 0,
+            frames: time,
+            packets: count as u32,
+        },
+        moof_end: 0,
+        packets,
+    }))
+}
+
 fn parse_moov(moov: &Moov) -> Result<(StreamInfo, TrexDefaults), ReadError> {
     let movie_timescale = moov.mvhd().map_or(0, |m| m.timescale);
     let mut first_other = None;
@@ -424,7 +554,9 @@ fn parse_moov(moov: &Moov) -> Result<(StreamInfo, TrexDefaults), ReadError> {
                 cookie.num_channels
             )));
         }
-        if entry_rate != 0 && entry_rate != (cookie.sample_rate & 0xffff) as u16 {
+        // The entry's rate field is 16 bits wide: for a rate that does not fit, writers put whatever they like there (FFmpeg
+        // writes half of 96 kHz), and the cookie, which holds the real rate, decides.
+        if cookie.sample_rate <= 0xffff && entry_rate != 0 && entry_rate != cookie.sample_rate as u16 {
             return Err(ReadError::Malformed(format!(
                 "sample entry rate {entry_rate} does not match the cookie's {}",
                 cookie.sample_rate

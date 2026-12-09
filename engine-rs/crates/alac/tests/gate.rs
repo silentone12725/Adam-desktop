@@ -344,3 +344,93 @@ fn reads_what_a_real_fragment_has_that_the_fixtures_vary() {
     let mut r = FragmentReader::open(Cursor::new(build_fmp4(&set, &o))).unwrap();
     assert_eq!(r.next_packet().unwrap().unwrap().start, 1 << 40);
 }
+
+/// A regular `.m4a` (sample tables in `moov`, no fragments) opened as it is: every committed source decodes to the pinned
+/// PCM, with no re-boxing.
+#[test]
+fn progressive_files_decode_to_the_pinned_pcm() {
+    for (name, want) in PINS {
+        let pcm = decode_all(std::fs::read(testdata(name)).unwrap());
+        assert_eq!(&sha_hex(&pcm), want, "{name}");
+    }
+}
+
+/// Seeking in a progressive file lands on exactly the frame asked for: the blocks after a seek are the tail of a straight
+/// decode, for a target inside a packet and one on a packet boundary, and a target past the end ends the stream.
+#[test]
+fn progressive_seek_is_frame_exact() {
+    let file = std::fs::read(testdata("s16_44100_stereo.m4a")).unwrap();
+    let all = decode_all(file.clone());
+    let ch = 2usize;
+    let total = (all.len() / ch) as u64;
+    let frame_length = u64::from(
+        PcmStream::open(Cursor::new(file.clone()), SymphoniaDecoder::new())
+            .unwrap()
+            .info()
+            .frame_length,
+    );
+    for target in [0, 1, frame_length - 1, frame_length, frame_length + 7, total - 1] {
+        let mut s = PcmStream::open(Cursor::new(file.clone()), SymphoniaDecoder::new()).unwrap();
+        let mut skip = Vec::new();
+        s.read_block(&mut skip).unwrap(); // a seek after reading, not only on a fresh stream
+        s.seek(target).unwrap();
+        let mut out = Vec::new();
+        let first = s.read_block(&mut out).unwrap().expect("a block at the target");
+        assert_eq!(first.start_frame, target, "target {target}");
+        while s.read_block(&mut out).unwrap().is_some() {}
+        assert_eq!(out, all[target as usize * ch..], "target {target}");
+    }
+    let mut s = PcmStream::open(Cursor::new(file), SymphoniaDecoder::new()).unwrap();
+    s.seek(total + 10).unwrap();
+    assert!(s.read_block(&mut Vec::new()).unwrap().is_none());
+}
+
+/// Some tools write `mdat` before `moov`, some `moov` first; both are the same file to the reader. The fixtures have the
+/// first layout, so the second is made by moving `moov` to the front and adding its size to every chunk offset.
+#[test]
+fn progressive_files_read_with_moov_first_or_last() {
+    let file = std::fs::read(testdata("s16_44100_stereo.m4a")).unwrap();
+    let mut boxes = Vec::new();
+    let mut at = 0;
+    while at < file.len() {
+        let size = u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) as usize;
+        boxes.push((file[at + 4..at + 8].to_vec(), file[at..at + size].to_vec()));
+        at += size;
+    }
+    let order: Vec<&[u8]> = boxes.iter().map(|b| b.0.as_slice()).collect();
+    let moov_pos = order.iter().position(|n| *n == b"moov").unwrap();
+    let mdat_pos = order.iter().position(|n| *n == b"mdat").unwrap();
+    assert!(mdat_pos < moov_pos, "the fixture is expected to have moov last");
+    let mut moov = boxes[moov_pos].1.clone();
+    // Patch every stco entry: the moov now precedes the mdat, so the data moves by the moov's size.
+    let stco = moov.windows(4).position(|w| w == b"stco").expect("stco");
+    let n = u32::from_be_bytes(moov[stco + 8..stco + 12].try_into().unwrap()) as usize;
+    for i in 0..n {
+        let p = stco + 12 + 4 * i;
+        let v = u32::from_be_bytes(moov[p..p + 4].try_into().unwrap()) + moov.len() as u32;
+        moov[p..p + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    let mut moved = Vec::new();
+    for (i, (_, bytes)) in boxes.iter().enumerate() {
+        if i == moov_pos {
+            continue;
+        }
+        if i == mdat_pos {
+            moved.extend_from_slice(&moov);
+        }
+        moved.extend_from_slice(bytes);
+    }
+    assert_eq!(decode_all(moved), decode_all(file));
+}
+
+/// A damaged sample table is an error, never wrong audio.
+#[test]
+fn a_progressive_file_with_inconsistent_tables_is_refused() {
+    let mut file = std::fs::read(testdata("s16_44100_stereo.m4a")).unwrap();
+    let stsz = file.windows(4).position(|w| w == b"stsz").expect("stsz");
+    // The sample count says one more than the table holds.
+    let count_at = stsz + 12;
+    let n = u32::from_be_bytes(file[count_at..count_at + 4].try_into().unwrap()) + 1;
+    file[count_at..count_at + 4].copy_from_slice(&n.to_be_bytes());
+    assert!(PcmStream::open(Cursor::new(file), SymphoniaDecoder::new()).is_err());
+}
