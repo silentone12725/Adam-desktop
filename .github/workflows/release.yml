@@ -60,10 +60,10 @@ jobs:
           ADAM_VLC_PLUGINS: /usr/lib/x86_64-linux-gnu/vlc/plugins
         working-directory: electron
         run: npm run dist
-      # The AppImage runs on the host's libc: anything linked against a newer glibc than Ubuntu 22.04's
-      # (2.35) fails to start on older systems, and the AppImage catalog rejects it. Fail the build here.
+      # The AppImage runs on the host's libc: anything linked against a newer glibc than 2.38 (the bundled Android linker,
+      # hybris-linker/q.so, needs 2.38; Ubuntu 24.04, Fedora 39, Debian 13) fails to start on older systems. Fail the build here.
       - name: Check the glibc baseline
-        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.35 '(^|/)hybris-linker/q\.so$'
+        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.38
       # electron-builder's runtime needs libfuse2 and the host libc; the static type2 runtime needs neither.
       - name: Repack on the static AppImage runtime
         run: |

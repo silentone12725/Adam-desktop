@@ -118,7 +118,7 @@ An Apple Music desktop client for Linux and Windows — lossless audio on Linux,
 
 ## Requirements
 
-- Linux x86_64 with glibc ≥ 2.35 (Ubuntu 22.04+, Fedora 36+, Debian 12+), PulseAudio or PipeWire — or Windows 10/11 x64
+- Linux x86_64 with glibc ≥ 2.38 (Ubuntu 24.04+, Fedora 39+, Debian 13+), PulseAudio or PipeWire — or Windows 10/11 x64
 - Apple Music subscription
 
 VLC and a minimal FFmpeg are bundled in every Linux package — no system VLC or FFmpeg needed.
@@ -232,7 +232,7 @@ chmod +x Adam-*-x86_64.AppImage
 
 [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) can integrate it into your app menu automatically on first run.
 
-Release builds are made on Ubuntu 22.04 (glibc 2.35, checked in CI by `scripts/check-glibc.sh`) and packed with the static AppImage runtime, so they start on 22.04 and newer without `libfuse2`. If your system still has trouble mounting AppImages, run it without FUSE: `./Adam-*-x86_64.AppImage --appimage-extract-and-run`.
+Release builds are made on Ubuntu 22.04 and checked in CI by `scripts/check-glibc.sh` to need no more than glibc 2.38 (the bundled Android linker needs it), and are packed with the static AppImage runtime, so they start on 24.04 and newer without `libfuse2`. If your system still has trouble mounting AppImages, run it without FUSE: `./Adam-*-x86_64.AppImage --appimage-extract-and-run`.
 
 ### Option C — Flatpak (118 MB, experimental)
 
