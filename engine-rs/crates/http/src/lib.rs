@@ -30,10 +30,44 @@ pub struct StreamResponse {
     pub body: Box<dyn Read + Send>,
 }
 
+/// `r`, a whole-file answer (status 200), as the answer to a request for `start` to `end`: the bytes before `start` are read and
+/// dropped, the body stops after `end`, and the status is 206. Any other status is returned as it is.
+fn take_range(mut r: StreamResponse, start: u64, end: Option<u64>) -> Result<StreamResponse> {
+    if r.status != 200 {
+        return Ok(r);
+    }
+    let remaining = r.content_length.map(|t| t.saturating_sub(start));
+    std::io::copy(&mut std::io::Read::take(&mut r.body, start), &mut std::io::sink())?;
+    let (body, length): (Box<dyn std::io::Read + Send>, Option<u64>) = match end {
+        Some(e) => {
+            let len = e.saturating_add(1).saturating_sub(start);
+            (
+                Box::new(std::io::Read::take(r.body, len)),
+                remaining.map(|x| x.min(len)),
+            )
+        }
+        None => (r.body, remaining),
+    };
+    Ok(StreamResponse {
+        status: 206,
+        content_length: length,
+        headers: r.headers,
+        body,
+    })
+}
+
 /// A client for long downloads (a whole encrypted track): no overall timeout, because the caller watches the body
 /// for stalls itself.
 pub trait HttpStream: Send + Sync {
     fn get_stream(&self, ctx: &Context, url: &str) -> Result<StreamResponse>;
+
+    /// The bytes of `url` from `start` (to `end`, inclusive, when given). The answer's `status` is 206 when the server sent only
+    /// that range; a server that ignores `Range` sends the whole file with 200, which is what this default does too: it reads
+    /// and drops the first `start` bytes so the body begins at `start` either way, and says 206.
+    fn get_stream_range(&self, ctx: &Context, url: &str, start: u64, end: Option<u64>) -> Result<StreamResponse> {
+        let r = self.get_stream(ctx, url)?;
+        take_range(r, start, end)
+    }
 }
 
 /// An HTTP GET client. The playlist functions are written against this so tests can serve fixtures.
@@ -326,6 +360,19 @@ impl HttpGet for Client {
 impl HttpStream for Client {
     fn get_stream(&self, ctx: &Context, url: &str) -> Result<StreamResponse> {
         self.run(ctx, Req::Get, url, &[])
+    }
+
+    fn get_stream_range(&self, ctx: &Context, url: &str, start: u64, end: Option<u64>) -> Result<StreamResponse> {
+        let range = match end {
+            Some(e) => format!("bytes={start}-{e}"),
+            None => format!("bytes={start}-"),
+        };
+        let r = self.run(ctx, Req::Get, url, &[("Range", range.as_str())])?;
+        if r.status != 200 {
+            return Ok(r);
+        }
+        // The server ignored the range and is sending the whole file: drop what comes before `start`.
+        take_range(r, start, end)
     }
 }
 

@@ -1045,3 +1045,93 @@ fn compat_export() {
     m.push(b'\n');
     fs::write(dir.join("manifest.json"), m).unwrap();
 }
+
+mod partial {
+    use super::*;
+
+    fn start(c: &Cache) -> Arc<StreamingPutWriter> {
+        c.begin_streaming_put("a", "alac").unwrap().unwrap()
+    }
+
+    #[test]
+    fn a_cut_off_download_is_taken_up_where_its_last_checkpoint_left_it() {
+        let (_d, c) = new_cache();
+        let w = start(&c);
+        w.write(b"0123456789").unwrap();
+        w.checkpoint("frag=3").unwrap();
+        w.write(b"half-a-fragm").unwrap(); // after the checkpoint: not vouched for
+        w.keep_partial();
+        assert_eq!(
+            c.partial("a", "alac"),
+            Some(Partial {
+                len: 10,
+                state: "frag=3".into()
+            })
+        );
+        assert!(c.get("a", "alac").is_none(), "a partial is not an entry");
+        let w2 = start(&c);
+        assert_eq!(w2.resume_state().as_deref(), Some("frag=3"));
+        assert_eq!(w2.written(), 10);
+        w2.write(b"ABCDE").unwrap();
+        w2.commit().unwrap();
+        let got = std::fs::read(c.dir().join(Cache::filename("a", "alac"))).unwrap();
+        assert_eq!(got, b"0123456789ABCDE");
+        assert!(c.partial("a", "alac").is_none());
+        assert!(!c.dir().join("a-alac.m4a.tmp.resume").exists());
+    }
+
+    #[test]
+    fn without_a_checkpoint_keep_partial_discards() {
+        let (_d, c) = new_cache();
+        let w = start(&c);
+        w.write(b"xx").unwrap();
+        w.keep_partial();
+        assert!(c.partial("a", "alac").is_none());
+        assert!(start(&c).resume_state().is_none());
+    }
+
+    #[test]
+    fn a_note_the_file_cannot_back_is_dropped_with_the_file() {
+        let (_d, c) = new_cache();
+        let w = start(&c);
+        w.write(b"0123456789").unwrap();
+        w.checkpoint("s").unwrap();
+        w.keep_partial();
+        let tmp = c.dir().join(format!("{}.tmp", Cache::filename("a", "alac")));
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)
+            .unwrap()
+            .set_len(4)
+            .unwrap();
+        assert!(c.partial("a", "alac").is_none());
+        assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn shutdown_keeps_good_partials_and_removes_the_rest() {
+        let (_d, c) = new_cache();
+        let w = start(&c);
+        w.write(b"0123").unwrap();
+        w.checkpoint("s").unwrap();
+        w.keep_partial();
+        let other = c.begin_streaming_put("b", "alac").unwrap().unwrap();
+        other.write(b"zz").unwrap();
+        other.keep_partial(); // no note: already gone
+        std::fs::write(c.dir().join("c-alac.m4a.tmp"), b"junk").unwrap();
+        c.remove_in_flight();
+        assert!(c.partial("a", "alac").is_some());
+        assert!(!c.dir().join("c-alac.m4a.tmp").exists());
+    }
+
+    #[test]
+    fn a_discarded_download_leaves_no_note() {
+        let (_d, c) = new_cache();
+        let w = start(&c);
+        w.write(b"01").unwrap();
+        w.checkpoint("s").unwrap();
+        w.discard();
+        assert!(c.partial("a", "alac").is_none());
+        assert!(!c.dir().join("a-alac.m4a.tmp.resume").exists());
+    }
+}

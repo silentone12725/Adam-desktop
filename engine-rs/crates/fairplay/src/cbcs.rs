@@ -17,7 +17,7 @@ use anyhow::{Result, anyhow};
 use bad_apple_alacstream as alac;
 use bad_apple_core::cbcs::{CbcsDialer, Conn};
 use bad_apple_core::context::Context;
-use bad_apple_core::pipeline::{HeaderSink, SeekableSource, Source};
+use bad_apple_core::pipeline::{HeaderSink, ResumableSource, ResumePoint, ResumeRefused, SeekableSource, Source};
 use bad_apple_core::tracer::Tracer;
 use bad_apple_hls::CbcsMedia;
 use bad_apple_http::HttpStream;
@@ -514,13 +514,61 @@ impl Source for CbcsSource {
     /// Up to three attempts with a backoff of 1 s and 2 s, retrying the whole download and decrypt on any error, but
     /// only while nothing has reached `w`: a second init segment in an open response would be invalid fMP4.
     fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+        self.stream_with(ctx, w, None, None)
+    }
+
+    fn as_resumable(&self) -> Option<&dyn ResumableSource> {
+        Some(self)
+    }
+}
+
+impl ResumableSource for CbcsSource {
+    fn stream_resumable(
+        &self,
+        ctx: &Context,
+        w: &mut dyn Write,
+        from: Option<&ResumePoint>,
+        progress: &mut dyn FnMut(&ResumePoint),
+    ) -> Result<()> {
+        self.stream_with(ctx, w, from, Some(progress))
+    }
+}
+
+/// A fingerprint of the source file and its keys: the file's name without the query (whose tokens change from one playlist
+/// fetch to the next) and the key list. A resume point made for one file is never applied to another.
+pub(crate) fn fingerprint(file_url: &str, key_uris: &[String]) -> String {
+    let path = file_url.split(['?', '#']).next().unwrap_or(file_url);
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325; // FNV-1a
+    for b in path
+        .bytes()
+        .chain(key_uris.iter().flat_map(|k| k.bytes().chain(std::iter::once(0))))
+    {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+impl CbcsSource {
+    /// [`Source::stream`] and [`ResumableSource::stream_resumable`]: the same attempts and retries, the same bytes. `from` takes
+    /// the download up where an earlier one stopped; `progress` hears of each fragment once it is written.
+    fn stream_with(
+        &self,
+        ctx: &Context,
+        w: &mut dyn Write,
+        from: Option<&ResumePoint>,
+        mut progress: Option<&mut (dyn FnMut(&ResumePoint) + '_)>,
+    ) -> Result<()> {
         let tr = Tracer::from_context(ctx);
         let mut tw = WriteTracker { w, wrote: 0 };
         let mut last: Option<anyhow::Error> = None;
         for attempt in 0..MAX_RETRIES {
-            match self.stream_attempt(ctx, &mut tw) {
+            match self.stream_attempt(ctx, &mut tw, from, progress.as_deref_mut()) {
                 Ok(()) => return Ok(()),
                 Err(e) => {
+                    // A point for another file is refused outright: trying again would be refused again.
+                    if e.downcast_ref::<ResumeRefused>().is_some() {
+                        return Err(e);
+                    }
                     if tw.wrote > 0 {
                         eprintln!(
                             "cbcs: attempt {} failed after {} bytes written, not retrying: {e}",
@@ -553,20 +601,65 @@ impl CbcsSource {
     }
 
     /// `streamAttempt` and `streamAttemptSkip`, which differ only in the skipped fragments and the key sends.
-    fn stream_attempt(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+    fn stream_attempt(
+        &self,
+        ctx: &Context,
+        w: &mut dyn Write,
+        from: Option<&ResumePoint>,
+        progress: Option<&mut (dyn FnMut(&ResumePoint) + '_)>,
+    ) -> Result<()> {
         let label = self.label();
         let err = |what: &str, e: anyhow::Error| bad_apple_core::wrap(format!("{label}: {what}"), e);
         let tr = Tracer::from_context(ctx);
         tr.record_cbcs_download_start();
-        let resp = self
-            .env
-            .http
-            .get_stream(ctx, &self.file_url)
-            .map_err(|e| err("download", e))?;
-        if resp.status != 200 {
-            return Err(anyhow!("{label}: download: HTTP {}", resp.status));
-        }
+        let fp = fingerprint(&self.file_url, &self.key_uris);
+        let (resp, init_body, source_len) = match from {
+            None => {
+                let resp = self
+                    .env
+                    .http
+                    .get_stream(ctx, &self.file_url)
+                    .map_err(|e| err("download", e))?;
+                if resp.status != 200 {
+                    return Err(anyhow!("{label}: download: HTTP {}", resp.status));
+                }
+                let len = resp.content_length.unwrap_or(0);
+                (resp, None, len)
+            }
+            Some(p) => {
+                if p.fingerprint != fp {
+                    return Err(ResumeRefused(
+                        "the file or its keys are not the ones the download was made for".into(),
+                    )
+                    .into());
+                }
+                // Two reads of the same file: the init segment (for what decrypting needs to know) and then everything from
+                // the next fragment on.
+                let init = self
+                    .env
+                    .http
+                    .get_stream_range(ctx, &self.file_url, 0, Some(p.init_end.saturating_sub(1)))
+                    .map_err(|e| err("download init", e))?;
+                let rest = self
+                    .env
+                    .http
+                    .get_stream_range(ctx, &self.file_url, p.source_offset, None)
+                    .map_err(|e| err("download", e))?;
+                if init.status != 206 || rest.status != 206 {
+                    return Err(anyhow!("{label}: resume: HTTP {} and {}", init.status, rest.status));
+                }
+                // A file of another length is another file.
+                if let Some(len) = rest.content_length
+                    && p.source_len > 0
+                    && len != p.source_len.saturating_sub(p.source_offset)
+                {
+                    return Err(ResumeRefused("the file has a different length now".into()).into());
+                }
+                (rest, Some(StallReader::new(init.body)), p.source_len)
+            }
+        };
         if !self.seek()
+            && from.is_none()
             && let (Some(len), Some(sink)) = (resp.content_length, ctx.value::<HeaderSink>())
             && len > 0
         {
@@ -578,26 +671,47 @@ impl CbcsSource {
         let conn = self.env.dialer.dial_cbcs(ctx).map_err(|e| err("dial", e))?;
         tr.record_cbcs_dial_connected();
         let mut dc = DrmConn::new(ctx, &self.env.dialer, conn);
-        let r = self.run_fragments(ctx, &mut dc, stalled, w, &tr);
+        let r = self.run_fragments(
+            ctx, &mut dc, stalled, init_body, w, &tr, from, source_len, &fp, progress,
+        );
         dc.close();
         r
     }
 
+    /// The fragment loop. `from` takes it up after fragment `from.fragments`: the init segment then comes from `init_body` (it
+    /// is read for what decrypting needs but not written again), `body` starts at the next fragment, and the decode time and
+    /// the output count carry on from the point. `progress` hears of every fragment once it is written and flushed.
+    #[allow(clippy::too_many_arguments)]
     fn run_fragments(
         &self,
         ctx: &Context,
         dc: &mut DrmConn,
         body: StallReader,
+        init_body: Option<StallReader>,
         w: &mut dyn Write,
         tr: &Tracer,
+        from: Option<&ResumePoint>,
+        source_len: u64,
+        fp: &str,
+        mut progress: Option<&mut (dyn FnMut(&ResumePoint) + '_)>,
     ) -> Result<()> {
         let label = self.label();
         let err = |what: String, e: anyhow::Error| bad_apple_core::wrap(format!("{label}: {what}"), e);
         let mut in_buf = BufReader::new(body);
         let mut out = BufWriter::new(w);
 
-        let (mut init, mut offset) =
-            alac::read_init_segment(&mut in_buf).map_err(|(e, _)| err("read init".into(), anyhow!("{e}")))?;
+        let (mut init, mut offset, init_end) = match (init_body, from) {
+            (Some(ib), Some(p)) => {
+                let (init, _) = alac::read_init_segment(&mut BufReader::new(ib))
+                    .map_err(|(e, _)| err("read init".into(), anyhow!("{e}")))?;
+                (init, p.source_offset, p.init_end)
+            }
+            _ => {
+                let (init, off) =
+                    alac::read_init_segment(&mut in_buf).map_err(|(e, _)| err("read init".into(), anyhow!("{e}")))?;
+                (init, off, off)
+            }
+        };
         let (tracks, terr) = alac::transform_init(&mut init);
         if let Some(e) = terr {
             return Err(err("transform init".into(), anyhow!("{e}")));
@@ -609,11 +723,17 @@ impl CbcsSource {
         let mut bytes = Vec::new();
         init.encode(&mut bytes)
             .map_err(|e| err("encode init".into(), anyhow!("{e}")))?;
-        out.write_all(&bytes).map_err(|e| err("encode init".into(), e.into()))?;
-        out.flush().map_err(|e| err("flush init".into(), e.into()))?;
+        let mut out_bytes = bytes.len() as u64;
+        if let Some(p) = from {
+            // Already in the output: only what follows it is written now.
+            out_bytes = p.out_bytes;
+        } else {
+            out.write_all(&bytes).map_err(|e| err("encode init".into(), e.into()))?;
+            out.flush().map_err(|e| err("flush init".into(), e.into()))?;
+        }
 
-        // Seek: read and discard the leading fragments, keeping the decode time they cover.
-        let mut accumulated_tfdt = 0u64;
+        // Seek: read and discard the leading fragments, keeping the decode time they cover. A resume carries the time it had.
+        let mut accumulated_tfdt = from.map_or(0, |p| p.accumulated_tfdt);
         for i in 0..self.start_frag {
             let (frag, next) = alac::read_next_fragment(&mut in_buf, offset)
                 .map_err(|(e, _)| err(format!("skip fragment {i}"), anyhow!("{e}")))?;
@@ -628,7 +748,15 @@ impl CbcsSource {
         }
 
         let mut armed = String::new(); // the key this attempt's connection holds; a new connection holds none
-        let mut i = self.start_frag;
+        let mut i = from.map_or(self.start_frag, |p| p.fragments as usize);
+        if from.is_some() {
+            // A new connection holds no key: it gets the one in force at the fragment the download takes up at.
+            let key = effective_key_uri(&self.key_uris, i);
+            if !key.is_empty() {
+                send_key_handshake(dc.rw(), &self.adam_id, &key).map_err(|e| err(format!("key at resume {i}"), e))?;
+                armed = key;
+            }
+        }
         loop {
             let (frag, next) = alac::read_next_fragment(&mut in_buf, offset)
                 .map_err(|(e, _)| err(format!("read fragment {i}"), anyhow!("{e}")))?;
@@ -691,6 +819,18 @@ impl CbcsSource {
             out.write_all(&bytes)
                 .map_err(|e| err(format!("encode fragment {i}"), e.into()))?;
             out.flush().map_err(|e| err(format!("flush fragment {i}"), e.into()))?;
+            out_bytes += bytes.len() as u64;
+            if let Some(p) = progress.as_deref_mut() {
+                p(&ResumePoint {
+                    fragments: (i + 1) as u64,
+                    out_bytes,
+                    source_offset: offset,
+                    init_end,
+                    accumulated_tfdt,
+                    source_len,
+                    fingerprint: fp.to_owned(),
+                });
+            }
             if i == self.start_frag {
                 tr.record_playback_ready();
             }
@@ -776,6 +916,29 @@ impl Source for CbcsSeekableSource {
 
     fn as_seekable(&self) -> Option<&dyn SeekableSource> {
         Some(self)
+    }
+
+    fn as_resumable(&self) -> Option<&dyn ResumableSource> {
+        Some(self)
+    }
+}
+
+impl ResumableSource for CbcsSeekableSource {
+    fn stream_resumable(
+        &self,
+        ctx: &Context,
+        w: &mut dyn Write,
+        from: Option<&ResumePoint>,
+        progress: &mut dyn FnMut(&ResumePoint),
+    ) -> Result<()> {
+        let r = self.plain().stream_resumable(ctx, w, from, progress);
+        if let Err(e) = &r {
+            eprintln!(
+                "[cbcs] SeekableSource.StreamResumable END: adamID={} err={e}",
+                self.adam_id
+            );
+        }
+        r
     }
 }
 
