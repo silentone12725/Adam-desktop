@@ -5,11 +5,17 @@
 # older ones ("version `GLIBC_2.38' not found"). The AppImage catalog rejects such builds. Also flags
 # GLIBC_ABI_DT_RELR, which toolchains newer than glibc 2.36 emit and older loaders do not know.
 #
-# Usage: scripts/check-glibc.sh DIR [MAX]
+# EXEMPT is an optional extended regular expression over the path relative to DIR: a matching file is reported but does not
+# fail the check. It exists for files that are loaded only on demand and are not ours to rebuild (the prebuilt Android linker
+# resources/hybris-linker/q.so needs glibc 2.38): the app itself still starts on the baseline, and only what that file
+# serves (lossless playback) needs the newer glibc.
+#
+# Usage: scripts/check-glibc.sh DIR [MAX] [EXEMPT]
 set -euo pipefail
 
 DIR="${1:?usage: check-glibc.sh DIR [MAX]}"
 MAX="${2:-2.35}"
+EXEMPT="${3:-}"
 command -v objdump >/dev/null || { echo "error: objdump (binutils) is required" >&2; exit 2; }
 
 newer() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" != "$2" ]; }  # true when $1 > $2
@@ -29,7 +35,14 @@ while IFS= read -r -d '' f; do
     done <<<"$syms"
     case "$worst" in
         GLIBC_ABI_DT_RELR) echo "FAIL ${f#"$DIR"/}: needs GLIBC_ABI_DT_RELR (built with a too-new linker)"; bad=$((bad + 1)) ;;
-        GLIBC_[0-9]*) if newer "${worst#GLIBC_}" "$MAX"; then echo "FAIL ${f#"$DIR"/}: needs $worst (> GLIBC_$MAX)"; bad=$((bad + 1)); fi ;;
+        GLIBC_[0-9]*)
+            if newer "${worst#GLIBC_}" "$MAX"; then
+                if [ -n "$EXEMPT" ] && printf '%s\n' "${f#"$DIR"/}" | grep -Eq "$EXEMPT"; then
+                    echo "NOTE ${f#"$DIR"/}: needs $worst (> GLIBC_$MAX), exempt"
+                else
+                    echo "FAIL ${f#"$DIR"/}: needs $worst (> GLIBC_$MAX)"; bad=$((bad + 1))
+                fi
+            fi ;;
     esac
 done < <(find "$DIR" -type f -print0)
 

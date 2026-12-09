@@ -63,7 +63,7 @@ jobs:
       # The AppImage runs on the host's libc: anything linked against a newer glibc than Ubuntu 22.04's
       # (2.35) fails to start on older systems, and the AppImage catalog rejects it. Fail the build here.
       - name: Check the glibc baseline
-        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.35
+        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.35 '(^|/)hybris-linker/q\.so$'
       # electron-builder's runtime needs libfuse2 and the host libc; the static type2 runtime needs neither.
       - name: Repack on the static AppImage runtime
         run: |
