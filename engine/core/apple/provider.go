@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"engine/internal/safehttp"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +33,6 @@ import (
 	"engine/core/pipeline"
 	"engine/core/tracer"
 	"engine/internal/vlog"
-	"engine/utils/ampapi"
 	"engine/utils/mvlabel"
 )
 
@@ -40,7 +40,7 @@ import (
 // A 30s timeout guards against a hung Apple server blocking engine.Open
 // indefinitely.  Requests also carry the caller's context, so explicit
 // cancellation still works before the 30s deadline.
-var webplaybackClient = &http.Client{Timeout: 30 * time.Second}
+var webplaybackClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: safehttp.CheckRedirect}
 
 // AssetFlavor identifies the DRM family and bitrate of a webplayback asset.
 // The naming convention is "<id>:<enc><bitrate>" where enc is:
@@ -71,12 +71,12 @@ type AccountTokenSource interface {
 
 	// GetProgressiveMVURL fetches a progressive video URL and associated
 	// downloadKey (base64 FairPlay token; empty if not available) for the given
-	// adamID through the wrapper's native Android StoreKit auth (port 40020).
+	// adamID. The in-process wrapper has no such call any more (the standalone wrapper's TCP
+	// services were removed), so the native backend answers with an error.
 	GetProgressiveMVURL(ctx context.Context, adamID uint64) (url string, downloadKey string, err error)
 
-	// DecryptItunSamples decrypts itun-encrypted samples via the wrapper's
-	// port 50020. Requires a prior GetProgressiveMVURL call for the same adamID
-	// to initialize the decryptor.
+	// DecryptItunSamples decrypts itun-encrypted samples. Requires a prior GetProgressiveMVURL call
+	// for the same adamID to initialize the decryptor. The native backend does not support it.
 	DecryptItunSamples(ctx context.Context, adamID uint64, samples [][]byte) ([][]byte, error)
 }
 
@@ -113,38 +113,37 @@ func (p *appleMusicProvider) openSong(ctx context.Context, req media.OpenRequest
 	token := strings.TrimPrefix(req.Token, "Bearer ")
 	if token == "" {
 		var err error
-		token, err = ampapi.GetToken()
+		token, err = getToken()
 		if err != nil {
 			return nil, fmt.Errorf("auto-fetch developer token: %w", err)
 		}
 	}
 	tr := tracer.FromContext(ctx)
 	tr.RecordCatalogFetchStart()
-	song, err := ampapi.GetSongRespContext(ctx, req.Storefront, req.AssetID, req.Language, token)
+	song, err := getSongResp(ctx, req.Storefront, req.AssetID, req.Language, token)
 	tr.RecordCatalogFetchEnd()
-	if err != nil || len(song.Data) == 0 {
+	if err != nil {
 		return nil, fmt.Errorf("song %s not found in %s: %w", req.AssetID, req.Storefront, err)
 	}
-	a := song.Data[0].Attributes
-
-	if a.ExtendedAssetUrls.EnhancedHls == "" {
-		return nil, fmt.Errorf("no HLS URL for track %s", req.AssetID)
+	if len(song.Data) == 0 { // an unknown id is an empty list with no error: wrapping the nil printed "%!w(<nil>)"
+		return nil, fmt.Errorf("song %s not found in %s", req.AssetID, req.Storefront)
 	}
+	a := song.Data[0].Attributes
 
 	traits := traitSet(a.AudioTraits)
 	var codec pipeline.Codec
 	var hlsFilter string
 	var sr, bd int
 
+	// The catalog's enhanced HLS only exists for lossless/Atmos renditions.
+	// AAC-only tracks have none and play through webplayback, so a missing URL
+	// selects AAC rather than failing.
+	hasEnhanced := a.ExtendedAssetUrls.EnhancedHls != ""
 	switch {
-	case req.Atmos && traits["atmos"]:
+	case hasEnhanced && req.Atmos && traits["atmos"]:
 		codec, hlsFilter = pipeline.CodecAtmos, "ec-3"
-	case req.Lossless && req.HiRes && traits["hi-res-lossless"]:
+	case hasEnhanced && req.Lossless && (traits["lossless"] || traits["hi-res-lossless"]):
 		codec, hlsFilter = pipeline.CodecALAC, "alac"
-		sr, bd = extractALACQuality(a.AudioTraits)
-	case req.Lossless && traits["lossless"]:
-		codec, hlsFilter = pipeline.CodecALAC, "alac"
-		sr, bd = 44100, 16
 	default:
 		codec, hlsFilter = pipeline.CodecAAC, "mp4a.40.2"
 	}
@@ -166,9 +165,18 @@ func (p *appleMusicProvider) openSong(ctx context.Context, req media.OpenRequest
 		if err != nil {
 			return nil, fmt.Errorf("open master playlist: %w", err)
 		}
-		playlistURL = master.SelectByCodec(hlsFilter)
-		if playlistURL == "" {
-			return nil, fmt.Errorf("no HLS variant matching codec %q", hlsFilter)
+		if codec == pipeline.CodecALAC {
+			// The playlist states each rendition's real format; report that, not a guess from the catalog traits.
+			v, ok := master.SelectALAC(req.HiRes)
+			if !ok {
+				return nil, fmt.Errorf("no HLS variant matching codec %q", hlsFilter)
+			}
+			playlistURL, sr, bd = v.URL, v.SampleRate, v.BitDepth
+		} else {
+			playlistURL = master.SelectByCodec(hlsFilter)
+			if playlistURL == "" {
+				return nil, fmt.Errorf("no HLS variant matching codec %q", hlsFilter)
+			}
 		}
 	}
 
@@ -244,13 +252,13 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 	token := strings.TrimPrefix(req.Token, "Bearer ")
 	if token == "" {
 		var err error
-		token, err = ampapi.GetToken()
+		token, err = getToken()
 		if err != nil {
 			return nil, fmt.Errorf("auto-fetch developer token: %w", err)
 		}
 	}
 
-	mv, err := ampapi.GetMusicVideoRespContext(ctx, req.Storefront, req.AssetID, req.Language, token)
+	mv, err := getMusicVideoResp(ctx, req.Storefront, req.AssetID, req.Language, token)
 	if err != nil {
 		return nil, fmt.Errorf("MV catalog lookup %s/%s: %w", req.Storefront, req.AssetID, err)
 	}
@@ -270,7 +278,7 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 	}
 
 	log.Printf("[mv] assetID=%s masterURL=%s nVariants=%d videoHeights=%v",
-		req.AssetID, masterURL, len(master.Variants), master.VideoHeights())
+		req.AssetID, safehttp.RedactURL(masterURL), len(master.Variants), master.VideoHeights())
 
 	audioURL, err := master.SelectAudioVariant(req.MVAudioPriorities)
 	if err != nil {
@@ -331,8 +339,8 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 		},
 	}
 
-	// Try to obtain the progressive CDN URL and downloadKey from the native
-	// wrapper (port 40020). The downloadKey is sent as an HTTP cookie to the
+	// Try to obtain the progressive CDN URL and downloadKey from the DRM backend (the native
+	// backend does not provide them). The downloadKey is sent as an HTTP cookie to the
 	// CDN (Android pattern) — the CDN authorises server-side decryption.
 	// Non-fatal: HLS CBCS path is always the primary; this is an optimisation.
 	// Opt-in (ADAM_MV_PROGRESSIVE=1): the request costs seconds on every open, and nothing
@@ -406,7 +414,7 @@ func makeSeekableTrackOpenerWithAuth(
 		vlog.Printf("[apple] %s: media playlist OK nSegs=%d enc=%v", kind, len(med.SegmentURLs), med.Encryption != nil)
 		var dec pipeline.Decryptor
 		if med.Encryption == nil {
-			log.Printf("[apple] %s %s: enc=nil → passthrough (no content-level encryption detected)", kind, playlistURL)
+			log.Printf("[apple] %s %s: enc=nil → passthrough (no content-level encryption detected)", kind, safehttp.RedactURL(playlistURL))
 			dec = fairplay.PassthroughDecryptor()
 		} else {
 			vlog.Printf("[apple] %s %s: enc detected prefix=%q → acquiring licence", kind, playlistURL, med.Encryption.URIPrefix)
@@ -569,6 +577,13 @@ func rememberRefusal(assetID string, height int) {
 		}
 	}
 	refusals.Store(assetID, refusal{height: height, at: time.Now()})
+	// Entries are otherwise dropped only when the same video is opened again; sweep the ones that will never be.
+	refusals.Range(func(k, v any) bool {
+		if time.Since(v.(refusal).at) > refusalTTL {
+			refusals.Delete(k)
+		}
+		return true
+	})
 }
 
 // capByRefusal lowers a requested maximum height to just below one whose licence was refused for this video recently.
@@ -722,20 +737,6 @@ func traitSet(traits []string) map[string]bool {
 		m[t] = true
 	}
 	return m
-}
-
-func extractALACQuality(traits []string) (sampleRate, bitDepth int) {
-	for _, t := range traits {
-		parts := strings.Split(t, "-")
-		if len(parts) >= 2 {
-			fmt.Sscanf(parts[len(parts)-2], "%d", &sampleRate)
-			fmt.Sscanf(parts[len(parts)-1], "%d", &bitDepth)
-			if sampleRate > 0 && bitDepth > 0 {
-				return
-			}
-		}
-	}
-	return 96000, 24
 }
 
 func fmtArtwork(template string, size int) string {

@@ -5,11 +5,22 @@ export const DEFAULT_PRESET = 'Apple Music';
 export const BUILTIN_PRESETS = {
     'Apple Music': () => ({
         accent:       '#fc3c44',
+        // Where Apple's page uses its blue (sidebar icons, links): the pink of the app icon.
+        tint:         '#fb5c74',
         appearance:   'dark',
         bgColor:      '#000000',
         navBg:        '#303030',
         navBorder:    '#3b3b3b',
         accentActive: 'hsla(358, 87%, 60%, 0.28)',
+    }),
+    // The blue the current Apple Music web UI tints its sidebar icons with (its --keyAccentColor, #5ac8f5).
+    'New Blue': () => ({
+        accent:       '#5ac8f5',
+        appearance:   'dark',
+        bgColor:      '#000000',
+        navBg:        '#303030',
+        navBorder:    '#3b3b3b',
+        accentActive: 'hsla(198, 89%, 65%, 0.28)',
     }),
 };
 
@@ -29,9 +40,17 @@ export function migrateThemePrefs(prefs) {
     return true;
 }
 
-const PALETTE_COLOR_KEYS = ['accent', 'bgColor', 'navBg', 'navBorder', 'accentActive'];
-// Colour syntax only: no quotes, semicolons, braces, url() or backslashes can get through.
-const SAFE_COLOR = /^[#\w\s().,%/+-]{0,100}$/;
+const PALETTE_COLOR_KEYS = ['accent', 'tint', 'bgColor', 'navBg', 'navBorder', 'accentActive'];
+// Colour syntax only: no quotes, semicolons, braces or backslashes, and only colour functions. url(),
+// image-set(), element(), expression() and the like can make the window fetch or run something, so any
+// function not in the list is refused. The theme:set-palette handler uses the same check.
+const SAFE_COLOR = /^[#\w\s().,%/+-]{1,100}$/;
+const COLOR_FUNCTIONS = new Set(['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch', 'color', 'color-mix', 'calc']);
+export function isSafeColor(v) {
+    if (typeof v !== 'string' || !SAFE_COLOR.test(v) || !v.trim()) return false;
+    for (const m of v.matchAll(/([a-zA-Z][\w-]*)\s*\(/g)) if (!COLOR_FUNCTIONS.has(m[1].toLowerCase())) return false;
+    return true;
+}
 
 // Reduce an untrusted palette (imported file, old prefs) to known keys with string colour
 // values. Anything else is dropped, so a hostile or corrupt preset cannot throw during
@@ -41,7 +60,7 @@ export function sanitizePalette(raw) {
     const out = {};
     for (const k of PALETTE_COLOR_KEYS) {
         const v = raw[k];
-        if (typeof v === 'string' && SAFE_COLOR.test(v) && !/url\s*\(|expression\s*\(/i.test(v)) out[k] = v.trim();
+        if (isSafeColor(v)) out[k] = v.trim();
     }
     if (raw.appearance === 'light' || raw.appearance === 'dark') out.appearance = raw.appearance;
     return Object.keys(out).length ? out : null;

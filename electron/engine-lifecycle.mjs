@@ -46,14 +46,23 @@ export async function isOwnedOrphanWindows(pid, binary, port, query = queryWindo
     return new RegExp(`--api\\s+"?${Number(port)}"?(\\s|$)`).test(info.cmdline);
 }
 
+// Signal 0 checks existence only. EPERM means the process exists but is not ours.
+export function pidAlive(pid, kill = process.kill.bind(process)) {
+    try { kill(pid, 0); return true; } catch (e) { return e?.code === 'EPERM'; }
+}
+
 export async function recoverOrphanEngine({ lockPath, binary, dataDir, port, log = console.log,
-    plat = process.platform, query = queryWindowsProcess }) {
+    plat = process.platform, query = queryWindowsProcess, alive = pidAlive }) {
     let pid;
     try {
         const owner = readFileSync(lockPath, 'utf8').trim();
         if (!/^\d+$/.test(owner)) return;
         pid = Number(owner);
     } catch { return; }
+    // The lock file keeps the last engine's pid after a clean exit, so this runs on
+    // almost every launch. A gone process needs no ownership check (on Windows that
+    // check starts PowerShell: ~0.2 s, more when cold).
+    if (!alive(pid)) return;
     const owned = async () => (plat === 'win32'
         ? isOwnedOrphanWindows(pid, binary, port, query)
         : isOwnedOrphan(pid, binary, dataDir, port));
@@ -83,23 +92,32 @@ export function isPortFree(port) {
 }
 
 // Keep async preparation, child events and restart timers under one owner.
-export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onStderr = () => {},
+export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onStderr = () => {}, onExit = () => {},
     onError = console.error, log = console.log, isQuitting = () => false,
-    restartDelay = 1000, killDelay = 800 }) {
+    restartDelay = 1000, killDelay = 800, plat = process.platform }) {
     let child = null;
     let starting = null;
     let stopped = false;
     let restartTimer = null;
     let backoff = restartDelay;
+    let reloading = false;
     const quitting = () => stopped || isQuitting();
     const restart = (startedAt) => {
         if (quitting() || restartTimer) return;
-        backoff = Date.now() - startedAt > 30_000 ? restartDelay : Math.min(backoff * 2, 30_000);
-        log(`[Adam] Restarting engine in ${backoff} ms`);
+        // A reload asked for this exit: come back at once. The backoff is for crashes,
+        // and it doubled for every reload of an engine younger than 30 s.
+        let delay = 0;
+        if (reloading) {
+            reloading = false;
+        } else {
+            backoff = Date.now() - startedAt > 30_000 ? restartDelay : Math.min(backoff * 2, 30_000);
+            delay = backoff;
+            log(`[Adam] Restarting engine in ${delay} ms`);
+        }
         restartTimer = setTimeout(() => {
             restartTimer = null;
             if (!quitting()) void start();
-        }, backoff);
+        }, delay);
     };
     function start() {
         if (quitting() || child) return Promise.resolve();
@@ -127,6 +145,8 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
                     finish();
                 });
                 proc.once('spawn', () => log(`[Adam] Engine started (pid ${proc.pid})`));
+                // 'close' follows 'exit' once stdout and stderr are drained: the point to flush partial lines.
+                proc.once('close', () => { try { onExit(); } catch {} });
                 proc.stdout?.on('data', onOutput);
                 proc.stderr?.on('data', onStderr);
             } catch (error) { onError(error); }
@@ -155,6 +175,11 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
                 }
             }, killDelay);
             deadline = setTimeout(done, killDelay + 800);
+            // Closing the engine's stdin asks it to shut down cleanly on every platform. Windows has
+            // no SIGTERM (Node turns any signal into TerminateProcess, which skips the engine's
+            // cleanup), so there the stdin close is the only polite request and the kill waits.
+            try { proc.stdin?.end(); } catch {}
+            if (plat === 'win32') return;
             try { proc.kill('SIGTERM'); } catch { done(); }
         });
     }
@@ -162,7 +187,12 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
     // exit handler's normal restart path brings it back.
     function reload() {
         if (quitting() || !child) return;
-        try { child.kill('SIGTERM'); } catch {}
+        reloading = true;
+        const target = child;
+        try { target.kill('SIGTERM'); } catch { reloading = false; return; }
+        // A hung teardown must not leave the old engine (and its signed-in account) running for ever.
+        const t = setTimeout(() => { if (child === target) { try { target.kill('SIGKILL'); } catch { /* already gone */ } } }, killDelay);
+        t.unref?.();
     }
     return { start, stop, reload };
 }

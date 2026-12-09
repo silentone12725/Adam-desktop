@@ -10,28 +10,27 @@ package main
 //
 // No DRM material, no HLS parsing, no key bytes cross this file.
 //
-// Route map:
-//   GET    /api/v1/status                → health check
-//   GET    /api/v1/capabilities          → feature flags for frontends
-//   GET    /api/v1/events                → SSE push channel
+// Router architecture: this file owns the http.ServeMux, the server lifecycle, and the
+// cross-cutting concerns (CORS/origin checks, the SSE event bus, the engine epoch). It
+// registers no routes of its own. Each feature registers its own routes next to its
+// handlers, as a registerXRoutes(t *routeTable) method on *APIServer in its handlers_*.go file —
+// registerRoutes (routes.go) just calls each one. To find a route, grep handlers_*.go for its
+// path; to add one, add it to the matching file's register func (or a new file + func,
+// called from NewAPIServer, for a new feature).
 //
-//   POST   /api/v1/playback              → create session
-//   GET    /api/v1/playback/{id}/audio   → stream audio (ALAC / AAC / Atmos)
-//   GET    /api/v1/playback/{id}/video   → stream video (MV only)
-//   POST   /api/v1/playback/{id}/precache → background disk-cache download (gapless)
-//   DELETE /api/v1/playback/{id}         → release session
-//   PUT    /api/v1/playback/context      → signal user context; triggers cache warming
-//
-//   GET    /api/v1/jobs/{id}             → cache-warm job status (debug/progress UI)
-//   DELETE /api/v1/jobs/{id}             → cancel cache-warm job (navigation away)
-//
-//   PUT    /api/v1/cache/config          → push user-configured cache limits
-//   GET    /api/v1/cache/stats           → prewarm / persistent cache usage
-//   DELETE /api/v1/cache/playback        → clear all pre-warmed sessions
-//
-//   GET    /api/v1/metadata/{id}?sf=     → track info + available qualities
-//   GET    /api/v1/artwork/{id}?sf=&size=
-//   GET    /api/v1/lyrics/{id}?sf=
+//   handlers_system.go          status, tools, capabilities, events, metrics, debug/pprof
+//   handlers_playback.go        session create/stream/precache/touch/delete, context
+//   handlers_vseg.go            segmented MV video (init/seg/manifest/seek/stop)
+//   handlers_cache.go           disk-cache config/stats/clear, MV-cache
+//   handlers_jobs.go            cache-warm job status/cancel
+//   handlers_metadata.go        track metadata, artwork, lyrics
+//   handlers_audioanalysis.go   audio-analysis catalog proxy
+//   handlers_export.go          track/album/playlist export API
+//   handlers_drm.go             DRM wrapper lifecycle, auth, session management
+//   handlers_library.go         local library metadata cache
+//   handlers_catalog.go         catalog album/playlist/artist proxy
+//   handlers_recommendations.go personalised feeds (dormant; no bundled frontend uses them)
+//   handlers_vlc.go             libvlc playback control (ALAC/Atmos the browser can't decode)
 
 import (
 	"bytes"
@@ -45,7 +44,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	httppprof "net/http/pprof"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -65,7 +63,6 @@ import (
 	"engine/core/prefetch"
 	"engine/core/vlc"
 	"engine/internal/ring"
-	"engine/utils/ampapi"
 )
 
 // artworkClient is used for proxying artwork and catalog API responses.
@@ -200,6 +197,7 @@ type engineLifecycle struct {
 
 	// Proactive DRM session tracking
 	drmReadyMu      sync.Mutex
+	drmReadyActive  bool        // FairPlay is ready now; further ready snapshots are the same session
 	drmReadySince   time.Time   // when FairPlayReady was last achieved
 	drmRefreshAt    time.Time   // scheduled proactive-refresh fire time
 	drmRefreshTimer *time.Timer // cancels previous timer on new FairPlayReady
@@ -232,12 +230,29 @@ func (l *engineLifecycle) OnDRMStateChanged(sessionStr string) {
 func (l *engineLifecycle) OnFairPlayReady(onRefreshDue func()) {
 	l.drmReadyMu.Lock()
 	defer l.drmReadyMu.Unlock()
+	// Every DRM snapshot that carries "ready" arrives here, not only the transition into it: a later event
+	// (a challenge, a sign-in step) must not restart the session-age clock or push the refresh back.
+	if l.drmReadyActive {
+		return
+	}
+	l.drmReadyActive = true
 	l.drmReadySince = time.Now()
 	l.drmRefreshAt = l.drmReadySince.Add(drmSessionTTL - drmRefreshLeadTime)
 	if l.drmRefreshTimer != nil {
 		l.drmRefreshTimer.Stop()
 	}
 	l.drmRefreshTimer = time.AfterFunc(drmSessionTTL-drmRefreshLeadTime, onRefreshDue)
+}
+
+// OnFairPlayLost ends the ready period begun by OnFairPlayReady: the next ready snapshot is a new session.
+func (l *engineLifecycle) OnFairPlayLost() {
+	l.drmReadyMu.Lock()
+	defer l.drmReadyMu.Unlock()
+	l.drmReadyActive = false
+	if l.drmRefreshTimer != nil {
+		l.drmRefreshTimer.Stop()
+		l.drmRefreshTimer = nil
+	}
 }
 
 // DRMReadySince returns when FairPlayReady was last achieved (zero if never).
@@ -480,6 +495,8 @@ type APIServer struct {
 	libStore    *library.Store      // local library metadata cache (songs, playlists)
 	vlcPlayer   *vlc.Player         // nil when libvlc is not available
 	vlcGate     vlcGate             // session that currently owns vlcPlayer
+	identity    identityAPI         // device identity store and the token its changes need
+	vlcLoads    loadOrder           // keeps /vlc/load requests in arrival order
 
 	tokenMu     sync.RWMutex
 	cachedToken string // bearer token cached from the most recent browser request
@@ -508,6 +525,7 @@ type ServerConfig struct {
 
 // NewAPIServer wires all routes.
 func NewAPIServer(port int, cfg ServerConfig) *APIServer {
+	setupStart := time.Now()
 	initMVPrefs()
 	listenPort.Store(int32(port))
 	epoch := newEpochManager()
@@ -550,7 +568,7 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	}
 	// For native backend, use a default path if not set
 	if drmBaseDir == "" {
-		drmBaseDir = filepath.Join(os.TempDir(), "adam-drm", "files")
+		drmBaseDir = filepath.Join(privateTempDir(), "adam-drm", "files")
 	}
 	drmSession := drm.NewSessionManager(drmBaseDir)
 
@@ -562,17 +580,21 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 		drmDir = drmBinaryPath
 	}
 	if drmDir == "" {
-		drmDir = filepath.Join(os.TempDir(), "adam-drm")
+		drmDir = filepath.Join(privateTempDir(), "adam-drm")
 	}
 	drmBackend = drm.AdamplayBackend(drmDir)
 	if drmBackend != nil {
 		s.backendName = "adamplay"
 		slog.Info("DRM backend", "name", "adamplay")
-		s.dm = drm.NewDRMManager(
+		// Deferred: the sign-out replay deletes account files, so it waits for Start to take the session lock.
+		s.dm = drm.NewDRMManagerDeferred(
 			drmBackend,
 			drmSession,
 			func(snap drm.DRMSnapshot) {
 				s.lifecycle.OnDRMStateChanged(snap.State.Session.String())
+				if snap.State.FairPlay != drm.FairPlayReady && snap.State.FairPlay != drm.FairPlayUnknown {
+					s.lifecycle.OnFairPlayLost() // unknown is "no change" in a partial update, not a loss
+				}
 				if snap.State.FairPlay == drm.FairPlayReady {
 					s.lifecycle.OnFairPlayReady(func() {
 						// Fired ~5min before the expected 24h FairPlay session expiry.
@@ -611,7 +633,6 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	// Eager-start decision (executed in Start(), after the session lock is held):
 	// if a session DB exists, initialise DRM immediately so process/fairplay
 	// state is visible without waiting for the first playback request.
-	s.eagerStart = s.drmReady && drmSession.HasSession()
 
 	// PlaybackManager receives DRMManager as the CBCSDialer for ALAC/Atmos.
 	// DRMManager.DialCBCS auto-starts DRM if a session exists, then returns an
@@ -658,6 +679,9 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	if cacheBase := appdir.Cache(); cacheBase != "" {
 		if dc, err := diskcache.New(filepath.Join(cacheBase, "playback")); err == nil {
 			s.diskCache = dc
+			// A previous run that was killed outright (power loss, kill -9) left its unfinished downloads;
+			// no writer exists yet in this process, so every .tmp file is an orphan.
+			dc.RemoveInFlight()
 			s.alac = newALACGate()
 			invalidateALACCacheIfStale(filepath.Join(cacheBase, "playback"))
 			go func() {
@@ -694,114 +718,23 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	}, export.Options{Cache: exportCache, FloorBps: int64(cfg.ExportFloorKbps) << 10, OutputRoots: exportRoots(), MoreRoots: pickedExportRoots})
 
 	mux := http.NewServeMux()
+	table := newRouteTable(mux)
 
-	// Bundled fonts — served from fonts/ next to the engine binary so the
-	// webview can load SF Pro via @font-face without depending on system fonts.
+	fontsDir := ""
 	if exe, err := os.Executable(); err == nil {
-		fontsDir := filepath.Join(filepath.Dir(exe), "fonts")
-		mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.FileServer(http.Dir(fontsDir))))
+		fontsDir = filepath.Join(filepath.Dir(exe), "fonts")
 	}
-
-	mux.HandleFunc("GET /api/v1/status", cors(s.handleStatus))
-	mux.HandleFunc("GET /api/v1/tools", cors(s.handleTools))
-	mux.HandleFunc("GET /api/v1/capabilities", cors(s.handleCapabilities))
-	mux.HandleFunc("GET /api/v1/events", cors(s.handleEvents))
-	mux.HandleFunc("GET /api/v1/metrics", cors(s.handleMetrics))
-
-	mux.HandleFunc("POST /api/v1/playback", cors(s.handleCreatePlayback))
-	mux.HandleFunc("GET /api/v1/playback/{id}/audio", cors(s.handlePlaybackAudio))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/init", cors(s.handlePlaybackVsegInit))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", cors(s.handlePlaybackVsegSeg))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/manifest", cors(s.handlePlaybackVsegManifest))
-	mux.HandleFunc("GET /api/v1/playback/{id}/vseg/seek", cors(s.handlePlaybackVsegSeek))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}/vseg", cors(s.handlePlaybackVsegStop))
-	mux.HandleFunc("POST /api/v1/playback/{id}/precache", cors(s.handlePlaybackPrecache))
-	mux.HandleFunc("POST /api/v1/playback/{id}/touch", cors(s.handlePlaybackTouch))
-	mux.HandleFunc("DELETE /api/v1/playback/{id}", cors(s.handleDeletePlayback))
-
-	// Playback context — renderer signals user intent; scheduler decides what to warm.
-	mux.HandleFunc("PUT /api/v1/playback/context", cors(s.handlePlaybackContext))
-
-	// Cache endpoints — config, stats, clear, and MV-specific settings.
-	mux.HandleFunc("PUT /api/v1/cache/config", cors(s.handleCacheConfig))
-	mux.HandleFunc("GET /api/v1/cache/stats", cors(s.handleCacheStats))
-	mux.HandleFunc("DELETE /api/v1/cache/playback", cors(s.handleCachePlaybackDelete))
-	mux.HandleFunc("GET /api/v1/cache/mv", cors(s.handleMVCacheGet))
-	mux.HandleFunc("PUT /api/v1/cache/mv", cors(s.handleMVCachePut))
-	mux.HandleFunc("DELETE /api/v1/cache/mv", cors(s.handleMVCacheClear))
-
-	// Job status and cancellation for cache-warming jobs.
-	mux.HandleFunc("GET /api/v1/jobs/{id}", cors(s.handleJobStatus))
-	mux.HandleFunc("DELETE /api/v1/jobs/{id}", cors(s.handleJobCancel))
-
-	mux.HandleFunc("GET /api/v1/metadata/{id}", cors(s.handleMetadata))
-	mux.HandleFunc("GET /api/v1/artwork/{id}", cors(s.handleArtwork))
-	mux.HandleFunc("GET /api/v1/lyrics/{id}", cors(s.handleLyrics))
-	mux.HandleFunc("GET /api/v1/audioanalysis/{id}", cors(s.handleAudioAnalysis))
-
-	mux.HandleFunc("POST /api/v1/export", cors(s.handleExportCreate))
-	mux.HandleFunc("GET /api/v1/export", cors(s.handleExportList))
-	mux.HandleFunc("GET /api/v1/export/{id}", cors(s.handleExportGet))
-	mux.HandleFunc("DELETE /api/v1/export/{id}", cors(s.handleExportCancel))
-	mux.HandleFunc("POST /api/v1/export/{id}/retry", cors(s.handleExportRetry))
-	mux.HandleFunc("POST /api/v1/export/{id}/priority", cors(s.handleExportPriority))
-
-	// DRM subsystem — wrapper lifecycle, authentication, session management.
-	// The frontend expresses intent (login, submit 2FA); the engine orchestrates.
-	mux.HandleFunc("GET /api/v1/drm/status", cors(s.handleDRMStatus))
-	mux.HandleFunc("POST /api/v1/drm/authenticate", cors(s.handleDRMAuthenticate))
-	mux.HandleFunc("POST /api/v1/drm/challenge", cors(s.handleDRMChallenge))
-	mux.HandleFunc("POST /api/v1/drm/logout", cors(s.handleDRMLogout))
-	mux.HandleFunc("DELETE /api/v1/drm/session", cors(s.handleDRMClearSession))
-	mux.HandleFunc("POST /api/v1/drm/forget-device", cors(s.handleDRMForgetDevice))
-
-	// Library — local metadata cache (songs, playlists, playlist tracks).
-	// Mirrors what Android's MediaLibrary and Windows' AMPLibraryAgent provide:
-	// instant queue building from local SQLite instead of live Apple Music API calls.
-	mux.HandleFunc("POST /api/v1/library/token", cors(s.handleLibraryToken))
-	mux.HandleFunc("POST /api/v1/library/sync", cors(s.handleLibrarySync))
-	mux.HandleFunc("POST /api/v1/library/ingest", cors(s.handleLibraryIngest))
-	mux.HandleFunc("GET /api/v1/library/status", cors(s.handleLibraryStatus))
-	mux.HandleFunc("GET /api/v1/library/playlists", cors(s.handleLibraryPlaylists))
-	mux.HandleFunc("GET /api/v1/library/playlists/{id}/tracks", cors(s.handleLibraryPlaylistTracks))
-	mux.HandleFunc("GET /api/v1/library/albums/{id}/tracks", cors(s.handleLibraryAlbumTracks))
-
-	// Catalog — search and entity detail endpoints for frontend UIs.
-	// These are purely additive and proxy the Apple Music catalog API.
-	mux.HandleFunc("GET /api/v1/catalog/albums/{id}", cors(s.handleCatalogAlbum))
-	mux.HandleFunc("GET /api/v1/catalog/playlists/{id}", cors(s.handleCatalogPlaylist))
-	mux.HandleFunc("GET /api/v1/catalog/artists/{id}", cors(s.handleCatalogArtist))
-
-	// Personalised feeds (dormant: no bundled frontend uses them; see
-	// handlers_recommendations.go and docs/api.md).
-	mux.HandleFunc("GET /api/v1/recommendations", cors(s.recommendationsHandler(ampapi.KindRecommendations)))
-	mux.HandleFunc("GET /api/v1/recommendations/heavy-rotation", cors(s.recommendationsHandler(ampapi.KindHeavyRotation)))
-	mux.HandleFunc("GET /api/v1/recommendations/recently-played", cors(s.recommendationsHandler(ampapi.KindRecentlyPlayed)))
 
 	// VLC player — libvlc-backed playback for ALAC/Atmos that the browser cannot decode.
 	// Routes are no-ops when libvlc is not installed; frontend falls back to MSE.
+	// The VLC handlers read s.vlcPlayer per request, so registration order does not matter.
+	vlcStart := time.Now()
 	s.vlcPlayer, _ = vlc.New() // nil if libvlc unavailable
-	mux.HandleFunc("POST /api/v1/vlc/load", cors(s.handleVLCLoad))
-	mux.HandleFunc("POST /api/v1/vlc/pause", cors(s.handleVLCPause))
-	mux.HandleFunc("POST /api/v1/vlc/resume", cors(s.handleVLCResume))
-	mux.HandleFunc("POST /api/v1/vlc/stop", cors(s.handleVLCStop))
-	mux.HandleFunc("GET /api/v1/vlc/time", cors(s.handleVLCTime))
-	mux.HandleFunc("POST /api/v1/vlc/seek", cors(s.handleVLCSeek))
-	mux.HandleFunc("POST /api/v1/vlc/volume", cors(s.handleVLCVolume))
+	vlcSetup := time.Since(vlcStart)
 
-	// Benchmark/diagnostics surface (additive; no effect on playback).
-	// /api/v1/debug/runtime exposes scalar runtime metrics the harness samples
-	// (goroutines, heap, GC) — things only the engine process itself can report.
-	// /debug/pprof/* serves standard profiles for flamegraphs.
-	mux.HandleFunc("GET /api/v1/debug/runtime", cors(s.handleRuntimeStats))
-	// pprof heap dumps expose in-memory key material; only register when ADAM_DEBUG=1.
-	if os.Getenv("ADAM_DEBUG") == "1" {
-		mux.HandleFunc("GET /debug/pprof/", httppprof.Index)
-		mux.HandleFunc("GET /debug/pprof/cmdline", httppprof.Cmdline)
-		mux.HandleFunc("GET /debug/pprof/profile", httppprof.Profile)
-		mux.HandleFunc("GET /debug/pprof/symbol", httppprof.Symbol)
-		mux.HandleFunc("GET /debug/pprof/trace", httppprof.Trace)
-	}
+	// Every route goes through the route table (registerRoutes), which records it
+	// for the checked-in inventory in verification/routes.
+	s.registerRoutes(table, fontsDir)
 
 	// Wrap the mux so that every OPTIONS request is handled before route
 	// matching.  Go 1.22+ method-prefixed routes ("GET /path") never match
@@ -814,6 +747,7 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    64 << 10,
 	}
+	slog.Info("engine setup", "total", time.Since(setupStart).Round(time.Millisecond), "libvlc", vlcSetup.Round(time.Millisecond))
 	return s
 }
 
@@ -829,6 +763,11 @@ func (s *APIServer) Start() error {
 		}
 		s.sessionLock = lock
 	}
+	// With the lock held this process owns the session: only now may a sign-out left on disk be completed.
+	if s.dm != nil {
+		s.dm.BeginService()
+	}
+	s.eagerStart = s.drmReady && s.session.HasSession()
 
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
 	if err == nil {
@@ -877,7 +816,26 @@ func (s *APIServer) Start() error {
 	tlsCfg, err := loopbackTLSConfig()
 	if err != nil {
 		slog.Error("loopback TLS setup failed", "err", err)
+		// Give back what this call took: the port and the session lock would otherwise stay held by a server that never runs.
+		l.Close()
+		if s.sessionLock != nil {
+			s.sessionLock.Release()
+			s.sessionLock = nil
+		}
 		return fmt.Errorf("TLS setup failed: %w", err)
+	}
+	// The process that started the engine pins this certificate, so the files must exist before the first
+	// handshake can complete (ServeTLS below is what starts answering them).
+	if dir := os.Getenv(loopbackCertDirEnv); dir != "" {
+		if err := publishLoopbackCert(dir, tlsCfg); err != nil {
+			slog.Error("cannot publish the loopback certificate", "dir", dir, "err", err)
+			l.Close()
+			if s.sessionLock != nil {
+				s.sessionLock.Release()
+				s.sessionLock = nil
+			}
+			return fmt.Errorf("publish loopback certificate: %w", err)
+		}
 	}
 	s.tlsSrv = &http.Server{
 		Handler:           s.srv.Handler,
@@ -909,6 +867,9 @@ func (s *APIServer) Stop() {
 	if s.scheduler != nil {
 		s.scheduler.Stop()
 	}
+	if s.pm != nil {
+		s.pm.Close()
+	}
 	// Stop the wrapper process first so it doesn't keep running as an orphan.
 	// Session files are NOT cleared — they persist for the next server start.
 	if s.dm != nil {
@@ -919,6 +880,10 @@ func (s *APIServer) Stop() {
 	s.srv.Shutdown(ctx) //nolint:errcheck
 	if s.tlsSrv != nil {
 		s.tlsSrv.Shutdown(ctx) //nolint:errcheck
+	}
+	// Nothing can write now: drop the unfinished downloads instead of leaving them for the next start.
+	if s.diskCache != nil {
+		s.diskCache.RemoveInFlight()
 	}
 	// Release the session lock last, after the wrapper is fully stopped.
 	// Guard nil: when drmReady==false, Start() never acquires the lock.
@@ -1007,8 +972,10 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.Header().Set("Access-Control-Allow-Origin", "https://music.apple.com")
 	}
+	// The allowed origin depends on the request's, so a cache must not hand one origin's answer to another.
+	w.Header().Add("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control, X-Adam-Identity-Token")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Type, Content-Length")
 	if r.Header.Get("Access-Control-Request-Private-Network") == "true" {
 		w.Header().Set("Access-Control-Allow-Private-Network", "true")
@@ -1017,15 +984,13 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 
 // ── Library metadata cache handlers ──────────────────────────────────────────
 
+// cors is a no-op passthrough. corsPreflightHandler — the outermost handler every
+// request passes through — already calls setCORSHeaders unconditionally, for every
+// method, not only OPTIONS, so a second header-set here duplicated that work on every
+// request. Kept as a marker at each route registration so a future per-route CORS
+// policy has an obvious place to hook in.
 func cors(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		// Headers are already set by corsPreflightHandler for OPTIONS.
-		// For non-OPTIONS requests the per-route wrapper re-sets them so
-		// that responses to same-origin GET/POST also carry the Allow-Origin
-		// header (required for browsers that skip the preflight).
-		setCORSHeaders(w, r)
-		h(w, r)
-	}
+	return h
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -1183,4 +1148,15 @@ func (handshakeNoiseFilter) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return log.Writer().Write(p)
+}
+
+// privateTempDir is where the DRM session lives when no directory is configured. It holds the
+// Apple session, so it must not be a name in the shared temp directory that another user could
+// have created first.
+func privateTempDir() string {
+	dir, err := appdir.PrivateTemp()
+	if err != nil {
+		log.Fatalf("no private directory for the DRM session: %v", err)
+	}
+	return dir
 }

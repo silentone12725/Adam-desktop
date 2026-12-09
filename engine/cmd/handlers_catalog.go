@@ -9,6 +9,13 @@ import (
 	"engine/utils/ampapi"
 )
 
+// registerCatalogRoutes wires the catalog album/playlist/artist proxy endpoints.
+func (s *APIServer) registerCatalogRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/catalog/albums/{id}", routeJSON, cors(s.handleCatalogAlbum))
+	t.handleFunc("GET /api/v1/catalog/playlists/{id}", routeJSON, cors(s.handleCatalogPlaylist))
+	t.handleFunc("GET /api/v1/catalog/artists/{id}", routeJSON, cors(s.handleCatalogArtist))
+}
+
 func (s *APIServer) handleCatalogAlbum(w http.ResponseWriter, r *http.Request) {
 	sf, id, ok := s.catalogParams(w, r)
 	if !ok {
@@ -87,8 +94,7 @@ func (s *APIServer) catalogParams(w http.ResponseWriter, r *http.Request) (sf, i
 	if sf == "" {
 		sf = "us"
 	}
-	if !catalogIDRe.MatchString(id) || !catalogIDRe.MatchString(sf) ||
-		id == "." || id == ".." || sf == "." || sf == ".." {
+	if !catalogIDRe.MatchString(id) || !catalogIDRe.MatchString(sf) {
 		http.Error(w, "invalid id or storefront", http.StatusBadRequest)
 		return "", "", false
 	}

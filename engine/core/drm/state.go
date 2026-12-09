@@ -9,7 +9,15 @@ import (
 // DRMState is a multi-dimensional snapshot of the DRM subsystem.
 // Every axis is an independent state dimension.
 // The manager may be Ready while the process is Stopped (lazy start);
-// FairPlay may be Initializing while Authentication is LoggedIn.
+// FairPlay may be Initializing while Authentication is SignedIn.
+//
+// Vocabulary, kept apart on purpose:
+//   - "signed in" / "signed out" / "signing in" describe the ACCOUNT (Authentication only).
+//   - "ready" describes a SERVICE that can do its job: the manager (Manager) or FairPlay decryption
+//     (FairPlay). FairPlay is ready only once the account is signed in AND the library loaded, so a
+//     signed-in account does not imply ready, and lossless needs both.
+//
+// No axis uses the other's word; TestStateVocabulariesDoNotOverlap keeps it that way.
 //
 // CapabilityState is NOT embedded here. Capabilities are derived properties
 // (FairPlay ready + subscription tier), not state transitions. They belong
@@ -83,15 +91,15 @@ type AuthState int
 
 const (
 	AuthUnknown AuthState = iota
-	AuthLoggedOut
-	AuthLoggingIn
+	AuthSignedOut
+	AuthSigningIn
 	AuthChallenging // waiting for AuthChallenge reply
-	AuthLoggedIn
+	AuthSignedIn
 	AuthFailed
 )
 
 func (s AuthState) String() string {
-	return [...]string{"unknown", "logged_out", "logging_in", "challenging", "logged_in", "failed"}[s]
+	return [...]string{"unknown", "signed_out", "signing_in", "challenging", "signed_in", "failed"}[s]
 }
 
 func (s AuthState) MarshalJSON() ([]byte, error) { return json.Marshal(s.String()) }
@@ -196,11 +204,11 @@ type DRMSnapshot struct {
 // strings to {BaseDir}/drm-state.
 var stateFileStrings = map[string]stateFileResult{
 	"STARTING":              {Process: ProcessStarting, FairPlay: FairPlayUnknown},
-	"LOGIN":                 {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthLoggingIn},
+	"LOGIN":                 {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthSigningIn},
 	"WAITING_2FA":           {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthChallenging},
 	"WAITING_DIALOG":        {Process: ProcessStarting, FairPlay: FairPlayUnknown, Auth: AuthChallenging},
-	"INITIALIZING_FAIRPLAY": {Process: ProcessRunning, FairPlay: FairPlayInitializing, Auth: AuthLoggedIn},
-	"RUNNING":               {Process: ProcessRunning, FairPlay: FairPlayReady, Auth: AuthLoggedIn, Recovery: RecoveryIdle},
+	"INITIALIZING_FAIRPLAY": {Process: ProcessRunning, FairPlay: FairPlayInitializing, Auth: AuthSignedIn},
+	"RUNNING":               {Process: ProcessRunning, FairPlay: FairPlayReady, Auth: AuthSignedIn, Recovery: RecoveryIdle},
 	"RECOVERY":              {Process: ProcessRunning, FairPlay: FairPlayReady, Recovery: RecoveryRefreshing},
 	"FAILED":                {Process: ProcessFailed},
 	"STOPPED":               {Process: ProcessStopped},
@@ -218,4 +226,35 @@ type stateFileResult struct {
 // Returns zero values if the content is unrecognised.
 func ParseStateFile(content string) stateFileResult {
 	return stateFileStrings[strings.TrimSpace(content)]
+}
+
+// SnapshotForStateString turns a state string written by the wrapper into the snapshot the manager merges.
+//
+// The wrapper reports RUNNING as soon as the library is initialised (drm_init), which is before any sign-in. Backend.Start holds
+// its lock for the whole sign-in, so those states are only processed once Start returns, and an unsigned-in RUNNING then read as
+// "logged in": a failed sign-in closed the account sheet before the failure arrived. Logged in is only reported once hybris
+// FairPlay has initialised (hybrisReady); until then the string carries no authentication state, and FairPlay is capped at unknown.
+// The challenging and logging-in states belong to the AuthCoordinator, which announces them (with the challenge) and withdraws them
+// in order; the wrapper's WAITING_* and LOGIN strings arrive on another goroutine and must not move that state back.
+func SnapshotForStateString(state string, hybrisReady bool) DRMSnapshot {
+	result := ParseStateFile(state)
+	fp, auth := result.FairPlay, result.Auth
+	if !hybrisReady {
+		if fp == FairPlayReady {
+			fp = FairPlayUnknown
+		}
+	}
+	if auth != AuthSignedIn || !hybrisReady {
+		auth = 0
+	}
+	return DRMSnapshot{
+		State: DRMState{
+			Process:        result.Process,
+			FairPlay:       fp,
+			Authentication: auth,
+			Recovery:       result.Recovery,
+		},
+		Timestamp: time.Now(),
+		Message:   "state change: " + state,
+	}
 }

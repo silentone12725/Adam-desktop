@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -83,5 +84,9 @@ func (w *Key) GetKey(ctx context.Context, licenseServerURL string, PSSH string, 
 		}
 	}
 
+	if len(keybt) == 0 {
+		// A licence without a content key is a failure now, not an empty key that only breaks at the first fragment.
+		return "", nil, ivbt, errors.New("licence response has no content key")
+	}
 	return command, keybt, ivbt, nil
 }

@@ -78,6 +78,7 @@
         context: { type, id: id ?? null, reason },
         currentIndex: currentIndex ?? -1,
         lossless: window._adamLossless ?? false,
+        hiRes: window._adamHiRes ?? false,
         tracks: tracks.slice(start, start + MAX_CONTEXT_TRACKS).map((t, k) => {
           const i = start + k;
           const assetId = t?.playParams?.catalogId ?? t?.attributes?.playParams?.catalogId ?? t?.id ?? t?.playParams?.id ?? t?.attributes?.playParams?.id;
@@ -218,12 +219,20 @@
       this._navigationObserved = true;
       const onNavigate = (url) => {
         const parsed = parseContentUrl(url);
-        if (!parsed) return;
+        if (!parsed) {
+          this._lastNavKey = null;
+          return;
+        }
         const key = `${parsed.type}:${parsed.id}`;
         if (key === this._lastNavKey) return;
-        this._lastNavKey = key;
-        const mk = getMk();
+        let mk = null;
+        try {
+          mk = getMk();
+        } catch (e) {
+          console.warn("[Adam Cache] MusicKit not ready:", e.message);
+        }
         if (!mk) return;
+        this._lastNavKey = key;
         if (parsed.type === "album") {
           this.onAlbumOpen(parsed.id, mk);
         } else if (parsed.type === "playlist") {
@@ -232,14 +241,22 @@
       };
       const wrap = (orig) => function(...args) {
         const rv = orig.apply(this, args);
-        onNavigate(location.href);
+        try {
+          onNavigate(location.href);
+        } catch (e) {
+          console.warn("[Adam Cache] navigation hook:", e.message);
+        }
         return rv;
       };
       history.pushState = wrap(history.pushState);
       history.replaceState = wrap(history.replaceState);
       this._popstateHandler = () => onNavigate(location.href);
       window.addEventListener("popstate", this._popstateHandler);
-      onNavigate(location.href);
+      try {
+        onNavigate(location.href);
+      } catch (e) {
+        console.warn("[Adam Cache] navigation hook:", e.message);
+      }
     }
   };
   window._adamSmartCache = new SmartCache();

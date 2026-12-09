@@ -1,0 +1,40 @@
+name = "adam-telemetry"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# Operator knobs (change, then `npx wrangler deploy`):
+#  POW_BITS                  proof-of-work difficulty the app must meet (leading zero bits, 8-24); raise it during an attack
+#  MAX_NEW_DEVICES_PER_DAY   cap on devices seen for the first time per UTC day (existing devices keep updating)
+#  PAUSED                    "1" makes /v1/ping answer 503 without touching the database (kill switch)
+[vars]
+POW_BITS = "18"
+MAX_NEW_DEVICES_PER_DAY = "10000"
+PAUSED = "0"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "adam-telemetry"
+database_id = "53fcbc50-45a6-40ef-b17f-260e1fd9f829"
+
+# Secret, set with: wrangler secret put PEPPER   (any long random string; never commit it)
+# Stats read key, set with: wrangler secret put STATS_KEY
+
+# Abuse limit: 20 requests per 60 seconds per address, on every route. A device sends about one ping and one probe a
+# day, so this only bites floods; a ping refused while many people share one address is retried by the app later.
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# Stricter limit for the stats route: 5 attempts per 60 seconds per address, counted whether or not the key is right.
+[[ratelimits]]
+name = "RL_AUTH"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
+[triggers]
+crons = ["17 3 * * *"]   # daily: delete devices not seen for 400 days

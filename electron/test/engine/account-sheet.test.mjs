@@ -97,3 +97,203 @@ test('a sign-in that fails while the code is asked for goes back to the form wit
     assert.match(dlg().textContent, /Sign in with your Apple Account/);
     assert.match(dlg().textContent, /Apple did not answer in time\./);
 });
+
+const wrongPasswordSnap = (id) => ({ state: { authentication: 'challenging' }, challenge: { type: 'dialog_choice', id, title: 'Check the account information you entered and try again.', metadata: { buttons: 'Cancel\nRetry' } } });
+const buttonsOf = (dlg) => dlg().find(e => e.tag === 'button' && e.dataset.label);
+const labelled = (dlg, label) => buttonsOf(dlg).find(b => b.dataset.label === label);
+
+test('Retry on the wrong-password dialog cancels the attempt and asks for the password again', async () => {
+    const sent = [];
+    const { sheet, dlg } = setup({ submitCode: async (c) => { sent.push(c); return true; }, savedEmail: async () => 'me@example.com' });
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    assert.match(dlg().textContent, /not accepted/);
+    labelled(dlg, 'Retry').click();
+    await tick(); await tick();
+    assert.deepEqual(sent, ['0'], 'Apple gets the Cancel button, not a resubmission of the same password');
+    assert.match(dlg().textContent, /Sign-In Required/);
+    assert.match(dlg().textContent, /Check your Apple Account and password/);
+    assert.equal(inputs(dlg)[0].value, 'me@example.com');
+});
+
+test('Cancel on the wrong-password dialog answers Cancel and closes the sheet', async () => {
+    const sent = [], calls = [];
+    const { sheet, dlg } = setup({ submitCode: async (c) => { sent.push(c); return true; }, onCancel: () => calls.push('cancel') });
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    labelled(dlg, 'Cancel').click();
+    await tick(); await tick();
+    assert.deepEqual(sent, ['0']);
+    assert.equal(dlg().open, false);
+    assert.deepEqual(calls, ['cancel']);
+});
+
+test('a choice the engine could not take is not left stuck', async () => {
+    const { sheet, dlg } = setup({ submitCode: async () => false });
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    labelled(dlg, 'Retry').click();
+    await tick(); await tick();
+    assert.match(dlg().textContent, /Could not send/);
+    labelled(dlg, 'Retry').click(); // clickable again
+    await tick();
+});
+
+test('a new dialog after the first is shown, not ignored', () => {
+    const { sheet, dlg } = setup();
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    sheet.onSnapshot({ state: { authentication: 'challenging' }, challenge: { type: 'dialog_choice', id: 2, title: 'Recovery Options', metadata: { buttons: 'Text me\nCall me' } } });
+    assert.ok(labelled(dlg, 'Text me'), 'the second dialog replaced the first');
+});
+
+test('Retry keeps the sign-in form when Apple ends the cancelled attempt with a failure', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const { sheet, dlg } = setup({ submitCode: async () => { await gate; return true; }, savedEmail: async () => 'me@example.com' });
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    labelled(dlg, 'Retry').click();
+    // The engine's reply to the dialog and the failed attempt arrive over SSE before the POST resolves.
+    sheet.onSnapshot({ state: { authentication: 'signing_in' } });
+    sheet.onSnapshot({ state: { authentication: 'failed' }, failure: { message: 'sign-in cancelled' } });
+    release();
+    await tick(); await tick(); await tick();
+    assert.equal(dlg().open, true, 'the sheet is still open');
+    assert.match(dlg().textContent, /Sign-In Required|Sign in with your Apple Account/);
+    assert.equal(inputs(dlg).length >= 2, true, 'the password field is there');
+});
+
+test('a failure after Retry shows Apple’s message on the form, then later snapshots leave it alone', async () => {
+    const { sheet, dlg } = setup({ savedEmail: async () => 'me@example.com' });
+    sheet.onSnapshot(wrongPasswordSnap(1));
+    labelled(dlg, 'Retry').click();
+    await tick(); await tick(); await tick();
+    sheet.onSnapshot({ state: { authentication: 'failed' }, failure: { message: 'sign-in cancelled' } });
+    sheet.onSnapshot({ state: { authentication: 'signed_out' } });
+    assert.equal(dlg().open, true);
+    assert.equal(inputs(dlg).length >= 2, true);
+});
+
+
+for (const label of ['Retry', 'Cancel']) {
+    test(`${label} completes when the failure event arrives before the POST`, async () => {
+        let release;
+        const calls = [];
+        const { sheet, dlg } = setup({
+            submitCode: () => new Promise(r => { release = r; }),
+            savedEmail: async () => 'me@example.com', onCancel: () => calls.push('cancel'),
+        });
+        sheet.onSnapshot(wrongPasswordSnap(7));
+        labelled(dlg, label).click();
+        sheet.onSnapshot({ state: { authentication: 'failed' } });
+        release(true);
+        await tick(); await tick();
+        if (label === 'Retry') {
+            assert.equal(inputs(dlg)[0].value, 'me@example.com');
+            sheet.onSnapshot(wrongPasswordSnap(7));
+            assert.match(dlg().textContent, /Sign-In Required/);
+        } else {
+            assert.equal(dlg().open, false);
+            assert.deepEqual(calls, ['cancel']);
+        }
+        sheet.close();
+    });
+}
+
+test('Cancel Sign-In while Retry waits for the account never reopens the sheet', async () => {
+    let release;
+    const { sheet, dlg } = setup({ savedEmail: () => new Promise(r => { release = r; }) });
+    sheet.onSnapshot(wrongPasswordSnap(8));
+    labelled(dlg, 'Retry').click();
+    await tick();
+    labelled(dlg, 'Cancel Sign-In').click();
+    release('me@example.com');
+    await tick();
+    assert.equal(dlg().open, false);
+});
+
+for (const beforeResponse of [true, false]) {
+    test(`generic recovery choice reports sign-in failure ${beforeResponse ? 'before' : 'after'} its POST`, async () => {
+        let resolve;
+        const { sheet, dlg } = setup({ submitCode: () => new Promise(r => { resolve = r; }) });
+        const challenge = { type: 'dialog_choice', id: 30, title: 'Recovery Options', metadata: { buttons: 'Text me\nCall me' } };
+        sheet.onSnapshot({ state: { authentication: 'challenging' }, challenge });
+        labelled(dlg, 'Text me').click();
+        const fail = () => sheet.onSnapshot({ state: { authentication: 'failed' }, challenge, failure: { message: 'Apple rejected the request.' } });
+        if (beforeResponse) fail();
+        resolve(true); await tick();
+        if (!beforeResponse) fail();
+        assert.match(dlg().textContent, /Apple rejected the request/);
+        assert.ok(inputs(dlg).length >= 2, 'failure returns to the password form');
+        sheet.close();
+    });
+}
+test('cancelling later challenges does not forget earlier dismissed challenges', async () => {
+    const { sheet, dlg } = setup();
+    sheet.onSnapshot(wrongPasswordSnap(40));
+    labelled(dlg, 'Cancel').click(); await tick();
+    sheet.onSnapshot(wrongPasswordSnap(41));
+    labelled(dlg, 'Cancel').click(); await tick();
+    sheet.onSnapshot(wrongPasswordSnap(40));
+    assert.equal(dlg().open, false);
+});
+
+test('the sign-in form shows which device Apple will see, with a Change link', async () => {
+    const asked = [];
+    const { sheet, dlg } = setup({ deviceLabel: async () => 'Google Pixel 8 (Android 14)', onChangeDevice: () => asked.push('change') });
+    await sheet.openSignIn();
+    await tick(); await tick();
+    assert.match(dlg().textContent, /Device: Google Pixel 8 \(Android 14\)/);
+    const change = dlg().find(e => e.tag === 'button' && /Change/.test(e.textContent));
+    assert.equal(change.length, 1);
+    change[0].click();
+    assert.deepEqual(asked, ['change']);
+});
+
+test('no device line when the engine cannot say, and none when no Change handler is given', async () => {
+    let r = setup({ deviceLabel: async () => '' });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.doesNotMatch(r.dlg().textContent, /Device:/);
+    r = setup({ deviceLabel: async () => { throw new Error('down'); } });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.doesNotMatch(r.dlg().textContent, /Device:/);
+    r = setup({ deviceLabel: async () => 'Samsung S9 (Android 10)' });
+    await r.sheet.openSignIn(); await tick(); await tick();
+    assert.match(r.dlg().textContent, /Device: Samsung S9/);
+    assert.equal(r.dlg().find(e => e.tag === 'button' && /Change/.test(e.textContent)).length, 0);
+});
+
+test('a late device label does not appear on another view', async () => {
+    let release;
+    const { sheet, dlg } = setup({ deviceLabel: () => new Promise((res) => { release = res; }) });
+    await sheet.openSignIn();
+    sheet.close();
+    release('Late Device (Android 1)');
+    await tick(); await tick();
+    assert.doesNotMatch(dlg().textContent, /Late Device/);
+});
+
+test('the device line text is plain text, never markup', async () => {
+    const { sheet, dlg } = setup({ deviceLabel: async () => '<img src=x onerror=alert(1)> (Android 1)' });
+    await sheet.openSignIn(); await tick(); await tick();
+    assert.equal(dlg().find(e => e.tag === 'img').length, 0);
+    assert.match(dlg().textContent, /Device: <img src=x/);
+});
+
+test('optional lossless setup waits for an explicit native sign-in submission', async () => {
+    const { sheet, calls, dlg } = setup({ savedEmail: async () => 'me@example.com' });
+    await sheet.openSignIn({ optionalLossless: true });
+    assert.match(dlg().textContent, /Set Up Lossless Audio/);
+    assert.equal(inputs(dlg)[1].value, '');
+    assert.deepEqual(calls, []);
+    dlg().find(e => e.dataset.label === 'Not Now')[0].click();
+    assert.equal(dlg().open, false);
+    assert.deepEqual(calls, []);
+});
+
+test('a sign-out during the optional account lookup cancels the offer', async () => {
+    let resolve;
+    const { sheet, dlg } = setup({ savedEmail: () => new Promise(r => { resolve = r; }) });
+    let signedIn = true;
+    const pending = sheet.openSignIn({ optionalLossless: true, shouldOpen: () => signedIn });
+    signedIn = false;
+    resolve('me@example.com');
+    await pending;
+    assert.equal(dlg(), undefined);
+});

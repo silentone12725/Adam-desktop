@@ -12,6 +12,11 @@ import (
 	"engine/utils/ampapi"
 )
 
+// registerAudioAnalysisRoutes wires the audio-analysis catalog proxy.
+func (s *APIServer) registerAudioAnalysisRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/audioanalysis/{id}", routeJSON, cors(s.handleAudioAnalysis))
+}
+
 // audioAnalysisClient is used only for the audio-analysis catalog request.
 var audioAnalysisClient = &http.Client{Timeout: 10 * time.Second}
 

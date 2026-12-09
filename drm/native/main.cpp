@@ -18,7 +18,7 @@
  *   ┌──────────────────────────────────────────────────────┐               │
  *   │                     Refreshing                       │               │
  *   │   (refresh_decrypt_ctx() in progress; requests       │               │
- *   │    gated at handle() / handle_m3u8())                │               │
+ *   │    gated at hybris_open_kd_ctx_from_uri())              │               │
  *   └───────────────┬──────────────────────────────┬───────┘               │
  *                   │ preshareCtx non-null          │ preshareCtx NULL      │
  *                   ▼                               ▼                       │
@@ -62,9 +62,9 @@
 #include <unistd.h>   /* sleep() */
 #include <vector>
 
-extern "C" void refresh_decrypt_ctx(void);
+extern "C" void aml_refresh_decrypt_ctx_guarded(void);
 extern "C" int  is_preshare_ctx_ready(void);
-extern "C" void handle(int fd);
+extern "C" void hybris_commit_thread_stack(void);
 
 // ---------------------------------------------------------------------------
 // RecoveryState — the daemon's lifecycle state machine
@@ -79,14 +79,7 @@ enum class RecoveryState : int {
 
 static std::atomic<RecoveryState> g_recovery_state{RecoveryState::Running};
 
-// Returns the current RecoveryState as a plain int (C-visible).
-// 0 = Running, 1 = Scheduled, 2 = Refreshing, 3 = Failed.
-extern "C" int get_recovery_state(void)
-{
-    return static_cast<int>(g_recovery_state.load());
-}
-
-// Convenience predicate used by handle() / handle_m3u8() to gate requests.
+// Predicate that gates key-context requests while a recovery cycle runs.
 // Returns 1 when the daemon is not in its normal Running state.
 extern "C" int is_recovery_active(void)
 {
@@ -110,8 +103,26 @@ static std::mutex               g_recovery_mtx;
 static std::condition_variable  g_recovery_cv;
 static std::queue<int>          g_recovery_q;
 
+// Whether a session is up. drm_shutdown clears it (through g_drm_shutdown_hook), drm-level init sets it: with no session
+// there is nothing to refresh, and a worker that kept re-requesting leases after a sign-out would hold g_fp_call_mutex
+// across network calls and stall the next key open.
+static std::atomic<bool> g_recovery_active{false};
+
+extern "C" void recovery_set_active(int on)
+{
+    g_recovery_active.store(on != 0);
+    if (!on) {
+        {
+            std::lock_guard<std::mutex> lk(g_recovery_mtx);
+            while (!g_recovery_q.empty()) g_recovery_q.pop();
+        }
+        g_recovery_cv.notify_all();
+    }
+}
+
 static void schedule_recovery(int code)
 {
+    if (!g_recovery_active.load()) return;
     {
         std::lock_guard<std::mutex> lk(g_recovery_mtx);
         g_recovery_q.push(code);
@@ -125,6 +136,7 @@ static void schedule_recovery(int code)
 
 static void recovery_worker()
 {
+    hybris_commit_thread_stack(); // refresh_decrypt_ctx() runs Apple's lease and key code on this thread
     int consec_fails = 0;
 
     while (true) {
@@ -143,6 +155,11 @@ static void recovery_worker()
             }
         }
 
+        if (!g_recovery_active.load()) {  // signed out while waiting: nothing to recover
+            g_recovery_state.store(RecoveryState::Running);
+            consec_fails = 0;
+            continue;
+        }
         g_recovery_state.store(RecoveryState::Scheduled);
 
         // ── Log every code in the burst ─────────────────────────────────────
@@ -185,6 +202,11 @@ static void recovery_worker()
                 consec_fails + 1, delay);
         }
         sleep(delay);
+        if (!g_recovery_active.load()) {  // the session ended during the backoff
+            g_recovery_state.store(RecoveryState::Running);
+            consec_fails = 0;
+            continue;
+        }
 
         // ── Enter Refreshing state — gate incoming client requests ──────────
         g_recovery_state.store(RecoveryState::Refreshing);
@@ -192,7 +214,7 @@ static void recovery_worker()
 
         // Single-threaded by design: the worker is the only caller of
         // refresh_decrypt_ctx().  No other code path calls it directly.
-        refresh_decrypt_ctx();
+        aml_refresh_decrypt_ctx_guarded();
 
         // ── Evaluate success ────────────────────────────────────────────────
         // is_preshare_ctx_ready() reads preshareCtx under g_ctx_mutex (main.c).
@@ -225,40 +247,14 @@ static void recovery_worker()
     }
 }
 
-// Called from main() in main.c, after leaseMgr and FHinstance are ready.
+// Called once leaseMgr and FHinstance are ready (drm_lib_init).
+// Idempotent: one worker for the life of the process. A second init (sign-in after a failed session reuse, a stop and a
+// start) used to add another worker, and the two then fought over the recovery state.
 extern "C" void start_recovery_thread(void)
 {
-    std::thread(recovery_worker).detach();
-}
-
-// ---------------------------------------------------------------------------
-// FairPlay decrypt exception shim
-// ---------------------------------------------------------------------------
-
-extern "C" uint8_t handle_cpp(int fd)
-{
-    try {
-        handle(fd);
-        return 1;
-    } catch (const std::exception &e) {
-        fprintf(stderr, "[!] catched an exception: %s\n", e.what());
-        return 0;
-    }
-}
-
-extern "C" void handle_key_request(int fd);
-
-/* C++ exception barrier for the HTTP key service (getPersistentKey can throw SVError). */
-extern "C" uint8_t handle_key_request_cpp(int fd) {
-    try {
-        handle_key_request(fd);
-        return 1;
-    } catch (const std::exception &e) {
-        fprintf(stderr, "[!] key request exception: %s\n", e.what());
-        const char *resp = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 28\r\nConnection: close\r\n\r\n{\"error\":\"key retrieval failed\"}";
-        write(fd, resp, strlen(resp));
-        return 0;
-    }
+    static std::once_flag once;
+    std::call_once(once, [] { std::thread(recovery_worker).detach(); });
+    g_recovery_active.store(true);
 }
 
 // ---------------------------------------------------------------------------

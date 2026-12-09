@@ -22,6 +22,18 @@ import (
 	"engine/internal/vlog"
 )
 
+// registerPlaybackRoutes wires session creation, streaming, and context signalling.
+func (s *APIServer) registerPlaybackRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/playback", routeJSON, cors(s.handleCreatePlayback))
+	t.handleFunc("GET /api/v1/playback/{id}/audio", routeRange, cors(s.handlePlaybackAudio))
+	t.handleFunc("POST /api/v1/playback/{id}/precache", routeJSON, cors(s.handlePlaybackPrecache))
+	t.handleFunc("POST /api/v1/playback/{id}/touch", routeJSON, cors(s.handlePlaybackTouch))
+	t.handleFunc("DELETE /api/v1/playback/{id}", routeJSON, cors(s.handleDeletePlayback))
+
+	// Playback context — renderer signals user intent; scheduler decides what to warm.
+	t.handleFunc("PUT /api/v1/playback/context", routeJSON, cors(s.handlePlaybackContext))
+}
+
 // parseRangeStart extracts the start offset from an HTTP Range header value.
 // Handles "bytes=X-" and "bytes=X-Y". Returns 0 for unrecognised formats.
 func parseRangeStart(rangeHdr string) int64 {
@@ -155,9 +167,16 @@ func (s *APIServer) handleCreatePlayback(w http.ResponseWriter, r *http.Request)
 	// API round-trip (~1–3 s) and lets playback start immediately. Lossless
 	// and AAC sessions are tracked separately — the scheduler now pre-warms
 	// at whichever quality the renderer reported via ContextPayload.Lossless.
+	// The renderer's idea of what is available can be stale (FairPlay not up yet, or lost since): serve AAC rather
+	// than open a lossless session that cannot decrypt.
+	if l, h, a, dropped := clampQuality(req.Capabilities.Lossless, req.Capabilities.HiRes, req.Capabilities.Atmos, s.drmCapabilities()); dropped {
+		log.Printf("[playback] %s: DRM not ready (lossless %t->%t hiRes %t->%t atmos %t->%t), opening as AAC", req.AssetID,
+			req.Capabilities.Lossless, l, req.Capabilities.HiRes, h, req.Capabilities.Atmos, a)
+		req.Capabilities.Lossless, req.Capabilities.HiRes, req.Capabilities.Atmos = l, h, a
+	}
 	var sess *playback.Session
 	if !req.Capabilities.Atmos && !req.Capabilities.Video {
-		if sessionID, ok := s.scheduler.TakePreWarmed(req.AssetID, req.Capabilities.Lossless); ok {
+		if sessionID, ok := s.scheduler.TakePreWarmed(req.AssetID, req.Capabilities.Lossless, req.Capabilities.HiRes); ok {
 			if preOpened, found := s.pm.GetSession(sessionID); found {
 				sess = preOpened
 			}
@@ -261,7 +280,7 @@ func (s *APIServer) handlePlaybackAudio(w http.ResponseWriter, r *http.Request) 
 	// MV sessions stream audio direct to MSE — skip disk cache to avoid
 	// colliding with same-AssetID song cache entries.
 	if s.diskCache != nil && sess.Type != "mv" && seekSec == 0 {
-		qualifier := sess.Codec
+		qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
 		if f, ok := s.diskCache.Get(sess.AssetID, qualifier); ok {
 			defer f.Close()
 			w.Header().Set("Content-Type", "audio/mp4")
@@ -420,7 +439,7 @@ func (s *APIServer) handlePlaybackPrecache(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	qualifier := sess.Codec
+	qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
 	if _, inCache := s.diskCache.Path(sess.AssetID, qualifier); inCache {
 		w.WriteHeader(http.StatusNoContent) // already in cache
 		return
@@ -458,7 +477,14 @@ func (s *APIServer) handleDeletePlayback(w http.ResponseWriter, r *http.Request)
 			log.Printf("%s ephemeral mv-dl removed assetID=%s (caching disabled)", tagInfo("[video-dl]"), sess.AssetID)
 		}
 	}
-	s.pm.Release(id)
+	// Recheck session liveness in the load critical section before attaching media.
+	s.vlcLoads.withPlayer(func() {
+		s.pm.Release(id)
+		if s.vlcPlayer != nil && s.vlcGate.owns(id) {
+			s.vlcGate.clear()
+			s.vlcPlayer.Stop()
+		}
+	})
 	s.events.emit("playback.deleted", map[string]string{"sessionId": id})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -485,6 +511,8 @@ func (s *APIServer) handlePlaybackContext(w http.ResponseWriter, r *http.Request
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+	// Warm only what playback could open: lossless sessions cannot decrypt without a ready FairPlay session.
+	payload.Lossless, payload.HiRes, _, _ = clampQuality(payload.Lossless, payload.HiRes, false, s.drmCapabilities())
 	jobID := s.scheduler.Submit(payload)
 	writeJSON(w, http.StatusAccepted, map[string]string{"jobId": jobID})
 }

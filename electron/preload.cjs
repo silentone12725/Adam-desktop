@@ -90,6 +90,11 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     setBgBlur:      (b)         => ipcRenderer.send('view:bg-blur', b),
     setTweak:       (k, v)      => ipcRenderer.send('view:tweak', k, v),
     getThemeInfo:      ()         => ipcRenderer.invoke('theme:get-info'),
+    getTelemetry:        ()      => ipcRenderer.invoke('telemetry:describe'),
+    setTelemetryConsent: (granted) => ipcRenderer.invoke('telemetry:set-consent', granted),
+    deleteAllData:       (token)   => ipcRenderer.invoke('app:delete-all-data', token),
+    identitySaveFile:    (label, bytes) => ipcRenderer.invoke('identity:save-file', label, bytes),
+    identityOpenFile:    ()        => ipcRenderer.invoke('identity:open-file'),
     setThemeMode:      (m)        => ipcRenderer.send('theme:set-mode', m),
     setThemePalette:   (k, v)     => ipcRenderer.send('theme:set-palette', k, v),
     resetThemePalette: ()         => ipcRenderer.invoke('theme:reset-palette'),
@@ -109,6 +114,8 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     mediaCmd:       (c)         => ipcRenderer.send('media:cmd', c),
     authState:      (v)         => ipcRenderer.send('app:auth-state', v === true),
     appRestart:     ()          => ipcRenderer.send('app:restart'),
+    startupGet:     ()          => ipcRenderer.invoke('startup:get'),
+    startupSet:     (k, on)     => ipcRenderer.invoke('startup:set', k, on),
     linksGet:       ()          => ipcRenderer.invoke('links:get'),
     linksSet:       (s, on)     => ipcRenderer.invoke('links:set', s, on),
     // Encrypted per-key store (backed by safeStorage in main process)
@@ -233,3 +240,45 @@ if (document.readyState === 'loading') {
 } else {
     setupAppleMusicPage();
 }
+
+// ── Early sidebar clicks ──────────────────────────────────────────────────────
+// The sidebar is server-rendered and visible a moment before Apple's app has
+// attached its router. A click in that window either falls through to a plain
+// link (the whole page reloads) or is dropped while the app starts. Until the
+// player bar exists (rendered by the started app), hold sidebar clicks and replay
+// the last one once it does. Registered at document start, before any page script.
+;(function guardEarlySidebarClicks() {
+    if (!IS_APPLE_MUSIC) return;
+    const READY = '.web-chrome-playback-lcd, .player-lcd, [data-testid="lcd-metadata"]';
+    let held = null;
+    let poll = null;
+    const appReady = () => document.readyState !== 'loading' && !!document.querySelector(READY);
+    const onClick = (e) => {
+        if (appReady()) { window.removeEventListener('click', onClick, true); return; }
+        if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        const link = e.target?.closest?.('nav a[href]');
+        if (!link) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        held = link.getAttribute('href');
+        if (poll) return;
+        const started = Date.now();
+        poll = setInterval(() => {
+            if (!appReady()) {
+                if (Date.now() - started > 10000) { clearInterval(poll); poll = null; held = null; }
+                return;
+            }
+            clearInterval(poll);
+            poll = null;
+            window.removeEventListener('click', onClick, true);
+            const href = held;
+            held = null;
+            // Hydration may have swapped the node; find the live link by its href.
+            setTimeout(() => {
+                const target = [...document.querySelectorAll('nav a[href]')].find(a => a.getAttribute('href') === href);
+                target?.click();
+            }, 50);
+        }, 50);
+    };
+    window.addEventListener('click', onClick, true);
+})();

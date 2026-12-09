@@ -304,8 +304,8 @@ func TestLogoutDuringVerificationCodeIsImmediateAndComplete(t *testing.T) {
 	if (m.auth.stored != Credentials{}) {
 		t.Error("sign-out must forget the credentials held in memory")
 	}
-	if st := m.Status().State; st.Session != SessionEmpty || st.Authentication != AuthLoggedOut {
-		t.Errorf("want empty/logged_out, got %v/%v", st.Session, st.Authentication)
+	if st := m.Status().State; st.Session != SessionEmpty || st.Authentication != AuthSignedOut {
+		t.Errorf("want empty/signed_out, got %v/%v", st.Session, st.Authentication)
 	}
 }
 
@@ -592,4 +592,18 @@ func TestNoStartDuringSignOut(t *testing.T) {
 	if b.starts.Load() != 0 {
 		t.Error("a crash restart must not run during sign-out")
 	}
+}
+
+// A process that does not own the session yet must not delete its files: the replay of a recorded sign-out waits for
+// BeginService, which the engine calls only once it holds the session lock.
+func TestDeferredManagerLeavesTheSessionUntilBeginService(t *testing.T) {
+	dir := t.TempDir()
+	writeSignedIn(t, dir, legacyAndroidID)
+	write(t, dir, logoutMarkerName, "account")
+	m := NewDRMManagerDeferred(newFake(), NewSessionManager(dir), nil, BackendConfig{}, RestartPolicy{StartupTimeout: time.Second, AuthTimeout: 5 * time.Second})
+	m.timing = fastTiming
+	assertKept(t, dir, accountNames...)
+	m.BeginService()
+	assertGone(t, dir, append(accountNames, "mpl_db")...)
+	m.BeginService() // runs once
 }

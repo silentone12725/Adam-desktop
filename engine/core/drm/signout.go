@@ -165,6 +165,12 @@ func (m *DRMManager) ForgetDevice(ctx context.Context) (SignOutResult, error) {
 }
 
 func (m *DRMManager) signOut(ctx context.Context, scope logoutScope) (SignOutResult, error) {
+	return m.signOutWith(ctx, scope, nil)
+}
+
+// signOutWith is signOut with a step that runs after the files are wiped and before the gate reopens, so nothing
+// can start a session between the wipe and the step (a device identity change writes the new identity there).
+func (m *DRMManager) signOutWith(ctx context.Context, scope logoutScope, afterWipe func() error) (SignOutResult, error) {
 	res := SignOutResult{ServerSignOut: "skipped"}
 	deadline := time.Now().Add(m.timing.Route)
 	left := func() time.Duration { return max(time.Until(deadline), 0) }
@@ -222,6 +228,10 @@ func (m *DRMManager) signOut(ctx context.Context, scope logoutScope) (SignOutRes
 	case <-t.C:
 		return m.restartPath(res, "the sign-out cleanup did not finish in time")
 	}
+	var afterErr error
+	if op.err == nil && afterWipe != nil {
+		afterErr = afterWipe()
+	}
 	m.gateMu.Lock()
 	if op.err != nil {
 		// The request stays on disk; later starts retry or join the cleanup.
@@ -231,6 +241,7 @@ func (m *DRMManager) signOut(ctx context.Context, scope logoutScope) (SignOutRes
 	}
 	m.gateMu.Unlock()
 	if op.err != nil {
+		m.setManagerState(ManagerReady) // the request stays on disk; "shutting down" would stay on show until the next sign-in
 		return res, errors.Join(stopErr, fmt.Errorf("clear session: %w", op.err))
 	}
 
@@ -241,20 +252,21 @@ func (m *DRMManager) signOut(ctx context.Context, scope logoutScope) (SignOutRes
 	m.snapshot.State = DRMState{
 		Manager:        ManagerReady,
 		Process:        ProcessStopped,
-		Authentication: AuthLoggedOut,
+		Authentication: AuthSignedOut,
 		FairPlay:       FairPlayUnknown,
 		Session:        SessionEmpty,
 		Recovery:       RecoveryUnknown,
 	}
 	m.snapshot.Capabilities = CapabilityState{}
 	m.snapshot.Challenge = nil
+	m.snapshot.Failure = nil // the failure of an earlier sign-in is not part of a signed-out state
 	snap := m.snapshot
 	m.mu.Unlock()
 	if m.sink != nil {
 		m.sink(snap)
 	}
 	m.emitMu.Unlock()
-	return res, stopErr
+	return res, errors.Join(stopErr, afterErr)
 }
 
 // restartPath leaves the recorded request for the next process: the gate stays

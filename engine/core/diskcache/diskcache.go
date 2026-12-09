@@ -70,6 +70,11 @@ func (c *Cache) SetConfig(limitMB, ttlDays int64) {
 	c.ttlDays.Store(ttlDays)
 }
 
+// Limits returns the configured size limit in bytes and the expiry in days (0 = unlimited / never).
+func (c *Cache) Limits() (limitBytes, ttlDays int64) {
+	return c.limitBytes.Load(), c.ttlDays.Load()
+}
+
 func (c *Cache) filename(assetID, qualifier string) string {
 	safe := func(s string) string { return unsafeChars.ReplaceAllString(s, "_") }
 	return safe(assetID) + "-" + safe(qualifier) + ".m4a"
@@ -180,12 +185,17 @@ func commitRename(tmp, final string) error {
 // Commit closes the temp file and renames it to its final path.
 // After Commit the cache triggers eviction if a size limit is set.
 func (pw *PutWriter) Commit() error {
+	// Flush before the rename publishes the name: after a crash or power loss a
+	// committed entry must not be a truncated file that Get would trust.
+	err := pw.File.Sync()
 	pw.File.Close()
 	pw.committed = true
 	// Rename BEFORE releasing the in-flight marker: once it is gone, a new
 	// BeginPut/BeginStreamingPut may O_TRUNC the same .tmp path, which would
 	// truncate this file just before it becomes the committed entry.
-	err := commitRename(pw.File.Name(), pw.finalPath)
+	if err == nil {
+		err = commitRename(pw.File.Name(), pw.finalPath)
+	}
 	if err != nil {
 		os.Remove(pw.File.Name())
 	}
@@ -244,6 +254,38 @@ func (c *Cache) Clear() error {
 	return nil
 }
 
+// staleTmpAge is how old a .tmp file must be before it counts as orphaned. A live
+// writer touches its file on every write and a download is cut off after minutes,
+// so nothing legitimate is anywhere near this old.
+const staleTmpAge = 24 * time.Hour
+
+// sweepStaleTmp removes .tmp files left behind by a crash or kill; eviction
+// skips them, so they would otherwise stay on disk forever.
+func (c *Cache) sweepStaleTmp() {
+	entries, _ := os.ReadDir(c.dir)
+	cutoff := time.Now().Add(-staleTmpAge)
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".tmp") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.ModTime().Before(cutoff) {
+			os.Remove(filepath.Join(c.dir, e.Name()))
+		}
+	}
+}
+
+// RemoveInFlight deletes every .tmp file: the unfinished downloads. It is for shutdown, once
+// nothing can write any more, so an exit leaves no partial files for the next start to sweep.
+// Committed entries are untouched.
+func (c *Cache) RemoveInFlight() {
+	entries, _ := os.ReadDir(c.dir)
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".tmp") {
+			os.Remove(filepath.Join(c.dir, e.Name())) //nolint:errcheck
+		}
+	}
+}
+
 // Evict removes the oldest entries (by mtime) until the total size is below
 // the configured limit.  No-op when no limit is set.
 func (c *Cache) Evict() {
@@ -251,10 +293,16 @@ func (c *Cache) Evict() {
 		c.evictAgain.Store(true) // a pass is running; ask it to go round once more
 		return
 	}
-	defer c.evicting.Store(false)
+	c.sweepStaleTmp()
 	for {
 		c.evictOnce()
-		if !c.evictAgain.Swap(false) {
+		if c.evictAgain.Swap(false) {
+			continue
+		}
+		c.evicting.Store(false)
+		// A request that arrived between the check above and the release saw a pass running and
+		// returned; take the slot back and go round for it, or that commit's eviction is lost.
+		if !c.evictAgain.Load() || !c.evicting.CompareAndSwap(false, true) {
 			return
 		}
 	}
@@ -333,6 +381,7 @@ type StreamingPutWriter struct {
 	written  int64
 	done     bool  // set by Commit or Discard
 	writeErr error // non-nil when Discard was called
+	finished bool  // Commit or Discard has run; a second call must not touch the key again
 
 	refs atomic.Int32 // 1 (writer) + N readers; file closes when it hits 0
 }
@@ -392,12 +441,40 @@ func (sw *StreamingPutWriter) decRef() {
 	}
 }
 
+// errStreamingFinished is returned by Commit when the writer already ended.
+var errStreamingFinished = errors.New("diskcache: streaming put already finished")
+
+// claimFinish reports whether this call owns the writer's single terminal
+// transition. Commit and Discard are each "exactly once", but a second call must
+// not delete the in-flight marker of a newer writer for the same key, or remove
+// that writer's temp file.
+func (sw *StreamingPutWriter) claimFinish() bool {
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if sw.finished {
+		return false
+	}
+	sw.finished = true
+	return true
+}
+
 // Commit renames the temp file to its final path and signals all readers that
 // writing is done. Call exactly once after all Write calls succeed.
 func (sw *StreamingPutWriter) Commit() error {
+	if !sw.claimFinish() {
+		return errStreamingFinished
+	}
+	// Flush before the rename publishes the name: after a crash or power loss a
+	// committed entry must not be a truncated file that Get would trust. A failed
+	// flush only means the file is not cached; readers already hold every byte.
+	err := sw.file.Sync()
+	var readErr error
+	if err == nil {
+		err = commitRename(sw.file.Name(), sw.finalPath)
+		readErr = err
+	}
 	// Rename BEFORE releasing the in-flight/streaming markers (see PutWriter.Commit).
 	// Readers keep working across the rename: they hold the open descriptor.
-	err := commitRename(sw.file.Name(), sw.finalPath)
 	if err != nil {
 		os.Remove(sw.file.Name())
 	}
@@ -405,7 +482,7 @@ func (sw *StreamingPutWriter) Commit() error {
 	sw.cache.streaming.Delete(sw.key)
 	sw.mu.Lock()
 	sw.done = true
-	sw.writeErr = err
+	sw.writeErr = readErr
 	sw.mu.Unlock()
 	sw.cond.Broadcast()
 	sw.decRef()
@@ -417,8 +494,11 @@ func (sw *StreamingPutWriter) Commit() error {
 }
 
 // Discard deletes the temp file and signals readers with an error.
-// Call exactly once when writing fails or is abandoned.
+// Call exactly once when writing fails or is abandoned; later calls do nothing.
 func (sw *StreamingPutWriter) Discard() {
+	if !sw.claimFinish() {
+		return
+	}
 	os.Remove(sw.file.Name())
 	sw.cache.inFlight.Delete(sw.key)
 	sw.cache.streaming.Delete(sw.key)
@@ -440,8 +520,42 @@ func (sw *StreamingPutWriter) Written() int64 {
 }
 
 func (sw *StreamingPutWriter) NewReader() *StreamingReader {
-	sw.refs.Add(1)
-	return &StreamingReader{sw: sw}
+	return sw.newReaderAt(0)
+}
+
+// acquireRef takes a reference unless the file has already been closed (every reference
+// released, which happens once the writer finished and its readers left). A caller that
+// looked the writer up before Commit can reach it after that, and Add on a zero count would
+// hand out a reader whose every read fails on the closed file.
+func (sw *StreamingPutWriter) acquireRef() bool {
+	for {
+		n := sw.refs.Load()
+		if n <= 0 {
+			return false
+		}
+		if sw.refs.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
+// newReaderAt is NewReaderAt for any writer state. When the file is already closed it serves
+// the committed entry from a fresh descriptor, or, if the download was discarded, a reader that
+// reports ErrReaderAborted instead of failing on a closed file.
+func (sw *StreamingPutWriter) newReaderAt(offset int64) *StreamingReader {
+	if sw.acquireRef() {
+		return &StreamingReader{sw: sw, pos: offset}
+	}
+	if f, err := openShared(sw.finalPath, os.O_RDONLY, 0); err == nil {
+		if info, err := f.Stat(); err == nil {
+			alt := &StreamingPutWriter{file: f, finalPath: sw.finalPath, key: sw.key, cache: sw.cache, written: info.Size(), done: true}
+			alt.cond = sync.NewCond(&alt.mu)
+			alt.refs.Store(1)
+			return &StreamingReader{sw: alt, pos: offset} // the reader owns the only reference
+		}
+		f.Close()
+	}
+	return &StreamingReader{sw: sw, pos: offset, aborted: true, noRef: true}
 }
 
 // NewReaderAt returns a StreamingReader that begins at offset bytes into the
@@ -449,8 +563,7 @@ func (sw *StreamingPutWriter) NewReader() *StreamingReader {
 // NewReader, but start from the given byte offset rather than zero. Use this
 // to serve HTTP Range requests from an in-progress streaming download.
 func (sw *StreamingPutWriter) NewReaderAt(offset int64) *StreamingReader {
-	sw.refs.Add(1)
-	return &StreamingReader{sw: sw, pos: offset}
+	return sw.newReaderAt(offset)
 }
 
 // NewFromCommitted wraps an already-committed cache entry as a finished
@@ -497,7 +610,9 @@ func (sw *StreamingPutWriter) NewReaderIfActive() *StreamingReader {
 	if sw.done {
 		return nil
 	}
-	sw.refs.Add(1)
+	if !sw.acquireRef() {
+		return nil
+	}
 	return &StreamingReader{sw: sw}
 }
 
@@ -512,6 +627,9 @@ type StreamingReader struct {
 	sw      *StreamingPutWriter
 	pos     int64
 	aborted bool // guarded by sw.mu
+	noRef   bool // holds no reference (the file was gone): Close releases nothing
+
+	closeOnce sync.Once
 }
 
 func (sr *StreamingReader) Read(p []byte) (int, error) {
@@ -584,9 +702,14 @@ func (sr *StreamingReader) Abort() {
 	sr.sw.cond.Broadcast()
 }
 
-// Close releases the reader's reference to the underlying file.
+// Close releases the reader's reference to the underlying file exactly once.
+// Repeated or concurrent Close calls are safe.
 func (sr *StreamingReader) Close() {
-	sr.sw.decRef()
+	sr.closeOnce.Do(func() {
+		if !sr.noRef {
+			sr.sw.decRef()
+		}
+	})
 }
 
 // EvictExpired removes all entries older than the configured TTL.

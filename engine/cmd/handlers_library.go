@@ -11,6 +11,17 @@ import (
 	"engine/utils/ampapi"
 )
 
+// registerLibraryRoutes wires the local library metadata cache endpoints.
+func (s *APIServer) registerLibraryRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/library/token", routeJSON, cors(s.handleLibraryToken))
+	t.handleFunc("POST /api/v1/library/sync", routeJSON, cors(s.handleLibrarySync))
+	t.handleFunc("POST /api/v1/library/ingest", routeJSON, cors(s.handleLibraryIngest))
+	t.handleFunc("GET /api/v1/library/status", routeJSON, cors(s.handleLibraryStatus))
+	t.handleFunc("GET /api/v1/library/playlists", routeJSON, cors(s.handleLibraryPlaylists))
+	t.handleFunc("GET /api/v1/library/playlists/{id}/tracks", routeJSON, cors(s.handleLibraryPlaylistTracks))
+	t.handleFunc("GET /api/v1/library/albums/{id}/tracks", routeJSON, cors(s.handleLibraryAlbumTracks))
+}
+
 // resolveToken returns the bearer JWT, falling back to ampapi.GetToken() if the
 // browser hasn't sent one yet (e.g. sync called before first playback request).
 func (s *APIServer) resolveToken() (string, error) {

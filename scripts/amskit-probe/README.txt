@@ -1,6 +1,6 @@
 Probes for the 6.5.2 libraries staged in drm/rootfs-6.5.2 (see its README). They run on Linux through the engine's own
-libhybris-core.so and touch no session, no network and no repo file. Paths are absolute to this checkout; edit the
-two constants near the top of each file if it moves. Build each with, for example:
+libhybris-core.so and touch no session, no network and no repo file. Paths are relative to the checkout root, which is ../.. unless the
+ADAM_REPO environment variable names another (run the probes from this directory or set it). Build each with, for example:
 
   RES=../../electron/dist/resources
   gcc -O1 -g -o /tmp/session_probe session_probe.c -L"$RES" -lhybris-core -Wl,-rpath,"$(cd $RES && pwd)" -ldl

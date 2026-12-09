@@ -8,6 +8,16 @@ import (
 	"engine/utils/aacstream"
 )
 
+// registerCacheRoutes wires disk-cache config/stats and MV-cache endpoints.
+func (s *APIServer) registerCacheRoutes(t *routeTable) {
+	t.handleFunc("PUT /api/v1/cache/config", routeJSON, cors(s.handleCacheConfig))
+	t.handleFunc("GET /api/v1/cache/stats", routeJSON, cors(s.handleCacheStats))
+	t.handleFunc("DELETE /api/v1/cache/playback", routeJSON, cors(s.handleCachePlaybackDelete))
+	t.handleFunc("GET /api/v1/cache/mv", routeJSON, cors(s.handleMVCacheGet))
+	t.handleFunc("PUT /api/v1/cache/mv", routeJSON, cors(s.handleMVCachePut))
+	t.handleFunc("DELETE /api/v1/cache/mv", routeJSON, cors(s.handleMVCacheClear))
+}
+
 func (s *APIServer) handleCacheConfig(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10) // 4 KB
 	var cfg prefetch.CacheConfig

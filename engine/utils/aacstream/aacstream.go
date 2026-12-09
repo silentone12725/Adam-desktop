@@ -7,6 +7,7 @@ import (
 	"log"
 	"log/slog"
 
+	"engine/internal/safehttp"
 	"github.com/go-resty/resty/v2"
 	"google.golang.org/protobuf/proto"
 
@@ -108,6 +109,12 @@ type licenseParamsKey struct{}
 
 func withLicenseParams(ctx context.Context, p licenseParams) context.Context {
 	return context.WithValue(ctx, licenseParamsKey{}, p)
+}
+
+// newLicenseClient is the HTTP client for the licence and key requests: the shared transport plus the engine-wide
+// redirect policy, so the user token never follows a redirect to another host and https is never downgraded.
+func newLicenseClient() *resty.Client {
+	return resty.New().SetTransport(licenseTransport).SetRedirectPolicy(resty.RedirectPolicyFunc(safehttp.CheckRedirect))
 }
 
 func BeforeRequest(cl *resty.Client, ctx context.Context, url string, body []byte) (*resty.Response, error) {
@@ -226,7 +233,7 @@ var licenseTransport = &http.Transport{
 func WarmLicensePool(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	cl := resty.New().SetTransport(licenseTransport)
+	cl := newLicenseClient()
 	if resp, err := cl.R().SetContext(ctx).Get("https://play.itunes.apple.com/"); err == nil {
 		vlog.Printf("[drm] license pool warmed status=%d", resp.StatusCode())
 	}
@@ -237,8 +244,8 @@ func WarmLicensePool(ctx context.Context) {
 // same track (e.g. pause → resume), mirroring Android's PlayerPlaybackCertManager
 // which persists the FPS Application Certificate across sessions.
 // The cache is process-scoped and never written to disk; keys survive only for
-// the engine process lifetime.
-var keyCache sync.Map // string → []byte
+// the engine process lifetime, and it holds at most maxCachedKeys (least recently used go first).
+var keyCache = newKeyLRU(maxCachedKeys)
 
 // cacheKeyFor builds the cache lookup key from the content-key identifiers.
 func cacheKeyFor(kidBase64, uriPrefix string) string { return kidBase64 + "\x00" + uriPrefix }
@@ -261,13 +268,60 @@ func InvalidateKey(kidBase64, uriPrefix string) { keyCache.Delete(cacheKeyFor(ki
 // (eliminating the CDM round-trip on track resume).  When forceRefresh is true,
 // the cache is bypassed and a fresh licence is acquired — use this after a
 // decryption failure to recover from a stale cached key.
-func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoken string, forceRefresh bool) (KeyAndIV, error) {
+func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoken string, forceRefresh bool) (res KeyAndIV, err error) {
 	ck := cacheKeyFor(kidBase64, uriPrefix)
-	if !forceRefresh {
-		if v, ok := keyCache.Load(ck); ok {
-			return v.(KeyAndIV), nil
-		}
+	if forceRefresh {
+		return acquireKeyUncached(ctx, adamID, kidBase64, uriPrefix, token, mutoken)
 	}
+	for {
+		if v, ok := keyCache.Load(ck); ok {
+			return v, nil
+		}
+		// One licence request per key: playback, a prefetch and an export opening the same track together
+		// would otherwise each ask Apple for the same key.
+		fl := &keyFlight{done: make(chan struct{})}
+		if other, loaded := keyFlights.LoadOrStore(ck, fl); loaded {
+			w := other.(*keyFlight)
+			select {
+			case <-ctx.Done():
+				return KeyAndIV{}, ctx.Err()
+			case <-w.done:
+			}
+			// The leader's caller went away: that is not our failure, ask again (as the new leader).
+			if errors.Is(w.err, context.Canceled) && ctx.Err() == nil {
+				continue
+			}
+			return w.res, w.err
+		}
+		// Released even if the request panics: waiters would otherwise block on a flight nobody finishes.
+		// recover() also replaces the zero-value (KeyAndIV{}, nil) that Go would otherwise hand back —
+		// to this call and to every waiter — with an explicit error: a panicked request must never be
+		// read as "acquired an empty key" (see the no-zero-key-fallback DRM rule).
+		defer func() {
+			if r := recover(); r != nil {
+				fl.res, fl.err = KeyAndIV{}, fmt.Errorf("acquireKey: panic: %v", r)
+				res, err = fl.res, fl.err
+			}
+			keyFlights.Delete(ck)
+			close(fl.done)
+		}()
+		fl.res, fl.err = acquireKeyUncached(ctx, adamID, kidBase64, uriPrefix, token, mutoken)
+		return fl.res, fl.err
+	}
+}
+
+// keyFlight is one licence request that other callers for the same key wait on.
+type keyFlight struct {
+	done chan struct{}
+	res  KeyAndIV
+	err  error
+}
+
+var keyFlights sync.Map // cacheKeyFor(...) → *keyFlight
+
+// acquireKeyUncached asks the licence server for the key and caches a good answer.
+func acquireKeyUncached(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoken string) (KeyAndIV, error) {
+	ck := cacheKeyFor(kidBase64, uriPrefix)
 	ctx = withLicenseParams(ctx, licenseParams{pssh: kidBase64, adamID: adamID, uriPrefix: uriPrefix})
 
 	pssh, err := getPSSH("", kidBase64)
@@ -279,7 +333,7 @@ func AcquireKey(ctx context.Context, adamID, kidBase64, uriPrefix, token, mutoke
 		"authorization":            "Bearer " + token,
 		"x-apple-music-user-token": mutoken,
 	}
-	cl := resty.New().SetTransport(licenseTransport)
+	cl := newLicenseClient()
 	cl.SetHeaders(headers)
 	k := wvkey.Key{
 		ReqCli:        cl,
@@ -320,6 +374,24 @@ func stableCacheKey(url string) string {
 // segmentStatusErr validates a segment response. A byte-range request must be
 // answered with 206: a 200 carries the whole file, which would otherwise be
 // streamed and cached as if it were the requested segment.
+// maxSegmentBytes caps one segment held in memory.
+const maxSegmentBytes = 50 << 20
+
+var errSegmentTooLarge = errors.New("segment larger than the 50 MB limit")
+
+// readSegmentBody reads a whole segment. One byte past the cap is read so a segment that is too big is an error:
+// cutting it off at the cap would hand the decryptor, and the segment cache, a truncated segment as if complete.
+func readSegmentBody(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxSegmentBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSegmentBytes {
+		return nil, errSegmentTooLarge
+	}
+	return data, nil
+}
+
 func segmentStatusErr(resp *http.Response, rangeHdr string) error {
 	switch {
 	case rangeHdr != "" && resp.StatusCode == http.StatusPartialContent:
@@ -373,7 +445,7 @@ func fetchSegment(ctx context.Context, cacheKey string) ([]byte, error) {
 			}
 			return nil, err
 		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20)) // 50 MB cap per segment
+		data, err := readSegmentBody(resp.Body)
 		resp.Body.Close()
 		if err != nil {
 			if attempt < maxRetries-1 && ctx.Err() == nil && retryBackoff(ctx, attempt) {
@@ -709,7 +781,7 @@ func fetchMVSegment(ctx context.Context, url string) ([]byte, error) {
 			}
 			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20)) // 50 MB cap per MV segment
+		data, err := readSegmentBody(resp.Body)
 		resp.Body.Close()
 		if err != nil {
 			if !mvRetry(ctx, attempt, maxRetries) {
@@ -754,7 +826,7 @@ func kickMVSegmentBackground(diskKey, fetchURL, rangeHdr string) {
 			log.Printf("[mv-seg] bg-dl %v key=%s", err, diskKey)
 			return
 		}
-		data, err := io.ReadAll(io.LimitReader(resp.Body, 50<<20)) // 50 MB cap per MV segment
+		data, err := readSegmentBody(resp.Body)
 		if err != nil {
 			log.Printf("[mv-seg] bg-dl read error key=%s: %v", shortKey(diskKey), err)
 			return
@@ -814,7 +886,8 @@ func DownloadSegmentsParallel(ctx context.Context, urls []string, w io.Writer, c
 				return
 			}
 			go func() {
-				defer func() { <-sem }()
+				// The slot is held until the drain loop has written this segment, so a stalled consumer (or a slow
+				// first segment) bounds what is buffered to `concurrency` segments instead of the whole track.
 				t0 := time.Now()
 				data, err := fetchSegment(ctx, url)
 				if err == nil {
@@ -833,7 +906,9 @@ func DownloadSegmentsParallel(ctx context.Context, urls []string, w io.Writer, c
 			cancel()
 			return fmt.Errorf("segment %d: %w", i, r.err)
 		}
-		if _, err := w.Write(r.data); err != nil {
+		_, err := w.Write(r.data)
+		<-sem
+		if err != nil {
 			return err
 		}
 	}

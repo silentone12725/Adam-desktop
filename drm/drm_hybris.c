@@ -85,8 +85,30 @@ static void setup_bionic_fs_base_win(void)
     g_bionic_tls_slots[1] = (uint64_t)(uintptr_t)g_bionic_pthread_stub; /* tid  */
     __asm__ volatile("wrfsbase %0" ::"r"((uint64_t)(uintptr_t)g_bionic_tls_slots) : "memory");
 }
+
+/* Windows commits a thread's stack one page at a time, through a guard page that must be
+ * touched in order; code built for Windows calls __chkstk before any frame over a page.
+ * Android code does not: FairPlay opens frames of 100 KB and more and writes to the far
+ * end first, which lands in reserved, uncommitted memory and faults with no stack left
+ * for any handler. Touch every page once so the whole stack is committed before guest
+ * code runs on this thread. The lowest pages stay untouched as the overflow guard. */
+void hybris_commit_thread_stack(void)
+{
+    static __thread int done;
+    if (done) return;
+    done = 1;
+    ULONG_PTR lo = 0, hi = 0;
+    GetCurrentThreadStackLimits(&lo, &hi);
+    volatile char *p = (volatile char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)0xfff);
+    volatile char *stop = (volatile char *)lo + 4 * 0x1000;
+    while (p - 0x1000 > stop) {
+        p -= 0x1000;
+        (void)*p;
+    }
+}
 #else
 #include <dlfcn.h>
+void hybris_commit_thread_stack(void) {}
 #endif
 
 #include "drm_hybris.h"
@@ -140,6 +162,8 @@ static struct {
 
 /* ── Init ────────────────────────────────────────────────────────────────────*/
 
+#include "tlsver.h"
+
 #ifndef _WIN32
 /* ── curl write-callback patcher ─────────────────────────────────────────────
  * hybris_libc_shim_hook returns these shims for every curl symbol that
@@ -174,29 +198,65 @@ extern void curl_slist_free_all(void *list);
 typedef size_t (*curl_wfn_t)(char *, size_t, size_t, void *);
 typedef int (*curl_setopt_fn_t)(void *, int, ...);
 
-#define MAX_WPATCHERS 256
+/* The watcher table grows in chunks so that a live handle never shares a slot with another: the first chunk is static,
+ * later ones are allocated on demand and never moved or freed, because a slot's address is handed to libcurl as WRITEDATA
+ * and must stay valid for the life of the process. Past WP_MAX_CHUNKS live handles a new handle is simply not patched
+ * (its callbacks run unmodified), which is logged, instead of taking over another handle's slot. */
+#define WP_CHUNK      256
+#define WP_MAX_CHUNKS 16
 typedef struct {
     void *handle;
     curl_wfn_t orig_fn;
     void *orig_ud;
     int shimmed;
 } watcher_t;
-static watcher_t g_wp[MAX_WPATCHERS];
-static unsigned g_wp_next = 0;
+static watcher_t g_wp0[WP_CHUNK];
+static watcher_t *g_wp_chunks[WP_MAX_CHUNKS] = {g_wp0};
+static unsigned g_wp_nchunks = 1;
+static int g_wp_full_logged = 0;
 static pthread_mutex_t g_wp_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/* Caller holds g_wp_lock. Slots are recycled round-robin once the table is full,
- * so a long session of short-lived handles never exhausts it; a recycled slot is
- * always re-initialised before use. The slot address is handed to libcurl as
- * WRITEDATA, so it stays valid for the lifetime of the process. */
+/* Caller holds g_wp_lock. NULL when there is no slot for a new handle (create) or no watcher for it (lookup). */
 static watcher_t *wp_find(void *h, int create)
 {
-    for (int i = 0; i < MAX_WPATCHERS; i++)
-        if (g_wp[i].handle == h) return &g_wp[i];
+    if (!h) return NULL;
+    watcher_t *freeSlot = NULL;
+    for (unsigned c = 0; c < g_wp_nchunks; c++) {
+        for (int i = 0; i < WP_CHUNK; i++) {
+            watcher_t *w = &g_wp_chunks[c][i];
+            if (w->handle == h) return w;
+            if (!freeSlot && !w->handle) freeSlot = w;
+        }
+    }
     if (!create) return NULL;
-    watcher_t *w = &g_wp[g_wp_next++ % MAX_WPATCHERS];
-    *w = (watcher_t){.handle = h};
-    return w;
+    if (!freeSlot && g_wp_nchunks < WP_MAX_CHUNKS) {
+        watcher_t *chunk = calloc(WP_CHUNK, sizeof(watcher_t));
+        if (chunk) {
+            g_wp_chunks[g_wp_nchunks++] = chunk;
+            freeSlot = &chunk[0];
+        }
+    }
+    if (!freeSlot) {
+        if (!g_wp_full_logged) {
+            g_wp_full_logged = 1;
+            fprintf(stderr, "[phone-patch] watcher table full (%d handles): new curl handles are not patched\n",
+                    WP_CHUNK * WP_MAX_CHUNKS);
+        }
+        return NULL;
+    }
+    *freeSlot = (watcher_t){.handle = h};
+    return freeSlot;
+}
+
+/* Caller holds g_wp_lock: is w the address of one of our slots? */
+static int wp_owns(const watcher_t *w)
+{
+    for (unsigned c = 0; c < g_wp_nchunks; c++) {
+        uintptr_t off = (uintptr_t)w - (uintptr_t)g_wp_chunks[c];
+        if ((uintptr_t)w >= (uintptr_t)g_wp_chunks[c] && off < WP_CHUNK * sizeof(watcher_t) && off % sizeof(watcher_t) == 0)
+            return 1;
+    }
+    return 0;
 }
 
 /* Patch "is-phone-number-supported</key><false/>" -> "<true/> " in-place.
@@ -224,10 +284,11 @@ static void curl_patch_phone(char *data, size_t len)
 static size_t curl_write_shim(char *ptr, size_t size, size_t nmemb, void *ud)
 {
     watcher_t *w = (watcher_t *)ud;
-    uintptr_t off = (uintptr_t)w - (uintptr_t)g_wp;
-    if ((uintptr_t)w < (uintptr_t)g_wp || off >= sizeof(g_wp) || off % sizeof(watcher_t))
-        return 0; /* not one of ours: signal a write error rather than drop data */
     pthread_mutex_lock(&g_wp_lock);
+    if (!wp_owns(w)) {
+        pthread_mutex_unlock(&g_wp_lock);
+        return 0; /* not one of ours: signal a write error rather than drop data */
+    }
     curl_wfn_t fn = w->orig_fn;
     void *fud = w->orig_ud;
     pthread_mutex_unlock(&g_wp_lock);
@@ -245,12 +306,37 @@ static size_t curl_write_shim(char *ptr, size_t size, size_t nmemb, void *ud)
  * callback; until then (default fwrite writer, or WRITEDATA set before
  * WRITEFUNCTION) it is forwarded and also remembered, so nothing is lost.
  */
+/* TLS 1.3 as the minimum version for every Android libcurl handle, set when the URL is given. libcurl refuses the handshake
+ * when the server will not do 1.3, so there is no fallback: ADAM_TLS=default leaves the library's own choice alone. */
+static int tls13_enabled(void)
+{
+    static int v = -1;
+    if (v < 0) {
+        const char *e = getenv("ADAM_TLS");
+        v = !(e && strcmp(e, "default") == 0);
+    }
+    return v;
+}
+
 static int curl_setopt_intercept(void *handle, int option, void *param,
                                  curl_setopt_fn_t fwd)
 {
+    if (tls13_enabled()) {
+        long v = tls13_sslversion(option, (long)param);
+        if (v >= 0) {
+            if (option == CURLOPT_URL_VAL)
+                fwd(handle, CURLOPT_SSLVERSION_VAL, (void *)v); /* an old libcurl rejects it: ignored */
+            else
+                param = (void *)v;
+        }
+    }
     if (option == CURLOPT_WRITEFUNCTION_VAL) {
         pthread_mutex_lock(&g_wp_lock);
         watcher_t *w = wp_find(handle, 1);
+        if (!w) { /* no slot: this handle runs unpatched */
+            pthread_mutex_unlock(&g_wp_lock);
+            return fwd(handle, option, param);
+        }
         if (!param) { /* back to libcurl's default writer: restore its WRITEDATA */
             void *ud = w->orig_ud;
             w->shimmed = 0;
@@ -268,6 +354,10 @@ static int curl_setopt_intercept(void *handle, int option, void *param,
     if (option == CURLOPT_WRITEDATA_VAL) {
         pthread_mutex_lock(&g_wp_lock);
         watcher_t *w = wp_find(handle, 1);
+        if (!w) {
+            pthread_mutex_unlock(&g_wp_lock);
+            return fwd(handle, option, param);
+        }
         w->orig_ud = param;
         int shimmed = w->shimmed;
         pthread_mutex_unlock(&g_wp_lock);
@@ -281,6 +371,28 @@ static int curl_setopt_intercept(void *handle, int option, void *param,
  * import curl via the bionic namespace. Those handles come from system
  * curl_easy_init (also via the hook), so forwarding to system curl is correct.
  */
+/* The system libcurl may hand a freed handle's address to the next curl_easy_init, so a watcher left behind would make the
+ * new handle's WRITEDATA look like it belongs to a shimmed callback and be withheld. Cleanup and reset drop it. */
+static void watcher_forget(void *handle)
+{
+    pthread_mutex_lock(&g_wp_lock);
+    watcher_t *w = wp_find(handle, 0);
+    if (w) *w = (watcher_t){0};
+    pthread_mutex_unlock(&g_wp_lock);
+}
+
+static void adam_curl_easy_cleanup_bionic(void *handle)
+{
+    watcher_forget(handle);
+    curl_easy_cleanup(handle);
+}
+
+static void adam_curl_easy_reset_bionic(void *handle)
+{
+    watcher_forget(handle);
+    curl_easy_reset(handle);
+}
+
 static int adam_curl_easy_setopt_bionic(void *handle, int option, ...)
 {
     va_list ap;
@@ -309,64 +421,33 @@ static int adam_curl_easy_setopt_elf(void *handle, int option, ...)
     return curl_setopt_intercept(handle, option, param, g_orig_android_setopt);
 }
 
-/* Length of the whole instructions at p covering at least `need` bytes, or 0 if
- * an instruction outside the known position-independent prologue set is met
- * (anything RIP-relative or unknown), in which case the hook is refused. */
-static size_t prologue_len(const uint8_t *p, size_t need)
+/* curl_easy_cleanup and curl_easy_reset of the same Android libcurl get the same treatment, only to drop the write-callback
+ * watcher of the handle: the allocator reuses a freed handle's address, and a stale watcher would swallow the new handle's
+ * WRITEDATA. Both shims call the ORIGINAL Android function (through its trampoline), so the handle never leaves Android
+ * libcurl; this is not the system-libcurl redirection the notes above warn against. */
+static void (*g_orig_android_cleanup)(void *) = NULL;
+static void (*g_orig_android_reset)(void *) = NULL;
+
+static void adam_curl_easy_cleanup_elf(void *handle)
 {
-    size_t n = 0;
-    while (n < need) {
-        const uint8_t *q = p + n;
-        if (q[0] == 0xF3 && q[1] == 0x0F && q[2] == 0x1E && q[3] == 0xFA) {
-            n += 4;
-            continue;
-        } /* endbr64 */
-        if (q[0] >= 0x50 && q[0] <= 0x57) {
-            n += 1;
-            continue;
-        } /* push r64 */
-        if (q[0] == 0x41 && q[1] >= 0x50 && q[1] <= 0x57) {
-            n += 2;
-            continue;
-        } /* push r8-r15 */
-        if ((q[0] & 0xFA) == 0x48 && (q[1] == 0x89 || q[1] == 0x8B) && (q[2] & 0xC0) == 0xC0) {
-            n += 3;
-            continue;
-        } /* mov r,r */
-        if (q[0] == 0x48 && q[1] == 0x83 && (q[2] & 0xF8) == 0xE8) {
-            n += 4;
-            continue;
-        } /* sub r,imm8 */
-        if (q[0] == 0x48 && q[1] == 0x81 && (q[2] & 0xF8) == 0xE8) {
-            n += 7;
-            continue;
-        } /* sub r,imm32 */
-        if (q[0] >= 0xB8 && q[0] <= 0xBF) {
-            n += 5;
-            continue;
-        } /* mov r32,imm32 */
-        return 0;
-    }
-    return n;
+    watcher_forget(handle);
+    g_orig_android_cleanup(handle);
 }
+
+static void adam_curl_easy_reset_elf(void *handle)
+{
+    watcher_forget(handle);
+    g_orig_android_reset(handle);
+}
+
+/* The prologue decoder and trampoline builder live in prologue.h so they can be unit tested on the real libcurl bytes. */
+#include "prologue.h"
 
 static int build_setopt_trampoline(void *orig_fn)
 {
-    size_t n = prologue_len((const uint8_t *)orig_fn, 12);
-    if (!n || n > 24) return 0;
-    uint8_t *tr = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (tr == MAP_FAILED) return 0;
-    void *cont = (char *)orig_fn + n;
-    uint8_t jmp[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0}; /* movabs rax,cont; jmp rax */
-    memcpy(jmp + 2, &cont, 8);
-    memcpy(tr, orig_fn, n);
-    memcpy(tr + n, jmp, sizeof(jmp));
-    if (mprotect(tr, 4096, PROT_READ | PROT_EXEC) != 0) {
-        munmap(tr, 4096);
-        return 0;
-    }
-    __builtin___clear_cache((char *)tr, (char *)tr + n + sizeof(jmp));
-    g_orig_android_setopt = (curl_setopt_fn_t)(void *)tr;
+    void *tr = build_trampoline(orig_fn, 12);
+    if (!tr) return 0;
+    g_orig_android_setopt = (curl_setopt_fn_t)tr;
     return 1;
 }
 #endif
@@ -401,8 +482,8 @@ static void *hybris_libc_shim_hook(const char *symbol, const char *requester)
     if (strcmp(symbol, "curl_easy_setopt") == 0) return (void *)adam_curl_easy_setopt_bionic;
     if (strcmp(symbol, "curl_easy_init") == 0) return (void *)curl_easy_init;
     if (strcmp(symbol, "curl_easy_perform") == 0) return (void *)curl_easy_perform;
-    if (strcmp(symbol, "curl_easy_cleanup") == 0) return (void *)curl_easy_cleanup;
-    if (strcmp(symbol, "curl_easy_reset") == 0) return (void *)curl_easy_reset;
+    if (strcmp(symbol, "curl_easy_cleanup") == 0) return (void *)adam_curl_easy_cleanup_bionic;
+    if (strcmp(symbol, "curl_easy_reset") == 0) return (void *)adam_curl_easy_reset_bionic;
     if (strcmp(symbol, "curl_easy_getinfo") == 0) return (void *)curl_easy_getinfo;
     if (strcmp(symbol, "curl_easy_strerror") == 0) return (void *)curl_easy_strerror;
     if (strcmp(symbol, "curl_global_init") == 0) return (void *)curl_global_init;
@@ -435,6 +516,28 @@ static int patch_jmp64(void *from, void *to)
     return 1;
 }
 
+/* Hook one Android libcurl function (cleanup or reset) with a shim that calls the original through a trampoline. */
+static void hook_watcher_reset(const char *name, void *shim, void **orig)
+{
+    void *fn = embedded_dlsym(name);
+    if (!fn) {
+        fprintf(stderr, "[curl-hook] %s not found, handle-reuse guard skipped\n", name);
+        return;
+    }
+    void *tr = build_trampoline(fn, 12);
+    if (!tr) {
+        fprintf(stderr, "[curl-hook] %s prologue not relocatable, handle-reuse guard skipped\n", name);
+        return;
+    }
+    *orig = tr;
+    if (!patch_jmp64(fn, shim)) {
+        *orig = NULL;
+        fprintf(stderr, "[curl-hook] mprotect failed for %s, handle-reuse guard skipped\n", name);
+        return;
+    }
+    fprintf(stderr, "[curl-hook] patched %s -> ELF shim\n", name);
+}
+
 /* Hook the Android libcurl's curl_easy_setopt (see the ELF-namespace comment
  * above). Refuses, and leaves libcurl untouched, if the prologue cannot be
  * safely relocated; phone OTP then falls back to the "can't reach devices"
@@ -456,6 +559,10 @@ static void patch_android_curl(void)
         return;
     }
     fprintf(stderr, "[phone-patch] patched curl_easy_setopt -> ELF shim\n");
+
+    /* Best effort: without these two the only loss is the stale-watcher case described above. */
+    hook_watcher_reset("curl_easy_cleanup", (void *)adam_curl_easy_cleanup_elf, (void **)&g_orig_android_cleanup);
+    hook_watcher_reset("curl_easy_reset", (void *)adam_curl_easy_reset_elf, (void **)&g_orig_android_reset);
 }
 #else
 static void patch_android_curl(void)
@@ -470,6 +577,14 @@ int hybris_backend_init(
     const char *lib64_dir,
     const char *hybris_core_path)
 {
+    hybris_commit_thread_stack();
+#ifdef _WIN32
+    /* Windows' CRT fully buffers stderr when it is a file or pipe, so a crash in the
+     * guest code would lose the log lines that show where it happened. */
+    fflush(stderr);
+    setvbuf(stderr, NULL, _IONBF, 0);
+#endif
+
     /* libhybris-core.so dlopens its Android linker shim (q.so) from
      * $HYBRIS_LINKER_DIR (default /tmp/hybris-linker); it must be set before
      * the embedded core is loaded. */
@@ -506,6 +621,18 @@ int hybris_backend_init(
      * android_dlopen calls see a valid fs base.
      */
 #ifdef _WIN32
+    /* rdfsbase and wrfsbase fault (#UD) on a CPU without FSGSBASE and on a Windows that has not enabled it (before 10
+     * version 1709), which would end the whole engine. Ask the OS first and fail the init, so lossless stays off. */
+#ifndef PF_RDWRFSGSBASE_AVAILABLE
+#define PF_RDWRFSGSBASE_AVAILABLE 22
+#endif
+    if (!IsProcessorFeaturePresent(PF_RDWRFSGSBASE_AVAILABLE)) {
+        fprintf(stderr, "[drm] this computer or Windows version does not support the instructions the FairPlay "
+                        "runtime needs (FSGSBASE); lossless is unavailable\n");
+        fflush(stderr);
+        pthread_mutex_unlock(&g_hybris.lock);
+        return -1;
+    }
     fprintf(stderr, "[drm] calling setup_bionic_fs_base_win\n");
     fflush(stderr);
     if (!g_host_fs_saved) {
@@ -638,14 +765,45 @@ static void wrapper_state_cb(const char *state, void *ud)
     fprintf(stderr, "[hybris] wrapper state: %s\n", state);
 }
 
+/* One FairPlay init or sign-in at a time. A background session-reuse init and a sign-in (or a retry after a stop and a
+ * start) used to overlap: both saw fairplay_inited == 0, and both ran the whole init, building the request context and
+ * the lease twice. Taken here, the second caller waits and then finds FairPlay up. */
+static pthread_mutex_t g_fp_init_lock = PTHREAD_MUTEX_INITIALIZER;
+
+extern void recovery_set_active(int on);
+extern void (*g_drm_shutdown_hook)(void);
+
+/* drm_shutdown ends the session: the lease-recovery worker must stop re-requesting leases for it. */
+static void recovery_deactivate(void) { recovery_set_active(0); }
+
+static int hybris_fairplay_init_locked(const char *base_dir, const char *device_info,
+                                       const char *lib64_dir,
+                                       const char *username, const char *password,
+                                       drm_auth_cb_t auth_cb, void *auth_ud);
+
 int hybris_fairplay_init(const char *base_dir, const char *device_info,
                          const char *lib64_dir,
                          const char *username, const char *password,
                          drm_auth_cb_t auth_cb, void *auth_ud)
 {
     if (!g_hybris.initialized || !g_hybris.appmusic_available) return -1;
-    if (g_hybris.fairplay_inited) {
-        /* Already initialized — if new credentials are supplied, log in now. */
+    pthread_mutex_lock(&g_fp_init_lock);
+    int rc = hybris_fairplay_init_locked(base_dir, device_info, lib64_dir, username, password, auth_cb, auth_ud);
+    pthread_mutex_unlock(&g_fp_init_lock);
+    return rc;
+}
+
+static int hybris_fairplay_init_locked(const char *base_dir, const char *device_info,
+                                       const char *lib64_dir,
+                                       const char *username, const char *password,
+                                       drm_auth_cb_t auth_cb, void *auth_ud)
+{
+    hybris_commit_thread_stack();
+    g_drm_shutdown_hook = recovery_deactivate;
+    if (__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
+        /* Already initialized: the session is in use again, so lease recovery runs again (drm_shutdown stopped it). */
+        recovery_set_active(1);
+        /* If new credentials are supplied, log in now. */
         if (username && password)
             return aml_lib_login_guarded(username, password);
         return 0;
@@ -663,7 +821,7 @@ int hybris_fairplay_init(const char *base_dir, const char *device_info,
     cfg.auth_ud = auth_ud;
 
     int rc = aml_lib_init_guarded(&cfg);
-    if (rc == 0) g_hybris.fairplay_inited = 1;
+    if (rc == 0) __atomic_store_n(&g_hybris.fairplay_inited, 1, __ATOMIC_RELEASE);
     return rc;
 }
 
@@ -680,11 +838,12 @@ extern volatile unsigned g_decrypt_epoch;
 
 void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *epoch)
 {
-    if (!g_hybris.initialized || !g_hybris.fairplay_inited) {
+    if (!g_hybris.initialized || !__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
         fprintf(stderr, "[hybris] open_kd_ctx_from_uri: FairPlay session not ready\n");
         return NULL;
     }
     if (!adam || !uri) return NULL;
+    hybris_commit_thread_stack();
     if (drm_lib_is_recovery_active()) {
         fprintf(stderr, "[hybris] key context refused: lease recovery in progress\n");
         return NULL;
@@ -704,9 +863,10 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
 
 int hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t len)
 {
-    if (!ctx || !data || !g_hybris.fairplay_inited) return -1;
+    if (!ctx || !data || !__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) return -1;
     uint32_t whole = len & ~0xfU;
     if (whole == 0) return 0;
+    hybris_commit_thread_stack();
     pthread_mutex_lock(&g_fp_call_mutex);
     int ret;
     if (epoch != __atomic_load_n(&g_decrypt_epoch, __ATOMIC_SEQ_CST))

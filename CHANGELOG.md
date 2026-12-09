@@ -2,8 +2,20 @@
 
 All notable changes to Adam (formerly Apple Music Linux), from the first release. The format follows Keep a
 Changelog, and releases are numbered MAJOR.MINOR.PATCH (the early ones were published as
-pre-releases). Narrative release notes for 1.4.0 and 1.5.0 are in releases/; earlier ones are on
+pre-releases). Narrative release notes for 1.4.0, 1.5.0 and 1.6.0 are in releases/; earlier ones are on
 the project's Releases page.
+
+## 1.6.0 - 2026-12-09
+
+**Highlights**
+- Lossless on Windows: the installer includes the lossless/DRM runtime, with the same Apple Account sign-in as Linux; a sideloadable MSIX is published beside it
+- Device identity: choose, save, switch, delete, export and import the Android device Apple sees at sign-in
+- The engine starts with the window, Windows first launch no longer scans every VLC plugin, and early clicks are replayed
+- Up Next history (last 30 songs) and a Blue theme preset
+- Optional usage statistics (off until you answer), Settings -> Your data -> Delete all Adam data, and a log with tokens and paths removed
+- Hardening: pinned, name-constrained engine certificate; no token leaks on redirects; clean shutdown on every exit path
+
+Full notes: `releases/v1.6.0.md`.
 
 ## 1.5.0 - 2026-11-01
 

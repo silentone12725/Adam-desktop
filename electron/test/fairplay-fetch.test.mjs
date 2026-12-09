@@ -54,3 +54,19 @@ test('reports failure and leaves no file when no source matches', async () => {
     assert.ok(r.failed.includes('libz.so'));
     assert.equal(existsSync(path.join(t.dest, 'libz.so')), false);
 });
+
+test('fairPlayLibsComplete needs every listed library and the stubs', async () => {
+    const { fairPlayLibsComplete } = await import('../fairplay-fetch.mjs');
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const os = await import('node:os'); const path = await import('node:path');
+    const d = mkdtempSync(path.join(os.tmpdir(), 'adam-fp-'));
+    const h = 'a'.repeat(64);
+    const lock = path.join(d, 'lock'); writeFileSync(lock, `source https://x/y\n${h}  liba.so\n${h}  libb.so\n`);
+    const dir = path.join(d, 'lib64'); (await import('node:fs')).mkdirSync(dir);
+    assert.equal(fairPlayLibsComplete(lock, dir), false, 'nothing there');
+    for (const n of ['liba.so', 'libandroid.so', 'libOpenSLES.so', 'libdl.so']) writeFileSync(path.join(dir, n), 'x');
+    assert.equal(fairPlayLibsComplete(lock, dir), false, 'a listed library is missing: a partial download must be retried');
+    writeFileSync(path.join(dir, 'libb.so'), 'x');
+    assert.equal(fairPlayLibsComplete(lock, dir), true);
+    assert.equal(fairPlayLibsComplete(path.join(d, 'none'), dir), false, 'no lock file, nothing to trust');
+});

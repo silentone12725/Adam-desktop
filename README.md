@@ -85,15 +85,22 @@ An Apple Music desktop client for Linux and Windows — lossless audio on Linux,
 
 - **Media keys** — hardware play/pause, next, and previous keys work even when the window is in the background (includes Bluetooth AVRCP)
 - **System tray** — minimize to tray; playback controls in the right-click menu
+- **Launch at login** — optional, under Settings → Startup (off by default), with *Start minimised* to begin in the tray. It works on every Linux session, see [Launch at login and the system tray](#launch-at-login-and-the-system-tray); on Windows it uses the Run key (or a Startup shortcut in the MSIX)
 - **Mini player** — a small always-on-top now-playing window
 - **Discord Rich Presence**, **Last.fm** and **ListenBrainz** scrobbling
 - **Wayland + X11** — tested on Hyprland, KDE Plasma, GNOME, and Sway
 - **Windows** — media overlay, lock screen and hardware media keys (SMTC), taskbar buttons and jump list, launch at login, and Discord Rich Presence; see [Option D](#option-d--windows-installer-experimental)
 
+### Privacy & your data
+- **Usage statistics are optional and off until you answer.** After an update Adam asks once whether to share a daily ping so the project can count devices and see what hardware to optimise for. **Full** sends OS, hardware, screen, whether lossless is available, a connection-speed range, language, install type and a one-way user id. **Minimal** sends the same OS and hardware details without the user id, connection speed, language and install type. "No thanks" sends nothing. Settings → Privacy changes it at any time, shows the exact data, and asks the server to delete this device when you turn it off or go from Full to Minimal. The raw machine id never leaves your computer. The collector is a small Cloudflare Worker, see `telemetry-worker/`.
+- **Delete all Adam data** (Settings → Your data) confirms in a system dialog, then signs out, stops the engine, quits and removes your settings, Apple sign-in, DRM session, caches, logs and the updater cache. Music you exported is not touched; launch at login and link associations are not removed. See [Uninstalling](#uninstalling-and-what-is-deleted) for the uninstaller options.
+- **A rolling log** with tokens and local paths removed on a best-effort basis; review a log before you share it.
+- **Local connections are pinned.** Adam talks to its own engine over TLS and trusts only the engine's certificate, which can only vouch for `localhost`. Redirects never carry your Apple Music token to another host, and an https request is never downgraded to http.
+
 <details>
 <summary><b>Other</b></summary>
 
-- **Play History** — last 30 songs shown in the native Up Next panel; click any to replay; persists across restarts
+- **Play History** — a History tab beside Playing Next in the Up Next panel (last 30 songs, a track played again moves to the top); click any to replay; persists across restarts
 - Back / Forward navigation buttons in the sidebar header
 - Smart segment cache — tracks pre-warmed before you press play
 - Separate cache for music video segments (2 GiB by default, adjustable)
@@ -111,7 +118,7 @@ An Apple Music desktop client for Linux and Windows — lossless audio on Linux,
 
 ## Requirements
 
-- Linux x86_64 with glibc ≥ 2.35 (Ubuntu 22.04+, Fedora 36+, Debian 12+), PulseAudio or PipeWire — or Windows 10/11 x64
+- Linux x86_64 with glibc ≥ 2.38 (Ubuntu 24.04+, Fedora 39+, Debian 13+), PulseAudio or PipeWire — or Windows 10/11 x64
 - Apple Music subscription
 
 VLC and a minimal FFmpeg are bundled in every Linux package — no system VLC or FFmpeg needed.
@@ -146,11 +153,49 @@ This installs to `~/.local/lib/adam` and adds a launcher to `~/.local/bin`. A de
 ./adam.run --system       # install system-wide to /opt/ (needs sudo)
 ./adam.run --force        # overwrite an existing installation
 ./adam.run --no-lossless  # skip the FairPlay library download (lossless stays off)
-./adam.run --uninstall    # remove the installation
+./adam.run --tray-support # install the system-tray package for this desktop if it has none (see below)
+./adam.run --no-tray-check # skip the system-tray check
+./adam.run --uninstall    # remove the installation and all your data (see Uninstalling below)
+./adam.run --uninstall --keep-data  # remove the program, keep your settings and sign-in
 ./adam.run --help         # show all options
 ```
 
 After install, launch from your app menu or run `adam` in a terminal.
+
+### Uninstalling, and what is deleted
+
+A normal uninstall leaves nothing of yours behind: your settings, the **DRM session** (its token and account files), the **web sign-in** (the Electron session and its cookies), the saved credentials, every cache and log, the launch-at-login entry, and the link types Adam was made the handler of. To keep them (for a reinstall or for testing) use the keep option.
+
+| Install | Remove everything | Keep settings and sign-in |
+|---|---|---|
+| Linux `.run` | `./adam.run --uninstall` | `./adam.run --uninstall --keep-data` |
+| Windows installer (exe) | Settings → Apps, or `"%LOCALAPPDATA%\Programs\Adam\Uninstall Adam.exe" /currentuser` | add `/S /KEEPDATA` to that command |
+| Windows MSIX | run `adam.exe --purge-data` first, then remove the app in Settings → Apps | just remove the app |
+| Any install | `adam --purge-data` deletes the data and switches off launch at login (refused while Adam is running) | |
+
+An update never deletes your data. On Linux the data is `~/.config/adam` and `~/.cache/adam` (and the old `~/.config/apple-music-linux` if present); on Windows it is `%APPDATA%\adam` and `%LOCALAPPDATA%\adam`. A removed MSIX leaves that data behind because a package runs no code when it is uninstalled, which is why `--purge-data` exists.
+
+### Launch at login and the system tray
+
+**Launch at login** (Settings → Startup) picks the mechanism your session actually runs, so it works on every desktop:
+
+| Session | What Adam writes | Why |
+|---|---|---|
+| GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, Budgie, Deepin, COSMIC … | `~/.config/autostart/adam.desktop` | these run XDG autostart themselves |
+| Hyprland with uwsm, niri (`niri-session`), any session that activates `xdg-desktop-autostart.target` | the same `adam.desktop` | systemd turns it into a service |
+| A plain Hyprland, Sway, river or similar session that starts `graphical-session.target` | `~/.config/systemd/user/adam-autostart.service`, enabled | these do not run autostart entries, and this edits no dotfile |
+| i3, bspwm, labwc … with no systemd session | a marked block in the compositor's config (`exec`, `exec-once`, `spawn-at-startup` …) | nothing else would start it |
+
+Settings shows which one is in use. Turning the toggle off removes it again, including the config block, and the entry is read back from the system, so one you remove yourself shows as off. A config that is a symlink (dotfiles in a repo) is written through the link; a Hyprland setup with a Lua config next to `hyprland.conf` is not edited. The Flatpak build cannot do this from inside its sandbox and says so.
+
+**Start minimised** starts in the tray without showing the window. Adam's tray icon needs a StatusNotifier host:
+
+- built in: KDE Plasma, MATE, Cinnamon, LXQt, Budgie, Deepin, COSMIC, Xfce
+- GNOME: the *AppIndicator and KStatusNotifierItem Support* extension (`gnome-shell-extension-appindicator`, then `gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com` and log in again)
+- Hyprland, Sway, river, niri, labwc …: a bar with a tray module, for example `waybar` with its `tray` module
+- X11 with i3, polybar, tint2 …: Electron falls back to the XEmbed tray these bars provide; `snixembed` bridges a bar that only speaks StatusNotifier
+
+When there is no tray, a minimised start puts the window in the taskbar instead of hiding it where it cannot be found, and Settings shows the package for your distribution (pacman, apt, dnf or zypper). The `.run` installer offers the same package when it sees no tray on GNOME or a bare Wayland compositor, and installs nothing unless you answer yes or pass `--tray-support`.
 
 ### Lossless (ALAC) and the FairPlay libraries
 
@@ -187,7 +232,7 @@ chmod +x Adam-*-x86_64.AppImage
 
 [AppImageLauncher](https://github.com/TheAssassin/AppImageLauncher) can integrate it into your app menu automatically on first run.
 
-Release builds are made on Ubuntu 22.04 (glibc 2.35, checked in CI by `scripts/check-glibc.sh`) and packed with the static AppImage runtime, so they start on 22.04 and newer without `libfuse2`. If your system still has trouble mounting AppImages, run it without FUSE: `./Adam-*-x86_64.AppImage --appimage-extract-and-run`.
+Release builds are made on Ubuntu 22.04 and checked in CI by `scripts/check-glibc.sh` to need no more than glibc 2.38 (the bundled Android linker needs it), and are packed with the static AppImage runtime, so they start on 24.04 and newer without `libfuse2`. If your system still has trouble mounting AppImages, run it without FUSE: `./Adam-*-x86_64.AppImage --appimage-extract-and-run`.
 
 ### Option C — Flatpak (118 MB, experimental)
 
@@ -219,7 +264,7 @@ Windows integration:
 
 - **Media controls** — the Windows media overlay, lock screen and hardware media keys show the current track and drive play/pause/next/previous/seek (SMTC).
 - **Taskbar** — thumbnail buttons (previous, play/pause, next), playback progress on the taskbar icon, and jump-list tasks.
-- **Startup** — optional *Launch at login* in the tray menu (starts hidden in the tray) and the `adam://` link handler.
+- **Startup** — *Launch at login* and *Start minimised* under Settings → Startup (both off by default; minimised starts hidden in the tray), and the `adam://` link handler.
 - **Discord Rich Presence** over the Windows named pipe.
 
 > [!NOTE]
@@ -234,11 +279,11 @@ The system tray requires the [AppIndicator extension](https://extensions.gnome.o
 Adam opens Apple Music links from other apps and from the command line (`adam <link>`):
 
 - **`adam://`** links always work: `adam://song/<id>`, `adam://album/<id>`, `adam://playlist/<id>`, `adam://play/<s|a|p|r>/<id>`, `adam://open/<s|a|p|r>/<id>` (add `?sf=us` for a storefront), or `adam://music.apple.com/...` with any Apple Music path.
-- **Apple Music URLs** (`https://music.apple.com/...` on any Apple Music host, including legacy `itunes.apple.com` links and `?i=` song links) play when they point at a song, album, playlist, artist or music video, and open in the app for any other page (browse, radio, search, curators, library, stations).
-- **Apple's own schemes** are the ones the Apple Music app registers (full list below). **Adam claims none of them until you turn them on in Settings → Links**, one by one, because claiming a scheme takes it away from whatever handles it now. `daap://` (shared iTunes libraries) and `itpc://` (podcast subscriptions) cannot be played in a web client, so Adam shows a notice for them.
+- **Apple Music URLs** (`https://music.apple.com/...` on any Apple Music host, including legacy `itunes.apple.com` links and `?i=` song links) open that page in the app, whether it is a song, album, playlist, artist, music video or any other page (browse, radio, search, curators, library, stations), the way Apple's own app does. Only `adam://play/...` and `adam://<type>/<id>` start playing.
+- **Apple's own schemes** are the ones the Apple Music app registers (full list below). **On Linux Adam claims none of them until you turn them on in Settings → Links**, one by one, because claiming a scheme takes it away from whatever handles it now. On Windows there is no such setting: pick Adam under Settings → Apps → Default apps (see the Windows notes below). `daap://` (shared iTunes libraries) and `itpc://` (podcast subscriptions) cannot be played in a web client, so Adam shows a notice for them.
 
 <details>
-<summary>The 24 schemes Settings → Links can claim</summary>
+<summary>The 24 schemes Adam can claim (Settings → Links on Linux)</summary>
 
 `music://` `musics://` `itms://` `itmss://` `itunes://` `itals://` `italss://` `itvls://` `itvlss://` `itsradio://` `itunesradio://` `daap://` `itpc://` and the Windows `itunes.assocprotocol.*` aliases.
 
@@ -262,6 +307,10 @@ Sign in on first launch the same way you would at music.apple.com. This covers A
 
 This authenticates the FairPlay layer. Without it, playback falls back to AAC 256 kbps.
 
+After a new web sign-in, the app can offer to set up lossless audio. You can choose
+**Not Now** or enter your credentials in the separate lossless account form.
+Apple may ask for another verification code.
+
 1. Click the **Settings** cog wheel next to your account button
 2. Open **Account → Sign In…**, enter your Apple Account email and password, then the six-digit verification code Apple sends you
 
@@ -271,6 +320,22 @@ This authenticates the FairPlay layer. Without it, playback falls back to AAC 25
 </div>
 
 The **Engine Status** section in Settings shows whether the DRM layer is ready (DRM process, FairPlay, session, backend). On Linux, if it is not, playback falls back to AAC 256 kbps and music videos are unavailable.
+
+### Device identity
+
+Apple lists each lossless sign-in under *Manage Devices* as an Android device, and a device it has not seen before takes one of a limited number of slots (about ten), so stale entries are worth removing there. **Settings → Device identity** chooses which Android device Apple sees, and keeps, exports and imports identities.
+
+An identity is the model and Android release shown to Apple, a random Android ID and Apple's device records. Music videos and AAC use a separate Widevine identity (`~/.config/adam/adamplay/`), which is why a second, generic Google entry can appear.
+
+- **Device model dropdown.** The default is the shared "Samsung S9" string. The other choices are Google Pixel 8, OnePlus CPH2449, motorola edge 40, Xiaomi 2211133G and Nothing A065, each with the Android release that device runs. Only the default has been used with Apple; the others are untested, so try one on a scratch profile (`ADAM_DEV_HOME`) first.
+- **Only while signed out.** Once you are signed in, signing in or waiting for a code, the dropdown and **Apply…** are greyed out ("Sign out to change the device identity"), and the engine refuses the change as well. A plain sign-out keeps the identity, so signing in again adds no device.
+- **What a change costs.** If this computer never signed in on the current identity, changing it has no consequences. If it did, the current identity (its Android ID and Apple's device records) is erased and a new one is created: Apple treats the computer as a new device, lists it among your devices and asks for a verification code. Adam says so before you confirm and offers **Save current, then switch**.
+- **Saved identities.** *Save current…* keeps the identity under a name (up to ten; it works while signed in), and *Switch…* brings one back with its Android ID and records. *Delete…* is final, so it offers to export first.
+- **Export and import.** *Export…* writes an encrypted `.zip` and *Import…* adds one to the saved list; it never replaces the identity in use. Only import identities you exported yourself.
+
+The export is a plain zip with two entries: `manifest.json` (readable: format version 1, label, profile, model, Android release, creation time, a SHA-256 per file, and the key-derivation and cipher parameters) and `identity.enc`, an AES-256-GCM encrypted inner zip of the identity files. The key comes from the passphrase (at least 10 characters) through PBKDF2-SHA256 with 600,000 iterations, and the exact manifest bytes are the authenticated data, so editing the manifest breaks decryption. Import accepts nothing else: the file is at most 256 KiB, has exactly those two entries with plain names (no folders, symlinks, extra fields or comments), is bounded in size and compression ratio, is parsed only by Go's standard zip reader, and a wrong passphrase and a damaged file give the same error. Failed passphrases are throttled.
+
+**Advanced.** The same setting can be made by hand: put a profile name (`samsung-s9`, `pixel-8`, `oneplus-11`, `moto-edge-40`, `xiaomi-13`, `nothing-2`) or a plain model text in a file called `device-profile` in `~/.config/adam/drm/files/`, or set `ADAM_DEVICE_PROFILE`, which wins over the file and greys the dropdown out. "Forget This Device" gives the install a new Android ID and keeps the profile.
 
 ## Dev
 
@@ -314,6 +379,44 @@ CGO_ENABLED=1 CGO_LDFLAGS='-L/tmp/adam-drm -Wl,-rpath,$ORIGIN' \
   go build -tags adamplay_backend -o ../electron/dist/resources/engine ./cmd
 cp ../drm/libdrm_client.so ../electron/dist/resources/
 ```
+
+## Nightly builds
+
+This is the `nightly` branch: the next release's code plus the Windows DRM runtime, so **lossless works on Windows here**. `main` is the stable line; its Windows release installer is AAC and music videos only, to keep it dependable. Expect rough edges in a nightly. Builds are announced in the nightly channel of the [Discord server](https://discord.gg/tY4v52KpVV).
+
+### What a nightly has that the release does not
+
+- The Windows DRM runtime (`libdrm_client.dll`, `libhybris-core.dll` and the Windows `hybris-linker\q.so`), so ALAC plays on Windows after the Apple Account sign-in (Settings → Account → Sign In…).
+- Windows link types: the installer lists Adam under Settings → Apps → Default apps → *Choose defaults by link type* for `adam://` and the Apple Music schemes (`music://`, `musics://`, `itms://`, `itmss://`, `itunes://`, `itals://`, `italss://`, `itvls://`, `itvlss://`, `itsradio://`, `itunesradio://`, `daap://`, `itpc://` and the `itunes.assocprotocol.*` aliases). Windows does not let an app take a link type silently, so pick Adam there. The app's Settings has no Links section on Windows.
+- Apple's Android FairPlay libraries are downloaded by the app on its first launch (pinned and SHA-256 checked, see `drm/fairplay-libs.lock`); nothing to install by hand. The Linux `.run` and AppImage already do the same.
+- Everything that is not released yet, in [`NIGHTLY_CHANGELOG.md`](NIGHTLY_CHANGELOG.md): the opt-in usage statistics and *Delete all Adam data…* above, pinned local TLS, the selectable [device profile](#device-identity), the uninstaller prompt that lets you keep your data on Windows and Linux, and launch at login on every Linux session.
+
+### Linux
+
+Same build as the release, from this branch:
+
+```bash
+./scripts/build-installer.sh            # dist/adam.run
+cd electron && npm run dist             # electron/dist/Adam-<version>-x86_64.AppImage
+```
+
+### Windows
+
+Needs the [Windows prerequisites](#windows) below, plus a `libhybris-win` build directory that holds `libhybris-core.dll` and `hybris-linker\q.so` (from the `libhybris-win` project). Linux must have built the Android stubs once (`make -C drm android-stubs`) and `drm\stubs\out` copied over, because the stubs are ELF files:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1 -HybrisDir D:\libhybris-win\build
+```
+
+The script builds the DRM DLL and the CGO engine, packs the hybris runtime next to them (`q.so` replaces `drm\hybris-linker\q.so` for the build and is restored afterwards), and writes `electron\dist\adam-setup-<version>.exe`. Without `-HybrisDir` it builds the release installer (no Android runtime).
+
+### Publishing a nightly
+
+Name the files `adam-nightly-<date>-linux.run` and `adam-setup-nightly-<date>-windows-drm.exe`, put them in a shared folder with a `SHA256SUMS`, and post the link in the nightly channel. Keep the changelog separate from that announcement: add the build's entry at the top of `NIGHTLY_CHANGELOG.md` (the history, newest first) and post the same entry as its own message in the nightly channel. Never commit `drm/files` (a personal Apple session) or Apple's FairPlay libraries.
+
+### Testing the first-launch download
+
+Install with `%APPDATA%\adam\drm\rootfs\system\lib64` missing, start Adam, and about a minute later 25 files should be there and the engine should have restarted by itself. Lossless turns on after the sign-in.
 
 ## Build
 
@@ -421,12 +524,14 @@ apple-music-linux/
 │   ├── stubs/                 Stand-ins for Android libraries Apple's code links but never calls
 │   ├── fairplay-libs.lock     Pinned sources + SHA-256 of Apple's libraries (fetched, never shipped)
 │   └── files/                 Your Apple session (never packaged or committed)
+├── telemetry-worker/          Cloudflare Worker that collects the opt-in usage statistics
 ├── flatpak/                   Flatpak manifest, desktop entry, metainfo and icon
 ├── third_party/               Prebuilt minimal FFmpeg (LGPL, Git LFS): ffmpeg/ for Linux, ffmpeg-win/ for Windows
 ├── scripts/                   build-installer.sh, build-flatpak.sh, build-engine.sh,
 │                              build-renderer.sh, bundle-vlc.sh, build-ffmpeg.sh, clean.sh,
 │                              build-windows.ps1, build-ffmpeg-windows.sh, check-glibc.sh,
-│                              repack-appimage.sh, install-cavern.sh, fetch-fairplay-libs.sh
+│                              repack-appimage.sh, install-cavern.sh, fetch-fairplay-libs.sh,
+│                              check-secrets.sh, telemetry-stats.sh
 ├── verification/              API schema, QA console, benchmark and test harnesses
 ├── releases/                  Release notes (one file per version)
 ├── assets/                    Screenshots and tray icon

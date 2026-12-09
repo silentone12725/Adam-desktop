@@ -76,6 +76,8 @@ func TestEnterRejectsContextsFromAPreviousRun(t *testing.T) {
 		t.Fatalf("generation-less calls are always allowed while running: %v", err)
 	}
 	b.mu.Lock()
+	b.st.Lock()
 	b.active = 0
+	b.st.Unlock()
 	b.mu.Unlock()
 }

@@ -7,7 +7,7 @@ import net from 'node:net';
 import { mkdtempSync, writeFileSync, readFileSync, statSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createEngineLifecycle, isOwnedOrphan, isOwnedOrphanWindows, isPortFree, recoverOrphanEngine } from '../engine-lifecycle.mjs';
+import { createEngineLifecycle, isOwnedOrphan, isOwnedOrphanWindows, isPortFree, pidAlive, recoverOrphanEngine } from '../engine-lifecycle.mjs';
 
 const noop = () => {};
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,7 +31,7 @@ test('concurrent starts share one preparation and one child', async () => {
     const proc = fakeChild();
     const lifecycle = createEngineLifecycle({
         prepare: async () => { prepareCount++; await wait(10); },
-        spawn: () => { spawnCount++; return proc; }, log: noop,
+        spawn: () => { spawnCount++; return proc; }, log: noop, plat: 'linux', // SIGTERM is the Linux request; Windows has its own test
     });
     await Promise.all([lifecycle.start(), lifecycle.start(), lifecycle.start()]);
     assert.equal(prepareCount, 1);
@@ -111,7 +111,7 @@ test('shutdown waits for SIGTERM and escalates only for an unresponsive child', 
         }
     };
     const lifecycle = createEngineLifecycle({
-        prepare: async () => {}, spawn: () => proc, log: noop, killDelay: 5,
+        prepare: async () => {}, spawn: () => proc, log: noop, killDelay: 5, plat: 'linux',
     });
     await lifecycle.start();
     await lifecycle.stop();
@@ -204,4 +204,106 @@ test('reload restarts a running engine and is a no-op once stopped', async () =>
     lifecycle.reload();
     await wait(30);
     assert.equal(children.length, 2, 'reload after stop must not start a new engine');
+});
+
+test('reload kills an engine that ignores SIGTERM', async () => {
+    const stuck = new EventEmitter();
+    stuck.stdout = new EventEmitter(); stuck.stderr = new EventEmitter();
+    stuck.signals = [];
+    stuck.kill = signal => { stuck.signals.push(signal); if (signal === 'SIGKILL') { stuck.emit('exit', null, signal); stuck.emit('close', null, signal); } };
+    const lifecycle = createEngineLifecycle({ prepare: async () => {}, spawn: () => stuck, log: noop, killDelay: 20, plat: 'linux' });
+    await lifecycle.start();
+    lifecycle.reload();
+    assert.deepEqual(stuck.signals, ['SIGTERM']);
+    await wait(60);
+    assert.deepEqual(stuck.signals, ['SIGTERM', 'SIGKILL'], 'a hung teardown must be forced after the kill delay');
+    await lifecycle.stop();
+});
+
+test('reload restarts at once instead of with the crash backoff', async () => {
+    const children = [];
+    const lifecycle = createEngineLifecycle({
+        prepare: async () => {},
+        spawn: () => { const c = fakeChild(); children.push(c); return c; },
+        log: noop, restartDelay: 200,
+    });
+    await lifecycle.start();
+    lifecycle.reload();
+    await wait(60);
+    assert.equal(children.length, 2, 'a reload must not wait for the restart delay');
+    lifecycle.reload();
+    await wait(60);
+    assert.equal(children.length, 3, 'a second reload of a young engine must not back off either');
+
+    children[2].emit('exit', 1, null);   // a crash still waits for the backoff
+    await wait(60);
+    assert.equal(children.length, 3, 'a crash must still wait for the backoff');
+    await lifecycle.stop();
+});
+
+test('pidAlive treats a missing process as gone and a foreign one as alive', () => {
+    const throwing = code => () => { const e = new Error(code); e.code = code; throw e; };
+    assert.equal(pidAlive(4242, () => true), true);
+    assert.equal(pidAlive(4242, throwing('ESRCH')), false);
+    assert.equal(pidAlive(4242, throwing('EPERM')), true);
+});
+
+test('recovery skips the ownership check when the recorded engine is gone', async () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'adam-lock-gone-'));
+    const lockPath = path.join(directory, 'engine-session.lock');
+    writeFileSync(lockPath, '4242\n');
+    let queried = false;
+    try {
+        await recoverOrphanEngine({ lockPath, binary: 'C:\\x\\engine.exe', dataDir: directory, port: 20025, log: noop,
+            plat: 'win32', alive: () => false, query: async () => { queried = true; return null; } });
+        assert.equal(queried, false, 'a dead pid must not start a PowerShell query');
+        assert.equal(readFileSync(lockPath, 'utf8'), '4242\n');
+    } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test('the engine is asked to stop by closing its stdin, and Windows is not killed first', async () => {
+    const make = () => {
+        const proc = fakeChild();
+        proc.stdinEnded = 0;
+        proc.stdin = { end: () => { proc.stdinEnded++; } };
+        return proc;
+    };
+    const linux = make();
+    const l1 = createEngineLifecycle({ prepare: async () => {}, spawn: () => linux, log: noop, plat: 'linux' });
+    await l1.start(); await l1.stop();
+    assert.equal(linux.stdinEnded, 1);
+    assert.deepEqual(linux.signals, ['SIGTERM']);
+
+    const win = make();
+    win.kill = signal => { win.signals.push(signal); win.signalCode = signal; win.emit('exit', null, signal); win.emit('close', null, signal); };
+    const l2 = createEngineLifecycle({ prepare: async () => {}, spawn: () => win, log: noop, plat: 'win32', killDelay: 20 });
+    await l2.start();
+    const stopping = l2.stop();
+    await wait(5);
+    assert.equal(win.stdinEnded, 1);
+    assert.deepEqual(win.signals, [], 'no kill while the engine can still exit on its own');
+    await stopping;
+    assert.deepEqual(win.signals, ['SIGKILL'], 'killed only after the grace period');
+
+    const polite = make();
+    const l3 = createEngineLifecycle({ prepare: async () => {}, spawn: () => polite, log: noop, plat: 'win32', killDelay: 50 });
+    await l3.start();
+    const s3 = l3.stop();
+    polite.emit('exit', 0, null); polite.emit('close', 0, null); // the engine leaves by itself
+    await s3;
+    assert.deepEqual(polite.signals, []);
+});
+
+test('onExit runs once the child has closed, so partial output lines can be flushed', async () => {
+    const proc = fakeChild();
+    const events = [];
+    const lifecycle = createEngineLifecycle({
+        prepare: async () => {}, spawn: () => proc, log: noop,
+        onOutput: d => events.push(['out', String(d)]), onExit: () => events.push(['exit']),
+    });
+    await lifecycle.start();
+    proc.stdout.emit('data', Buffer.from('tail'));
+    proc.emit('close', 0, null);
+    assert.deepEqual(events, [['out', 'tail'], ['exit']]);
+    await lifecycle.stop();
 });

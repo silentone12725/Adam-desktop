@@ -1,7 +1,10 @@
 import * as electronMain from 'electron/main';
 const { app, BrowserWindow, ipcMain, session, shell, Menu, Tray, nativeImage, desktopCapturer, dialog, globalShortcut, screen, nativeTheme, safeStorage, protocol, net: electronNet } = electronMain;
-import { spawn, execFileSync, execFile } from 'child_process';
+import { spawn, spawnSync, execFileSync, execFile } from 'child_process';
 import { createEngineLifecycle, recoverOrphanEngine, isPortFree } from './engine-lifecycle.mjs';
+import { createMemoryMaintenance, readConfigFromEnv, toMb } from './memory-maintenance.mjs';
+import { createLogger, installConsoleTee, createLineAssembler, createCrashLoopGuard, CRASH_REASONS } from './logfile.mjs';
+import { readBuildInfo } from './diagnostics.mjs';
 
 // Suppress EPIPE so a closed terminal pipe doesn't crash the main process.
 // A terminal that goes away (closed window, SSH drop) surfaces as EPIPE or EIO.
@@ -12,30 +15,51 @@ process.stderr.on('error', (e) => { if (!['EPIPE', 'EIO'].includes(e.code)) thro
 import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 import path from 'path';
-import { readFileSync, existsSync, statSync, readFileSync as readFile, writeFileSync, mkdirSync, unlinkSync, createWriteStream, createReadStream, readdirSync, cpSync } from 'fs';
+import { readFileSync, existsSync, statSync, readFileSync as readFile, unlinkSync, createReadStream, readdirSync, cpSync, copyFileSync } from 'fs';
 import { readFile as readFileAsync } from 'fs/promises';
 import os from 'os';
 import { isatty } from 'tty';
-import net from 'net';
-import crypto from 'crypto';
-import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, discordIpcPaths, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
+import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
 import { createWinIntegration, APP_USER_MODEL_ID } from './win-integration.mjs';
-import { parseLink, isLinkArg } from './deeplink.mjs';
+import { parseLink, isLinkArg, playsOnOpen, intentPageUrl, storefrontOf, withStorefront } from './deeplink.mjs';
 import { createLinkSchemeManager } from './link-schemes.mjs';
+import { createStartupManager } from './startup.mjs';
+import { detectTrayHost, trayAdvice, parseOsRelease } from './tray.mjs';
+import { purgeTargets, purgeUserData } from './purge.mjs';
 import { resolveThemeMode } from './theme-mode.mjs';
-import { BUILTIN_PRESETS, defaultPalette, migrateThemePrefs, sanitizePalette, sanitizePreset } from './theme-presets.mjs';
+import { defaultPalette, migrateThemePrefs, sanitizePalette, isSafeColor } from './theme-presets.mjs';
 import { writeFileAtomicSync, writeFileAtomic } from './atomic-write.mjs';
-import { validBackstop, writeBackstop, clearCredentialsFlow } from './drm-signout.mjs';
+import { ensurePrivateDir, isWithin } from './private-fs.mjs';
 import { parseByteRange } from './range.mjs';
 import { shouldShowOffline, offlineHash } from './load-failure.mjs';
 import { runCleanupThrottled, cleanupCache } from './config-cleanup.mjs';
 import { gnomeWallpaperPath } from './wallpaper.mjs';
-import { acrylicBackend, normalizeAcrylic, acrylicOverlayScript, ACRYLIC_DEFAULTS } from './acrylic.mjs';
+import { acrylicBackend, normalizeAcrylic, acrylicOverlayScript } from './acrylic.mjs';
 import https from 'https';
 import { autoAuthenticate } from './drm-autoauth.mjs';
-import { fetchFairPlayLibs } from './fairplay-fetch.mjs';
+import { sealLocal, openLocal } from './local-secret.mjs';
+import { fetchFairPlayLibs, fairPlayLibsComplete } from './fairplay-fetch.mjs';
+import { resolveEngineLibs, describeMissing } from './runtime-deps.mjs';
 import { setCompositionBackdrop, setNativeCaptionDrag, removeCompositionBackdrop } from './composition-backdrop.mjs';
-import { cleanBlur, cleanGlassOpacity, sidebarOpacityControl, artNavAlpha } from './src/engine/sidebar-glass.js';
+import { cleanZoom, cleanBgBlur } from './src/engine/view-limits.js';
+import { cleanBlur, cleanGlassOpacity, artNavAlpha } from './src/engine/sidebar-glass.js';
+import { registerThemeIpc } from './ipc-theme.mjs';
+import { registerEqIpc } from './ipc-eq.mjs';
+import { registerViewIpc } from './ipc-view.mjs';
+import { registerStoreIpc } from './ipc-store.mjs';
+import { registerMiniplayerIpc } from './ipc-miniplayer.mjs';
+import { registerDrmIpc } from './ipc-drm.mjs';
+import { registerDiscordIpc, discordClearActivity, discordShutdown } from './ipc-discord.mjs';
+import { registerAppRestartIpc, registerAppAuthStateIpc, registerAppOpenExternalIpc } from './ipc-app.mjs';
+import { registerLastfmIpc } from './ipc-lastfm.mjs';
+import { registerListenBrainzIpc } from './ipc-listenbrainz.mjs';
+import { registerMprisIpc } from './ipc-mpris.mjs';
+import { registerMiscIpc } from './ipc-misc.mjs';
+import { registerTelemetryIpc } from './ipc-telemetry.mjs';
+import { registerWipeIpc } from './ipc-wipe.mjs';
+import { registerIdentityIpc } from './ipc-identity.mjs';
+import { createLoopbackPin, readFingerprintFile, readPemFile, FINGERPRINT_FILE, PEM_FILE } from './loopback-pin.mjs';
+import { onceFromSender } from './once-from-sender.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -44,6 +68,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // %APPDATA% on Windows; ~/.config elsewhere (or the Flatpak's own XDG_CONFIG_HOME). See platform.mjs.
 const CONFIG_DIR = migrateLegacyConfig(configRoot(), 'adam');
 const PREF_FILE  = path.join(CONFIG_DIR, 'electron-prefs.json');
+
+// The rolling diagnostic log starts before anything else (engine preparation, window, DRM), so a failure
+// in any of them is diagnosable. It is always on, started from a launcher or a terminal: records are
+// sanitized as they are written. Everything printed with console.* reaches it through the shared tee.
+const BUILD_INFO = readBuildInfo(__dirname, { packaged: app.isPackaged, version: app.getVersion() });
+const logger = createLogger({
+    dir: path.join(CONFIG_DIR, 'logs'),
+    meta: { version: BUILD_INFO.version, channel: BUILD_INFO.channel },
+});
+installConsoleTee(logger);
 
 // Chromium's profile lives in its own subfolder so it doesn't mix with our prefs/drm data. This must
 // run before the app is ready (and before the single-instance lock): set later, part of the profile
@@ -55,10 +89,15 @@ app.setPath('userData', path.join(CONFIG_DIR, 'electron-session'));
 app.commandLine.appendSwitch('disk-cache-size', String(256 * 1024 * 1024));
 
 function loadPrefs() {
-    try { return JSON.parse(readFile(PREF_FILE, 'utf8')); } catch { return {}; }
+    try { return JSON.parse(readFile(PREF_FILE, 'utf8')); } catch (e) {
+        // A missing file is a fresh install. Anything else (a locked or corrupt file) is kept once beside the original,
+        // because the next save writes a file holding only what that save changed.
+        if (e?.code !== 'ENOENT') { try { if (!existsSync(`${PREF_FILE}.unreadable`)) copyFileSync(PREF_FILE, `${PREF_FILE}.unreadable`); } catch { /* nothing to keep */ } }
+        return {};
+    }
 }
 function savePrefs(p) {
-    mkdirSync(CONFIG_DIR, { recursive: true });
+    ensurePrivateDir(CONFIG_DIR);
     writeFileAtomicSync(PREF_FILE, JSON.stringify(p, null, 2));
 }
 
@@ -70,28 +109,43 @@ let _storeCache = null;    // in-memory cache to avoid race on rapid writes
 let _storeDirty = false;
 let _storeFlushTimer = null;
 
-async function _storeLoad() {
-    if (_storeCache) return _storeCache;
-    try {
-        const raw = await readFileAsync(STORE_FILE);
-        const enc = safeStorage.isEncryptionAvailable();
-        _storeCache = enc
-            ? JSON.parse(safeStorage.decryptString(raw))
-            : JSON.parse(raw.toString('utf8'));
-        if (migrateStoreKeys(_storeCache)) { _storeDirty = true; _storeFlush(); }
-    } catch { _storeCache = {}; }
-    return _storeCache;
+// One load in flight at a time: the page fires many store reads at start-up, and two overlapping loads would each
+// install their own object, so a write made to the first one was lost when the second replaced it.
+let _storeLoading = null;
+function _storeLoad() {
+    if (_storeCache) return Promise.resolve(_storeCache);
+    _storeLoading ??= (async () => {
+        try {
+            const raw = await readFileAsync(STORE_FILE);
+            const enc = safeStorage.isEncryptionAvailable();
+            _storeCache = enc
+                ? JSON.parse(safeStorage.decryptString(raw))
+                : JSON.parse(raw.toString('utf8'));
+            if (migrateStoreKeys(_storeCache)) { _storeDirty = true; _storeFlush(); }
+        } catch (e) {
+            _storeCache = {};
+            // A file that exists but cannot be read (the keyring not unlocked yet, a torn write) would be replaced by the
+            // empty store on the next flush. Keep the first copy aside so the history is recoverable.
+            if (e?.code !== 'ENOENT') {
+                try { if (!existsSync(`${STORE_FILE}.unreadable`)) copyFileSync(STORE_FILE, `${STORE_FILE}.unreadable`); } catch { /* nothing to keep */ }
+            }
+        }
+        return _storeCache;
+    })().finally(() => { _storeLoading = null; });
+    return _storeLoading;
 }
 
 let _storeWrite = Promise.resolve(); // serialises flushes: two overlapping writes must not interleave
+let _storeWritesPending = 0;         // flushes queued or running: their data is not on disk yet even though _storeDirty is false
 // _storeFlushNow writes the store now and resolves to whether that write succeeded.
 function _storeFlushNow() {
     if (_storeFlushTimer) { clearTimeout(_storeFlushTimer); _storeFlushTimer = null; }
     let ok = false;
+    _storeWritesPending++;
     _storeWrite = _storeWrite.then(async () => {
         try {
             if (!_storeCache) { ok = true; return; }
-            mkdirSync(CONFIG_DIR, { recursive: true });
+            ensurePrivateDir(CONFIG_DIR);
             const enc = safeStorage.isEncryptionAvailable();
             const json = JSON.stringify(_storeCache);
             await writeFileAtomic(STORE_FILE, enc ? safeStorage.encryptString(json) : json);
@@ -100,7 +154,7 @@ function _storeFlushNow() {
         } catch (e) {
             _storeDirty = true;
             console.warn('[Adam] store flush failed:', e.message);
-        }
+        } finally { _storeWritesPending--; }
     });
     return _storeWrite.then(() => ok);
 }
@@ -110,19 +164,23 @@ function _storeFlush() {
         _storeFlushTimer = null;
         if (!_storeDirty || !_storeCache) return;
         _storeDirty = false;
+        _storeWritesPending++;
         _storeWrite = _storeWrite.then(async () => {
             try {
-                mkdirSync(CONFIG_DIR, { recursive: true });
+                ensurePrivateDir(CONFIG_DIR);
                 const enc = safeStorage.isEncryptionAvailable();
                 const json = JSON.stringify(_storeCache); // latest state when this step runs
                 await writeFileAtomic(STORE_FILE, enc ? safeStorage.encryptString(json) : json);
             } catch (e) {
                 _storeDirty = true; // keep the change; the next flush retries
                 console.warn('[Adam] store flush failed:', e.message);
-            }
+            } finally { _storeWritesPending--; }
         });
     }, 200);
 }
+// Convenience for IPC handlers (store:write, lastfm/lb/drm credential writes): the usual
+// "mark dirty, flush debounced" pair in one call.
+function _storeDirtyFlush() { _storeDirty = true; _storeFlush(); }
 
 // ── Chromium flags ──────────────────────────────────────────────────────────
 if (IS_WIN) app.setAppUserModelId(APP_USER_MODEL_ID); // taskbar grouping, toasts and SMTC identity
@@ -174,6 +232,24 @@ if (IS_LINUX) {
 let win    = null;
 let tray   = null;
 const linkSchemes = createLinkSchemeManager({ app, loadPrefs, savePrefs });
+const startup = createStartupManager({ app, shell, loadPrefs, savePrefs });
+
+// Is a tray icon going to show? (Linux: a StatusNotifier host on the session bus; see tray.mjs.) Cached for a few
+// seconds: Settings asks when it opens, and the start-hidden check asks once.
+let _trayCache = null, _trayAt = 0;
+function trayInfo() {
+    if (!IS_LINUX) return { likely: true, host: 'present', message: '', packageName: '', command: '', enable: '', relogin: false };
+    if (_trayCache && Date.now() - _trayAt < 5000) return _trayCache;
+    const run = (cmd, args) => {
+        const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 3000 });
+        return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error || null };
+    };
+    let osRelease = { id: '', like: [] };
+    try { osRelease = parseOsRelease(readFileSync('/etc/os-release', 'utf8')); } catch { /* not a distribution with one */ }
+    _trayCache = trayAdvice({ env: process.env, hasWatcher: detectTrayHost(run), osRelease });
+    _trayAt = Date.now();
+    return _trayCache;
+}
 // Windows blur theme uses the local Composition Gaussian backend on both supported Windows versions.
 const _acrylicBackend = !IS_WIN ? null
     : acrylicBackend(os.release());
@@ -184,7 +260,7 @@ if (_acrylicBackend) nativeTheme.on('updated', () => {
     if (_acrylicSettings().theme === 'system') _applyAcrylic();
 });
 let winIntegration = null; // Windows only: SMTC, taskbar buttons, jump list, login item
-const _startHidden = process.argv.includes('--hidden');
+let _startHidden = process.argv.includes('--hidden'); // cleared once the window is shown on purpose (tray, second launch, link)
 let isQuitting = false;
 
 // ── Deep link handling ────────────────────────────────────────────────────────
@@ -206,9 +282,17 @@ function _dispatchDeepLink(raw) {
         win.focus();
     }
     if (link.kind === 'intent') {
-        win?.webContents.send('adam:open', link.intent);
+        // Playing needs a signed-in account and only adam://play and adam://<type>/<id> ask for it; any other link
+        // opens the item's page.
+        if (_signedIn && playsOnOpen(raw)) win?.webContents.send('adam:open', link.intent);
+        else if (win) {
+            const page = intentPageUrl(link.intent, storefrontOf(win.webContents.getURL()));
+            if (_navigationAllowed(page)) win.loadURL(page);
+        }
     } else if (link.kind === 'navigate') {
-        if (win && _navigationAllowed(link.url)) win.loadURL(link.url);
+        // A link that named no country keeps the one the window is on, so Apple does not offer to switch country.
+        const url = link.storefrontDefaulted && win ? withStorefront(link.url, storefrontOf(win.webContents.getURL())) : link.url;
+        if (win && _navigationAllowed(url)) win.loadURL(url);
     } else if (link.kind === 'unsupported') {
         const [title, detail] = _UNSUPPORTED_LINK_TEXT[link.reason] || ['This link is not supported', `Adam cannot open ${link.scheme}:// links.`];
         dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, { type: 'info', title: 'Adam', message: title, detail });
@@ -219,6 +303,21 @@ function _dispatchDeepLink(raw) {
 // Music schemes are registered separately, per the user's choices (linkSchemes below).
 if (process.defaultApp && process.argv[1]) app.setAsDefaultProtocolClient('adam', process.execPath, [path.resolve(process.argv[1])]);
 else app.setAsDefaultProtocolClient('adam');
+
+// `adam --purge-data`: switch off launch at login and the claimed link types, then delete every folder Adam keeps for
+// this user (purge.mjs). Refused while Adam is running, since its files are in use.
+if (process.argv.includes('--purge-data')) {
+    if (!app.requestSingleInstanceLock()) {
+        console.error('Adam is running. Close it, then run this again.');
+        app.exit(1);
+    } else {
+        try { startup.set('launchAtLogin', false); } catch (e) { console.warn('[Adam] launch at login not switched off:', e.message); }
+        try { for (const s of linkSchemes.selection()) linkSchemes.set(s, false); } catch (e) { console.warn('[Adam] link types not released:', e.message); }
+        const removed = purgeUserData(purgeTargets());
+        console.log(removed.length ? `Removed:\n${removed.map((d) => '  ' + d).join('\n')}` : 'Nothing to remove.');
+        app.exit(0);
+    }
+}
 
 // Single-instance lock: if a second instance opens (e.g. user clicked a link
 // while Adam is already running), forward the URL to the existing instance.
@@ -239,10 +338,12 @@ if (_gotLock) {
 }
 app.on('second-instance', (_e, argv) => {
     if (winIntegration?.handleArgv(argv)) return; // jump-list transport command
+    // Another autostart launch (--hidden) is not a request to show the window, only a duplicate to ignore.
+    if (argv.includes('--hidden') && !argv.some(isLinkArg)) return;
     // The clicked link is one of the arguments (xdg-open and the OS pass it on the command line).
     const url = argv.find(isLinkArg);
     if (url) _dispatchDeepLink(url);
-    else if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+    else if (win) { if (win.isMinimized()) win.restore(); if (!win.isVisible()) win.show(); win.focus(); } // show: it may have been started hidden
 });
 
 // ── Engine API server ─────────────────────────────────────────────────────────
@@ -271,12 +372,16 @@ const _ffDir = app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg')
                               : path.join(__dirname, '..', 'third_party', IS_WIN ? 'ffmpeg-win' : 'ffmpeg');
 
 const ENGINE_DATA_DIR = path.join(CONFIG_DIR, 'engine-data');
+const loopbackPin = createLoopbackPin({
+    readFingerprint: () => readFingerprintFile(ENGINE_DATA_DIR),
+    readPem: () => readPemFile(ENGINE_DATA_DIR),
+});
 const EXPORT_PICKED_FILE = path.join(CONFIG_DIR, 'export-folders.txt');
 const ENGINE_PORT = 20025;
 
-// Debug output (verbose renderer logging and a log file) is on whenever the app was started
-// from a terminal, where someone can read it, or with ADAM_DEBUG=1. A launcher-started app has
-// no terminal and stays quiet. There is no setting for it.
+// Debug output (verbose renderer logging in the terminal and in the log) is on whenever the app was
+// started from a terminal, where someone can read it, or with ADAM_DEBUG=1. The log file itself is
+// always on (see logger above); this only decides how chatty the page is. There is no setting for it.
 const DEBUG_OUTPUT = process.env.ADAM_DEBUG === '1' || [0, 1, 2].some((fd) => { try { return isatty(fd); } catch { return false; } });
 
 // ── User DRM dir setup ────────────────────────────────────────────────────────
@@ -286,7 +391,7 @@ const DEBUG_OUTPUT = process.env.ADAM_DEBUG === '1' || [0, 1, 2].some((fd) => { 
 // mpl_db/) which lives in the user config dir for packaged builds.
 function ensureUserDRM() {
     const userDir = path.join(CONFIG_DIR, 'drm');
-    mkdirSync(userDir, { recursive: true });
+    ensurePrivateDir(userDir);
 
     // Clean up stale artefacts from the old hybris-based DRM path.
     for (const stale of ['drm-rootless', 'drm-native', 'hybris-linker']) {
@@ -297,7 +402,7 @@ function ensureUserDRM() {
 }
 
 function ensureEngineConfig() {
-    mkdirSync(ENGINE_DATA_DIR, { recursive: true });
+    ensurePrivateDir(ENGINE_DATA_DIR);
     const cfgPath = path.join(ENGINE_DATA_DIR, 'config.yaml');
 
     let drmBase;
@@ -310,7 +415,7 @@ function ensureEngineConfig() {
             try { cpSync(legacyBase, drmBase, { recursive: true }); }
             catch (e) { console.error('[Adam] could not migrate the DRM session:', e.message); }
         }
-        mkdirSync(drmBase, { recursive: true });
+        ensurePrivateDir(drmBase);
     } else {
         // Dev: use the repo's own drm/files/ directly.
         drmBase = path.join(__dirname, '..', 'drm', 'files');
@@ -321,15 +426,13 @@ function ensureEngineConfig() {
             'storefront: us',
             'media-user-token: ""',
             'authorization-token: ""',
-            'decrypt-m3u8-port: 127.0.0.1:10020',
-            'get-m3u8-port: 127.0.0.1:20020',
             'get-m3u8-from-device: true',
             'get-m3u8-mode: hires',
             'aac-type: aac-lc',
             'alac-max: 192000',
             `drm-base-dir: ${yamlStr(drmBase)}`,
         ].join('\n') + '\n';
-        writeFileSync(cfgPath, stub);
+        writeFileAtomicSync(cfgPath, stub);
         return;
     }
 
@@ -348,7 +451,7 @@ function ensureEngineConfig() {
             changed = true;
         }
     }
-    if (changed) writeFileSync(cfgPath, content);
+    if (changed) writeFileAtomicSync(cfgPath, content);
 }
 
 // The engine's Apple session directory (session files, device trust, session lock).
@@ -358,6 +461,8 @@ function drmFilesDirPath() {
         : path.join(__dirname, '..', 'drm', 'files');
 }
 
+const engineOut = createLineAssembler((line) => console.log('[engine]', line));
+const engineErr = createLineAssembler((line) => console.error('[engine]', line));
 const engineLifecycle = createEngineLifecycle({
     isQuitting: () => isQuitting,
     prepare: async () => {
@@ -381,36 +486,73 @@ const engineLifecycle = createEngineLifecycle({
         if (!portFree) {
             throw new Error(`Engine port ${ENGINE_PORT} is already in use. Close the other player or service and restart Adam.`);
         }
+        for (const f of [FINGERPRINT_FILE, PEM_FILE]) { try { unlinkSync(path.join(ENGINE_DATA_DIR, f)); } catch {} }
         ensureEngineConfig();
+        checkEngineLibs();
     },
     spawn: () => {
         const libEnv = engineLibEnv({
             vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
             hasVlc: existsSync(_vlcDir),
             hasFfmpeg: existsSync(path.join(_ffDir, 'bin', IS_WIN ? 'ffmpeg.exe' : 'ffmpeg')),
+            sslFallbackDir: _sslFallbackDir,
         });
         // Windows env names are case-insensitive: spreading process.env keeps "Path", so drop it
         // before adding our PATH or the child would see two competing entries.
         const baseEnv = { ...process.env };
         if (IS_WIN && libEnv.PATH) delete baseEnv.Path;
-        return spawn(ENGINE_BIN, ['--api', String(ENGINE_PORT)], {
+        const child = spawn(ENGINE_BIN, ['--api', String(ENGINE_PORT)], {
             cwd: ENGINE_DATA_DIR,
-            stdio: ['ignore', 'pipe', 'pipe'],
+            // stdin stays open for as long as this process lives: the engine stops itself, cleanly, when it
+            // closes, however Adam went away (quit, signal, crash or kill). See ADAM_EXIT_ON_STDIN_EOF.
+            stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,
             // Force Go's pure-Go DNS resolver to avoid CGO getaddrinfo SIGSEGV
             // when the engine makes HTTP requests to Apple's API servers.
-            env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ...libEnv },
+            env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ADAM_EXIT_ON_STDIN_EOF: '1', ADAM_LOOPBACK_CERT_DIR: ENGINE_DATA_DIR, ...libEnv },
         });
+        child.stdin.on('error', () => {}); // a closed pipe (EPIPE) is the engine having already gone
+        return child;
     },
     killDelay: 3000, // allow normal VLC teardown before forced termination
-    onOutput: data => console.log('[engine]', data.toString().trimEnd()),
-    onStderr: data => console.error('[engine]', data.toString().trimEnd()),
+    // Output arrives in arbitrary chunks; a line is logged only once complete, so a credential is never
+    // split across two records. Partial lines are flushed through the same path when the process closes.
+    onOutput: data => engineOut.push(data),
+    onStderr: data => engineErr.push(data),
+    onExit: () => { engineOut.flush(); engineErr.flush(); },
     onError: error => {
         console.error('[Adam] Engine startup failed:', error.message);
         // A missing binary is not fatal: the renderer falls back to the Apple CDN without the engine.
         if (!isQuitting && existsSync(ENGINE_BIN)) dialog.showErrorBox('Playback engine could not start', error.message);
     },
 });
+
+// A system library the engine links against (OpenSSL 3, libcurl, libvlc) that is not installed ends the engine at once and
+// silently; the page then only says "Failed to fetch". OpenSSL 3 alone is covered by the copy shipped in
+// resources/openssl-fallback, used only when the system has none; anything else is named, once per run, with the package
+// that provides it.
+const _sslFallbackShipped = path.join(path.dirname(ENGINE_BIN), 'openssl-fallback');
+let _sslFallbackDir = '';
+let _missingLibsShown = false;
+const _linuxEngineEnv = (sslFallbackDir) => ({ ...process.env, ...engineLibEnv({
+    vlcDir: _vlcDir, ffDir: _ffDir, resDir: path.dirname(ENGINE_BIN),
+    hasVlc: existsSync(_vlcDir), hasFfmpeg: existsSync(path.join(_ffDir, 'bin', 'ffmpeg')), sslFallbackDir,
+}) });
+function checkEngineLibs() {
+    if (!IS_LINUX || !existsSync(ENGINE_BIN)) return;
+    const fallback = existsSync(path.join(_sslFallbackShipped, 'libssl.so.3')) && existsSync(path.join(_sslFallbackShipped, 'libcrypto.so.3'))
+        ? _sslFallbackShipped : '';
+    const { missing, useFallback } = resolveEngineLibs(ENGINE_BIN, _linuxEngineEnv, fallback);
+    _sslFallbackDir = useFallback ? fallback : '';
+    if (useFallback) console.warn('[Adam] this system has no OpenSSL 3; using the copy shipped with Adam');
+    if (!missing.length || _missingLibsShown) return;
+    _missingLibsShown = true;
+    let osRelease = '';
+    try { osRelease = readFileSync('/etc/os-release', 'utf8'); } catch { /* unknown distribution */ }
+    const text = describeMissing(missing, osRelease);
+    console.error(`[Adam] ${text}`);
+    if (!isQuitting) dialog.showErrorBox('Adam is missing system libraries', text);
+}
 
 function startEngine() { return engineLifecycle.start(); }
 function stopEngine() { return engineLifecycle.stop(); }
@@ -421,18 +563,21 @@ function stopEngine() { return engineLifecycle.stop(); }
 // when nothing is playing, otherwise at the next pause so playback is never cut.
 const FAIRPLAY_LIB64 = path.join(CONFIG_DIR, 'drm', 'rootfs', 'system', 'lib64');
 let _reloadEngineOnPause = false;
+let _fairplayFetch = null; // the library download child (Linux), so a quit can stop it
 function ensureFairPlayLibs() {
     if (!app.isPackaged) return;
     if (IS_WIN) return ensureFairPlayLibsWindows();
     if (!IS_LINUX) return;
-    if (existsSync(path.join(FAIRPLAY_LIB64, 'libandroidappmusic.so'))) return;
+    if (fairPlayLibsComplete(path.join(process.resourcesPath, 'fairplay-libs.lock'), FAIRPLAY_LIB64)) return;
     const script = path.join(process.resourcesPath, 'fetch-fairplay-libs.sh');
     if (!existsSync(script)) return;
     console.log('[Adam] Downloading the FairPlay libraries for lossless playback...');
-    const proc = spawn('sh', [script, '--dest', FAIRPLAY_LIB64, '--quiet'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const proc = _fairplayFetch = spawn('sh', [script, '--dest', FAIRPLAY_LIB64, '--quiet'], { stdio: ['ignore', 'ignore', 'pipe'] });
     proc.stderr.on('data', d => console.error('[Adam] fairplay:', String(d).trim()));
     proc.on('error', e => console.error('[Adam] FairPlay download could not start:', e.message));
     proc.on('close', code => {
+        if (_fairplayFetch === proc) _fairplayFetch = null;
+        if (_released) return; // quitting: nothing to reload
         if (code !== 0) return console.error('[Adam] FairPlay libraries unavailable; lossless stays off');
         console.log('[Adam] FairPlay libraries ready; enabling lossless');
         if (_lastMprisStatus === 'Playing') _reloadEngineOnPause = true;
@@ -445,7 +590,7 @@ function ensureFairPlayLibs() {
 function ensureFairPlayLibsWindows() {
     const res = process.resourcesPath;
     if (!existsSync(path.join(res, 'libdrm_client.dll'))) return;
-    if (['libandroidappmusic.so', 'libdl.so'].every(n => existsSync(path.join(FAIRPLAY_LIB64, n)))) return;
+    if (fairPlayLibsComplete(path.join(res, 'fairplay-libs.lock'), FAIRPLAY_LIB64)) return;
     console.log('[Adam] Downloading the FairPlay libraries for lossless playback...');
     fetchFairPlayLibs({
         lockPath: path.join(res, 'fairplay-libs.lock'), stubsDir: path.join(res, 'android-stubs'),
@@ -648,6 +793,19 @@ function _withAlpha(color, alpha) {
     return color;
 }
 
+// Apple's web player tints its sidebar icons and controls from these tokens (--keyAccentColor is the
+// current cyan-blue #5ac8f5, --systemBlue the older #0a84ff).
+const SYSTEM_BLUE_VARS = ['--keyAccentColor', '--systemCyan', '--systemBlue', '--systemBlue-vibrant', '--systemBlue-default_IC', '--systemBlue-vibrant_IC',
+    '--systemBlue-rollover', '--systemBlue-pressed', '--systemBlue-deepPressed', '--keyColor-focus-color'];
+
+// Script text that (re)writes the stylesheet recolouring Apple's blue tokens. A stylesheet rather than inline
+// custom properties: Apple's router rewrites <html>'s style on some pages (playlists), which dropped the inline ones.
+const _tintScript = (tint) => `(function(){
+        let st = document.getElementById('_adamTint');
+        if (!st) { st = document.createElement('style'); st.id = '_adamTint'; (document.head || document.documentElement).appendChild(st); }
+        st.textContent = ':root{' + ${JSON.stringify(SYSTEM_BLUE_VARS)}.map(n => n + ':${tint} !important').join(';') + '}';
+    })();`;
+
 function _applyThemeVars(palette) {
     if (!win || !palette) return;
     const p = sanitizePalette(palette) ?? defaultPalette(); // a poisoned saved palette must not break startup
@@ -656,6 +814,9 @@ function _applyThemeVars(palette) {
     const bg = JSON.stringify(p.bgColor || (isLight ? 'hsl(0,0%,96%)' : 'hsl(0,0%,10%)'));
     const navText = JSON.stringify(isLight ? 'rgba(0,0,0,0.85)' : '');
     const navTextSec = JSON.stringify(isLight ? 'rgba(0,0,0,0.5)' : '');
+    // A palette saved before presets had a tint (or hand-edited to the Apple Music accent) gets that preset's tint.
+    const dflt = defaultPalette();
+    const tint = p.tint || (p.accent === dflt.accent ? dflt.tint : p.accent) || '';
     const prefs = loadPrefs();
     const navAlpha = prefs.themeNavBgAlpha ?? 0.72;
     const navBg = JSON.stringify(_withAlpha(p.navBg || '', navAlpha) || p.navBg || '');
@@ -676,6 +837,7 @@ function _applyThemeVars(palette) {
         setVar('--adam-nav-text', ${navText});
         setVar('--adam-nav-text-sec', ${navTextSec});
         setVar('--adam-bg-color', ${bg});
+        ${_tintScript(tint)}
         let bd = document.getElementById('_adamAccentBg');
         if (!bd) {
             bd = document.createElement('div');
@@ -696,6 +858,7 @@ function _clearThemeVars() {
             .forEach(v => r.style.removeProperty(v));
         document.getElementById('_adamAccentBg')?.remove();
         document.getElementById('_adamCustomBg')?.remove();
+        ${_tintScript(defaultPalette().tint)}
     })()`).catch(() => {});
 }
 
@@ -711,18 +874,35 @@ function _injectCustomFallbackBg() {
 }
 
 let _customCssKey = null;
-async function _injectCustomCss(filePath) {
-    if (!win || !filePath || !existsSync(filePath)) return;
-    if (_customCssKey) { await win.webContents.removeInsertedCSS(_customCssKey).catch(() => {}); _customCssKey = null; }
-    try {
-        const css = readFileSync(filePath, 'utf8');
-        _customCssKey = await win.webContents.insertCSS(css);
-    } catch (e) { console.warn('[Adam] Custom CSS inject failed:', e.message); }
+// One change at a time: two overlapping calls (a theme change while another is applying) would each insert
+// a stylesheet and keep only the last key, leaving the first in the page for good.
+let _customCssChain = Promise.resolve();
+function _serialCustomCss(fn) {
+    const run = _customCssChain.then(fn, fn);
+    _customCssChain = run.catch(() => {});
+    return run;
 }
-async function _clearCustomCss() {
-    if (!_customCssKey || !win) return;
-    await win.webContents.removeInsertedCSS(_customCssKey).catch(() => {});
-    _customCssKey = null;
+function _injectCustomCss(filePath) {
+    return _serialCustomCss(async () => {
+        if (!win || !filePath || !existsSync(filePath)) return;
+        // The page can only be styled by a plain .css file of sensible size, whatever the pref says.
+        try {
+            const st = statSync(filePath);
+            if (!st.isFile() || !/\.css$/i.test(filePath) || st.size > 4 * 1024 * 1024) { console.warn('[Adam] Custom CSS ignored: not a .css file under 4 MB'); return; }
+        } catch { return; }
+        if (_customCssKey) { await win.webContents.removeInsertedCSS(_customCssKey).catch(() => {}); _customCssKey = null; }
+        try {
+            const css = readFileSync(filePath, 'utf8');
+            _customCssKey = await win.webContents.insertCSS(css);
+        } catch (e) { console.warn('[Adam] Custom CSS inject failed:', e.message); }
+    });
+}
+function _clearCustomCss() {
+    return _serialCustomCss(async () => {
+        if (!_customCssKey || !win) return;
+        await win.webContents.removeInsertedCSS(_customCssKey).catch(() => {});
+        _customCssKey = null;
+    });
 }
 
 // ── KDE compositor blur-behind (X11 atom) ────────────────────────────────────
@@ -792,36 +972,25 @@ async function refreshBlurBg() {
     if (url) _injectBlurLayer(win, url);
 }
 
-// Debug logs kept in CONFIG_DIR/logs; older ones are pruned.
-const DEBUG_LOGS_KEPT = 10;
-
-function pruneDebugLogs(logsDir) {
+// The per-launch debug-*.log files this replaced held unsanitized text; remove what is left of them.
+function removeLegacyDebugLogs(logsDir) {
     try {
-        const old = readdirSync(logsDir).filter(f => /^debug-.*\.log$/.test(f)).sort().reverse().slice(DEBUG_LOGS_KEPT);
-        for (const f of old) { try { unlinkSync(path.join(logsDir, f)); } catch {} }
+        for (const f of readdirSync(logsDir)) if (/^debug-.*\.log$/.test(f)) { try { unlinkSync(path.join(logsDir, f)); } catch {} }
     } catch {}
 }
 
-// The page logs a lot (playback positions, MusicKit state). All of it goes to the debug log file;
-// the terminal only shows its warnings and errors unless ADAM_DEBUG=1.
+// The page logs a lot (playback positions, MusicKit state). Warnings and errors always reach the log; the
+// rest only when debug output is on, where it also reaches the terminal (with ADAM_DEBUG=1 for all of it).
 const PAGE_LEVELS = ['verbose', 'info', 'warning', 'error'];
 function pageLogLevel(event) {
     const l = event.level;
     return typeof l === 'number' ? PAGE_LEVELS[l] ?? 'info' : l || 'info';
 }
 
+const renderCrashLoop = createCrashLoopGuard({ limit: 3, windowMs: 60_000 });
+
 function setupDebugLogging(win) {
-    if (!DEBUG_OUTPUT && !process.env.ADAM_DEVTOOLS) return;
-    const logsDir = path.join(CONFIG_DIR, 'logs');
-    mkdirSync(logsDir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const logStream = createWriteStream(path.join(logsDir, `debug-${stamp}.log`));
-    pruneDebugLogs(logsDir);
-    const _write = (tag, args) => logStream.write(`[${new Date().toISOString()}] ${tag} ${args.join(' ')}\n`);
-    const origLog = console.log, origError = console.error, origWarn = console.warn;
-    console.log   = (...a) => { origLog(...a);   _write('LOG  ', a); };
-    console.error = (...a) => { origError(...a); _write('ERROR', a); };
-    console.warn  = (...a) => { origWarn(...a);  _write('WARN ', a); };
+    removeLegacyDebugLogs(path.join(CONFIG_DIR, 'logs'));
     // A DevTools window is only opened on request (ADAM_DEVTOOLS); debug output alone must not
     // pop up a window every time the app is started from a terminal.
     if (process.env.ADAM_DEVTOOLS) win.webContents.openDevTools({ mode: 'detach' });
@@ -830,14 +999,27 @@ function setupDebugLogging(win) {
         const msg = event.message ?? event;
         if (typeof msg !== 'string') return;
         const level = pageLogLevel(event);
-        _write(level === 'error' ? 'ERROR' : level === 'warning' ? 'WARN ' : 'PAGE ', ['[renderer]', msg]);
-        if (verbosePage) origLog('[renderer]', msg);
-        else if (level === 'error') origError('[renderer]', msg);
-        else if (level === 'warning') origWarn('[renderer]', msg);
+        if (level === 'error') logger.log('error', 'page', msg);
+        else if (level === 'warning') logger.log('warn', 'page', msg);
+        else if (DEBUG_OUTPUT) logger.log(level === 'verbose' ? 'debug' : 'info', 'page', msg);
+        // The terminal copy is separate from the log record: the tee only sees console.* calls.
+        if (!DEBUG_OUTPUT && !process.env.ADAM_DEVTOOLS) return;
+        if (verbosePage) process.stdout.write(`[renderer] ${msg}\n`);
+        else if (level === 'error') process.stderr.write(`[renderer] ${msg}\n`);
+        else if (level === 'warning') process.stderr.write(`[renderer] ${msg}\n`);
+    });
+    win.webContents.on('render-process-gone', (_e, details) => {
+        const reason = details?.reason;
+        if (!CRASH_REASONS.has(reason)) {
+            logger.log('info', 'electron', `render process gone (${reason}, exit ${details?.exitCode})`);
+            return;
+        }
+        logger.log('error', 'electron', `render process gone (${reason}, exit ${details?.exitCode})`);
+        if (renderCrashLoop.record()) logger.log('error', 'electron', 'render process crash loop: 3 crashes within 60 s');
     });
 }
 
-ipcMain.on('app:restart', () => { app.relaunch(); app.quit(); });
+registerAppRestartIpc();
 
 function createWindow() {
     win = new BrowserWindow({
@@ -867,7 +1049,8 @@ function createWindow() {
         },
     });
 
-    if (_acrylicBackend && IS_WIN) setNativeCaptionDrag(win);
+    // The backdrop DLL or koffi can fail to load on some Windows builds: the window must still open, just without it.
+    if (_acrylicBackend && IS_WIN) { try { setNativeCaptionDrag(win); } catch (e) { console.warn('[Adam] native caption drag unavailable:', e?.message || e); } }
     if (_acrylicBackend) _applyAcrylic();
 
     win.on('page-title-updated', (e) => e.preventDefault());
@@ -912,10 +1095,16 @@ function createWindow() {
     //   3. Fade the window in once the actual UI is rendered.
     // Fallback: force-show after 12 s so a slow network never hangs forever.
     let shown = false;
-    const showWindow = () => {
+    const showWindow = (reason) => {
         if (shown) return;
         shown = true;
-        if (_startHidden) return; // launched at login: stay in the tray until asked
+        console.log(`[Adam] Window shown (${reason}) ${Math.round(performance.now())} ms after start`);
+        if (_startHidden) {
+            // Launched at login: stay in the tray until asked. With no tray icon a hidden window cannot be found
+            // again, so it is minimised to the taskbar instead.
+            if (IS_LINUX && !trayInfo().likely) { _startHidden = false; win.showInactive(); win.minimize(); }
+            return;
+        }
         win.setOpacity(0);
         win.show();
         // Ramp opacity 0→1 over ~300 ms so it fades in smoothly.
@@ -940,7 +1129,7 @@ function createWindow() {
         clearTimeout(_bgTimer);
         _bgTimer = setTimeout(refreshBlurBg, 500);
     });
-    const showFallback = setTimeout(showWindow, 7000);
+    const showFallback = setTimeout(() => showWindow('fallback'), 7000);
 
     // True while the offline page replaces Apple Music. Chromium's error page still reports the failed
     // Apple URL, so the URL alone cannot tell the injection code to stand down.
@@ -955,15 +1144,15 @@ function createWindow() {
         win.loadFile(path.join(__dirname, 'offline.html'), { hash: offlineHash(errorCode, errorDescription) })
             .catch(e => console.error('[Adam] offline page failed:', e.message));
         clearTimeout(showFallback);
-        showWindow();
+        showWindow('offline');
     });
 
-    ipcMain.once('app:ui-ready', () => {
+    _onceUiReady(() => {
         clearTimeout(showFallback);
-        showWindow();
+        showWindow('ui-ready');
     });
-    // Debug logging: on when started from a terminal or with ADAM_DEBUG=1; DevTools only with
-    // ADAM_DEVTOOLS (see DEBUG_OUTPUT).
+    // The page's warnings and errors always reach the log; the rest, and a terminal copy, only with debug
+    // output (see DEBUG_OUTPUT). DevTools only with ADAM_DEVTOOLS.
     setupDebugLogging(win);
 
     // Prefer bundles from resourcesPath (outside ASAR) so they can be updated
@@ -987,19 +1176,23 @@ function createWindow() {
     // ── Early CSS via insertCSS — fires before first paint, no preload risk ──
     // webContents.insertCSS() is Electron's dedicated API for injecting CSS
     // before the page renders, unlike executeJavaScript which needs dom-ready.
-    const { glassBlur = 20, glassOpacity = 0.07, bgBlur = 18 } = loadPrefs();
+    // Cleaned, not trusted: the prefs file is plain JSON on disk and these land inside a stylesheet.
+    const _earlyPrefs = loadPrefs();
+    const glassBlur = cleanBlur(_earlyPrefs.glassBlur);
+    const glassOpacity = cleanGlassOpacity(_earlyPrefs.glassOpacity);
+    const bgBlur = cleanBgBlur(_earlyPrefs.bgBlur) ?? 18;
     const earlyCss = `
         :root { --adam-glass-blur: ${glassBlur}px; --adam-glass-opacity: ${glassOpacity}; --adam-art-tint: rgba(255,255,255,0); --adam-fallback-bg: none; --adam-bg-blur: ${bgBlur}px; }
         html, body { background: transparent !important; overscroll-behavior: none !important; }
         /* Strip grey tint from alternating content sections — let album art / wallpaper show through */
-        .section--alternate, [class*="section--alternate"] { background: transparent !important; }
-        /* "Also available in the iTunes Store" CTA — hidden everywhere. Matched by
-           aria-label (Apple keeps "iTunes" in it across locales) since its classes
-           are generic Svelte hashes; the :has() rules drop the wrapper too so no
-           empty gap is left behind. */
+        .section--alternate { background: transparent !important; }
+        /* "Also available in the iTunes Store" CTA — hidden everywhere. On album and playlist pages it sits in
+           a wrapper with a stable class, which holds nothing else, so that is the hook there. Elsewhere the
+           button is found by the product name in its aria-label (Apple keeps "iTunes" in it in every
+           language, it is not translated), and its wrapper goes too so no empty gap is left behind. */
+        .tracklist-footer__native-cta-wrapper,
         button[aria-label*="iTunes"],
-        [data-testid="button-base-wrapper"]:has(> button[aria-label*="iTunes"]),
-        [class*="native-cta-wrapper"]:has(button[aria-label*="iTunes"]) { display: none !important; }
+        [data-testid="button-base-wrapper"]:has(> button[aria-label*="iTunes"]) { display: none !important; }
         nav.navigation {
             background: rgba(255,255,255,var(--adam-glass-opacity)) !important;
             backdrop-filter: blur(var(--adam-glass-blur)) !important;
@@ -1266,7 +1459,7 @@ function createWindow() {
         [class*="scope-bar"]::before, [class*="scope-bar"]::after,
         [class*="search"] > [class*="gradient"] { display: none !important; background: none !important; }
         /* Search input — transparent + blur */
-        [data-testid="search-input"], [class*="search-input-wrapper"] {
+        [data-testid="search-input"], .search-input-wrapper {
             background: rgba(255,255,255,0.08) !important;
             backdrop-filter: blur(12px) !important;
             -webkit-backdrop-filter: blur(12px) !important;
@@ -1274,7 +1467,7 @@ function createWindow() {
             border-radius: 10px !important;
             box-shadow: none !important;
         }
-        [data-testid="search-input"]:focus-within, [class*="search-input-wrapper"]:focus-within {
+        [data-testid="search-input"]:focus-within, .search-input-wrapper:focus-within {
             border-color: rgba(255,255,255,0.3) !important;
         }
         /* Remove auto-pink focus rings and selection highlight globally */
@@ -1352,7 +1545,7 @@ function createWindow() {
     let bundleInjected = false;
 
     async function injectBundles() {
-        if (offlineShown || _httpsHost(win.webContents.getURL()) !== 'music.apple.com' || bundleInjected) return;
+        if (!win || win.isDestroyed() || offlineShown || _httpsHost(win.webContents.getURL()) !== 'music.apple.com' || bundleInjected) return;
         bundleInjected = true;
         console.log('[Adam] Injecting bundles into world 0');
 
@@ -1396,8 +1589,18 @@ function createWindow() {
     win.webContents.on('will-navigate', (event, url) => {
         if (_navigationAllowed(url)) return;
         event.preventDefault();
-        if (_httpsHost(url)) shell.openExternal(url);
+        if (_httpsHost(url)) shell.openExternal(url).catch(() => {});
     });
+    // will-navigate does not fire for a server redirect: an open redirect on an Apple URL would otherwise take this
+    // window, with its session, to another site.
+    win.webContents.on('will-redirect', (event, url) => {
+        if (_navigationAllowed(url)) return;
+        event.preventDefault();
+    });
+
+    // While something plays, Apple's page asks before it is left (beforeunload). Electron has no dialog for that,
+    // so without this handler it silently refuses every load Adam starts itself: an opened link, a reload, a retry.
+    win.webContents.on('will-prevent-unload', (event) => event.preventDefault());
 
     // Apple's sign-in and authorize pages open as real popups: MusicKit talks back to the page that
     // opened them through window.opener, which navigating the player itself would lose. Ordinary
@@ -1407,8 +1610,17 @@ function createWindow() {
     win.webContents.on('did-navigate', () => {
         // Only show if the initial ready-signal already fired; don't interrupt the
         // first-load sequence where the window stays hidden until content is loaded.
-        if (shown && !win.isVisible()) win.show();
+        // A memory-maintenance reload happens while the window is hidden on purpose.
+        if (shown && !_startHidden && !win.isVisible() && !memoryMaintenance.isReloading) win.show();
     });
+
+    // ── Idle memory maintenance (see memory-maintenance.mjs) ─────────────────
+    // Apple's page never releases the pages you leave, so reload it while nobody is looking.
+    win.webContents.on('did-finish-load', () => memoryMaintenance.pageLoaded());
+    for (const ev of ['focus', 'show', 'restore']) win.on(ev, () => memoryMaintenance.setActive(true));
+    win.on('show', () => { _startHidden = false; });
+    for (const ev of ['blur', 'hide', 'minimize']) win.on(ev, () => memoryMaintenance.setActive(false));
+    memoryMaintenance.start();
 
     // Hide on close instead of destroying — keeps the page alive in memory so
     win.on('close', (e) => {
@@ -1418,8 +1630,44 @@ function createWindow() {
         } else removeCompositionBackdrop(win);
     });
 
-    win.on('closed', () => { win = null; });
+    win.on('closed', () => { memoryMaintenance.stop(); win = null; });
+
+    // Windows logoff or shutdown closes the window, and the hide-on-close handler above would refuse
+    // and hold the session up. Treat it as a quit, then release everything before the OS ends us.
+    win.on('query-end-session', () => { isQuitting = true; console.log('[Adam] Windows session ending: not holding it up'); });
+    win.on('session-end', () => {
+        isQuitting = true;
+        try { _storeFlushSync(); releaseResources(); console.log('[Adam] Windows session ended: state saved, resources released'); } catch (_) {}
+        // The engine's stdin closes with this process, so it stops itself too.
+    });
 }
+
+// The renderer's memory as the OS sees it (working set, MB), or null when it cannot be read.
+function _rendererMemoryMb() {
+    try {
+        const pid = win?.webContents?.getOSProcessId?.();
+        const m = app.getAppMetrics().find(x => x.pid === pid);
+        return m ? toMb(m.memory.workingSetSize) : null;
+    } catch { return null; }
+}
+
+const memoryMaintenance = createMemoryMaintenance({
+    getWin: () => win,
+    rendererMb: _rendererMemoryMb,
+    isPlaying: () => _lastMprisStatus === 'Playing',
+    msSincePlaying: () => _lastMprisStatus === 'Playing' ? 0 : (_playStoppedAt == null ? Infinity : Date.now() - _playStoppedAt),
+    onApplePage: () => !!win && _httpsHost(win.webContents.getURL()) === 'music.apple.com',
+    // Settings, the sign-in sheet and Apple's own dialogs are all <dialog> elements.
+    dialogOpen: () => (win && !win.isDestroyed() ? win.webContents.executeJavaScript("!!document.querySelector('dialog[open]')").catch(() => true) : Promise.resolve(true)),
+    // On by default; `memoryReload` = false in the store (or ADAM_MEM_RELOAD=0) turns it off.
+    isEnabled: async () => process.env.ADAM_MEM_RELOAD !== '0' && (await _storeLoad()).memoryReload !== false,
+    // The page reads this on load: a reload of ours keeps the Resume chip until it is used.
+    markReload: async () => { const store = await _storeLoad(); store.adam_mem_reload = Date.now(); _storeDirty = true; await _storeFlushNow(); },
+    // Make the page write its queue and position now, then give that IPC time to land.
+    flushRenderer: async () => { win?.webContents.send('app:flush-and-quit'); await new Promise(r => setTimeout(r, 600)); },
+    reload: () => win?.webContents.reload(),
+    log: (m) => console.log('[Adam]', m),
+}, readConfigFromEnv());
 
 // Popups opened for authentication keep their opener and session. No adamBridge is exposed to
 // them (see auth-preload.cjs). A blank popup is allowed because sites open first and navigate
@@ -1560,30 +1808,46 @@ function applyThemeMode() {
 // Auto-authenticate on startup when saved credentials exist but no engine session.
 // Fires once per process after the UI is ready and the engine has had time to emit
 // its initial DRM state. Clears stored credentials if they are rejected.
-ipcMain.once('app:ui-ready', async () => {
+_onceUiReady(async () => {
     try {
         const store = await _storeLoad();
-        if (!store.drm_email && !store.drm_password) return;
+        if (store.drm_password && !_keyringBacked()) {
+            // Written as plain text by an earlier version, with no keyring to protect it: seal it now.
+            const plain = store.drm_password;
+            if (!_keepPassword(store, plain)) _forgetPassword(store);
+            _storeDirty = true; _storeFlush();
+        }
+        if (!store.drm_email && !_savedPassword(store)) return;
         // Details are kept only from a sign-in Apple accepted (drm:save-credentials marks them).
         // Anything else is an incomplete or abandoned attempt: left alone it would start a sign-in
         // on every launch and raise Apple's verification-code prompt unasked.
         if (!store.drm_verified || !store.drm_email) {
-            delete store.drm_email; delete store.drm_password; delete store.drm_verified;
+            delete store.drm_email; _forgetPassword(store); delete store.drm_verified;
             _storeDirty = true; _storeFlush();
             console.log('[Adam] Removed saved sign-in details that never completed a sign-in');
             return;
         }
         // Only the email was kept (the password is remembered when the user asks for it): it just
         // pre-fills the sign-in form, there is nothing to sign in with.
-        if (!store.drm_password) return;
+        if (!_savedPassword(store)) return;
         // Give the engine a moment to load hybris and emit its initial DRM state.
         await new Promise(r => setTimeout(r, 3500));
+        // Read the saved details again: the user may have signed out (or changed account) while this waited,
+        // and signing back in with what was read before would undo that.
+        const fresh = await _storeLoad();
+        const freshPassword = _savedPassword(fresh);
+        if (!fresh.drm_verified || !fresh.drm_email || !freshPassword) return;
         const outcome = await autoAuthenticate({
             request: engineRequest,
-            creds: { email: store.drm_email, password: store.drm_password },
+            creds: { email: fresh.drm_email, password: freshPassword },
             forget: async () => {
                 const s = await _storeLoad();
-                delete s.drm_email; delete s.drm_password; delete s.drm_verified;
+                delete s.drm_email; _forgetPassword(s); delete s.drm_verified;
+                _storeDirty = true; _storeFlush();
+            },
+            dropPassword: async () => {
+                const s = await _storeLoad();
+                _forgetPassword(s); // keep the email (and the verified mark): it pre-fills the sign-in form
                 _storeDirty = true; _storeFlush();
             },
             log: m => console.log('[Adam]', m),
@@ -1595,13 +1859,16 @@ ipcMain.once('app:ui-ready', async () => {
     }
 });
 
-// JSON request to the local engine (loopback TLS with its own self-signed certificate). Node's
-// fetch cannot skip certificate checks, so this uses https directly. null: engine unreachable.
-function engineRequest(method, urlPath, body) {
+// JSON request to the local engine (loopback TLS with its own self-signed certificate, which is pinned
+// through `ca`). null: engine unreachable or its certificate is not the published one.
+async function engineRequest(method, urlPath, body) {
+    // The engine's published certificate is the only trust anchor: a different certificate on the port fails the handshake.
+    const ca = await loopbackPin.pem();
+    if (!ca) return null;
     return new Promise(resolve => {
         const payload = body === undefined ? null : JSON.stringify(body);
         const req = https.request({
-            host: '127.0.0.1', port: ENGINE_PORT, path: urlPath, method, rejectUnauthorized: false, timeout: 15000,
+            host: '127.0.0.1', port: ENGINE_PORT, path: urlPath, method, ca, timeout: 15000,
             headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {},
         }, res => {
             let data = '';
@@ -1616,24 +1883,21 @@ function engineRequest(method, urlPath, body) {
     });
 }
 
-ipcMain.on('app:auth-state', (_e, signedIn) => {
-    const on = signedIn === true;
-    if (on === _signedIn) return;
-    _signedIn = on;
-    const p = loadPrefs();
-    p.signedIn = on;
-    savePrefs(p);
-    applyThemeMode();
+registerAppAuthStateIpc({
+    loadPrefs, savePrefs, applyThemeMode,
+    getSignedIn: () => _signedIn,
+    setSignedIn: (v) => { _signedIn = v; },
 });
 
 function applyPersistedViewSettings() {
     const p = loadPrefs();
-    if (p.zoomFactor && p.zoomFactor !== 1.0)
-        win?.webContents.setZoomFactor(p.zoomFactor);
+    const zoom = cleanZoom(p.zoomFactor); // an earlier version saved whatever the page sent
+    if (zoom !== null && zoom !== 1.0)
+        win?.webContents.setZoomFactor(zoom);
     applyGlassEffect(p.glassBlur ?? 20, p.glassOpacity ?? 0.07);
     if (p.bgBlur != null)
         win?.webContents.executeJavaScript(
-            `document.documentElement.style.setProperty('--adam-bg-blur','${parseFloat(p.bgBlur) || 18}px')`
+            `document.documentElement.style.setProperty('--adam-bg-blur','${cleanBgBlur(p.bgBlur) ?? 18}px')`
         ).catch(() => {});
     applyTweak('__noop', null);
     applyThemeMode();
@@ -1654,6 +1918,11 @@ function _senderAllowed(event, channel) {
     }
     return _MINI_CHANNELS.has(channel) && miniWin && !miniWin.isDestroyed() && wc === miniWin.webContents;
 }
+// app:ui-ready arrives once from the Apple Music page; the same sender rule as every other channel applies.
+function _onceUiReady(fn) {
+    return onceFromSender(ipcMain, 'app:ui-ready', _senderAllowed, fn,
+        (event) => console.warn(`[Adam] ignored app:ui-ready from ${event.senderFrame?.url || 'unknown'}`));
+}
 const _ipcHandle = ipcMain.handle.bind(ipcMain);
 const _ipcOn = ipcMain.on.bind(ipcMain);
 ipcMain.handle = (channel, fn) => _ipcHandle(channel, (event, ...args) => {
@@ -1668,18 +1937,18 @@ ipcMain.on = (channel, fn) => _ipcOn(channel, (event, ...args) => {
         console.warn(`[Adam] refused IPC message ${channel} from ${event.senderFrame?.url || 'unknown'}`);
         return;
     }
-    fn(event, ...args);
+    // A throw here (a prefs write failing on a full disk, say) would reach uncaughtException and end the app.
+    try { fn(event, ...args); } catch (e) { console.error(`[Adam] IPC message ${channel} failed:`, e?.message || e); }
 });
 
 // Argument checks for the handlers a page can reach: a compromised page must not be able to
 // fill the disk, smuggle path separators into a dialog's default name, or poison prefs.
 function _str(v, max = 256) { return typeof v === 'string' && v.length > 0 && v.length <= max; }
 function _safeName(v) { return String(v).replace(/[^\w .()-]/g, '_').slice(0, 64) || 'preset'; }
-const _PALETTE_KEYS = new Set(['accent', 'bgColor', 'navBg', 'navBorder', 'accentActive', 'appearance']);
-const _COLOR_RE = /^[#a-zA-Z0-9(),.%\s/-]{1,64}$/;
+const _PALETTE_KEYS = new Set(['accent', 'tint', 'bgColor', 'navBg', 'navBorder', 'accentActive', 'appearance']);
 function _paletteEntryOk(key, value) {
     if (!_PALETTE_KEYS.has(key) || typeof value !== 'string') return false;
-    return key === 'appearance' ? /^[a-z]{1,16}$/.test(value) : _COLOR_RE.test(value);
+    return key === 'appearance' ? /^[a-z]{1,16}$/.test(value) : isSafeColor(value);
 }
 const _STORE_VALUE_MAX = 256 * 1024;   // bytes of JSON per stored value
 const _STORE_KEYS_MAX = 2000;
@@ -1695,103 +1964,25 @@ function _navigationAllowed(url) {
 }
 
 // ── IPC: prefs + view controls (used by settings panel) ─────────────────────
-ipcMain.handle('prefs:get', () => loadPrefs());
-
-// Returns the user-configured system power profile (performance/balanced/cool/quiet/…)
-// from the ACPI platform_profile sysfs node, or null if unavailable.
-ipcMain.handle('system:powerProfile', async () => {
-    try {
-        const raw = await readFileAsync('/sys/firmware/acpi/platform_profile', 'utf8');
-        return raw.trim() || null;
-    } catch { return null; }
+registerStoreIpc({ storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush });
+registerMiscIpc({
+    loadPrefs, savePrefs, getWin: () => win,
+    startup, linkSchemes, trayInfo,
+    getAcrylicBackend: () => _acrylicBackend, acrylicSettings: _acrylicSettings, applyAcrylic: _applyAcrylic, normalizeAcrylic,
+    exportPickedFile: EXPORT_PICKED_FILE, existsSync, readFileSync, writeFileAtomicSync,
 });
-
-// Encrypted per-key store (history, play-counts, etc.)
-// Keys are restricted to a safe character set to prevent injection or path
-// traversal by XSS code running in the Apple Music webview.
-const _storeKeyRe = /^[a-zA-Z][a-zA-Z0-9_:.-]{0,127}$/;
-ipcMain.handle('store:read',  async (_, key) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return null;
-    const store = await _storeLoad();
-    return store[key] ?? null;
+registerViewIpc({
+    getWin: () => win, loadPrefs, savePrefs, setZoom, applyGlassEffect,
+    refreshWallpaperBlur: _refreshWallpaperBlur,
+    applyTweak, resolveThemeModeLocal: _resolveThemeMode,
+    applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
-ipcMain.handle('store:write', async (_, key, value) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return;
-    if (!_storeValueOk(value)) return;
-    const store = await _storeLoad();
-    if (!(key in store) && Object.keys(store).length >= _STORE_KEYS_MAX) return;
-    store[key] = value;
-    _storeDirty = true;
-    _storeFlush();
+const telemetryControl = registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
+registerWipeIpc({
+    configDir: CONFIG_DIR, engineRequest, stopEngine, releaseResources,
+    markQuitting: () => { isQuitting = true; }, exitApp: () => app.exit(0), getWin: () => win, forgetTelemetry: telemetryControl.forget,
 });
-ipcMain.handle('store:delete', async (_, key) => {
-    if (typeof key !== 'string' || !_storeKeyRe.test(key)) return;
-    const store = await _storeLoad();
-    delete store[key];
-    _storeDirty = true;
-    _storeFlush();
-});
-ipcMain.handle('dialog:choose-download-dir', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Choose Download Folder',
-        properties: ['openDirectory', 'createDirectory'],
-    });
-    if (!canceled && filePaths[0]) {
-        // The engine confines exports to the home folder; a folder picked here is the
-        // user's own choice, so record it where only this process can write.
-        try {
-            const cur = existsSync(EXPORT_PICKED_FILE) ? readFileSync(EXPORT_PICKED_FILE, 'utf8').split('\n').filter(Boolean) : [];
-            if (!cur.includes(filePaths[0])) writeFileSync(EXPORT_PICKED_FILE, [...cur, filePaths[0]].slice(-8).join('\n') + '\n');
-        } catch (e) { console.warn('[Adam] could not record download folder:', e.message); }
-    }
-    return { canceled, filePaths };
-});
-const _VALID_PREF_KEYS = new Set(['persistLimitMB', 'persistTTLDays', 'prewarmLimitMB']);
-ipcMain.on('pref:set', (_, k, v) => {
-    if (!_VALID_PREF_KEYS.has(k)) return; // allowlist: ignore unknown keys
-    if (!(Number.isFinite(v) && v >= 0 && v <= 1e7)) return;
-    const p = loadPrefs(); p[k] = v; savePrefs(p);
-});
-ipcMain.on('view:zoom',       (_, f) => setZoom(parseFloat(f)));
-ipcMain.on('view:glass-blur', (_, b) => { applyGlassEffect(b, loadPrefs().glassOpacity); });
-ipcMain.on('view:bg-blur',   (_, b) => {
-    const p = loadPrefs(); p.bgBlur = parseInt(b); savePrefs(p);
-    win?.webContents.executeJavaScript(
-        `document.documentElement.style.setProperty('--adam-bg-blur','${parseInt(b)}px')`
-    ).catch(() => {});
-    _refreshWallpaperBlur();
-});
-// view:tweak is the settings panel's generic pref writer, reachable from the
-// Apple Music page. Keys the main process owns (read from disk, drive theme or
-// window state) are set only through their dedicated handlers, never here.
-const _MAIN_OWNED_PREFS = new Set([
-    'customCssPath', 'themePalette', 'themePresets', 'themeMode', 'themeAppearance',
-    'themeNavBgAlpha', 'winAcrylic', 'zoomFactor', 'glassBlur', 'glassOpacity', 'bgBlur', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'themeVersion',
-]);
-const _tweakKeyRe = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
-function _validTweak(k, v) {
-    if (typeof k !== 'string' || !_tweakKeyRe.test(k) || _MAIN_OWNED_PREFS.has(k)) return false;
-    return v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ||
-        (typeof v === 'string' && v.length <= 1024);
-}
-ipcMain.on('view:tweak',      (_, k, v) => { if (_validTweak(k, v)) applyTweak(k, v); });
-// "Sidebar opacity" edits what the CURRENT theme's sidebar uses (see sidebar-glass.js): the accent colour's
-// opacity, or the blur veil. The theme comes from the same rule as everything else (_resolveThemeMode); this
-// handler used to treat a saved Blur as Accent off Hyprland, which re-applied the palette and so switched the
-// theme, and wrote one pref while driving the other's CSS variable, so the change was never saved.
-ipcMain.on('view:nav-opacity', (_, v) => {
-    const p = loadPrefs();
-    const control = sidebarOpacityControl(_resolveThemeMode(p));
-    if (control.pref === 'themeNavBgAlpha') {
-        p.themeNavBgAlpha = control.clean(v);
-        savePrefs(p);
-        if (p.themePalette) _applyThemeVars(p.themePalette);
-    } else {
-        applyGlassEffect(p.glassBlur, v);
-    }
-    _applyNavAlpha();
-});
-
+registerIdentityIpc({ getWin: () => win });
 // ── Acrylic window (Windows) ─────────────────────────────────────────────────
 // The windows that carry the acrylic: the main window and the mini player share the one setting.
 const _acrylicWindows = () => [win, miniWin].filter(w => w && !w.isDestroyed());
@@ -1818,177 +2009,18 @@ function _applyAcrylic() {
     _applyAcrylicPage();
 }
 
-ipcMain.handle('acrylic:set', (_e, patch) => {
-    if (!_acrylicBackend) return null;
-    const p = loadPrefs();
-    p.winAcrylic = normalizeAcrylic({ ..._acrylicSettings(), ...(patch && typeof patch === 'object' ? patch : {}) }, _acrylicBackend.materials);
-    savePrefs(p);
-    _applyAcrylic();
-    return p.winAcrylic;
-});
-
 // ── Theme IPC ────────────────────────────────────────────────────────────────
-ipcMain.handle('theme:get-info', async () => {
-    const p = loadPrefs();
-    return {
-        desktop:        _desktop || 'unknown',
-        blurAvailable:  true,
-        themeMode:      resolveThemeMode({ signedIn: true, themeMode: p.themeMode, isHyprland: _isHyprland }),
-        themePalette:   p.themePalette || null,
-        defaultPalette: defaultPalette(),
-        themePresets:   [
-            ...Object.entries(BUILTIN_PRESETS).map(([name, fn]) => ({ name, palette: fn(), builtin: true })),
-            ...(p.themePresets || []),
-        ],
-        customCssPath:  p.customCssPath || null,
-        acrylic:        _acrylicBackend ? { ..._acrylicSettings(), materials: _acrylicBackend.materials, defaults: ACRYLIC_DEFAULTS } : null,
-    };
-});
-
-ipcMain.on('theme:set-mode', async (_, mode) => {
-    if (mode !== 'blur' && mode !== 'accent' && mode !== 'custom') return; // the page picks from three buttons
-    const p = loadPrefs();
-    p.themeMode = mode;
-    if (mode === 'accent') {
-        if (!p.themePalette) p.themePalette = defaultPalette();
-        savePrefs(p);
-        await _clearCustomCss();
-        _applyThemeVars(p.themePalette);
-    } else if (mode === 'blur') {
-        savePrefs(p);
-        await _clearCustomCss();
-        _clearThemeVars();
-    } else if (mode === 'custom') {
-        savePrefs(p);
-        _clearThemeVars();
-        _injectCustomFallbackBg();
-        if (p.customCssPath) await _injectCustomCss(p.customCssPath);
-    }
-    _applyNavAlpha();
-});
-
-ipcMain.on('theme:set-palette', (_, key, value) => {
-    if (!_paletteEntryOk(key, value)) return;
-    const p = loadPrefs();
-    if (!p.themePalette) p.themePalette = {};
-    p.themePalette[key] = value;
-    savePrefs(p);
-    _applyThemeVars(p.themePalette);
-});
-
-ipcMain.handle('theme:reset-palette', async () => {
-    const p = loadPrefs();
-    p.themePalette = defaultPalette();
-    savePrefs(p);
-    _applyThemeVars(p.themePalette);
-    return p.themePalette;
-});
-
-ipcMain.handle('theme:import-css', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Import Custom CSS',
-        filters: [{ name: 'CSS files', extensions: ['css'] }],
-        properties: ['openFile'],
-    });
-    if (canceled || !filePaths.length) return null;
-    const p = loadPrefs();
-    p.customCssPath = filePaths[0];
-    savePrefs(p);
-    await _injectCustomCss(filePaths[0]);
-    return filePaths[0];
-});
-
-ipcMain.handle('theme:save-preset', (_, name) => {
-    if (!_str(name, 64)) return loadPrefs().themePresets || [];
-    const p = loadPrefs();
-    p.themePresets = (p.themePresets || []).filter(x => x.name !== name);
-    p.themePresets.push({ name, palette: p.themePalette });
-    savePrefs(p);
-    return p.themePresets;
-});
-
-ipcMain.on('theme:delete-preset', (_, name) => {
-    if (!_str(name, 64)) return;
-    const p = loadPrefs();
-    p.themePresets = (p.themePresets || []).filter(x => x.name !== name);
-    savePrefs(p);
-});
-
-ipcMain.on('theme:apply-preset', (_, name) => {
-    if (!_str(name, 64)) return;
-    const p = loadPrefs();
-    const palette = BUILTIN_PRESETS[name]
-        ? BUILTIN_PRESETS[name]()
-        : (p.themePresets || []).find(x => x.name === name)?.palette;
-    if (!palette) return;
-    p.themePalette = palette;
-    savePrefs(p);
-    _applyThemeVars(palette);
-});
-
-ipcMain.handle('theme:export-preset', async (_, name) => {
-    if (!_str(name, 64)) return false;
-    const p = loadPrefs();
-    const preset = (p.themePresets || []).find(x => x.name === name) || { name: 'current', palette: p.themePalette };
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: `adam-theme-${_safeName(preset.name)}.json`,
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
-    if (canceled || !filePath) return false;
-    writeFileSync(filePath, JSON.stringify(preset, null, 2));
-    return true;
-});
-
-ipcMain.handle('theme:import-preset', async () => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        title: 'Import Theme Preset',
-        filters: [{ name: 'JSON', extensions: ['json'] }],
-        properties: ['openFile'],
-    });
-    if (canceled || !filePaths.length) return null;
-    try {
-        const preset = sanitizePreset(JSON.parse(readFileSync(filePaths[0], 'utf8')));
-        if (!preset) return null;
-        const p = loadPrefs();
-        p.themePresets = (p.themePresets || []).filter(x => x.name !== preset.name);
-        p.themePresets.push(preset);
-        savePrefs(p);
-        return preset;
-    } catch { return null; }
+registerThemeIpc({
+    loadPrefs, savePrefs, getWin: () => win,
+    getDesktop: () => _desktop, getIsHyprland: () => _isHyprland,
+    getAcrylicBackend: () => _acrylicBackend, acrylicSettings: _acrylicSettings,
+    applyThemeVars: _applyThemeVars, clearThemeVars: _clearThemeVars,
+    injectCustomCss: _injectCustomCss, clearCustomCss: _clearCustomCss, injectCustomFallbackBg: _injectCustomFallbackBg,
+    applyNavAlpha: _applyNavAlpha, str: _str, safeName: _safeName, paletteEntryOk: _paletteEntryOk,
 });
 
 // ── EQ file I/O ──────────────────────────────────────────────────────────────
-ipcMain.handle('eq:save-file', async (_, arg) => {
-    const { filename, content } = arg || {};
-    if (typeof content !== 'string' || content.length > 5 * 1024 * 1024) return false;
-    const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        defaultPath: _safeName(path.basename(String(filename || 'eq.txt'))),
-        filters: [
-            { name: 'EqualizerAPO config', extensions: ['txt'] },
-            { name: 'JSON', extensions: ['json'] },
-            { name: 'All files', extensions: ['*'] },
-        ],
-    });
-    if (canceled || !filePath) return false;
-    writeFileSync(filePath, content, 'utf8');
-    return true;
-});
-
-ipcMain.handle('eq:open-file', async (_, arg) => {
-    const { filters } = arg || {};
-    const okFilters = Array.isArray(filters) && filters.length <= 8 && filters.every(f =>
-        _str(f?.name, 64) && Array.isArray(f.extensions) && f.extensions.length <= 16 &&
-        f.extensions.every(e => typeof e === 'string' && /^[A-Za-z0-9*]{1,10}$/.test(e)));
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-        properties: ['openFile'],
-        filters: okFilters ? filters : [
-            { name: 'EqualizerAPO / text / JSON', extensions: ['txt', 'json', 'csv'] },
-            { name: 'All files', extensions: ['*'] },
-        ],
-    });
-    if (canceled || !filePaths.length) return null;
-    return readFileSync(filePaths[0], 'utf8');
-});
+registerEqIpc({ getWin: () => win, str: _str, safeName: _safeName });
 
 // ── MPRIS2 media integration ─────────────────────────────────────────────────
 // Exposes Now Playing info to the system (taskbars, media keys, GNOME shell,
@@ -2021,7 +2053,14 @@ process.on('uncaughtException', (err) => {
     }
     // Re-throw anything unrelated to D-Bus / X11.
     console.error('Uncaught exception:', err);
-    app.exit(1);
+    // Fatal records go to crash.log synchronously, never through the async file.
+    logger.fatal(`Uncaught exception: ${err?.stack ?? err}`);
+    try { _storeFlushSync(); releaseResources(); } catch (_) {}
+    app.exit(1); // the engine's stdin closes with this process and it stops itself
+});
+
+process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled rejection:', reason instanceof Error ? (reason.stack ?? reason.message) : reason);
 });
 
 // Properly release the D-Bus service name before nulling the player.
@@ -2128,6 +2167,7 @@ function createMprisPlayer() {
 }
 
 let _lastMprisStatus   = null;
+let _playStoppedAt     = null; // when playback last left 'Playing'; memory maintenance waits a minute after it
 let _lastMprisMetadata = null;
 let _lastMprisPosition = 0; // µs
 let _lastMprisShuffle  = false;
@@ -2198,462 +2238,77 @@ function replayMprisState() {
     }, 400);
 }
 
-ipcMain.on('mpris:update', (_, data) => {
-    // Track each field independently so all survive across reconnects.
-    if (data.status)           _lastMprisStatus   = data.status;
-    if (_reloadEngineOnPause && data.status && data.status !== 'Playing') {
-        _reloadEngineOnPause = false;
-        engineLifecycle.reload();
-    }
-    if (data.metadata)         _lastMprisMetadata = data.metadata;
-    if (data.position != null) _lastMprisPosition = data.position;
-    if (data.shuffle != null)  _lastMprisShuffle  = data.shuffle;
-    if (data.repeat  != null)  _lastMprisRepeat   = data.repeat;
-
-    // Mirror now-playing to the mini player if it's open.
-    sendMiniState(data);
-    winIntegration?.update(data);
-
-    const wasNull = !mprisPlayer;
-    if (!mprisPlayer) mprisPlayer = createMprisPlayer();
-    if (!mprisPlayer) return;
-
-    if (wasNull) {
-        // Fresh player — D-Bus handshake is async; defer all property writes.
-        replayMprisState();
-        return;
-    }
-    try {
-        applyMprisData(data);
-        // Emit the Seeked signal whenever the renderer requests it (after an
-        // actual seek or on resume so clients re-anchor their position display).
-        if (data.seeked && _lastMprisPosition) {
-            try { mprisPlayer.seeked(_lastMprisPosition); } catch (_) {}
-        }
-    } catch (e) {
-        console.warn('[Adam] MPRIS update failed, will reconnect:', e.message);
-        _destroyMprisPlayer();
-    }
-});
-
-// Settings → Links: which URL schemes Adam claims. The scheme list and the choices live in
-// link-schemes.mjs; the page can only toggle schemes that module offers.
-ipcMain.handle('links:get', () => linkSchemes.list());
-ipcMain.handle('links:set', (_e, scheme, enabled) => {
-    if (typeof scheme !== 'string' || typeof enabled !== 'boolean') throw new Error('bad arguments');
-    return linkSchemes.set(scheme, enabled);
-});
-
-// Transport commands from the page's navigator.mediaSession handlers (Windows SMTC).
-// Only a fixed set of commands is forwarded; the renderer already handles them for MPRIS.
-const _MEDIA_CMDS = new Set(['play', 'pause', 'playpause', 'next', 'previous']);
-ipcMain.on('media:cmd', (_e, c) => {
-    const ok = typeof c === 'string' ? _MEDIA_CMDS.has(c)
-        : !!c && c.type === 'setPosition' && Number.isFinite(c.ms) && c.ms >= 0;
-    if (ok) win?.webContents.send('mpris:cmd', c);
+registerMprisIpc({
+    getMprisPlayer: () => mprisPlayer,
+    setMprisPlayer: (v) => { mprisPlayer = v; },
+    createMprisPlayer, applyMprisData, replayMprisState, destroyMprisPlayer: _destroyMprisPlayer,
+    getLastMprisStatus: () => _lastMprisStatus,
+    setLastMprisStatus: (v) => { _lastMprisStatus = v; },
+    setPlayStoppedAt: (v) => { _playStoppedAt = v; },
+    getReloadEngineOnPause: () => _reloadEngineOnPause,
+    setReloadEngineOnPause: (v) => { _reloadEngineOnPause = v; },
+    reloadEngine: () => engineLifecycle.reload(),
+    setLastMprisMetadata: (v) => { _lastMprisMetadata = v; },
+    setLastMprisPosition: (v) => { _lastMprisPosition = v; },
+    getLastMprisPosition: () => _lastMprisPosition,
+    setLastMprisShuffle: (v) => { _lastMprisShuffle = v; },
+    setLastMprisRepeat: (v) => { _lastMprisRepeat = v; },
+    sendMiniState, getWinIntegration: () => winIntegration,
 });
 
 // ── Discord Rich Presence ─────────────────────────────────────────────────────
-// Native Discord IPC — framed JSON over the discord-ipc-N Unix socket (a named pipe on Windows), no
-// external dependency. Shows the current track as your Discord status.
-// REQUIRES a Discord application client ID: register an app at
-// https://discord.com/developers/applications and paste its Application ID
-// below. Presence stays inert until a real ID is set.
-const DISCORD_CLIENT_ID = '1545304879441121320'; // Discord application (client) ID for adam
+// Native Discord IPC and state live in ipc-discord.mjs; this process also clears the
+// presence from releaseResources()/before-quit via discordShutdown()/discordClearActivity().
+registerDiscordIpc({ httpsHost: _httpsHost });
 
-let _discordSocket = null;
-let _discordReady = false;
-let _discordConnecting = false;
-let _discordEnabled = false;
-let _discordPendingActivity = null;
-let _discordReconnectTimer = null;
-let _discordBuf = Buffer.alloc(0);
-
-function _discordSocketPaths() { return discordIpcPaths(); }
-
-function _discordEncode(op, payload) {
-    const json = Buffer.from(JSON.stringify(payload), 'utf8');
-    const header = Buffer.alloc(8);
-    header.writeInt32LE(op, 0);
-    header.writeInt32LE(json.length, 4);
-    return Buffer.concat([header, json]);
-}
-
-function _discordConnect() {
-    if (!DISCORD_CLIENT_ID || _discordConnecting || _discordReady) return;
-    const paths = _discordSocketPaths();
-    let idx = 0;
-    _discordConnecting = true;
-    const tryNext = () => {
-        if (idx >= paths.length) { _discordConnecting = false; return; }
-        const sock = net.createConnection(paths[idx++]);
-        sock.once('error', () => { try { sock.destroy(); } catch (_) {} tryNext(); });
-        sock.once('connect', () => {
-            _discordSocket = sock;
-            _discordConnecting = false;
-            _discordBuf = Buffer.alloc(0);
-            sock.on('data', _discordOnData);
-            sock.on('close', _discordOnClose);
-            sock.on('error', _discordOnClose);
-            sock.write(_discordEncode(0, { v: 1, client_id: DISCORD_CLIENT_ID }));
-        });
-    };
-    tryNext();
-}
-
-function _discordOnData(chunk) {
-    _discordBuf = Buffer.concat([_discordBuf, chunk]);
-    while (_discordBuf.length >= 8) {
-        const len = _discordBuf.readInt32LE(4);
-        // Guard against a malformed/negative length desyncing the parser.
-        if (len < 0 || len > (1 << 24)) { _discordBuf = Buffer.alloc(0); break; }
-        if (_discordBuf.length < 8 + len) break;
-        const payload = _discordBuf.slice(8, 8 + len).toString('utf8');
-        _discordBuf = _discordBuf.slice(8 + len);
-        try {
-            const msg = JSON.parse(payload);
-            if (msg.evt === 'READY') {
-                _discordReady = true;
-                if (_discordPendingActivity) _discordSendActivity(_discordPendingActivity);
-            }
-        } catch (_) {}
-    }
-}
-
-function _discordOnClose() {
-    _discordReady = false;
-    _discordConnecting = false;
-    if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
-    if (_discordEnabled && DISCORD_CLIENT_ID && !_discordReconnectTimer) {
-        _discordReconnectTimer = setTimeout(() => { _discordReconnectTimer = null; _discordConnect(); }, 5000);
-    }
-}
-
-function _discordSendActivity(activity) {
-    if (!_discordSocket || !_discordReady) return;
-    const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    try { _discordSocket.write(_discordEncode(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce })); } catch (_) {}
-}
-
-function _discordClearActivity() {
-    if (!_discordSocket || !_discordReady) return;
-    try { _discordSocket.write(_discordEncode(1, { cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity: null }, nonce: `${Date.now()}-clear` })); } catch (_) {}
-}
-
-ipcMain.on('discord:update', (_, data) => {
-    _discordEnabled = true;
-    if (!DISCORD_CLIENT_ID) return; // inert until a client ID is configured
-    const activity = {
-        type: 2, // "Listening to …"
-        details: (data.name || '').slice(0, 128) || undefined,
-        state:   (data.artist || '').slice(0, 128) || undefined,
-    };
-    // Artwork + play/pause badge.
-    // small_image keys ("play" / "pause") must be uploaded as assets in the
-    // Discord Developer Portal under this application (client ID 1545304879441121320).
-    if (data.artworkUrl) {
-        activity.assets = {
-            large_image: data.artworkUrl,
-            large_text:  (data.album || '').slice(0, 128) || undefined,
-            small_image: data.playing ? 'play' : 'pause',
-            small_text:  data.playing ? 'Playing' : 'Paused',
-        };
-    }
-    if (data.playing && data.startedAtMs) {
-        activity.timestamps = { start: Math.round(data.startedAtMs / 1000) };
-        if (data.endsAtMs) activity.timestamps.end = Math.round(data.endsAtMs / 1000);
-    } else {
-        // Explicitly null timestamps so Discord clears the running timer.
-        // Omitting the key leaves the previous timestamps cached in the client.
-        activity.timestamps = null;
-    }
-    // "Open in Apple Music" button — opens the song/MV page in the user's browser.
-    // Buttons are visible to everyone viewing the user's profile except the user themselves.
-    if (data.appleUrl) {
-        activity.buttons = [{ label: data.isVideo ? 'Open Music Video' : 'Open in Apple Music', url: data.appleUrl }];
-    }
-    _discordPendingActivity = activity;
-    if (!_discordSocket && !_discordConnecting) _discordConnect();
-    else if (_discordReady) _discordSendActivity(activity);
-});
-
-ipcMain.on('discord:clear', () => {
-    _discordPendingActivity = null;
-    _discordClearActivity();
-});
-
-ipcMain.on('discord:disable', () => {
-    _discordEnabled = false;
-    _discordPendingActivity = null;
-    _discordClearActivity();
-    if (_discordReconnectTimer) { clearTimeout(_discordReconnectTimer); _discordReconnectTimer = null; }
-    if (_discordSocket) { try { _discordSocket.destroy(); } catch (_) {} _discordSocket = null; }
-    _discordReady = false;
-});
-
-// ── Last.fm scrobbling ────────────────────────────────────────────────────────
-// The API key + shared secret are configured from Adam Settings (create an API
-// account at https://www.last.fm/api/account/create). Both, and the user's
-// session key, live ONLY in the main process (encrypted store) — the secret is
-// never returned to the renderer.
-const LASTFM_ROOT = 'https://ws.audioscrobbler.com/2.0/';
-
-async function _lastfmCreds() {
-    const store = await _storeLoad();
-    return { key: store.lastfm_api_key || '', secret: store.lastfm_secret || '' };
-}
-
-function _lastfmSign(params, secret) {
-    // api_sig = md5( concat(sorted key+value, excluding format/callback) + secret )
-    const keys = Object.keys(params).filter(k => k !== 'format' && k !== 'callback').sort();
-    let s = '';
-    for (const k of keys) s += k + params[k];
-    s += secret;
-    return crypto.createHash('md5').update(s, 'utf8').digest('hex');
-}
-
-async function _lastfmCall(params, httpMethod = 'GET') {
-    const { key, secret } = await _lastfmCreds();
-    const full = { ...params, api_key: key };
-    full.api_sig = _lastfmSign(full, secret);
-    full.format  = 'json';
-    const body = new URLSearchParams(full).toString();
-    const resp = httpMethod === 'POST'
-        ? await fetch(LASTFM_ROOT, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body })
-        : await fetch(`${LASTFM_ROOT}?${body}`);
-    return resp.json();
-}
-
-let _lastfmPendingToken = null;
-
-ipcMain.handle('lastfm:set-credentials', async (_, c) => {
-    const store = await _storeLoad();
-    if (typeof c?.apiKey === 'string' && c.apiKey.length <= 128) store.lastfm_api_key = c.apiKey.trim();
-    // Only overwrite the secret when a non-empty one is provided — a blank field
-    // means "keep the saved secret".
-    if (typeof c?.secret === 'string' && c.secret.trim() && c.secret.length <= 128) store.lastfm_secret = c.secret.trim();
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-// Called once Apple has accepted a sign-in. The email is kept to pre-fill the form and to show
-// which account is signed in; the password only when the user ticked "Remember password".
-ipcMain.handle('drm:save-credentials', async (_, c) => {
-    if (typeof c?.email !== 'string' || c.email.length > 256) return { ok: false };
-    const remember = c.remember === true && typeof c.password === 'string' && c.password.length > 0 && c.password.length <= 256;
-    const store = await _storeLoad();
-    store.drm_email    = c.email.trim();
-    store.drm_verified = true; // only called once Apple has accepted the sign-in
-    if (remember) store.drm_password = c.password; else delete store.drm_password;
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-// The account signed in on this computer, for the sign-in form and the Settings row ('' if none).
-ipcMain.handle('drm:saved-email', async () => {
-    const store = await _storeLoad();
-    return store.drm_verified && typeof store.drm_email === 'string' ? store.drm_email : '';
-});
-
-// Sign-out ({ reload: true }, the default) or an abandoned sign-in ({ reload: false }).
-// backstop ('account' | 'device') is passed only when the engine route failed; it is
-// recorded first, and if that fails nothing else happens (drm-signout.mjs).
-ipcMain.handle('drm:clear-credentials', async (_, opts) => {
-    const backstop = opts?.backstop ?? null;
-    if (backstop !== null && !validBackstop(backstop)) console.warn('[Adam] Ignoring invalid sign-out scope:', backstop);
-    const res = await clearCredentialsFlow({
-        reload: opts?.reload !== false,
-        backstop,
-        record: (scope) => {
-            const r = writeBackstop(drmFilesDirPath(), scope);
-            if (!r.committed || !r.durable) console.warn('[Adam] Sign-out backstop:', r);
-            return r;
-        },
-        deleteCredentials: async () => {
-            const store = await _storeLoad();
-            delete store.drm_email;
-            delete store.drm_password;
-            delete store.drm_verified;
-            _storeDirty = true;
-            return _storeFlushNow();
-        },
-        // A fresh engine process: Apple's libraries keep the signed-out account in
-        // memory otherwise, and a recorded backstop is completed on start.
-        reloadEngine: () => engineLifecycle.reload(),
-    });
-    if (!res.ok) console.warn('[Adam] Sign-out did not complete:', res.error);
-    return res;
-});
-
-ipcMain.handle('lastfm:status', async () => {
-    const store = await _storeLoad();
-    const configured = !!(store.lastfm_api_key && store.lastfm_secret);
-    // apiKey is public → returned for prefill; the secret is never returned.
-    return { configured, apiKey: store.lastfm_api_key || '', secretSet: !!store.lastfm_secret,
-             connected: !!store.lastfm_sk, username: store.lastfm_user || null };
-});
-
-// Open Last.fm's authorize page IN-APP so we control the theme and avoid the
-// external browser's white flash. Dark window background + show-on-ready kills
-// the "flashbang"; a non-destructive color-scheme hint lets the page render dark
-// where it supports it (we never restyle Last.fm's form — that would wreck
-// contrast if their page is light).
-let _lastfmAuthWin = null;
-function openLastfmAuthWindow(url) {
-    if (_lastfmAuthWin && !_lastfmAuthWin.isDestroyed()) { _lastfmAuthWin.focus(); _lastfmAuthWin.loadURL(url); return; }
-    _lastfmAuthWin = new BrowserWindow({
-        width: 480, height: 760, show: false,
-        backgroundColor: '#1c1c1e',           // dark ground painted before first frame
-        title: 'Last.fm — Authorize Adam',
-        parent: win, autoHideMenuBar: true,
-        webPreferences: {
-            contextIsolation: true, nodeIntegration: false, sandbox: _hasSandbox,
-            partition: 'persist:lastfm-auth',  // isolated from the Apple Music session
-            devTools: !app.isPackaged,
-        },
-    });
-    _lastfmAuthWin.once('ready-to-show', () => _lastfmAuthWin.show());
-    _lastfmAuthWin.webContents.on('dom-ready', () => {
-        // Prefer dark UA rendering (scrollbars, form controls, default canvas) and
-        // hint the page toward dark — without overriding its own colors.
-        _lastfmAuthWin.webContents.insertCSS('html{color-scheme:dark light;background:#1c1c1e;}').catch(() => {});
-        _lastfmAuthWin.webContents.executeJavaScript(
-            "try{document.documentElement.style.colorScheme='dark';}catch(e){}").catch(() => {});
-    });
-    _lastfmAuthWin.on('closed', () => { _lastfmAuthWin = null; });
-    configureAuthPopups(_lastfmAuthWin.webContents, (u) => {
-        const host = _httpsHost(u);
-        return host === 'last.fm' || host?.endsWith('.last.fm') ||
-            host === 'accounts.google.com' || host === 'www.facebook.com';
-    });
-    _lastfmAuthWin.loadURL(url).catch(e => console.error('[Adam] Last.fm login load failed:', e.message));
-}
-
-ipcMain.handle('lastfm:auth', async () => {
-    const { key, secret } = await _lastfmCreds();
-    if (!key || !secret) return { error: 'not-configured' };
+// The saved Apple password. With a real keyring behind safeStorage the whole store is encrypted by the OS
+// and the password sits in it. Without one (Electron then writes the store as plaintext, or on Linux under
+// a key that ships in the app) the password is sealed on its own (local-secret.mjs) so it is never readable
+// in the file. A password that cannot be sealed is not kept.
+const LOCAL_KEY_FILE = path.join(CONFIG_DIR, '.local-secret');
+function _keyringBacked() {
     try {
-        const r = await _lastfmCall({ method: 'auth.getToken' });
-        if (!r.token) return { error: r.message || 'token request failed' };
-        _lastfmPendingToken = r.token;
-        openLastfmAuthWindow(`https://www.last.fm/api/auth/?api_key=${key}&token=${r.token}`);
-        return { token: r.token };
-    } catch (e) { return { error: e.message }; }
-});
-
-ipcMain.handle('lastfm:session', async (_, token) => {
-    const { key, secret } = await _lastfmCreds();
-    if (!key || !secret) return { error: 'not-configured' };
-    const t = token || _lastfmPendingToken;
-    if (!t) return { error: 'no-token' };
+        if (!safeStorage.isEncryptionAvailable()) return false;
+        if (process.platform === 'linux') {
+            const backend = safeStorage.getSelectedStorageBackend?.();
+            if (backend === 'basic_text' || backend === 'unknown') return false;
+        }
+        return true;
+    } catch { return false; }
+}
+function _forgetPassword(store) { delete store.drm_password; delete store.drm_password_enc; }
+function _keepPassword(store, password) {
+    _forgetPassword(store);
+    if (_keyringBacked()) { store.drm_password = password; return true; }
     try {
-        const r = await _lastfmCall({ method: 'auth.getSession', token: t });
-        if (!r.session?.key) return { error: r.message || 'not authorized yet — approve in the browser first' };
-        const store = await _storeLoad();
-        store.lastfm_sk = r.session.key;
-        store.lastfm_user = r.session.name;
-        _storeDirty = true; _storeFlush();
-        _lastfmPendingToken = null;
-        return { username: r.session.name };
-    } catch (e) { return { error: e.message }; }
-});
-
-ipcMain.handle('lastfm:disconnect', async () => {
-    const store = await _storeLoad();
-    delete store.lastfm_sk; delete store.lastfm_user;
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-ipcMain.on('lastfm:nowplaying', async (_, t) => {
-    if (!t?.artist || !t?.track) return;
-    const store = await _storeLoad();
-    if (!store.lastfm_sk || !store.lastfm_api_key) return;
-    const p = { method: 'track.updateNowPlaying', artist: t.artist, track: t.track, sk: store.lastfm_sk };
-    if (t.album)       p.album       = t.album;
-    if (t.albumArtist) p.albumArtist = t.albumArtist;
-    if (t.duration)    p.duration    = String(Math.round(t.duration));
-    try { await _lastfmCall(p, 'POST'); } catch (_) {}
-});
-
-ipcMain.on('lastfm:scrobble', async (_, t) => {
-    if (!t?.artist || !t?.track || !t?.timestamp) return;
-    const store = await _storeLoad();
-    if (!store.lastfm_sk || !store.lastfm_api_key) return;
-    const p = { method: 'track.scrobble', artist: t.artist, track: t.track, timestamp: String(t.timestamp), sk: store.lastfm_sk };
-    if (t.album)       p.album       = t.album;
-    if (t.albumArtist) p.albumArtist = t.albumArtist;
-    if (t.duration)    p.duration    = String(Math.round(t.duration));
-    try { await _lastfmCall(p, 'POST'); } catch (_) {}
-});
-
-// ── ListenBrainz scrobbling ───────────────────────────────────────────────────
-// Simpler than Last.fm: a single user token (from https://listenbrainz.org/settings/)
-// authenticates via an Authorization header — no app key/secret, no signing.
-// The token lives only in the main process (encrypted store).
-const LB_ROOT = 'https://api.listenbrainz.org';
-
-async function _lbToken() { return (await _storeLoad()).lb_token || ''; }
-
-function _lbTrackMeta(t) {
-    const md = { artist_name: t.artist, track_name: t.track };
-    if (t.album) md.release_name = t.album;
-    return md;
+        ensurePrivateDir(CONFIG_DIR);
+        store.drm_password_enc = sealLocal(password, { keyFile: LOCAL_KEY_FILE });
+        return true;
+    } catch (e) {
+        console.warn('[Adam] Could not seal the password, not keeping it:', e.message);
+        return false;
+    }
+}
+function _savedPassword(store) {
+    if (typeof store.drm_password === 'string' && store.drm_password) return store.drm_password;
+    if (store.drm_password_enc) {
+        try { return openLocal(store.drm_password_enc, { keyFile: LOCAL_KEY_FILE }) || ''; } catch { return ''; }
+    }
+    return '';
 }
 
-async function _lbSubmit(body) {
-    const token = await _lbToken();
-    if (!token) return;
-    try {
-        await fetch(`${LB_ROOT}/1/submit-listens`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Token ${token}` },
-            body: JSON.stringify(body),
-        });
-    } catch (_) {}
-}
-
-ipcMain.handle('lb:set-token', async (_, token) => {
-    if (token != null && !(typeof token === 'string' && token.length <= 256)) return { ok: false };
-    const store = await _storeLoad();
-    store.lb_token = (token || '').trim();
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
+// ── Last.fm / ListenBrainz scrobbling, DRM credentials ───────────────────────
+registerLastfmIpc({
+    storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush, getWin: () => win,
+    getHasSandbox: () => _hasSandbox, httpsHost: _httpsHost, configureAuthPopups,
 });
-
-ipcMain.handle('lb:status', async () => {
-    const token = await _lbToken();
-    if (!token) return { connected: false };
-    // Validate the token to surface the linked username.
-    try {
-        const r = await fetch(`${LB_ROOT}/1/validate-token`, { headers: { Authorization: `Token ${token}` } });
-        const j = await r.json();
-        return { connected: !!j.valid, username: j.user_name || null };
-    } catch (_) { return { connected: true, username: null }; }
+registerDrmIpc({
+    storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush, storeFlushNow: _storeFlushNow,
+    keepPassword: _keepPassword, forgetPassword: _forgetPassword, drmFilesDirPath,
+    reloadEngine: () => engineLifecycle.reload(),
 });
-
-ipcMain.handle('lb:disconnect', async () => {
-    const store = await _storeLoad();
-    delete store.lb_token;
-    _storeDirty = true; _storeFlush();
-    return { ok: true };
-});
-
-ipcMain.on('lb:nowplaying', async (_, t) => {
-    if (!t?.artist || !t?.track) return;
-    await _lbSubmit({ listen_type: 'playing_now', payload: [{ track_metadata: _lbTrackMeta(t) }] });
-});
-
-ipcMain.on('lb:scrobble', async (_, t) => {
-    if (!t?.artist || !t?.track || !t?.timestamp) return;
-    await _lbSubmit({ listen_type: 'single', payload: [{ listened_at: t.timestamp, track_metadata: _lbTrackMeta(t) }] });
-});
-
-// Open a vetted external link (settings help links) in the system browser.
-ipcMain.on('app:open-external', (_, url) => {
-    if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
-});
-
+registerListenBrainzIpc({ storeLoad: _storeLoad, storeDirtyFlush: _storeDirtyFlush });
+registerAppOpenExternalIpc();
 
 // ── Mini player (compact always-on-top now-playing window) ────────────────────
 let miniWin = null;
@@ -2690,6 +2345,9 @@ function createMiniPlayer() {
         },
     });
     miniWin.setAlwaysOnTop(true, 'floating');
+    // The mini player only ever shows its own page; it must never be taken elsewhere with its preload attached.
+    miniWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    miniWin.webContents.on('will-navigate', (e) => e.preventDefault());
     if (_acrylicBackend) {
         _applyAcrylicMaterial(miniWin, _acrylicSettings());
         miniWin.webContents.on('did-finish-load', _applyAcrylicPage);
@@ -2703,8 +2361,10 @@ function createMiniPlayer() {
         sendMiniState({ metadata: _lastMprisMetadata, status: _lastMprisStatus, position: _lastMprisPosition });
         try { win?.webContents.send('miniplayer:sync'); } catch (_) {}
     });
-    miniWin.on('close', () => removeCompositionBackdrop(miniWin));
-    miniWin.on('closed', () => { miniWin = null; restoreMainFromMini(); });
+    const thisMini = miniWin;
+    thisMini.on('close', () => removeCompositionBackdrop(thisMini));
+    // 'closed' arrives after the close that triggered it: by then a new mini player may exist, and it must keep its reference.
+    thisMini.on('closed', () => { if (miniWin === thisMini) miniWin = null; restoreMainFromMini(); });
 }
 
 function restoreMainFromMini() {
@@ -2722,15 +2382,9 @@ function sendMiniState(data) {
     }
 }
 
-ipcMain.on('miniplayer:toggle', () => toggleMiniPlayer());
-ipcMain.on('miniplayer:expand', () => {          // back to the full window
-    restoreMainFromMini();
-    if (miniWin && !miniWin.isDestroyed()) { miniWin.close(); miniWin = null; }
-});
-ipcMain.on('miniplayer:cmd', (_, payload) => {
-    // Forward transport commands (string or {type,...}) to the main window's
-    // MPRIS command channel, which the injected renderer already handles.
-    win?.webContents.send('mpris:cmd', payload);
+registerMiniplayerIpc({
+    getWin: () => win, getMiniWin: () => miniWin, setMiniWinNull: () => { miniWin = null; },
+    toggleMiniPlayer, restoreMainFromMini,
 });
 
 
@@ -2808,7 +2462,7 @@ protocol.registerSchemesAsPrivileged([{
 }]);
 
 // Resolved faststart cache path per video-dl pathname, so range requests skip the
-// engine info round-trip. Entries are session-scoped URLs; harmless to let grow.
+// engine info round-trip. Capped where entries are added.
 const _mvPathCache = new Map();
 
 // Serve a local media file with proper Range → 206 handling for <video>.
@@ -2927,8 +2581,12 @@ app.whenReady().then(() => {
     // Linux, electron#38749). Scoped strictly to 127.0.0.1: every other host falls
     // through to Chromium's default verification (return -3).
     s.setCertificateVerifyProc((request, callback) => {
-        if (request.hostname === '127.0.0.1') { callback(0); return; } // trust loopback engine
-        callback(-3); // use Chromium's default verification for everything else
+        if (request.hostname !== '127.0.0.1') { callback(-3); return; } // Chromium's default verification for everything else
+        // Only the engine's own certificate (pinned by fingerprint, see loopback-pin.mjs), not any certificate on the loopback interface.
+        loopbackPin.accepts(request.certificate?.data).then((ok) => {
+            if (!ok) console.warn('[Adam] refused a loopback certificate that is not the engine\'s');
+            callback(ok ? 0 : -2);
+        }, () => callback(-2));
     });
 
     // Proxy adam-video://localhost/<path> → http://127.0.0.1:ENGINE_PORT/<path>.
@@ -2956,16 +2614,21 @@ app.whenReady().then(() => {
                 if (!cachedPath) {
                     const info = await electronNet.fetch(engineUrl + '-info')
                         .then(r => r.ok ? r.json() : null).catch(e => { console.error(`[adam-video] info fetch err=${e.message}`); return null; });
-                    if (info && info.cached && info.path) {
+                    if (info && info.cached && info.path && isWithin(path.join(app.getPath('cache'), 'adam'), info.path)) {
                         cachedPath = info.path;
                         _mvPathCache.set(u.pathname, cachedPath);
+                        // One entry per video watched; keep the newest 200 (a Map iterates oldest first).
+                        if (_mvPathCache.size > 200) _mvPathCache.delete(_mvPathCache.keys().next().value);
                         console.log(`[adam-video] resolved path for ${u.pathname} → ${cachedPath}`);
                     } else {
                         console.log(`[adam-video] not cached yet (preparing) → 503`);
                     }
                 }
                 if (cachedPath) {
-                    return serveLocalMediaRange(cachedPath, reqRange, request.method);
+                    const local = serveLocalMediaRange(cachedPath, reqRange, request.method);
+                    // The file is gone (evicted, cleared): forget the path so the next request asks the engine again.
+                    if (local.status === 404) _mvPathCache.delete(u.pathname);
+                    return local;
                 }
                 // Not cached yet → fall through to the streaming proxy (returns 503).
             }
@@ -3049,12 +2712,17 @@ app.whenReady().then(() => {
 
     Menu.setApplicationMenu(null);
     linkSchemes.apply(); // claim the Apple Music schemes the user turned on (none by default)
+    try { startup.apply(); } catch (e) { console.warn('[Adam] startup entry check failed:', e.message); }
     if (IS_WIN) {
         winIntegration = createWinIntegration({
             app, getWin: () => win, nativeImage,
             sendCmd: (c) => win?.webContents.send('mpris:cmd', c),
         });
     }
+    // Start the engine before building the window so its startup overlaps the window's
+    // instead of following it. engine-playback.js checks reachability and falls back to
+    // the Apple CDN if the engine isn't running, so a missing binary is not fatal.
+    startEngine();
     createWindow();
     if (winIntegration) {
         winIntegration.init();
@@ -3078,10 +2746,6 @@ app.whenReady().then(() => {
             console.warn('[Adam] media key shortcut already taken by another app:', key);
     }
 
-    // Always attempt to start the engine API server.  engine-playback.js checks
-    // reachability at startup and silently falls back to the Apple CDN if the
-    // engine isn't running, so a missing binary is not a hard failure.
-    startEngine();
     ensureFairPlayLibs();
 
     // Cold-start deep link: if Adam was launched with a URL argument (e.g. from
@@ -3090,7 +2754,7 @@ app.whenReady().then(() => {
     // so we defer until ui-ready has fired (listener installed in main.mjs).
     const coldUrl = process.argv.find(isLinkArg);
     if (coldUrl) {
-        ipcMain.once('app:ui-ready', () => {
+        _onceUiReady(() => {
             // Give MusicKit ~2 s to fully initialise after ui-ready before
             // dispatching the navigation so mk.setQueue() has a valid instance.
             setTimeout(() => _dispatchDeepLink(coldUrl), 2000);
@@ -3103,14 +2767,55 @@ app.whenReady().then(() => {
 // etc.) are not lost when the process exits before the deferred writeFile fires.
 function _storeFlushSync() {
     if (_storeFlushTimer) { clearTimeout(_storeFlushTimer); _storeFlushTimer = null; }
-    if (!_storeDirty || !_storeCache) return;
+    // A flush still queued or running has cleared the dirty flag but not yet written: the process is about to
+    // exit, so that data must be written here too.
+    if ((!_storeDirty && _storeWritesPending === 0) || !_storeCache) return;
     try {
-        mkdirSync(CONFIG_DIR, { recursive: true });
+        ensurePrivateDir(CONFIG_DIR);
         const enc = safeStorage.isEncryptionAvailable();
         const json = JSON.stringify(_storeCache);
         writeFileAtomicSync(STORE_FILE, enc ? safeStorage.encryptString(json) : json);
         _storeDirty = false;
     } catch (_) {}
+}
+
+// Everything this process holds outside its own memory, released in one place so that every way out
+// (tray Exit, window close, SIGINT/SIGTERM/SIGHUP, Windows logoff or shutdown, a crash) leaves nothing
+// for the next start to clean up. Synchronous and idempotent: it runs from signal and crash paths too.
+let _released = false;
+function releaseResources() {
+    if (_released) return;
+    _released = true;
+    try { globalShortcut.unregisterAll(); } catch (_) {}
+    // Presence outlives a killed process on Discord's side until it is cleared.
+    try { discordShutdown(); } catch (_) {}
+    if (_mprisRetryTimer) { clearTimeout(_mprisRetryTimer); _mprisRetryTimer = null; }
+    try { _destroyMprisPlayer(); } catch (_) {} // gives the D-Bus name back
+    try { win?.setProgressBar?.(-1); } catch (_) {}
+    try { if (miniWin && !miniWin.isDestroyed()) miniWin.destroy(); } catch (_) {}
+    try { if (tray) { tray.destroy(); tray = null; } } catch (_) {}
+    // An unfinished library download must not outlive us or leave its partial file behind.
+    try { _fairplayFetch?.kill('SIGTERM'); } catch (_) {}
+    try {
+        for (const name of readdirSync(FAIRPLAY_LIB64)) {
+            if (/^\..+\.part$/.test(name)) { try { unlinkSync(path.join(FAIRPLAY_LIB64, name)); } catch (_) {} }
+        }
+    } catch (_) { /* no library directory yet */ }
+}
+
+// Quit through before-quit (which flushes state and stops the engine) on a signal; if that stalls,
+// leave anyway. The engine notices the closed pipe and stops itself.
+let _signalQuitTimer = null;
+function quitOnSignal(name) {
+    console.log(`[Adam] ${name}: quitting`);
+    if (!_signalQuitTimer) {
+        _signalQuitTimer = setTimeout(() => { _storeFlushSync(); releaseResources(); app.exit(0); }, 10_000);
+        _signalQuitTimer.unref?.();
+    }
+    app.quit();
+}
+for (const sig of IS_WIN ? ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] : ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(sig, () => quitOnSignal(sig));
 }
 
 // Stop engine and mark quitting before any window closes so the close handler
@@ -3119,11 +2824,13 @@ app.on('before-quit', (e) => {
     if (isQuitting) return; // prevent re-entry from the app.quit() we call below
     e.preventDefault();
     isQuitting = true;
+    void logger.flush();
     // Ask the renderer to flush its in-memory resume state to IPC immediately.
     // We then wait 300ms for the IPC round-trip + store update to land before
     // sync-writing to disk and really quitting.
     try { win?.webContents?.send('app:flush-and-quit'); } catch (_) {}
     globalShortcut.unregisterAll();
+    try { discordClearActivity(); } catch (_) {} // written now, flushed during the delay below
     setTimeout(async () => {
         _storeFlushSync();
         // Bound the cookie flush: a stalled promise must not hold the quit open.
@@ -3131,7 +2838,8 @@ app.on('before-quit', (e) => {
         part.flushStorageData();
         await Promise.race([part.cookies.flushStore().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
         await stopEngine();
-        if (tray) { tray.destroy(); tray = null; }
+        releaseResources();
+        await Promise.race([logger.close(), new Promise(r => setTimeout(r, 1000))]);
         // Cleanup is complete: the web player's unload handlers must not be able to veto the quit
         // and leave a window open with a stopped engine.
         app.exit(0);
@@ -3143,11 +2851,6 @@ app.on('before-quit', (e) => {
 // hidden-window tray pattern works. The actual quit is already in progress
 // (triggered by app.quit() from the tray or SIGINT), so do nothing.
 app.on('window-all-closed', () => {});
-
-// Ctrl+C in the launch terminal sends SIGINT. Without this handler Electron
-// ignores it (the window-close override keeps the process alive).
-// SIGINT from terminal — before-quit will call stopEngine().
-process.on('SIGINT', () => { app.quit(); });
 
 // Adam. Because they never would.
 const _CODENAME = 'Bad Apple';

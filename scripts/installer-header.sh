@@ -1,11 +1,17 @@
 #!/bin/sh
 # Adam — self-extracting installer
-# Usage: ./adam.run [--force] [--system] [--no-lossless] [--uninstall]
+# Usage: ./adam.run [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data | --delete-data]]
 #
 # --force        reinstall even if already at this version
 # --system       install to /opt/adam + /usr/local/bin (needs sudo)
 # --no-lossless  skip downloading Apple's FairPlay libraries (lossless/ALAC stays off)
-# --uninstall    remove a previous installation
+# --tray-support    install the system-tray package for this desktop if it has none (GNOME, bare Wayland compositors)
+# --no-tray-check   skip the system-tray check
+# --uninstall    remove a previous installation, and everything Adam set up for you: your settings, the DRM session,
+#                the web sign-in, caches, launch at login and the link associations it wrote
+# --keep-data    with --uninstall: keep the settings, DRM session and web sign-in (for reinstalling or testing)
+# --delete-data  with --uninstall: delete them without asking. With neither flag a terminal is asked; with no
+#                terminal (a script) they are deleted.
 
 VERSION="__VERSION__"
 
@@ -19,6 +25,8 @@ FORCE=0
 SYSTEM=0
 UNINSTALL=0
 LOSSLESS=1
+TRAY=ask   # ask | yes | no
+KEEP_DATA=ask   # ask | 1 (keep) | 0 (delete)
 
 # ── launcher directory ───────────────────────────────────────────────────────
 # The command is installed as `adam`. The standard home for user executables is
@@ -34,9 +42,13 @@ for arg in "$@"; do
         --force)    FORCE=1 ;;
         --system)   SYSTEM=1 ;;
         --uninstall) UNINSTALL=1 ;;
+        --keep-data) KEEP_DATA=1 ;;
+        --delete-data) KEEP_DATA=0 ;;
         --no-lossless) LOSSLESS=0 ;;
+        --tray-support) TRAY=yes ;;
+        --no-tray-check) TRAY=no ;;
         --help|-h)
-            echo "Usage: $0 [--force] [--system] [--no-lossless] [--uninstall]"
+            echo "Usage: $0 [--force] [--system] [--no-lossless] [--tray-support | --no-tray-check] [--uninstall [--keep-data | --delete-data]]"
             exit 0 ;;
         *) echo "Unknown option: $arg"; exit 1 ;;
     esac
@@ -53,6 +65,26 @@ if [ "$SYSTEM" != "1" ] && ! on_path "$BIN_DIR" && [ -d "$HOME/bin" ] && [ -w "$
     BIN_DIR="$HOME/bin"
 fi
 
+# Remove the block Adam wrote ("Adam launch at login" markers) from a compositor config; a symlinked config is
+# written through the link, so a dotfiles repo stays in step.
+strip_adam_block() {
+    [ -f "$1" ] && grep -q "Adam launch at login (managed by Adam" "$1" 2>/dev/null || return 0
+    tmp=$(mktemp) || return 0
+    awk '/>>> Adam launch at login \(managed by Adam/ { skip = 1 } !skip { print } /<<< Adam launch at login <<</ { skip = 0 }' "$1" > "$tmp" \
+        && cat "$tmp" > "$1"
+    rm -f "$tmp"
+}
+
+# Drop adam.desktop from x-scheme-handler lines of a mimeapps.list. Only an exact adam.desktop after "=" or ";" goes,
+# so another application's entry (winpodx-adam.desktop, say) is never touched; a line left empty is removed.
+strip_adam_mime() {
+    [ -f "$1" ] && grep -q "adam\.desktop" "$1" 2>/dev/null || return 0
+    tmp=$(mktemp) || return 0
+    sed -e 's/\([=;]\)adam\.desktop;\{0,1\}/\1/g' "$1" | sed -e '/^x-scheme-handler\/[^=]*=[[:space:]]*;*[[:space:]]*$/d' > "$tmp" \
+        && cat "$tmp" > "$1"
+    rm -f "$tmp"
+}
+
 # ── uninstall ─────────────────────────────────────────────────────────────────
 if [ "$UNINSTALL" = "1" ]; then
     rm -rf "$INSTALL_DIR"
@@ -65,7 +97,52 @@ if [ "$UNINSTALL" = "1" ]; then
     rm -f  "$DESKTOP_DIR/adam.desktop"
     rm -f  "$ICON_DIR/adam.png"
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
-    echo "Uninstalled Adam."
+
+    # Everything else Adam set up for this user. The config, data and cache folders follow the XDG variables.
+    CFG="${XDG_CONFIG_HOME:-$HOME/.config}"
+    DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
+    CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+
+    # Launch at login: the autostart entry, the systemd user unit, and the marked block Adam may have put in a
+    # compositor config (its toggle in Settings → Startup writes exactly one of these).
+    rm -f "$CFG/autostart/adam.desktop"
+    if [ -f "$CFG/systemd/user/adam-autostart.service" ]; then
+        systemctl --user disable adam-autostart.service >/dev/null 2>&1 || true
+        rm -f "$CFG/systemd/user/adam-autostart.service"
+        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    fi
+    for f in "$CFG/hypr/hyprland.conf" "$CFG/sway/config" "$HOME/.sway/config" "$CFG/i3/config" "$HOME/.i3/config" \
+             "$CFG/niri/config.kdl" "$CFG/labwc/autostart" "$CFG/bspwm/bspwmrc" "$CFG/river/init"; do
+        strip_adam_block "$f"
+    done
+    # The link types Adam was made the handler of (Settings → Links): only entries that are exactly adam.desktop.
+    for f in "$CFG/mimeapps.list" "$DATA/applications/mimeapps.list"; do strip_adam_mime "$f"; done
+
+    # Settings, the DRM session (its token), the web sign-in (the Electron session) and every cache. --keep-data
+    # leaves them, for a reinstall or for testing. At a terminal, with neither flag, the user chooses.
+    if [ "$KEEP_DATA" = "ask" ]; then
+        KEEP_DATA=0
+        # Only stdin has to be a terminal: output piped to `tee` must still be asked, not silently deleted.
+        if [ -t 0 ]; then
+            echo
+            echo "Adam also keeps your data in these folders (older Adam names included):"
+            echo "  $CFG/adam, $CFG/apple-music-linux, $CFG/aml   settings, the Apple Music sign-in and DRM session"
+            echo "  $CACHE/adam   cached and pre-cached audio and other caches"
+            echo "(Music you exported is not touched.)"
+            printf "Delete them too? [Y/n] "
+            read -r answer || answer=""
+            case "$answer" in [nN]*) KEEP_DATA=1 ;; esac
+        fi
+    fi
+    if [ "$KEEP_DATA" = "1" ]; then
+        echo "Uninstalled Adam. Kept your settings and sign-in in $CFG/adam."
+        echo "To remove them too:  rm -rf \"$CFG/adam\" \"$CACHE/adam\""
+    else
+        for d in "$CFG/adam" "$CFG/apple-music-linux" "$CFG/aml" "$CACHE/adam"; do
+            [ -n "$HOME" ] && rm -rf "$d"
+        done
+        echo "Uninstalled Adam, including your settings, sign-in and caches."
+    fi
     exit 0
 fi
 
@@ -97,11 +174,62 @@ HEADER_BYTES=$(head -n "$SENTINEL_LINE" "$0" | wc -c)
 PAYLOAD_START=$((HEADER_BYTES + 1))
 
 echo "Installing Adam $VERSION..."
-mkdir -p "$INSTALL_DIR"
 
-tail -c +"$PAYLOAD_START" "$0" \
-    | zstd -d --long=31 -q \
-    | tar -x --strip-components=1 -C "$INSTALL_DIR"
+# Extract beside the install and swap it in only when every step succeeded: a truncated download must not leave a
+# half-written install that the next run calls "already installed", and files of the version being replaced (outside-asar
+# bundles the app prefers, for one) must not survive into the new one. Plain sh has no pipefail, so each stage is its own
+# command with its own status.
+STAGE="$INSTALL_DIR.new.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" || { echo "Error: cannot create $STAGE"; exit 1; }
+if ! tail -c +"$PAYLOAD_START" "$0" | zstd -d --long=31 -q > "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (decompression failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+if ! tar -x --strip-components=1 -C "$STAGE" -f "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (extraction failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+rm -f "$STAGE.tar"
+if [ ! -x "$STAGE/adam" ]; then
+    echo "Error: the installer did not contain the Adam program. Download it again."
+    rm -rf "$STAGE"
+    exit 1
+fi
+rm -rf "$INSTALL_DIR"
+mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
+
+# ── system libraries ──────────────────────────────────────────────────────────
+# The app (GTK 3, NSS and the other libraries Electron needs) and the engine (OpenSSL 3, libcurl, libvlc) link system
+# libraries. When one is missing the program exits at once and silently, and the app then only says "Failed to fetch" or
+# does not open: say which are missing now instead (the install carries on). OpenSSL 3 alone is covered by the copy shipped
+# in resources/openssl-fallback, which the app puts on the library path when the system has none.
+missing_libs=""
+for prog in "$INSTALL_DIR/adam" "$INSTALL_DIR/resources/engine"; do
+    [ -x "$prog" ] || continue
+    command -v ldd >/dev/null 2>&1 || break
+    found=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$prog" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p')
+    missing_libs="$missing_libs $found"
+done
+missing_libs=$(printf '%s\n' $missing_libs | sed '/^$/d' | sort -u | tr '\n' ' ')
+missing_libs=${missing_libs% }
+if [ -n "$missing_libs" ] && [ -f "$INSTALL_DIR/resources/openssl-fallback/libssl.so.3" ]; then
+    # Only OpenSSL 3 missing: the shipped copy stands in for it.
+    other=$(printf '%s\n' $missing_libs | grep -Ev '^lib(ssl|crypto)\.so\.3$' | tr '\n' ' ' || true)
+    missing_libs=${other% }
+fi
+if [ -n "$missing_libs" ]; then
+    echo ""
+    echo "Warning: these system libraries are missing, so Adam cannot start or play: $missing_libs"
+    echo "  Debian/Ubuntu:  sudo apt install libgtk-3-0t64 libnss3 libasound2t64 libcurl4t64 libpulse0 libdbus-1-3"
+    echo "                  (without the t64 suffix before Ubuntu 24.04)"
+    echo "  Fedora:         sudo dnf install gtk3 nss alsa-lib libcurl pulseaudio-libs dbus-libs"
+    echo "  Arch:           sudo pacman -S gtk3 nss alsa-lib curl libpulse dbus"
+    echo ""
+fi
 
 # ── permissions ───────────────────────────────────────────────────────────────
 chmod +x \
@@ -110,7 +238,8 @@ chmod +x \
     "$INSTALL_DIR/resources/engine"
 
 # chrome-sandbox: needs setuid root for the Chromium sandbox.
-# Without it we fall back to --no-sandbox in the launcher (safe for local use).
+# The launcher below keeps the sandbox on whenever it can work (a setuid-root chrome-sandbox, or unprivileged
+# user namespaces) and passes --no-sandbox only when neither is available.
 if [ "$SYSTEM" = "1" ] && [ "$(id -u)" = "0" ]; then
     chown root:root "$INSTALL_DIR/chrome-sandbox"
     chmod 4755      "$INSTALL_DIR/chrome-sandbox"
@@ -120,7 +249,14 @@ fi
 mkdir -p "$BIN_DIR"
 cat > "$BIN_DIR/adam" <<EOF
 #!/bin/sh
-exec "$INSTALL_DIR/adam" --no-sandbox "\$@"
+# Chromium's sandbox needs a setuid-root chrome-sandbox or unprivileged user namespaces; only without both is it
+# switched off, because Adam would not start at all.
+flag=""
+if ! { [ -u "$INSTALL_DIR/chrome-sandbox" ] && [ "\$(stat -c %u "$INSTALL_DIR/chrome-sandbox" 2>/dev/null)" = "0" ]; } \\
+   && ! unshare -Ur true >/dev/null 2>&1; then
+    flag="--no-sandbox"
+fi
+exec "$INSTALL_DIR/adam" \$flag "\$@"
 EOF
 chmod +x "$BIN_DIR/adam"
 
@@ -145,7 +281,7 @@ cat > "$DESKTOP_DIR/adam.desktop" <<EOF
 Name=Adam
 GenericName=Music Player
 Comment=Apple Music desktop client for Linux and Windows
-Exec=$INSTALL_DIR/adam --no-sandbox %u
+Exec="$BIN_DIR/adam" %u
 Icon=$APP_ICON
 Type=Application
 Categories=AudioVideo;Music;Network;
@@ -172,6 +308,76 @@ if [ "$LOSSLESS" = "1" ] && [ "$SYSTEM" != "1" ] && [ -f "$FETCH" ]; then
         echo "or run: sh \"$FETCH\""
     fi
 fi
+
+# ── system tray (optional) ────────────────────────────────────────────────────
+# Adam's tray icon needs a StatusNotifier host on the session bus. KDE Plasma, MATE, Cinnamon, LXQt, Budgie, Deepin,
+# COSMIC and current Xfce have one; GNOME does not, and a bare Wayland compositor needs a bar with a tray module.
+# On X11 the older XEmbed tray is used, which the usual bars provide. This only offers the package for the desktop in
+# use: nothing is installed without a yes (or --tray-support), and a refusal or a failure never stops the install.
+# >>> tray functions
+tray_host() {
+    command -v dbus-send >/dev/null 2>&1 || { echo unknown; return; }
+    out=$(dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus.NameHasOwner string:org.kde.StatusNotifierWatcher 2>/dev/null) || { echo unknown; return; }
+    case "$out" in *"boolean true"*) echo true ;; *"boolean false"*) echo false ;; *) echo unknown ;; esac
+}
+
+pkg_install_cmd() { # $1 = package; prints the install command for this distribution, or nothing
+    rel="${ADAM_OS_RELEASE:-/etc/os-release}"
+    [ -r "$rel" ] || return 0
+    ids=$(sed -n 's/^ID=//p;s/^ID_LIKE=//p' "$rel" | tr -d '"' | tr '\n' ' ' | tr 'A-Z' 'a-z')
+    case " $ids " in
+        *" arch "*|*" cachyos "*|*" manjaro "*|*" endeavouros "*|*" garuda "*|*" artix "*) echo "sudo pacman -S --needed $1" ;;
+        *" debian "*|*" ubuntu "*|*" linuxmint "*|*" pop "*|*" elementary "*|*" zorin "*) echo "sudo apt install $1" ;;
+        *" fedora "*|*" rhel "*|*" centos "*|*" rocky "*|*" almalinux "*|*" nobara "*) echo "sudo dnf install $1" ;;
+        *" opensuse "*|*" opensuse-leap "*|*" opensuse-tumbleweed "*|*" suse "*|*" sles "*) echo "sudo zypper install $1" ;;
+    esac
+}
+
+tray_offer() {
+    [ "$TRAY" = "no" ] && return 0
+    [ "$(tray_host)" = "false" ] || return 0
+    desk=$(printf '%s:%s:%s' "$XDG_CURRENT_DESKTOP" "$XDG_SESSION_DESKTOP" "$DESKTOP_SESSION" | tr 'A-Z' 'a-z')
+    enable=""
+    case ":$desk:" in
+        *:gnome:*|*:gnome-flashback:*|*:ubuntu:*)
+            pkg=gnome-shell-extension-appindicator
+            enable="gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com" ;;
+        *:kde:*|*:plasma:*|*:x-cinnamon:*|*:cinnamon:*|*:mate:*|*:lxqt:*|*:budgie:*|*:budgie-desktop:*|*:deepin:*|*:cosmic:*|*:xfce:*)
+            return 0 ;; # the panel has its own tray; it is just not running
+        *)
+            [ "$XDG_SESSION_TYPE" = "wayland" ] || return 0 # X11 bars have the XEmbed tray
+            pkg=waybar ;;
+    esac
+    cmd=$(pkg_install_cmd "$pkg")
+    echo ""
+    echo "No system tray was found on this desktop, so Adam's tray icon will not show."
+    if [ "$pkg" = "waybar" ]; then
+        echo "A bar with a tray module provides one, for example Waybar: enable its \"tray\" module and start it."
+    else
+        echo "GNOME needs the AppIndicator extension for a tray."
+    fi
+    if [ -z "$cmd" ]; then echo "Package to install: $pkg"; return 0; fi
+    if [ "$TRAY" = "yes" ]; then
+        answer=y
+    elif [ -t 0 ]; then
+        printf 'Install it now with: %s [y/N] ' "$cmd"; read -r answer
+    else
+        echo "To install it:  $cmd"; [ -n "$enable" ] && echo "Then:           $enable"; return 0
+    fi
+    case "$answer" in
+        y|Y|yes|YES)
+            if sh -c "$cmd"; then
+                [ -n "$enable" ] && { sh -c "$enable" 2>/dev/null || true; echo "Log out and back in to start using the tray."; }
+            else
+                echo "That did not work; the tray is optional, Adam is installed."
+            fi ;;
+        *) echo "Skipped. Later:  $cmd"; [ -n "$enable" ] && echo "Then:            $enable" ;;
+    esac
+    return 0
+}
+# <<< tray functions
+tray_offer || true
 
 # ── version stamp ─────────────────────────────────────────────────────────────
 echo "$VERSION" > "$INSTALL_DIR/.version"

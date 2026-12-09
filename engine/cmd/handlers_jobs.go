@@ -4,6 +4,12 @@ import (
 	"net/http"
 )
 
+// registerJobsRoutes wires cache-warm job status and cancellation.
+func (s *APIServer) registerJobsRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/jobs/{id}", routeJSON, cors(s.handleJobStatus))
+	t.handleFunc("DELETE /api/v1/jobs/{id}", routeJSON, cors(s.handleJobCancel))
+}
+
 // handleJobStatus returns a snapshot of a cache-warming job.
 // Intended for debugging and progress UI; do not poll in normal operation.
 func (s *APIServer) handleJobStatus(w http.ResponseWriter, r *http.Request) {

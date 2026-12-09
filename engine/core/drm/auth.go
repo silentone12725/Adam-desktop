@@ -32,6 +32,8 @@ type AuthCoordinator struct {
 	// verification-code challenges fail at once until the next SetCredentials.
 	cancelPending context.CancelFunc
 	aborted       bool
+	// unattended: the current sign-in runs without anyone to answer a challenge (see Credentials.Unattended).
+	unattended bool
 }
 
 // NewAuthCoordinator creates an AuthCoordinator.
@@ -48,6 +50,7 @@ func (a *AuthCoordinator) SetCredentials(creds Credentials) {
 	a.mu.Lock()
 	a.stored = creds
 	a.aborted = false
+	a.unattended = creds.Unattended
 	a.mu.Unlock()
 }
 
@@ -56,6 +59,7 @@ func (a *AuthCoordinator) SetCredentials(creds Credentials) {
 func (a *AuthCoordinator) ClearCredentials() {
 	a.mu.Lock()
 	a.stored = Credentials{}
+	a.unattended = false
 	a.mu.Unlock()
 }
 
@@ -113,9 +117,14 @@ func (a *AuthCoordinator) Challenge(ctx context.Context, req AuthChallenge) (str
 		a.mu.Lock()
 		email := a.stored.Email
 		pass := a.stored.Password
+		aborted := a.aborted
 		a.mu.Unlock()
 		if email != "" {
 			return email + "\x00" + pass, nil
+		}
+		if aborted {
+			// A sign-out or shutdown ended the sign-in: do not raise a sign-in form for it.
+			return "\x00", nil
 		}
 		// No credentials stored — emit SSE so the frontend shows the sign-in
 		// form automatically, then return empty to let the binary's own auth
@@ -140,7 +149,9 @@ func (a *AuthCoordinator) Challenge(ctx context.Context, req AuthChallenge) (str
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.mu.Lock()
-	if a.aborted {
+	if a.aborted || a.unattended {
+		// Aborted by a logout, or an unattended sign-in that Apple wants input for: nobody is announced a challenge, the
+		// backend gets no code and that sign-in attempt ends as cancelled (not as a failed attempt).
 		a.mu.Unlock()
 		return "", fmt.Errorf("sign-in cancelled")
 	}
@@ -176,10 +187,18 @@ func (a *AuthCoordinator) Challenge(ctx context.Context, req AuthChallenge) (str
 		// Answered: drop the challenge from the snapshot while Apple checks the
 		// reply, so a reloaded page does not ask for the same code again.
 		if a.emitter != nil {
-			a.emitter(DRMSnapshot{State: DRMState{Authentication: AuthLoggingIn}})
+			a.emitter(DRMSnapshot{State: DRMState{Authentication: AuthSigningIn}})
 		}
 		return reply, nil
 	case <-ctx.Done():
+		// Withdraw the challenge so the sign-in form does not keep asking for a code nobody can
+		// submit any more. After an abort the logout path owns the state.
+		a.mu.Lock()
+		aborted := a.aborted
+		a.mu.Unlock()
+		if !aborted && a.emitter != nil {
+			a.emitter(DRMSnapshot{State: DRMState{Authentication: AuthSigningIn}})
+		}
 		return "", ctx.Err()
 	}
 }

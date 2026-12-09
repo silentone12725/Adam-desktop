@@ -1,0 +1,32 @@
+[
+  {
+    "method": "GET",
+    "path": "/debug/pprof/",
+    "class": "debug",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/debug/pprof/cmdline",
+    "class": "debug",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/debug/pprof/profile",
+    "class": "debug",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/debug/pprof/symbol",
+    "class": "debug",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/debug/pprof/trace",
+    "class": "debug",
+    "mutating": false
+  }
+]

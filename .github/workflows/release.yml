@@ -1,14 +1,20 @@
 name: Release build
 
-# Manual only: builds the .run installer and the AppImage and attaches them to a DRAFT
-# release for the given tag. Nothing is published automatically.
+# Manual only: builds the .run installer and the AppImage on Ubuntu 22.04 (a clean machine, not a developer's: the packages
+# must not depend on what happens to be installed there) and attaches them to a DRAFT release for the given tag. Nothing is
+# published automatically. The Windows installer and MSIX are built on the maintainer's Windows machine and uploaded to the
+# same draft (see scripts/build-windows.ps1 and scripts/build-msix.ps1): a hosted Windows job cannot build the lossless
+# runtime, and the MSYS2 runner image moves to new OpenSSL versions on its own schedule.
+#
+# A red run means a package is not fit to ship: a build error, a glibc or dependency check, or a missing notes file. Steps
+# that only fetch packages are retried, and the dependency survey is a report that never fails the run.
 on:
   workflow_dispatch:
     inputs:
       tag:
         description: Release tag to attach the packages to (the draft is created if missing)
         required: true
-        default: v1.5.0
+        default: v1.6.0
 
 permissions:
   contents: write
@@ -16,21 +22,25 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: true # the Android runtime under drm/ (about 66 MB per run)
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: electron/package-lock.json
       - name: Build dependencies
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libvlc-dev vlc zstd build-essential libcurl4-openssl-dev libssl-dev clang-15
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry sudo apt-get update
+          retry sudo apt-get install -y --no-install-recommends libvlc-dev vlc zstd build-essential libcurl4-openssl-dev libssl-dev clang-15
       # electron-builder rebuilds abstract-socket (optional dependency of dbus-next) against Electron
       # 43's V8 headers, which GCC 11 and 12 reject ("expected identifier before '__attribute__'");
       # V8 is written for Clang. Only C++ switches: the DRM library's C flags are GCC-specific with
@@ -42,13 +52,18 @@ jobs:
       - name: FFmpeg for VLC's plugins
         run: |
           grep '^deb ' /etc/apt/sources.list | sed 's/^deb /deb-src /' | sudo tee /etc/apt/sources.list.d/deb-src.list >/dev/null
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends nasm patchelf zlib1g-dev dpkg-dev
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry sudo apt-get update
+          retry sudo apt-get install -y --no-install-recommends nasm patchelf zlib1g-dev dpkg-dev
           scripts/build-vlc-ffmpeg.sh "$RUNNER_TEMP/vlc-ffmpeg"
           echo "ADAM_VLC_FFMPEG_LIBDIR=$RUNNER_TEMP/vlc-ffmpeg" >> "$GITHUB_ENV"
         env:
           ADAM_VLC_PLUGINS: /usr/lib/x86_64-linux-gnu/vlc/plugins
-      - run: npm ci
+      - name: Install dependencies
         working-directory: electron
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry npm ci
       - name: Build the installer
         env:
           ADAM_VLC_LIBDIR: /usr/lib/x86_64-linux-gnu
@@ -60,10 +75,15 @@ jobs:
           ADAM_VLC_PLUGINS: /usr/lib/x86_64-linux-gnu/vlc/plugins
         working-directory: electron
         run: npm run dist
-      # The AppImage runs on the host's libc: anything linked against a newer glibc than Ubuntu 22.04's
-      # (2.35) fails to start on older systems, and the AppImage catalog rejects it. Fail the build here.
+      # The AppImage runs on the host's libc: anything linked against a newer glibc than 2.38 (the bundled Android linker,
+      # hybris-linker/q.so, needs 2.38; Ubuntu 24.04, Fedora 39, Debian 13) fails to start on older systems. Fail the build here.
       - name: Check the glibc baseline
-        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.35
+        run: scripts/check-glibc.sh electron/dist/linux-unpacked 2.38
+      # What the package still needs from the user's system (OpenSSL 3 is shipped as a fallback; GTK, NSS, libcurl, libdbus,
+      # PulseAudio and ALSA are not). A report for the release notes and the missing-library messages, not a gate.
+      - name: Survey the system libraries the package needs
+        continue-on-error: true
+        run: scripts/survey-deps.sh electron/dist/linux-unpacked
       # electron-builder's runtime needs libfuse2 and the host libc; the static type2 runtime needs neither.
       - name: Repack on the static AppImage runtime
         run: |
@@ -75,42 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "$TAG" --notes-file "releases/${TAG}.md"
-          gh release upload "$TAG" dist/adam.run electron/dist/Adam-*-x86_64.AppImage --clobber
-
-  package-windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          lfs: false
-      - uses: msys2/setup-msys2@v2
-        id: msys2
-        with:
-          msystem: UCRT64
-          path-type: inherit
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-make
-            mingw-w64-ucrt-x86_64-openssl
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: engine/go.mod
-          cache-dependency-path: engine/go.sum
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install VLC
-        run: choco install vlc --no-progress -y
-      - name: Build the installer
-        shell: pwsh
-        run: scripts\build-windows.ps1 -Msys "${{ steps.msys2.outputs.msys2-location }}\ucrt64\bin"
-      - name: Attach to a draft release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag }}
-        run: |
-          gh release view $env:TAG *> $null
-          if ($LASTEXITCODE -ne 0) { gh release create $env:TAG --draft --title $env:TAG --notes-file "releases/$($env:TAG).md" }
-          gh release upload $env:TAG (Get-ChildItem electron\dist\adam-setup-*.exe).FullName --clobber
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          [ -f "releases/${TAG}.md" ] || { echo "::error::releases/${TAG}.md is missing: write the release notes first"; exit 1; }
+          gh release view "$TAG" >/dev/null 2>&1 || retry gh release create "$TAG" --draft --title "$TAG" --notes-file "releases/${TAG}.md"
+          retry gh release upload "$TAG" dist/adam.run electron/dist/Adam-*-x86_64.AppImage --clobber

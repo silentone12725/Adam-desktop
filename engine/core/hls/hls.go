@@ -10,6 +10,7 @@ package hls
 import (
 	"bytes"
 	"context"
+	"engine/internal/safehttp"
 	"fmt"
 	"io"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -48,6 +50,10 @@ type Variant struct {
 	// play this variant (for example FairPlay, PlayReady SL3000, Widevine hardware). Empty when the playlist does not
 	// say. A key system missing from it is one the server will not grant this variant's key to.
 	AllowedCPC string
+	// SampleRate and BitDepth are the SAMPLE-RATE and BIT-DEPTH of the audio rendition named by the variant's AUDIO
+	// group (Apple states them for ALAC). 0 when the playlist does not say.
+	SampleRate int
+	BitDepth   int
 }
 
 // Alternative is one audio/subtitle rendition in an HLS master playlist.
@@ -291,6 +297,61 @@ func allowedCPCByURI(master string) map[string]string {
 	return out
 }
 
+var (
+	mediaGroupRe = regexp.MustCompile(`GROUP-ID="([^"]*)"`)
+	sampleRateRe = regexp.MustCompile(`[,:]SAMPLE-RATE=(\d+)`)
+	bitDepthRe   = regexp.MustCompile(`[,:]BIT-DEPTH=(\d+)`)
+)
+
+// audioFormatByGroup maps each audio GROUP-ID in a master playlist to the {sample rate, bit depth} its EXT-X-MEDIA
+// line states. The m3u8 library does not expose SAMPLE-RATE or BIT-DEPTH, so the lines are read directly.
+func audioFormatByGroup(master string) map[string][2]int {
+	out := map[string][2]int{}
+	for _, raw := range strings.Split(master, "\n") {
+		line := strings.TrimSpace(raw)
+		if !strings.HasPrefix(line, "#EXT-X-MEDIA:") || !strings.Contains(line, "TYPE=AUDIO") {
+			continue
+		}
+		g := mediaGroupRe.FindStringSubmatch(line)
+		if g == nil {
+			continue
+		}
+		var f [2]int
+		if m := sampleRateRe.FindStringSubmatch(line); m != nil {
+			f[0], _ = strconv.Atoi(m[1])
+		}
+		if m := bitDepthRe.FindStringSubmatch(line); m != nil {
+			f[1], _ = strconv.Atoi(m[1])
+		}
+		if f != ([2]int{}) {
+			out[g[1]] = f
+		}
+	}
+	return out
+}
+
+// SelectALAC returns the ALAC variant to play: the highest-bandwidth one, kept to renditions of at most 48 kHz
+// unless hiRes is set (Apple's Hi-Res Lossless tier is the one above 48 kHz). When no ALAC rendition states a rate
+// of 48 kHz or less, it returns the highest-bandwidth ALAC variant. ok is false when there is no ALAC variant.
+func (m *Master) SelectALAC(hiRes bool) (v Variant, ok bool) {
+	var best, capped Variant
+	for _, c := range m.Variants {
+		if !strings.Contains(strings.ToLower(c.Codecs), "alac") {
+			continue
+		}
+		if best.URL == "" || c.Bandwidth > best.Bandwidth {
+			best = c
+		}
+		if c.SampleRate > 0 && c.SampleRate <= 48000 && (capped.URL == "" || c.Bandwidth > capped.Bandwidth) {
+			capped = c
+		}
+	}
+	if !hiRes && capped.URL != "" {
+		return capped, true
+	}
+	return best, best.URL != ""
+}
+
 // CPCSummary shortens an ALLOWED-CPC value for a log line: the key systems by name with their levels, for example
 // "fairplay:Main/AppleMain playready:SL3000".
 func CPCSummary(cpc string) string {
@@ -430,25 +491,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		log.Printf("[hls] URLsFrom startSec=%.3f → fallback AllURLs (nDurations=%d)", startSec, len(m.SegmentDurations))
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		// Target at/after the last segment: start from the last one, and keep
-		// cumulative equal to that segment's start (the step-back below relies on it).
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:min(idx, len(m.SegmentDurations))] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	// Step back one segment so the TFDT offset (segment boundary vs. HLS timestamp
 	// discrepancy) does not push the first decoded frame past seekSec. One segment
 	// of overlap also gives the decoder keyframe context before the target point.
@@ -465,7 +508,7 @@ func (m *Media) URLsFrom(startSec float64) (urls []string, actualStart float64) 
 		startSec, len(m.SegmentURLs), len(m.SegmentDurations), idx, cumulative,
 		func() string {
 			if len(out) > 1 {
-				return out[1]
+				return safehttp.RedactURL(out[1])
 			}
 			return "(none)"
 		}())
@@ -479,23 +522,7 @@ func (m *Media) URLsFromExact(startSec float64) (urls []string, actualStart floa
 	if len(m.SegmentDurations) == 0 || startSec <= 0 {
 		return m.AllURLs(), 0
 	}
-	var cumulative float64
-	idx := 0
-	for i, d := range m.SegmentDurations {
-		if cumulative+d > startSec {
-			idx = i
-			break
-		}
-		cumulative += d
-		idx = i + 1
-	}
-	if idx >= len(m.SegmentURLs) {
-		idx = max(0, len(m.SegmentURLs)-1)
-		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
-			cumulative += d
-		}
-	}
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
 	out := make([]string, 0, 1+(len(m.SegmentURLs)-idx))
 	if m.InitURL != "" {
 		out = append(out, m.InitURL)
@@ -516,8 +543,16 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 	if startSec < 0 {
 		startSec = 0
 	}
-	var cumulative float64
-	for i, d := range m.SegmentDurations {
+	idx, cumulative := segmentIndexFor(m.SegmentDurations, len(m.SegmentURLs), startSec)
+	return idx, cumulative, true
+}
+
+// segmentIndexFor finds the lowest-indexed segment whose cumulative duration does not
+// yet exceed startSec (the shared rule behind URLsFrom, URLsFromExact and SegmentFor).
+// If startSec reaches or exceeds the playlist length, idx caps at the last URL (nURLs-1)
+// and cumulative is recomputed as that segment's own start time.
+func segmentIndexFor(durations []float64, nURLs int, startSec float64) (idx int, cumulative float64) {
+	for i, d := range durations {
 		if cumulative+d > startSec {
 			idx = i
 			break
@@ -525,14 +560,14 @@ func (m *Media) SegmentFor(startSec float64) (idx int, segStart float64, ok bool
 		cumulative += d
 		idx = i + 1
 	}
-	if idx >= len(m.SegmentURLs) {
-		idx = len(m.SegmentURLs) - 1
+	if idx >= nURLs {
+		idx = max(0, nURLs-1)
 		cumulative = 0
-		for _, d := range m.SegmentDurations[:idx] {
+		for _, d := range durations[:min(idx, len(durations))] {
 			cumulative += d
 		}
 	}
-	return idx, cumulative, true
+	return idx, cumulative
 }
 
 // CumulativeSegmentTimes returns the presentation start time of each segment.
@@ -582,7 +617,7 @@ func parseMedia(rawURL string, body []byte) (*Media, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -741,7 +776,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		return nil, fmt.Errorf("m3u8 decode: %w", err)
 	}
 	if listType != m3u8.MEDIA {
-		return nil, fmt.Errorf("expected media playlist at %s", rawURL)
+		return nil, fmt.Errorf("expected media playlist at %s", safehttp.RedactURL(rawURL))
 	}
 
 	pl := from.(*m3u8.MediaPlaylist)
@@ -762,7 +797,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 		}
 		if med.FileURL == "" {
 			if seg.Limit <= 0 {
-				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", rawURL)
+				return nil, fmt.Errorf("cbcs: non-byterange playlist not supported at %s", safehttp.RedactURL(rawURL))
 			}
 			u, err := base.Parse(seg.URI)
 			if err != nil {
@@ -779,7 +814,7 @@ func OpenMediaCBCS(ctx context.Context, rawURL string) (*CBCSMedia, error) {
 	}
 
 	if med.FileURL == "" {
-		return nil, fmt.Errorf("cbcs: no segments in playlist %s", rawURL)
+		return nil, fmt.Errorf("cbcs: no segments in playlist %s", safehttp.RedactURL(rawURL))
 	}
 	return med, nil
 }
@@ -816,7 +851,8 @@ func fetch(ctx context.Context, rawURL string) ([]byte, error) {
 // READ_TIMEOUT 2 s, then retry). 15 s is a conservative equivalent that still
 // bounds the hang, matching the pattern already used for artwork in apiserver.go.
 var playlistClient = &http.Client{
-	Timeout: 15 * time.Second,
+	Timeout:       15 * time.Second,
+	CheckRedirect: safehttp.CheckRedirect,
 	Transport: &http.Transport{
 		MaxIdleConns:        20,
 		IdleConnTimeout:     30 * time.Second,
@@ -839,9 +875,19 @@ func fetchWithHeaders(ctx context.Context, rawURL string, headers map[string]str
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, rawURL)
+		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, safehttp.RedactURL(rawURL))
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 1<<20)) // 1 MB cap for HLS playlist
+	// A 1 MB cap for a playlist. Reading one byte past it tells a playlist that is too large from one that ends
+	// there: cutting it off silently would parse as a shorter track instead of failing.
+	const maxPlaylist = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxPlaylist+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > maxPlaylist {
+		return nil, fmt.Errorf("playlist at %s is larger than %d bytes", safehttp.RedactURL(rawURL), maxPlaylist)
+	}
+	return body, nil
 }
 
 // OpenMasterAuth is like OpenMaster but adds Apple Music auth headers.
@@ -882,6 +928,7 @@ func parseMaster(base *url.URL, rawURL string, body []byte) (*Master, error) {
 	pl := from.(*m3u8.MasterPlaylist)
 	m := &Master{baseURL: base}
 	cpc := allowedCPCByURI(string(body))
+	formats := audioFormatByGroup(string(body))
 
 	for _, v := range pl.Variants {
 		if v == nil {
@@ -900,6 +947,8 @@ func parseMaster(base *url.URL, rawURL string, body []byte) (*Master, error) {
 			VideoRange:       v.VideoRange,
 			HDCPLevel:        v.HDCPLevel,
 			AllowedCPC:       cpc[v.URI],
+			SampleRate:       formats[v.Audio][0],
+			BitDepth:         formats[v.Audio][1],
 		})
 		for _, alt := range v.Alternatives {
 			if alt == nil || alt.URI == "" {

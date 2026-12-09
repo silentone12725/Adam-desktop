@@ -24,6 +24,11 @@ if [ ! -f "$REPO/drm/libdrm_client.so" ]; then
     exit 1
 fi
 
+# The Android linker is resolved beside the engine, including in development.
+# Without it a successful Go build cannot restore or authenticate FairPlay.
+test -s "$REPO/drm/hybris-linker/q.so" || { echo 'error: missing drm/hybris-linker/q.so (run git lfs pull)' >&2; exit 1; }
+make -C "$REPO/drm" android-stubs
+
 # CGO splits CGO_LDFLAGS on spaces, and the repo path may contain one, so link
 # against the libraries through a spaceless temporary directory.
 LINKDIR="$(mktemp -d)"
@@ -34,5 +39,19 @@ cd "$REPO/engine"
 CGO_ENABLED=1 CGO_LDFLAGS="-L$LINKDIR -Wl,-rpath,\$ORIGIN" \
     go build -tags adamplay_backend "$@" -o "$OUT/engine" ./cmd
 cp "$REPO/drm/libdrm_client.so" "$OUT/"
+# OpenSSL 3 fallback. The engine and libdrm_client.so link the system's OpenSSL 3, and a system without it (a minimal install,
+# or a distribution that moved on to OpenSSL 4) cannot start the engine at all. The copy this build linked is shipped beside
+# the engine; the app puts it on the library path only when the system has none (a newer system OpenSSL must never be
+# replaced by an older bundled one: libcurl may need its newer symbols). Nothing to copy when the build linked another
+# OpenSSL (a rolling-release dev machine): the directory stays, empty but for its notice.
+rm -rf "$OUT/openssl-fallback"
+mkdir -p "$OUT/openssl-fallback"
+cp "$REPO/scripts/openssl-fallback-NOTICE.txt" "$OUT/openssl-fallback/NOTICE.txt"
+for lib in $(ldd "$REPO/drm/libdrm_client.so" | awk '/lib(ssl|crypto)\.so\.3 =>/ {print $3}'); do
+    cp -L "$lib" "$OUT/openssl-fallback/$(basename "$lib")"
+done
+mkdir -p "$OUT/hybris-linker" "$OUT/android-stubs"
+cp "$REPO/drm/hybris-linker/q.so" "$OUT/hybris-linker/"
+cp "$REPO/drm/stubs/out/"*.so "$OUT/android-stubs/"
 
 echo "engine + DRM libs → $OUT"

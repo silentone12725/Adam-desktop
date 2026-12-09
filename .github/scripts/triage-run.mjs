@@ -18,7 +18,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const n = Number(process.env.ISSUE_NUMBER);
     if (!Number.isInteger(n) || n <= 0) { console.error('ISSUE_NUMBER is required'); process.exit(2); }
     const issue = client.get(`/issues/${n}`);
-    if (!issue.ok) { console.error(`cannot read issue #${n}: ${issue.error}`); process.exit(1); }
+    if (!issue.ok) {
+        console.error(`cannot read issue #${n}: ${issue.error}`);
+        process.exit(client.onlyTransientFailures() ? 0 : 1);
+    }
     const map = JSON.parse(readFileSync('.github/triage-map.json', 'utf8'));
     const scope = JSON.parse(readFileSync('.github/labels.json', 'utf8')).labels.filter((l) => l.group === 'scope').map((l) => l.name);
     const { add, remove } = planScopeLabels({ body: issue.data.body, labels: issue.data.labels.map((l) => l.name), map, scope });
@@ -26,5 +29,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (add.length) failed ||= !client.post(`/issues/${n}/labels`, { labels: add }).ok;
     for (const l of remove) failed ||= !client.delete(`/issues/${n}/labels/${encodeURIComponent(l)}`).ok;
     console.log(`#${n}: add [${add}] remove [${remove}]`);
+    if (failed && client.onlyTransientFailures()) {
+        console.log('::warning::GitHub API errors that were not ours (retried, still failing); the labels will be set the next time the issue is edited or the tracker runs.');
+        process.exit(0);
+    }
     process.exit(failed ? 1 : 0);
 }

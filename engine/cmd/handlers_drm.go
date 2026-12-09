@@ -12,6 +12,18 @@ import (
 	"engine/core/drm"
 )
 
+// registerDRMRoutes wires the DRM wrapper lifecycle, authentication, and session management.
+func (s *APIServer) registerDRMRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/drm/status", routeJSON, cors(s.handleDRMStatus))
+	t.handleFunc("POST /api/v1/drm/authenticate", routeJSON, cors(s.handleDRMAuthenticate))
+	t.handleFunc("POST /api/v1/drm/challenge", routeJSON, cors(s.handleDRMChallenge))
+	t.handleFunc("POST /api/v1/drm/authenticate/cancel", routeJSON, cors(s.handleDRMCancelSignIn))
+	t.handleFunc("POST /api/v1/drm/logout", routeJSON, cors(s.handleDRMLogout))
+	t.handleFunc("DELETE /api/v1/drm/session", routeJSON, cors(s.handleDRMClearSession))
+	t.handleFunc("POST /api/v1/drm/forget-device", routeJSON, cors(s.handleDRMForgetDevice))
+	s.registerIdentityRoutes(t)
+}
+
 // drmStatusResponse embeds the DRM snapshot and adds backend-selection info
 // and session age metadata for proactive refresh coordination.
 type drmStatusResponse struct {
@@ -53,6 +65,9 @@ func (s *APIServer) handleDRMAuthenticate(w http.ResponseWriter, r *http.Request
 	var req struct {
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		// Unattended: saved details tried at launch. A verification-code or recovery prompt is not shown; the sign-in
+		// ends as cancelled instead.
+		Unattended bool `json:"unattended"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -80,8 +95,9 @@ func (s *APIServer) handleDRMAuthenticate(w http.ResponseWriter, r *http.Request
 		// which would abort the login mid-flight. The server's shutdown context still
 		// ends it on exit. Progress arrives via SSE.
 		if err := s.dm.Authenticate(s.shutdownCtx, drm.Credentials{
-			Email:    req.Email,
-			Password: req.Password,
+			Email:      req.Email,
+			Password:   req.Password,
+			Unattended: req.Unattended,
 		}); err != nil {
 			slog.Error("drm login error", "err", err)
 		}
@@ -92,6 +108,17 @@ func (s *APIServer) handleDRMAuthenticate(w http.ResponseWriter, r *http.Request
 		snap = s.dm.Status()
 	}
 	writeJSON(w, http.StatusAccepted, snap)
+}
+
+// handleDRMCancelSignIn abandons the sign-in in progress. Unlike logout it leaves the signed-in
+// account (and its saved files) alone, so cancelling a re-sign-in does not sign anyone out.
+func (s *APIServer) handleDRMCancelSignIn(w http.ResponseWriter, r *http.Request) {
+	if s.dm == nil {
+		http.Error(w, "DRM backend not available", http.StatusServiceUnavailable)
+		return
+	}
+	s.dm.CancelSignIn()
+	writeJSON(w, http.StatusOK, s.dm.Status())
 }
 
 func (s *APIServer) handleDRMChallenge(w http.ResponseWriter, r *http.Request) {

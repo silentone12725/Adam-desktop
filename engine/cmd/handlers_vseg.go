@@ -38,6 +38,15 @@ import (
 	"engine/utils/aacstream"
 )
 
+// registerVsegRoutes wires the segmented-video endpoints.
+func (s *APIServer) registerVsegRoutes(t *routeTable) {
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/init", routeStream, cors(s.needDiskCache(s.handlePlaybackVsegInit)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", routeStream, cors(s.needDiskCache(s.handlePlaybackVsegSeg)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/manifest", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegManifest)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seek", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegSeek)))
+	t.handleFunc("DELETE /api/v1/playback/{id}/vseg", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegStop)))
+}
+
 // vsegSession holds the per-producer state for one segmented video producer.
 type vsegSession struct {
 	spw    *diskcache.StreamingPutWriter
@@ -112,6 +121,17 @@ func (s *APIServer) vsegStateFor(id string) *vsegState {
 	return nil
 }
 
+// needDiskCache answers 503 when the engine runs without a disk cache: the segmented-video routes write through it.
+func (s *APIServer) needDiskCache(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.diskCache == nil {
+			http.Error(w, "disk cache unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		h(w, r)
+	}
+}
+
 // ensureVsegSession returns an existing active session or creates a new vsegState
 // with a base (from-0) producer and returns it. Idempotent — concurrent callers
 // on the same session ID get the same active session.
@@ -158,8 +178,9 @@ func (s *APIServer) ensureVsegSession(id, assetID string) (*vsegSession, error) 
 
 	actual, loaded := s.vsegStates.LoadOrStore(id, state)
 	if loaded {
-		// Another goroutine stored a state first; discard ours.
-		cancel()
+		// Another goroutine stored a state first; discard ours. base.cancel also releases the reader pin taken
+		// for it, which a plain cancel would leave holding the cache file open.
+		base.cancel()
 		spw.Discard()
 		existing := actual.(*vsegState)
 		existing.mu.Lock()
@@ -708,6 +729,9 @@ func (s *APIServer) handlePlaybackVsegSeg(w http.ResponseWriter, r *http.Request
 	buf := make([]byte, 32<<10)
 
 	for {
+		if ctx.Err() != nil {
+			return // the client is gone: stop copying a fragment nobody will receive
+		}
 		// Order matters: read the frontier BEFORE the limit. If the limit is unknown at
 		// this point, any moof inside the bytes we are about to send would already have
 		// been indexed (the frontier is capped at what the indexer has parsed).

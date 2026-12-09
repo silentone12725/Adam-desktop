@@ -118,11 +118,22 @@ type DRMManager struct {
 	// player session. Called during NoteWebSession to give the backend a fresh
 	// token so it can write MUSIC_TOKEN and retry hybris FairPlay init.
 	getWebMUT func() string
+
+	beginOnce sync.Once // BeginService runs once
 }
 
-// NewDRMManager creates a DRMManager with the given backend.
-// sink receives every DRMSnapshot and forwards it to SSE.
+// NewDRMManager creates a DRMManager with the given backend and starts it: a sign-out left on disk is completed and the
+// session state is read straight away. sink receives every DRMSnapshot and forwards it to SSE.
 func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, cfg BackendConfig, policy RestartPolicy) *DRMManager {
+	m := NewDRMManagerDeferred(backend, session, sink, cfg, policy)
+	m.BeginService()
+	return m
+}
+
+// NewDRMManagerDeferred creates the manager without touching the session files: the replay of a sign-out left on disk
+// deletes the account files, so a process that does not yet own the session (another engine may be running on it) must
+// not do it. The owner calls BeginService once it holds the session lock.
+func NewDRMManagerDeferred(backend DRMBackend, session *SessionManager, sink EventSink, cfg BackendConfig, policy RestartPolicy) *DRMManager {
 	shutCtx, shutStop := context.WithCancel(context.Background())
 	m := &DRMManager{
 		backend:      backend,
@@ -141,6 +152,17 @@ func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, 
 	})
 	backend.SetAuthSource(m.auth)
 	m.setManagerState(ManagerReady)
+	return m
+}
+
+// BeginService completes a sign-out left on disk, reads the session state and starts watching backend events. It runs
+// once; later calls do nothing.
+func (m *DRMManager) BeginService() {
+	m.beginOnce.Do(m.beginService)
+}
+
+func (m *DRMManager) beginService() {
+	backend, session := m.backend, m.session
 	// Complete a sign-out left on disk (interrupted, or recorded by the main process)
 	// before reading session state, so the next start never shows a stale session.
 	// Bounded: if it does not finish in time the gate stays closed and the pass
@@ -154,24 +176,28 @@ func NewDRMManager(backend DRMBackend, session *SessionManager, sink EventSink, 
 	if replay != nil {
 		if err := waitOp(context.Background(), replay, m.timing.ReplayWait); err != nil {
 			slog.Warn("drm: pending sign-out not complete at start", "err", err)
+			m.mu.Lock()
 			m.snapshot.Message = "sign-out incomplete"
+			m.mu.Unlock()
 		}
 	}
 	// Reflect session state at startup so GET /api/v1/drm/status shows the
 	// correct state immediately — before any playback request fires ensureRunning.
+	hasSession := session.HasSession()
+	m.mu.Lock()
 	if !backend.Running() {
 		// The backend starts lazily; "stopped" is accurate, "unknown" made a healthy idle engine look broken.
 		m.snapshot.State.Process = ProcessStopped
 	}
-	if session.HasSession() {
+	if hasSession {
 		m.snapshot.State.Session = SessionValid
-		m.snapshot.State.Authentication = AuthLoggedIn
+		m.snapshot.State.Authentication = AuthSignedIn
 	} else {
 		m.snapshot.State.Session = SessionEmpty
-		m.snapshot.State.Authentication = AuthLoggedOut
+		m.snapshot.State.Authentication = AuthSignedOut
 	}
+	m.mu.Unlock()
 	go m.watchEvents()
-	return m
 }
 
 // ── DRMProvider implementation ────────────────────────────────────────────────
@@ -189,7 +215,7 @@ func (m *DRMManager) GetM3U8(ctx context.Context, adamID uint64) (string, error)
 }
 
 // GetProgressiveMVURL auto-starts the backend and fetches a progressive MV URL
-// and the associated downloadKey (may be empty) via port 40020.
+// and the associated downloadKey (may be empty) from the backend.
 func (m *DRMManager) GetProgressiveMVURL(ctx context.Context, adamID uint64) (url string, downloadKey string, err error) {
 	if err = m.ensureRunning(ctx); err != nil {
 		return "", "", err
@@ -202,7 +228,7 @@ func (m *DRMManager) GetProgressiveMVURL(ctx context.Context, adamID uint64) (ur
 }
 
 // DecryptItunSamples auto-starts the backend and decrypts itun-encrypted
-// samples via port 50020. The decryptor must have been initialized by a prior
+// samples through it. The decryptor must have been initialized by a prior
 // GetProgressiveMVURL call for the same adamID.
 func (m *DRMManager) DecryptItunSamples(ctx context.Context, adamID uint64, samples [][]byte) ([][]byte, error) {
 	if err := m.ensureRunning(ctx); err != nil {
@@ -253,12 +279,14 @@ func (m *DRMManager) NoteWebSession() {
 	}
 	m.mu.RLock()
 	// While a sign-in runs (or waits for its code) the page's token says nothing about it: an
-	// older session marker must not report "logged in" and close the sign-in sheet early.
-	signingIn := m.snapshot.State.Authentication == AuthChallenging || m.snapshot.State.Authentication == AuthLoggingIn
+	// older session marker must not report "logged in" and close the sign-in sheet early. The running
+	// flag covers the moments the snapshot does not yet say so (a sign-in waiting for its turn).
+	st := m.snapshot.State.Authentication
+	signingIn := m.signingIn.Load() || st == AuthChallenging || st == AuthSigningIn
 	m.mu.RUnlock()
 	if !signingIn {
 		m.mergeAndEmit(DRMSnapshot{
-			State:   DRMState{Session: SessionValid, Authentication: AuthLoggedIn},
+			State:   DRMState{Session: SessionValid, Authentication: AuthSignedIn},
 			Message: "web session",
 		})
 	}
@@ -323,7 +351,7 @@ func (m *DRMManager) ensureRunning(ctx context.Context) error {
 		// Session DB is present — reflect that immediately so the UI shows the
 		// correct state without waiting for a wrapper-emitted event.
 		m.mergeAndEmit(DRMSnapshot{
-			State:   DRMState{Session: SessionValid, Authentication: AuthLoggedIn},
+			State:   DRMState{Session: SessionValid, Authentication: AuthSignedIn},
 			Message: "session reuse — mpl_db present",
 		})
 		return nil
@@ -386,7 +414,7 @@ func (m *DRMManager) authenticate(ctx context.Context, creds Credentials) error 
 	m.setManagerState(ManagerInitializing)
 	// Replace the previous attempt's outcome right away: a client that polls (or reconnects)
 	// must not read an earlier failure as this attempt's result.
-	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthLoggingIn}, Message: "signing in"})
+	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSigningIn}, Message: "signing in"})
 
 	loginCtx, cancel := context.WithTimeout(ctx, m.policy.AuthTimeout)
 	defer cancel()
@@ -406,7 +434,7 @@ func (m *DRMManager) authenticate(ctx context.Context, creds Credentials) error 
 		if errors.Is(authErr, ErrSignInCancelled) {
 			// Nobody failed: the code was not given. Back to "signed out", without a failure.
 			m.setManagerState(ManagerReady)
-			m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthLoggedOut}, Message: "sign-in cancelled"})
+			m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedOut}, Message: "sign-in cancelled"})
 			return fmt.Errorf("authenticate: %w", authErr)
 		}
 		m.setManagerState(ManagerFailed)
@@ -420,6 +448,9 @@ func (m *DRMManager) authenticate(ctx context.Context, creds Credentials) error 
 				Failure: &f,
 				Message: f.Message,
 			})
+		} else {
+			// Nothing to sign in with: do not leave the "signing in" state announced above behind.
+			m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedOut}, Message: authErr.Error()})
 		}
 		return fmt.Errorf("authenticate: %w", authErr)
 	}
@@ -431,16 +462,19 @@ func (m *DRMManager) authenticate(ctx context.Context, creds Credentials) error 
 		// Fresh login succeeded — credentials were verified by the backend;
 		// session files (mpl_db, MUSIC_TOKEN) are now on disk.
 		m.mergeAndEmit(DRMSnapshot{
-			State:   DRMState{Session: SessionValid, Authentication: AuthLoggedIn},
+			State:   DRMState{Session: SessionValid, Authentication: AuthSignedIn},
 			Message: "login successful",
 		})
 	} else if m.session.HasSession() {
 		// Session-reuse restart — reflect the existing session immediately so
 		// the UI shows the correct state without waiting for a backend event.
 		m.mergeAndEmit(DRMSnapshot{
-			State:   DRMState{Session: SessionValid, Authentication: AuthLoggedIn},
+			State:   DRMState{Session: SessionValid, Authentication: AuthSignedIn},
 			Message: "session reuse — mpl_db present",
 		})
+	} else {
+		// A restart with no session and nothing to sign in with: signed out, not still signing in.
+		m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedOut}, Message: "no saved session"})
 	}
 	m.setManagerState(ManagerReady)
 	return nil
@@ -452,6 +486,17 @@ func (m *DRMManager) SignInPausedFor() time.Duration {
 		return time.Until(until)
 	}
 	return 0
+}
+
+// CancelSignIn ends the sign-in in progress without touching any session that is already on
+// disk: the pending verification-code wait is dropped and that attempt ends as cancelled.
+// It reports whether a sign-in was running; with none, nothing happens.
+func (m *DRMManager) CancelSignIn() bool {
+	if !m.signingIn.Load() {
+		return false
+	}
+	m.auth.Abort()
+	return true
 }
 
 // SignInRunning reports whether a sign-in is in progress.
@@ -489,6 +534,9 @@ func (m *DRMManager) Shutdown() {
 	m.shutdownStop() // cancel any in-progress handleCrash sleep or restart
 	m.setManagerState(ManagerShuttingDown)
 	m.closed.Store(true) // after the state is set: setManagerState refuses anything but shutting_down from here
+	// A sign-in blocked on a verification code holds the backend until its challenge ends, and
+	// Stop waits for that: end the challenge first, or shutting down hangs until the code times out.
+	m.auth.Abort()
 	if m.restartPending.Load() {
 		// A sign-out is waiting for this process to end, possibly because a start is
 		// stuck in native code holding the backend: stopping could hang, and the next

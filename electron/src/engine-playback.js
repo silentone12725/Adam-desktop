@@ -21,7 +21,11 @@ import { mp4FirstDecodeSeconds } from './engine/mp4base.js';
 import { GLASS, cleanBlur, sidebarOpacityControl, navColorWithAlphaVar } from './engine/sidebar-glass.js';
 import { extractItemId as _extractItemId, isVideoType as _isVideoType, extractItemType as _extractItemType } from './engine/catalog.js';
 import { extractPalette as _extractPalette, paletteRoles as _paletteRoles, rgbToHsl as _rgbToHsl } from './engine/artpalette.js';
-import { accountSignedIn } from './engine/auth.js';
+import { resolveAlbumQueue } from './engine/album-queue.js';
+import { menuAction as _menuAction } from './engine/menu-action.js';
+import { SKIP_SELECTOR as _SKIP_SELECTOR, skipDirection as _skipDirection, footerAction as _footerAction } from './engine/transport-skip.js';
+import { t as _t } from './engine/i18n.js';
+import { accountSignedIn, losslessReady as _losslessReady, downloadQuality as _downloadQuality } from './engine/auth.js';
 import { createTransportController } from './engine/transport.js';
 import { installTransportControls } from './engine/transport-controls.js';
 import { playbackMode, leaveLossless } from './engine/handoff.js';
@@ -31,6 +35,33 @@ import { avSyncAction } from './engine/av-sync.js';
 import { actualDurationSec, lengthDiffers, lengthAfterOverrun } from './engine/track-end.js';
 import { createAccountSheet } from './engine/account-sheet.js';
 import { signOutFlow } from './engine/sign-out.js';
+import { reconcileVlcMprisStatus } from './engine/mpris-status.js';
+import { getMKAudio, getMUT } from './engine/mk-dom.js';
+import { _sbWaitUpdate, _throttleForward, _guardSourceBufferMethods } from './engine/mse-buffer.js';
+import { _buildQualityPopup } from './engine/quality-popup.js';
+import { _ttmlMs, _slApplyLineStyle, _slApplyWordStyle } from './engine/lyrics-style.js';
+import { _histArtUrl, _histEscape, _histFmtDur, _histInjectStyles } from './engine/queue-history-view.js';
+import { _scFindBox, _scFindPath, _scParseLoudnessBase } from './engine/soundcheck-mp4.js';
+import { _hotkeyKeyLabel, _hotkeyNormalize, _hotkeyTypingTarget } from './engine/hotkeys-util.js';
+import { getMVContainer } from './engine/mv-container.js';
+import { _deepLinkOpen } from './engine/deep-link-actions.js';
+import { _authStateSetup } from './engine/auth-wiring.js';
+import { _xfAreSequential } from './engine/crossfade-eligibility.js';
+import { _prewarmHandlePrecache } from './engine/gapless-prewarm.js';
+import { FF, dot, makeSection, makeRow, statusVal, makeBtn, makeInput, _adamMiniBtn, _adamIOSToggle, _adamCssColorToHex } from './engine/settings-ui-primitives.js';
+import { _DL_KNOWN_VARS, _DL_EX, _dlSubhead, _dlDropdown, _dlValidateTemplate, _dlRenderTemplate, _adamMakeTemplateRow } from './engine/settings-templates.js';
+import { _adamRenderAcrylicControls, _adamRenderPaletteEditor } from './engine/settings-acrylic-palette.js';
+// Downloads: context menu injection + panel + export API — side-effect imports (each module's
+// own top level does the setup the old `initAMLDownloads` IIFE used to do here).
+import './engine/downloads-panel.js';
+import './engine/downloads-menu.js';
+import { buildTelemetrySection } from './engine/telemetry-ui.js';
+import { buildDataSection } from './engine/settings-data.js';
+import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
+
+// Updated by renderer-sent status changes; the authoritative VLC poll can
+// repair a missed MusicKit state event once real audio playback is observed.
+let _rendererMprisStatus = null;
 
 // Apple Account sheet (FairPlay sign-in + verification code), shared by the SSE
 // handler and Settings. The engine runs Apple's sign-in and asks for the code
@@ -39,18 +70,37 @@ let _accountSheetInstance = null;
 let _onAccountSignedIn = null; // set by the open Settings dialog to refresh itself
 let _accountNote = null;       // { text, error } shown once under the account row after a sign-out
 let _pendingCredentials = null; // kept until Apple accepts the sign-in, then saved
+let _credentialChallengeShown = false; // a credentials challenge is on screen: Settings is opened once for it
 function _accountSheet() {
     return _accountSheetInstance ??= createAccountSheet({
+        deviceLabel: () => fetchDeviceLabel({ engine: ENGINE }),
+        onChangeDevice: () => {
+            // The sheet sits over Settings: close it and bring the device model dropdown into view.
+            _accountSheetInstance?.close();
+            const select = document.getElementById('adam-identity-select');
+            select?.scrollIntoView?.({ block: 'center' });
+            select?.focus?.();
+        },
         savedEmail: () => window.adamBridge?.drmSavedEmail?.() ?? '',
         openUrl: (url) => window.adamBridge?.openExternal?.(url),
         signIn: async (email, password, remember) => {
-            const r = await fetch(`${ENGINE}/api/v1/drm/authenticate`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email, password }),
-            });
-            if (!r.ok) return { ok: false, error: (await r.text().catch(() => '')).trim() || `HTTP ${r.status}` };
+            // Held before the request goes out: when the engine reuses a session the "signed in" state can
+            // reach onDone before this request's response does, and onDone saves what is held here.
             _pendingCredentials = { email, password, remember: remember === true };
+            try {
+                const r = await fetch(`${ENGINE}/api/v1/drm/authenticate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password }),
+                });
+                if (!r.ok) {
+                    _pendingCredentials = null;
+                    return { ok: false, error: (await r.text().catch(() => '')).trim() || `HTTP ${r.status}` };
+                }
+            } catch (e) {
+                _pendingCredentials = null; // a rejected or unreachable sign-in must not leave the password in memory
+                throw e;
+            }
             return { ok: true };
         },
         fetchSnapshot: async () => {
@@ -73,11 +123,11 @@ function _accountSheet() {
             _onAccountSignedIn?.();
         },
         onCancel: () => {
-            // Stop the sign-in the engine is running (it would otherwise wait for the code)
-            // and forget saved credentials, so the next launch does not sign in on its own.
+            // Stop the sign-in the engine is running (it would otherwise wait for the code).
+            // Only the attempt ends: an account that was already signed in stays signed in, and what was saved
+            // for it stays saved (nothing is saved for an attempt until Apple has accepted it).
             _pendingCredentials = null;
-            fetch(`${ENGINE}/api/v1/drm/logout`, { method: 'POST' }).catch(() => {});
-            window.adamBridge?.drmClearCredentials({ reload: false }).catch(() => {});
+            fetch(`${ENGINE}/api/v1/drm/authenticate/cancel`, { method: 'POST' }).catch(() => {});
             _onAccountSignedIn?.();
         },
     });
@@ -96,7 +146,7 @@ try {
 if (window.__adamEngineInjected) throw new Error('[Adam] double-injection guard');
 window.__adamEngineInjected = true;
 
-const ENGINE = window._adamEngineURL || 'https://127.0.0.1:20025';
+export const ENGINE = window._adamEngineURL || 'https://127.0.0.1:20025';
 // HTTPS origin for MV <video src> (engine serves TLS on the same port).
 // A real HTTPS origin avoids the mixed-content block AND the custom-protocol seek bug
 // (electron#38749) → Chrome's native byte-range seeking works.
@@ -372,6 +422,7 @@ const _iframePlay = (() => {
 const _nativePauseRef = HTMLMediaElement.prototype.pause;
 const _origFnCall     = Function.prototype.call;
 const _origFnApply    = Function.prototype.apply;
+const _nativeReqFS     = Element.prototype.requestFullscreen; // the real one: an MV session restores this, never a wrapper it found installed
 
 // ── VLC state ─────────────────────────────────────────────────────────────────
 
@@ -459,14 +510,6 @@ let _slGen = 0, _slLines = null, _slRAFId = null, _slOverlay = null;
 let _slLastPaint = 0; // rAF timestamp of the last highlight pass (frame-rate gate)
 let _slLinesEls = [], _slWordEls = [], _slCurLine = -1, _slActive = false;
 
-function _ttmlMs(t) {
-    if (!t) return 0;
-    const p = t.split(':').map(Number);
-    if (p.length === 3) return Math.round((p[0]*3600 + p[1]*60 + p[2]) * 1000);
-    if (p.length === 2) return Math.round((p[0]*60 + p[1]) * 1000);
-    return Math.round(parseFloat(t) * 1000);
-}
-
 function _parseTTML(ttml) {
     const doc = new DOMParser().parseFromString(ttml, 'text/xml');
     if (doc.querySelector('parsererror')) return null;
@@ -507,6 +550,8 @@ function _slStop() {
 
 function _slHide() {
     _slActive = false;
+    // The highlight loop only has work while the overlay is open: leaving it running woke the page every frame for the rest of the session.
+    if (_slRAFId) { cancelAnimationFrame(_slRAFId); _slRAFId = null; }
     if (_slOverlay) { _slOverlay.style.opacity = '0'; setTimeout(() => { if (_slOverlay && !_slActive) _slOverlay.style.display = 'none'; }, 350); }
 }
 
@@ -564,20 +609,6 @@ function _slRenderLines(lines) {
     }
 }
 
-function _slApplyLineStyle(e, i, li) {
-    if (i === li) { e.style.opacity = '1'; e.style.transform = 'scale(1)'; e.scrollIntoView?.({behavior: 'smooth', block: 'center'}); }
-    else if (i < li) { e.style.opacity = '0.15'; e.style.transform = 'scale(0.91)'; }
-    else { e.style.opacity = '0.22'; e.style.transform = 'scale(0.93)'; }
-}
-
-function _slApplyWordStyle(sp, w, posMs, wi, lastWi) {
-    const on   = posMs >= w.begin && (posMs < w.end || wi === lastWi);
-    const past = posMs >= w.end && wi < lastWi;
-    if (on)        { sp.style.color = '#fff'; sp.style.transform = 'scale(1.06)'; }
-    else if (past) { sp.style.color = 'rgba(255,255,255,0.48)'; sp.style.transform = 'scale(1)'; }
-    else           { sp.style.color = 'rgba(255,255,255,0.28)'; sp.style.transform = 'scale(1)'; }
-}
-
 function _slUpdateHighlight(posMs) {
     if (!_slLines || !_slLinesEls.length) return;
     const lines = _slLines;
@@ -615,7 +646,10 @@ function _slRAFLoop(ts) {
 async function _slInitForTrack(assetId) {
     const gen = ++_slGen;
     _slStop();
-    if (_slLinesEls.length && _slOverlay) { _slOverlay.querySelector('#adam-sl-inner').innerHTML = ''; _slLinesEls = []; _slWordEls = []; }
+    // _slStop has just emptied the line lists, so they cannot tell whether the overlay still shows the last track's
+    // lyrics: clear it outright, or a track without lyrics keeps displaying the previous one's.
+    const slInner = _slOverlay?.querySelector('#adam-sl-inner');
+    if (slInner) slInner.innerHTML = '';
     if (!assetId) return;
     try {
         const sf = encodeURIComponent(_mkInstance?.storefrontId ?? 'us');
@@ -743,9 +777,15 @@ let _prevSb           = null;
 
 // ── Engine capability snapshot (from SSE) ─────────────────────────────────────
 
-let _engineCaps       = { lossless: false, atmos: false };
+export let _engineCaps = { lossless: false, atmos: false };
 let _streamingQuality  = 'lossless'; // 'high-quality' | 'lossless' | 'hi-res-lossless'
-let _downloadsQuality  = 'lossless'; // same options, applied to export requests
+// What smart-cache.js (a separate bundle) reads to tell the engine which quality to pre-warm. Updated wherever the
+// engine's capabilities or the quality setting change, so a changed setting is not stale until the next engine event.
+function _syncQualityFlags() {
+    window._adamLossless = _engineCaps.lossless && _streamingQuality !== 'high-quality';
+    window._adamHiRes = window._adamLossless && _streamingQuality === 'hi-res-lossless';
+}
+export let _downloadsQuality = 'lossless'; // same options, applied to export requests
 let _losslessWaitDone = false;  // true after waitForLossless has timed out once — skip future waits
 let _snapshotEventId  = -1;     // SSE meta.id of the last engine.snapshot — drm events older than this are stale replays
 
@@ -760,33 +800,6 @@ let _snapshotEventId  = -1;     // SSE meta.id of the last engine.snapshot — d
 // Guards SourceBuffer methods against InvalidStateError when buffers are detached.
 // VLC mode installs a silent MediaSource; MK's AudioPlayer reads .buffered on
 // every timeupdate and throws InvalidStateError on the stale SourceBuffer references.
-function _guardSourceBufferMethods() {
-    const sbDesc = Object.getOwnPropertyDescriptor(SourceBuffer.prototype, 'buffered');
-    if (!sbDesc) return;
-    const emptyEl = document.createElement('audio');
-    Object.defineProperty(SourceBuffer.prototype, 'buffered', {
-        configurable: true,
-        get() {
-            try { return sbDesc.get.call(this); }
-            catch (e) {
-                if (e instanceof DOMException && e.name === 'InvalidStateError')
-                    return emptyEl.buffered;
-                throw e;
-            }
-        }
-    });
-    for (const method of ['remove', 'abort', 'appendBuffer']) {
-        const orig = SourceBuffer.prototype[method];
-        if (orig) SourceBuffer.prototype[method] = function(...args) {
-            try { return orig.apply(this, args); }
-            catch (e) {
-                if (e instanceof DOMException && e.name === 'InvalidStateError') return;
-                throw e;
-            }
-        };
-    }
-}
-
 // ── CDN blocker (prototype-level, runs at parse time) ─────────────────────────
 
 function _warnIfOurSourceCleared(el, how) {
@@ -848,6 +861,7 @@ function blockAppleCDN() {
 // ── Play proxy (instance-level, installed lazily on first track change) ────────
 
 let _proxyInstalled = false;
+const _playResolvers = []; // promises returned by the proxied play(), settled by the next 'playing' event
 
 /**
  * Override audio.play() on the element instance.
@@ -865,11 +879,16 @@ function installPlayProxy(mkAudio) {
 
     _nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
 
-    const _resolvers = [];
-    mkAudio.addEventListener('playing', () => {
-        const batch = _resolvers.splice(0);
-        batch.forEach(r => r());
-    });
+    // The proxy is reinstalled on every click-to-play (the click handler clears _proxyInstalled), so the listener is
+    // added once per element: a new one each time stacked up for the life of the page and all ran on every 'playing'.
+    const _resolvers = _playResolvers;
+    if (!mkAudio.__adamPlayingHook) {
+        mkAudio.__adamPlayingHook = true;
+        mkAudio.addEventListener('playing', () => {
+            const batch = _playResolvers.splice(0);
+            batch.forEach(r => r());
+        });
+    }
 
     mkAudio.play = () => {
         if (_vlcMode) {
@@ -1000,10 +1019,6 @@ function installMKSeekInterceptor(mk) {
 
 // ── MusicKit helpers ──────────────────────────────────────────────────────────
 
-function getMKAudio() {
-    return document.getElementById('apple-music-player') || document.querySelector('audio') || null;
-}
-
 // Current playback position in ms for MPRIS. VLC (ALAC) tracks it in _vlcPosMs
 // via the poll; MSE (AAC) has no poll, so read the <audio> element directly.
 // Without this, MPRIS position was frozen at 0 for every AAC track (all four
@@ -1042,11 +1057,6 @@ function waitForMusicKit() {
         };
         check();
     });
-}
-
-function getMUT() {
-    const c = document.cookie.split(';').find(s => s.trim().startsWith('media-user-token='));
-    return c ? decodeURIComponent(c.trim().slice('media-user-token='.length)) : '';
 }
 
 // ── Duration bridge ───────────────────────────────────────────────────────────
@@ -1118,6 +1128,16 @@ const _BUF_BAR_CSS = [
 // Transitions are logged at trace level for diagnosis.
 let _playState = PLAY_STATE.IDLE;
 
+// Timestamp of the most recent track-change we are responsible for — opens a 1s window in which
+// Apple's own spurious "An error occurred" dialog (fired by its internal stopMediaElement cleanup
+// during the transition) is suppressed. Stamped from handleTrackChange itself, not just from
+// _adamGoto: handleTrackChange is the one function every track-change path funnels through —
+// a real nowPlayingItemDidChange, the playbackStateDidChange fallback, or MK's own native advance
+// slipping past our blocking — and a hardware log showed the dialog reaching the user because the
+// window was only ever opened by _adamGoto, which none of those paths go through when MK itself
+// drives the transition.
+let _adamLastGotoMs = 0;
+
 function setPlayState(next, ctx) {
     const prev = _playState;
     // Not enforced: this machine is shared by the AAC and lossless paths. An edge outside the design is
@@ -1131,7 +1151,9 @@ function setPlayState(next, ctx) {
 // Use at every await point instead of inlining the comparison so the intent
 // is searchable and the check is impossible to misspell.
 function genStale(myGen) { return myGen !== _generation; }
-let _mvMaxHeight    = parseInt(localStorage.getItem('adam-mv-quality') || '2160', 10); // 480/720/1080/2160
+let _mvMaxHeight    = (() => { // 480/720/1080/2160; storage can be blocked, and a bad value must not become NaN
+    try { const n = parseInt(localStorage.getItem('adam-mv-quality') || '2160', 10); return Number.isFinite(n) && n > 0 ? n : 2160; } catch (_) { return 2160; }
+})();
 let _mvVideoHeights = []; // available variant heights from HLS master, set per-session
 
 // ── Quality badge ─────────────────────────────────────────────────────────────
@@ -1151,6 +1173,8 @@ const _svgReset  = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" 
 
 // State shared across showQualityBadge calls (populated by handleTrackChange)
 let _qualityBadgeInfo = { codec: null, sampleRate: null, bitDepth: null, spatialAudio: null };
+let _qualityBadgeEl = null;       // the badge element, kept across marquee refreshes that detach it
+let _qualityPopupCloser = null;   // the one document click listener that closes the popup
 
 // Marquee slot badge state — shared so re-slot can happen on track change
 let _slotBadgeObs   = null; // MutationObserver watching the marquee slot
@@ -1229,31 +1253,6 @@ function _insertBadgeIntoSlot(badge, attempt) {
     _slotBadgeRetry = setTimeout(() => _insertBadgeIntoSlot(badge, attempt + 1), delay);
 }
 
-function _buildQualityPopup() {
-    let pop = document.getElementById('adam-quality-popup');
-    if (!pop) {
-        pop = document.createElement('div');
-        pop.id = 'adam-quality-popup';
-        Object.assign(pop.style, {
-            position: 'fixed', zIndex: '1000002',
-            background: 'rgba(30,30,32,0.92)',
-            backdropFilter: 'blur(60px) saturate(200%)',
-            WebkitBackdropFilter: 'blur(60px) saturate(200%)',
-            border: '0.5px solid rgba(255,255,255,0.11)',
-            borderRadius: '12px',
-            padding: '9px 13px 10px',
-            color: '#fff',
-            fontFamily: '-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif',
-            fontSize: '13px', lineHeight: '1.38',
-            display: 'none', pointerEvents: 'none',
-            boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 1px 3px rgba(0,0,0,0.4)',
-            whiteSpace: 'nowrap',
-        });
-        document.body.appendChild(pop);
-    }
-    return pop;
-}
-
 function _showQualityPopup(anchorEl) {
     const { codec, sampleRate, bitDepth, spatialAudio } = _qualityBadgeInfo;
     const pop = _buildQualityPopup();
@@ -1267,7 +1266,7 @@ function _showQualityPopup(anchorEl) {
         title  = 'Spatial Audio';
         detail = 'Dolby Atmos · Binaural';
     } else if (codec === 'alac') {
-        const hiRes = sampleRate > 48000 || bitDepth > 16;
+        const hiRes = sampleRate > 48000;
         const khz   = sampleRate ? `${(sampleRate / 1000).toFixed(sampleRate % 1000 ? 1 : 0)} kHz` : '';
         const bits  = bitDepth && bitDepth > 16 ? `${bitDepth}-bit ` : '';
         title  = hiRes ? 'Lossless' : 'Lossless';
@@ -1307,7 +1306,9 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
         }, 80);
     }
     _qualityBadgeInfo = { codec, sampleRate, bitDepth, spatialAudio };
-    let badge = document.getElementById('adam-quality-badge');
+    // getElementById cannot find a badge Apple's marquee refresh detached, which made every refresh build a second
+    // badge and another document click listener; the element is kept so the re-slot below can find it.
+    let badge = _qualityBadgeEl || document.getElementById('adam-quality-badge');
 
     let color, isHiRes = false, isSpatial = false, label = '';
     if (spatialAudio === 'binaural-lossless' || spatialAudio === 'binaural') {
@@ -1315,7 +1316,7 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
         label    = 'SPATIAL AUDIO';
         isSpatial = true;
     } else if (codec === 'alac') {
-        isHiRes  = sampleRate > 48000 || bitDepth > 16;
+        isHiRes  = sampleRate > 48000; // Apple: 48 kHz/24-bit is Lossless, Hi-Res is above 48 kHz
         color    = '#30d158';
         label    = isHiRes ? 'HI-RES' : '';
     } else {
@@ -1359,10 +1360,14 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
             }
         }, true);
         // Click anywhere else closes popup (capture phase, after badge's own handler above)
-        document.addEventListener('click', () => {
-            const pop = document.getElementById('adam-quality-popup');
-            if (pop) pop.style.display = 'none';
-        }, true);
+        if (!_qualityPopupCloser) {
+            _qualityPopupCloser = () => {
+                const pop = document.getElementById('adam-quality-popup');
+                if (pop) pop.style.display = 'none';
+            };
+            document.addEventListener('click', _qualityPopupCloser, true);
+        }
+        _qualityBadgeEl = badge;
 
         badge.style.flexShrink = '0';
         badge.style.alignSelf  = 'center';
@@ -1397,11 +1402,11 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
     let _npBadgeLast = ''; // last rendered content key — skip DOM write when unchanged
 
     function _npContent() {
-        const { codec, sampleRate, bitDepth, spatialAudio } = _qualityBadgeInfo;
+        const { codec, sampleRate, spatialAudio } = _qualityBadgeInfo;
         if (spatialAudio === 'binaural-lossless' || spatialAudio === 'binaural')
             return { show: true, label: 'Spatial Audio', icon: false };
         if (codec === 'alac') {
-            const hi = sampleRate > 48000 || bitDepth > 16;
+            const hi = sampleRate > 48000;
             return { show: true, label: hi ? 'Hi-Res Lossless' : 'Lossless', icon: true };
         }
         return { show: false };
@@ -1498,20 +1503,10 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
 })();
 
 function deleteSession(id) {
-    if (id) fetch(`${ENGINE}/api/v1/playback/${id}`, { method: 'DELETE' }).catch(() => {});
+    if (id) return fetch(`${ENGINE}/api/v1/playback/${id}`, { method: 'DELETE', signal: AbortSignal.timeout(5000) }).catch(() => {});
 }
 
 // ── MSE pipe + seek (AAC path) ────────────────────────────────────────────────
-
-function _sbWaitUpdate(sb, chunks) {
-    return new Promise((res, rej) => {
-        if (!sb.updating) return res();
-        const done = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', fail); res(); };
-        const fail = () => { sb.removeEventListener('updateend', done); sb.removeEventListener('error', fail); rej(new Error(`SB error chunk ${chunks}`)); };
-        sb.addEventListener('updateend', done, { once: true });
-        sb.addEventListener('error',     fail, { once: true });
-    });
-}
 
 async function _sbRemove(ms, sb, start, end) {
     if (ms.readyState !== 'open' || end <= start) return;
@@ -1528,14 +1523,6 @@ async function _sbEvictPlayed(ms, sb, audio, aggressiveSecs) {
     if (ms.readyState !== 'open' || sb.buffered.length === 0) return;
     const evictEnd = Math.max(0, audio.currentTime - aggressiveSecs);
     if (evictEnd > sb.buffered.start(0) + 1) await _sbRemove(ms, sb, sb.buffered.start(0), evictEnd);
-}
-
-async function _throttleForward(ms, sb, audio, signal, FORWARD_SECS) {
-    while (ms.readyState === 'open' && sb.buffered.length > 0 &&
-           (sb.buffered.end(sb.buffered.length - 1) - audio.currentTime) > FORWARD_SECS) {
-        if (signal.aborted) throw new Error('aborted');
-        await new Promise(r => setTimeout(r, 500));
-    }
 }
 
 function _cacheAudioChunk(localSessionId, value) {
@@ -1672,6 +1659,7 @@ async function _mseCacheReInjectBody(sb, ms, audio, cacheSnap, pipeCtrl, mySC, w
     try {
         await waitIdle();
         if (pipeCtrl.signal.aborted || ms.readyState !== 'open') return;
+        try { sb.abort(); } catch (_) {}
         if (sb.buffered.length > 0) sb.remove(0, Infinity);
         await waitIdle();
         // Discard decoded frames before seekSec so playback starts sample-
@@ -1761,7 +1749,7 @@ async function _mseNetworkSeek(sb, audio, ms, seekSec) {
         sb.addEventListener('error',     fail, { once: true });
     });
 
-    try { await waitSBIdle(); if (ms.readyState === 'open') sb.remove(0, Infinity); await waitSBIdle(); } catch (_) {}
+    try { await waitSBIdle(); if (ms.readyState === 'open') { sb.abort(); sb.remove(0, Infinity); } await waitSBIdle(); } catch (_) {}
 
     // Strip decoded frames before seekSec — the engine's sub-segment trimming
     // (PassthroughStreaming) already drops fMP4 fragments ending before seekSec,
@@ -1809,8 +1797,10 @@ async function mseSeekToTime(seekSec, audio, sb, ms) {
         }
     }
 
-    // Cache re-inject path (backward seeks outside buffer).
-    if (_chunkCache && _chunkCache.sessionId === _sessionId && _chunkCache.chunks.length > 0) {
+    // Cache re-inject path: only for backward seeks, which the cache (a prefix of the stream) covers.
+    // A seek past the buffered end (resume while the track is still downloading) needs the network.
+    const bufEnd = sb.buffered.length > 0 ? sb.buffered.end(sb.buffered.length - 1) : 0;
+    if (seekSec < bufEnd && _chunkCache && _chunkCache.sessionId === _sessionId && _chunkCache.chunks.length > 0) {
         _mseCacheSeek(sb, audio, ms, seekSec);
         return;
     }
@@ -1832,23 +1822,6 @@ function stopVLCPoll() {
 // DOM: apple-music-video-player shadowRoot → amp-window-takeover → DIV.container.takeover.show
 // The container is 908×513, position:fixed, z-index:20 — the actual full player window.
 // amp-video-player-internal sits inside it at top:256.5px (only 185px tall, hence the thin strip bug).
-function getMVContainer(signal, timeoutMs = 10000) {
-    return new Promise((resolve, reject) => {
-        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-        const deadline = Date.now() + timeoutMs;
-        const poll = () => {
-            if (signal.aborted) return;
-            const awk = document.querySelector('apple-music-video-player')
-                ?.shadowRoot?.querySelector('amp-window-takeover');
-            const c = awk?.querySelector('.container.takeover');
-            if (c && c.offsetHeight > 0) { resolve(c); return; }
-            if (Date.now() > deadline) { reject(new Error('MV container not found')); return; }
-            setTimeout(poll, 100);
-        };
-        poll();
-    });
-}
-
 async function startMVPipeline() {
     const _mvGen = _generation; // capture at entry; if a second handleTrackChange fires, _generation will differ
     console.log(`[Adam MV-V] enter gen=${_mvGen} session=${_sessionId} t=${Date.now()}`);
@@ -1941,10 +1914,18 @@ async function startMVPipeline() {
     // controls) enters fullscreen as one unit.  Without this, Adam's native keyboard
     // shortcut may fullscreen only nativeVidEl, showing video without our UI, while
     // our button fullscreens only the document, occasionally without the video.
-    const _origReqFS = Element.prototype.requestFullscreen;
+    const _origReqFS = _nativeReqFS;
     Element.prototype.requestFullscreen = function(opts) {
         return _origReqFS.call(document.documentElement, opts);
     };
+    // Put the page-wide overrides back as soon as this session is aborted. The full cleanup is registered much later,
+    // after two awaits that return early when the session is aborted during setup (a quick skip or exit): without this
+    // those returns left Function.prototype.call/apply and requestFullscreen wrapped for the rest of the page's life.
+    _abortCtrl.signal.addEventListener('abort', () => {
+        Function.prototype.call  = _origFnCall;
+        Function.prototype.apply = _origFnApply;
+        Element.prototype.requestFullscreen = _nativeReqFS;
+    }, { once: true });
 
     // ── Container: full-viewport overlay (Layer 2) ──────────────────────────────
     // Force mvContainer to cover the entire viewport. avpi's internal top:256.5px
@@ -2317,6 +2298,9 @@ async function startMVPipeline() {
     _qualityBtn.addEventListener('mouseenter', () => { _qualityBtn.style.background = 'rgba(255,255,255,0.1)'; });
     _qualityBtn.addEventListener('mouseleave', () => { _qualityBtn.style.background = 'none'; });
 
+    // Declared here, before the quality button below falls back to it: a const read ahead of its declaration throws, which
+    // ended the whole MV setup whenever the fullscreen control was missing.
+    const footerRow = avp?.querySelector('[slot="footer"]');
     // Inject before fullscreen button in the native footer control bar.
     const fsCtrl = avp?.querySelector('amp-playback-controls-full-screen');
     if (fsCtrl?.parentNode) {
@@ -2430,7 +2414,7 @@ async function startMVPipeline() {
         opt.addEventListener('click', (e) => {
             e.stopPropagation();
             _mvMaxHeight = height;
-            localStorage.setItem('adam-mv-quality', String(height));
+            try { localStorage.setItem('adam-mv-quality', String(height)); } catch (_) {}
             console.log(`[Adam MV quality] set to ${_qualityLabel()} (${height}p)`);
             _qualitySpanEl.textContent = _qualityLabel();
             _qualityMenu.querySelectorAll('button').forEach((b, i) => {
@@ -2533,7 +2517,6 @@ async function startMVPipeline() {
     // These have slot="info" / slot="footer" attributes — they are light DOM children
     // of amp-video-player distributed to named slots inside avp's shadow root.
     // Apple Music hides them when no native video is detected — force them visible.
-    const footerRow = avp?.querySelector('[slot="footer"]');
     const infoEls   = avp ? [...avp.querySelectorAll('[slot="info"]')] : [];
     // Force visibility/opacity only — native display values are already correct
     // (info__eyebrow / info__title are display:block; footer rows are display:flex).
@@ -2642,9 +2625,7 @@ async function startMVPipeline() {
     };
 
     // Inject between the skip-back and skip-forward controls, or after playCtrl.
-    const _skipFwd = avp?.querySelector('amp-playback-controls-skip-forward')
-                  ?? avp?.querySelector('[aria-label*="forward" i]')
-                  ?? avp?.querySelector('[aria-label*="10" i]');
+    const _skipFwd = avp?.querySelector('amp-playback-controls-skip[direction="forward"]');
     const _insertTarget = playCtrl ?? _skipFwd;
     if (_insertTarget?.parentNode) {
         _insertTarget.parentNode.insertBefore(_mvPlayBtn, _insertTarget);
@@ -2738,18 +2719,16 @@ async function startMVPipeline() {
         const btn = e.target.closest('button');
         // Skip our own quality button — it handles its own clicks.
         if (!btn || btn === _qualityBtn) return;
-        const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-        const cls   = btn.className.toLowerCase();
-        // Use aria-label for semantic matching; fall back to class only (not textContent,
-        // which would match "1080p" as containing "10" for the skip-seconds buttons).
-        if (label.includes('play') || label.includes('pause') || cls.includes('play') || cls.includes('pause')) {
+        // What a control does comes from its element and its direction attribute, never from its translated
+        // label (see footerAction in transport-skip.js).
+        const act = _footerAction(btn.className.toLowerCase(), (sel) => btn.closest(sel));
+        if (act?.action === 'play') {
             e.stopImmediatePropagation();
             togglePlayPause(); _showControls();
-        } else if (label.includes('10') || label.includes('skip') || label.includes('forward') || label.includes('back') || label.includes('rewind') || cls.includes('skip')) {
+        } else if (act?.action === 'skip') {
             e.stopImmediatePropagation();
-            const delta = (label.includes('back') || label.includes('rewind') || cls.includes('back')) ? -10 : 10;
-            _mvSeekTo(_mvCurTime() + delta); _showControls();
-        } else if (label.includes('fullscreen') || label.includes('screen') || cls.includes('full-screen') || cls.includes('fullscreen')) {
+            _mvSeekTo(_mvCurTime() + act.delta); _showControls();
+        } else if (act?.action === 'fullscreen') {
             e.stopImmediatePropagation();
             toggleFullscreen();
         }
@@ -2849,6 +2828,28 @@ async function startMVPipeline() {
 
     const _seekSyncInterval = setInterval(_updateProgress, T().poll);
 
+    // The full cleanup below is registered only after the two MSE sourceopen awaits, which return early when the session
+    // is aborted during setup. This releases what exists by then and is page-wide or timed: the progress interval, the
+    // document and audio listeners, the observers and Adam's own nodes. (Apple's own player nodes go with its container.)
+    const _teardownEarly = () => {
+        clearInterval(_seekSyncInterval);
+        clearTimeout(_hideTimer);
+        if (_mvResetScrubberRef === _resetScrubberToLoading) _mvResetScrubberRef = null;
+        document.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('fullscreenchange', onFullscreenChange);
+        mkAudio.removeEventListener('volumechange', _syncVolSlider);
+        mvContainer.removeEventListener('mousemove', _showControls);
+        _scrimObs?.disconnect();
+        _scrimResizeObs?.disconnect();
+        _thumbResizeObs?.disconnect();
+        if (nativeVidEl) {
+            nativeVidEl.style.opacity = '';
+            ['waiting', 'stalled', 'suspend'].forEach(evt => nativeVidEl.removeEventListener(evt, _nativeVidStopEvt, true));
+        }
+        for (const el of [myVid, _subDiv, _bufSpinner, _qualityBtn, _qualityMenu, _mvPlayBtn]) el.remove();
+        if (_generation === _mvGen) _mvGateOpen = true; // a newer session owns the gate otherwise
+    };
+
     console.log(`[Adam MV-V] myVid created in mvContainer; nativeVidEl readyState=${nativeVidEl?.readyState}`);
 
     // ── Audio MSE — separate element, pipeToSourceBuffer handles caching/seeking ──
@@ -2864,6 +2865,7 @@ async function startMVPipeline() {
     } catch (e) {
         console.warn(`[Adam MV-V] audio MSE sourceopen failed: ${e.message}`);
         if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+        _teardownEarly();
         return;
     }
     URL.revokeObjectURL(audioBlobUrl);
@@ -3220,6 +3222,7 @@ async function startMVPipeline() {
         mkAudio.pause(); mkAudio.src = '';
         if (audioMs.readyState === 'open') { try { audioMs.endOfStream(); } catch (_) {} }
         if (mkAudio.parentNode) mkAudio.parentNode.removeChild(mkAudio);
+        _teardownEarly();
         return;
     }
     URL.revokeObjectURL(msBlobUrl);
@@ -3253,7 +3256,9 @@ async function startMVPipeline() {
         const BUFFER_AHEAD = 12; // seconds to buffer ahead of playhead
 
         const ms = new MediaSource();
-        myVid.src = URL.createObjectURL(ms);
+        const vsegBlobUrl = URL.createObjectURL(ms);
+        ms.addEventListener('sourceopen', () => URL.revokeObjectURL(vsegBlobUrl), { once: true });
+        myVid.src = vsegBlobUrl;
 
         // Show spinner immediately — hides on canplay.
         _bufSpinner.style.display = 'block';
@@ -3368,7 +3373,9 @@ async function startMVPipeline() {
             }
         };
 
-        ms.addEventListener('sourceopen', async () => {
+        // Once: 'sourceopen' also fires when an ended MediaSource is reopened by a later append or remove (a seek
+        // after the last segment), and this setup would then add a second SourceBuffer and restart from segment 0.
+        const _onVsegOpen = async () => {
             // Set MediaSource duration so myVid.duration = full track length,
             // not just the currently buffered end. Without this, _mvSeekTo clamps
             // seeks to the buffer edge instead of the actual seek target.
@@ -3396,7 +3403,8 @@ async function startMVPipeline() {
             await waitUpdateEnd();
 
             runFetchLoop(0);
-        });
+        };
+        ms.addEventListener('sourceopen', _onVsegOpen, { once: true });
 
         myVid.addEventListener('seeking', async () => {
             if (!sb) return;
@@ -3863,9 +3871,21 @@ function _vlcUpdatePosition(posMs, state, mkAudio) {
         if (_mkInstance) bridgeDuration(_mkInstance, _durationSec);
     }
     if (_vlcPosMs !== prevPos) mkAudio.dispatchEvent(new Event('timeupdate'));
-    // Update MPRIS position every ~1s (every 4 ticks × 250ms).
+    // Update MPRIS position every ~1s (every 4 ticks × 250ms). A MusicKit
+    // "playing" event may have been skipped while the VLC position was still
+    // zero, leaving KDE stuck on Stopped despite audible lossless playback.
+    // Only the active, settled VLC playback poll can repair that state.
     if (++_vlcTickCount % 4 === 0) {
-        window.adamBridge?.mprisUpdate?.({ position: _vlcPosMs * 1000 }); // ms → µs
+        const status = reconcileVlcMprisStatus({
+            state, positionMs: posMs, reportedStatus: _rendererMprisStatus,
+            paused: _vlcPaused, loading: _vlcLoading, seeking: _vlcSeekFrozen,
+        });
+        const update = { position: _vlcPosMs * 1000 }; // ms → µs
+        if (status) {
+            update.status = status;
+            _rendererMprisStatus = status;
+        }
+        window.adamBridge?.mprisUpdate?.(update);
     }
     // Burst-log every tick for 20 ticks (5s) after a seek.
     if (_seekBurstLog > 0) {
@@ -3888,6 +3908,7 @@ function _vlcUpdatePosition(posMs, state, mkAudio) {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sessionId: _sessionId, assetId: _currentAssetId, startMs: reloadMs }),
+                signal: _abortCtrl.signal,
             }).then(() => {
                 if (seekRevision !== _vlcSeekRevision) return;
                 _vlcSeekFrozen = false;
@@ -3928,7 +3949,7 @@ async function _reopenCurrentTrack(positionSec) {
     _sessionLost = null;
     if (!mk?.nowPlayingItem || !adamId) return false;
     _resumeSeekWhenReady(mk, { adamId, positionSec });
-    try { await handleTrackChange(mk); return true; }
+    try { return await handleTrackChange(mk); }
     catch (e) { console.warn('[Adam Engine] reopen after expired session failed:', e?.message || e); return false; }
 }
 
@@ -3942,7 +3963,7 @@ function _vlcRetryFrom(posMs, mkAudio, delay) {
             const response = await fetch(`${ENGINE}/api/v1/vlc/load`, {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ sessionId, assetId, startMs: posMs }),
-                signal: AbortSignal.timeout(15000),
+                signal: AbortSignal.any([AbortSignal.timeout(15000), _abortCtrl.signal]),
             });
             if (response.status === 404) { _reopenCurrentTrack(posMs / 1000); return; } // session expired: open a new one
             if (!response.ok) throw new Error(`VLC reload: HTTP ${response.status}`);
@@ -4109,12 +4130,6 @@ function _prewarmScheduleRetry(reason) {
     }, 5000);
 }
 
-function _prewarmHandlePrecache(r) {
-    if (r.status === 204) console.log('[Adam Gapless] disk cache already populated — gapless ready ✓');
-    else if (r.status === 202) console.log('[Adam Gapless] disk cache download started in engine background');
-    else console.warn(`[Adam Gapless] precache returned unexpected ${r.status}`);
-}
-
 // ── Hover pre-warm ────────────────────────────────────────────────────────────
 // Fire-and-forget session open triggered on pointerenter over a track element.
 // Android does the same thing via HlsKeyConfiguration.prefetchKeyUri — the DRM
@@ -4148,7 +4163,9 @@ async function _hoverPrewarmById(adamId, isVideo = false) {
         if (_hoverSessions.size >= 4) {
             const oldest = _hoverSessions.keys().next().value;
             const { sess: old } = _hoverSessions.get(oldest);
-            deleteSession(old.sessionId);
+            // The engine hands the same session to a later request for the same track: one that is playing now
+            // must not be released because it also sat in this list.
+            if (old.sessionId !== _sessionId) deleteSession(old.sessionId);
             _hoverSessions.delete(oldest);
         }
         _hoverSessions.set(adamId, { sess, isVideo });
@@ -4173,8 +4190,8 @@ function _installHoverPrewarm() {
         timer = setTimeout(() => { pendingId = null; _hoverPrewarmById(id, isVideo); }, HOVER_INTENT_MS);
     };
     document.addEventListener('pointerenter', (e) => {
-        // Skip if no DRM or engine not ready
-        if (!_engineCaps.lossless && !_engineCaps.aac) return;
+        // No capability check: the guard here read _engineCaps.aac, which nothing ever sets, so the pre-warm was
+        // off for everyone without lossless. An engine that is not up simply fails the request, which is ignored.
         try {
             let el = e.target;
             for (let depth = 0; depth < 12 && el; depth++) {
@@ -4209,11 +4226,7 @@ async function _prewarmNextAlac() {
     const pos   = mk.queue?.position ?? -1;
     if (!items || pos < 0 || pos + 1 >= items.length) return;
     const nextItem   = items[pos + 1];
-    const nextAdamId = nextItem?.playParams?.catalogId
-        ?? nextItem?.attributes?.playParams?.catalogId
-        ?? nextItem?.id
-        ?? nextItem?.playParams?.id
-        ?? nextItem?.attributes?.playParams?.id;
+    const nextAdamId = _extractItemId(nextItem);
     if (!nextAdamId) return;
     if (nextItem?.type === 'music-videos' || nextItem?.type === 'musicVideo' ||
         nextItem?.type === 'library-music-videos') return;
@@ -4288,11 +4301,7 @@ async function _prewarmNextAac() {
     const pos   = mk.queue?.position ?? -1;
     if (!items || pos < 0 || pos + 1 >= items.length) return;
     const nextItem   = items[pos + 1];
-    const nextAdamId = nextItem?.playParams?.catalogId
-        ?? nextItem?.attributes?.playParams?.catalogId
-        ?? nextItem?.id
-        ?? nextItem?.playParams?.id
-        ?? nextItem?.attributes?.playParams?.id;
+    const nextAdamId = _extractItemId(nextItem);
     if (!nextAdamId) return;
     if (nextItem?.type === 'music-videos' || nextItem?.type === 'musicVideo' ||
         nextItem?.type === 'library-music-videos') return;
@@ -4333,11 +4342,7 @@ async function _prewarmNextMv() {
     if (!items || pos < 0 || pos + 1 >= items.length) return;
     const nextItem = items[pos + 1];
     if (!_isVideoType(nextItem?.type)) return;
-    const nextAdamId = nextItem?.playParams?.catalogId
-        ?? nextItem?.attributes?.playParams?.catalogId
-        ?? nextItem?.id
-        ?? nextItem?.playParams?.id
-        ?? nextItem?.attributes?.playParams?.id;
+    const nextAdamId = _extractItemId(nextItem);
     if (!nextAdamId) return;
 
     const nextName = nextItem?.attributes?.name ?? nextAdamId;
@@ -4424,6 +4429,8 @@ function _closeCDNGate(mk) {
     _pendingPlaylistFetch = null;
 }
 
+let _sessionReleasePending = Promise.resolve();
+
 function _resetPlaybackState() {
     setPlayState(PLAY_STATE.IDLE, 'reset');
     if (_pipeCtrl)  { _pipeCtrl.abort();  _pipeCtrl  = null; }
@@ -4455,13 +4462,15 @@ function _resetPlaybackState() {
     if (_vlcSeekTimer) { clearTimeout(_vlcSeekTimer); _vlcSeekTimer = null; }
     stopVLCPoll();
     unbridgeDuration();
-    deleteSession(_sessionId);
+    // Wait across superseded resets too: reopening the same song must not reuse a session being deleted.
+    _sessionReleasePending = Promise.all([_sessionReleasePending, deleteSession(_sessionId)]).then(() => {});
     _sessionId      = null;
     _currentAssetId = null;
     _durationSec = 0;
     // Do NOT reset _losslessWaitDone here — it's a one-shot per DRM state change,
     // not per track. Resetting it would re-enable the 2.5 s wait on every skip.
     showQualityBadge(null);
+    return _sessionReleasePending;
 }
 
 async function _resolveSession(item, adamId, sf, mk) {
@@ -4501,6 +4510,7 @@ async function _resolveSession(item, adamId, sf, mk) {
     if (isVideo) console.log(`[Adam MV quality] opening ${adamId} with a ${_mvMaxHeight >= 2160 ? '4K (2160p)' : _mvMaxHeight + 'p'} limit`);
     const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
         method:  'POST',
+        signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             assetId:    adamId,
@@ -4561,11 +4571,15 @@ async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
     HTMLMediaElement.prototype.load.call(mkAudio);
     mkAudio.load = () => {};
 
-    await new Promise((resolve, reject) => {
-        ctrl.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
-        ms.addEventListener('sourceopen', resolve, { once: true });
-    });
-    URL.revokeObjectURL(blobUrl);
+    try {
+        await new Promise((resolve, reject) => {
+            ctrl.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+            ms.addEventListener('sourceopen', resolve, { once: true });
+        });
+    } finally {
+        URL.revokeObjectURL(blobUrl);
+    }
+    if (ctrl.signal.aborted) return;
     if (_durationSec > 0) { try { ms.duration = _durationSec; } catch (_) {} }
 
     const sb = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
@@ -4833,14 +4847,30 @@ async function _setupVLCPath(mkAudio, sess, adamId, ctrl, t0) {
         _startLyricsFreeze(mkAudio);
     };
 
+    ctrl.signal.addEventListener('abort', () => {
+        unbridgeDuration();
+        stopVLCPoll();
+        _stopLyricsFreeze();
+        _vlcLoading = false;
+        URL.revokeObjectURL(_silentUrl);
+        delete mkAudio.paused;
+        delete mkAudio.currentTime;
+        delete mkAudio.volume;
+        delete mkAudio.muted;
+        delete mkAudio.pause;
+        _vlcPaused = false;
+    }, { once: true });
+
     _vlcLoading = true;
     const vlcResp = await fetch(`${ENGINE}/api/v1/vlc/load`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: _sessionId, assetId: adamId, startMs: 0 }),
-        signal: ctrl.signal,
+        signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
     });
     if (!vlcResp.ok) throw new Error(`VLC load: ${await vlcResp.text()}`);
+
+    if (ctrl.signal.aborted) return;
 
     // Every track opens unmuted at the remembered level. The player otherwise
     // keeps whatever the previous track left it at, including a mute or a 0.
@@ -4861,24 +4891,34 @@ async function _setupVLCPath(mkAudio, sess, adamId, ctrl, t0) {
     if (_pendingVLCIntent !== null) {
         const paused = _pendingVLCIntent; _pendingVLCIntent = null;
         await _requestVLCTransport(paused);
+        if (ctrl.signal.aborted) return;
         if (paused) mkAudio.dispatchEvent(new Event('pause'));
     }
+    // A load response only means VLC accepted the media. Wait for its first
+    // decoded-playing poll before another queued navigation tears the element down.
+    const playerReady = new Promise((resolve, reject) => {
+        const cleanup = () => {
+            clearTimeout(timer);
+            mkAudio.removeEventListener('playing', done);
+            ctrl.signal.removeEventListener('abort', done);
+        };
+        const done = () => {
+            if (!ctrl.signal.aborted && _vlcLoading && !_vlcPaused) return;
+            cleanup();
+            resolve();
+        };
+        const timer = setTimeout(() => {
+            cleanup();
+            reject(new Error('Timed out waiting for native audio'));
+        }, 20000);
+        mkAudio.addEventListener('playing', done);
+        ctrl.signal.addEventListener('abort', done, { once: true });
+        done();
+    });
     startVLCPoll(mkAudio);
+    await playerReady;
+    if (ctrl.signal.aborted) return;
     console.log(`[Adam Engine] VLC playing +${((performance.now()-t0)/1000).toFixed(2)}s`);
-
-    ctrl.signal.addEventListener('abort', () => {
-        unbridgeDuration();
-        stopVLCPoll();
-        _stopLyricsFreeze();
-        _vlcLoading = false;
-        URL.revokeObjectURL(_silentUrl);
-        delete mkAudio.paused;
-        delete mkAudio.currentTime;
-        delete mkAudio.volume;
-        delete mkAudio.muted;
-        delete mkAudio.pause;
-        _vlcPaused = false;
-    }, { once: true });
 }
 
 // Fast-path: start engine session + MSE immediately at click time, before NPIDF fires.
@@ -4903,7 +4943,7 @@ async function _triggerDirectPlay(adamId, mk) {
     const myGen = ++_generation;
     _directPlayGen    = myGen;
     _directPlayAdamId = adamId;
-    _resetPlaybackState();
+    const released = _resetPlaybackState();
     setPlayState(PLAY_STATE.OPENING, `direct:${adamId}`);
 
     if (!mkAudio.paused && !mkAudio.ended) mkAudio.pause();
@@ -4920,7 +4960,7 @@ async function _triggerDirectPlay(adamId, mk) {
     const t0 = performance.now();
     console.log(`[Adam DirectPlay] → ${adamId} (pre-NPIDF fast path)`);
 
-    await waitForLossless(T().losslessWait);
+    await Promise.all([released, waitForLossless(T().losslessWait)]);
     if (genStale(myGen)) return;
     // CDN gate stays open here so MK's concurrent setQueue can set audio.src=CDN and fire NPIDF.
     // We close it below, just before _setupMSEPath takes over the audio element.
@@ -4961,13 +5001,19 @@ async function _triggerDirectPlay(adamId, mk) {
             if (_htcSkippedItem) {
                 const pendingItem = _htcSkippedItem;
                 _htcSkippedItem = null;
-                const pendingId = pendingItem?.playParams?.catalogId
-                    ?? pendingItem?.attributes?.playParams?.catalogId
-                    ?? pendingItem?.id;
-                if (pendingId === adamId) handleTrackChange(pendingItem);
+                const pendingId = _extractItemId(pendingItem);
+                if (pendingId === adamId) handleTrackChange(mk);
             }
             return;
         }
+
+        const left = await leaveLossless({
+            live: _vlcLive, nextMode: 'aac',
+            stop: () => fetch(`${ENGINE}/api/v1/vlc/stop`, { method: 'POST' }),
+        });
+        if (genStale(myGen)) return;
+        if (!left.ok) throw new Error('Could not stop the previous lossless track');
+        if (left.stopped) _vlcLive = false;
 
         _sessionId      = sess.sessionId;
         _directPlayAdamId = null; // session live — play proxy can now use _sessionId branch
@@ -5049,36 +5095,29 @@ async function handleTrackChange(mk) {
     let item = mk.nowPlayingItem;
     if (!item) {
         item = await _handleNullNPIDF(mk);
-        if (!item) return;
+        if (!item) return false;
     }
+    _adamLastGotoMs = performance.now(); // see the declaration above for why this isn't just in _adamGoto
 
     _closeCDNGate(mk);
 
-    const _htcAdamId = item.playParams?.catalogId
-        ?? item.attributes?.playParams?.catalogId
-        ?? item.id
-        ?? item.playParams?.id
-        ?? item.attributes?.playParams?.id;
+    const _htcAdamId = _extractItemId(item);
     if (_htcConfirmDirectPlay(_htcAdamId)) {
         _htcSkippedItem = item; // codec-fallback in _triggerDirectPlay will retry if ALAC/MV
-        return;
+        return true;
     }
     _htcSkippedItem = null;
     _directPlayAdamId = null;
     _directPlayGen    = 0;
 
     const myGen = ++_generation;
-    _resetPlaybackState();
+    const released = _resetPlaybackState();
     setPlayState(PLAY_STATE.OPENING, `htc:${_htcAdamId ?? '?'}`);
 
     // Library tracks have an `i.` prefixed id; the engine needs the catalog id.
-    const adamId = item.playParams?.catalogId
-        ?? item.attributes?.playParams?.catalogId
-        ?? item.id
-        ?? item.playParams?.id
-        ?? item.attributes?.playParams?.id;
+    const adamId = _extractItemId(item);
     const sf     = mk.storefrontId ?? 'us';
-    if (!adamId) { console.warn('[Adam Engine] No Adam ID'); return; }
+    if (!adamId) { console.warn('[Adam Engine] No Adam ID'); return false; }
     _currentAssetId = adamId;
 
     // Kick off syllable lyrics fetch for the new track (non-blocking).
@@ -5105,8 +5144,8 @@ async function handleTrackChange(mk) {
 
     // Wait for DRM to report lossless capability before opening the session.
     // Timeout scales with power mode: throttled CPUs need more time for DRM to report in.
-    await waitForLossless(T().losslessWait);
-    if (genStale(myGen)) return;
+    await Promise.all([released, waitForLossless(T().losslessWait)]);
+    if (genStale(myGen)) return false;
 
     try {
         const sess = await _resolveSession(item, adamId, sf, mk);
@@ -5122,7 +5161,7 @@ async function handleTrackChange(mk) {
                 if (_sessionId !== null) { deleteSession(sess.sessionId); return; } // true orphan
                 setTimeout(() => { if (_sessionId !== sess.sessionId) deleteSession(sess.sessionId); }, 5000);
             });
-            return;
+            return false;
         }
 
         _sessionId      = sess.sessionId;
@@ -5132,8 +5171,8 @@ async function handleTrackChange(mk) {
         _audioAnalysis  = null; // reset; async fetch below may populate it
         console.log(`[Adam Engine] Session ${_sessionId} codec=${sess.codec} dur=${_durationSec.toFixed(1)}s +${((performance.now()-t0)/1000).toFixed(2)}s`);
 
-        // Leaving the lossless path: releasing the session does not stop libvlc, so stop it and
-        // wait for the engine to confirm before the next path starts. _vlcLive survives a
+        // Confirm native playback has stopped before another player starts, including when
+        // session release failed or timed out. _vlcLive survives a
         // superseded track change, so the stop is never lost.
         {
             const left = await leaveLossless({
@@ -5142,8 +5181,8 @@ async function handleTrackChange(mk) {
             });
             if (left.stopped) {
                 if (left.ok) _vlcLive = false;
-                else console.warn('[Adam Handoff] libvlc stop did not complete; continuing');
-                if (genStale(myGen)) return;
+                else throw new Error('Could not stop the previous lossless track');
+                if (genStale(myGen)) return false;
             }
         }
 
@@ -5158,7 +5197,7 @@ async function handleTrackChange(mk) {
             bridgeDuration(mk, _durationSec);
             setPlayState(PLAY_STATE.STREAMING, `htc:mv:${adamId}`);
             await startMVPipeline();
-            return;
+            return !genStale(myGen);
         }
 
         if (!mkAudio) throw new Error('MK audio element not found');
@@ -5187,7 +5226,11 @@ async function handleTrackChange(mk) {
             await _setupVLCPath(mkAudio, sess, adamId, ctrl, t0);
         }
 
+        return !genStale(myGen) && !ctrl.signal.aborted;
     } catch (err) {
+        // A call a newer track change has superseded failed because that change aborted it. The newer call owns the
+        // element and the play state now: resetting them here would stop the track that is starting.
+        if (genStale(myGen)) return false;
         if (!_abortCtrl?.signal.aborted) {
             const mk2 = window.MusicKit?.getInstance?.();
             console.error('[Adam Engine] Playback error:', err,
@@ -5195,8 +5238,11 @@ async function handleTrackChange(mk) {
                 '\n  mk.state=', mk2?.playbackState, 'mk.item=', mk2?.nowPlayingItem?.id ?? 'null'
             );
         }
+        await _resetPlaybackState();
+        if (genStale(myGen)) return false;
         if (mkAudio) delete mkAudio.load;
-        setPlayState(PLAY_STATE.IDLE, 'htc:error');
+        _adamToast(_t('playbackFailed'));
+        return false;
     }
 }
 
@@ -5211,14 +5257,15 @@ let _queueHistory = [];
 async function _histLoadAsync() {
     try {
         const raw = await window.adamBridge?.storeRead(_HIST_KEY);
-        if (raw) { _queueHistory = JSON.parse(raw); return; }
+        if (raw) { const h = JSON.parse(raw); if (Array.isArray(h)) { _queueHistory = h; return; } }
     } catch (_) {}
     // Migration: read legacy plaintext localStorage and re-save encrypted
     try {
         const legacy = localStorage.getItem(_HIST_KEY);
         if (legacy) {
-            _queueHistory = JSON.parse(legacy);
-            await window.adamBridge?.storeWrite(_HIST_KEY, legacy);
+            const h = JSON.parse(legacy);
+            if (Array.isArray(h)) _queueHistory = h;
+            await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
             localStorage.removeItem(_HIST_KEY);
         }
     } catch (_) {}
@@ -5230,21 +5277,6 @@ async function _histSaveAsync() {
     } catch (_) {}
 }
 
-function _histArtUrl(artwork, size = 48) {
-    if (!artwork?.url) return null;
-    return artwork.url.replace('{w}', size).replace('{h}', size);
-}
-
-function _histEscape(s) {
-    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-function _histFmtDur(ms) {
-    if (!ms) return '';
-    const s = Math.round(ms / 1000);
-    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
-
 function _histPush(item) {
     if (!item) return;
     const entry = {
@@ -5253,10 +5285,13 @@ function _histPush(item) {
         artworkUrl: _histArtUrl(item.attributes?.artwork),
         duration:   _histFmtDur(item.attributes?.durationInMillis),
         id:         item.id,
-        catalogId:  item.playParams?.catalogId  || item.attributes?.playParams?.catalogId || item.id,
+        catalogId:  _extractItemId(item),
         ts:         Date.now(),
     };
-    if (!entry.name || _queueHistory[0]?.id === entry.id) return;
+    if (!entry.name || !entry.catalogId) return;
+    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
+    if (_queueHistory[0] && same(_queueHistory[0])) return; // the track playing again straight away is not a new entry
+    _queueHistory = _queueHistory.filter(h => !same(h));
     _queueHistory.unshift(entry);
     if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
     _histSaveAsync();
@@ -5328,15 +5363,22 @@ function _resumeClear() {
     window.adamBridge?.storeDelete(_RESUME_KEY).catch(() => {});
 }
 
-function _resumeShowChip(mk, saved) {
+// `keep` is set after a memory-maintenance reload (main.mjs): the page reloaded while nobody was
+// looking, so the chip waits for the user instead of vanishing after 20 s.
+function _resumeShowChip(mk, saved, keep = false) {
     if (document.getElementById('adam-resume-chip')) return;
     const FF = 'font-family:-apple-system,SF Pro Text,system-ui,sans-serif;';
     const chip = document.createElement('div');
     chip.id = 'adam-resume-chip';
+    if (keep) chip.dataset.keep = '1';
     chip.style.cssText = 'position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;' +
-        'max-width:360px;padding:12px 14px;border-radius:14px;background:rgba(30,30,32,0.92);' +
-        'border:0.5px solid rgba(255,255,255,0.14);box-shadow:0 10px 40px rgba(0,0,0,0.55);' +
-        'backdrop-filter:blur(28px) saturate(1.8);-webkit-backdrop-filter:blur(28px) saturate(1.8);' +
+        // Apple-style material: translucent, so the blur (the same one the rest of the glass UI uses,
+        // including its Settings value) shows what is behind; a hairline and a top highlight define the edge.
+        'max-width:360px;padding:12px 14px;border-radius:16px;background:rgba(48,48,52,0.5);' +
+        'border:0.5px solid rgba(255,255,255,0.16);' +
+        'box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgba(255,255,255,0.18);' +
+        'backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);' +
+        '-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);' +
         'transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;' + FF;
     if (saved.artworkUrl) {
         const art = document.createElement('img');
@@ -5356,20 +5398,33 @@ function _resumeShowChip(mk, saved) {
     chip.appendChild(txt);
     const playBtn = document.createElement('button');
     playBtn.innerHTML = _svgPlaySm;
+    // A neutral glass button, not the brand red: the chip should not outshine what is being played.
+    const _playBg = 'rgba(255,255,255,0.16)', _playBgHover = 'rgba(255,255,255,0.26)';
     playBtn.style.cssText = 'width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;' +
-        'background:#fc3c44;color:#fff;display:flex;align-items:center;justify-content:center;';
+        `background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
+    playBtn.onmouseenter = () => { playBtn.style.background = _playBgHover; };
+    playBtn.onmouseleave = () => { playBtn.style.background = _playBg; };
+    playBtn.setAttribute('aria-label', 'Resume playback');
     const dismiss = document.createElement('button');
     dismiss.innerHTML = _svgClose;
     dismiss.style.cssText = 'width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;' +
-        'background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.6);display:flex;align-items:center;justify-content:center;';
-    const close = () => { chip.style.opacity = '0'; chip.style.transform = 'translateY(20px)'; setTimeout(() => chip.remove(), 300); };
+        'background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.6);display:flex;align-items:center;justify-content:center;';
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    const onPlayback = () => { if (mk.isPlaying) close(); };
+    const close = () => {
+        chip.style.opacity = '0'; chip.style.transform = 'translateY(20px)'; setTimeout(() => chip.remove(), 300);
+        try { mk.removeEventListener('playbackStateDidChange', onPlayback); } catch (_) {}
+        window.adamBridge?.storeDelete('adam_mem_reload').catch(() => {});
+    };
+    // Starting anything else makes the old session moot.
+    if (keep) { try { mk.addEventListener('playbackStateDidChange', onPlayback); } catch (_) {} }
     dismiss.onclick = close;
     playBtn.onclick = () => { close(); _resumePlay(mk, saved); };
     chip.append(playBtn, dismiss);
     document.body.appendChild(chip);
     requestAnimationFrame(() => { chip.style.opacity = '1'; chip.style.transform = 'translateY(0)'; });
     // Auto-dismiss after 20s if untouched.
-    setTimeout(() => { if (document.getElementById('adam-resume-chip')) close(); }, 20000);
+    if (!keep) setTimeout(() => { if (document.getElementById('adam-resume-chip')) close(); }, 20000);
 }
 
 // Seek to the saved position once the target track is actually playing —
@@ -5379,10 +5434,15 @@ function _resumeSeekWhenReady(mk, saved) {
     let tries = 0;
     const iv = setInterval(() => {
         tries++;
-        if (_currentAssetId === saved.adamId && _durationSec > 0) {
+        const ready = _currentAssetId === saved.adamId && _durationSec > 0;
+        // Seek inside the buffer when the download has reached the position (a native seek, no refetch);
+        // seeking into data that is still arriving races the stream that is filling it.
+        const sb = _activeSb;
+        const buffered = !!sb && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) > saved.positionSec + 2;
+        if (ready && (buffered || _streamComplete || tries > 120)) { // ~30s, then seek over the network
             clearInterval(iv);
             try { mk.seekToTime(Math.min(saved.positionSec, _durationSec - 1)); } catch (_) {}
-        } else if (tries > 40) { // ~10s give-up
+        } else if (tries > 160) {
             clearInterval(iv);
         }
     }, 250);
@@ -5449,8 +5509,10 @@ async function _resumeSetup(mk) {
     // barely started, where "resume" adds nothing.
     const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
     const midTrack = saved.positionSec >= 5 && !(saved.durationSec && saved.positionSec > saved.durationSec - 5);
-    if (queueLen <= 1 && !midTrack) return;
-    _resumeShowChip(mk, saved);
+    if (queueLen <= 1 && !midTrack) { window.adamBridge?.storeDelete('adam_mem_reload').catch(() => {}); return; }
+    let keep = false;
+    try { const t = Number(await window.adamBridge?.storeRead('adam_mem_reload')); keep = t > 0 && Date.now() - t < 12 * 3600 * 1000; } catch (_) {}
+    _resumeShowChip(mk, saved, keep);
 }
 
 // ── Discord Rich Presence (renderer side) ─────────────────────────────────────
@@ -5470,64 +5532,6 @@ function _isPausedNow() {
 //   playlists:   mk.setQueue({ playlist:    id })
 //   music-video: mk.setQueue({ musicVideo:  id })
 //   artist:      not directly queueable — navigate via mk.changeUserStorefront or history.pushState
-async function _deepLinkOpen(mk, intent) {
-    const { type, id, sf } = intent;
-    if (!id) return;
-    console.log(`[Adam DeepLink] type=${type} id=${id} sf=${sf}`);
-
-    // Honour the link's storefront if different from current
-    if (sf && sf !== mk.storefrontId) {
-        try { await mk.changeUserStorefront(sf); } catch (_) {}
-    }
-
-    try {
-        switch (type) {
-            case 'song':
-                await mk.setQueue({ song: id });
-                await mk.play();
-                break;
-            case 'album':
-                await mk.setQueue({ album: id });
-                await mk.play();
-                break;
-            case 'playlist':
-                await mk.setQueue({ playlist: id });
-                await mk.play();
-                break;
-            case 'music-video':
-                await mk.setQueue({ musicVideo: id });
-                await mk.play();
-                break;
-            case 'artist':
-                // Artist pages aren't directly queueable; push to the web player's router.
-                history.pushState({}, '', `/artist/${id}`);
-                window.dispatchEvent(new PopStateEvent('popstate'));
-                break;
-            default:
-                console.warn(`[Adam DeepLink] unknown type: ${type}`);
-        }
-    } catch (e) {
-        console.error('[Adam DeepLink] navigation error:', e.message);
-    }
-}
-
-// The main process shows the plain blur theme until an Apple Music account is signed in, then applies
-// the user's chosen theme (MusicKit authorizationStatus 3 = authorized).
-function _authStateSetup(mk) {
-    const report = async () => {
-        const signedIn = mk.authorizationStatus === 3;
-        window.adamBridge?.authState?.(signedIn);
-        // The body's mode stamp selects the mode-specific blur styling; keep it in step.
-        let mode = 'blur';
-        if (signedIn) {
-            try { mode = (await window.adamBridge?.getPrefs?.())?.themeMode || 'accent'; } catch (_) { mode = 'accent'; }
-        }
-        document.body?.setAttribute('data-adam-mode', mode);
-    };
-    report();
-    mk.addEventListener('authorizationStatusDidChange', report);
-}
-
 function _deepLinkSetup(mk) {
     window.adamBridge?.onOpenUrl?.((intent) => {
         _deepLinkOpen(mk, intent).catch(() => {});
@@ -5670,61 +5674,29 @@ function _ensureAudioGraph() {
     }
 }
 
-function _scFindBox(dv, start, end, type) {
-    let p = start;
-    while (p + 8 <= end) {
-        let size = dv.getUint32(p);
-        const t = String.fromCharCode(dv.getUint8(p + 4), dv.getUint8(p + 5), dv.getUint8(p + 6), dv.getUint8(p + 7));
-        let hdr = 8;
-        if (size === 1) {
-            if (p + 16 > end) break; // 64-bit largesize would over-read the buffer
-            size = dv.getUint32(p + 8) * 4294967296 + dv.getUint32(p + 12); hdr = 16;
-        }
-        if (size < hdr || p + size > end) break;
-        if (t === type) return { start: p + hdr, end: p + size };
-        p += size;
-    }
-    return null;
-}
-
-function _scFindPath(dv, start, end, path) {
-    let s = start, e = end;
-    for (const type of path) {
-        const box = _scFindBox(dv, s, e, type);
-        if (!box) return null;
-        s = box.start; e = box.end;
-    }
-    return { start: s, end: e };
-}
-
-// Parse a tlou/alou LoudnessBaseBox → program/anchor loudness in LKFS, or NaN.
-function _scParseLoudnessBase(dv, start, end) {
-    let p = start;
-    if (p + 4 > end) return NaN;
-    const version = dv.getUint8(p); p += 4; // version + 3 flag bytes
-    let count = 1;
-    if (version >= 2) { count = dv.getUint8(p) & 0x3f; p += 1; }
-    for (let i = 0; i < count && p < end; i++) {
-        if (version >= 1) p += 1;   // EQ_set_ID / downmix id
-        p += 3;                     // sample_peak(12) + true_peak(12)
-        if (p >= end) break;
-        const measCount = dv.getUint8(p); p += 1;
-        for (let m = 0; m < measCount && p + 3 <= end; m++) {
-            const methodDef = dv.getUint8(p), methodVal = dv.getUint8(p + 1);
-            p += 3; // method_definition + method_value + reliability
-            if (methodDef === 1 || methodDef === 2) return methodVal / 4.0 - 57.75;
-        }
-    }
-    return NaN;
-}
-
 async function _scFetchLoudness() {
     if (!_sessionId) return NaN;
     try {
+        // The engine honours the Range only for a track already on disk; otherwise it streams the whole track. Read
+        // the first 256 KB (the ludt box is in the moov at the start) and drop the rest, instead of downloading it all.
+        const LIMIT = 262144;
+        const ctrl = new AbortController();
         const resp = await fetch(`${ENGINE}/api/v1/playback/${_sessionId}/audio?raw=1`,
-            { headers: { Range: 'bytes=0-262143' } });
+            { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: ctrl.signal });
         if (!resp.ok) return NaN;
-        const dv = new DataView(await resp.arrayBuffer());
+        const reader = resp.body.getReader();
+        const parts = []; let got = 0;
+        try {
+            while (got < LIMIT) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                parts.push(value); got += value.length;
+            }
+        } finally { ctrl.abort(); reader.cancel().catch(() => {}); }
+        const head = new Uint8Array(Math.min(got, LIMIT));
+        let at = 0;
+        for (const part of parts) { if (at >= head.length) break; const take = part.subarray(0, head.length - at); head.set(take, at); at += take.length; }
+        const dv = new DataView(head.buffer);
         const box = _scFindPath(dv, 0, dv.byteLength, ['moov', 'udta', 'ludt'])
                  || _scFindPath(dv, 0, dv.byteLength, ['moov', 'trak', 'udta', 'ludt']);
         if (!box) return NaN;
@@ -5908,18 +5880,6 @@ function _xfAdaptiveDuration() {
 // items are sequential when they're consecutive tracks of the same album
 // (same album, same disc, next track number). Such pairs are meant to play
 // gapless, so crossfade is skipped for them.
-function _xfAreSequential(a, b) {
-    if (!a || !b) return false;
-    const al = (a.albumName || '').trim().toLowerCase();
-    const bl = (b.albumName || '').trim().toLowerCase();
-    if (!al || !bl || al !== bl) return false;
-    if ((a.artistName || '') !== (b.artistName || '')) return false;
-    const ad = a.discNumber ?? 1, bd = b.discNumber ?? 1;
-    const at = a.trackNumber, bt = b.trackNumber;
-    if (!Number.isFinite(at) || !Number.isFinite(bt)) return false;
-    return ad === bd && bt === at + 1;
-}
-
 // Ports shouldCrossFadeToNextItem into a tri-state so the tail handler can tell
 // "genuinely skip" apart from "the station hasn't appended its pick yet":
 //   'fade'         — crossfade this transition
@@ -6097,27 +6057,12 @@ const _HOTKEY_ACTIONS = [
 let _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map(a => [a.id, a.def]));
 
 // Human-readable label for a stored key value.
-function _hotkeyKeyLabel(k) {
-    if (k === ' ') return 'Space';
-    const map = { ArrowRight: '→', ArrowLeft: '←', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
-    if (map[k]) return map[k];
-    return k.length === 1 ? k.toUpperCase() : k;
-}
-
-function _hotkeyNormalize(k) { return k.length === 1 ? k.toLowerCase() : k; }
-
 function _hotkeyActionFor(key) {
     const norm = _hotkeyNormalize(key);
     for (const [id, k] of Object.entries(_hotkeyBindings)) {
         if (_hotkeyNormalize(k) === norm) return id;
     }
     return null;
-}
-
-function _hotkeyTypingTarget(t) {
-    if (!t) return false;
-    const tag = t.tagName;
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || t.isContentEditable;
 }
 
 function _hotkeyAdjustVolume(delta) {
@@ -6191,121 +6136,93 @@ function _broadcastNowPlaying() {
 function _histRender() {
     const section = document.getElementById('adam-history-section');
     if (!section) return;
-    if (_queueHistory.length === 0) { section.style.display = 'none'; return; }
-    section.style.display = '';
+    if (_queueHistory.length === 0) {
+        section.textContent = _t('queueEmpty');
+        return;
+    }
     // Use data attrs — inline onclick is blocked by Apple Music's CSP.
     // Event delegation listener lives on the section div (set once in _histInject).
     section.innerHTML = `
-        <div class="adam-hs-header">
-            <span class="adam-hs-title">History</span>
-        </div>
         <div class="adam-hs-list">
         ${_queueHistory.slice(0, 30).map(h => `
-            <div class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
+            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
                 ${h.artworkUrl
-                    ? `<img class="adam-hs-art" src="${_histEscape(h.artworkUrl)}" loading="lazy">`
+                    ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">`
                     : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
                 <div class="adam-hs-meta">
                     <div class="adam-hs-name">${_histEscape(h.name)}</div>
                     <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
                 </div>
                 ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ''}
-            </div>`).join('')}
+            </button>`).join('')}
         </div>`;
 }
 
-function _histInjectStyles() {
-    if (document.getElementById('adam-hist-css')) return;
-    const s = document.createElement('style');
-    s.id = 'adam-hist-css';
-    s.textContent = `
-#adam-history-section {
-    border-bottom: 1px solid var(--separator, rgba(128,128,128,.18));
-    padding-bottom: 8px;
-    margin-bottom: 4px;
-}
-.adam-hs-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px var(--side-panel-horizontal-padding, 20px) 8px;
-}
-.adam-hs-title {
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: normal;
-    text-transform: none;
-    opacity: 1;
-}
-.adam-hs-list { padding-bottom: 4px; max-height: 300px; overflow-y: auto; scrollbar-width: thin; }
-.adam-hs-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px var(--side-panel-horizontal-padding, 20px);
-    min-height: 44px;
-    cursor: pointer;
-    border-radius: 6px;
-    transition: background .12s;
-    box-sizing: border-box;
-}
-.adam-hs-item:hover { background: var(--systemFillTertiary, rgba(128,128,128,.14)); }
-.adam-hs-art {
-    width: 40px;
-    height: 40px;
-    border-radius: 4px;
-    object-fit: cover;
-    flex-shrink: 0;
-    background: rgba(128,128,128,.18);
-}
-.adam-hs-art-ph { background: rgba(128,128,128,.18); }
-.adam-hs-meta { min-width: 0; flex: 1; }
-.adam-hs-name {
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.adam-hs-artist {
-    font-size: 11px;
-    opacity: .55;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.adam-hs-dur {
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    opacity: .55;
-    flex-shrink: 0;
-    padding-left: 6px;
-}`;
-    document.head.appendChild(s);
-}
 
 let _histEnabled = true;
 
 function _histInject() {
-    const panel = document.querySelector('.side-panel');
+    // Lyrics and queue share .side-panel; only the queue button identifies its own panel.
+    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute('aria-controls');
+    const panel = panelId ? document.getElementById(panelId) : null;
+    const existing = document.getElementById('adam-history-section');
+    if (existing && (existing.parentElement !== panel || !_histEnabled)) existing.remove();
     if (!panel) return;
-    // Remove section if history was disabled.
     if (!_histEnabled) {
-        panel.querySelector('#adam-history-section')?.remove();
+        panel.querySelector('.adam-queue-tabs')?.remove();
+        delete panel.dataset.adamQueueView;
         return;
     }
-    // Guard: do NOT call _histRender() here — that triggers another mutation,
-    // which re-fires this observer, causing an infinite loop.
     if (panel.querySelector('#adam-history-section')) return;
     const div = document.createElement('div');
     div.id = 'adam-history-section';
-    // Event delegation: set once on the container div, survives innerHTML updates.
-    // Inline onclick is blocked by Apple Music's CSP — data attrs + delegation is the fix.
+    div.hidden = true;
     div.addEventListener('click', (e) => {
         const item = e.target.closest('.adam-hs-item');
         if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
     });
-    panel.prepend(div);
+    const tabs = document.createElement('div');
+    tabs.className = 'adam-queue-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', _t('queueNext'));
+    const header = panel.querySelector('.side-panel-header-wrapper');
+    div.setAttribute('role', 'tabpanel');
+    for (const [view, label] of [['queue', _t('queueNext')], ['history', _t('queueHistory')]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.dataset.view = view;
+        button.id = `adam-queue-tab-${view}`;
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(view === 'queue'));
+        // Apple's own queue content is never given attributes: only our history panel is wired to its tab.
+        if (view === 'history') { button.setAttribute('aria-controls', div.id); div.setAttribute('aria-labelledby', button.id); }
+        button.tabIndex = view === 'queue' ? 0 : -1;
+        button.addEventListener('click', () => {
+            panel.dataset.adamQueueView = view;
+            div.hidden = view !== 'history';
+            for (const tab of tabs.children) {
+                tab.setAttribute('aria-selected', String(tab === button));
+                tab.tabIndex = tab === button ? 0 : -1;
+            }
+        });
+        tabs.appendChild(button);
+    }
+    tabs.addEventListener('keydown', (event) => {
+        const buttons = [...tabs.children];
+        const index = buttons.indexOf(event.target);
+        const rtl = getComputedStyle(tabs).direction === 'rtl';
+        const step = event.key === 'ArrowRight' ? (rtl ? -1 : 1) : event.key === 'ArrowLeft' ? (rtl ? 1 : -1) : 0;
+        const target = event.key === 'Home' ? buttons[0] : event.key === 'End' ? buttons.at(-1)
+            : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
+        if (!target) return;
+        event.preventDefault();
+        target.click();
+        target.focus();
+    });
+    panel.dataset.adamQueueView = 'queue';
+    if (header) header.after(tabs); else panel.prepend(tabs);
+    panel.appendChild(div);
     _histRender();
 }
 
@@ -6349,7 +6266,8 @@ async function setup() {
     //      so a setAttribute intercept alone is insufficient.
     //   2. React defers rendering, so the dialog can open AFTER _adamTransitioning is
     //      already cleared by NPIDF — use a 1s timestamp window instead.
-    let _adamLastGotoMs = 0; // updated each time _adamGoto starts
+    // _adamLastGotoMs is declared at module scope (see its definition) so handleTrackChange can
+    // stamp it too, not just this function.
     // Suppress errors while: (a) within 1s of a goto call, OR (b) while a session is
     // actively opening/streaming — VLC can take 2-5s to start, well past the 1s window.
     const _inGotoWindow = () =>
@@ -6405,7 +6323,7 @@ async function setup() {
         _snapshotEventId = msg?.meta?.id ?? -1;  // used to filter stale replayed drm events
         if (snap?.capabilities) {
             _engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
-            window._adamLossless = _engineCaps.lossless && _streamingQuality !== 'high-quality';
+            _syncQualityFlags();
         }
         console.log(`[Adam Engine] Engine ready — drm.session=${snap?.drm?.session ?? 'unknown'} lossless=${_engineCaps.lossless} gen=${gen} reason=${why} snapshotId=${_snapshotEventId}`);
     } catch (e) {
@@ -6417,8 +6335,9 @@ async function setup() {
         if (p['streaming-quality']) _streamingQuality = p['streaming-quality'];
         // lossless-enabled=false overrides streaming-quality → force AAC regardless.
         if (p['lossless-enabled'] === false) _streamingQuality = 'high-quality';
-        if (p['downloads-quality']) _downloadsQuality  = p['downloads-quality'];
-        window._adamLossless = _engineCaps.lossless && _streamingQuality !== 'high-quality';
+        // The Downloads dropdown saves 'dl-quality'; 'downloads-quality' is what older builds read.
+        if (p['dl-quality'] || p['downloads-quality']) _downloadsQuality = p['dl-quality'] || p['downloads-quality'];
+        _syncQualityFlags();
 
         const body = {};
         if (p.prewarmLimitMB  != null) body.prewarmLimitMB  = p.prewarmLimitMB;
@@ -6445,7 +6364,7 @@ async function setup() {
         const sess = snap?.state?.session ?? 'unknown';
         if (snap?.capabilities) {
             _engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
-            window._adamLossless = _engineCaps.lossless && _streamingQuality !== 'high-quality';
+            _syncQualityFlags();
         }
         console.log(`[Adam Engine] DRM state → session=${sess} lossless=${_engineCaps.lossless}`);
 
@@ -6457,10 +6376,14 @@ async function setup() {
 
         // Binary needs credentials but none are stored — open the sign-in form
         // automatically so the user doesn't have to navigate to Settings.
-        if (snap?.challenge?.type === 'credentials') {
+        // Once per challenge: every later snapshot repeats it, and reopening Settings each time would
+        // bring the dialog back after the user closed it.
+        const wantsCredentials = snap?.challenge?.type === 'credentials';
+        if (wantsCredentials && !_credentialChallengeShown) {
             console.log('[Adam Engine] DRM credential challenge — opening sign-in form');
             window.__adamOpenEngineSettings?.();
         }
+        _credentialChallengeShown = wantsCredentials;
 
         // Note: mid-track seamless lossless upgrade is intentionally not attempted here.
         // FLAC transcode streams start at position 0 with no seek support, making a
@@ -6492,21 +6415,48 @@ async function setup() {
     window._adamEngine?.on('sse.open', _pushLibraryTokens);
     mk.addEventListener('authorizationStatusDidChange', _pushLibraryTokens);
 
+    // Web sign-in may offer lossless setup, but the separate form owns all credentials.
+    let webSignedIn = mk.authorizationStatus === 3;
+    let webAuthRevision = 0;
+    mk.addEventListener('authorizationStatusDidChange', async () => {
+        const authorized = mk.authorizationStatus === 3;
+        if (webSignedIn === authorized) return;
+        webSignedIn = authorized;
+        const revision = ++webAuthRevision;
+        if (!authorized || _accountSheet().isOpen()) return;
+        try {
+            const r = await fetch(`${ENGINE}/api/v1/drm/status`, { signal: AbortSignal.timeout(4000) });
+            if (!r.ok) return;
+            const status = await r.json();
+            if (revision !== webAuthRevision || !webSignedIn || _accountSheet().isOpen()) return;
+            const auth = status?.state?.authentication;
+            if (!status?.state || accountSignedIn(status) || status.challenge && status.challenge.type !== 'credentials' ||
+                ['signing_in', 'challenging'].includes(auth)) return;
+            await _accountSheet().openSignIn({ optionalLossless: true,
+                shouldOpen: () => revision === webAuthRevision && webSignedIn });
+        } catch (_) { /* Account settings remain available when the engine is offline. */ }
+    });
+
     // _mkFetchAll paginates a MusicKit library endpoint until exhausted.
     // Extracted from _syncLibraryViaJS so its CC stays independent.
-    async function _mkFetchAll(mkInst, basePath, extraParams, onProgress) {
+    async function _mkFetchAll(mkInst, basePath, extraParams, onProgress, strict = false) {
         const items = [];
         const [pathOnly, qs] = basePath.split('?');
         const baseParams = Object.assign({ limit: 100 }, extraParams);
         if (qs) qs.split('&').forEach(kv => { const [k,v] = kv.split('='); if (k && !(k in baseParams)) baseParams[k] = v; });
         let nextOffset = null;
+        const offsets = new Set();
         while (true) {
-            if (items.length > 50_000) break;
+            if (items.length > 50_000) {
+                if (strict) throw new Error('Album pagination exceeded track limit');
+                break;
+            }
             const params = Object.assign({}, baseParams);
             if (nextOffset !== null) params.offset = nextOffset;
             const res = await mkInst.api.music(pathOnly, params);
             const body = res?.data;
             if (body?.errors?.length) throw new Error(body.errors[0]?.detail || body.errors[0]?.title || 'API error');
+            if (strict && !Array.isArray(body?.data)) throw new Error('Album page has no track list');
             const page = body?.data || [];
             items.push(...page);
             onProgress(items.length, pathOnly);
@@ -6514,7 +6464,11 @@ async function setup() {
             if (!nextUrl) break;
             const m = nextUrl.match(/[?&]offset=(\d+)/);
             nextOffset = m ? parseInt(m[1], 10) : null;
-            if (nextOffset === null) break;
+            if (nextOffset === null || offsets.has(nextOffset)) {
+                if (strict) throw new Error('Invalid album pagination cursor');
+                break;
+            }
+            offsets.add(nextOffset);
         }
         return items;
     }
@@ -6681,6 +6635,10 @@ async function setup() {
     // The nowPlayingItemDidChange listener resets it once a change is confirmed.
 
     let _adamAdvancing = false;
+    let _adamQueuedGoto = null;
+    let _adamNavRevision = 0;
+    let _adamCommandRevision = 0;
+    let _adamReadyRevision = 0;
     let _adamAdvancingTimer = null;
     let _adamGotoTarget = null;   // queue index we're transitioning TO (set by _adamGoto)
     let _adamGotoTargetId = null; // catalog ID of the target track — fallback for stale queue.items
@@ -6692,14 +6650,36 @@ async function setup() {
         // block spurious events for the old track after the null NPIDF clears _adamAdvancing.
         clearTimeout(_adamAdvancingTimer);
         _adamAdvancingTimer = null;
+        queueMicrotask(() => {
+            if (_adamAdvancing || !_adamQueuedGoto) return;
+            const [ci, ii] = _adamQueuedGoto;
+            _adamQueuedGoto = null;
+            _adamGoto(ci, ii).catch(err => console.warn('[Adam] queued navigation:', err.message));
+        });
+    }
+
+    function _cancelNavigation() {
+        // An external Play replaces the queue, so the old target must no longer filter its events.
+        ++_adamNavRevision;
+        ++trackEventRevision;
+        _adamQueuedGoto = null;
+        _adamGotoTarget = null;
+        _adamGotoTargetId = null;
+        _adamInGotoTransition = false;
+        _adamTransitioning = false;
+        _adamNavInternal = false;
+        _adamPendingCI = -1;
+        _adamPendingII = -1;
+        _clearAdvancing();
     }
 
     // Navigate to container ci, item ii within that container.
     async function _adamGoto(ci, ii) {
-        if (_adamAdvancing) { console.log('[Adam] _adamGoto busy, ignoring ci=', ci, 'ii=', ii); return; }
+        if (_adamAdvancing) { _adamQueuedGoto = [ci, ii]; return; }
+        const navigationRevision = ++_adamNavRevision;
         _adamAdvancing = true;
         _adamTransitioning = true;
-        _adamLastGotoMs = performance.now(); // open 1s suppression window for error dialog
+        _adamLastGotoMs = performance.now(); // open 1s suppression window for error dialog (handleTrackChange also stamps this)
         _adamNavInternal = true;
         _adamPendingCI = ci;
         _adamPendingII = ii;
@@ -6744,17 +6724,15 @@ async function setup() {
         // track, which prevents MK's changeToMediaAtIndex from advancing the queue.
         _vlcMode = false;
 
-        // MPRIS pre-update: find target item in current MK queue by song ID.
+        // Publish metadata only after the target pipeline is ready in the item-change handler.
         const targetSongId = _sessionContainers[ci]?.items[ii];
-        const targetItem = targetSongId
-            ? (mk.queue?.items ?? []).find(it => _extractItemId(it) === targetSongId)
-            : null;
-        if (targetItem) sendMprisMetadata(targetItem);
 
-        // Safety valve: if NPIDF never fires (ctmi failed silently), reset NPIDF state after 6s.
-        // _adamAdvancing itself is released right after ctmi below, so this only cleans up
-        // the remaining NPIDF-tracking flags (_adamGotoTarget, _adamNavInternal, pending coords).
+        // Safety valve: this timeout only covers a missing MusicKit track event (ctmi failed silently). Once the event
+        // arrives, the pipeline's own readiness check owns the barrier. A valve left by an earlier goto cannot fire in
+        // the middle of this one: its callback compares its navigation revision with the current one and returns.
         _adamAdvancingTimer = setTimeout(() => {
+            if (navigationRevision !== _adamNavRevision || _adamGotoTarget === null) return;
+            ++_adamNavRevision;
             _adamGotoTarget = null;
             _adamGotoTargetId = null;
             _adamInGotoTransition = false;
@@ -6817,12 +6795,14 @@ async function setup() {
                 _adamGotoTarget = 0;
                 _adamGotoTargetId = targetSongId ?? null;
                 await mk.setQueue(desc).catch(() => {});
+                if (navigationRevision !== _adamNavRevision) return;
                 await mk.changeToMediaAtIndex(0).catch(() => {});
             } else if (songIdx >= 0 && songIds.length !== allIds.length) {
                 console.log('[Adam] _adamGoto mixed session — songs only, idx=' + songIdx + ' of ' + songIds.length);
                 _adamGotoTarget = songIdx;
                 _adamGotoTargetId = targetSongId ?? null;
                 await mk.setQueue({ songs: songIds }).catch(() => {});
+                if (navigationRevision !== _adamNavRevision) return;
                 await mk.changeToMediaAtIndex(songIdx).catch(() => {});
             } else {
                 const targetIdx = Math.max(0, Math.min(targetFlat, allIds.length - 1));
@@ -6836,14 +6816,17 @@ async function setup() {
                     ? { songs: allIds, startWith: { id: targetSongId } }
                     : { songs: allIds };
                 await mk.setQueue(sqDesc).catch(() => {});
+                if (navigationRevision !== _adamNavRevision) return;
                 await mk.play().catch(() => {});
             }
         }
 
-        // ctmi has been sent — release the advancing lock immediately so rapid prev/next
-        // clicks aren't swallowed. The NPIDF filter (_adamGotoTarget) and session-state
-        // tracking (_adamNavInternal, _adamPendingCI/II) continue independently.
-        _clearAdvancing();
+        if (navigationRevision !== _adamNavRevision) return;
+        _adamCommandRevision = navigationRevision;
+        if (_adamReadyRevision === navigationRevision) _clearAdvancing();
+
+        // Keep navigation locked until the target's pipeline is ready; queued skips
+        // otherwise detach its audio element while it is still being configured.
         _updateTransportButtons();
 
         // Show MK's native loading spinner on the MSE path. Not needed for VLC —
@@ -6855,8 +6838,10 @@ async function setup() {
     // manual=false → auto-advance (respects repeat-one: restarts same track)
     // manual=true  → explicit user skip (always advances past current track)
     async function _adamNext(manual = false) {
+        if (!manual && _adamInGotoTransition) return;
         const repeat = mk.repeatMode ?? 0; // 0=none, 1=one, 2=all
-        const ci = _sessionContainerIdx, ii = _sessionItemIdx;
+        const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0
+            ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
         const cur = _sessionContainers[ci];
 
         if (repeat === 1 && !manual) {
@@ -6896,7 +6881,8 @@ async function setup() {
     }
 
     async function _adamPrev() {
-        const ci = _sessionContainerIdx, ii = _sessionItemIdx;
+        const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0
+            ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
         if (ci < 0) return; // no container yet
         if (ii > 0) {
             // Previous item within the same container.
@@ -6950,25 +6936,50 @@ async function setup() {
             .catch(err => _ADAM_DEBUG && console.log(`[MK-DBG] ${label} → owned change failed:`, err?.message || err));
     }
 
-    // Normalise a descriptor's startWith.id to a catalog song ID.
-    // Library IDs arrive as "a.123456789" — strip the prefix — and fall back to the
-    // catalog ID the click handler pulled off the DOM when startWith carries an opaque
-    // library ID ("i.XXXX") that has no numeric form. Borrowed from the VLC path, which
-    // handled these shapes; the AAC path previously required a bare numeric ID and let
-    // every library-track descriptor fall through to MK.
+    async function _libraryAlbumGoto(desc, closeGate, fallback) {
+        const revision = _adamNavRevision;
+        const albumId = desc.albums[0];
+        const clickedId = _pendingExternalClickCatalogId;
+        clearTimeout(_externalPlayGateTimer);
+        _externalPlayGateTimer = setTimeout(closeGate, 20000);
+        const signal = AbortSignal.timeout(8000);
+        const cached = fetch(`${ENGINE}/api/v1/library/albums/${encodeURIComponent(albumId)}/tracks`, {
+            signal: AbortSignal.timeout(1000),
+        }).then(r => r.ok ? r.json() : null).catch(() => null);
+        let rejectTimeout;
+        const timeout = new Promise((_, reject) => { rejectTimeout = () => reject(signal.reason); });
+        signal.addEventListener('abort', rejectTimeout, { once: true });
+        let queue;
+        try {
+            queue = await Promise.race([timeout, cached.then(result => resolveAlbumQueue(mk, albumId, desc.startWith?.id,
+                path => _mkFetchAll(mk, path, {}, () => {}, true), { clickedId, cachedTracks: result?.tracks ?? [] }))]);
+        } catch (err) {
+            if (revision !== _adamNavRevision || !_allowCDNTransition) return;
+            console.warn('[Adam Album] queue resolution failed:', err.message);
+            clearTimeout(_externalPlayGateTimer);
+            _externalPlayGateTimer = setTimeout(closeGate, mk.playbackState === 2 ? 65000 : 45000);
+            try { return await fallback(); }
+            catch (error) { if (revision === _adamNavRevision) closeGate(); throw error; }
+        } finally {
+            signal.removeEventListener('abort', rejectTimeout);
+        }
+        if (revision !== _adamNavRevision || !_allowCDNTransition) return;
+        return _ownedGoto(queue.ids, queue.startId, 'album/catalog', closeGate);
+    }
+
+    // Map opaque library identifiers only using explicit catalog metadata.
     function _normalizeStartId(desc) {
         const raw = desc?.startWith?.id;
         if (!raw) return null;
-        const stripped = raw.startsWith('a.') ? raw.slice(2) : raw;
-        if (/^\d{6,}$/.test(stripped)) return stripped;
+        if (/^\d{6,}$/.test(raw)) return raw;
         // Opaque library ID ("i.XXXX") — resolve via queue items first (avoids needing DOM
         // data-id attribute, handles albums descriptor startWith without extra API calls).
         const qItems = mk?.queue?.items;
         if (qItems?.length) {
             for (const it of qItems) {
                 const lid = it?.id ?? it?.playParams?.id ?? it?.attributes?.playParams?.id;
-                if (lid === raw || lid === stripped) {
-                    const cid = it?.playParams?.catalogId ?? it?.attributes?.playParams?.catalogId;
+                if (lid === raw) {
+                    const cid = _extractItemId(it);
                     if (cid && /^\d{6,}$/.test(String(cid))) return String(cid);
                 }
             }
@@ -6991,7 +7002,6 @@ async function setup() {
     }
 
     // Grey out next/previous transport buttons when no track to go to.
-    // Uses aria-label heuristics covering both old and new Apple Music DOM shapes.
     function _updateTransportButtons() {
         const ci = _sessionContainerIdx, ii = _sessionItemIdx;
         const cur = _sessionContainers[ci];
@@ -7000,39 +7010,14 @@ async function setup() {
         const hasPrev = ci > 0 || ii > 0;
         const hasNext = repeat !== 0 || (cur && (ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length));
 
-        // Only target the transport skip buttons — not queue/up-next/menu buttons.
-        // Match: "skip to previous", "skip to next", "previous track", "next track", etc.
-        // Exclude: "up next" (queue panel), anything without "skip" or "track" in the label.
-        const allBtns = document.querySelectorAll(
-            '[data-testid*="skip-back"], [data-testid*="skip-forward"], [data-testid*="skip-previous"], [data-testid*="skip-next"], [data-testid*="transport-previous"], [data-testid*="transport-next"]'
-        );
-        for (const btn of allBtns) {
-            const tid = (btn.getAttribute('data-testid') || '').toLowerCase();
-            const isPrev = tid.includes('previous') || tid.includes('skip-back');
-            const isNext = tid.includes('next') || tid.includes('skip-forward');
-            if (isPrev) {
-                btn.style.opacity       = hasPrev ? '' : '0.35';
-                btn.style.pointerEvents = hasPrev ? '' : 'none';
-            } else if (isNext) {
-                btn.style.opacity       = hasNext ? '' : '0.35';
-                btn.style.pointerEvents = hasNext ? '' : 'none';
-            }
-        }
-
-        // Also match by aria-label but require "skip" to avoid hitting queue/up-next buttons.
-        const labelBtns = document.querySelectorAll('[aria-label*="skip" i], [aria-label*="previous track" i], [aria-label*="next track" i]');
-        for (const btn of labelBtns) {
-            const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-            if (label.includes('up next')) continue; // queue panel — skip
-            const isPrev = label.includes('previous') || label.includes('back');
-            const isNext = label.includes('next') || label.includes('forward');
-            if (isPrev) {
-                btn.style.opacity       = hasPrev ? '' : '0.35';
-                btn.style.pointerEvents = hasPrev ? '' : 'none';
-            } else if (isNext) {
-                btn.style.opacity       = hasNext ? '' : '0.35';
-                btn.style.pointerEvents = hasNext ? '' : 'none';
-            }
+        // The transport skip controls, found by element and not by their translated labels (see transport-skip.js).
+        // Queue and menu buttons are neither, so they are left alone.
+        for (const el of document.querySelectorAll(_SKIP_SELECTOR)) {
+            const direction = _skipDirection(el);
+            if (!direction) continue;
+            const enabled = direction === 'previous' ? hasPrev : hasNext;
+            el.style.opacity       = enabled ? '' : '0.35';
+            el.style.pointerEvents = enabled ? '' : 'none';
         }
     }
 
@@ -7087,6 +7072,7 @@ async function setup() {
         // jumping: on fresh track starts _vlcPosMs is 0/stale until VLC reports
         // its first tick, which causes the seek bar to visibly skip ahead.
         const seeked = isResume && status === 'Playing' && _vlcPosMs > 0;
+        _rendererMprisStatus = status;
         window.adamBridge?.mprisUpdate?.({ status, position: _mprisPosMs() * 1000, seeked });
     }
 
@@ -7113,12 +7099,17 @@ async function setup() {
             if (mk.nowPlayingItem) sendMprisMetadata(mk.nowPlayingItem);
             _pushMiniState();
             const playing = mk.playbackState === window.MusicKit?.PlaybackStates?.playing;
-            window.adamBridge?.mprisUpdate?.({ status: playing ? 'Playing' : 'Paused', position: _mprisPosMs() * 1000 });
+            sendMprisStatus(playing ? 'Playing' : 'Paused');
         } catch (_) {}
     });
 
     window.adamBridge?.onMprisCmd?.((cmd) => {
         if (cmd && typeof cmd === 'object') {
+            if ((cmd.type === 'seek' && !Number.isFinite(cmd.deltaMs)) ||
+                (cmd.type === 'setPosition' && !Number.isFinite(cmd.ms)) ||
+                (cmd.type === 'setVolume' && !Number.isFinite(cmd.value))) {
+                return; // a NaN would reach seekToTime / volume, which throw or mute
+            }
             if (cmd.type === 'seek') {
                 // MPRIS Seek is a relative delta in µs; deltaMs is already in ms.
                 const targetMs = Math.max(0, _mprisPosMs() + cmd.deltaMs);
@@ -7152,6 +7143,13 @@ async function setup() {
             }
             return;
         }
+        // After a memory-maintenance reload the queue is gone until the Resume chip is used: let a
+        // media key or the tray's Play do that, so the reload never costs a keystroke.
+        const _wantsPlay = cmd === 'play' || (cmd === 'playpause' && mk.playbackState !== window.MusicKit?.PlaybackStates?.playing);
+        if (_wantsPlay) {
+            const chip = document.getElementById('adam-resume-chip');
+            if (chip?.dataset.keep === '1') { chip.querySelector('button')?.click(); return; }
+        }
         switch (cmd) {
             case 'play':      mk.play().catch(() => {}); break;
             case 'pause':     mk.pause(); break;
@@ -7175,8 +7173,7 @@ async function setup() {
 
     // Stable ID from any MusicKit MediaItem regardless of whether the item came
     // from the catalog, library, or a queue insertion (each uses a different path).
-    const _qId = (item) =>
-        item?.id ?? item?.playParams?.id ?? item?.attributes?.playParams?.id ?? null;
+    const _qId = _extractItemId;
 
     // ── Track-row play button interceptor ────────────────────────────────────────
     // Fetch playlist tracks from the engine cache (DB → live Apple API fallback).
@@ -7238,6 +7235,7 @@ async function setup() {
             //      MK calls pause() (sets _msePaused=true) then play() during its track-change
             //      sequence; the proxy returns a never-resolving Promise → MK hangs forever.
             // Fixes mirror the VLC path: delete load/play overrides, clear _ourBlobUrl, open gate.
+            _cancelNavigation();
             if (_allowCDNTransition) return; // gate already open from a previous click
             const _aacMkAudio = getMKAudio();
             if (_aacMkAudio) {
@@ -7349,6 +7347,10 @@ async function setup() {
             // ── Instrument mk.setQueue / changeToMediaAtIndex for diagnostics ─────
             // Passthrough wrappers: log what MK's own click handler calls during the
             // gate window. Matches the VLC path's approach so we can compare logs.
+            // A wrapper left by an earlier click (the gate can be closed elsewhere without restoring) is removed
+            // BEFORE the originals are captured; captured afterwards, the old wrapper would be saved as the
+            // original and then put back for good when this click's gate closes.
+            if (_savedAacApiRestore) _savedAacApiRestore();
             const _aacMkApiSaved = {
                 setQueue: mk.setQueue,
                 changeToMediaAtIndex: mk.changeToMediaAtIndex,
@@ -7358,7 +7360,6 @@ async function setup() {
                 mk.changeToMediaAtIndex = _aacMkApiSaved.changeToMediaAtIndex;
                 _savedAacApiRestore = null;
             };
-            if (_savedAacApiRestore) _savedAacApiRestore(); // clear any leftover from previous click
             _savedAacApiRestore = _aacRestoreApi;
             const _aacCloseGate = () => {
                 if (_externalPlayGateTimer) { clearTimeout(_externalPlayGateTimer); _externalPlayGateTimer = null; }
@@ -7423,80 +7424,9 @@ async function setup() {
                     });
                 }
 
-                // Intercept library album descriptors — serve from local DB (instantaneous).
-                if (desc?.albums?.length === 1 && typeof desc.albums[0] === 'string' && desc.albums[0].startsWith('l.')) {
-                    const albumId = desc.albums[0];
-                    const startWithLid = desc.startWith?.id ?? null;
-                    if (_ADAM_DEBUG) console.log('[MK-DBG AAC] albums → querying local cache for ' + albumId);
-                    const fetchPromise = fetch(`${ENGINE}/api/v1/library/albums/${encodeURIComponent(albumId)}/tracks`)
-                        .then(r => r.ok ? r.json() : null).catch(() => null);
-                    return Promise.race([fetchPromise, new Promise(res => setTimeout(() => res(null), 3000))]).then(result => {
-                        const tracks = result?.tracks || [];
-                        const catalogIds = tracks.map(t => t.cid).filter(id => id && /^\d{6,}$/.test(id));
-                        if (catalogIds.length > 0) {
-                            if (_ADAM_DEBUG) console.log('[MK-DBG AAC] albums → local cache: ' + catalogIds.length + ' tracks');
-                            const startCid = startWithLid
-                                ? (tracks.find(t => t.lid === startWithLid) || {}).cid
-                                : (_pendingExternalClickCatalogId || null);
-                            return _aacOwnedGoto(catalogIds, startCid, 'albums/local');
-                        }
-                        // Cache cold — fetch album tracks directly via MK's REST API.
-                        // This is a simple REST call (no playback state machine) — same as
-                        // Android's queryItemsFromAlbum(albumId) which hits SVMediaLibrary or falls
-                        // back to a direct /v1/me/library/albums/{id}/tracks fetch.
-                        // Avoids the 30-40s delay of setQueue({albums:[...]}) when playbackState=2.
-                        if (_ADAM_DEBUG) console.log('[MK-DBG AAC] albums → cache cold, fetching tracks via MK REST');
-                        if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-                        _externalPlayGateTimer = setTimeout(() => { if (_ADAM_DEBUG) console.log('[Adam click] AAC CDN gate reset (safety timeout)'); _aacCloseGate(); }, 20000);
-
-                        const mkInst = window.MusicKit?.getInstance?.();
-                        const directFetch = mkInst
-                            ? mkInst.api.music(`/v1/me/library/albums/${encodeURIComponent(albumId)}/tracks`, { limit: 100 })
-                                .then(res => res?.data?.data || []).catch(() => [])
-                            : Promise.resolve([]);
-
-                        return directFetch.then(items => {
-                            const directIds = items.map(item => {
-                                const pp = item?.attributes?.playParams;
-                                return pp?.catalogId || (pp?.isLibrary ? null : pp?.id) || null;
-                            }).filter(id => id && /^\d{6,}$/.test(id));
-
-                            if (directIds.length > 0) {
-                                if (_ADAM_DEBUG) console.log('[MK-DBG AAC] albums → REST fetch: ' + directIds.length + ' tracks (store for next time)');
-                                // Cache the result in engine DB so next click is instant
-                                const cacheTracks = items.map(item => ({
-                                    id: item.id,
-                                    attributes: item.attributes,
-                                    relationships: item.relationships || {}
-                                }));
-                                fetch(`${ENGINE}/api/v1/library/ingest`, {
-                                    method: 'POST', headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify({ songs: cacheTracks, albums: [], playlists: {}, playlistTracks: {} })
-                                }).catch(() => {});
-
-                                const startCid = startWithLid
-                                    ? (() => {
-                                        const match = items.find(item => item.id === startWithLid);
-                                        const pp = match?.attributes?.playParams;
-                                        return pp?.catalogId || (pp?.isLibrary ? null : pp?.id) || null;
-                                    })()
-                                    : (_pendingExternalClickCatalogId || null);
-                                return _aacOwnedGoto(directIds, startCid, 'albums/REST');
-                            }
-
-                            // REST also empty (no auth yet) — last resort: Apple's slow setQueue path
-                            const _coldTimeout = (mk.playbackState === 2) ? 65000 : 45000;
-                            if (_ADAM_DEBUG) console.log('[MK-DBG AAC] albums → REST empty, last-resort Apple setQueue (timeout=' + _coldTimeout / 1000 + 's)');
-                            if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-                            _externalPlayGateTimer = setTimeout(() => { if (_ADAM_DEBUG) console.log('[Adam click] AAC CDN gate reset (safety timeout after setQueue)'); _aacCloseGate(); }, _coldTimeout);
-                            const p = _aacMkApiSaved.setQueue.apply(mk, a);
-                            if (p?.then) p.then(
-                                () => _ADAM_DEBUG && console.log('[MK-DBG AAC] setQueue resolved'),
-                                err => { if (_ADAM_DEBUG) console.log('[MK-DBG AAC] setQueue rejected:', err?.message || err); _aacCloseGate(); }
-                            );
-                            return p;
-                        });
-                    });
+                if (desc?.albums?.length === 1 && desc.albums[0]?.startsWith('l.')) {
+                    const original = _aacMkApiSaved.setQueue;
+                    return _libraryAlbumGoto(desc, _aacCloseGate, () => original.apply(mk, a));
                 }
 
                 // Context-queue descriptor with a concrete startWith.id (catalog song ID):
@@ -7675,6 +7605,7 @@ async function setup() {
                 console.log('[Adam VLC-GATE] MV click-action — skipping interceptor, allowing navigation');
                 return;
             }
+            _cancelNavigation();
             if (_mkApiSaved) return;
             // MK's setQueue reuses the existing mkAudio element. It calls:
             //   mkAudio.src = ''  → fine
@@ -7785,12 +7716,17 @@ async function setup() {
                 // If the target startWith item is already in mk.queue.items, redirect to
                 // changeToMediaAtIndex which fires NPIDF synchronously with no network fetch.
                 const desc = a[0];
+                if (desc?.albums?.length === 1 && desc.albums[0]?.startsWith('l.')) {
+                    const original = _mkApiSaved.setQueue;
+                    return _libraryAlbumGoto(desc, () => _closeCDNGate(mk), () => original.apply(mk, a));
+                }
+
                 if (desc?.playlists && desc?.startWith?.id) {
                     const targetId = desc.startWith.id;
                     // Library song IDs carry an "a." or "i." prefix. "a." is a library song ID
                     // with a numeric part; "i." is an opaque library item ID (no numeric form).
                     // Both resolve via the playlist track cache (lid→cid mapping).
-                    const isLibraryTrack = targetId.startsWith('a.') || targetId.startsWith('i.');
+                    const isLibraryTrack = typeof targetId === 'string' && (targetId.startsWith('a.') || targetId.startsWith('i.'));
                     if (isLibraryTrack) {
                         const startWithLid = targetId;
                         // Pre-computed numeric catalog ID from DOM extraction or "a." prefix strip.
@@ -8063,8 +7999,29 @@ async function setup() {
         }
     });
 
+    // True for the whole lifetime of one NPIDF handler run (including its own internal polling for a
+    // settled item, well before handleTrackChange sets _currentAssetId). The playbackStateDidChange
+    // fallback below only has _currentAssetId to tell a real-but-slow NPIDF from a missing one; without
+    // this flag it mistakes "still processing" for "never fired" and calls handleTrackChange a second
+    // time for the same track, opening a duplicate engine session (confirmed from a hardware log: two
+    // concurrent /api/v1/audio GETs for the same asset ~1s apart).
+    let _npidfInFlight = false;
+
+    let trackEventRevision = 0;
+    let trackChangePending = Promise.resolve(true);
     mk.addEventListener('nowPlayingItemDidChange', async () => {
+        const eventRevision = ++trackEventRevision;
+        const navigationRevision = _adamNavRevision;
+        const externalPlay = _allowCDNTransition;
         console.log('[NPIDF] fired item=' + (mk.nowPlayingItem?.attributes?.name || 'null') + ' allowCDN=' + _allowCDNTransition + ' adamGotoTarget=' + _adamGotoTarget);
+        _npidfInFlight = true;
+        try {
+            await _npidfHandler(eventRevision, navigationRevision, externalPlay);
+        } finally {
+            _npidfInFlight = false;
+        }
+    });
+    async function _npidfHandler(eventRevision, navigationRevision, externalPlay) {
         // During a controlled _adamGoto transition, filter out spurious NPIDFs.
         // setQueue fires a null NPIDF (item === null) that must be fully suppressed —
         // if we let it through, _clearAdvancing() releases the lock early and
@@ -8105,13 +8062,11 @@ async function setup() {
                 }
                 return;
             }
-            // Target track arrived (or target ID indeterminate) — clear filter and cancel safety timer.
+            // Do not allow the missing-event watchdog to tear down an opening decoder.
+            clearTimeout(_adamAdvancingTimer);
+            _adamAdvancingTimer = null;
             _adamGotoTarget = null; _adamGotoTargetId = null; _adamInGotoTransition = false; _adamTransitioning = false;
-            clearTimeout(_adamAdvancingTimer); _adamAdvancingTimer = null;
         }
-        // Confirm the track change and release any residual advance lock.
-        // (_adamAdvancing is normally already false — released right after ctmi in _adamGoto.)
-        _clearAdvancing();
         // MK briefly fires null during queue transitions. Poll up to 250 ms for the
         // item to settle so handleTrackChange always sees a real item, and MPRIS
         // never gets a spurious Stopped between tracks.
@@ -8119,6 +8074,7 @@ async function setup() {
         if (!item) {
             for (let i = 0; i < 5; i++) {
                 await new Promise(r => setTimeout(r, 50));
+                if (eventRevision !== trackEventRevision) return;
                 item = mk.nowPlayingItem;
                 if (item) break;
             }
@@ -8223,7 +8179,26 @@ async function setup() {
                 }
             }
         }
-        handleTrackChange(mk);
+        // Duplicate notifications (including library/favorite refreshes) must not restart the decoder.
+        if (wasInternal || externalPlay || _extractItemId(item) !== _currentAssetId) trackChangePending = handleTrackChange(mk);
+        const ready = await trackChangePending;
+        if (eventRevision !== trackEventRevision) return;
+        if (ready === false) {
+            // A failed target cannot settle MusicKit's command; release queued user skips now.
+            if (navigationRevision === _adamNavRevision) ++_adamNavRevision;
+            _clearAdvancing();
+            _updateTransportButtons();
+            sendMprisStatus('Stopped');
+            return;
+        }
+        _adamReadyRevision = navigationRevision;
+        if (_adamCommandRevision === navigationRevision) _clearAdvancing();
+        else if (_adamAdvancing && navigationRevision === _adamNavRevision) {
+            // The decoder is ready even if MusicKit's intercepted command is still pending.
+            _adamAdvancingTimer ??= setTimeout(() => {
+                if (navigationRevision === _adamNavRevision) _clearAdvancing();
+            }, 6000);
+        }
         _updateTransportButtons();
         // Signal queue context to the prefetch scheduler.
         window._adamSmartCache?.onTrackChange(mk);
@@ -8234,7 +8209,7 @@ async function setup() {
         } else {
             sendMprisStatus('Stopped');
         }
-    });
+    }
 
     let trackFallbackTimer;
     mk.addEventListener('playbackStateDidChange', () => {
@@ -8248,8 +8223,9 @@ async function setup() {
         if (mk.playbackState === PS?.loading || mk.playbackState === PS?.playing) {
             trackFallbackTimer = setTimeout(() => {
                 const item = mk.nowPlayingItem;
-                const id = item?.playParams?.catalogId ?? item?.attributes?.playParams?.catalogId ?? item?.id;
+                const id = _extractItemId(item);
                 if (!id || String(id) === String(_currentAssetId) || String(id) === String(_directPlayAdamId)) return;
+                if (_npidfInFlight) return; // a real NPIDF is already being processed for this change — not missing, just slow
                 if (item === _htcSkippedItem) return; // handleTrackChange already declined it
                 if (mk.playbackState !== PS?.loading && mk.playbackState !== PS?.playing) return;
                 console.warn('[Adam Engine] recovering missing track-change event');
@@ -8326,7 +8302,7 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
     let portaled = null;
 
     function positionPortal(el) {
-        const bar = document.querySelector('[class*="search-input-wrapper"]');
+        const bar = document.querySelector('.search-input-wrapper');
         if (!bar) return;
         const r = bar.getBoundingClientRect();
         el.style.setProperty('position', 'fixed', 'important');
@@ -8347,7 +8323,7 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
     // Try to portal whatever suggestions exist inside the wrapper right now.
     // Returns true if portaled, false if not found yet.
     function tryScan() {
-        const bar = document.querySelector('[class*="search-input-wrapper"]');
+        const bar = document.querySelector('.search-input-wrapper');
         if (!bar) return false;
         const sugg = bar.querySelector('[class*="search-suggestions"]');
         if (!sugg) return false;
@@ -8362,7 +8338,7 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
                 if (node.nodeType !== 1) continue;
                 const sugg = node.matches('[class*="search-suggestions"]') ? node
                     : node.querySelector('[class*="search-suggestions"]');
-                if (sugg && sugg.closest('[class*="search-input-wrapper"]')) {
+                if (sugg && sugg.closest('.search-input-wrapper')) {
                     doPortal(sugg);
                     return;
                 }
@@ -8399,7 +8375,7 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
     // Attach to the search field now, and re-attach after SPA navigations
     function attachToSearchInput() {
         wireSearchInput(document.querySelector(
-            '#search-input__text-field, [class*="search-input__text-field"]'
+            '#search-input__text-field, .search-input__text-field'
         ));
     }
 
@@ -8666,8 +8642,13 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
     // the viewport that is not a card, shelf, header cover or player art.
     function markPageArt() {
         const vw = innerWidth, vh = innerHeight;
-        for (const el of document.querySelectorAll('.artwork-component:not([data-adam-page-art])')) {
-            if (el.closest('[class*="lockup"], [class*="shelf"], nav, [class*="player"], [class*="lcd"], [class*="artwork__main"], [class*="artist-header"]')) continue;
+        // Runs on every frame the page changes; a grid page has hundreds of artworks. Ones
+        // inside a lockup, shelf, nav or player never qualify, so mark them once and skip them.
+        for (const el of document.querySelectorAll('.artwork-component:not([data-adam-page-art]):not([data-adam-art-skip])')) {
+            if (el.closest('[class*="lockup"], [class*="shelf"], nav, [class*="player"], [class*="lcd"], [class*="artwork__main"], [class*="artist-header"]')) {
+                el.setAttribute('data-adam-art-skip', '');
+                continue;
+            }
             const r = el.getBoundingClientRect();
             if (r.width >= vw * 0.6 && r.height >= vh * 0.6) el.setAttribute('data-adam-page-art', '');
         }
@@ -8891,79 +8872,6 @@ window.adamGetQueueInfo = function () {
 (function setupEngineSettings() {
     if (!window.adamBridge) return;
 
-    const FF = 'font-family:-apple-system,SF Pro Text,system-ui,sans-serif;';
-
-    function dot(ok) {
-        const d = document.createElement('span');
-        d.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;` +
-            `flex-shrink:0;background:${ok ? '#34c759' : '#ff3b30'};`;
-        return d;
-    }
-
-    function makeSection(title) {
-        const wrap = document.createElement('div');
-        wrap.style.cssText = 'margin-top:28px;';
-        const h = document.createElement('h2');
-        h.textContent = title;
-        h.style.cssText = FF + 'font-size:11px;font-weight:600;text-transform:uppercase;' +
-            'letter-spacing:0.07em;color:rgba(255,255,255,0.38);margin:0 0 7px;padding-left:2px;';
-        const body = document.createElement('div');
-        body.style.cssText = 'background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.1);' +
-            'border-radius:12px;padding:0 14px;';
-        wrap.appendChild(h);
-        wrap.appendChild(body);
-        return { wrap, body };
-    }
-
-    function makeRow(label, val, subtitle, isLast) {
-        const r = document.createElement('div');
-        r.style.cssText = 'display:flex;align-items:center;padding:12px 0;' +
-            (isLast ? '' : 'border-bottom:0.5px solid rgba(255,255,255,0.07);');
-        const lbl = document.createElement('div');
-        lbl.style.cssText = 'flex:1;';
-        const m = document.createElement('div');
-        m.style.cssText = FF + 'font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;';
-        m.textContent = label;
-        lbl.appendChild(m);
-        if (subtitle) {
-            const s = document.createElement('div');
-            s.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.36);margin-top:2px;line-height:1.4;';
-            s.textContent = subtitle;
-            lbl.appendChild(s);
-        }
-        r.appendChild(lbl);
-        r.appendChild(val);
-        return r;
-    }
-
-    function statusVal(text, ok) {
-        const v = document.createElement('div');
-        v.style.cssText = FF + 'display:flex;align-items:center;gap:6px;font-size:13px;color:rgba(255,255,255,0.5);';
-        if (ok !== undefined) v.appendChild(dot(ok));
-        v.appendChild(document.createTextNode(text));
-        return v;
-    }
-
-    function makeBtn(text) {
-        const b = document.createElement('button');
-        b.textContent = text;
-        b.style.cssText = FF + 'padding:6px 14px;border-radius:8px;border:none;font-size:13px;' +
-            'cursor:pointer;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.88);white-space:nowrap;' +
-            'transition:background 0.15s;';
-        b.onmouseenter = () => { b.style.background = 'rgba(255,255,255,0.2)'; };
-        b.onmouseleave = () => { b.style.background = 'rgba(255,255,255,0.12)'; };
-        return b;
-    }
-
-    function makeInput(type, placeholder) {
-        const inp = document.createElement('input');
-        inp.type = type; inp.placeholder = placeholder;
-        inp.style.cssText = FF + 'width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;' +
-            'border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);' +
-            'background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;';
-        return inp;
-    }
-
     async function fetchDRM() {
         const r = await fetch(`${ENGINE}/api/v1/drm/status`);
         return r.json();
@@ -8975,12 +8883,10 @@ window.adamGetQueueInfo = function () {
         const drmState = drm?.state ?? drm ?? {};
         const managerOk = drmState?.manager === 'ready';
         const processOk = drmState?.process === 'running';
-        const fairplayOk = drmState?.fairplay === 'ready';
-        const cbcsOk = drm?.capabilities?.cbcs === true;
         // "Signed in" means the user completed the engine login (email+password) and
         // FairPlay/ALAC is ready. A web-session MUT alone gives AAC but is not an
         // explicit engine login — don't show "Signed in" for that.
-        const isSignedIn = cbcsOk || fairplayOk;
+        const isSignedIn = _losslessReady(drm);
 
         function renderState() {
             body.innerHTML = '';
@@ -9059,10 +8965,15 @@ window.adamGetQueueInfo = function () {
 
         async function runSignOut(scope, button, busyText) {
             button.disabled = true; button.textContent = busyText;
-            const res = await signOutFlow({
-                engine: ENGINE, scope,
-                clearCredentials: window.adamBridge?.drmClearCredentials,
-            });
+            let res;
+            try {
+                res = await signOutFlow({
+                    engine: ENGINE, scope,
+                    clearCredentials: window.adamBridge?.drmClearCredentials,
+                });
+            } catch (e) {
+                res = { message: `Could not sign out: ${e?.message || e}` };
+            }
             if (res.message) _accountNote = { text: res.message, error: true };
             else if (res.note) _accountNote = { text: res.note, error: false };
             onRefresh();
@@ -9139,53 +9050,24 @@ window.adamGetQueueInfo = function () {
         const dlg = document.getElementById('adam-settings-dialog');
         if (!dlg?.open) return;
         dlg.classList.replace('adam-opening', 'adam-closing') || dlg.classList.add('adam-closing');
-        dlg.addEventListener('animationend', () => { dlg.classList.remove('adam-closing'); dlg.close(); }, { once: true });
+        // 'animationend' can be missed (the page hidden mid-animation, the animation cancelled), which left the dialog
+        // open and stuck in its closing state: a timer closes it regardless, once.
+        let closed = false;
+        const finish = () => {
+            if (closed) return;
+            closed = true;
+            clearTimeout(fallback);
+            dlg.removeEventListener('animationend', onEnd);
+            dlg.classList.remove('adam-closing');
+            if (dlg.open) dlg.close();
+        };
+        // The event also bubbles up from animated children: only the dialog's own closing animation counts.
+        const onEnd = (e) => { if (e.target === dlg) finish(); };
+        const fallback = setTimeout(finish, 400);
+        dlg.addEventListener('animationend', onEnd);
     }
 
     // ── Shared helpers lifted to IIFE level (used by section builders) ───────
-
-    function _adamMiniBtn(onClick) {
-        const b = document.createElement('button');
-        b.innerHTML = _svgReset;
-        b.title = 'Reset to default';
-        b.style.cssText = FF + 'width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;' +
-            'background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;' +
-            'color:rgba(255,255,255,0.35);cursor:pointer;transition:all 0.15s;';
-        b.onmouseenter = () => { b.style.background = 'rgba(255,255,255,0.12)'; b.style.color = 'rgba(255,255,255,0.7)'; };
-        b.onmouseleave = () => { b.style.background = 'rgba(255,255,255,0.06)'; b.style.color = 'rgba(255,255,255,0.35)'; };
-        b.onclick = onClick;
-        return b;
-    }
-
-    function _adamIOSToggle(on, onChange) {
-        let _on = !!on;
-        const track = document.createElement('div');
-        track.style.cssText = 'position:relative;width:34px;height:20px;border-radius:10px;' +
-            'background:' + (_on ? '#fc3c44' : 'rgba(255,255,255,0.2)') + ';' +
-            'cursor:pointer;flex-shrink:0;transition:background 0.2s;box-sizing:border-box;';
-        const thumb = document.createElement('div');
-        thumb.style.cssText = 'position:absolute;top:2px;left:' + (_on ? '16px' : '2px') + ';' +
-            'width:16px;height:16px;border-radius:50%;background:#fff;' +
-            'box-shadow:0 1px 3px rgba(0,0,0,0.4);' +
-            'transition:left 0.22s cubic-bezier(0.34,1.4,0.64,1);';
-        track.appendChild(thumb);
-        track.addEventListener('click', () => {
-            _on = !_on;
-            track.style.background = _on ? '#fc3c44' : 'rgba(255,255,255,0.2)';
-            thumb.style.left = _on ? '16px' : '2px';
-            onChange(_on);
-        });
-        // Expose _cb shim so callers can read/set checked state.
-        track._cb = {
-            get checked() { return _on; },
-            set checked(v) {
-                _on = !!v;
-                track.style.background = _on ? '#fc3c44' : 'rgba(255,255,255,0.2)';
-                thumb.style.left = _on ? '16px' : '2px';
-            },
-        };
-        return track;
-    }
 
     function _adamMakeQualityDropdown(prefKey, prefs, qualityOpts, onChange) {
         const saved = prefs[prefKey] ?? 'lossless';
@@ -9213,7 +9095,8 @@ window.adamGetQueueInfo = function () {
             });
             if (save) {
                 window.adamBridge?.setTweak(prefKey, value);
-                if (prefKey === 'streaming-quality') _streamingQuality = value;
+                if (prefKey === 'streaming-quality') { _streamingQuality = value; _syncQualityFlags(); }
+                if (prefKey === 'dl-quality') _downloadsQuality = value;
                 onChange?.(value);
             }
         }
@@ -9249,376 +9132,6 @@ window.adamGetQueueInfo = function () {
         return { wrap, setValue: v => setOption(v, false) };
     }
 
-    function _adamCssColorToHex(str) {
-        if (/^#[0-9a-fA-F]{6}$/.test(str)) return str;
-        const m = str.match(/hsla?\((\d+),\s*([\d.]+)%,\s*([\d.]+)%/);
-        if (!m) return '#336699';
-        const h=+m[1]/360, s=+m[2]/100, l=+m[3]/100, a=s*Math.min(l,1-l);
-        const f=n=>{const k=(n+h*12)%12;return l-a*Math.max(-1,Math.min(k-3,9-k,1));};
-        return '#'+[f(0),f(8),f(4)].map(x=>Math.round(x*255).toString(16).padStart(2,'0')).join('');
-    }
-
-    // Windows blur theme: a per-window host-backdrop Gaussian, with every control persisted by the main process.
-    function _adamRenderAcrylicControls(container, info) {
-        container.innerHTML = '';
-        const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
-        const cur = { ...info };
-        const send = patch => { Object.assign(cur, patch); window.adamBridge.setAcrylic(patch); };
-        const selectCss = FF + 'min-width:150px;padding:5px 8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);' +
-            'background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.88);font-size:13px;outline:none;color-scheme:dark;';
-        function select(labels, keys, value, onChange) {
-            const el = document.createElement('select');
-            el.style.cssText = selectCss;
-            keys.forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = labels[k]; el.appendChild(o); });
-            el.value = value;
-            el.onchange = () => onChange(el.value);
-            return el;
-        }
-        function slider(value, onChange, { min = 0, max = 1, step = 0.01, format = v => Number(v).toFixed(2) } = {}) {
-            const val = document.createElement('span');
-            val.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:52px;text-align:right;';
-            const sl = document.createElement('input');
-            sl.type = 'range'; sl.min = min; sl.max = max; sl.step = step;
-            sl.style.cssText = 'width:150px;accent-color:#fc3c44;margin:0 10px;';
-            const show = v => { sl.value = v; val.textContent = format(+v); };
-            sl.oninput = () => { val.textContent = format(+sl.value); onChange(+sl.value); };
-            show(value);
-            const wrap = document.createElement('div');
-            wrap.style.cssText = 'display:flex;align-items:center;';
-            wrap.appendChild(sl); wrap.appendChild(val);
-            wrap.set = show;
-            return wrap;
-        }
-        const themeSel = select(THEME_LABELS, Object.keys(THEME_LABELS), cur.theme, v => send({ theme: v }));
-        const color = document.createElement('input');
-        color.type = 'color'; color.value = cur.tintColor;
-        color.style.cssText = 'width:44px;height:26px;padding:0;border:0.5px solid rgba(255,255,255,0.2);border-radius:6px;background:none;cursor:pointer;';
-        color.oninput = () => send({ tintColor: color.value });
-        const blurSl = slider(cur.blurRadius, v => send({ blurRadius: v }), {
-            format: v => `${(30 * Math.pow(v, 1.25)).toFixed(1)} px`,
-        });
-        const saturationSl = slider(cur.saturation, v => send({ saturation: v }), { max: 2, step: 0.05, format: v => `${v.toFixed(2)}×` });
-        const noiseSl = slider(cur.noise, v => send({ noise: v }), { max: 0.1, step: 0.002, format: v => `${(v * 100).toFixed(1)}%` });
-        const tintSl = slider(cur.tintOpacity, v => send({ tintOpacity: v }));
-        const lumSl = slider(cur.lumOpacity, v => send({ lumOpacity: v }));
-        container.appendChild(makeRow('Blur radius', blurSl, 'Gaussian radius follows a gentle curve; zero leaves the backdrop clear', false));
-        container.appendChild(makeRow('Saturation', saturationSl, 'Color intensity of the blurred host backdrop', false));
-        container.appendChild(makeRow('Noise', noiseSl, 'Fine grain on the glass; fades with the blur', false));
-        container.appendChild(makeRow('Theme', themeSel, 'Light or dark luminosity tint; System follows Windows', false));
-        container.appendChild(makeRow('Tint color', color, null, false));
-        container.appendChild(makeRow('Tint opacity', tintSl, 'Colour laid over the material', false));
-        container.appendChild(makeRow('Luminosity opacity', lumSl, 'Theme-coloured layer under the tint; 1 hides the material', false));
-        const reset = makeBtn('Reset');
-        reset.style.cssText += 'margin:10px 0;display:block;';
-        reset.onclick = async () => {
-            const d = await window.adamBridge.setAcrylic({ ...info.defaults });
-            if (!d) return;
-            Object.assign(cur, d);
-            themeSel.value = d.theme; color.value = d.tintColor;
-            blurSl.set(d.blurRadius); saturationSl.set(d.saturation); noiseSl.set(d.noise);
-            tintSl.set(d.tintOpacity); lumSl.set(d.lumOpacity);
-        };
-        container.appendChild(reset);
-    }
-
-    function _adamRenderPaletteEditor(container, thInfo, st) {
-        container.innerHTML = '';
-        const pal = st.curPalette || thInfo.defaultPalette || {};
-        const paletteKeys = [
-            { key: 'bgColor', label: 'Background' },
-            { key: 'accent', label: 'Accent' },
-            { key: 'navBg', label: 'Sidebar' },
-            { key: 'navBorder', label: 'Border' },
-            { key: 'accentActive', label: 'Active' },
-        ];
-        const grid = document.createElement('div');
-        grid.style.cssText = 'display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);';
-        paletteKeys.forEach(({ key, label }) => {
-            const cell = document.createElement('div');
-            cell.style.cssText = 'display:flex;flex-direction:column;align-items:stretch;gap:4px;';
-            const swatchWrap = document.createElement('div');
-            swatchWrap.style.cssText = `height:30px;border-radius:6px;background:${pal[key]||'#333'};border:1px solid rgba(255,255,255,0.1);position:relative;overflow:hidden;cursor:pointer;`;
-            const picker = document.createElement('input');
-            picker.type = 'color';
-            picker.value = _adamCssColorToHex(pal[key] || '#336699');
-            picker.style.cssText = 'position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;';
-            picker.oninput = () => {
-                pal[key] = picker.value;
-                swatchWrap.style.background = picker.value;
-                st.curPalette = { ...pal };
-                window.adamBridge.setThemePalette(key, picker.value);
-            };
-            swatchWrap.appendChild(picker);
-            const lbl = document.createElement('div');
-            lbl.style.cssText = FF+'font-size:10px;color:rgba(255,255,255,0.4);text-align:center;';
-            lbl.textContent = label;
-            cell.appendChild(swatchWrap);
-            cell.appendChild(lbl);
-            grid.appendChild(cell);
-        });
-        container.appendChild(grid);
-        const resetBtn = makeBtn('Reset to Apple Music');
-        resetBtn.style.cssText += 'margin:10px 0;display:block;';
-        resetBtn.onclick = async () => {
-            const newPal = await window.adamBridge.resetThemePalette();
-            if (newPal) { st.curPalette = newPal; _adamRenderPaletteEditor(container, thInfo, st); }
-        };
-        container.appendChild(resetBtn);
-        const presH = document.createElement('div');
-        presH.style.cssText = FF+'font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.4);margin:12px 0 6px;';
-        presH.textContent = 'Presets';
-        container.appendChild(presH);
-        const presetList = document.createElement('div');
-        presetList.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;min-height:24px;margin-bottom:10px;';
-        function renderPresets() {
-            presetList.innerHTML = '';
-            if (!st.thPresets.length) {
-                const none = document.createElement('span');
-                none.style.cssText = FF+'font-size:12px;color:rgba(255,255,255,0.25);';
-                none.textContent = 'No saved presets';
-                presetList.appendChild(none);
-                return;
-            }
-            st.thPresets.forEach(({ name, builtin }) => {
-                const chip = document.createElement('div');
-                chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin?'rgba(252,60,68,0.18)':'rgba(255,255,255,0.1)'};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin?'border:1px solid rgba(252,60,68,0.35);':''}`;
-                const cl = document.createElement('span');
-                cl.style.cssText = FF+'font-size:12px;color:rgba(255,255,255,0.8);cursor:pointer;';
-                cl.textContent = name;
-                cl.onclick = () => {
-                    const pr = st.thPresets.find(x => x.name === name);
-                    if (pr) { st.curPalette = pr.palette; window.adamBridge.applyThemePreset(name); _adamRenderPaletteEditor(container, thInfo, st); }
-                };
-                chip.appendChild(cl);
-                if (!builtin) {
-                    const del = document.createElement('button');
-                    del.innerHTML = _svgClose;
-                    del.style.cssText = 'border:none;background:transparent;color:rgba(255,255,255,0.35);cursor:pointer;padding:0 0 0 4px;display:inline-flex;align-items:center;';
-                    del.onclick = () => {
-                        st.thPresets = st.thPresets.filter(x => x.name !== name);
-                        window.adamBridge.deleteThemePreset(name);
-                        renderPresets();
-                    };
-                    chip.appendChild(del);
-                }
-                presetList.appendChild(chip);
-            });
-        }
-        renderPresets();
-        container.appendChild(presetList);
-        const actRow = document.createElement('div');
-        actRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;padding-bottom:12px;align-items:center;';
-        const saveNameInput = document.createElement('input');
-        saveNameInput.type = 'text';
-        saveNameInput.placeholder = 'Preset name…';
-        saveNameInput.style.cssText = FF + 'display:none;padding:4px 8px;border-radius:6px;border:none;font-size:12px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);width:110px;';
-        const saveBtn = makeBtn('Save preset');
-        saveBtn.onclick = () => {
-            const showing = saveNameInput.style.display !== 'none';
-            saveNameInput.style.display = showing ? 'none' : 'inline-block';
-            if (!showing) { saveNameInput.value = ''; saveNameInput.focus(); }
-        };
-        const saveConfirmBtn = makeBtn('✓');
-        saveConfirmBtn.title = 'Confirm save';
-        saveConfirmBtn.style.cssText += 'display:none;padding:4px 9px;';
-        const doSave = async () => {
-            const name = saveNameInput.value.trim();
-            if (!name) return;
-            const newPresets = await window.adamBridge.saveThemePreset(name);
-            if (newPresets) {
-                const builtins = st.thPresets.filter(x => x.builtin);
-                st.thPresets = [...builtins, ...newPresets];
-                renderPresets();
-            }
-            saveNameInput.style.display = 'none';
-            saveConfirmBtn.style.display = 'none';
-            saveBtn.textContent = 'Save preset';
-        };
-        saveConfirmBtn.onclick = doSave;
-        saveNameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSave(); if (e.key === 'Escape') { saveNameInput.style.display = 'none'; saveConfirmBtn.style.display = 'none'; } });
-        saveNameInput.addEventListener('input', () => {
-            saveConfirmBtn.style.display = saveNameInput.value.trim() ? 'inline-block' : 'none';
-        });
-        const exportBtn = makeBtn('Export');
-        exportBtn.onclick = async () => {
-            const name = prompt('Preset name to export (leave blank for current palette):') || 'current';
-            await window.adamBridge.exportThemePreset(name);
-        };
-        const importBtn = makeBtn('Import');
-        importBtn.onclick = async () => {
-            const preset = await window.adamBridge.importThemePreset();
-            if (preset) {
-                st.thPresets = st.thPresets.filter(x => x.name !== preset.name);
-                st.thPresets.push(preset);
-                renderPresets();
-            }
-        };
-        actRow.appendChild(saveBtn); actRow.appendChild(saveNameInput); actRow.appendChild(saveConfirmBtn); actRow.appendChild(exportBtn); actRow.appendChild(importBtn);
-        container.appendChild(actRow);
-    }
-
-    const _DL_KNOWN_VARS = new Set([
-        'title','song','artist','album_artist','album','track_number','track',
-        'disc_number','disc','year','genre','codec','ext','quality','tag',
-        'release_date','releasedate','isrc','id','song_id','url_artist','urlartist',
-    ]);
-    const _DL_EX = {
-        album_artist: 'Artist Name', artist: 'Artist Name', album: 'Album Title',
-        year: '2024', codec: 'alac', quality: 'Lossless', url_artist: 'artist-name',
-        'track_number:02d': '01', track_number: '1', disc_number: '1',
-        title: 'Song Title', tag: '[E]', ext: 'm4a',
-        id: '1234567890', isrc: 'USRC12345678', release_date: '2024-01-15',
-    };
-
-    function _dlSubhead(text) {
-        const h = document.createElement('div');
-        h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;';
-        h.textContent = text;
-        return h;
-    }
-
-    function _dlDropdown(options, savedValue, onSave) {
-        let current = savedValue;
-        const wrap = document.createElement('div');
-        wrap.style.cssText = 'position:relative;display:inline-block;min-width:180px;';
-        const btn = document.createElement('div');
-        btn.className = 'adam-qdrop-btn';
-        btn.style.cssText += 'font-size:12px;';
-        const btnLabel = document.createElement('span');
-        btnLabel.style.cssText = 'flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-        const chevron = document.createElement('span');
-        chevron.className = 'adam-qdrop-chevron';
-        chevron.innerHTML = '&#9660;';
-        btn.append(btnLabel, chevron);
-        const menu = document.createElement('div');
-        menu.className = 'adam-qdrop-menu';
-        menu.style.cssText += 'display:none;position:absolute;top:calc(100% + 4px);right:0;left:auto;z-index:20;min-width:100%;';
-        function setOpt(v, save) {
-            current = v;
-            const opt = options.find(o => o.value === v);
-            btnLabel.textContent = opt ? opt.label : v;
-            const sv = String(v);
-            menu.querySelectorAll('.adam-qdrop-item').forEach(el =>
-                el.classList.toggle('selected', el.dataset.value === sv));
-            if (save) onSave(v);
-        }
-        options.forEach(({ value, label }) => {
-            const item = document.createElement('div');
-            item.className = 'adam-qdrop-item';
-            item.dataset.value = value;
-            const accent = document.createElement('div'); accent.className = 'adam-qdrop-accent';
-            const lbl = document.createElement('div'); lbl.className = 'adam-qdrop-item-label';
-            lbl.textContent = label;
-            item.append(accent, lbl);
-            item.addEventListener('mousedown', e => { e.preventDefault(); setOpt(value, true); menu.style.display = 'none'; });
-            menu.appendChild(item);
-        });
-        setOpt(current, false);
-        wrap.append(btn, menu);
-        btn.addEventListener('click', e => {
-            e.stopPropagation();
-            const open = menu.style.display !== 'none';
-            document.querySelectorAll('.adam-qdrop-menu').forEach(m => { m.style.display = 'none'; });
-            if (!open) { menu.style.display = 'block'; menu.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }); }
-        });
-        return { wrap, getValue: () => current, setValue: v => setOpt(v, false) };
-    }
-
-    const _dlValidateTemplate = tmpl => {
-        const matches = tmpl.match(/\{([^}:]+)(?::[^}]+)?\}/g) || [];
-        const unknown = matches
-            .map(m => m.match(/\{([^}:]+)/)[1].toLowerCase())
-            .filter(n => !_DL_KNOWN_VARS.has(n));
-        return unknown.length ? `Unknown variables: ${unknown.map(n => '{'+n+'}').join(', ')}` : '';
-    };
-
-    const _dlRenderTemplate = val =>
-        (val || '').replace(/\{([^}:]+)(?::[^}]+)?\}/g, (_, k) => _DL_EX[k] || _DL_EX[k.toLowerCase()] || `{${k}}`);
-
-    function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview) {
-        const isCustom = !presets.some(p => p.value === savedValue);
-        const rowWrap = document.createElement('div');
-        rowWrap.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
-        const topRow = document.createElement('div');
-        topRow.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
-        const customLbl = document.createElement('span');
-        customLbl.style.cssText = FF + 'display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:11px;flex-shrink:0;';
-        const _customToggleEl = _adamIOSToggle(isCustom, () => syncMode && syncMode());
-        const customCb = _customToggleEl._cb;
-        customLbl.append(_customToggleEl, document.createTextNode('Custom'));
-        const resetBtn = document.createElement('button');
-        resetBtn.textContent = 'Reset';
-        resetBtn.title = 'Restore default';
-        resetBtn.style.cssText = FF + 'padding:2px 8px;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;';
-        resetBtn.onmouseenter = () => { resetBtn.style.background = 'rgba(255,255,255,0.12)'; resetBtn.style.color = 'rgba(255,255,255,0.7)'; };
-        resetBtn.onmouseleave = () => { resetBtn.style.background = 'rgba(255,255,255,0.06)'; resetBtn.style.color = 'rgba(255,255,255,0.38)'; };
-        const { wrap: ddWrap, getValue, setValue } = _dlDropdown(presets, isCustom ? presets[0].value : savedValue, v => {
-            window.adamBridge?.setTweak(prefKey, v);
-            exampleEl.textContent = _dlRenderTemplate(v) + (suffix || '');
-            updatePreview();
-        });
-        const exampleEl = document.createElement('div');
-        exampleEl.style.cssText = FF + 'font-size:10.5px;color:rgba(255,255,255,0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;';
-        const customWrap = document.createElement('div');
-        customWrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
-        const customInp = document.createElement('input');
-        customInp.type = 'text';
-        customInp.value = isCustom ? savedValue : (getValue() || '');
-        customInp.placeholder = prefKey.includes('album') ? '{album_artist}/{year} - {album}' : '{track_number:02d} - {title}';
-        customInp.style.cssText = FF + 'width:100%;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;';
-        customInp.onfocus = () => { customInp.style.borderColor = 'rgba(252,60,68,0.45)'; };
-        customInp.onblur = () => {
-            const err = _dlValidateTemplate(customInp.value);
-            customInp.style.borderColor = err ? 'rgba(255,69,58,0.5)' : customInp.value ? 'rgba(48,209,88,0.4)' : 'rgba(255,255,255,0.15)';
-        };
-        const validMsg = document.createElement('div');
-        validMsg.style.cssText = FF + 'font-size:10.5px;min-height:14px;';
-        const applyCustom = val => {
-            const err = _dlValidateTemplate(val);
-            if (err) {
-                validMsg.style.color = '#ff453a';
-                validMsg.textContent = '⚠ ' + err;
-                customInp.style.borderColor = 'rgba(255,69,58,0.5)';
-                exampleEl.textContent = '';
-            } else {
-                validMsg.style.color = '#30d158';
-                validMsg.textContent = val ? '✓ Valid' : '';
-                customInp.style.borderColor = val ? 'rgba(48,209,88,0.4)' : 'rgba(255,255,255,0.15)';
-                window.adamBridge?.setTweak(prefKey, val);
-                exampleEl.textContent = val ? (_dlRenderTemplate(val) + (suffix || '')) : '';
-                updatePreview();
-            }
-        };
-        customInp.oninput = () => applyCustom(customInp.value);
-        customWrap.append(customInp, validMsg);
-        const syncMode = () => {
-            const custom = customCb.checked;
-            ddWrap.style.display = custom ? 'none' : 'inline-block';
-            customWrap.style.display = custom ? 'block' : 'none';
-            resetBtn.style.display = (custom || getValue() === presets[0].value) ? 'none' : 'inline-block';
-            if (custom) {
-                customInp.value = getValue();
-                applyCustom(customInp.value);
-            } else {
-                window.adamBridge?.setTweak(prefKey, getValue());
-                exampleEl.textContent = _dlRenderTemplate(getValue()) + (suffix || '');
-                updatePreview();
-            }
-        };
-        resetBtn.onclick = () => {
-            customCb.checked = false;
-            setValue(presets[0].value);
-            window.adamBridge?.setTweak(prefKey, presets[0].value);
-            exampleEl.textContent = _dlRenderTemplate(presets[0].value) + (suffix || '');
-            updatePreview();
-            syncMode();
-        };
-        syncMode();
-        topRow.append(ddWrap, customLbl, resetBtn);
-        rowWrap.append(topRow, customWrap, exampleEl);
-        return rowWrap;
-    }
-
     // ── Section builders ────────────────────────────────────────────────────
 
     function _buildEngineStatusSection(drm) {
@@ -9646,7 +9159,7 @@ window.adamGetQueueInfo = function () {
             const sessLoading = !sessOk && (procLoading || proc === 'running');
             return [
                 { label: 'DRM process', ok: procOk, loading: procLoading, text: proc },
-                { label: 'FairPlay',    ok: fpOk,   loading: fpLoading,   text: fp },
+                { label: 'FairPlay',    ok: fpOk,   loading: fpLoading,   text: fp.replace(/_/g, ' ') },
                 { label: 'Session',     ok: sessOk, loading: sessLoading, text: sessText,
                   subtitle: 'Authentication lease with Apple servers' },
                 { label: 'Backend',     text: (n => n ? n[0].toUpperCase() + n.slice(1) : 'Unknown')(d.backend?.selected), noDot: true },
@@ -9682,7 +9195,7 @@ window.adamGetQueueInfo = function () {
                 const d = await fetchDRM().catch(() => null);
                 if (!d) return;
                 renderStatusRows(d).forEach((row, i) => applyStatusRow(valEls[i].el, row));
-                if (accountSignedIn(d) !== accountSignedIn(drm)) { clearInterval(poll); openSettings(); return; }
+                if (accountSignedIn(d) !== accountSignedIn(drm) || _losslessReady(d) !== _losslessReady(drm)) { clearInterval(poll); openSettings(); return; }
                 if (isResolved(d)) clearInterval(poll);
             }, 2000);
         }
@@ -9838,7 +9351,7 @@ window.adamGetQueueInfo = function () {
                 thContentArea.appendChild(info);
                         } else if (mode === 'accent') {
                 if (!st.curPalette) st.curPalette = thInfo.defaultPalette || {};
-                _adamRenderPaletteEditor(thContentArea, thInfo, st);
+                _adamRenderPaletteEditor(thContentArea, thInfo, st, _svgClose);
             } else {
                 renderCustomCss(thContentArea);
             }
@@ -9965,7 +9478,8 @@ window.adamGetQueueInfo = function () {
             setSQ('lossless');
             window.adamBridge?.setTweak('streaming-quality', 'lossless');
             _streamingQuality = 'lossless';
-        });
+            _syncQualityFlags();
+        }, _svgReset);
         if (!losslessUsable) { sqResetBtn.style.opacity = '0.38'; sqResetBtn.style.pointerEvents = 'none'; }
         // Wrap: greyed dropdown + always-active reset side by side.
         const sqInner = document.createElement('div');
@@ -9997,6 +9511,7 @@ window.adamGetQueueInfo = function () {
                 setSQ(savedSQ);
                 _streamingQuality = savedSQ;
             }
+            _syncQualityFlags(); // what the pre-warm reads must follow the toggle
             _onLosslessChange?.(v);
         });
         if (!losslessUsable) {
@@ -10057,7 +9572,7 @@ window.adamGetQueueInfo = function () {
                 szSl.value = 500; szVal.textContent = '500 MB';
                 window.adamBridge?.setPref('persistLimitMB', 500);
                 fetch(`${ENGINE}/api/v1/cache/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ persistLimitMB: 500 }) }).catch(() => {});
-            });
+            }, _svgReset);
             const szRow = document.createElement('div');
             szRow.style.cssText = 'display:flex;align-items:center;flex:1;gap:8px;';
             szRow.append(szSl, szVal, szResetBtn);
@@ -10082,7 +9597,7 @@ window.adamGetQueueInfo = function () {
                 ttlInp.value = 5;
                 window.adamBridge?.setPref('persistTTLDays', 5);
                 fetch(`${ENGINE}/api/v1/cache/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ persistTTLDays: 5 }) }).catch(() => {});
-            });
+            }, _svgReset);
             ttlWrap.appendChild(ttlResetBtn);
             cBody.appendChild(makeRow('Expiry', ttlWrap, 'Songs unused longer than this are removed', false));
             const clearRow = document.createElement('div');
@@ -10162,7 +9677,7 @@ window.adamGetQueueInfo = function () {
         const mvCapResetBtn = _adamMiniBtn(() => {
             mvCapSl.value = 2048; mvCapVal.textContent = '2048 MB';
             fetch(`${ENGINE}/api/v1/cache/mv`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ maxBytes: 2 * 1024 * 1024 * 1024 }) }).catch(() => {});
-        });
+        }, _svgReset);
         const mvCapRow = document.createElement('div');
         mvCapRow.style.cssText = 'display:flex;align-items:center;flex:1;gap:8px;';
         mvCapRow.append(mvCapSl, mvCapVal, mvCapResetBtn);
@@ -10224,7 +9739,7 @@ window.adamGetQueueInfo = function () {
     function _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable = true) {
         const { wrap, body: dlBody } = makeSection('Downloads');
         function makeIOSToggle(on, onChange) { return _adamIOSToggle(on, onChange); }
-        function makeMiniBtn(_, onClick) { return _adamMiniBtn(onClick); }
+        function makeMiniBtn(_, onClick) { return _adamMiniBtn(onClick, _svgReset); }
         // Lossless and hi-res options require DRM AND lossless pref enabled.
         const losslessAllowed = drmSignedIn && prefs['lossless-enabled'] !== false;
         let previewEl = null;
@@ -10553,6 +10068,44 @@ window.adamGetQueueInfo = function () {
         return { wrap };
     }
 
+    // Settings → Startup: launch at login and start minimised. Both are off by default. The main process reads the
+    // real state from the system (the user can also remove the entry outside Adam), so every change re-renders from it.
+    function _buildStartupSection() {
+        const { wrap, body } = makeSection('Startup');
+        const note = document.createElement('div');
+        note.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 8px;display:none;';
+        body.appendChild(note);
+        const rows = document.createElement('div');
+        body.appendChild(rows);
+        // How Adam starts in this session, and what to install when there is no tray (selectable, to copy the command).
+        const info = document.createElement('div');
+        info.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;';
+        body.appendChild(info);
+        const render = (st) => {
+            rows.textContent = '';
+            rows.style.opacity = st.supported ? '' : '0.45';
+            rows.style.pointerEvents = st.supported ? '' : 'none';
+            note.style.display = st.supported ? 'none' : '';
+            note.textContent = st.reason || '';
+            const change = async (key, on) => {
+                try { render(await window.adamBridge.startupSet(key, on)); }
+                catch (e) { console.warn('[Adam Startup] could not change', key, e?.message || e); refresh(); }
+            };
+            rows.appendChild(makeRow('Launch at login', _adamIOSToggle(st.launchAtLogin, (v) => change('launchAtLogin', v)),
+                'Start Adam when you sign in to your computer', false));
+            rows.appendChild(makeRow('Start minimised', _adamIOSToggle(st.startMinimized, (v) => change('startMinimized', v)),
+                'Open in the system tray instead of showing the window. Applies when launching at login.', true));
+            const hints = [];
+            if (st.supported && st.note) hints.push(st.note);
+            if (st.supported && st.tray && !st.tray.likely && st.tray.message) hints.push(st.tray.message + ' Until then, Start minimised puts the window in the taskbar instead.');
+            info.textContent = hints.join('\n\n');
+            info.style.display = hints.length ? '' : 'none';
+        };
+        const refresh = () => window.adamBridge?.startupGet?.().then(render).catch(() => {});
+        refresh();
+        return { wrap };
+    }
+
     function _buildShortcutsSection() {
         const { wrap, body } = makeSection('Keyboard Shortcuts');
 
@@ -10870,24 +10423,27 @@ window.adamGetQueueInfo = function () {
         _warmSettingsCache(); // refresh in background while sections render
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
 
-        // DRM signed in = CBCS decryption is live (required for lossless/hi-res).
-        const drmSignedIn = accountSignedIn(drm); // one definition, shared with the status poll below
+        // Lossless and hi-res are offered only while FairPlay is live. A saved account that has not (yet) brought
+        // FairPlay up counts as signed in for the account row's poll below, but not for any lossless control.
+        const drmSignedIn = _losslessReady(drm);
         // False for a build with no DRM layer: the session can never become ready, so lossless is not merely "later".
         // An older engine does not say, and counts as available.
         const drmAvailable = drm?.available !== false;
 
         // Build all async sections in parallel now that we have prefs.
-        const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap] = await Promise.all([
+        const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
             _buildThemeSection(prefs),
             _buildCacheSection(),
             _buildPlaybackSection(prefs),
             _buildScrobbleSection().then(r => r.wrap),
             _buildHistorySection(),
             _buildLibrarySection(),
+            buildIdentitySection({ engine: ENGINE, bridge: window.adamBridge }),
         ]);
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
 
         dlg.appendChild(buildAccountSection(drm, openSettings));
+        dlg.appendChild(identityWrap);
         dlg.appendChild(_buildEngineStatusSection(drm));
         dlg.appendChild(_buildDisplaySection(prefs));
         dlg.appendChild(themeWrap);
@@ -10899,11 +10455,18 @@ window.adamGetQueueInfo = function () {
         // Wire lossless toggle → downloads quality row.
         onLosslessChange(applyDlLossless);
         dlg.appendChild(playbackWrap);
+        dlg.appendChild(_buildStartupSection().wrap);
         dlg.appendChild(_buildShortcutsSection().wrap);
-        dlg.appendChild(_buildLinksSection().wrap);
+        // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
+        // other desktops claim schemes from here.
+        if (window.adamBridge.platform !== 'win32') dlg.appendChild(_buildLinksSection().wrap);
         dlg.appendChild(scrobbleWrap);
         dlg.appendChild(historyWrap);
         dlg.appendChild(libraryWrap);
+        const privacyWrap = await buildTelemetrySection();
+        if (myGen !== _settingsGen) { _restoreProxy(); return; }
+        dlg.appendChild(privacyWrap);
+        dlg.appendChild(buildDataSection());
     }
 
     // ── Settings cog + downloads button next to account row ───────────────
@@ -10918,12 +10481,12 @@ window.adamGetQueueInfo = function () {
         const nav = document.querySelector('nav.navigation') || document.querySelector('nav');
         if (!nav) return null;
         return (
+            nav.querySelector('[data-testid="account-menu"]') ||
             nav.querySelector('[class*="account-menu"]') ||
             nav.querySelector('[class*="account"]') ||
             nav.querySelector('[class*="Account"]') ||
             nav.querySelector('[aria-haspopup="true"]') ||
             nav.querySelector('[aria-haspopup="menu"]') ||
-            nav.querySelector('[aria-label*="ccount"]') ||
             // Last-resort: bottom-most li containing an img (profile photo)
             [...nav.querySelectorAll('li')].reverse().find(li => li.querySelector('img')) ||
             null
@@ -10934,6 +10497,7 @@ window.adamGetQueueInfo = function () {
     // so they're never clipped by account-menu's own overflow/stacking context.
     const _szN = 28;
     let _cogResizeObs = null;
+    let _cogRow = null; // account row the cog buttons were last placed against
 
     function mountSettingsCog() {
         const accountRow = findAccountRow();
@@ -10973,6 +10537,7 @@ window.adamGetQueueInfo = function () {
             nav.appendChild(miniBtn);
         }
         _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn);
+        _cogRow = accountRow;
 
         if (!_cogResizeObs) {
             _cogResizeObs = new ResizeObserver(() => {
@@ -10983,8 +10548,10 @@ window.adamGetQueueInfo = function () {
                 const m   = document.getElementById('adam-miniplayer-btn');
                 if (row && n && c && d && m) _positionCogButtons(n, row, c, d, m);
             });
-            _cogResizeObs.observe(nav);
         }
+        // Observing an element twice is a no-op; a re-mounted sidebar brings new elements.
+        _cogResizeObs.observe(nav);
+        _cogResizeObs.observe(accountRow);
     }
 
     function _styleNavBtn(btn) {
@@ -11027,7 +10594,14 @@ window.adamGetQueueInfo = function () {
 
     // Watch the entire document so the cog re-mounts after SPA navigation
     // replaces the sidebar (observing only parent misses parent-level removals).
+    // Runs on every frame the page changes, so stay cheap while the buttons are in place:
+    // remounting re-runs the account-row search and two forced layouts (getBoundingClientRect).
+    // The ResizeObserver above repositions them when the sidebar or the row changes size.
     watchDomSettled(() => {
+        if (_cogRow?.isConnected &&
+            document.getElementById('adam-settings-cog')?.isConnected &&
+            document.getElementById('adam-downloads-btn')?.isConnected &&
+            document.getElementById('adam-miniplayer-btn')?.isConnected) return;
         if (findAccountRow()) mountSettingsCog();
     });
 
@@ -11036,924 +10610,3 @@ window.adamGetQueueInfo = function () {
     // Kill gradient/vignette overlay elements that CSS selectors miss
 })();
 
-// ── Downloads: context menu injection + panel + export API ────────────────────
-(function initAMLDownloads() {
-    // ── SVG icon injection — direct DOM + per-container observer ─────────────
-    // Never mutate button title/text (breaks Glimmer's VDOM reconciliation).
-    // Instead: inject our <svg> as a sibling inside the icon container, hide
-    // Apple's native svg via inline style, and re-inject immediately if Glimmer
-    // blows our node away.  CSS handles the "Copy Embed Code → Download" rename
-    // via ::before so the real title attribute stays untouched.
-
-    const PIN_PATH   = 'M12.219,22.208C12.281,22.208 12.361,22.137 12.46,21.994C12.558,21.851 12.658,21.664 12.758,21.432C12.859,21.199 12.943,20.945 13.012,20.668C13.08,20.391 13.115,20.119 13.115,19.853L13.115,15.075L11.32,15.075L11.32,19.853C11.32,20.119 11.353,20.391 11.421,20.668C11.489,20.945 11.573,21.199 11.674,21.432C11.776,21.664 11.876,21.851 11.975,21.994C12.073,22.137 12.155,22.208 12.219,22.208ZM6.926,15.874L17.506,15.874C17.919,15.874 18.249,15.753 18.496,15.512C18.744,15.271 18.868,14.951 18.868,14.553C18.868,13.91 18.7,13.287 18.364,12.684C18.028,12.082 17.558,11.543 16.953,11.067C16.349,10.59 15.644,10.211 14.838,9.93C14.032,9.649 13.159,9.508 12.219,9.508C11.278,9.508 10.405,9.649 9.597,9.93C8.789,10.211 8.084,10.59 7.481,11.067C6.878,11.543 6.408,12.082 6.07,12.684C5.733,13.287 5.564,13.91 5.564,14.553C5.564,14.951 5.689,15.271 5.938,15.512C6.187,15.753 6.517,15.874 6.926,15.874ZM7.35,14.334C7.202,14.334 7.141,14.248 7.167,14.078C7.22,13.709 7.379,13.342 7.644,12.978C7.909,12.613 8.264,12.282 8.709,11.985C9.153,11.687 9.671,11.449 10.264,11.27C10.856,11.091 11.508,11.001 12.219,11.001C12.926,11.001 13.576,11.091 14.169,11.27C14.762,11.449 15.281,11.687 15.724,11.985C16.168,12.282 16.523,12.613 16.789,12.978C17.055,13.342 17.214,13.709 17.267,14.078C17.293,14.248 17.231,14.334 17.082,14.334L7.35,14.334ZM6.621,3.2C6.621,3.503 6.737,3.802 6.97,4.097C7.109,4.28 7.304,4.483 7.556,4.707C7.808,4.93 8.096,5.163 8.418,5.406C8.741,5.648 9.082,5.89 9.441,6.131L9.129,10.756L10.749,10.756L11.064,5.425C11.071,5.278 11.021,5.176 10.912,5.118C10.66,4.985 10.424,4.852 10.202,4.718C9.981,4.583 9.783,4.456 9.607,4.335C9.431,4.215 9.284,4.107 9.166,4.013C9.048,3.918 8.965,3.847 8.919,3.799C8.884,3.754 8.875,3.716 8.893,3.684C8.911,3.651 8.941,3.635 8.984,3.635L15.45,3.635C15.491,3.635 15.52,3.651 15.538,3.684C15.556,3.716 15.549,3.754 15.515,3.799C15.467,3.847 15.385,3.918 15.269,4.013C15.152,4.107 15.006,4.215 14.83,4.335C14.654,4.456 14.456,4.583 14.233,4.718C14.011,4.852 13.773,4.985 13.519,5.118C13.413,5.176 13.365,5.278 13.376,5.425L13.683,10.756L15.305,10.756L14.99,6.131C15.351,5.89 15.694,5.648 16.019,5.406C16.343,5.163 16.63,4.93 16.88,4.707C17.129,4.483 17.323,4.28 17.461,4.097C17.698,3.802 17.817,3.503 17.817,3.2C17.817,2.907 17.714,2.665 17.507,2.474C17.301,2.282 17.036,2.186 16.711,2.186L7.726,2.186C7.398,2.186 7.131,2.282 6.927,2.474C6.723,2.665 6.621,2.907 6.621,3.2Z';
-    const TRASH_PATH = 'M16.4187,22.4626C17.571,22.4626 18.2679,21.8214 18.3144,20.6691L18.9091,7.0924L20.303,7.0924C20.684,7.0924 21,6.7672 21,6.3862C21,6.0052 20.684,5.6892 20.303,5.6892L16.1585,5.6892L16.1585,4.2674C16.1585,2.8642 15.2385,2 13.7517,2L10.2297,2C8.7429,2 7.8229,2.8642 7.8229,4.2674L7.8229,5.6892L3.697,5.6892C3.3252,5.6892 3,6.0052 3,6.3862C3,6.7765 3.3252,7.0924 3.697,7.0924L5.1002,7.0924L5.6949,20.6691C5.7414,21.8214 6.4383,22.4626 7.5813,22.4626L16.4187,22.4626ZM14.4858,5.6892L9.5049,5.6892L9.5049,4.3604C9.5049,3.8957 9.8301,3.5798 10.332,3.5798L13.6588,3.5798C14.1606,3.5798 14.4858,3.8957 14.4858,4.3604L14.4858,5.6892ZM9.0589,19.8049C8.7243,19.8049 8.492,19.5911 8.4827,19.2566L8.1946,9.1368C8.1853,8.8116 8.4177,8.5885 8.7801,8.5885C9.1053,8.5885 9.3469,8.8023 9.3562,9.1275L9.635,19.2566C9.6443,19.5818 9.412,19.8049 9.0589,19.8049ZM12.0046,19.8049C11.6515,19.8049 11.4006,19.5818 11.4006,19.2566L11.4006,9.1368C11.4006,8.8116 11.6515,8.5885 12.0046,8.5885C12.3578,8.5885 12.5994,8.8116 12.5994,9.1368L12.5994,19.2566C12.5994,19.5818 12.3578,19.8049 12.0046,19.8049ZM14.9411,19.8049C14.588,19.8049 14.3557,19.5818 14.365,19.2566L14.6438,9.1368C14.6531,8.8023 14.8947,8.5885 15.2199,8.5885C15.5731,8.5885 15.8147,8.8116 15.8054,9.1368L15.5173,19.2566C15.508,19.5911 15.2757,19.8049 14.9411,19.8049Z';
-    const DL_PATH    = 'M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z';
-
-    // Build inline SVG strings (no URL-encoding needed — straight DOM injection).
-    const mkSvg = (path, transform) => {
-        const inner = transform ? `<g transform="${transform}"><path d="${path}"/></g>` : `<path d="${path}"/>`;
-        return `<svg viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg" width="16" height="16" style="display:block;flex-shrink:0">${inner}</svg>`;
-    };
-    const _PIN  = mkSvg(PIN_PATH,   'rotate(-45 12 12)');
-    const _TRASH = mkSvg(TRASH_PATH, '');
-    const ICON_SVG = {
-        'Pin Album':             _PIN,
-        'Unpin Album':           _PIN,
-        'Pin Music Video':       _PIN,
-        'Unpin Music Video':     _PIN,
-        'Pin Song':              _PIN,
-        'Unpin Song':            _PIN,
-        'Pin Playlist':          _PIN,
-        'Unpin Playlist':        _PIN,
-        'Delete from Library':   _TRASH,
-        'Remove from Library':   _TRASH,
-        'Copy Embed Code':       mkSvg(DL_PATH, ''),
-    };
-
-    // One-time CSS: hides Apple's native SVGs and renames "Copy Embed Code".
-    // All hiding is CSS-only so we never touch Glimmer-managed element styles
-    // (inline style mutations on Glimmer nodes trigger its reconciler and can
-    // drop orphan <li> nodes into the menu list).
-    ;(function injectContextMenuCSS() {
-        if (document.getElementById('adam-ctx-icons')) return;
-        // Build FULL selectors (including descendant) inside the map — joining
-        // comma-separated parent-only selectors then appending a descendant
-        // suffix only attaches it to the last item, making earlier items match
-        // the bare li and get the rule applied to the entire row.
-        const li = t => `li.contextual-menu-item:has(button[title='${t}'])`;
-        const con = t => `${li(t)} .contextual-menu-item__icon-container`;
-        const svg = t => `${con(t)} > svg`;
-
-        const PIN_TITLES   = ['Pin Album','Unpin Album','Pin Music Video','Unpin Music Video','Pin Song','Unpin Song','Pin Playlist','Unpin Playlist'];
-        const TRASH_TITLES = ['Delete from Library','Remove from Library'];
-        const EMBED_TITLE  = 'Copy Embed Code';
-
-        const ALL_CON = [...PIN_TITLES, ...TRASH_TITLES, EMBED_TITLE].map(con).join(',\n');
-        const ALL_SVG = [...PIN_TITLES, ...TRASH_TITLES, EMBED_TITLE].map(svg).join(',\n');
-        const EMBED_LI  = li(EMBED_TITLE);
-
-        const s = document.createElement('style');
-        s.id = 'adam-ctx-icons';
-        s.textContent = `
-/* position:relative so our absolute span is clipped to the container */
-${ALL_CON} { position:relative !important; }
-
-/* hide Apple's SVG via CSS — never touch inline styles on Glimmer elements */
-${ALL_SVG} { opacity:0 !important; }
-
-/* rename "Copy Embed Code" → "Download" purely via CSS */
-${EMBED_LI} .contextual-menu-item__option-text { font-size:0 !important; }
-${EMBED_LI} .contextual-menu-item__option-text::before { content:'Download'; font-size:13px !important; }`;
-        document.head.appendChild(s);
-    })();
-
-    // Inject our SVG into one icon container and set up a guard observer that
-    // re-injects the moment Glimmer replaces the container's children.
-    // We NEVER mutate Apple's existing elements — CSS handles hiding the native SVG.
-    function _armContainer(container, svgHtml) {
-        if (container._adamArmed) return;
-        container._adamArmed = true;
-
-        const inject = () => {
-            if (container.querySelector('[data-adam]')) return;
-            const span = document.createElement('span');
-            span.setAttribute('data-adam', '1');
-            span.style.cssText = 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;';
-            span.innerHTML = svgHtml;
-            container.appendChild(span);
-        };
-
-        inject();
-
-        // Re-inject after every Glimmer reconciliation pass on this container.
-        const obs = new MutationObserver(() => {
-            obs.disconnect();
-            inject();
-            obs.observe(container, { childList: true, subtree: true });
-        });
-        obs.observe(container, { childList: true, subtree: true });
-    }
-
-    // Walk every button in `menu` and arm matching icon containers.
-    function injectMenuIcons(menu) {
-        if (!menu) return;
-        menu.querySelectorAll('button').forEach(btn => {
-            const title = btn.title
-                || btn.querySelector('.contextual-menu-item__option-text')?.textContent?.trim()
-                || '';
-            const svgHtml = ICON_SVG[title];
-            if (!svgHtml) return;
-            // Container may be inside the button OR elsewhere in the same li.
-            const container = btn.querySelector('.contextual-menu-item__icon-container')
-                || btn.closest('li')?.querySelector('.contextual-menu-item__icon-container');
-            if (container) _armContainer(container, svgHtml);
-        });
-    }
-
-    // ── Capture contextmenu target for track resolution ────────────────────
-    // mousedown captures ⋯ button clicks (no contextmenu event); contextmenu
-    // covers right-click. Both update _ctxTarget before the menu opens.
-    // Guard: don't overwrite _ctxTarget when the click is inside amp-contextual-menu
-    // itself — that would replace the song element with the Download button.
-    let _ctxTarget = null;
-    document.addEventListener('mousedown', e => {
-        if (!e.target.closest('amp-contextual-menu')) _ctxTarget = e.target;
-    }, true);
-    document.addEventListener('contextmenu', e => { _ctxTarget = e.target; }, true);
-
-    function _parseAMHref(href) {
-        if (!href || !href.includes('music.apple.com')) return null;
-        const sfM = href.match(/\/([a-z]{2,3})\//);
-        const sf  = sfM?.[1] || 'us';
-        // Song in album: ?i=catalogId
-        const songM = href.match(/[?&]i=(\d+)/);
-        if (songM) return { type: 'song', id: songM[1], storefront: sf };
-        // Direct song page: /song/name/id
-        const songD = href.match(/\/song\/[^/?#]+\/(\d+)/);
-        if (songD) return { type: 'song', id: songD[1], storefront: sf };
-        // Music video: /music-video/name/id
-        const mvM = href.match(/\/music-video\/[^/?#]+\/(\d+)/);
-        if (mvM) return { type: 'video', id: mvM[1], storefront: sf };
-        // Playlist: /playlist/name/pl.xxx
-        const plM = href.match(/\/playlist\/[^/?#]+(\/pl\.[a-f0-9]+)/i);
-        if (plM) return { type: 'playlist', id: plM[1].slice(1), storefront: sf };
-        // Library playlist: /library/playlists/p.xxx  (user's personal playlists)
-        const libPlM = href.match(/\/library\/playlists\/(p\.[A-Za-z0-9]+)/);
-        if (libPlM) return { type: 'playlist', id: libPlM[1], storefront: sf, isLibrary: true };
-        // Album: /album/name/id
-        const albumM = href.match(/\/album\/[^/?#]+\/(\d+)/);
-        if (albumM) return { type: 'album', id: albumM[1], storefront: sf };
-        return null;
-    }
-
-    // Ask the open amp-contextual-menu for the authoritative URL by intercepting
-    // its "Copy Link" action before the clipboard write completes.
-    // Returns the URL string, or null if "Copy Link" isn't present or times out.
-    // This is more reliable than DOM walking because Apple's code already knows
-    // exactly which item was right-clicked, regardless of whether the row has an <a> tag.
-    function _resolveViaMenuLink(menuNode) {
-        return new Promise(resolve => {
-            const copyBtn = Array.from(menuNode.querySelectorAll('button')).find(b => {
-                const t = b.querySelector('.contextual-menu-item__option-text')?.textContent?.trim()
-                    || b.title || b.getAttribute('aria-label') || '';
-                return t === 'Copy Link';
-            });
-            if (!copyBtn) return resolve(null);
-
-            const orig = navigator.clipboard.writeText.bind(navigator.clipboard);
-            const timer = setTimeout(() => {
-                navigator.clipboard.writeText = orig;
-                resolve(null);
-            }, 1000);
-
-            navigator.clipboard.writeText = async text => {
-                clearTimeout(timer);
-                navigator.clipboard.writeText = orig;
-                resolve(text);
-                // Do NOT write to clipboard — this is an internal URL extraction,
-                // not a user-initiated copy. Reject so Apple's copied UI doesn't fire.
-                return Promise.reject(new DOMException('', 'NotAllowedError'));
-            };
-
-            copyBtn.click();
-        });
-    }
-
-    function resolveTrackInfo(target) {
-        // The ⋯ button and its catalog <a> are siblings, not ancestor/descendant.
-        // Walk up parent chain; at each level also search children for catalog links.
-        let el = target;
-        for (let i = 0; i < 25 && el && el !== document.body; i++) {
-            // Check the element itself
-            const directHref = el.href || el.getAttribute?.('href') || '';
-            if (directHref) {
-                const info = _parseAMHref(directHref);
-                if (info) return info;
-            }
-            // Search within this ancestor for any catalog link (catches sibling <a>)
-            const childLink = el.querySelector?.('a[href*="music.apple.com"]');
-            if (childLink) {
-                const info = _parseAMHref(childLink.href);
-                if (info) return info;
-            }
-            el = el.parentElement;
-        }
-        // Fallback: page URL (works when on an album/song detail page)
-        return _parseAMHref(location.href);
-    }
-
-    // Try to find metadata for an ID in the MusicKit queue/nowPlaying (synchronous).
-    function _mkMetaForId(id) {
-        try {
-            const mk = window.MusicKit?.getInstance?.();
-            const candidates = [mk?.nowPlayingItem, ...(mk?.queue?.items || [])].filter(Boolean);
-            for (const item of candidates) {
-                const pid = String(item.id || item.attributes?.playParams?.id || '');
-                if (pid === String(id)) {
-                    return {
-                        title:   item.attributes?.name        || '',
-                        artist:  item.attributes?.artistName  || '',
-                        artwork: item.attributes?.artwork?.url || '',
-                    };
-                }
-            }
-        } catch (_) {}
-        return null;
-    }
-
-    async function prefetchHintMeta(info) {
-        const mkMeta = _mkMetaForId(info.id);
-        if (mkMeta && mkMeta.title)
-            return { title: mkMeta.title, artist: mkMeta.artist, artwork: mkMeta.artwork };
-        try {
-            const sf = encodeURIComponent(info.storefront || 'us');
-            const meta = await fetch(`${ENGINE}/api/v1/metadata/${info.id}?sf=${sf}`, {
-                signal: AbortSignal.timeout(6000),
-            }).then(r => r.ok ? r.json() : null).catch(() => null);
-            if (meta)
-                return { title: meta.title || '', artist: meta.artistName || '', artwork: meta.artworkUrl || '' };
-        } catch (_) {}
-        return { title: '', artist: '', artwork: '' };
-    }
-
-    function buildDownloadOptions(prefs) {
-        return {
-            EmbedArtwork:   prefs['embed-artwork']   !== false,
-            ArtworkSize:    parseInt(prefs['artwork-size'] || '3000', 10),
-            EmbedLyrics:    prefs['embed-lyrics']    !== false,
-            LrcType:        prefs['lyrics-type']     || 'lyrics',
-            LrcFormat:      prefs['lyrics-format']   || 'lrc',
-            SaveLrcSidecar: !!(prefs['save-lrc-sidecar']),
-            OverwritePolicy: prefs['download-overwrite'] || 'skip',
-            ConvertToFLAC:  !!(prefs['convert-to-flac']),
-            FFmpegPath:     prefs['ffmpeg-path'] || '',
-            KeepOriginal:   !!(prefs['keep-original']),
-            ExplicitChoice: prefs['explicit-enabled'] !== false ? (prefs['explicit-marker'] || '[E]') : '',
-            CleanChoice:    prefs['clean-enabled']              ? (prefs['clean-marker']    || '[C]') : '',
-            MasterChoice:   prefs['adm-enabled']    !== false   ? (prefs['adm-marker']      || '[M]') : '',
-        };
-    }
-
-    // ── Post a download job to the engine ─────────────────────────────────
-    async function startDownload(info) {
-        if (!info) { console.warn('[Adam] startDownload: no track info'); return; }
-        const mk = window.MusicKit?.getInstance?.();
-        const prefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
-        const qual = prefs['downloads-quality'] || _downloadsQuality || 'lossless';
-        const isLossless = qual !== 'high-quality';
-        const hint = await prefetchHintMeta(info);
-
-        const _af = prefs['download-album-folder'] || '{album_artist}/{album}';
-        const _sf = prefs['download-song-file']    || '{track_number:02d} - {title}';
-
-        const body = {
-            AssetID:          info.id,
-            Storefront:       info.storefront,
-            Token:            mk?.developerToken || '',
-            MUT:              mk?.musicUserToken  || '',
-            Language:         navigator.language || 'en-US',
-            Capabilities: {
-                Lossless:        isLossless,
-                Atmos:           false,
-                Video:           info.type === 'video',
-                Playlist:        info.type === 'playlist',
-                LibraryPlaylist: !!(info.isLibrary),
-            },
-            MVMaxHeight:      parseInt(prefs['mv-max-height'] ?? '0', 10) || 0,
-            OutputDir:        prefs['download-dir'] || '',
-            FilenameTemplate: `${_af}/${_sf}`,
-            Options:          buildDownloadOptions(prefs),
-            HintTitle:        hint.title,
-            HintArtist:       hint.artist,
-            HintArtwork:      hint.artwork,
-        };
-
-        try {
-            const res = await fetch(`${ENGINE}/api/v1/export`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            });
-            if (!res.ok) throw new Error(`engine ${res.status}`);
-            const job = await res.json();
-            openDownloadsPanel();
-            return job;
-        } catch (e) {
-            console.error('[Adam] download error:', e);
-        }
-    }
-
-    // ── Context menu injection ─────────────────────────────────────────────
-    // Icons: CSS pseudo-elements in #adam-ctx-icons (Glimmer-proof, no DOM writes).
-    // Download: rename text+title on every render; click handled by delegation on
-    // the amp-contextual-menu node so Glimmer button replacement can't remove it.
-
-    // Clamp any open submenu lists to stop just above the player bar (72 px from bottom).
-    // Targets ul.contextual-menu__list so the container div keeps its border/shadow intact.
-    function clampSubmenus(root) {
-        const PLAYER_BAR_H = 72;
-        const maxBottom = window.innerHeight - PLAYER_BAR_H;
-        root.querySelectorAll(
-            'div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu'
-        ).forEach(sub => {
-            const list = sub.querySelector('ul.contextual-menu__list');
-            if (!list) return;
-            const top = sub.getBoundingClientRect().top;
-            if (top <= 0) return; // not yet positioned — skip
-            const available = maxBottom - top - 10; // 10 px breathing room above bar
-            if (available > 0) {
-                list.style.setProperty('max-height', `${available}px`, 'important');
-                list.style.setProperty('overflow-y', 'auto', 'important');
-            }
-        });
-    }
-
-    // Hide playlist submenu by default; show it only while hovering "Add to Playlist".
-    function setupSubmenuHover(menuRoot) {
-        if (!menuRoot || menuRoot._adamSubmenuWired) return;
-        const li = menuRoot.querySelector("li.contextual-menu-item:has(button[title='Add to Playlist'])");
-        if (!li) return;
-        const subs = () => Array.from(menuRoot.querySelectorAll(
-            'div.contextual-menu.contextual-menu--nested, div.contextual-menu.contextual-menu--in-submenu'
-        ));
-        const hide = () => subs().forEach(s => {
-            s.style.setProperty('opacity', '0', 'important');
-            s.style.setProperty('pointer-events', 'none', 'important');
-            s.style.setProperty('visibility', 'hidden', 'important');
-        });
-        const show = () => subs().forEach(s => {
-            s.style.removeProperty('opacity');
-            s.style.removeProperty('pointer-events');
-            s.style.removeProperty('visibility');
-        });
-        hide();
-        menuRoot._adamSubmenuWired = true;
-        li.addEventListener('mouseenter', show);
-        li.addEventListener('mouseleave', e => {
-            // Stay visible if moving into the submenu itself
-            if (subs().some(s => s.contains(e.relatedTarget) || s === e.relatedTarget)) return;
-            hide();
-        });
-        subs().forEach(s => s.addEventListener('mouseleave', e => {
-            if (li.contains(e.relatedTarget) || e.relatedTarget === li) return;
-            hide();
-        }));
-    }
-
-    // Watch body (childList only, no subtree) for amp-contextual-menu insertion.
-    // Apple creates it fresh per open (both ⋯ click and right-click) as a direct body child.
-    const _menuObservers = new Map();
-
-    new MutationObserver(muts => {
-        for (const m of muts) {
-            for (const node of m.addedNodes) {
-                if (node.nodeType !== 1 || node.tagName !== 'AMP-CONTEXTUAL-MENU') continue;
-
-                // Event delegation: one listener on the stable amp-contextual-menu node.
-                // Survives all Glimmer button replacements. Title stays 'Copy Embed Code'
-                // (we never mutate it), so check for both names for robustness.
-                node.addEventListener('click', async e => {
-                    const btn = e.target.closest('button');
-                    if (!btn) return;
-                    const title = btn.title || btn.querySelector('.contextual-menu-item__option-text')?.textContent?.trim() || '';
-                    if (title !== 'Download' && title !== 'Copy Embed Code' && !title.includes('Embed Code')) return;
-                    e.stopPropagation();
-                    e.preventDefault();
-
-                    // Get authoritative URL from Apple's "Copy Link" action in the same menu.
-                    // This bypasses DOM walking and handles artist-page top songs, library items,
-                    // and any context where the row has no direct <a href> to the song.
-                    let trackInfo = null;
-                    try {
-                        const clipUrl = await _resolveViaMenuLink(node);
-                        if (clipUrl) trackInfo = _parseAMHref(clipUrl);
-                    } catch (_) {}
-
-                    // Fallback: DOM walk (works on album/song detail pages with direct links).
-                    if (!trackInfo) trackInfo = resolveTrackInfo(_ctxTarget);
-
-                    document.body.click(); // close menu (may already be closed by Copy Link click)
-                    if (trackInfo) startDownload(trackInfo);
-                }, true);
-
-                const inner = new MutationObserver(() => {
-                    injectMenuIcons(node.querySelector('.contextual-menu'));
-                    clampSubmenus(node);
-                    setupSubmenuHover(node);
-                });
-                inner.observe(node, { childList: true, subtree: true });
-                _menuObservers.set(node, inner);
-                // Initial injection — buttons may not be in DOM yet; retry once after paint.
-                setTimeout(() => {
-                    injectMenuIcons(node.querySelector('.contextual-menu'));
-                    setupSubmenuHover(node);
-                }, 80);
-            }
-            for (const node of m.removedNodes) {
-                if (node.nodeType !== 1 || node.tagName !== 'AMP-CONTEXTUAL-MENU') continue;
-                const obs = _menuObservers.get(node);
-                if (obs) { obs.disconnect(); _menuObservers.delete(node); }
-            }
-        }
-    }).observe(document.body, { childList: true });
-
-    // ── Downloads panel ────────────────────────────────────────────────────
-    let _panelEl   = null;
-    // Inject download panel CSS once
-    if (!document.getElementById('adam-dl-kf')) {
-        const _kfs = document.createElement('style');
-        _kfs.id = 'adam-dl-kf';
-        _kfs.textContent = `
-@keyframes adam-dl-pulse{0%,100%{opacity:0.55}50%{opacity:1}}
-@keyframes adam-dl-dot{0%,100%{opacity:.35}50%{opacity:1}}
-@keyframes adam-dl-skel{0%{opacity:.4}50%{opacity:.8}100%{opacity:.4}}
-.adam-dl-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;letter-spacing:0.1px;flex-shrink:0}
-.adam-dl-pill-q{background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.38)}
-.adam-dl-pill-r{background:rgba(255,214,10,0.13);color:rgba(255,210,80,0.85)}
-.adam-dl-pill-dl{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.60)}
-.adam-dl-pill-ok{background:rgba(48,209,88,0.14);color:#30d158}
-.adam-dl-pill-err{background:rgba(255,69,58,0.15);color:#ff453a}
-.adam-dl-pill-x{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.25)}
-.adam-dl-skel-line{border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
-.adam-dl-art-skel{background:linear-gradient(135deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
-        document.head.appendChild(_kfs);
-    }
-
-    let _pollTimer      = null;
-    let _countdownTimer = null; // 1-s ticker to refresh auto-retry countdown labels
-    const _failedAt = new Map(); // jobId → { timer, deadline }
-
-    function openDownloadsPanel() {
-        if (!_panelEl) _panelEl = buildDownloadsPanel();
-        if (!document.body.contains(_panelEl)) document.body.appendChild(_panelEl);
-        _panelEl.style.display = 'flex';
-        startPolling();
-    }
-
-    function closeDownloadsPanel() {
-        if (_panelEl) _panelEl.style.display = 'none';
-        stopPolling();
-    }
-
-    window.__adamToggleDownloads = () => {
-        if (!_panelEl || _panelEl.style.display === 'none') openDownloadsPanel();
-        else closeDownloadsPanel();
-    };
-
-    function _sidebarWidth() {
-        const nav = document.querySelector('nav.navigation') ||
-                    document.querySelector('[class*="web-navigation"]') ||
-                    document.querySelector('.side-panel');
-        const w = nav ? nav.offsetWidth : 0;
-        return w > 160 ? w : 240;
-    }
-
-    function buildDownloadsPanel() {
-        const panel = document.createElement('div');
-        panel.id = 'adam-downloads-panel';
-        panel.style.cssText = [
-            'position:fixed',
-            'bottom:72px',
-            'left:8px',
-            'width:320px',
-            'max-height:520px',
-            'background:rgba(24,24,26,0.92)',
-            'backdrop-filter:blur(40px) saturate(1.8)',
-            '-webkit-backdrop-filter:blur(40px) saturate(1.8)',
-            'border:0.5px solid rgba(255,255,255,0.12)',
-            'border-radius:14px',
-            'box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgba(255,255,255,0.06) inset',
-            'z-index:99999',
-            'display:flex',
-            'flex-direction:column',
-            'overflow:hidden',
-            'font-family:-apple-system,SF Pro Text,system-ui,sans-serif',
-        ].join(';');
-
-        // Header
-        const hdr = document.createElement('div');
-        hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgba(255,255,255,0.09);flex-shrink:0;gap:8px;';
-
-        const titleGroup = document.createElement('div');
-        titleGroup.style.cssText = 'display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;';
-        const title = document.createElement('span');
-        title.textContent = 'Downloads';
-        title.style.cssText = 'color:#fff;font-size:15px;font-weight:600;letter-spacing:-0.3px;';
-        const countBadge = document.createElement('span');
-        countBadge.id = 'adam-dl-count';
-        countBadge.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.30);font-weight:400;display:none;';
-        titleGroup.append(title, countBadge);
-
-        const btnGroup = document.createElement('div');
-        btnGroup.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0;';
-
-        const clearBtn = document.createElement('button');
-        clearBtn.id = 'adam-dl-cleardone';
-        clearBtn.textContent = 'Clear done';
-        clearBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;';
-        clearBtn.onmouseenter = () => { clearBtn.style.color = 'rgba(255,255,255,0.75)'; clearBtn.style.background = 'rgba(255,255,255,0.07)'; };
-        clearBtn.onmouseleave = () => { clearBtn.style.color = 'rgba(255,255,255,0.32)'; clearBtn.style.background = 'none'; };
-        clearBtn.onclick = clearDoneJobs;
-
-        const closeBtn = document.createElement('button');
-        closeBtn.innerHTML = `<svg viewBox="0 0 14 14" fill="currentColor" width="14" height="14"><path d="M1.4 1.4a1 1 0 0 1 1.414 0L7 5.586l4.186-4.186a1 1 0 1 1 1.414 1.414L8.414 7l4.186 4.186a1 1 0 1 1-1.414 1.414L7 8.414 2.814 12.6A1 1 0 0 1 1.4 11.186L5.586 7 1.4 2.814A1 1 0 0 1 1.4 1.4z"/></svg>`;
-        closeBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;';
-        closeBtn.onmouseenter = () => { closeBtn.style.color = '#fff'; closeBtn.style.background = 'rgba(255,255,255,0.10)'; };
-        closeBtn.onmouseleave = () => { closeBtn.style.color = 'rgba(255,255,255,0.40)'; closeBtn.style.background = 'none'; };
-        closeBtn.onclick = closeDownloadsPanel;
-
-        btnGroup.append(clearBtn, closeBtn);
-        hdr.append(titleGroup, btnGroup);
-        panel.appendChild(hdr);
-
-        // Job list
-        const list = document.createElement('div');
-        list.id = 'adam-downloads-list';
-        list.style.cssText = 'flex:1;overflow-y:auto;padding:6px 0;';
-        panel.appendChild(list);
-
-        return panel;
-    }
-
-    function syncJobRetry(job, retryEnabled, retryDelay) {
-        if (job.phase === 'failed' && retryEnabled) {
-            if (!_failedAt.has(job.jobId)) {
-                const deadline = Date.now() + retryDelay;
-                const t = setTimeout(() => {
-                    _failedAt.delete(job.jobId);
-                    retryJob(job.jobId);
-                }, retryDelay);
-                _failedAt.set(job.jobId, { timer: t, deadline });
-            }
-        } else {
-            const entry = _failedAt.get(job.jobId);
-            if (entry !== undefined) { clearTimeout(entry.timer); _failedAt.delete(job.jobId); }
-        }
-    }
-
-    // Cached prefs for renderJobs — it is sync, so it cannot await getPrefs() itself.
-    // pollJobs refreshes this before each render; {} yields the documented defaults.
-    let _dlPrefs = {};
-
-    function renderJobs(jobs) {
-        const list = document.getElementById('adam-downloads-list');
-        if (!list) return;
-
-        const countEl = document.getElementById('adam-dl-count');
-        const clearEl = document.getElementById('adam-dl-cleardone');
-
-        if (!jobs?.length) {
-            list.innerHTML = '';
-            const empty = document.createElement('div');
-            empty.style.cssText = 'padding:44px 20px;text-align:center;color:rgba(255,255,255,0.28);font-size:12.5px;letter-spacing:-0.1px;';
-            empty.textContent = 'No downloads yet';
-            list.appendChild(empty);
-            if (countEl) { countEl.textContent = ''; countEl.style.display = 'none'; }
-            if (clearEl) clearEl.style.display = 'none';
-            return;
-        }
-
-        // Update count badge
-        const active = jobs.filter(j => j.phase !== 'done' && j.phase !== 'failed' && j.phase !== 'cancelled').length;
-        const done   = jobs.filter(j => j.phase === 'done' || j.phase === 'failed' || j.phase === 'cancelled').length;
-        if (countEl) {
-            countEl.textContent = active > 0 ? `${active} active` : `${jobs.length}`;
-            countEl.style.display = '';
-        }
-        if (clearEl) clearEl.style.display = done > 0 ? '' : 'none';
-
-        // FIFO order — sort by createdAt ascending (enqueue order = artist/playlist order)
-        jobs.sort((a, b) => (a.queuePos ?? 0) - (b.queuePos ?? 0));
-
-        // Remove rows for jobs that no longer exist
-        const newIds = new Set(jobs.map(j => j.jobId));
-        list.querySelectorAll('[data-job-id]').forEach(el => {
-            if (!newIds.has(el.dataset.jobId)) el.remove();
-        });
-
-        // Update existing rows in-place; insert new rows at the correct sorted position.
-        // Existing rows are NEVER moved — that causes visible jumping on every poll tick.
-        for (let i = 0; i < jobs.length; i++) {
-            const job = jobs[i];
-            let row = list.querySelector(`[data-job-id="${job.jobId}"]`);
-            if (row) {
-                updateJobRow(row, job);
-            } else {
-                row = buildJobRow(job);
-                // Find the first already-rendered row that belongs after this one
-                let anchor = null;
-                for (let j = i + 1; j < jobs.length; j++) {
-                    anchor = list.querySelector(`[data-job-id="${jobs[j].jobId}"]`);
-                    if (anchor) break;
-                }
-                list.insertBefore(row, anchor); // anchor=null → appendChild
-            }
-        }
-
-        // Auto-retry failed jobs after the configured timeout
-        const retryEnabled = _dlPrefs['retry-on-fail'] !== false;
-        const retryDelay   = (parseInt(_dlPrefs['retry-timeout'] ?? '30', 10) || 30) * 1000;
-        for (const job of jobs) syncJobRetry(job, retryEnabled, retryDelay);
-    }
-
-    const PHASE_LABEL = {
-        queued:      'Queued',
-        resolving:   'Resolving…',
-        downloading: 'Downloading',
-        tagging:     'Tagging…',
-        moving:      'Saving…',
-        done:        'Done',
-        failed:      'Failed',
-        cancelled:   'Cancelled',
-    };
-
-    function _fmtBytes(n) {
-        if (!n) return '';
-        if (n < 1024) return n + ' B';
-        if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-        if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
-        return (n / 1073741824).toFixed(2) + ' GB';
-    }
-
-    function _artThumb(url, size) {
-        if (!url) return '';
-        return url.replace('{w}', size).replace('{h}', size);
-    }
-
-    const PILL_CLASS = {
-        queued:      'adam-dl-pill adam-dl-pill-q',
-        resolving:   'adam-dl-pill adam-dl-pill-r',
-        downloading: 'adam-dl-pill adam-dl-pill-dl',
-        tagging:     'adam-dl-pill adam-dl-pill-dl',
-        moving:      'adam-dl-pill adam-dl-pill-dl',
-        done:        'adam-dl-pill adam-dl-pill-ok',
-        failed:      'adam-dl-pill adam-dl-pill-err',
-        cancelled:   'adam-dl-pill adam-dl-pill-x',
-    };
-
-    function buildJobRow(job) {
-        const row = document.createElement('div');
-        row.dataset.jobId = job.jobId;
-        row.style.cssText = 'padding:12px 16px;border-bottom:0.5px solid rgba(255,255,255,0.06);display:flex;gap:13px;align-items:flex-start;';
-
-        // Artwork thumbnail
-        const art = document.createElement('div');
-        art.className = 'adam-dl-art';
-        art.style.cssText = 'width:48px;height:48px;border-radius:9px;flex-shrink:0;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.5);margin-top:1px;';
-        const artImg = document.createElement('img');
-        artImg.style.cssText = 'width:100%;height:100%;object-fit:cover;display:none;';
-        art.appendChild(artImg);
-        // Skeleton fills art until image loads
-        const artSkel = document.createElement('div');
-        artSkel.className = 'adam-dl-art-skel';
-        artSkel.style.cssText = 'width:100%;height:100%;';
-        art.appendChild(artSkel);
-
-        // Right column
-        const col = document.createElement('div');
-        col.className = 'adam-dl-col';
-        col.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;gap:5px;';
-
-        // Row 1: title + cancel
-        const titleRow = document.createElement('div');
-        titleRow.style.cssText = 'display:flex;align-items:center;gap:6px;';
-
-        const name = document.createElement('span');
-        name.className = 'adam-dl-name';
-        name.style.cssText = 'flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
-
-        const cancelBtn = document.createElement('button');
-        cancelBtn.className = 'adam-dl-cancel';
-        cancelBtn.innerHTML = `<svg viewBox="0 0 10 10" width="9" height="9"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
-        cancelBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;';
-        cancelBtn.onmouseenter = () => { cancelBtn.style.color = 'rgba(255,255,255,0.65)'; };
-        cancelBtn.onmouseleave = () => { cancelBtn.style.color = 'rgba(255,255,255,0.20)'; };
-        cancelBtn.onclick = () => cancelJob(job.jobId);
-        titleRow.append(name, cancelBtn);
-
-        // Row 2: artist + pill
-        const metaRow = document.createElement('div');
-        metaRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;';
-
-        const artist = document.createElement('span');
-        artist.className = 'adam-dl-artist';
-        artist.style.cssText = 'color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
-
-        const pill = document.createElement('span');
-        pill.className = 'adam-dl-pill adam-dl-pill-q';
-        metaRow.append(artist, pill);
-
-        // Row 3: progress bar + size (hidden for non-active)
-        const progRow = document.createElement('div');
-        progRow.className = 'adam-dl-prog-row';
-        progRow.style.cssText = 'display:flex;align-items:center;gap:8px;';
-
-        const bar = document.createElement('div');
-        bar.style.cssText = 'flex:1;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;';
-        const fill = document.createElement('div');
-        fill.className = 'adam-dl-fill';
-        fill.style.cssText = 'height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgba(255,255,255,0.85);';
-        bar.appendChild(fill);
-
-        const sizeLabel = document.createElement('span');
-        sizeLabel.className = 'adam-dl-size';
-        sizeLabel.style.cssText = 'font-size:10.5px;color:rgba(255,255,255,0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;';
-        progRow.append(bar, sizeLabel);
-
-        col.append(titleRow, metaRow, progRow);
-        row.append(art, col);
-        updateJobRow(row, job);
-        return row;
-    }
-
-    function _applyJobNameArtist(name, artist, hasTitle, job) {
-        if (name) {
-            if (hasTitle) {
-                name.textContent = job.title || job.output.split('/').pop();
-                name.style.cssText = 'flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
-            } else {
-                name.textContent = '';
-                name.style.cssText = 'flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;';
-            }
-        }
-        if (artist) {
-            if (hasTitle) {
-                artist.textContent = job.artistName || '';
-                artist.style.cssText = 'color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
-            } else {
-                artist.textContent = '';
-                artist.style.cssText = 'flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;';
-            }
-        }
-    }
-
-    function _applyJobFill(fill, phase, isActive, isTerminal, job) {
-        if (!fill) return;
-        const BG = { done: '#30d158', failed: '#ff453a', cancelled: 'rgba(255,255,255,0.10)' };
-        const pct = isTerminal ? 100 : (job.percent ?? 0);
-        const bg  = BG[phase] || 'rgba(255,255,255,0.85)';
-        if (phase === 'downloading') {
-            // Real byte-based fill — smooth transition, no animation
-            fill.style.cssText = `height:100%;border-radius:2px;width:${pct}%;transition:width 0.6s ease;background:${bg};animation:none;`;
-        } else if (isActive) {
-            // Indeterminate pulse for resolving/tagging/moving
-            fill.style.cssText = `height:100%;border-radius:2px;width:${pct}%;transition:width 0.4s ease;background:${bg};animation:adam-dl-pulse 1.2s ease-in-out infinite;`;
-        } else {
-            fill.style.cssText = `height:100%;border-radius:2px;width:${pct}%;transition:width 0.4s ease;background:${bg};animation:none;`;
-        }
-    }
-
-    function _applyJobRetry(row, job, phase) {
-        const col       = row.querySelector('.adam-dl-col');
-        let retryBtn    = row.querySelector('.adam-dl-retry');
-        let countdownEl = row.querySelector('.adam-dl-countdown');
-        if (phase === 'failed' || phase === 'cancelled') {
-            if (!retryBtn && col) {
-                retryBtn = document.createElement('button');
-                retryBtn.className = 'adam-dl-retry';
-                retryBtn.style.cssText = 'margin-top:2px;padding:3px 10px;background:rgba(252,60,68,0.13);border:0.5px solid rgba(252,60,68,0.30);border-radius:5px;color:#fc3c44;font-size:10px;cursor:pointer;font-weight:500;transition:background 0.15s;align-self:flex-start;';
-                retryBtn.onmouseenter = () => { retryBtn.style.background = 'rgba(252,60,68,0.28)'; };
-                retryBtn.onmouseleave = () => { retryBtn.style.background = 'rgba(252,60,68,0.13)'; };
-                retryBtn.onclick = () => {
-                    // Cancel any pending auto-retry, then retry now
-                    const entry = _failedAt.get(job.jobId);
-                    if (entry) { clearTimeout(entry.timer); _failedAt.delete(job.jobId); }
-                    retryBtn.textContent = 'Retrying…';
-                    retryBtn.disabled = true;
-                    if (countdownEl) countdownEl.textContent = '';
-                    retryJob(job.jobId);
-                };
-                col.appendChild(retryBtn);
-            }
-            if (retryBtn) retryBtn.textContent = retryBtn.disabled ? 'Retrying…' : 'Retry';
-            // Countdown label for auto-retry
-            const entry = _failedAt.get(job.jobId);
-            if (entry && phase === 'failed') {
-                if (!countdownEl && col) {
-                    countdownEl = document.createElement('span');
-                    countdownEl.className = 'adam-dl-countdown';
-                    countdownEl.style.cssText = 'font-size:10px;color:rgba(255,255,255,0.28);margin-top:1px;align-self:flex-start;';
-                    col.appendChild(countdownEl);
-                }
-                if (countdownEl) {
-                    const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1000));
-                    countdownEl.textContent = secs > 0 ? `Auto-retry in ${secs}s` : 'Retrying…';
-                }
-            } else {
-                countdownEl?.remove();
-            }
-        } else {
-            retryBtn?.remove();
-            countdownEl?.remove();
-        }
-    }
-
-    function _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job) {
-        if (size) {
-            if (phase === 'downloading' && job.bytesTotal && job.bytesDone) {
-                size.textContent = `${_fmtBytes(job.bytesDone)} / ${_fmtBytes(job.bytesTotal)}`;
-            } else {
-                size.textContent = _fmtBytes(job.bytesDone);
-            }
-        }
-        if (progRow) progRow.style.display = (phase === 'queued' || phase === 'cancelled') ? 'none' : 'flex';
-        if (artImg && job.artworkUrl) {
-            if (artImg.style.display === 'none') {
-                artImg.src = _artThumb(job.artworkUrl, 84);
-                artImg.style.display = 'block';
-            }
-            if (artSkel) artSkel.style.display = 'none';
-        }
-        if (cancelBtn) cancelBtn.style.display = isTerminal ? 'none' : 'flex';
-    }
-
-    function updateJobRow(row, job) {
-        const name      = row.querySelector('.adam-dl-name');
-        const artist    = row.querySelector('.adam-dl-artist');
-        const pill      = row.querySelector('.adam-dl-pill');
-        const fill      = row.querySelector('.adam-dl-fill');
-        const size      = row.querySelector('.adam-dl-size');
-        const artEl     = row.querySelector('.adam-dl-art');
-        const artImg    = artEl?.querySelector('img');
-        const artSkel   = artEl?.querySelector('.adam-dl-art-skel');
-        const cancelBtn = row.querySelector('.adam-dl-cancel');
-        const progRow   = row.querySelector('.adam-dl-prog-row');
-        const phase      = job.phase || '';
-        const hasTitle   = !!(job.title || job.output);
-        const isTerminal = phase === 'done' || phase === 'failed' || phase === 'cancelled';
-        const isActive   = phase === 'downloading' || phase === 'tagging' || phase === 'moving' || phase === 'resolving';
-
-        _applyJobNameArtist(name, artist, hasTitle, job);
-
-        if (pill) {
-            pill.className = PILL_CLASS[phase] || 'adam-dl-pill adam-dl-pill-q';
-            pill.textContent = PHASE_LABEL[phase] || phase;
-        }
-
-        _applyJobFill(fill, phase, isActive, isTerminal, job);
-        _applyJobMedia(artImg, artSkel, size, progRow, cancelBtn, phase, isTerminal, job);
-        _applyJobRetry(row, job, phase);
-    }
-
-    async function clearDoneJobs() {
-        const res = await fetch(`${ENGINE}/api/v1/export`).then(r => r.json()).catch(() => []);
-        const terminal = (Array.isArray(res) ? res : []).filter(j => j.phase === 'done' || j.phase === 'failed' || j.phase === 'cancelled');
-        await Promise.all(terminal.map(j => fetch(`${ENGINE}/api/v1/export/${j.jobId}`, { method: 'DELETE' }).catch(() => {})));
-        pollJobs();
-    }
-
-    async function cancelJob(id) {
-        await fetch(`${ENGINE}/api/v1/export/${id}`, { method: 'DELETE' }).catch(() => {});
-        pollJobs();
-    }
-
-    async function retryJob(id) {
-        await fetch(`${ENGINE}/api/v1/export/${id}/retry`, { method: 'POST' }).catch(() => {});
-        pollJobs();
-    }
-
-    let _pollSeq = 0;
-    async function pollJobs() {
-        const seq = ++_pollSeq;
-        try {
-            const jobs = await fetch(`${ENGINE}/api/v1/export`).then(r => r.json());
-            _dlPrefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
-            if (seq === _pollSeq) renderJobs(Array.isArray(jobs) ? jobs : []);
-        } catch (_) {}
-    }
-
-    function _tickCountdowns() {
-        document.querySelectorAll('.adam-dl-countdown').forEach(el => {
-            const jobId = el.closest('[data-job-id]')?.dataset.jobId;
-            if (!jobId) return;
-            const entry = _failedAt.get(jobId);
-            if (!entry) { el.textContent = ''; return; }
-            const secs = Math.max(0, Math.ceil((entry.deadline - Date.now()) / 1000));
-            el.textContent = secs > 0 ? `Auto-retry in ${secs}s` : 'Retrying…';
-        });
-    }
-
-    function startPolling() {
-        if (_pollTimer) return;
-        // Nothing to poll for while the window is hidden — the panel is not being read.
-        // The visibilitychange listener below restarts us as soon as it comes back.
-        if (document.visibilityState === 'hidden') return;
-        pollJobs();
-        _pollTimer = setInterval(pollJobs, 2000);
-        _countdownTimer = setInterval(_tickCountdowns, 1000);
-    }
-
-    function stopPolling() {
-        if (_pollTimer) { clearInterval(_pollTimer); _pollTimer = null; }
-        if (_countdownTimer) { clearInterval(_countdownTimer); _countdownTimer = null; }
-    }
-
-    // Open panel + hidden window used to keep a 2s and a 1s timer running forever.
-    // Suspend them while hidden and resume on return; _panelOpen() keeps us from
-    // restarting polling for a panel the user already closed.
-    const _panelOpen = () => !!_panelEl && _panelEl.style.display !== 'none';
-    document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') stopPolling();
-        else if (_panelOpen()) startPolling();
-    });
-})();

@@ -1,22 +1,35 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"engine/core/vlc"
 	"engine/internal/vlog"
 )
 
+// registerVLCRoutes wires the libvlc-backed playback control endpoints.
+func (s *APIServer) registerVLCRoutes(t *routeTable) {
+	t.handleFunc("POST /api/v1/vlc/load", routeVLC, cors(s.handleVLCLoad))
+	t.handleFunc("POST /api/v1/vlc/pause", routeVLC, cors(s.handleVLCPause))
+	t.handleFunc("POST /api/v1/vlc/resume", routeVLC, cors(s.handleVLCResume))
+	t.handleFunc("POST /api/v1/vlc/stop", routeVLC, cors(s.handleVLCStop))
+	t.handleFunc("GET /api/v1/vlc/time", routeVLC, cors(s.handleVLCTime))
+	t.handleFunc("POST /api/v1/vlc/seek", routeVLC, cors(s.handleVLCSeek))
+	t.handleFunc("POST /api/v1/vlc/volume", routeVLC, cors(s.handleVLCVolume))
+}
+
 // alacCacheVersion is bumped whenever a bug fix changes which bytes are written
 // to the ALAC disk cache. On mismatch, all *-alac.m4a files are deleted so VLC
 // never replays a fragment-0 that was written by the old, broken key path.
-const alacCacheVersion = "cbcs-fairplay-upstream-v9"
+const alacCacheVersion = "cbcs-fairplay-upstream-v11"
 
 // invalidateALACCacheIfStale deletes every committed ALAC cache file when the
 // on-disk version marker does not match alacCacheVersion. This is a one-time
@@ -32,7 +45,7 @@ func invalidateALACCacheIfStale(cacheDir string) {
 	}
 	deleted := 0
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), "-alac.m4a") {
+		if !e.IsDir() && (strings.HasSuffix(e.Name(), "-alac.m4a") || strings.HasSuffix(e.Name(), "-alac"+hiResQualifierSuffix+".m4a")) {
 			if removeErr := os.Remove(filepath.Join(cacheDir, e.Name())); removeErr == nil {
 				deleted++
 			}
@@ -41,8 +54,12 @@ func invalidateALACCacheIfStale(cacheDir string) {
 	if deleted > 0 {
 		log.Printf("[vlc] invalidated %d stale ALAC cache file(s) (FairPlay key fix)", deleted)
 	}
-	_ = os.WriteFile(verFile, []byte(alacCacheVersion), 0o644)
+	_ = os.WriteFile(verFile, []byte(alacCacheVersion), 0o600)
 }
+
+// errLoadAbandoned marks a load whose request was cancelled before it reached the player.
+var errLoadAbandoned = errors.New("vlc load abandoned")
+var errLoadReleased = errors.New("playback session released during load")
 
 func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 	if s.vlcPlayer == nil {
@@ -67,46 +84,79 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "session not found or expired", http.StatusNotFound)
 		return
 	}
+	if req.StartMs < 0 || (sess.DurationMs > 0 && req.StartMs > int64(sess.DurationMs)) {
+		http.Error(w, "startMs outside track duration", http.StatusBadRequest)
+		return
+	}
+	loadSeq := s.vlcLoads.begin()
+	qualifier := playbackCacheQualifier(sess.Codec, sess.SampleRate)
 	// The player is about to wait on this session's bytes: let its download go first.
 	// Nothing to protect when the file is cached or the download is already well ahead.
 	hold := true
 	if s.diskCache != nil {
-		if _, cached := s.diskCache.Path(sess.AssetID, sess.Codec); cached {
+		if _, cached := s.diskCache.Path(sess.AssetID, qualifier); cached {
 			hold = false
-		} else if spw := s.diskCache.GetStreaming(sess.AssetID, sess.Codec); spw != nil && spw.Written() >= alacStartBytes {
+		} else if spw := s.diskCache.GetStreaming(sess.AssetID, qualifier); spw != nil && spw.Written() >= alacStartBytes {
 			hold = false
 		}
 	}
 	s.alac.Foreground(req.SessionID, hold)
-	src, err := s.openVLCSource(req.SessionID, sess.AssetID, sess.Codec)
+	src, err := s.awaitVLCSource(r.Context(), req.SessionID, sess.AssetID, qualifier)
 	if err != nil {
+		s.alac.done(req.SessionID)
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, errNoDiskCache):
+			code = http.StatusServiceUnavailable
+		case errors.Is(err, context.DeadlineExceeded):
+			code = http.StatusGatewayTimeout
+		case errors.Is(err, context.Canceled):
+			code = http.StatusRequestTimeout
+		}
+		http.Error(w, err.Error(), code)
+		return
+	}
+	// A newer load, or a caller that has gone away, makes this one stale: it must not
+	// replace what is playing. The source it opened is only released.
+	loaded, err := s.vlcLoads.runIfCurrent(loadSeq, func() error {
+		if r.Context().Err() != nil {
+			return errLoadAbandoned
+		}
+		if _, live := s.pm.GetSession(req.SessionID); !live {
+			return errLoadReleased
+		}
+		vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
+		loadErr := s.vlcPlayer.LoadSource(src)
+		if loadErr == nil {
+			s.vlcGate.set(req.SessionID)
+			if req.StartMs > 0 {
+				s.vlcPlayer.SetTime(req.StartMs)
+			}
+		}
+		return loadErr
+	})
+	if !loaded || errors.Is(err, errLoadAbandoned) || errors.Is(err, errLoadReleased) {
+		if src != nil {
+			src.Abort()
+			src.Close()
+		}
+		if errors.Is(err, errLoadAbandoned) {
+			return
+		}
+		if errors.Is(err, errLoadReleased) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		log.Printf("[vlc] load session=%s superseded by a newer load", req.SessionID)
+		http.Error(w, "superseded by a newer load", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		// The player never took the track: do not keep the other downloads parked for it.
 		s.alac.done(req.SessionID)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if src == nil {
-		s.alac.done(req.SessionID) // served over HTTP (no cache); nothing of ours to wait for
-	}
-	if src != nil {
-		vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
-		err = s.vlcPlayer.LoadSource(src)
-	} else {
-		url := fmt.Sprintf("http://127.0.0.1:%d/api/v1/playback/%s/audio", s.port, req.SessionID)
-		log.Printf("[vlc] load url=%s startMs=%d (no disk cache)", url, req.StartMs)
-		err = s.vlcPlayer.Load(url)
-	}
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	s.vlcGate.set(req.SessionID)
-	// If a specific start position was requested, seek there after VLC reaches
-	// playing state. SetTime is async and polls until VLC is ready.
-	if req.StartMs > 0 {
-		s.vlcPlayer.SetTime(req.StartMs)
-		log.Printf("[vlc] SetTime startMs=%d queued after load", req.StartMs)
-	}
-
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -160,18 +210,17 @@ func (s *APIServer) handleVLCSeek(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("[vlc seek] API recv posMs=%d sessionId=%s", req.PosMs, req.SessionID)
-	if !s.vlcGate.owns(req.SessionID) {
+	owned := false
+	s.vlcLoads.withPlayer(func() {
+		owned = s.vlcGate.owns(req.SessionID)
+		if owned {
+			s.vlcPlayer.SetTime(req.PosMs)
+		}
+	})
+	if !owned {
 		http.Error(w, "session does not own the player", http.StatusConflict)
 		return
 	}
-
-	// SetTime seeks within the currently loaded HTTP media. The audio endpoint
-	// serves the full cached ALAC file with Accept-Ranges, so libvlc can issue a
-	// byte-range request for the target fragment directly — no full reload needed.
-	// This avoids the ~1s pause that SeekReload causes by stopping and restarting
-	// VLC from scratch.
-	s.vlcPlayer.SetTime(req.PosMs)
-	log.Printf("[vlc seek] SetTime posMs=%d dispatched", req.PosMs)
 	writeJSON(w, http.StatusOK, map[string]any{"actualStartMs": req.PosMs})
 }
 
@@ -180,8 +229,10 @@ func (s *APIServer) handleVLCStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "libvlc not available", http.StatusServiceUnavailable)
 		return
 	}
-	s.vlcGate.clear()
-	s.vlcPlayer.Stop()
+	s.vlcLoads.stop(func() {
+		s.vlcGate.clear()
+		s.vlcPlayer.Stop()
+	})
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -201,10 +252,40 @@ func (s *APIServer) handleVLCVolume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+var errNoDiskCache = errors.New("disk cache unavailable: nothing to play from")
+
+// vlcSourceWait bounds how long a load waits for a pre-warm download that holds the cache key to finish.
+const vlcSourceWait = 60 * time.Second
+
+// awaitVLCSource is openVLCSource for a caller that must end up with a source. The one case that has none to give at once
+// is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then the
+// committed file is opened) or to give the key up (then a download of its own starts). The engine's port only speaks TLS,
+// so there is no loopback URL to hand libvlc instead.
+func (s *APIServer) awaitVLCSource(ctx context.Context, id, assetID, codec string) (vlc.Source, error) {
+	if s.diskCache == nil {
+		return nil, errNoDiskCache
+	}
+	ctx, cancel := context.WithTimeout(ctx, vlcSourceWait)
+	defer cancel()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		src, err := s.openVLCSource(id, assetID, codec)
+		if err != nil || src != nil {
+			return src, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 // openVLCSource returns a libvlc callback source for the session's audio:
 // the committed cache file, a reader on the in-progress download, or a
 // freshly started download. Returns (nil, nil) when no cache reader can be
-// had, in which case the caller falls back to the loopback HTTP endpoint.
+// had (no disk cache, or a pre-warm download holds the key); see awaitVLCSource.
 func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error) {
 	if s.diskCache == nil {
 		return nil, nil

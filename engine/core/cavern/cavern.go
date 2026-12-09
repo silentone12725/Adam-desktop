@@ -30,10 +30,12 @@ import (
 	"time"
 
 	"engine/core/pipeline"
+	"engine/internal/appdir"
 )
 
 const (
-	socketPath  = "/tmp/CoreFxPipe_CavernPipe"
+	// .NET puts a named pipe at $TMPDIR/CoreFxPipe_<name>.
+	pipeName    = "CoreFxPipe_CavernPipe"
 	saveDatDir  = ".config/Cavern"
 	saveDatFile = "Save.dat"
 	// maxChunk bounds one PCM chunk; the length comes off the socket.
@@ -115,13 +117,34 @@ func (c *CavernSource) Stream(ctx context.Context, w io.Writer) error {
 		return fmt.Errorf("cavern: CavernPipeServer not found")
 	}
 
+	// The server's socket goes in a directory of our own: in the shared /tmp another user could
+	// bind the name first and receive the stream, or feed us audio of their own.
+	root, err := appdir.PrivateTemp()
+	if err != nil {
+		return fmt.Errorf("cavern: private directory: %w", err)
+	}
+	runDir, err := os.MkdirTemp(root, "cavern-")
+	if err != nil {
+		return fmt.Errorf("cavern: private directory: %w", err)
+	}
+	defer os.RemoveAll(runDir)
+	socketPath := filepath.Join(runDir, pipeName)
+
+	// Leaving early (the player went away, a socket error) must also stop the server and the inner source: the
+	// server only exits on its own when the stream ends, so waiting for it with a live context would hang.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, bin)
+	cmd.Env = append(os.Environ(), "TMPDIR="+runDir)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("cavern: start CavernPipeServer: %w", err)
 	}
-	defer cmd.Wait() //nolint:errcheck
+	defer func() {
+		cancel()
+		cmd.Wait() //nolint:errcheck
+	}()
 
 	// Poll for the socket to appear (CavernPipeServer opens it asynchronously).
 	var conn net.Conn

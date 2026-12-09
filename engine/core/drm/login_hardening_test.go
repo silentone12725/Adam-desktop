@@ -66,14 +66,14 @@ func TestWebSessionDoesNotAnswerForARunningSignIn(t *testing.T) {
 	write(t, dir, "session-ready", "1")
 	b := newFake()
 	m := newTestManager(t, dir, b)
-	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthLoggingIn}})
+	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSigningIn}})
 	m.NoteWebSession()
-	if got := m.Status().State.Authentication; got != AuthLoggingIn {
+	if got := m.Status().State.Authentication; got != AuthSigningIn {
 		t.Fatalf("a web session overwrote the running sign-in: %v", got)
 	}
 	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthFailed}})
 	m.NoteWebSession()
-	if got := m.Status().State.Authentication; got != AuthLoggedIn {
+	if got := m.Status().State.Authentication; got != AuthSignedIn {
 		t.Fatalf("with no sign-in running the marker should report logged in, got %v", got)
 	}
 }
@@ -167,7 +167,7 @@ func TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure(t *testing.T) {
 	b.startFn = func(context.Context, *fakeBackend) error { return ErrSignInCancelled }
 	_ = m.Authenticate(context.Background(), Credentials{Email: "a@b.c", Password: "pw"})
 	st := m.Status()
-	if st.State.Authentication != AuthLoggedOut || st.Failure != nil {
+	if st.State.Authentication != AuthSignedOut || st.Failure != nil {
 		t.Fatalf("a cancelled sign-in must end signed out without a failure: %+v", st)
 	}
 	if !m.session.SignInPausedUntil().IsZero() {
@@ -180,5 +180,28 @@ func TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure(t *testing.T) {
 	_ = m.Authenticate(context.Background(), Credentials{Email: "a@b.c", Password: "pw"})
 	if f := m.Status().Failure; f == nil || f.Kind != FailInvalidCredentials {
 		t.Fatalf("failure not published with the snapshot: %+v", f)
+	}
+}
+
+// A sign-in that is queued (the running flag is set, the snapshot does not say so yet) must not be answered by the web token either.
+func TestWebSessionDoesNotAnswerForAQueuedSignIn(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "session-ready", "1")
+	m := newTestManager(t, dir, newFake())
+	m.mergeAndEmit(DRMSnapshot{State: DRMState{Authentication: AuthSignedOut}})
+	m.signingIn.Store(true)
+	m.NoteWebSession()
+	if got := m.Status().State.Authentication; got == AuthSignedIn {
+		t.Fatalf("a web session answered a queued sign-in: %v", got)
+	}
+}
+
+// "Temporarily" alone also appears in outage messages; those must not read as a locked account (a 30 minute sign-in pause).
+func TestClassifyOutageIsNotALockedAccount(t *testing.T) {
+	if f := ClassifySignInError(errors.New("authenticate: The service is temporarily unavailable")); f.Kind == FailLocked {
+		t.Fatalf("an outage was classified as a locked account: %+v", f)
+	}
+	if f := ClassifySignInError(errors.New("authenticate: This Apple Account is temporarily locked")); f.Kind != FailLocked {
+		t.Fatalf("a temporarily locked account was not classified as locked: %+v", f)
 	}
 }

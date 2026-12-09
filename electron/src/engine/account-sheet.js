@@ -31,6 +31,7 @@ const STYLE = `
 #adam-account .group button.eye svg{width:16px;height:16px}
 #adam-account .group input::placeholder{color:rgba(235,235,245,.3)}
 #adam-account .group input:disabled{color:rgba(255,255,255,.45)}
+#adam-account .note .link{background:none;border:0;padding:0 0 0 6px;font:inherit;color:#fc3c44;cursor:pointer}
 #adam-account .note{align-self:stretch;margin:8px 2px 0;font-size:11px;color:rgba(235,235,245,.38);text-align:left}
 #adam-account .msg{align-self:stretch;min-height:16px;margin:8px 0 0;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .msg.err{color:#ff6961}
@@ -105,11 +106,14 @@ function el(doc, tag, props = {}, ...children) {
  * snapshot; while the sheet is open it is polled, so an outcome whose event was missed (a dropped
  * event stream) still ends the "Signing In…" wait.
  */
-export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCancel = () => {}, fetchSnapshot = null, pollMs = 4000, savedEmail = async () => '', openUrl = () => {}, doc = globalThis.document }) {
+export function createAccountSheet({ deviceLabel = async () => '', onChangeDevice = null, signIn, submitCode, onDone = () => {}, onCancel = () => {}, fetchSnapshot = null, pollMs = 4000, savedEmail = async () => '', openUrl = () => {}, doc = globalThis.document }) {
     let dlg = null, view = null, busy = false, poll = null, remember = null;
-    let challengeId = null, submittedId = null, dismissedId = null;
+    let challengeId = null, submittedId = null;
+    const dismissedIds = new Set();
+    let passwordActionPending = false;
     let inputs = [], msg = null, primary = null;
     let hidePassword = () => {};
+    let revision = 0;
 
     function ensureDialog() {
         if (dlg) return dlg;
@@ -149,7 +153,11 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         return inputs.map(i => i.value).join('').length === CODE_LENGTH;
     }
 
+    // Sheet transitions go to the page log, so a report of "it closed by itself" shows what closed it.
+    const trace = (what) => { try { console.log(`[Adam Account] ${what}`); } catch { /* no console */ } };
+
     function render(header, content, buttons) {
+        trace(`show ${view}`);
         ensureDialog();
         const body = el(doc, 'div', { class: 'body' });
         body.insertAdjacentHTML('beforeend', APP_ICON);
@@ -165,9 +173,11 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         return b;
     }
 
-    function showSignIn(error = '', { email: knownEmail = '', failure = null } = {}) {
+    function showSignIn(error = '', { email: knownEmail = '', failure = null, optionalLossless = false } = {}) {
+        revision++;
         view = 'signin';
         busy = false;
+        submittedId = null;
         const email = el(doc, 'input', { type: 'email', placeholder: 'Email or Phone Number', autocomplete: 'username', spellcheck: false, value: knownEmail });
         const pass = el(doc, 'input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
         inputs = [email, pass];
@@ -189,16 +199,31 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         remember = el(doc, 'input', { type: 'checkbox', id: 'adam-account-remember' });
         const rememberRow = el(doc, 'label', { class: 'remember', htmlFor: 'adam-account-remember' }, remember, ' Remember password on this computer');
         primary = button('Sign In', { isPrimary: true, onClick: submitSignIn });
+        // Which Android device Apple will see. Filled in once the engine answers; nothing is shown if it cannot say.
+        const deviceLine = el(doc, 'div', { class: 'note', id: 'adam-account-device' });
+        const myDeviceRevision = revision;
+        Promise.resolve().then(() => deviceLabel()).then((label) => {
+            if (!label || revision !== myDeviceRevision || view !== 'signin') return;
+            deviceLine.textContent = `Device: ${label}`;
+            if (onChangeDevice) {
+                const change = el(doc, 'button', { type: 'button', class: 'link' }, 'Change…');
+                change.addEventListener('click', () => onChangeDevice());
+                deviceLine.appendChild(change);
+            }
+        }).catch(() => {});
         render(
-            [el(doc, 'h1', { id: 'adam-account-title' }, knownEmail ? 'Sign-In Required' : 'Sign in with your Apple Account'),
-             el(doc, 'div', { class: 'sub' }, knownEmail
+            [el(doc, 'h1', { id: 'adam-account-title' }, optionalLossless ? 'Set Up Lossless Audio' : knownEmail ? 'Sign-In Required' : 'Sign in with your Apple Account'),
+             el(doc, 'div', { class: 'sub' }, optionalLossless
+                 ? 'Lossless audio requires a separate sign-in. Apple may ask for a new verification code.'
+                 : knownEmail
                  ? `Enter the password for your Apple Account ${knownEmail}.`
                  : "Lossless and Hi-Res Lossless use Apple’s FairPlay, which needs its own sign-in.")],
             [el(doc, 'div', { class: 'group' }, email, el(doc, 'div', { class: 'pw' }, pass, eye)),
              rememberRow,
              el(doc, 'div', { class: 'note' }, 'Your password is sent only to Apple. Unless you tick the box, it is not kept on this computer.'),
+             deviceLine,
              msg],
-            [button('Cancel', { onClick: cancel }), primary],
+            [button(optionalLossless ? 'Not Now' : 'Cancel', { onClick: cancel }), primary],
         );
         for (const i of inputs) {
             i.addEventListener('input', () => { primary.disabled = busy || !ready(); setMessage(''); });
@@ -211,21 +236,25 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
 
     async function submitSignIn() {
         if (busy || !ready()) return;
+        const myRevision = revision;
         hidePassword();
         setMessage('');
         setBusy(true, 'Signing In…');
         let res;
         try { res = await signIn(inputs[0].value.trim(), inputs[1].value, !!remember?.checked); }
         catch (e) { res = { ok: false, error: e?.message }; }
-        if (view !== 'signin') return; // moved on to the code meanwhile
+        if (revision !== myRevision) return; // closed or moved to another attempt
         if (!res?.ok) { setBusy(false); setMessage(res?.error || 'Could not sign in. Try again.', true); }
         // ok: stay busy until the engine asks for the code or reports FairPlay ready
         else startPoll();
     }
 
     function showCode() {
+        revision++;
         view = 'code';
         busy = false;
+        // A fresh code prompt answers nothing yet: an id left by an earlier dialog would read the next snapshot as a wrong code.
+        submittedId = null;
         const fields = el(doc, 'div', { class: 'digits' });
         inputs = [];
         for (let i = 0; i < CODE_LENGTH; i++) {
@@ -312,20 +341,47 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         // ok: stay busy — SSE will deliver the new challenge and onSnapshot will refresh
     }
 
+    // Apple's "Check the account information you entered" dialog: Cancel / Retry. Retrying with the password we already sent would only
+    // count as another wrong attempt at Apple (repeated ones lock the account), so Retry ends this attempt and asks for the password again.
+    // The dialog comes from Apple's library, which the engine pins to en-US (deviceInfoPrefix in
+    // engine/core/drm/deviceid.go): its button labels are English whatever language the page is in.
+    const isWrongPasswordDialog = (labels) => labels.length === 2 && labels.some(l => /^retry$/i.test(l)) && labels.some(l => /^cancel$/i.test(l));
+
     function showChoice(buttonsStr, title = 'Recovery Options') {
+        revision++;
         view = 'choice';
         busy = false;
+        passwordActionPending = false;
         inputs = [];
         const btnLabels = (buttonsStr || '').split('\n').filter(Boolean);
+        const wrongPassword = isWrongPasswordDialog(btnLabels);
         const list = el(doc, 'div', { class: 'choice-list' });
         btnLabels.forEach((label, idx) => {
             const b = button(label, {
                 onClick: async () => {
                     if (busy) return;
+                    const myRevision = revision;
+                    const answeredId = challengeId;
+                    trace(`choice ${wrongPassword ? (/^retry$/i.test(label) ? 'retry' : 'cancel') : idx}`);
                     setBusy(true, 'Sending…');
                     submittedId = challengeId;
-                    try { await submitCode(String(idx)); } catch { /* ignore */ }
-                    // engine will continue the sign-in flow; onSnapshot will drive next view
+                    passwordActionPending = wrongPassword;
+                    const retry = wrongPassword && /^retry$/i.test(label);
+                    // Retry answers the dialog with its Cancel button; the new password goes through the sign-in form.
+                    const reply = retry ? btnLabels.findIndex(l => /^cancel$/i.test(l)) : idx;
+                    let ok = false;
+                    try { ok = await submitCode(String(reply)); } catch { ok = false; }
+                    if (revision !== myRevision) return; // closed or a newer challenge took over
+                    if (!ok) { submittedId = null; setBusy(false); setMessage('Could not send. Try again.', true); return; }
+                    if (retry) {
+                        dismissedIds.add(answeredId);
+                        let email = '';
+                        try { email = (await savedEmail()) || ''; } catch { /* the form simply starts empty */ }
+                        if (revision === myRevision) showSignIn('Check your Apple Account and password, then try again.', { email });
+                    } else if (wrongPassword) {
+                        cancel();
+                    }
+                    // otherwise the engine continues the sign-in flow; onSnapshot drives the next view
                 },
             });
             list.appendChild(b);
@@ -334,7 +390,7 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         primary = null;
         render(
             [el(doc, 'h1', { id: 'adam-account-title' }, title),
-             el(doc, 'div', { class: 'sub' }, 'Choose how to receive your verification code.')],
+             el(doc, 'div', { class: 'sub' }, wrongPassword ? 'Your Apple Account or password was not accepted.' : 'Choose how to receive your verification code.')],
             [list, msg],
             [button('Cancel Sign-In', { onClick: cancel })],
         );
@@ -360,6 +416,8 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
     }
 
     function close() {
+        trace(`close from ${view} ${(new Error().stack ?? '').split('\n')[2]?.trim() ?? ''}`);
+        revision++;
         stopPoll();
         hidePassword();
         if (dlg?.open) dlg.close();
@@ -368,13 +426,16 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
 
     function cancel() {
         const running = view === 'code' || view === 'choice' || (view === 'signin' && busy);
-        if (view === 'code' || view === 'choice') dismissedId = challengeId;
+        if (view === 'code' || view === 'choice') dismissedIds.add(challengeId);
         close();
         if (running) onCancel();
     }
 
     function onSnapshot(snap) {
-        const action = promptAction(snap, { open: view !== null, view, submittedId, dismissedId, challengeId });
+        // The outcome of an answered choice can arrive before its POST response.
+        if (passwordActionPending && view === 'choice' && busy && submittedId != null && snap?.state?.authentication === 'failed') return;
+        const action = promptAction(snap, { open: view !== null, view, submittedId, dismissedIds, challengeId });
+        if (action !== 'none') trace(`snapshot auth=${snap?.state?.authentication} challenge=${snap?.challenge?.type ?? '-'} → ${action}`);
         if (snap?.challenge?.type === 'two_factor' || snap?.challenge?.type === 'dialog_choice') {
             challengeId = snap.challenge.id ?? null;
         }
@@ -398,10 +459,11 @@ export function createAccountSheet({ signIn, submitCode, onDone = () => {}, onCa
         }
     }
 
-    async function openSignIn() {
+    async function openSignIn({ optionalLossless = false, shouldOpen = () => true } = {}) {
         let email = '';
         try { email = (await savedEmail()) || ''; } catch { /* no saved account: plain form */ }
-        showSignIn('', { email });
+        if (!shouldOpen() || (optionalLossless && view !== null)) return;
+        showSignIn('', { email, optionalLossless });
     }
 
     return { openSignIn, onSnapshot, close, isOpen: () => view !== null };

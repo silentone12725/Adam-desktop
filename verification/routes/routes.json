@@ -1,0 +1,416 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/artwork/{id}",
+    "class": "stream",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/audioanalysis/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/cache/config",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/cache/mv",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/cache/mv",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/cache/mv",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/cache/playback",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/cache/stats",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/capabilities",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/albums/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/artists/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/playlists/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/debug/runtime",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/diagnostics",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/authenticate",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/authenticate/cancel",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/challenge",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/forget-device",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/drm/identity",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/identity/apply",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/identity/delete",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/identity/export",
+    "class": "stream",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/identity/import",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/identity/save",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/drm/logout",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/drm/session",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/drm/status",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/events",
+    "class": "sse",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/export",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/export",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/export/{id}",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/export/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/export/{id}/priority",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/export/{id}/retry",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/jobs/{id}",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/jobs/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/albums/{id}/tracks",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/ingest",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/playlists",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/playlists/{id}/tracks",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/status",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/sync",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/token",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/lyrics/{id}",
+    "class": "stream",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/metadata/{id}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/metrics",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/playback",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/playback/context",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/playback/{id}",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playback/{id}/audio",
+    "class": "range",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/playback/{id}/precache",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/playback/{id}/touch",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/playback/{id}/vseg",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playback/{id}/vseg/init",
+    "class": "stream",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playback/{id}/vseg/manifest",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playback/{id}/vseg/seek",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/playback/{id}/vseg/seg/{n}",
+    "class": "stream",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/recommendations",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/recommendations/heavy-rotation",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/recommendations/recently-played",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/status",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/tools",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/load",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/pause",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/resume",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/seek",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/stop",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/vlc/time",
+    "class": "vlc",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/vlc/volume",
+    "class": "vlc",
+    "mutating": true
+  }
+]
