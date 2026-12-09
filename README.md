@@ -154,7 +154,7 @@ You need an **active Apple Music subscription** and an internet connection. Ever
 | **Audio** | PulseAudio or PipeWire (ALSA works as a fallback) | Built in |
 | **Bundled with Adam** | VLC (audio-only subset), a minimal FFmpeg, OpenSSL 3 (used only if your system has none) and `libidn` | VLC, FFmpeg and the C runtime libraries |
 | **Needed from the system** | GTK 3, NSS, ALSA, libcurl, libdbus and the other libraries any Electron app uses | Nothing |
-| **Disk** | about 310 MB installed, plus about 65 MB downloaded on first launch for lossless | the 144 MB installer, plus about 65 MB downloaded on first launch for lossless |
+| **Disk** | about 310 MB installed, plus about 68 MB downloaded on first launch for lossless | the 144 MB installer, plus about 68 MB downloaded on first launch for lossless |
 | **MSIX package** | — | Windows 10 version 2004 (build 19041) or later |
 
 Lossless needs a one-time sign-in under Settings → Account (see [Login](#login)); without it Adam plays AAC 256 kbps.
@@ -241,7 +241,7 @@ When there is no tray, a minimised start puts the window in the taskbar instead 
 ### Lossless (ALAC) and the FairPlay libraries
 
 Lossless and hi-res playback decrypt through Apple's own Android FairPlay libraries, which Adam
-is not allowed to redistribute. They are downloaded on your machine instead (about 65 MB, pinned and checksum-verified), so Adam itself stays
+is not allowed to redistribute. They are downloaded on your machine instead (about 68 MB, pinned and checksum-verified), so Adam itself stays
 open source. The `.run` installer fetches them at the end of the install; the other formats, including the Windows installer, fetch them on first launch.
 
 > [!NOTE]
@@ -306,7 +306,7 @@ It also appears in your app menu as **Adam**. To remove it: `flatpak uninstall -
 1. Download `adam-setup-<version>.exe` and, if you like, check it against `SHA256SUMS` (`Get-FileHash .\adam-setup-<version>.exe` in PowerShell).
 2. Run it. **Windows may show "Windows protected your PC" (SmartScreen).** That is expected: the installer is not signed with a code-signing certificate that Windows already trusts, and SmartScreen warns about any file it does not know. Choose **More info**, then **Run anyway**.
 3. Finish the wizard and start Adam from the Start menu.
-4. On first launch Adam downloads Apple's Android FairPlay libraries (about 65 MB, pinned and checksum-verified) in the background and restarts its engine by itself when they are in place. Then sign in for lossless under Settings → Account → Sign In… (see [Login](#login)).
+4. On first launch Adam downloads Apple's Android FairPlay libraries (about 68 MB, pinned and checksum-verified) in the background and restarts its engine by itself when they are in place. Then sign in for lossless under Settings → Account → Sign In… (see [Login](#login)).
 
 The app follows Windows conventions: settings in `%APPDATA%\adam`, a native window backdrop for the blur theme, and the same Apple Music pink default theme.
 
@@ -406,7 +406,7 @@ The export is a plain zip with two entries: `manifest.json` (readable: format ve
 | **"Engine port 20025 is already in use"** | Another copy of Adam (perhaps another format, or the Flatpak) is running. Close it and start Adam again. |
 | **The AppImage will not start** | Run it without FUSE: `./Adam-*-x86_64.AppImage --appimage-extract-and-run`. It needs glibc 2.38 or newer. |
 | **Windows says "Windows protected your PC"** | See [Option D](#option-d--windows-installer): choose **More info**, then **Run anyway**. |
-| **Lossless is not available** | Sign in under Settings → Account → Sign In…, and check **Engine Status**. The FairPlay libraries must have finished downloading (about 65 MB on first launch; they are retried on the next launch if it was cut off). On Windows a CPU or Windows version without FSGSBASE (before Windows 10 1709) cannot run lossless. Until it is ready, lossless requests play as AAC 256 kbps. |
+| **Lossless is not available** | Sign in under Settings → Account → Sign In…, and check **Engine Status**. The FairPlay libraries must have finished downloading (about 68 MB on first launch; they are retried on the next launch if it was cut off). On Windows a CPU or Windows version without FSGSBASE (before Windows 10 1709) cannot run lossless. Until it is ready, lossless requests play as AAC 256 kbps. |
 | **Sign-in is paused for N minutes** | Apple rejected the password twice (or locked the account), and Adam waits instead of retrying so it cannot push the account into a lock. Wait it out, or reset your password at iforgot.apple.com. |
 | **The verification code never arrives** | Choose **Can't get to your devices?** in the code step to get it by text message or call. Apple may pause a device for a few days after many attempts. |
 | **Sign-in fails behind a proxy** | Sign-in connections require TLS 1.3. Start Adam with `ADAM_TLS=default` if your proxy only speaks older versions. |
