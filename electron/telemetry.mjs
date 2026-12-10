@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 
 export const SCHEMA = 1;
 // Bump when the set of fields changes: a decision recorded under an older version asks again.
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;
 export const PING_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const PROBE_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 export const PROBE_BYTES = 512 * 1024;
@@ -58,6 +58,68 @@ export function deriveIds({ machineId, username, fallbackId }) {
         userId: hmac(`user:${base}:${String(username ?? '')}`),
         idSource: machineId ? 'machine' : 'random',
     };
+}
+
+// ── Window manager ───────────────────────────────────────────────────────────
+
+const WM_BY_SOCKET = [['HYPRLAND_INSTANCE_SIGNATURE', 'Hyprland'], ['SWAYSOCK', 'sway'], ['NIRI_SOCKET', 'niri'], ['I3SOCK', 'i3']];
+const WM_BY_DESKTOP = [['gnome', 'Mutter'], ['kde', 'KWin'], ['plasma', 'KWin'], ['xfce', 'Xfwm4'], ['cinnamon', 'Muffin'],
+    ['mate', 'Marco'], ['budgie', 'Mutter'], ['cosmic', 'cosmic-comp'], ['lxqt', 'Openbox'], ['pantheon', 'Gala'], ['deepin', 'KWin']];
+
+/**
+ * Best-effort window manager / compositor name from the environment alone (nothing is executed or read from disk):
+ * a compositor-specific socket variable first, then the one the desktop environment ships, then DESKTOP_SESSION.
+ * Linux only; undefined when nothing identifies it.
+ */
+export function detectWm(env = {}, platform = 'linux') {
+    if (platform !== 'linux') return undefined;
+    for (const [key, name] of WM_BY_SOCKET) if (env[key]) return name;
+    const desktop = String(env.XDG_CURRENT_DESKTOP ?? '').toLowerCase();
+    const hit = WM_BY_DESKTOP.find(([d]) => desktop.includes(d));
+    if (hit) return hit[1];
+    const session = String(env.DESKTOP_SESSION ?? '').trim();
+    return /^[A-Za-z0-9][A-Za-z0-9._+~ :-]{0,47}$/.test(session) ? session : undefined;
+}
+
+// ── Blur path ────────────────────────────────────────────────────────────────
+
+/** Which window-blur implementation is in effect. Same order of precedence as the window setup in main.mjs. */
+export function blurPath({ platform, hyprland, kde, wayland, desktop = '', softBlur, acrylicKind } = {}) {
+    if (hyprland) return 'hyprland-wallpaper';
+    if (acrylicKind) return acrylicKind === 'composition' ? 'acrylic-system' : 'acrylic-accent';
+    if (platform === 'linux') {
+        if (String(desktop).toLowerCase().includes('gnome')) return 'gnome-wallpaper';
+        if (softBlur) return 'screenshot';
+        if (kde) return wayland ? 'kde-wayland' : 'kde-native';
+    }
+    return 'none';
+}
+
+// ── Settings in use ──────────────────────────────────────────────────────────
+
+const onOff = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : undefined);
+const word = (v) => (typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,23}$/.test(v) ? v : undefined);
+
+/**
+ * The few settings that tell us what to optimize, reduced to on/off, a named choice or a coarse bucket. Only settings
+ * the person made in Adam's own Settings; no paths, names, templates or numbers that could identify them.
+ */
+export function configSummary(prefs = {}, platform = 'linux', blurInputs = undefined, flags = {}) {
+    const p = prefs ?? {};
+    const level = (n, lo, hi) => (typeof n !== 'number' || !Number.isFinite(n) ? undefined : n <= lo ? 'low' : n <= hi ? 'mid' : 'high');
+    const blur = typeof p.bgBlur === 'number' && Number.isFinite(p.bgBlur) ? (p.bgBlur <= 0 ? 'off' : level(p.bgBlur, 10, 25)) : undefined;
+    const op = typeof p.glassOpacity === 'number' ? (p.glassOpacity > 1 ? p.glassOpacity / 100 : p.glassOpacity) : undefined;
+    const zoom = typeof p.zoomFactor === 'number' ? (p.zoomFactor < 100 ? 'smaller' : p.zoomFactor > 100 ? 'larger' : 'default') : undefined;
+    const out = {
+        blur, glassOpacity: level(op, 0.33, 0.66), zoom,
+        crossfadeLength: level(p['crossfade-sec'], 4, 8), cacheSize: level(p.persistLimitMB, 1024, 8192), cacheTtl: level(p.persistTTLDays, 7, 30),
+        acrylic: platform === 'win32' ? word(p.winAcrylic?.material) : undefined,
+        blurPath: blurInputs ? blurPath({ platform, ...blurInputs }) : undefined,
+    };
+    for (const [k, pref] of Object.entries(CONFIG_BOOLS)) out[k] = onOff(p[pref]);
+    for (const [k, pref] of Object.entries(CONFIG_WORDS)) out[k] = word(typeof p[pref] === 'number' ? String(p[pref]) : p[pref]);
+    for (const k of CONFIG_FLAGS) out[k] = onOff(flags?.[k]);
+    return out;
 }
 
 // ── Coarse buckets ───────────────────────────────────────────────────────────
@@ -134,9 +196,31 @@ const ident = (max = 64) => str(max, IDENT);
 const hex64 = str(64, /^[0-9a-f]{64}$/);
 const printable = (max) => str(max, /^[\x20-\x7E]+$/);
 
+// Settings in use. Each is reduced to on/off, a named choice or a coarse level, so nothing that identifies a person
+// (paths, file-name templates, tokens, custom CSS) can be reported. `from` is the preference key, or a flag the caller
+// derives from the encrypted store (only whether something is on or connected, never its value).
+const CONFIG_BOOLS = {
+    lossless: 'lossless-enabled', artTheme: 'artTheme', launchAtLogin: 'autoLaunch', explicit: 'explicit-enabled', clean: 'clean-enabled',
+    adm: 'adm-enabled', sing: 'sing-enabled', convertFlac: 'convert-to-flac', dlFfmpeg: 'dl-ffmpeg-enabled', dlMotionArt: 'dl-motion-art',
+    dlEmbedArt: 'dl-embed-art', dlLyrics: 'dl-lyrics', dlTimedLyrics: 'dl-timed-lyrics', hideRadio: 'hideRadio', hideUpsell: 'hideUpsell',
+    hidePreviewBadge: 'hidePreviewBadge', reduceMotion: 'reduceMotion', retryOnFail: 'retry-on-fail', preserveGapless: 'xf-preserve-gapless',
+    crossfadeStation: 'xf-station', songinfoPlaylist: 'use-songinfo-for-playlist', signedIn: 'signedIn',
+};
+const CONFIG_WORDS = { quality: 'streaming-quality', crossfade: 'crossfade-mode', theme: 'themeMode', dlQuality: 'dl-quality', dlMvQuality: 'dl-mv-quality', lyricsType: 'lyrics-type', dlArtSize: 'dl-artwork-size' };
+// Flags read from the encrypted store by the caller, already reduced to booleans.
+export const CONFIG_FLAGS = ['discord', 'history', 'hotkeys', 'resume', 'soundCheck', 'lastfm', 'listenbrainz'];
+const BLUR_PATHS = ['hyprland-wallpaper', 'acrylic-system', 'acrylic-accent', 'gnome-wallpaper', 'screenshot', 'kde-native', 'kde-wayland', 'none'];
+const CONFIG_SPEC = {
+    ...Object.fromEntries([...Object.keys(CONFIG_BOOLS), ...CONFIG_FLAGS].map((k) => [k, oneOf(['on', 'off'])])),
+    ...Object.fromEntries(Object.keys(CONFIG_WORDS).map((k) => [k, ident(24)])),
+    blur: oneOf(['off', 'low', 'mid', 'high']), glassOpacity: oneOf(['low', 'mid', 'high']), zoom: oneOf(['smaller', 'default', 'larger']),
+    crossfadeLength: oneOf(['low', 'mid', 'high']), cacheSize: oneOf(['low', 'mid', 'high']), cacheTtl: oneOf(['low', 'mid', 'high']),
+    acrylic: ident(24), blurPath: oneOf(BLUR_PATHS),
+};
+
 const SPEC = {
     app: { version: ident(32), channel: oneOf(['nightly', 'release', 'dev', 'unknown']), installKind: ident(24) },
-    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/), sessionType: oneOf(['x11', 'wayland', 'tty', 'unspecified']) },
+    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/), sessionType: oneOf(['x11', 'wayland', 'tty', 'unspecified']), wm: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/) },
     cpu: { model: printable(64), cores: int(1024) },
     memory: { ramGB: oneOf(['4', '8', '16', '32', '64', '64+']) },
     gpu: { vendor: ident(48) },
@@ -144,6 +228,7 @@ const SPEC = {
     runtime: { electron: ident(24), chromium: ident(24) },
     engine: { mode: oneOf(['lossless', 'aac', 'unavailable']) },
     network: { downMbps: oneOf(['<5', '5-25', '25-100', '100-500', '500+']) },
+    config: CONFIG_SPEC,
     locale: { language: str(16, /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})?$/) },
 };
 

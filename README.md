@@ -108,9 +108,10 @@ Nothing is sent until you pick **Full** or **Minimal** in the first-run popup (o
 |---|:-:|:-:|
 | App version and release channel | ✓ | ✓ |
 | How Adam was installed (AppImage, installer, Flatpak, …) | | ✓ |
-| OS, release, architecture, Linux distribution and version, desktop environment, display server | ✓ | ✓ |
+| OS, release, architecture, Linux distribution and version, desktop environment, window manager, display server | ✓ | ✓ |
 | CPU model and core count, RAM (rounded to 4/8/16/32/64/64+ GB), GPU vendor | ✓ | ✓ |
 | Screen count, primary screen size and scale | ✓ | ✓ |
+| Which Adam settings are on or off, or a named choice or coarse level (never a path, file-name template, key or token): playback (lossless, streaming quality, crossfade mode and length), appearance (theme, blur level and path, glass opacity, zoom, reduced motion, hidden sections), explicit and clean filters, download options (quality, lyrics, artwork, FFmpeg), cache size and age level, launch at login, signed in or not, and whether Discord presence, Last.fm, ListenBrainz, hotkeys, resume and history are on | ✓ | ✓ |
 | Electron and Chromium versions | ✓ | ✓ |
 | Whether lossless is available (lossless, AAC or unavailable) | ✓ | ✓ |
 | A one-way **device id** | ✓ | ✓ |

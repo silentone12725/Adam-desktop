@@ -5,6 +5,10 @@ Changelog, and releases are numbered MAJOR.MINOR.PATCH (the early ones were publ
 pre-releases). Each release has short notes in releases/ and on the project's Releases page; this file holds
 everything that changed.
 
+## Unreleased
+
+- **Usage statistics report more, and ask again.** Telemetry now also reports the window manager, which blur path is in effect, and which Adam settings are on or off or at a coarse level (never paths, names, keys or tokens), at both the Full and Minimal levels. The consent version is 2, so everyone is asked again with the updated list. The local telemetry viewer (`scripts/telemetry-viewer.mjs`) shows the collected data.
+
 ## 1.6.0 - 2026-12-09
 
 **Highlights**

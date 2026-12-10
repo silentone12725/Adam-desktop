@@ -15,9 +15,10 @@ Privacy → "Show data". Every field is picked by name and validated by shape; n
 |---|---|---|
 | App version, release channel | yes | yes |
 | How Adam was installed (AppImage, installer, ...) | no | yes |
-| OS, release, architecture, Linux distribution id, desktop environment, display server | yes | yes |
+| OS, release, architecture, Linux distribution id, desktop environment, window manager, display server | yes | yes |
 | CPU model and core count, RAM (rounded up to 4/8/16/32/64/64+ GB), GPU vendor | yes | yes |
 | Screen count, primary screen size and scale | yes | yes |
+| Adam settings as on/off, a named choice or a coarse level (playback, appearance and blur path, filters, download options, cache level, launch at login, signed in or not, whether Discord, Last.fm, ListenBrainz, hotkeys, resume and history are on). Never a path, name template, key or token | yes | yes |
 | Electron and Chromium versions | yes | yes |
 | Whether lossless playback is available | yes | yes |
 | `deviceId` (one-way, described below) | yes | yes |
@@ -145,3 +146,13 @@ run `npx wrangler deploy`. To react to an attack: raise `POW_BITS` (20 or 22), l
   the custom domain, disable the `workers.dev` route by setting `workers_dev = false` in `wrangler.toml`. Menu names change
   between dashboard versions.
 - **If the free limits are ever hit by real use:** Workers Paid (about $5 a month) lifts the request and D1 write limits.
+
+## Viewing the data
+
+`GET /v1/stats` (aggregates) and `GET /v1/devices` (the stored rows, newest first, `limit`/`offset`) both need `Authorization: Bearer <STATS_KEY>`. The Worker refuses browser requests on purpose, so the web UI runs on your own machine:
+
+```sh
+node scripts/telemetry-viewer.mjs        # http://127.0.0.1:8787
+```
+
+It reads `TELEMETRY_URL` and `STATS_KEY` from the environment or `signing/telemetry-secrets.env`, keeps the key in that process and serves overview, Linux stack and settings breakdowns plus a sortable, filterable device table.

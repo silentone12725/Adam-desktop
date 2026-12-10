@@ -1977,7 +1977,10 @@ registerViewIpc({
     applyTweak, resolveThemeModeLocal: _resolveThemeMode,
     applyThemeVars: _applyThemeVars, applyNavAlpha: _applyNavAlpha,
 });
-const telemetryControl = registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest });
+const telemetryControl = registerTelemetryIpc({
+    loadPrefs, savePrefs, buildInfo: BUILD_INFO, engineRequest, storeLoad: _storeLoad,
+    blurInputs: () => ({ desktop: _desktop, wayland: _isWayland, hyprland: _isHyprland, kde: _isKde, softBlur: _useSoftBlur, acrylicKind: _acrylicBackend?.kind }),
+});
 registerWipeIpc({
     configDir: CONFIG_DIR, engineRequest, stopEngine, releaseResources,
     markQuitting: () => { isQuitting = true; }, exitApp: () => app.exit(0), getWin: () => win, forgetTelemetry: telemetryControl.forget,

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adam telemetry</title>
+<style>
+:root{--bg:#fff;--fg:#1d1d1f;--mut:#6e6e73;--card:#f5f5f7;--line:#d2d2d7;--acc:#fc3c44}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#f5f5f7;--mut:#98989d;--card:#1c1c1e;--line:#3a3a3c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif}
+header{display:flex;gap:16px;align-items:center;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1{font-size:17px;margin:0}nav{display:flex;gap:4px;flex-wrap:wrap}
+nav button{background:none;border:0;color:var(--mut);padding:6px 12px;border-radius:8px;font:inherit;cursor:pointer}
+nav button.on{background:var(--card);color:var(--fg)}main{padding:20px;max-width:1200px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:20px}
+.card{background:var(--card);border-radius:12px;padding:14px}.card b{display:block;font-size:24px}.card span{color:var(--mut);font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}
+.panel{background:var(--card);border-radius:12px;padding:14px}.panel h3{margin:0 0 10px;font-size:13px;color:var(--mut);font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;position:relative;padding:3px 0}
+.row i{position:absolute;left:0;bottom:0;height:3px;background:var(--acc);opacity:.7;border-radius:2px}
+.row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row em{font-style:normal;color:var(--mut)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--mut);font-weight:600;cursor:pointer;position:sticky;top:0;background:var(--bg)}
+.tools{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}input,select{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:inherit}
+pre{margin:0;white-space:pre-wrap;font-size:12px}tr.d td{white-space:normal;background:var(--card)}.wrap{overflow:auto;max-height:70vh}
+.err{color:var(--acc)}.mut{color:var(--mut)}
+</style></head><body>
+<header><h1>Adam telemetry</h1><nav id="nav"></nav><span class="mut" id="stamp"></span></header>
+<main id="main">Loading…</main>
+<script>
+const TABS=['Overview','Linux stacks','Settings','Devices'];let tab=0,stats,devices=[],sort={k:'lastSeen',d:-1},open=null;
+const $=(s)=>document.querySelector(s);const esc=(s)=>String(s??'').replace(/[&<>"]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const when=(t)=>t?new Date(t*1000).toISOString().replace('T',' ').slice(0,16):'';
+function bars(title,rows){if(!rows?.length)return'';const max=Math.max(...rows.map(r=>r.n));
+ return `<div class="panel"><h3>${esc(title)}</h3>${rows.map(r=>`<div class="row"><span title="${esc(r.k)}">${esc(r.k??'(not reported)')}</span><em>${r.n}</em><i style="width:${r.n/max*100}%"></i></div>`).join('')}</div>`}
+function view(){const s=stats;if(!s)return;let h='';
+ if(tab===0){h+=`<div class="cards">${[['Devices today',s.devices.d1],['Devices 7 days',s.devices.d7],['Devices 30 days',s.devices.d30],['Users 30 days',s.users.d30],['New today',s.limits?.newDevicesToday]].map(([a,b])=>`<div class="card"><b>${b??'-'}</b><span>${a}</span></div>`).join('')}</div><div class="grid">`+
+  [['OS','byOs'],['App version','byVersion'],['Engine','byEngine'],['RAM (GB)','byRam'],['Download speed (Mbps)','byNetwork'],['GPU vendor','byGpu'],['Consent level','byLevel']].map(([t,k])=>bars(t,s[k])).join('')+
+  bars('New devices per day',(s.newDevicesByDay||[]).map(r=>({k:r.day,n:r.n})))+bars('Last seen per day',(s.lastSeenByDay||[]).map(r=>({k:r.day,n:r.n})))+'</div>'}
+ if(tab===1)h+=`<div class="grid" style="grid-template-columns:1fr">${bars('Linux stack: distro | desktop | window manager | display server | GPU | blur path (30 days)',s.byLinuxStack)}</div><div class="grid" style="margin-top:16px">`+
+  [['Distribution','byDistro'],['Desktop environment','byDesktop'],['Window manager','byWm'],['Display server','bySession']].map(([t,k])=>bars(t,s[k])).join('')+'</div>';
+ if(tab===2){const cut=Date.now()/1000-30*86400,rows=devices.filter(d=>d.lastSeen>=cut&&d.payload?.config),keys=[...new Set(rows.flatMap(d=>Object.keys(d.payload.config)))].sort();
+  h+=`<p class="mut">${rows.length} devices reporting settings in the last 30 days. Each panel counts devices by value; devices that did not report a setting are left out.</p><div class="grid">`+keys.map(k=>bars(k,tally(rows,[['config',k]]).filter(r=>r.k!=='?'))).join('')+'</div>'}
+ if(tab===3)devicesView(h);else $('#main').innerHTML=h}
+const cols=[['lastSeen','Last seen',d=>when(d.lastSeen)],['firstSeen','First seen',d=>when(d.firstSeen)],['platform','OS',d=>d.payload?.os?.platform],['distro','Distro',d=>d.payload?.os?.distro],['desktop','Desktop',d=>d.payload?.os?.desktop],['wm','WM',d=>d.payload?.os?.wm],['session','Session',d=>d.payload?.os?.sessionType],['gpu','GPU',d=>d.payload?.gpu?.vendor],['cpu','CPU',d=>d.payload?.cpu?.model],['ram','RAM',d=>d.payload?.memory?.ramGB],['version','Version',d=>d.payload?.app?.version],['engine','Engine',d=>d.payload?.engine?.mode],['level','Level',d=>d.payload?.level]];
+let q='';
+function devicesView(){const f=q.toLowerCase();let rows=devices.filter(d=>!f||JSON.stringify(d.payload).toLowerCase().includes(f));
+ const c=cols.find(c=>c[0]===sort.k);rows=[...rows].sort((a,b)=>{const x=c[2](a)??'',y=c[2](b)??'';return(sort.k==='lastSeen'?a.lastSeen-b.lastSeen:sort.k==='firstSeen'?a.firstSeen-b.firstSeen:String(x).localeCompare(String(y)))*sort.d});
+ $('#main').innerHTML=`<div class="tools"><input id="q" placeholder="Filter any field…" value="${esc(q)}"><span class="mut">${rows.length} of ${devices.length} loaded rows</span></div><div class="wrap"><table><thead><tr>${cols.map(c=>`<th data-k="${c[0]}">${c[1]}${sort.k===c[0]?(sort.d>0?' ▲':' ▼'):''}</th>`).join('')}</tr></thead><tbody>${rows.map(d=>`<tr data-i="${d.id}">${cols.map(c=>`<td>${esc(c[2](d))}</td>`).join('')}</tr>${open===d.id?`<tr class="d"><td colspan="${cols.length}"><pre>${esc(JSON.stringify(d.payload,null,2))}</pre></td></tr>`:''}`).join('')}</tbody></table></div>`;
+ const qi=$('#q');qi.oninput=()=>{q=qi.value;const p=qi.selectionStart;devicesView();$('#q').focus();$('#q').setSelectionRange(p,p)};
+ document.querySelectorAll('th').forEach(t=>t.onclick=()=>{sort={k:t.dataset.k,d:sort.k===t.dataset.k?-sort.d:1};devicesView()});
+ document.querySelectorAll('tbody tr[data-i]').forEach(t=>t.onclick=()=>{open=open===t.dataset.i?null:t.dataset.i;devicesView()})}
+// Breakdowns the deployed Worker does not compute yet are worked out here from the rows (devices seen in the last 30 days).
+const dig=(o,p)=>p.reduce((a,k)=>a?.[k],o);
+function tally(rows,paths){const m=new Map();for(const d of rows){const k=paths.map(p=>dig(d.payload,p)??'?').join(' | ');m.set(k,(m.get(k)||0)+1)}return[...m].map(([k,n])=>({k,n})).sort((a,b)=>b.n-a.n).slice(0,40)}
+function fill(){const cut=Date.now()/1000-30*86400,rows=devices.filter(d=>d.lastSeen>=cut),lin=rows.filter(d=>d.payload?.os?.platform==='linux');
+ const sets={byDistro:[['os','distro']],byDesktop:[['os','desktop']],byWm:[['os','wm']],bySession:[['os','sessionType']],byLossless:[['config','lossless']],byQuality:[['config','quality']],byCrossfade:[['config','crossfade']],byTheme:[['config','theme']],byBlur:[['config','blur']],byGlassOpacity:[['config','glassOpacity']],byZoom:[['config','zoom']],byLaunchAtLogin:[['config','launchAtLogin']],byAcrylic:[['config','acrylic']],byBlurPath:[['config','blurPath']]};
+ for(const[k,p]of Object.entries(sets))if(!stats[k]){stats[k]=tally(rows,p).filter(r=>r.k!=='?')}
+ if(!stats.byLinuxStack)stats.byLinuxStack=tally(lin,[['os','distro'],['os','desktop'],['os','wm'],['os','sessionType'],['gpu','vendor'],['config','blurPath']]);
+ if(!stats.devices?.d30&&devices.length){const c=(days)=>devices.filter(d=>d.lastSeen>=Date.now()/1000-days*86400).length;stats.devices={d1:c(1),d7:c(7),d30:c(30)};stats.users={d1:'-',d7:'-',d30:'-'}}}
+async function get(u){const r=await fetch(u);const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+async function load(){try{stats=await get('/api/stats').catch(e=>{if(/unauthor/i.test(e.message))throw e;return{devices:{},users:{},limits:{}}});devices=[];for(let o=0;;o+=500){const p=await get('/api/devices?limit=500&offset='+o);devices.push(...p.rows);if(devices.length>=p.total||!p.rows.length)break}
+ fill();$('#stamp').textContent='Loaded '+new Date().toLocaleTimeString()+' · '+devices.length+' devices';view()}catch(e){$('#main').innerHTML='<p class="err">'+esc(e.message)+'</p>'}}
+$('#nav').innerHTML=TABS.map((t,i)=>`<button data-t="${i}">${t}</button>`).join('')+'<button id="rf">Refresh</button>';
+const mark=()=>document.querySelectorAll('nav button[data-t]').forEach(b=>b.classList.toggle('on',+b.dataset.t===tab));
+document.querySelectorAll('nav button[data-t]').forEach(b=>b.onclick=()=>{tab=+b.dataset.t;mark();view()});$('#rf').onclick=load;mark();load();
+</script></body></html>
