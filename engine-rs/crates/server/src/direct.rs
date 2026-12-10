@@ -665,6 +665,42 @@ mod tests {
         assert_eq!(status["fallback_reason"], Value::Null);
     }
 
+    /// A seek asked for through the route lands at that position, not at the start: before and after a pause, backwards
+    /// and forwards, and a start position given at load.
+    #[test]
+    fn seek_lands_where_it_is_asked() {
+        let sink = FakeSink::new().manual_clock(4_800);
+        let d = direct_with(&sink);
+        let t = track(&d, stream(48_000, 480_000)); // ten seconds
+        d.begin("s1", t, 0, 10_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        let pos = |d: &Direct| d.time().unwrap()["posMs"].as_i64().unwrap();
+        d.seek(6_000).expect("seek forward");
+        wait_until("the position near 6 s", || (pos(&d) - 6_000).abs() < 400);
+        d.seek(1_000).expect("seek back");
+        wait_until("the position near 1 s", || (pos(&d) - 1_000).abs() < 400);
+        assert!(d.pause());
+        d.seek(8_000).expect("seek while paused");
+        wait_until("the position near 8 s while paused", || (pos(&d) - 8_000).abs() < 400);
+        assert_eq!(d.time().unwrap()["state"], json!("paused"));
+        assert!(d.resume());
+        wait_until("playing again", || {
+            d.time().is_some_and(|t| t["state"] == json!("playing"))
+        });
+        assert!(pos(&d) >= 7_600, "resuming after a seek continues from it: {}", pos(&d));
+    }
+
+    #[test]
+    fn a_start_position_given_at_load_is_honoured() {
+        let sink = FakeSink::new().manual_clock(4_800);
+        let d = direct_with(&sink);
+        let t = track(&d, stream(48_000, 480_000));
+        d.begin("s1", t, 4_000, 10_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        let p = d.time().unwrap()["posMs"].as_i64().unwrap();
+        assert!((p - 4_000).abs() < 600, "started at {p} ms, wanted about 4000");
+    }
+
     #[test]
     fn pause_resume_stop_and_volume_reach_the_player() {
         let sink = FakeSink::new().manual_clock(4_800);
