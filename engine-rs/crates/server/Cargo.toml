@@ -32,6 +32,10 @@ adam-playback = { path = "../playback" }
 adam-prefetch = { path = "../prefetch" }
 adam-streams = { path = "../streams" }
 adam-vlc = { path = "../vlc" }
+adam-alac = { path = "../alac" }
+adam-player = { path = "../player" }
+adam-sink = { path = "../sink" }
+
 anyhow = "1.0.105"
 base64 = "0.22"
 bytes = "1"
@@ -44,15 +48,24 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 getrandom = { version = "0.4", features = ["sys_rng"] }
 regex = "1"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
-rustix = { version = "1", features = ["process"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.10"
 tempfile = "3"
 time = { version = "0.3", features = ["serde-well-known", "formatting"] }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+adam-sink-alsa = { path = "../sink-alsa" }
+
+[target.'cfg(windows)'.dependencies]
+adam-sink-wasapi = { path = "../sink-wasapi" }
+
 [dev-dependencies]
 adam-mp4 = { path = "../mp4" }
+adam-alac = { path = "../alac", features = ["fixtures"] }
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 x509-parser = { version = "0.17", features = ["verify"] }

@@ -5,7 +5,9 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -91,7 +93,7 @@ pub(crate) fn install_script(p: &Path, text: impl AsRef<str>) -> std::io::Result
 pub(crate) fn fake_tool(dir: &Path, name: &str, fail: bool) -> (String, PathBuf) {
     let log = dir.join(format!("{name}.calls.log"));
     let script = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\n{}src=\"\"; prev=\"\"\nfor a; do\n  if [ \"$prev\" = \"-i\" ] && [ -z \"$src\" ]; then src=\"$a\"; fi\n  prev=\"$a\"; last=\"$a\"\ndone\nif [ -n \"$src\" ]; then /bin/cp \"$src\" \"$last\"; fi\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n{}src=\"\"; prev=\"\"\nfor a; do\n  if [ \"$prev\" = \"-i\" ] && [ -z \"$src\" ]; then src=\"$a\"; fi\n  prev=\"$a\"; last=\"$a\"\ndone\nif [ -n \"$src\" ]; then /bin/cp \"$src\" \"$last\"; fi\n",
         log.display(),
         if fail { "exit 1\n" } else { "" }
     );

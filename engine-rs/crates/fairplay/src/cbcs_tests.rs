@@ -886,3 +886,133 @@ mod resume {
         assert_ne!(base, fingerprint("https://cdn/x/track.m4a", &["skd://a".to_owned()]));
     }
 }
+
+// ── an encrypted ALAC file through the real decryption path, into the player's reader ──
+
+/// What Apple's key service does, run backwards: a file whose samples are AES-128-CBC encrypted (the whole blocks of each
+/// sample, the same IV throughout, a `senc` in every `traf`) goes through [`CbcsSource`] with the fake key service, and the
+/// result must decode to exactly the audio of the clear file. This is the chain the direct player reads from.
+#[test]
+fn an_encrypted_alac_file_decrypts_into_the_same_audio_as_the_clear_file() {
+    use adam_alac::fixture::{BuildOpts, Cbcs, PacketSet, build_fmp4, build_fmp4_cbcs};
+    use adam_alac::{PcmStream, SymphoniaDecoder};
+
+    const KEY: [u8; 16] = [0x5a; 16];
+    const URI: &str = "skd://itunes.apple.com/P000000001/s1/e1";
+
+    fn decode(file: Vec<u8>) -> (Vec<i32>, adam_alac::StreamInfo) {
+        let mut s = PcmStream::open(Cursor::new(file), SymphoniaDecoder::new()).expect("a readable stream");
+        let info = s.info().clone();
+        let (mut pcm, mut block) = (Vec::new(), Vec::new());
+        while s.read_block(&mut block).expect("decodes").is_some() {
+            pcm.extend_from_slice(&block);
+            block.clear();
+        }
+        (pcm, info)
+    }
+
+    for (name, opts) in [
+        ("the measured shape: one trun per moof", BuildOpts::real(48, 16)),
+        ("the 11x16+1x1 shape", BuildOpts::eleven_by_sixteen_plus_one(2)),
+    ] {
+        let packets = opts.packets_needed();
+        // A sample that is not a whole number of blocks keeps a clear tail: the escape packets differ in length.
+        let set = PacketSet::escape(48_000, 2, 24, 256, packets as u64 * 256, |f, c| {
+            ((f as i32 * 37 + i32::from(c) * 1000) % 8_000_000) - 4_000_000
+        });
+        let clear = build_fmp4(&set, &opts);
+        let encrypted = build_fmp4_cbcs(&set, &opts, Cbcs { key: KEY, iv: TEST_IV });
+        assert_ne!(clear, encrypted, "{name}: the fixture must really be encrypted");
+        assert!(encrypted.windows(4).any(|w| w == b"senc"), "{name}: senc boxes");
+
+        let svc = Arc::new(Service {
+            keys: std::iter::once((URI.to_owned(), KEY.to_vec())).collect(),
+            opened: Arc::new(Mutex::new(Vec::new())),
+            drop_at: 0,
+            conns: AtomicUsize::new(0),
+        });
+        let frags = opts.moofs.len();
+        let key_uris = vec![URI.to_owned(); frags];
+        let duration_ms = (packets as i64 * 256 * 1000) / 48_000;
+        let (ctx, _cancel) = Context::background().with_timeout(Duration::from_secs(60));
+        let mut out = Vec::new();
+        cbcs_source(
+            env(&svc, encrypted),
+            TEST_ADAM_ID,
+            "http://fixture/track.m4a",
+            &key_uris,
+            duration_ms,
+        )
+        .stream(&ctx, &mut out)
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        assert!(
+            !out.windows(4).any(|w| w == b"senc"),
+            "{name}: the encryption boxes are stripped"
+        );
+        let (want, want_info) = decode(clear);
+        let (got, got_info) = decode(out);
+        assert_eq!(
+            want.len() as u64,
+            packets as u64 * 256 * 2,
+            "{name}: the clear file decodes whole"
+        );
+        assert_eq!(
+            got, want,
+            "{name}: the decrypted audio is the clear audio, sample for sample"
+        );
+        assert_eq!(
+            (got_info.sample_rate, got_info.channels, got_info.bit_depth),
+            (want_info.sample_rate, want_info.channels, want_info.bit_depth),
+            "{name}"
+        );
+        assert_eq!(svc.opened.lock().unwrap().len(), 1, "{name}: one key, opened once");
+    }
+}
+
+/// The same chain with the wrong key must not give the clear audio: the comparison above is only worth anything because of this.
+#[test]
+fn the_wrong_key_does_not_give_the_clear_audio() {
+    use adam_alac::fixture::{BuildOpts, Cbcs, PacketSet, build_fmp4, build_fmp4_cbcs};
+    use adam_alac::{PcmStream, SymphoniaDecoder};
+
+    const URI: &str = "skd://itunes.apple.com/P000000001/s1/e1";
+    let opts = BuildOpts::real(16, 16);
+    let set = PacketSet::escape(48_000, 2, 24, 256, 16 * 256, |f, _| (f as i32 * 91) % 1_000_000);
+    let clear = build_fmp4(&set, &opts);
+    let encrypted = build_fmp4_cbcs(
+        &set,
+        &opts,
+        Cbcs {
+            key: [0x5a; 16],
+            iv: TEST_IV,
+        },
+    );
+    let svc = Arc::new(Service {
+        keys: std::iter::once((URI.to_owned(), vec![0x11; 16])).collect(), // not the key the file was made with
+        opened: Arc::new(Mutex::new(Vec::new())),
+        drop_at: 0,
+        conns: AtomicUsize::new(0),
+    });
+    let (ctx, _cancel) = Context::background().with_timeout(Duration::from_secs(60));
+    let mut out = Vec::new();
+    cbcs_source(
+        env(&svc, encrypted),
+        TEST_ADAM_ID,
+        "http://fixture/t.m4a",
+        &[URI.to_owned()],
+        1000,
+    )
+    .stream(&ctx, &mut out)
+    .expect("decrypting with a wrong key still runs: AES has no way to tell");
+    let pcm = |file: Vec<u8>| -> Option<Vec<i32>> {
+        let mut s = PcmStream::open(Cursor::new(file), SymphoniaDecoder::new()).ok()?;
+        let (mut all, mut block) = (Vec::new(), Vec::new());
+        while s.read_block(&mut block).ok()?.is_some() {
+            all.extend_from_slice(&block);
+            block.clear();
+        }
+        Some(all)
+    };
+    assert_ne!(pcm(out), pcm(clear), "garbage in, garbage out");
+}
