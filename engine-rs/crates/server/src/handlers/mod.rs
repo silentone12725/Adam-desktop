@@ -93,6 +93,14 @@ pub fn register_all(
     local_audio::register(e, mux);
 }
 
+/// Direct output and local ALAC are Rust-only routes.
+#[cfg(test)]
+pub(crate) const RUST_ONLY: [(&str, &str); 3] = [
+    ("GET", "/api/v1/audio/output"),
+    ("PUT", "/api/v1/audio/output"),
+    ("POST", "/api/v1/audio/local"),
+];
+
 #[cfg(test)]
 mod inventory_tests {
     use super::*;
@@ -127,14 +135,6 @@ mod inventory_tests {
             })
             .collect()
     }
-
-    /// Routes only the Rust engine has: the direct-output player's status and switch (custom-player-spec.md section 8). The Go
-    /// engine never gets this backend, so it has no such route.
-    const RUST_ONLY: [(&str, &str); 3] = [
-        ("GET", "/api/v1/audio/output"),
-        ("PUT", "/api/v1/audio/output"),
-        ("POST", "/api/v1/audio/local"),
-    ];
 
     /// The Rust server registers the 69 API routes of the Go engine plus `/fonts/`, and only the routes of [`RUST_ONLY`] besides.
     #[test]
