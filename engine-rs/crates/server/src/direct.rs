@@ -722,37 +722,47 @@ mod tests {
     #[test]
     fn pause_resume_stop_and_volume_reach_the_player() {
         let sink = FakeSink::new().manual_clock(4_800);
-        let d = direct_with(&sink);
-        let t = track(&d, stream(48_000, 96_000));
-        d.begin("s1", t, 0, 2000).expect("plays");
-        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
-        let status = d.status();
-        assert_eq!(status["active"], json!(true));
-        assert_eq!(
-            (
-                status["negotiated"]["rate"].as_u64(),
-                status["negotiated"]["bits"].as_u64()
-            ),
-            (Some(48_000), Some(24))
-        );
-        assert_eq!(status["negotiated"]["exclusive"], json!(true));
-        assert!(
-            status["label"].as_str().is_some_and(|l| l.contains("native rate")),
-            "{status}"
-        );
-        assert!(d.pause());
-        wait_until("paused", || d.time().is_some_and(|t| t["state"] == json!("paused")));
-        assert!(d.resume());
-        wait_until("playing again", || {
-            d.time().is_some_and(|t| t["state"] == json!("playing"))
+        std::thread::scope(|scope| {
+            let (_clock, rx) = std::sync::mpsc::channel::<()>();
+            // A full fake device needs clock ticks before its pending write can return.
+            let clock_sink = &sink;
+            scope.spawn(move || {
+                while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(2)) {
+                    clock_sink.advance(32);
+                }
+            });
+            let d = direct_with(&sink);
+            let t = track(&d, stream(48_000, 96_000));
+            d.begin("s1", t, 0, 2000).expect("plays");
+            wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+            let status = d.status();
+            assert_eq!(status["active"], json!(true));
+            assert_eq!(
+                (
+                    status["negotiated"]["rate"].as_u64(),
+                    status["negotiated"]["bits"].as_u64()
+                ),
+                (Some(48_000), Some(24))
+            );
+            assert_eq!(status["negotiated"]["exclusive"], json!(true));
+            assert!(
+                status["label"].as_str().is_some_and(|l| l.contains("native rate")),
+                "{status}"
+            );
+            assert!(d.pause());
+            wait_until("paused", || d.time().is_some_and(|t| t["state"] == json!("paused")));
+            assert!(d.resume());
+            wait_until("playing again", || {
+                d.time().is_some_and(|t| t["state"] == json!("playing"))
+            });
+            d.set_volume(40);
+            assert_eq!(d.time().unwrap()["volume"], json!(40));
+            d.set_volume(250);
+            assert_eq!(d.time().unwrap()["volume"], json!(100), "clamped");
+            assert!(d.stop());
+            assert!(!d.is_active() && d.time().is_none());
+            assert!(!d.stop(), "nothing left to stop");
         });
-        d.set_volume(40);
-        assert_eq!(d.time().unwrap()["volume"], json!(40));
-        d.set_volume(250);
-        assert_eq!(d.time().unwrap()["volume"], json!(100), "clamped");
-        assert!(d.stop());
-        assert!(!d.is_active() && d.time().is_none());
-        assert!(!d.stop(), "nothing left to stop");
     }
 
     #[test]
