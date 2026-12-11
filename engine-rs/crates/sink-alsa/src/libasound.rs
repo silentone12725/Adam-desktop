@@ -195,7 +195,11 @@ impl Pcm for RealPcm {
         // SAFETY: `bytes` holds at least `frames` frames of the negotiated format (the caller packs them), and the
         // device is open.
         let n = unsafe { (self.lib.f.writei)(self.pcm, bytes.as_ptr().cast(), frames as c_ulong) };
-        if n < 0 { Err(n as i32) } else { Ok(n as usize) }
+        if n < 0 {
+            Err(i32::try_from(n.unsigned_abs()).map_or(i32::MIN, |errno| -errno))
+        } else {
+            Ok(n as usize)
+        }
     }
 
     fn delay(&self) -> Result<i64, i32> {
