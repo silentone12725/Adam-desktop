@@ -13,7 +13,9 @@
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use adam_core::context::Context;
 use adam_core::pipeline::Source;
@@ -87,22 +89,30 @@ pub fn ensure_hrtf_in(home: &Path) -> Result<()> {
 /// `CavernSource`: wraps an EC-3 source, spawns CavernPipeServer, streams the EC-3 through the socket and writes the float32
 /// PCM as a streaming WAV to the writer.
 pub struct CavernSource {
+    #[cfg(unix)]
     inner: Arc<dyn Source>,
     /// Test seams: where `Save.dat` lives, the server binary, and what it is started with.
     pub(crate) home: Option<PathBuf>,
     pub(crate) binary: Option<String>,
+    #[cfg(unix)]
     pub(crate) server_args: Vec<String>,
+    #[cfg(unix)]
     pub(crate) server_env: Vec<(String, String)>,
 }
 
 impl CavernSource {
     /// `NewCavernSource`.
     pub fn new(inner: Arc<dyn Source>) -> CavernSource {
+        #[cfg(not(unix))]
+        drop(inner);
         CavernSource {
+            #[cfg(unix)]
             inner,
             home: None,
             binary: None,
+            #[cfg(unix)]
             server_args: Vec::new(),
+            #[cfg(unix)]
             server_env: Vec::new(),
         }
     }

@@ -276,16 +276,19 @@ mod tests {
     }
 
     #[test]
-    fn dot_dot_and_symlinks_are_resolved_before_the_comparison() {
-        let (_d, music, other) = tree();
+    fn dot_dot_is_resolved_before_the_comparison() {
+        let (_d, music, _) = tree();
         let sneaky = format!("{}/a/../../Other/y.m4a", music.display());
         assert_eq!(resolve(&sneaky, std::slice::from_ref(&music)).unwrap_err().0, 403);
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(other.join("y.m4a"), music.join("link.m4a")).unwrap();
-            let e = resolve(music.join("link.m4a").to_str().unwrap(), &[music]).unwrap_err();
-            assert_eq!(e.0, 403, "a link out of the folder is not inside it");
-        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_resolved_before_the_comparison() {
+        let (_d, music, other) = tree();
+        std::os::unix::fs::symlink(other.join("y.m4a"), music.join("link.m4a")).unwrap();
+        let e = resolve(music.join("link.m4a").to_str().unwrap(), &[music]).unwrap_err();
+        assert_eq!(e.0, 403, "a link out of the folder is not inside it");
     }
 
     #[test]
