@@ -214,6 +214,8 @@ drm/tests/tlsver_test
 *.pwd
 *.pem
 *.key
+# Public synthetic key for the Go/Rust encrypted-library compatibility fixture.
+!/engine-rs/testdata/compat/library/cache/library.key
 .env
 .env.*
 .dev.vars
