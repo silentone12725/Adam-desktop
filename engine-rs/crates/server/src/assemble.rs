@@ -352,6 +352,7 @@ impl ApiServer {
             // The clients that reach Apple.
             e.with_network_in_place();
             e.vlc = adam_vlc::Player::new().ok().map(Arc::new);
+            e.direct = Arc::new(crate::direct::Direct::new(crate::direct::platform_factory()));
             e
         });
 
@@ -480,6 +481,8 @@ impl ApiServer {
         if let Some(v) = &e.vlc {
             v.close();
         }
+        // The direct player too: the device is released and, on Linux, a card PipeWire freed is given back.
+        e.direct.shutdown();
         // End the background work.
         e.shutdown_stop();
         if let Some(em) = &e.export {
