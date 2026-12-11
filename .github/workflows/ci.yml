@@ -114,6 +114,8 @@ jobs:
           node-version: 22
       - name: Spawn contract against the Rust engine
         working-directory: electron
+        env:
+          ADAM_TEST_ENGINE_RESUMES: "1"
         run: ADAM_TEST_ENGINE="$RUNNER_TEMP/engine-contract/engine-rs" node --test test/engine-contract.test.mjs test/engine-hard-loss.test.mjs
 
   engine-rs-windows:
@@ -148,6 +150,8 @@ jobs:
           node-version: 22
       - name: Spawn contract against the Rust engine
         working-directory: electron
+        env:
+          ADAM_TEST_ENGINE_RESUMES: "1"
         shell: bash
         run: ADAM_TEST_ENGINE="$PWD/../engine-rs/target/debug/engine-rs.exe" node --test test/engine-impl.test.mjs test/engine-contract.test.mjs test/engine-hard-loss.test.mjs test/platform.test.mjs
 
