@@ -22,9 +22,8 @@ fn offset_seconds(secs: i64) -> i32 {
 
 #[cfg(windows)]
 fn offset_seconds(_secs: i64) -> i32 {
-    use windows_sys::Win32::System::Time::{
-        GetTimeZoneInformation, TIME_ZONE_ID_DAYLIGHT, TIME_ZONE_ID_STANDARD, TIME_ZONE_INFORMATION,
-    };
+    use windows_sys::Win32::System::SystemServices::{TIME_ZONE_ID_DAYLIGHT, TIME_ZONE_ID_STANDARD};
+    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
     // SAFETY: a plain-data struct that the call fills in.
     unsafe {
         let mut tzi: TIME_ZONE_INFORMATION = std::mem::zeroed();
