@@ -46,6 +46,35 @@ pub fn parse_cards(text: &str) -> Vec<(u32, String)> {
         .collect()
 }
 
+/// ALSA hardware playback endpoints. Use card IDs so USB card renumbering does not change the selection.
+pub fn list_devices() -> Vec<(String, String)> {
+    let cards = list_cards();
+    std::fs::read_to_string("/proc/asound/pcm")
+        .map(|pcm| playback_devices(&cards, &pcm))
+        .unwrap_or_default()
+}
+
+fn playback_devices(cards: &[(u32, String)], pcm: &str) -> Vec<(String, String)> {
+    pcm.lines()
+        .filter_map(|line| {
+            let (address, fields) = line.trim_start().split_once(':')?;
+            let (card, device) = address.split_once('-')?;
+            let (card, device): (u32, u32) = (card.parse().ok()?, device.parse().ok()?);
+            let mut fields = fields.split(':').map(str::trim);
+            let name = fields.next()?;
+            fields.next()?;
+            if !fields.any(|field| field.starts_with("playback ")) {
+                return None;
+            }
+            let (_, id) = cards.iter().find(|(number, _)| *number == card)?;
+            Some((
+                format!("hw:CARD={id},DEV={device}"),
+                format!("{id} · {name} ({device})"),
+            ))
+        })
+        .collect()
+}
+
 /// `ADAM_ALSA_DEVICE`, else the first card, else `hw:0,0`.
 pub fn default_device() -> String {
     if let Ok(d) = std::env::var("ADAM_ALSA_DEVICE")
@@ -649,6 +678,18 @@ mod tests {
         sink.flush();
         sink.drain();
         assert_eq!(s.log.lock().unwrap().clone(), ["drop", "prepare", "drain"]);
+    }
+
+    #[test]
+    fn playback_choices_exclude_capture_and_use_stable_card_ids() {
+        let cards = vec![(3, "DAC".into())];
+        let pcm = "03-00: USB Audio : USB Audio : capture 1
+                   03-02: S/PDIF : USB Audio #2 : playback 1 : capture 1
+                   01-00: Unavailable : Unavailable : playback 1";
+        assert_eq!(
+            playback_devices(&cards, pcm),
+            vec![("hw:CARD=DAC,DEV=2".into(), "DAC · S/PDIF (2)".into())]
+        );
     }
 
     #[test]

@@ -27,7 +27,14 @@ pub struct WasapiConfig {
 
 /// The active render endpoints: (id, friendly name).
 pub fn list_devices() -> Result<Vec<(String, String)>, String> {
-    let _ = wasapi::initialize_mta();
+    wasapi::initialize_mta().ok().map_err(|e| e.to_string())?;
+    let result = active_render_devices();
+    // SAFETY: this balances the successful call above on this thread. active_render_devices drops all COM objects.
+    unsafe { wasapi::deinitialize() };
+    result
+}
+
+fn active_render_devices() -> Result<Vec<(String, String)>, String> {
     let e = DeviceEnumerator::new().map_err(|e| e.to_string())?;
     let coll = e.get_device_collection(Direction::Render).map_err(|e| e.to_string())?;
     let mut out = Vec::new();

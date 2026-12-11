@@ -16,4 +16,4 @@ pub mod pcm;
 pub mod pipewire;
 mod sink;
 
-pub use sink::{AlsaConfig, AlsaSink, default_device, list_cards};
+pub use sink::{AlsaConfig, AlsaSink, default_device, list_cards, list_devices};

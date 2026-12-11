@@ -30,6 +30,8 @@ fn put_output(e: &Arc<Engine>, r: &Request) -> Response {
         enabled: Option<bool>,
         /// Allow the ALSA sink to ask PipeWire to free a busy card, for this session only.
         pipewire: Option<bool>,
+        /// Omitted leaves the device unchanged. An empty string restores automatic selection.
+        device_id: Option<String>,
     }
     if r.body.len() > 1 << 10 {
         return Response::error(400, "invalid JSON: http: request body too large");
@@ -40,6 +42,12 @@ fn put_output(e: &Arc<Engine>, r: &Request) -> Response {
     };
     if req.enabled == Some(true) && !e.direct.supported() {
         return Response::error(409, "no direct audio output on this platform");
+    }
+    if let Some(id) = req.device_id {
+        if id.len() > 512 || id.chars().any(char::is_control) {
+            return Response::error(400, "invalid audio device ID");
+        }
+        e.direct.set_device((!id.is_empty()).then_some(id));
     }
     if let Some(p) = req.pipewire {
         e.direct.set_pipewire(p);
@@ -69,7 +77,11 @@ mod tests {
             "fake"
         }
 
-        fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
+        fn devices(&self) -> Vec<(String, String)> {
+            vec![("dac".into(), "USB DAC".into())]
+        }
+
+        fn make(&self, _pipewire: bool, _device_id: Option<&str>) -> Result<Box<dyn AudioOutputSink>, String> {
             Ok(Box::new(FakeSink::new()))
         }
     }
@@ -122,6 +134,22 @@ mod tests {
         let (_, v) = call(&e, "PUT", r#"{"enabled":false}"#);
         assert_eq!(v["enabled"], json!(false));
         assert!(!e.direct.enabled());
+    }
+
+    #[test]
+    fn device_selection_is_independent_of_the_switch() {
+        let e = engine(true);
+        assert_eq!(
+            call(&e, "GET", "").1["devices"],
+            json!([{"id": "dac", "name": "USB DAC"}])
+        );
+        let (status, body) = call(&e, "PUT", r#"{"device_id":"dac"}"#);
+        assert_eq!(status, 200);
+        assert_eq!(body["enabled"], false);
+        assert_eq!(body["device_id"], "dac");
+        assert_eq!(call(&e, "PUT", r#"{"enabled":true}"#).1["device_id"], "dac");
+        assert_eq!(call(&e, "PUT", r#"{"device_id":"\u0000"}"#).0, 400);
+        assert_eq!(call(&e, "PUT", r#"{"device_id":""}"#).1["device_id"], Value::Null);
     }
 
     #[test]
