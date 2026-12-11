@@ -3966,11 +3966,17 @@ ${ALL_SVG} { opacity:0 !important; }
 
   // src/engine/direct-output.js
   var PREF = "direct-audio-output";
+  var DEVICE_PREF = "direct-audio-device";
   var TEXT2 = {
     title: "Direct audio output",
     unavailable: "Not available: the engine did not answer",
     unsupported: "Not available in this build",
     off: "Plays lossless audio straight to your sound device at the file's own sample rate, with no mixing or resampling. Off: VLC plays it.",
+    device: "Direct output device",
+    automatic: "Automatic",
+    deviceNext: "Used from the next direct playback. The current track keeps its device.",
+    deviceUnavailable: "Selected device unavailable",
+    deviceFailed: "Could not change the direct output device.",
     exclusive: "While a track plays, other apps are silent on this device (exclusive mode)."
   };
   async function fetchStatus(engine, fetchFn = fetch) {
@@ -3981,12 +3987,16 @@ ${ALL_SVG} { opacity:0 !important; }
       return null;
     }
   }
-  async function setEngineEnabled(engine, enabled, fetchFn = fetch) {
+  async function setEngineEnabled(engine, enabled, fetchFn = fetch, device) {
+    const changes = device === void 0 ? { enabled: !!enabled } : { enabled: !!enabled, device_id: device };
+    return updateEngine(engine, changes, fetchFn);
+  }
+  async function updateEngine(engine, changes, fetchFn) {
     try {
       const r = await fetchFn(`${engine}/api/v1/audio/output`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !!enabled })
+        body: JSON.stringify(changes)
       });
       return r.ok ? await r.json() : null;
     } catch {
@@ -3995,7 +4005,7 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   async function syncToEngine(engine, prefs, fetchFn = fetch) {
     if (prefs?.[PREF] !== true) return null;
-    return setEngineEnabled(engine, true, fetchFn);
+    return setEngineEnabled(engine, true, fetchFn, prefs[DEVICE_PREF] || void 0);
   }
   function describe2(status) {
     if (!status) return { subtitle: TEXT2.unavailable, usable: false };
@@ -4016,37 +4026,73 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   function buildDirectOutputRow({ engine, bridge, prefs, fetchFn = fetch }) {
     let current = null;
+    let pending = false;
+    let selectedDevice = prefs?.[DEVICE_PREF] || "";
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", TEXT2.device);
+    select.style.cssText = FF + "width:45%;color-scheme:dark;font-size:13px;";
+    const deviceRow = makeRow(TEXT2.device, select, TEXT2.deviceNext, false);
+    const deviceSubtitle = deviceRow.firstChild.children[1];
+    const group = document.createElement("div");
     const toggle = _adamIOSToggle(prefs?.[PREF] === true, async (on) => {
-      bridge?.setTweak?.(PREF, on);
-      const s = await setEngineEnabled(engine, on, fetchFn);
-      if (s) {
-        current = s;
-        paint();
-      } else if (on) {
-        toggle._cb.checked = false;
-        bridge?.setTweak?.(PREF, false);
+      pending = true;
+      paint();
+      const status = await setEngineEnabled(engine, on, fetchFn, on ? selectedDevice : void 0);
+      if (status) {
+        current = status;
+        bridge?.setTweak?.(PREF, on);
       }
+      pending = false;
+      paint();
+    });
+    select.addEventListener("change", async () => {
+      const requested = select.value;
+      pending = true;
+      paint();
+      const status = await updateEngine(engine, { device_id: requested }, fetchFn);
+      pending = false;
+      if (status) {
+        current = status;
+        selectedDevice = requested;
+        bridge?.setTweak?.(DEVICE_PREF, selectedDevice);
+      }
+      paint();
+      if (!status) deviceSubtitle.textContent = TEXT2.deviceFailed;
     });
     const row = makeRow(TEXT2.title, toggle, TEXT2.off, false);
+    group.append(row, deviceRow);
     const subtitleEl = () => row.firstChild?.children?.[1] ?? null;
     function paint() {
       const d = describe2(current);
       toggle.style.opacity = d.usable ? "" : "0.4";
-      toggle.style.pointerEvents = d.usable ? "" : "none";
+      toggle.style.pointerEvents = d.usable && !pending ? "" : "none";
       toggle.title = d.usable ? "" : d.subtitle;
+      toggle._cb.checked = current?.enabled === true;
       const el2 = subtitleEl();
       if (el2) el2.textContent = d.subtitle;
+      deviceRow.style.display = Array.isArray(current?.devices) ? "flex" : "none";
+      const devices = Array.isArray(current?.devices) ? current.devices : [];
+      const options = [{ id: "", name: TEXT2.automatic }, ...devices];
+      const unavailable = !options.some(({ id }) => id === selectedDevice);
+      if (unavailable) options.push({ id: selectedDevice, name: TEXT2.deviceUnavailable });
+      select.replaceChildren(...options.map(({ id, name }) => {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = name;
+        return option;
+      }));
+      select.value = selectedDevice;
+      select.disabled = !d.usable || pending;
+      deviceSubtitle.textContent = TEXT2.deviceNext;
     }
-    fetchStatus(engine, fetchFn).then((s) => {
-      current = s;
-      if (s && !s.enabled && prefs?.[PREF] === true) toggle._cb.checked = false;
-      paint();
-    });
-    row.refresh = async () => {
+    group.refresh = async () => {
+      if (pending) return;
       current = await fetchStatus(engine, fetchFn);
       paint();
     };
-    return row;
+    paint();
+    void group.refresh();
+    return group;
   }
 
   // src/engine-playback.js

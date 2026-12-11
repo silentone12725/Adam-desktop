@@ -171,7 +171,11 @@ mod tests {
             "fake"
         }
 
-        fn make(&self, _: bool) -> Result<Box<dyn adam_sink::AudioOutputSink>, String> {
+        fn devices(&self) -> Vec<(String, String)> {
+            Vec::new()
+        }
+
+        fn make(&self, _: bool, _: Option<&str>) -> Result<Box<dyn adam_sink::AudioOutputSink>, String> {
             Ok(Box::new(self.0.clone()))
         }
     }

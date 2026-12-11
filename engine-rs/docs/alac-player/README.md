@@ -93,6 +93,13 @@ already failed. If the direct player cannot play the track, libvlc loads it and 
 (`fallback_reason`). `pause`, `resume`, `stop`, `seek`, `volume` and `time` answer from the direct player only while it holds the
 track. With the switch off nothing in the libvlc path changes (the existing route tests are unchanged and pass).
 
+### Choosing a direct output device
+
+Settings > Audio Quality > Direct output device saves the ALSA hardware output or WASAPI render endpoint.
+Automatic keeps the backend's usual device selection. A change applies on the next direct load, so the current
+track can finish on the device it opened. If the selected device is unavailable when loading a track, the existing
+VLC fallback reports the reason. Local ALAC files use direct output only and report an error in that case.
+
 ## Updating this file
 
 Change the table and the "Not done yet" list in the same commit as the work. Keep numbers (tests, speeds) next to where they

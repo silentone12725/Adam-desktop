@@ -28,8 +28,10 @@ use crate::gates::playback_cache_qualifier;
 pub trait SinkFactory: Send + Sync {
     /// The backend's name for the status route (`alsa`, `wasapi`).
     fn name(&self) -> &'static str;
-    /// A fresh sink. `pipewire`: the user allowed the sink to ask PipeWire to free a busy card for this session.
-    fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String>;
+    /// Available playback endpoints as (stable ID, display name).
+    fn devices(&self) -> Vec<(String, String)>;
+    /// A fresh sink. `pipewire` allows freeing a busy card for this session.
+    fn make(&self, pipewire: bool, device_id: Option<&str>) -> Result<Box<dyn AudioOutputSink>, String>;
 }
 
 /// The real device layer of this platform, `None` where there is none.
@@ -57,8 +59,19 @@ impl SinkFactory for AlsaFactory {
         "alsa"
     }
 
-    fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
-        let cfg = adam_sink_alsa::AlsaConfig { device: None };
+    fn devices(&self) -> Vec<(String, String)> {
+        adam_sink_alsa::list_devices()
+    }
+
+    fn make(&self, pipewire: bool, device_id: Option<&str>) -> Result<Box<dyn AudioOutputSink>, String> {
+        if let Some(id) = device_id
+            && !self.devices().iter().any(|(device, _)| device == id)
+        {
+            return Err("the selected ALSA playback device is unavailable".into());
+        }
+        let cfg = adam_sink_alsa::AlsaConfig {
+            device: device_id.map(str::to_owned),
+        };
         adam_sink_alsa::AlsaSink::system(cfg, pipewire).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 }
@@ -72,9 +85,15 @@ impl SinkFactory for WasapiFactory {
         "wasapi"
     }
 
-    fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
+    fn devices(&self) -> Vec<(String, String)> {
+        adam_sink_wasapi::list_devices().unwrap_or_default()
+    }
+
+    fn make(&self, _pipewire: bool, device_id: Option<&str>) -> Result<Box<dyn AudioOutputSink>, String> {
         Ok(Box::new(adam_sink_wasapi::WasapiSink::new(
-            adam_sink_wasapi::WasapiConfig::default(),
+            adam_sink_wasapi::WasapiConfig {
+                device_id: device_id.map(str::to_owned),
+            },
         )))
     }
 }
@@ -93,6 +112,9 @@ pub enum Wants {
 #[derive(Default)]
 struct Inner {
     player: Option<Arc<Player>>,
+    device_id: Option<String>,
+    player_device_id: Option<String>,
+    volume: Option<u8>,
     /// The session whose track the player holds, from a successful start until a stop, a failure or a load elsewhere.
     owner: Option<String>,
     rate: u32,
@@ -195,6 +217,11 @@ impl Direct {
         self.pipewire.store(on, Ordering::SeqCst);
     }
 
+    /// Applies to the next load; an already playing track keeps its device.
+    pub fn set_device(&self, id: Option<String>) {
+        self.lock().device_id = id;
+    }
+
     /// Whether the direct player holds a track (playing, paused, or played to its end and not yet replaced).
     pub fn is_active(&self) -> bool {
         self.lock().owner.is_some()
@@ -253,19 +280,30 @@ impl Direct {
 
     fn player(&self) -> Result<Arc<Player>, String> {
         let mut g = self.lock();
-        if let Some(p) = &g.player {
+        if let Some(p) = &g.player
+            && g.player_device_id == g.device_id
+        {
             return Ok(p.clone());
         }
+        if let Some(previous) = g.player.take() {
+            g.owner = None;
+            previous.stop();
+        }
         let factory = self.factory.as_ref().ok_or("no audio output on this platform")?;
-        let sink = factory.make(self.pipewire.load(Ordering::SeqCst))?;
+        let sink = factory.make(self.pipewire.load(Ordering::SeqCst), g.device_id.as_deref())?;
         let player = Arc::new(Player::new(sink, PlayerConfig::default()));
+        player.set_volume(g.volume.unwrap_or(100));
         if let Some(events) = player.events() {
             let inner = self.inner.clone();
+            let source = Arc::downgrade(&player);
             std::thread::Builder::new()
                 .name("adam-direct-events".into())
                 .spawn(move || {
                     for ev in events {
                         let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+                        if g.player.as_ref().is_none_or(|p| Arc::as_ptr(p) != source.as_ptr()) {
+                            break;
+                        }
                         match ev {
                             PlayerEvent::Finished => g.ended = true,
                             PlayerEvent::StateChanged(PlayerState::Failed(reason)) => {
@@ -283,6 +321,7 @@ impl Direct {
                 })
                 .map_err(|e| e.to_string())?;
         }
+        g.player_device_id = g.device_id.clone();
         g.player = Some(player.clone());
         Ok(player)
     }
@@ -290,7 +329,7 @@ impl Direct {
     /// Plays `track` for `session_id`, opening the device. `Err` is the reason it could not (device busy, format refused...):
     /// the caller falls back to libvlc.
     pub fn begin(&self, session_id: &str, track: Track, start_ms: i64, length_ms: i64) -> Result<(), String> {
-        let player = self.player()?;
+        let player = self.player().inspect_err(|reason| self.note_fallback(reason))?;
         // A load elsewhere replaced the track, or this is the first: the previous one is not ours to finish.
         {
             let mut g = self.lock();
@@ -370,8 +409,11 @@ impl Direct {
     }
 
     pub fn set_volume(&self, percent: i32) {
-        if let Some(p) = self.lock().player.clone() {
-            p.set_volume(percent.clamp(0, 100) as u8);
+        let mut g = self.lock();
+        let percent = percent.clamp(0, 100) as u8;
+        g.volume = Some(percent);
+        if let Some(p) = &g.player {
+            p.set_volume(percent);
         }
     }
 
@@ -402,7 +444,10 @@ impl Direct {
         let g = self.lock();
         let (active, reason, dsp) = (g.owner.is_some(), g.fallback_reason.clone(), g.dsp_bypassed);
         let player = g.player.clone();
+        let device_id = g.device_id.clone();
+        let volume = g.volume.unwrap_or(100);
         drop(g);
+        let devices = self.factory.as_ref().map_or_else(Vec::new, |f| f.devices());
         let st = player.as_ref().map(|p| p.status());
         let negotiated = st.as_ref().and_then(|s| s.negotiated.clone());
         json!({
@@ -410,12 +455,14 @@ impl Direct {
             "enabled": self.enabled(),
             "active": active,
             "backend": self.factory.as_ref().map(|f| f.name()),
+            "device_id": device_id,
+            "devices": devices.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
             "negotiated": negotiated.as_ref().map(|n| json!({
                 "rate": n.rate, "channels": n.channels, "bits": n.valid_bits, "container": format!("{:?}", n.container),
                 "exclusive": n.exclusive, "backend": n.backend, "device": n.device,
             })),
             "label": st.as_ref().and_then(|s| s.label.clone()).or_else(|| negotiated.map(|n| status_label(&n, false, 100))),
-            "volume": st.as_ref().map_or(100, |s| s.volume_percent),
+            "volume": volume,
             "dsp_bypassed": dsp,
             "fallback_reason": reason,
         })
@@ -606,7 +653,14 @@ mod tests {
             "fake"
         }
 
-        fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
+        fn devices(&self) -> Vec<(String, String)> {
+            vec![("dac".into(), "USB DAC".into())]
+        }
+
+        fn make(&self, _pipewire: bool, device_id: Option<&str>) -> Result<Box<dyn AudioOutputSink>, String> {
+            if device_id.is_some_and(|id| id != "dac") {
+                return Err("device is unavailable".into());
+            }
             Ok(Box::new(self.0.clone()))
         }
     }
@@ -699,6 +753,32 @@ mod tests {
         assert!(d.stop());
         assert!(!d.is_active() && d.time().is_none());
         assert!(!d.stop(), "nothing left to stop");
+    }
+
+    #[test]
+    fn changing_devices_keeps_the_current_track_and_volume() {
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        let next = || track(&d, stream(48_000, 96_000));
+        d.begin("first", next(), 0, 2000).unwrap();
+        d.set_volume(40);
+        let original = d.active_player().unwrap();
+        d.set_device(Some("dac".into()));
+        assert!(d.owns("first"));
+        assert!(Arc::ptr_eq(&original, &d.active_player().unwrap()));
+
+        d.begin("second", next(), 0, 2000).unwrap();
+        assert!(d.owns("second"));
+        assert!(!Arc::ptr_eq(&original, &d.active_player().unwrap()));
+        assert_eq!(d.time().unwrap()["volume"], 40);
+
+        d.set_device(Some("unplugged".into()));
+        assert!(d.begin("third", next(), 0, 2000).is_err());
+        assert_eq!(d.status()["fallback_reason"], "device is unavailable");
+        assert!(!d.is_active());
+        d.set_device(None);
+        d.begin("fourth", next(), 0, 2000).unwrap();
+        assert_eq!(d.time().unwrap()["volume"], 40);
     }
 
     #[test]
