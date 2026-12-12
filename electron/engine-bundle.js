@@ -11927,6 +11927,7 @@ ${ALL_SVG} { opacity:0 !important; }
           el2.classList.toggle("selected", el2.dataset.value === sv);
         });
         if (save) {
+          prefs[prefKey] = value;
           window.adamBridge?.setTweak(prefKey, value);
           if (prefKey === "streaming-quality") {
             _streamingQuality = value;
@@ -12349,17 +12350,20 @@ ${ALL_SVG} { opacity:0 !important; }
         document.head.appendChild(ds);
       }
       const losslessUsable = drmAvailable && drmSignedIn;
-      const losslessOn = prefs["lossless-enabled"] !== false && losslessUsable;
+      const losslessOn = prefs["lossless-enabled"] !== false && prefs["streaming-quality"] !== "high-quality" && losslessUsable;
       const qualityOpts = [
         { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
         { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
         { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
       ];
-      const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts);
+      const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts, (value) => {
+        if (value === "high-quality" && losslessToggle._cb.checked) losslessToggle.click();
+      });
       if (!losslessOn) setSQ("high-quality");
       const sqResetBtn = _adamMiniBtn(() => {
         if (!losslessToggle._cb.checked) losslessToggle.click();
         setSQ("lossless");
+        prefs["streaming-quality"] = "lossless";
         window.adamBridge?.setTweak("streaming-quality", "lossless");
         _streamingQuality = "lossless";
         _syncQualityFlags();
@@ -12387,13 +12391,16 @@ ${ALL_SVG} { opacity:0 !important; }
       );
       let _onLosslessChange = null;
       const losslessToggle = _adamIOSToggle(losslessOn, (v) => {
+        prefs["lossless-enabled"] = v;
         window.adamBridge?.setTweak("lossless-enabled", v);
         _applyLosslessRowState(v);
         if (!v) {
           setSQ("high-quality");
           _streamingQuality = "high-quality";
         } else {
-          const savedSQ = prefs["streaming-quality"] || "lossless";
+          const savedSQ = prefs["streaming-quality"] === "hi-res-lossless" ? "hi-res-lossless" : "lossless";
+          prefs["streaming-quality"] = savedSQ;
+          window.adamBridge?.setTweak("streaming-quality", savedSQ);
           setSQ(savedSQ);
           _streamingQuality = savedSQ;
         }

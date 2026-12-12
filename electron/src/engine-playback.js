@@ -9094,6 +9094,7 @@ window.adamGetQueueInfo = function () {
                 el.classList.toggle('selected', el.dataset.value === sv);
             });
             if (save) {
+                prefs[prefKey] = value;
                 window.adamBridge?.setTweak(prefKey, value);
                 if (prefKey === 'streaming-quality') { _streamingQuality = value; _syncQualityFlags(); }
                 if (prefKey === 'dl-quality') _downloadsQuality = value;
@@ -9459,7 +9460,7 @@ window.adamGetQueueInfo = function () {
         // either, the toggle and the quality dropdown are shown as AAC / High Quality, greyed out, and the saved
         // preference is left alone so it comes back after signing in.
         const losslessUsable = drmAvailable && drmSignedIn;
-        const losslessOn = prefs['lossless-enabled'] !== false && losslessUsable;
+        const losslessOn = prefs['lossless-enabled'] !== false && prefs['streaming-quality'] !== 'high-quality' && losslessUsable;
         // Always build the full option set — the greyed row prevents interaction when lossless is off,
         // and toggling on restores the saved choice.
         const qualityOpts = [
@@ -9467,7 +9468,9 @@ window.adamGetQueueInfo = function () {
             { value: 'lossless',        label: 'Lossless (ALAC up to 24-bit / 48 kHz)' },
             { value: 'hi-res-lossless', label: 'Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)' },
         ];
-        const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown('streaming-quality', prefs, qualityOpts);
+        const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown('streaming-quality', prefs, qualityOpts, value => {
+            if (value === 'high-quality' && losslessToggle._cb.checked) losslessToggle.click();
+        });
         // Clamp display to 'high-quality' when lossless is disabled — saved pref may be lossless/hi-res.
         if (!losslessOn) setSQ('high-quality');
         // Reset button lives outside the greyed row so it stays clickable even when
@@ -9476,6 +9479,7 @@ window.adamGetQueueInfo = function () {
             // Re-enable lossless toggle if it was off.
             if (!losslessToggle._cb.checked) losslessToggle.click(); // runs the toggle's own handler
             setSQ('lossless');
+            prefs['streaming-quality'] = 'lossless';
             window.adamBridge?.setTweak('streaming-quality', 'lossless');
             _streamingQuality = 'lossless';
             _syncQualityFlags();
@@ -9501,13 +9505,16 @@ window.adamGetQueueInfo = function () {
 
         let _onLosslessChange = null;
         const losslessToggle = _adamIOSToggle(losslessOn, v => {
+            prefs['lossless-enabled'] = v;
             window.adamBridge?.setTweak('lossless-enabled', v);
             _applyLosslessRowState(v);
             if (!v) {
                 setSQ('high-quality');
                 _streamingQuality = 'high-quality';
             } else {
-                const savedSQ = prefs['streaming-quality'] || 'lossless';
+                const savedSQ = prefs['streaming-quality'] === 'hi-res-lossless' ? 'hi-res-lossless' : 'lossless';
+                prefs['streaming-quality'] = savedSQ;
+                window.adamBridge?.setTweak('streaming-quality', savedSQ);
                 setSQ(savedSQ);
                 _streamingQuality = savedSQ;
             }
