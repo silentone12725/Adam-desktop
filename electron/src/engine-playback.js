@@ -4433,6 +4433,8 @@ let _sessionReleasePending = Promise.resolve();
 
 function _resetPlaybackState() {
     setPlayState(PLAY_STATE.IDLE, 'reset');
+    _xfCancel();
+    if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     if (_pipeCtrl)  { _pipeCtrl.abort();  _pipeCtrl  = null; }
     if (_abortCtrl) { _abortCtrl.abort(); _abortCtrl = null; }
     _ourBlobUrl = null;
@@ -4629,11 +4631,7 @@ async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
     pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, _durationSec, t0)
         .catch(err => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, _durationSec, t0));
 
-    // Crossfade: track the user's volume and fade the incoming track's head in.
-    const onXfVol = () => _xfTrackUserVolume(mkAudio);
-    mkAudio.addEventListener('volumechange', onXfVol);
-    ctrl.signal.addEventListener('abort',
-        () => mkAudio.removeEventListener('volumechange', onXfVol), { once: true });
+    // Fade independently of the user's volume and mute controls.
     _xfFadeIn(mkAudio);
 
     // Pre-open the next track's stream near this track's end (once per session);
@@ -5642,14 +5640,14 @@ async function _scrobbleSetup() {
 // factor = min(1, 10^((TARGET−LKFS)/20)), and applies it: a WebAudio GainNode
 // for AAC/MSE, libvlc software volume for lossless. Only ever attenuates, so the
 // worst case is a too-quiet track — never clipping. When disabled, factor stays
-// 1.0 and no WebAudio graph is created, so playback is byte-for-byte unaffected.
+// 1.0 so the loudness gain passes audio through unchanged.
 let _soundCheckEnabled = false;
 let _scFactor      = 1.0;   // module-global: read by the VLC _postVlcVol closure
 let _scVlcReapply  = null;  // set by _setupVLCPath; reposts current volume × _scFactor
 const SC_TARGET_LKFS = -16; // Apple Sound Check reference level
-// Shared Web Audio graph (source → analyser → gain → destination), created once.
+// Shared Web Audio graph (source → analyser → loudness gain → fade gain → destination), created once.
 // Loudness Normalisation drives the gain; Adaptive crossfade reads the analyser.
-let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioAnalyser = null, _audioGraphFailed = false;
+let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioFadeGain = null, _audioAnalyser = null, _audioGraphFailed = false;
 
 function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -5659,17 +5657,30 @@ function _ensureAudioGraph() {
         if (!audio) return false;
         const Ctx = window.AudioContext || window.webkitAudioContext;
         _audioCtx = new Ctx();
-        _audioSrc = _audioCtx.createMediaElementSource(audio);
         _audioAnalyser = _audioCtx.createAnalyser();
         _audioAnalyser.fftSize = 1024;
         _audioGain = _audioCtx.createGain();
-        _audioSrc.connect(_audioAnalyser);
+        _audioFadeGain = _audioCtx.createGain();
         _audioAnalyser.connect(_audioGain);
-        _audioGain.connect(_audioCtx.destination);
+        _audioGain.connect(_audioFadeGain);
+        _audioFadeGain.connect(_audioCtx.destination);
+        // Capturing the element redirects its native output. Do it only after the effects chain is ready.
+        _audioSrc = _audioCtx.createMediaElementSource(audio);
+        _audioSrc.connect(_audioAnalyser);
         return true;
     } catch (e) {
         console.warn('[Adam Audio] WebAudio graph unavailable:', e?.message);
-        _audioGraphFailed = true; _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
+        _audioGraphFailed = true;
+        _audioGain = _audioFadeGain = _audioAnalyser = null;
+        if (_audioSrc) {
+            try {
+                _audioSrc.connect(_audioCtx.destination);
+                if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+            } catch (error) { console.warn('[Adam Audio] Direct output unavailable:', error?.message); }
+        } else if (_audioCtx) {
+            _audioCtx.close().catch(() => {});
+            _audioCtx = null;
+        }
         return false;
     }
 }
@@ -5745,7 +5756,7 @@ async function _scSetup() {
 // running the next track while MusicKit reloads it on the primary element —
 // desyncing the queue state machine. Instead this does a reversible fade
 // transition on the single element: ramp the tail of the outgoing track down and
-// the head of the incoming track up (element volume only, restored when off).
+// the head of the incoming track up using a separate gain node.
 // Combined with gapless auto-advance, the two ramps meet at the boundary for a
 // smooth handoff. Never touches the VLC/lossless path.
 // Mode: 'off' | 'auto' (smart default) | 'adaptive' (analysis) | 'manual'.
@@ -5757,8 +5768,6 @@ const XF_AUTO_SEC    = 6;   // Smart Automatic: Apple's default length + dynamic
 const XF_ADAPT_MAX   = 10;  // Adaptive: longest fade (abrupt endings) / arming window
 const XF_ADAPT_MIN   = 2;   // Adaptive: shortest fade (song already fading out)
 let _crossfadeSec    = 0;   // effective seconds (0 = off) — read throughout the fade engine
-let _xfBaseVol    = null; // user's chosen volume (0..1), tracked outside our ramps
-let _xfRamping    = false;
 let _xfTimer      = null;
 let _xfSkipNextFadeIn = false; // set when a gapless album pair skips the fade-out
 let _xfPreserveGapless = true; // pref 'xf-preserve-gapless': skip crossfade for sequential album tracks
@@ -5780,14 +5789,12 @@ function _xfRecompute() {
                   : 0;
     if (_crossfadeSec <= 0) {
         _xfCancel();
-        const a = getMKAudio();
-        if (a && _xfBaseVol != null) { try { a.volume = _xfBaseVol; } catch (_) {} }
+        if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     }
 }
 
-function _xfCancel() { if (_xfTimer) { clearInterval(_xfTimer); _xfTimer = null; } _xfRamping = false; }
+function _xfCancel() { if (_xfTimer) { clearInterval(_xfTimer); _xfTimer = null; } }
 
-function _xfTrackUserVolume(audio) { if (!_xfRamping) _xfBaseVol = audio.volume; }
 
 // Fade-in length for the incoming track: match the manual seconds, else the
 // smart default (Adaptive fades in over the default; the outgoing tail is what
@@ -5924,30 +5931,32 @@ const XF_MAX_STEP_MS = 500;
 
 function _xfRamp(audio, to, durSec, onDone) {
     _xfCancel();
-    const from = audio.volume;
+    if (!_ensureAudioGraph()) return;
+    const gain = _audioFadeGain.gain;
+    const from = gain.value;
     // Derive spacing from the duration, then clamp; recompute steps so the ramp
     // still finishes in durSec after clamping.
     const rawMs   = (durSec * 1000) / XF_STEPS;
     const stepMs  = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
     const steps   = Math.max(1, Math.round((durSec * 1000) / stepMs));
-    let i = 0; _xfRamping = true;
+    let i = 0;
     _xfTimer = setInterval(() => {
         i++;
-        try { audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps))); } catch (_) {}
+        gain.value = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
         if (i >= steps) { _xfCancel(); onDone?.(); }
     }, stepMs);
 }
 
 function _xfFadeIn(audio) {
-    if (_crossfadeSec <= 0 || !audio) return;
+    if (_crossfadeSec <= 0 || !audio || !_ensureAudioGraph()) return;
+    _xfCancel();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
     _xfRmsHist = []; _xfPlannedSec = null; _xfPlanSession = null; // fresh track — reset Adaptive state
     // Gapless album pair: the previous track skipped its fade-out, so this track
     // must start at full volume (no dip) to preserve the seamless transition.
-    if (_xfSkipNextFadeIn) { _xfSkipNextFadeIn = false; return; }
-    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
-    _xfRamping = true;
-    try { audio.volume = 0; } catch (_) {}
-    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
+    if (_xfSkipNextFadeIn) { _xfSkipNextFadeIn = false; _audioFadeGain.gain.value = 1; return; }
+    _audioFadeGain.gain.value = 0;
+    _xfRamp(audio, 1, _xfFadeInSec());
 }
 
 // forceDur (Adaptive) overrides the effective seconds when given.

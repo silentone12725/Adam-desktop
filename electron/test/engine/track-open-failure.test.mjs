@@ -66,11 +66,13 @@ test('superseded resets still await the old release before reopening the same tr
         _seekFetchCtrl: null, _vlcSeekTimer: null, _sessionId: 'old-session',
         _sessionReleasePending: Promise.resolve(), window: {},
         _syncVLCControls() {}, _stopLyricsFreeze() {}, stopVLCPoll() {},
+        _xfCancel() {}, _audioFadeGain: { gain: { value: 0 } },
         unbridgeDuration() {}, showQualityBadge() {},
         deleteSession: id => { if (id) { ids.push(id); return release; } },
     });
     vm.runInContext(reset, context);
     const first = context._resetPlaybackState();
+    assert.equal(context._audioFadeGain.gain.value, 1, 'a new playback path must not inherit a silent fade');
     let settled = false;
     const second = context._resetPlaybackState().then(() => { settled = true; });
     await new Promise(r => setImmediate(r));

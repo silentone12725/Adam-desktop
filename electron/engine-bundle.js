@@ -7823,6 +7823,8 @@ ${ALL_SVG} { opacity:0 !important; }
   var _sessionReleasePending = Promise.resolve();
   function _resetPlaybackState() {
     setPlayState(PLAY_STATE.IDLE, "reset");
+    _xfCancel();
+    if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     if (_pipeCtrl) {
       _pipeCtrl.abort();
       _pipeCtrl = null;
@@ -8041,13 +8043,6 @@ ${ALL_SVG} { opacity:0 !important; }
       _discardNextAacStream();
     }
     pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, _durationSec, t0).catch((err) => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, _durationSec, t0));
-    const onXfVol = () => _xfTrackUserVolume(mkAudio);
-    mkAudio.addEventListener("volumechange", onXfVol);
-    ctrl.signal.addEventListener(
-      "abort",
-      () => mkAudio.removeEventListener("volumechange", onXfVol),
-      { once: true }
-    );
     _xfFadeIn(mkAudio);
     let _gaplessArmed = false, _xfFadedOut = false;
     const onGaplessTick = () => {
@@ -8969,6 +8964,7 @@ ${ALL_SVG} { opacity:0 !important; }
   var _audioCtx = null;
   var _audioSrc = null;
   var _audioGain = null;
+  var _audioFadeGain = null;
   var _audioAnalyser = null;
   var _audioGraphFailed = false;
   function _ensureAudioGraph() {
@@ -8979,18 +8975,33 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!audio) return false;
       const Ctx = window.AudioContext || window.webkitAudioContext;
       _audioCtx = new Ctx();
-      _audioSrc = _audioCtx.createMediaElementSource(audio);
       _audioAnalyser = _audioCtx.createAnalyser();
       _audioAnalyser.fftSize = 1024;
       _audioGain = _audioCtx.createGain();
-      _audioSrc.connect(_audioAnalyser);
+      _audioFadeGain = _audioCtx.createGain();
       _audioAnalyser.connect(_audioGain);
-      _audioGain.connect(_audioCtx.destination);
+      _audioGain.connect(_audioFadeGain);
+      _audioFadeGain.connect(_audioCtx.destination);
+      _audioSrc = _audioCtx.createMediaElementSource(audio);
+      _audioSrc.connect(_audioAnalyser);
       return true;
     } catch (e) {
       console.warn("[Adam Audio] WebAudio graph unavailable:", e?.message);
       _audioGraphFailed = true;
-      _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
+      _audioGain = _audioFadeGain = _audioAnalyser = null;
+      if (_audioSrc) {
+        try {
+          _audioSrc.connect(_audioCtx.destination);
+          if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {
+          });
+        } catch (error) {
+          console.warn("[Adam Audio] Direct output unavailable:", error?.message);
+        }
+      } else if (_audioCtx) {
+        _audioCtx.close().catch(() => {
+        });
+        _audioCtx = null;
+      }
       return false;
     }
   }
@@ -9083,8 +9094,6 @@ ${ALL_SVG} { opacity:0 !important; }
   var XF_ADAPT_MAX = 10;
   var XF_ADAPT_MIN = 2;
   var _crossfadeSec = 0;
-  var _xfBaseVol = null;
-  var _xfRamping = false;
   var _xfTimer = null;
   var _xfSkipNextFadeIn = false;
   var _xfPreserveGapless = true;
@@ -9098,13 +9107,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _crossfadeSec = _crossfadeMode === "auto" ? XF_AUTO_SEC : _crossfadeMode === "adaptive" ? XF_ADAPT_MAX : _crossfadeMode === "manual" ? _crossfadeManual : 0;
     if (_crossfadeSec <= 0) {
       _xfCancel();
-      const a = getMKAudio();
-      if (a && _xfBaseVol != null) {
-        try {
-          a.volume = _xfBaseVol;
-        } catch (_) {
-        }
-      }
+      if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     }
   }
   function _xfCancel() {
@@ -9112,10 +9115,6 @@ ${ALL_SVG} { opacity:0 !important; }
       clearInterval(_xfTimer);
       _xfTimer = null;
     }
-    _xfRamping = false;
-  }
-  function _xfTrackUserVolume(audio) {
-    if (!_xfRamping) _xfBaseVol = audio.volume;
   }
   function _xfFadeInSec() {
     return _crossfadeMode === "manual" ? _crossfadeManual : XF_AUTO_SEC;
@@ -9216,18 +9215,16 @@ ${ALL_SVG} { opacity:0 !important; }
   var XF_MAX_STEP_MS = 500;
   function _xfRamp(audio, to, durSec, onDone) {
     _xfCancel();
-    const from = audio.volume;
+    if (!_ensureAudioGraph()) return;
+    const gain = _audioFadeGain.gain;
+    const from = gain.value;
     const rawMs = durSec * 1e3 / XF_STEPS;
     const stepMs = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
     const steps = Math.max(1, Math.round(durSec * 1e3 / stepMs));
     let i = 0;
-    _xfRamping = true;
     _xfTimer = setInterval(() => {
       i++;
-      try {
-        audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
-      } catch (_) {
-      }
+      gain.value = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
       if (i >= steps) {
         _xfCancel();
         onDone?.();
@@ -9235,21 +9232,20 @@ ${ALL_SVG} { opacity:0 !important; }
     }, stepMs);
   }
   function _xfFadeIn(audio) {
-    if (_crossfadeSec <= 0 || !audio) return;
+    if (_crossfadeSec <= 0 || !audio || !_ensureAudioGraph()) return;
+    _xfCancel();
+    if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {
+    });
     _xfRmsHist = [];
     _xfPlannedSec = null;
     _xfPlanSession = null;
     if (_xfSkipNextFadeIn) {
       _xfSkipNextFadeIn = false;
+      _audioFadeGain.gain.value = 1;
       return;
     }
-    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
-    _xfRamping = true;
-    try {
-      audio.volume = 0;
-    } catch (_) {
-    }
-    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
+    _audioFadeGain.gain.value = 0;
+    _xfRamp(audio, 1, _xfFadeInSec());
   }
   function _xfFadeOut(audio, remainingSec, forceDur) {
     if (_crossfadeSec <= 0 || !audio) return;
