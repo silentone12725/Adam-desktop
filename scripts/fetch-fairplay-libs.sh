@@ -15,6 +15,9 @@
 # Safe to re-run: files that already match their checksum are not downloaded again.
 set -u
 
+# Checksum and filename matching must not depend on the desktop locale.
+export LC_ALL=C
+
 here=$(cd "$(dirname "$0")" && pwd)
 DEST="${XDG_CONFIG_HOME:-$HOME/.config}/adam/drm/rootfs/system/lib64"
 LOCK="$here/fairplay-libs.lock"
