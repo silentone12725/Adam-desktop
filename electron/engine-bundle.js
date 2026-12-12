@@ -4278,14 +4278,6 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   var _isVideoId = (id) => _itemTypes.get(id) === "music-videos";
-  function _sessionFlatIds() {
-    return _sessionContainers.flatMap((c) => c.items);
-  }
-  function _sessionFlatIdx(ci, ii) {
-    let n = 0;
-    for (let i = 0; i < ci; i++) n += _sessionContainers[i].items.length;
-    return n + ii;
-  }
   var _vlcLyricsFreezeTimer = null;
   function _startLyricsFreeze(mkAudio) {
     if (_vlcLyricsFreezeTimer) return;
@@ -8641,7 +8633,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _resumeState = {
       v: 2,
       // Full queue snapshot: every container's song-id list, plus position.
-      containers: _sessionContainers.map((c) => ({ items: c.items.slice() })),
+      containers: _sessionContainers.map((c) => ({ ...c, items: c.items.slice(), sourceItems: c.sourceItems?.slice() })),
       containerIdx: _sessionContainerIdx,
       itemIdx: _sessionItemIdx,
       shuffle: _mkInstance?.shuffleMode === 1,
@@ -8760,43 +8752,71 @@ ${ALL_SVG} { opacity:0 !important; }
     }, 250);
   }
   async function _resumePlay(mk, saved) {
+    const containers = Array.isArray(saved.containers) ? saved.containers : [];
+    _sessionContainers = containers.map((c) => ({
+      ...c,
+      items: Array.isArray(c?.items) ? c.items.slice() : [],
+      sourceItems: Array.isArray(c?.sourceItems) ? c.sourceItems.slice() : void 0,
+      queueNeedsReset: false,
+      queueMirrored: false
+    }));
+    let ci = saved.containerIdx ?? 0;
+    if (!_sessionContainers[ci]?.items.includes(saved.adamId)) {
+      ci = _sessionContainers.findIndex((c) => c.items.includes(saved.adamId));
+    }
+    const container = _sessionContainers[ci];
+    const ids = container?.items ?? [];
+    const ii = ids[saved.itemIdx] === saved.adamId ? saved.itemIdx : ids.indexOf(saved.adamId);
+    _sessionContainerIdx = ci;
+    _sessionItemIdx = ii;
     try {
-      const containers = Array.isArray(saved.containers) ? saved.containers : [];
-      const flatIds = containers.flatMap((c) => (c.items || []).slice());
-      if (containers.length) {
-        _sessionContainers = containers.map((c) => ({ items: (c.items || []).slice() }));
-        _sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, _sessionContainers.length - 1));
-        _sessionItemIdx = saved.itemIdx ?? 0;
-      }
-      if (typeof saved.shuffle === "boolean") {
-        try {
-          mk.shuffleMode = saved.shuffle ? 1 : 0;
-        } catch (_) {
+      if (typeof saved.shuffle === "boolean") mk.shuffleMode = saved.shuffle ? 1 : 0;
+      if (Number.isFinite(saved.repeat)) mk.repeatMode = saved.repeat;
+      if (ii >= 0) {
+        await mk.setQueue({ songs: ids });
+        if (typeof saved.shuffle === "boolean") mk.shuffleMode = saved.shuffle ? 1 : 0;
+        if (typeof mk.queue?.updateItems === "function") {
+          const itemsById = /* @__PURE__ */ new Map();
+          for (const item of mk.queue.items) {
+            const id = extractItemId(item);
+            if (!itemsById.has(id)) itemsById.set(id, []);
+            itemsById.get(id).push(item);
+          }
+          const ordered = ids.map((id) => itemsById.get(id)?.shift());
+          if (ordered.every(Boolean)) await mk.queue.updateItems(ordered);
+        }
+        const liveIds = (mk.queue?.items ?? []).map(extractItemId);
+        const matches = [];
+        for (let i = 0; i < liveIds.length; i++) {
+          if (liveIds[i] === saved.adamId) matches.push(i);
+        }
+        if (matches.length && liveIds.every(Boolean)) {
+          const occurrence = ids.slice(0, ii).filter((id) => id === saved.adamId).length;
+          const liveIndex = matches[Math.min(occurrence, matches.length - 1)];
+          container.items = liveIds;
+          container.queueMirrored = true;
+          _sessionItemIdx = liveIndex;
+          await mk.changeToMediaAtIndex(liveIndex);
+          _resumeSeekWhenReady(mk, saved);
+          return;
         }
       }
-      if (Number.isFinite(saved.repeat)) {
-        try {
-          mk.repeatMode = saved.repeat;
-        } catch (_) {
-        }
+    } catch (error) {
+      console.warn("[Adam Resume] Could not restore queue:", error?.message);
+    }
+    try {
+      const single = { items: [saved.adamId] };
+      if (ci >= 0) _sessionContainers[ci] = single;
+      else {
+        _sessionContainers.push(single);
+        _sessionContainerIdx = _sessionContainers.length - 1;
       }
-      const targetIdx = flatIds.indexOf(saved.adamId);
-      if (flatIds.length && targetIdx >= 0) {
-        await mk.setQueue({ songs: flatIds });
-        await mk.changeToMediaAtIndex(targetIdx);
-      } else {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-      }
+      _sessionItemIdx = 0;
+      await mk.setQueue({ song: saved.adamId });
+      await mk.play();
       _resumeSeekWhenReady(mk, saved);
-    } catch (e) {
-      console.warn("[Adam Resume] restore failed, falling back to single track:", e?.message);
-      try {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-        _resumeSeekWhenReady(mk, saved);
-      } catch (_) {
-      }
+    } catch (error) {
+      console.warn("[Adam Resume] Could not play saved track:", error?.message);
     }
   }
   async function _resumeSetup(mk) {
@@ -9837,7 +9857,7 @@ ${ALL_SVG} { opacity:0 !important; }
           active: _vlcLive,
           paused: _pendingVLCIntent ?? _vlcPaused,
           canPrevious: !!cur,
-          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length || mk.queue?.playbackMode === 1)
+          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || !cur.playlistId && ci + 1 < _sessionContainers.length || mk.queue?.playbackMode === 1)
         };
       },
       command: (action) => {
@@ -9870,7 +9890,9 @@ ${ALL_SVG} { opacity:0 !important; }
         _adamGoto(ci, ii).catch((err) => console.warn("[Adam] queued navigation:", err.message));
       });
     }
+    let _libraryPlaylistRequest = 0;
     function _cancelNavigation() {
+      ++_libraryPlaylistRequest;
       ++_adamNavRevision;
       ++trackEventRevision;
       _adamQueuedGoto = null;
@@ -9883,22 +9905,57 @@ ${ALL_SVG} { opacity:0 !important; }
       _adamPendingII = -1;
       _clearAdvancing();
     }
+    function _syncOwnedQueue(reason) {
+      const container = _sessionContainers[_sessionContainerIdx];
+      if (!container || container.queueNeedsReset || _adamNavInternal || _adamAdvancing || _adamGotoTarget !== null) return false;
+      const nativeItems = mk.queue?.items ?? [];
+      const position = mk.queue?.position ?? -1;
+      const currentId = extractItemId(mk.nowPlayingItem);
+      if (!currentId || currentId !== container.items[_sessionItemIdx]) return false;
+      const ids = nativeItems.map(extractItemId);
+      if (!ids.length || ids.some((id) => !id) || ids[position] !== currentId) return false;
+      const changed = position !== _sessionItemIdx || ids.length !== container.items.length || ids.some((id, index) => id !== container.items[index]);
+      container.queueMirrored = true;
+      container.isShuffled = mk.shuffleMode === 1;
+      if (!changed) return false;
+      container.items = ids;
+      _sessionItemIdx = position;
+      _recordItemTypes(nativeItems);
+      _htcDiscardStalePrewarms(ids[position + 1] ?? null);
+      _nextAlacTried = false;
+      _nextAacTried = false;
+      _nextMvTried = false;
+      _nextAlacRetries = 0;
+      _updateTransportButtons();
+      _resumeMark();
+      console.log("[Adam Queue] synced reason=" + reason + " count=" + ids.length + " position=" + position);
+      return true;
+    }
+    let _queueSyncPending = false;
+    function _scheduleOwnedQueueSync() {
+      if (_queueSyncPending) return;
+      _queueSyncPending = true;
+      queueMicrotask(() => {
+        _queueSyncPending = false;
+        _syncOwnedQueue("edit");
+      });
+    }
     async function _adamGoto(ci, ii) {
       if (_adamAdvancing) {
         _adamQueuedGoto = [ci, ii];
         return;
       }
       const navigationRevision = ++_adamNavRevision;
+      const targetContainer = _sessionContainers[ci];
       _adamAdvancing = true;
       _adamTransitioning = true;
       _adamLastGotoMs = performance.now();
       _adamNavInternal = true;
       _adamPendingCI = ci;
       _adamPendingII = ii;
-      const targetFlat = _sessionFlatIdx(ci, ii);
-      _adamGotoTarget = targetFlat;
+      _adamGotoTarget = ii;
       _adamInGotoTransition = true;
-      console.log("[Adam] _adamGoto ci=", ci, "ii=", ii, "flat=", targetFlat);
+      console.log("[Adam] _adamGoto ci=", ci, "ii=", ii);
       stopVLCPoll();
       const _gotoAudio = getMKAudio();
       if (_gotoAudio && _nativeSrcSet) {
@@ -9952,15 +10009,16 @@ ${ALL_SVG} { opacity:0 !important; }
         _clearAdvancing();
       }, 6e3);
       const mkCurrentItems = mk.queue?.items ?? [];
-      const mkDirectIdx = targetSongId ? mkCurrentItems.findIndex((it) => extractItemId(it) === targetSongId) : -1;
+      const mkDirectIdx = targetContainer?.queueMirrored && extractItemId(mkCurrentItems[ii]) === targetSongId ? ii : targetSongId ? mkCurrentItems.findIndex((it) => extractItemId(it) === targetSongId) : -1;
       const targetIsVideo = _isVideoId(targetSongId);
-      if (mkDirectIdx >= 0 && !targetIsVideo) {
+      const withinContainer = _sessionContainers.length === 1 || ci === _sessionContainerIdx;
+      if (withinContainer && mkDirectIdx >= 0 && !targetIsVideo && !targetContainer?.queueNeedsReset) {
         _adamGotoTarget = mkDirectIdx;
         _adamGotoTargetId = targetSongId ?? null;
         await mk.changeToMediaAtIndex(mkDirectIdx).catch(() => {
         });
       } else {
-        const allIds = _sessionFlatIds();
+        const allIds = (targetContainer?.queueNeedsReset ? targetContainer.sourceItems : targetContainer?.items) ?? [];
         if (!allIds.length) {
           clearTimeout(_adamAdvancingTimer);
           _clearAdvancing();
@@ -9996,13 +10054,32 @@ ${ALL_SVG} { opacity:0 !important; }
           await mk.changeToMediaAtIndex(songIdx).catch(() => {
           });
         } else {
-          const targetIdx = Math.max(0, Math.min(targetFlat, allIds.length - 1));
+          const targetIdx = Math.max(0, Math.min(ii, allIds.length - 1));
           _adamGotoTarget = targetIdx;
           _adamGotoTargetId = targetSongId ?? null;
           const sqDesc = targetSongId ? { songs: allIds, startWith: { id: targetSongId } } : { songs: allIds };
-          await mk.setQueue(sqDesc).catch(() => {
-          });
+          try {
+            await mk.setQueue(sqDesc);
+          } catch (error) {
+            if (navigationRevision !== _adamNavRevision) return;
+            _cancelNavigation();
+            console.warn("[Adam Queue] replacement failed:", error.message);
+            _adamToast(t("playback.error"));
+            return;
+          }
           if (navigationRevision !== _adamNavRevision) return;
+          if (targetContainer?.playlistId) {
+            targetContainer.queueNeedsReset = false;
+            mk.shuffleMode = targetContainer.isShuffled ? 1 : 0;
+            const queueIds = (mk.queue?.items ?? []).map(extractItemId);
+            const targetIndex = queueIds.indexOf(targetSongId);
+            if (targetIndex >= 0 && queueIds.every(Boolean)) {
+              targetContainer.items = queueIds;
+              targetContainer.queueMirrored = true;
+              _adamPendingII = targetIndex;
+              _adamGotoTarget = targetIndex;
+            }
+          }
           await mk.play().catch(() => {
           });
         }
@@ -10010,11 +10087,13 @@ ${ALL_SVG} { opacity:0 !important; }
       if (navigationRevision !== _adamNavRevision) return;
       _adamCommandRevision = navigationRevision;
       if (_adamReadyRevision === navigationRevision) _clearAdvancing();
+      _scheduleOwnedQueueSync();
       _updateTransportButtons();
       const mkAudio = document.querySelector("audio");
       if (mkAudio && !_vlcMode) mkAudio.dispatchEvent(new Event("waiting"));
     }
     async function _adamNext(manual = false) {
+      _syncOwnedQueue("next");
       if (!manual && _adamInGotoTransition) return;
       const repeat = mk.repeatMode ?? 0;
       const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0 ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
@@ -10028,7 +10107,7 @@ ${ALL_SVG} { opacity:0 !important; }
         await _adamGoto(ci, ii + 1);
       } else if (repeat === 2) {
         await _adamGoto(ci, 0);
-      } else if (ci + 1 < _sessionContainers.length) {
+      } else if (!cur.playlistId && ci + 1 < _sessionContainers.length) {
         await _adamGoto(ci + 1, 0);
       } else {
         const mkItems = mk.queue?.items ?? [];
@@ -10043,6 +10122,7 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     }
     async function _adamPrev() {
+      _syncOwnedQueue("previous");
       const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0 ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
       if (ci < 0) return;
       if (ii > 0) {
@@ -10142,7 +10222,7 @@ ${ALL_SVG} { opacity:0 !important; }
       const cur = _sessionContainers[ci];
       const repeat = mk.repeatMode ?? 0;
       const hasPrev = ci > 0 || ii > 0;
-      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length);
+      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || !cur.playlistId && ci + 1 < _sessionContainers.length);
       for (const el2 of document.querySelectorAll(SKIP_SELECTOR)) {
         const direction = skipDirection(el2);
         if (!direction) continue;
@@ -10293,17 +10373,63 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     });
     mk.addEventListener("shuffleModeDidChange", () => {
+      _syncOwnedQueue("shuffle");
       window.adamBridge?.mprisUpdate?.({ shuffle: mk.shuffleMode === 1 });
+      _updateTransportButtons();
     });
     mk.addEventListener("repeatModeDidChange", () => {
       window.adamBridge?.mprisUpdate?.({ repeat: mk.repeatMode ?? 0 });
     });
     const _qId = extractItemId;
+    async function _startLibraryPlaylist(playlistId, shuffled) {
+      _cancelNavigation();
+      const request = ++_libraryPlaylistRequest;
+      const result = await _prewarmLibraryPlaylist(playlistId);
+      if (request !== _libraryPlaylistRequest) return;
+      const sourceItems = (result?.tracks || []).map((track) => String(track.cid || ""));
+      if (!sourceItems.length || sourceItems.some((id) => !/^\d{6,}$/.test(id))) {
+        throw new Error("The playlist catalog mapping is incomplete");
+      }
+      _closeCDNGate(mk);
+      const container = {
+        playlistId,
+        sourceItems,
+        items: sourceItems.slice(),
+        isShuffled: shuffled,
+        queueNeedsReset: true
+      };
+      _sessionContainers = [container];
+      _sessionContainerIdx = 0;
+      _sessionItemIdx = shuffled ? Math.floor(Math.random() * sourceItems.length) : 0;
+      mk.shuffleMode = shuffled ? 1 : 0;
+      window.adamBridge?.mprisUpdate?.({ shuffle: shuffled });
+      _ourBlobUrl = null;
+      _allowCDNTransition = true;
+      await _adamGoto(0, _sessionItemIdx);
+    }
     function _prewarmLibraryPlaylist(playlistId) {
       return fetch(ENGINE + "/api/v1/library/playlists/" + encodeURIComponent(playlistId) + "/tracks").then((r) => r.ok ? r.json() : null).catch(() => null);
     }
     document.addEventListener("click", (e) => {
       if (e.target.closest(".contextual-menu")) return;
+      const playlistMatch = location.pathname.match(/\/library\/playlist\/(p\.[A-Za-z0-9]+)/);
+      const playlistAction = e.target.closest(".primary-actions__button--shuffle, .primary-actions__button--play");
+      if (playlistMatch && playlistAction) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const shuffled = playlistAction.matches(".primary-actions__button--shuffle");
+        const activePlaylist = _sessionContainers[_sessionContainerIdx];
+        if (shuffled && activePlaylist?.playlistId === playlistMatch[1]) {
+          ++_libraryPlaylistRequest;
+          mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+          return;
+        }
+        _startLibraryPlaylist(playlistMatch[1], shuffled).catch((error) => {
+          console.warn("[Adam Playlist] start failed:", error.message);
+          _adamToast(t("playback.error"));
+        });
+        return;
+      }
       const _dbgPlaySel = e.target.closest(
         '[data-testid="play-button"], [data-testid="click-action"], [data-testid="library-track"], .primary-actions__button--play, [class*="play-button"]'
         // any play-button class variant
@@ -10943,26 +11069,8 @@ ${ALL_SVG} { opacity:0 !important; }
     _xfSetup();
     _hotkeysSetup();
     _installHoverPrewarm();
-    mk.addEventListener("queueItemsDidChange", () => {
-      const activeCur = _sessionContainers[_sessionContainerIdx];
-      if (!activeCur) return;
-      const mkLive = mk.queue?.items ?? [];
-      _recordItemTypes(mkLive);
-      const activeCurSet = new Set(activeCur.items);
-      let added = 0;
-      for (const mkItem of mkLive) {
-        const id = extractItemId(mkItem);
-        if (id && !activeCurSet.has(id)) {
-          activeCur.items.push(id);
-          activeCurSet.add(id);
-          added++;
-        }
-      }
-      if (added) {
-        console.log(`[Adam Station] queueItemsDidChange \u2014 added ${added} new item(s) to container, total=${activeCur.items.length}`);
-        _updateTransportButtons();
-      }
-    });
+    mk.addEventListener("queueItemsDidChange", _scheduleOwnedQueueSync);
+    mk.addEventListener("queueDidChange", _scheduleOwnedQueueSync);
     let _npidfInFlight = false;
     let trackEventRevision = 0;
     let trackChangePending = Promise.resolve(true);
@@ -11001,10 +11109,15 @@ ${ALL_SVG} { opacity:0 !important; }
             _allowCDNTransition = false;
             clearTimeout(_externalPlayGateTimer);
             _externalPlayGateTimer = null;
-            if (_adamPendingCI >= 0 && !_adamAdvancing) {
-              const rCI = _adamPendingCI, rII = _adamPendingII;
-              console.log("[Adam] NPIDF filter: gate closed \u2014 retrying _adamGoto ci=", rCI, "ii=", rII);
-              setTimeout(() => _adamGoto(rCI, rII), 250);
+            if (_adamPendingCI >= 0) {
+              const retry = [_adamPendingCI, _adamPendingII];
+              if (_adamAdvancing && _currentAssetId !== targetId) {
+                ++_adamNavRevision;
+                _adamQueuedGoto ??= retry;
+                _clearAdvancing();
+              } else if (!_adamAdvancing) {
+                setTimeout(() => _adamGoto(...retry), 250);
+              }
             }
           }
           return;
@@ -11101,19 +11214,6 @@ ${ALL_SVG} { opacity:0 !important; }
             }
           }
         }
-        const activeCur = _sessionContainers[_sessionContainerIdx];
-        if (activeCur) {
-          const mkLive = mk.queue?.items ?? [];
-          _recordItemTypes(mkLive);
-          const activeCurSet = new Set(activeCur.items);
-          for (const mkItem of mkLive) {
-            const id = extractItemId(mkItem);
-            if (id && !activeCurSet.has(id)) {
-              activeCur.items.push(id);
-              activeCurSet.add(id);
-            }
-          }
-        }
       }
       if (wasInternal || externalPlay || extractItemId(item) !== _currentAssetId) trackChangePending = handleTrackChange(mk);
       const ready = await trackChangePending;
@@ -11132,6 +11232,8 @@ ${ALL_SVG} { opacity:0 !important; }
           if (navigationRevision === _adamNavRevision) _clearAdvancing();
         }, 6e3);
       }
+      _syncOwnedQueue("track");
+      _scheduleOwnedQueueSync();
       _updateTransportButtons();
       window._adamSmartCache?.onTrackChange(mk);
       if (item) {

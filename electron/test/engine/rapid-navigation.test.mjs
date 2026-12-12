@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
-const body = name => { const i = source.indexOf(`    async function ${name}(`); return source.slice(i, source.indexOf('\n    }', i) + 6); };
+const body = (name, async = true) => { const i = source.indexOf(`    ${async ? 'async ' : ''}function ${name}(`); return source.slice(i, source.indexOf('\n    }', i) + 6); };
 function setup() {
     const targets = [];
     const context = vm.createContext({
         mk: { repeatMode: 0 }, _adamInGotoTransition: false, _sessionContainerIdx: 0, _sessionItemIdx: 0,
         _adamPendingCI: 0, _adamPendingII: 1, _adamQueuedGoto: null,
+        _adamAdvancing: true, _adamNavInternal: true, _adamGotoTarget: 1,
         _sessionContainers: [{ items: ['a','b','c','d','e','f','g'] }],
         _adamGoto: async (ci, ii) => { targets.push([ci, ii]); context._adamQueuedGoto = [ci, ii]; },
     });
-    vm.runInContext(body('_adamNext') + '\n' + body('_adamPrev'), context);
+    vm.runInContext(body('_syncOwnedQueue', false) + body('_adamNext') + body('_adamPrev'), context);
     return { context, targets };
 }
 test('rapid Next counts from the pending destination instead of reopening the same track', async () => {
@@ -37,7 +38,7 @@ test('an ended event from the outgoing track cannot advance an active navigation
 test('external Play cancels the old target filter and discards queued skips', async () => {
     const { context, targets } = setup();
     Object.assign(context, {
-        _adamNavRevision: 4, trackEventRevision: 8,
+        _adamNavRevision: 4, trackEventRevision: 8, _libraryPlaylistRequest: 0,
         _adamGotoTarget: 33, _adamGotoTargetId: 'old-station-track',
         _adamInGotoTransition: true, _adamTransitioning: true, _adamNavInternal: true,
         _adamQueuedGoto: [0, 34], _adamAdvancing: true,
@@ -69,7 +70,6 @@ test('a suspended queue rebuild cannot issue an old Play after external navigati
     const context = vm.createContext({
         _adamAdvancing: false, _adamNavRevision: 0, _adamQueuedGoto: null,
         _sessionContainers: [{ items: ['old-track'] }],
-        _sessionFlatIdx: () => 0, _sessionFlatIds: () => ['old-track'],
         _extractItemId: item => item?.id, _isVideoId: () => false,
         performance, console, stopVLCPoll() {}, getMKAudio: () => null,
         _nativeSrcSet: null, setTimeout: () => 1,
@@ -94,7 +94,7 @@ test('navigation does not advertise a track before its decoder is ready', async 
     const context = vm.createContext({
         _adamAdvancing: false, _adamNavRevision: 0, _adamQueuedGoto: null,
         _sessionContainers: [{ items: ['unplayable-track'] }],
-        _sessionFlatIdx: () => 0, _extractItemId: item => item?.id, _isVideoId: () => false,
+        _extractItemId: item => item?.id, _isVideoId: () => false,
         performance, console, stopVLCPoll() {}, getMKAudio: () => null,
         _nativeSrcSet: null, setTimeout: () => 1,
         sendMprisMetadata: item => metadata.push(item.id),
