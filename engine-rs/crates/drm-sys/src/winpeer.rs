@@ -11,8 +11,11 @@ use windows_sys::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJ
 use windows_sys::Win32::Security::{
     EqualSid, GetLengthSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, TOKEN_QUERY, TokenUser,
 };
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 
 const AF_INET: u32 = 2;
@@ -180,6 +183,9 @@ pub fn same_user(self_sid: &Sid, client: SocketAddr, server: SocketAddr) -> Resu
     if let Some(sid) = process_user_sid(pid) {
         return Ok(sid.equal(self_sid));
     }
+    if !peer_is_the_app(parent_image_path(), pid) {
+        return Ok(false);
+    }
     // The owner is the user, except that an administrator's processes are owned by the Administrators group: so the peer is
     // compared with this process's own owner, which is the same for the same user either way.
     let ours = current_pid();
@@ -191,6 +197,65 @@ pub fn same_user(self_sid: &Sid, client: SocketAddr, server: SocketAddr) -> Resu
 
 fn current_pid() -> u32 {
     std::process::id()
+}
+
+/// The full executable path of a process, or `None` when it cannot be read.
+fn process_image_path(pid: u32) -> Option<String> {
+    // SAFETY: an open of a process by pid; the handle is closed on every path.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut buf = vec![0u16; 32768];
+        let mut n = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n);
+        CloseHandle(h);
+        (ok != 0).then(|| String::from_utf16_lossy(&buf[..n as usize]))
+    }
+}
+
+/// The pid of the process that started this one (`os.Getppid`): the process snapshot's parent field.
+fn parent_pid() -> Option<u32> {
+    // SAFETY: a snapshot handle closed below; the entry struct is sized as the API requires.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+            return None;
+        }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed();
+        e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let me = current_pid();
+        let mut found = None;
+        let mut ok = Process32FirstW(snap, &mut e);
+        while ok != 0 {
+            if e.th32ProcessID == me {
+                found = Some(e.th32ParentProcessID);
+                break;
+            }
+            ok = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+        found
+    }
+}
+
+/// The executable file of the process that started the engine (Electron), or `None` when it cannot be read. Read once.
+fn parent_image_path() -> Option<&'static str> {
+    static PARENT: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PARENT
+        .get_or_init(|| parent_pid().and_then(process_image_path))
+        .as_deref()
+}
+
+/// Whether a peer whose token cannot be read may be admitted by its owner alone. The restricted helpers we mean to admit are
+/// Bad Apple's own Electron binary, the very executable that started this engine, so when that is known the peer must be it. When
+/// it is not known the owner decides, as before.
+fn peer_is_the_app(want: Option<&str>, pid: u32) -> bool {
+    match want {
+        None => true,
+        Some(want) => process_image_path(pid).is_some_and(|got| got.eq_ignore_ascii_case(want)),
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +271,7 @@ mod tests {
         let mine = process_owner_sid(std::process::id()).expect("our owner");
         let theirs = process_owner_sid(child.id()).expect("the child's owner");
         let _ = child.kill();
+        let _ = child.wait();
         assert!(mine.equal(&theirs));
     }
 
@@ -226,6 +292,23 @@ mod tests {
         assert_eq!(same_user(&me, client, addr), Ok(true));
         drop(c);
         let _ = s.read(&mut [0u8; 1]);
+    }
+
+    /// The check admits only the app that started the engine once that app is known, and anything when it is not known.
+    #[test]
+    fn an_unreadable_token_is_admitted_only_for_the_app_that_started_the_engine() {
+        let me = std::process::id();
+        let mine = process_image_path(me).expect("our image");
+        assert!(peer_is_the_app(Some(&mine), me));
+        assert!(
+            peer_is_the_app(Some(&mine.to_uppercase()), me),
+            "paths compare case-insensitively"
+        );
+        assert!(!peer_is_the_app(Some(r"C:\\elsewhere\\other.exe"), me));
+        assert!(peer_is_the_app(None, me));
+        // a process that cannot be opened is not the app
+        assert!(!peer_is_the_app(Some(&mine), u32::MAX - 1));
+        assert!(parent_pid().is_some());
     }
 
     #[test]
