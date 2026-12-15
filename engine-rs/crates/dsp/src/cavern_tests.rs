@@ -5,9 +5,9 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anyhow::{Result, anyhow};
 use bad_apple_core::context::Context;
 use bad_apple_core::pipeline::Source;
-use anyhow::{Result, anyhow};
 
 use crate::cavern::*;
 
@@ -488,7 +488,8 @@ fn every_layout_renders_through_the_real_server() {
         src.home = Some(home.path().to_path_buf());
         src.binary = Some(bin.to_string_lossy().into_owned());
         let mut out = Vec::new();
-        src.stream(&Context::background(), &mut out).unwrap_or_else(|e| panic!("{}: {e:#}", l.name()));
+        src.stream(&Context::background(), &mut out)
+            .unwrap_or_else(|e| panic!("{}: {e:#}", l.name()));
         let hlen = if l == Layout::Binaural { 44 } else { 68 };
         assert!(out.len() > hlen, "{}: no audio", l.name());
         let ch = u16::from_le_bytes([out[22], out[23]]);
@@ -496,7 +497,12 @@ fn every_layout_renders_through_the_real_server() {
         let pcm = &out[hlen..];
         let frame = usize::from(ch) * 4;
         assert_eq!(pcm.len() % frame, 0, "{}: whole frames", l.name());
-        let peak = pcm.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).abs()).fold(0f32, f32::max);
+        let peak = pcm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b).abs())
+            .fold(0f32, f32::max);
         let secs = pcm.len() as f64 / frame as f64 / 48000.0;
         eprintln!("{}: {} ch, {:.2} s, peak {:.3}", l.name(), ch, secs, peak);
         assert!(peak > 0.01, "{}: silent", l.name());

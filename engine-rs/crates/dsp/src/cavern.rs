@@ -471,8 +471,10 @@ pub fn feed_socket<W: Write>(ctx: &Context, conn: W, inner: &dyn Source) -> Resu
 /// [`feed_socket`], setting `ended` once the end marker is on the socket: the reader then knows that a server that closes
 /// the connection has finished and not died.
 pub fn feed_socket_marking<W: Write>(ctx: &Context, conn: W, inner: &dyn Source, ended: &AtomicBool) -> Result<()> {
-    let mut cw = ChunkWriter { conn, failed: false };
+    // The stream is a fragmented MP4: Cavern gets its E-AC-3 samples, not the container.
+    let mut cw = crate::ec3::Ec3Demux::new(ChunkWriter { conn, failed: false });
     let r = inner.stream(ctx, &mut cw);
+    let mut cw = cw.into_inner();
     if cw.failed {
         // A socket error: that is what ends the feed, and no end marker follows.
         return r.and(Err(anyhow!("cavern: socket write failed")));

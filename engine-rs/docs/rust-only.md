@@ -41,3 +41,14 @@ The Electron renderer sends `atmos: false` today, so nothing asks for this until
   (`_eqSync`), and the libvlc (lossless) path through libvlc's equalizer, which has only ten fixed bands, so the engine samples
   the parametric response at those bands (`Settings::vlc_equalizer`): an approximation, not the exact curve. No bands, no change
   to any path.
+
+## Cavern as built here (patched)
+
+Stock CavernPipeServer (checked at the pinned commit and at upstream's head on 2026-12-15) cannot be used as a stream renderer:
+its input queue throws on `Position`, which every reader consults, it needs more input than one message holds while it refuses
+to read the next message until it has produced output, and it never ends the stream. `scripts/cavern-pipe.patch` (applied by the
+engine's installer and by `scripts/install-cavern.sh`) fixes this: reads return what the queue has and end cleanly after `-1`,
+rendered audio is sent as it appears as `[len][float32 PCM]`, and the end of the stream is answered with `-1`. The Atmos track
+is a decrypted fragmented MP4, which Cavern's MP4 reader cannot read from a queue (it seeks), so `ec3::Ec3Demux` unpacks it to
+the raw E-AC-3 stream first. Measured with a 7.1 E-AC-3 bed: every layout renders with its channel count; the last ~0.3 s of a
+stream is not rendered (the decoder's look-ahead). Tested with an E-AC-3 bed, not with real Atmos objects (no sample at hand).
