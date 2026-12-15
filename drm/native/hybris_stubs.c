@@ -783,6 +783,34 @@ void _ZN21RequestContextManager9configureERKNSt6__ndk110shared_ptrIN17storeservi
     fn(ctx);
 }
 
+struct shared_ptr *_ZN22SVPlaybackLeaseManager12requestAssetERKmRKNSt6__ndk16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEERKb(
+    void *obj, void *unused, unsigned long *adamId, struct std_vector *flavors, uint8_t *offline) {
+    static struct shared_ptr *(__attribute__((sysv_abi)) *fn)(void*,void*,unsigned long*,struct std_vector*,uint8_t*) = NULL;
+    if (!fn) fn = sym("_ZN22SVPlaybackLeaseManager12requestAssetERKmRKNSt6__ndk16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEERKb");
+    return fn(obj,unused,adamId,flavors,offline);
+}
+
+int _ZNK23SVPlaybackAssetResponse13hasValidAssetEv(void *obj) {
+    static int (__attribute__((sysv_abi)) *fn)(void*) = NULL;
+    if (!fn) fn = sym("_ZNK23SVPlaybackAssetResponse13hasValidAssetEv");
+    return fn(obj);
+}
+struct shared_ptr *_ZNK23SVPlaybackAssetResponse13playbackAssetEv(void *obj) {
+    static struct shared_ptr *(__attribute__((sysv_abi)) *fn)(void*) = NULL;
+    if (!fn) fn = sym("_ZNK23SVPlaybackAssetResponse13playbackAssetEv");
+    return fn(obj);
+}
+union std_string *_ZNK17storeservicescore13PlaybackAsset9URLStringEv(void *obj, uint8_t *out) {
+    static union std_string *(__attribute__((sysv_abi)) *fn)(void*,uint8_t*) = NULL;
+    if (!fn) fn = sym("_ZNK17storeservicescore13PlaybackAsset9URLStringEv");
+    return fn(obj,out);
+}
+union std_string *_ZNK17storeservicescore13PlaybackAsset11downloadKeyEv(void *obj, void *out) {
+    static union std_string *(__attribute__((sysv_abi)) *fn)(void*,void*) = NULL;
+    if (!fn) fn = sym("_ZNK17storeservicescore13PlaybackAsset11downloadKeyEv");
+    return fn(obj,out);
+}
+
 union std_string *_ZNK17storeservicescore14RequestContext20storeFrontIdentifierERKNSt6__ndk110shared_ptrINS_6URLBagEEE(
     void *obj, void *unused, struct shared_ptr *urlbag) {
     static union std_string *(__attribute__((sysv_abi)) *fn)(void*,void*,struct shared_ptr*) = NULL;

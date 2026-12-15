@@ -1,6 +1,6 @@
 {
   "name": "adam",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Adam, an Apple Music desktop client for Linux and Windows",
   "license": "MIT",
   "main": "main.mjs",
@@ -116,6 +116,10 @@
         {
           "from": "../third_party/ffmpeg",
           "to": "ffmpeg"
+        },
+        {
+          "from": "dist/resources/openssl-fallback",
+          "to": "openssl-fallback"
         }
       ]
     },

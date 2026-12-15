@@ -91,7 +91,9 @@ fi
 # Libraries the plugins link that other distros (and the Flatpak runtime) do not provide. The
 # FFmpeg libraries are not among them: they ship in third_party/ffmpeg (a minimal build whose
 # sonames match these plugins) and reach VLC through LD_LIBRARY_PATH.
-for lib in libvlc_pulse.so.0 libsoxr.so.0 libdvbpsi.so.10 libaribb24.so.0 liba52.so.0; do
+# libidn.so.12 (GNU libidn, not libidn2) is a hard dependency of libvlccore itself: without it the engine does not start,
+# and Fedora and a minimal install do not have it by default.
+for lib in libvlc_pulse.so.0 libsoxr.so.0 libdvbpsi.so.10 libaribb24.so.0 liba52.so.0 libidn.so.12; do
     real=""
     for d in "$LIBDIR" "$LIBDIR/vlc"; do   # libvlc_pulse lives in the vlc subdirectory
         [ -e "$d/$lib" ] && { real="$(readlink -f "$d/$lib")"; break; }
@@ -117,6 +119,19 @@ for plug in "$P/codec/libavcodec_plugin.so" "$P/demux/libavformat_plugin.so" "$P
         [ -z "$line" ] && continue
         case "$line" in *"$DEST"/*|*"$FFLIB"/*) ;; *) echo "error: $(basename "$plug") resolves $dep outside the bundle: $line" >&2; bad=1 ;; esac
     done
+done
+[ "$bad" = 0 ] || exit 1
+
+# The engine links libvlc, which links libvlccore: whatever those two need must be in the bundle or be a library every desktop
+# has, or the engine fails to start on a system that lacks it. (Plugins are different: one that cannot load is skipped.)
+for core in "$DEST/libvlc.so.5" "$DEST/libvlccore.so.9"; do
+    while read -r dep; do
+        [ -e "$DEST/$dep" ] && continue
+        case "$dep" in
+            libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|librt.so.1|libgcc_s.so.1|libstdc++.so.6|ld-linux-x86-64.so.2|libdbus-1.so.3) ;;
+            *) echo "error: $(basename "$core") needs $dep, which is neither bundled nor a library every system has" >&2; bad=1 ;;
+        esac
+    done < <(objdump -p "$core" 2>/dev/null | awk '/NEEDED/ {print $2}')
 done
 [ "$bad" = 0 ] || exit 1
 

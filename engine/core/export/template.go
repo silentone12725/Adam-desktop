@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // templateVar holds the values available for substitution in a FilenameTemplate.
@@ -187,7 +188,31 @@ func sanitizePathComponent(s string) string {
 	if runtime.GOOS == "windows" {
 		s = windowsSafeName(s)
 	}
-	return s
+	return limitComponentBytes(s, maxComponentBytes)
+}
+
+// maxComponentBytes keeps one path component well under the 255-byte limit of common file systems, leaving room for the
+// " (N)" the no-clobber move can add.
+const maxComponentBytes = 200
+
+// limitComponentBytes shortens s to at most max bytes on a rune boundary, keeping a short trailing extension.
+func limitComponentBytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	ext := ""
+	if i := strings.LastIndexByte(s, '.'); i > 0 && len(s)-i <= 8 {
+		ext = s[i:]
+		s = s[:i]
+	}
+	cut := max - len(ext)
+	if cut < 0 {
+		cut = 0
+	}
+	for cut > 0 && cut < len(s) && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimFunc(s[:cut], unicode.IsSpace) + ext
 }
 
 // windowsReserved are device names Windows refuses as file names, with or without an extension.

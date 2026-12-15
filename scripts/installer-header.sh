@@ -174,11 +174,62 @@ HEADER_BYTES=$(head -n "$SENTINEL_LINE" "$0" | wc -c)
 PAYLOAD_START=$((HEADER_BYTES + 1))
 
 echo "Installing Adam $VERSION..."
-mkdir -p "$INSTALL_DIR"
 
-tail -c +"$PAYLOAD_START" "$0" \
-    | zstd -d --long=31 -q \
-    | tar -x --strip-components=1 -C "$INSTALL_DIR"
+# Extract beside the install and swap it in only when every step succeeded: a truncated download must not leave a
+# half-written install that the next run calls "already installed", and files of the version being replaced (outside-asar
+# bundles the app prefers, for one) must not survive into the new one. Plain sh has no pipefail, so each stage is its own
+# command with its own status.
+STAGE="$INSTALL_DIR.new.$$"
+rm -rf "$STAGE"
+mkdir -p "$STAGE" || { echo "Error: cannot create $STAGE"; exit 1; }
+if ! tail -c +"$PAYLOAD_START" "$0" | zstd -d --long=31 -q > "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (decompression failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+if ! tar -x --strip-components=1 -C "$STAGE" -f "$STAGE.tar"; then
+    echo "Error: the installer is damaged or truncated (extraction failed). Download it again."
+    rm -rf "$STAGE" "$STAGE.tar"
+    exit 1
+fi
+rm -f "$STAGE.tar"
+if [ ! -x "$STAGE/adam" ]; then
+    echo "Error: the installer did not contain the Adam program. Download it again."
+    rm -rf "$STAGE"
+    exit 1
+fi
+rm -rf "$INSTALL_DIR"
+mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
+
+# ── system libraries ──────────────────────────────────────────────────────────
+# The app (GTK 3, NSS and the other libraries Electron needs) and the engine (OpenSSL 3, libcurl, libvlc) link system
+# libraries. When one is missing the program exits at once and silently, and the app then only says "Failed to fetch" or
+# does not open: say which are missing now instead (the install carries on). OpenSSL 3 alone is covered by the copy shipped
+# in resources/openssl-fallback, which the app puts on the library path when the system has none.
+missing_libs=""
+for prog in "$INSTALL_DIR/adam" "$INSTALL_DIR/resources/engine"; do
+    [ -x "$prog" ] || continue
+    command -v ldd >/dev/null 2>&1 || break
+    found=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+        ldd "$prog" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p')
+    missing_libs="$missing_libs $found"
+done
+missing_libs=$(printf '%s\n' $missing_libs | sed '/^$/d' | sort -u | tr '\n' ' ')
+missing_libs=${missing_libs% }
+if [ -n "$missing_libs" ] && [ -f "$INSTALL_DIR/resources/openssl-fallback/libssl.so.3" ]; then
+    # Only OpenSSL 3 missing: the shipped copy stands in for it.
+    other=$(printf '%s\n' $missing_libs | grep -Ev '^lib(ssl|crypto)\.so\.3$' | tr '\n' ' ' || true)
+    missing_libs=${other% }
+fi
+if [ -n "$missing_libs" ]; then
+    echo ""
+    echo "Warning: these system libraries are missing, so Adam cannot start or play: $missing_libs"
+    echo "  Debian/Ubuntu:  sudo apt install libgtk-3-0t64 libnss3 libasound2t64 libcurl4t64 libpulse0 libdbus-1-3"
+    echo "                  (without the t64 suffix before Ubuntu 24.04)"
+    echo "  Fedora:         sudo dnf install gtk3 nss alsa-lib libcurl pulseaudio-libs dbus-libs"
+    echo "  Arch:           sudo pacman -S gtk3 nss alsa-lib curl libpulse dbus"
+    echo ""
+fi
 
 # ── permissions ───────────────────────────────────────────────────────────────
 chmod +x \
@@ -230,7 +281,7 @@ cat > "$DESKTOP_DIR/adam.desktop" <<EOF
 Name=Adam
 GenericName=Music Player
 Comment=Apple Music desktop client for Linux and Windows
-Exec=$BIN_DIR/adam %u
+Exec="$BIN_DIR/adam" %u
 Icon=$APP_ICON
 Type=Application
 Categories=AudioVideo;Music;Network;

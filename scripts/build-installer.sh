@@ -106,6 +106,7 @@ else
     rm -rf "$R/vlc" && cp -r "$RES_SRC/vlc" "$R/vlc"
     rm -rf "$R/ffmpeg" && cp -a "$REPO/third_party/ffmpeg" "$R/ffmpeg"
     rm -rf "$R/hybris-linker" && cp -r "$DRM/hybris-linker" "$R/hybris-linker"
+    rm -rf "$R/openssl-fallback" && cp -r "$RES_SRC/openssl-fallback" "$R/openssl-fallback"
     # the renderer bundles were refreshed in step 3 (build-renderer.sh updates this directory)
 fi
 # electron-builder recreates linux-unpacked after build-renderer.sh refreshed it. Always ship fresh
@@ -130,6 +131,12 @@ for f in engine libdrm_client.so \
          hybris-linker/q.so; do
     [ -e "$RES/$f" ] || die "packaged resources/$f missing — the installed app would not work"
 done
+# A build that linked OpenSSL 3 must ship it: a system without OpenSSL 3 could not start the engine otherwise.
+if ldd "$RES/libdrm_client.so" 2>/dev/null | grep -q 'libssl\.so\.3 =>'; then
+    for f in openssl-fallback/libssl.so.3 openssl-fallback/libcrypto.so.3 openssl-fallback/NOTICE.txt; do
+        [ -e "$RES/$f" ] || die "packaged resources/$f missing — the engine could not start on a system without OpenSSL 3"
+    done
+fi
 [ ! -e "$RES/libdrm-native.so" ] || die "stale resources/libdrm-native.so is packaged (old wrapper library)"
 [ ! -e "$RES/libhybris-core.so" ] || die "stale resources/libhybris-core.so is packaged (it is embedded in libdrm_client.so)"
 [ ! -e "$RES/rootfs" ] || die "resources/rootfs is packaged: Apple's libraries must not ship, they are downloaded at install time"

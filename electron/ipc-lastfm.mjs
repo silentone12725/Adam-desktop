@@ -75,6 +75,19 @@ export function registerLastfmIpc(deps) {
                 devTools: !app.isPackaged,
             },
         });
+        // This session has no permission handler of its own, and Electron then grants everything: deny all, and keep the
+        // window on the sites the authorisation flow uses.
+        const _sess = _lastfmAuthWin.webContents.session;
+        _sess.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+        _sess.setPermissionCheckHandler(() => false);
+        const _lastfmHost = (u) => {
+            const host = httpsHost(u);
+            return host === 'last.fm' || host?.endsWith('.last.fm') ||
+                host === 'accounts.google.com' || host === 'www.facebook.com';
+        };
+        const _stay = (event, u) => { if (!_lastfmHost(u)) event.preventDefault(); };
+        _lastfmAuthWin.webContents.on('will-navigate', _stay);
+        _lastfmAuthWin.webContents.on('will-redirect', _stay);
         _lastfmAuthWin.once('ready-to-show', () => _lastfmAuthWin.show());
         _lastfmAuthWin.webContents.on('dom-ready', () => {
             // Prefer dark UA rendering (scrollbars, form controls, default canvas) and
@@ -84,11 +97,7 @@ export function registerLastfmIpc(deps) {
                 "try{document.documentElement.style.colorScheme='dark';}catch(e){}").catch(() => {});
         });
         _lastfmAuthWin.on('closed', () => { _lastfmAuthWin = null; });
-        configureAuthPopups(_lastfmAuthWin.webContents, (u) => {
-            const host = httpsHost(u);
-            return host === 'last.fm' || host?.endsWith('.last.fm') ||
-                host === 'accounts.google.com' || host === 'www.facebook.com';
-        });
+        configureAuthPopups(_lastfmAuthWin.webContents, _lastfmHost);
         _lastfmAuthWin.loadURL(url).catch(e => console.error('[Adam] Last.fm login load failed:', e.message));
     }
 

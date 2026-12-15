@@ -16,13 +16,21 @@ for name in ("devices", "users"):
     a = d[name]
     print(f"{name:<14}{a['d1']:>7}{a['d7']:>9}{a['d30']:>9}")
 for title, key in (("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byEngine"), ("RAM (GB)", "byRam"),
-                   ("Download speed (Mbps)", "byNetwork"), ("GPU vendor", "byGpu"), ("Consent level", "byLevel")):
+                   ("Download speed (Mbps)", "byNetwork"), ("GPU vendor", "byGpu"),
+                   ("Linux distribution", "byDistro"), ("Desktop environment", "byDesktop"), ("Display server", "bySession"), ("Window manager / compositor", "byWm"),
+                   ("Linux stack: distro | desktop | window manager | display server | GPU | blur path", "byLinuxStack"), ("Lossless on", "byLossless"), ("Streaming quality", "byQuality"), ("Crossfade", "byCrossfade"), ("Theme mode", "byTheme"),
+                   ("Background blur", "byBlur"), ("Glass opacity", "byGlassOpacity"), ("Zoom", "byZoom"), ("Launch at login", "byLaunchAtLogin"), ("Window blur path", "byBlurPath"), ("Windows blur material", "byAcrylic"), ("Consent level", "byLevel")):
     rows = d.get(key) or []
     if not rows:
         continue
     print(f"\n{title}")
     for r in rows:
-        print(f"  {str(r['k']):<24}{r['n']:>6}")
+        print(f"  {str(r['k']):<{70 if 'stack' in title else 24}}{r['n']:>6}")
+cfg = d.get("byConfig") or []
+if cfg:
+    print("\nSettings in use (30 days)")
+    for r in cfg:
+        print(f"  {str(r['k']):<40}{r['n']:>6}")
 for title, key in (("New devices per day", "newDevicesByDay"), ("Devices last seen per day (each device counts on its latest day only)", "lastSeenByDay")):
     rows = d.get(key) or []
     if rows:

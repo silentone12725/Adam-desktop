@@ -61,6 +61,13 @@ const char *hybris_last_error(void);
 void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *epoch);
 
 /*
+ * The HLS master playlist URL the device library gets for adam (a decimal id), as a malloc'd string the caller frees
+ * with free(), or NULL when the session is not ready, a lease recovery is running, or Apple has no asset for it. Hi-res
+ * lossless tracks can list renditions here that the catalog master does not. Runs under the same lock as key opens.
+ */
+char *hybris_get_hls_url(const char *adam);
+
+/*
  * Decrypt one sample in place with NfcRKVnxuKZy04KWbdFu71Ou. Only whole
  * 16-byte blocks are touched. epoch is the value hybris_open_kd_ctx_from_uri
  * returned with ctx. Returns 0 on success, HYBRIS_ERR_STALE_CONTEXT if a lease

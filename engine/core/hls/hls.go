@@ -334,9 +334,24 @@ func audioFormatByGroup(master string) map[string][2]int {
 // unless hiRes is set (Apple's Hi-Res Lossless tier is the one above 48 kHz). When no ALAC rendition states a rate
 // of 48 kHz or less, it returns the highest-bandwidth ALAC variant. ok is false when there is no ALAC variant.
 func (m *Master) SelectALAC(hiRes bool) (v Variant, ok bool) {
-	var best, capped Variant
+	return m.SelectALACMax(hiRes, 0)
+}
+
+// SelectALACMax is SelectALAC with an upper bound on the sample rate (the alac-max setting): renditions that state a
+// rate above maxRate are left out. A rendition that states no rate is never left out, because its rate is unknown. When
+// every ALAC rendition is above the bound, the one with the lowest rate is returned, so a bound never means silence.
+// maxRate <= 0 means no bound.
+func (m *Master) SelectALACMax(hiRes bool, maxRate int) (v Variant, ok bool) {
+	var best, capped, lowest Variant
 	for _, c := range m.Variants {
 		if !strings.Contains(strings.ToLower(c.Codecs), "alac") {
+			continue
+		}
+		if c.SampleRate > 0 && (lowest.URL == "" || c.SampleRate < lowest.SampleRate ||
+			(c.SampleRate == lowest.SampleRate && c.Bandwidth > lowest.Bandwidth)) {
+			lowest = c
+		}
+		if maxRate > 0 && c.SampleRate > maxRate {
 			continue
 		}
 		if best.URL == "" || c.Bandwidth > best.Bandwidth {
@@ -346,10 +361,23 @@ func (m *Master) SelectALAC(hiRes bool) (v Variant, ok bool) {
 			capped = c
 		}
 	}
+	if best.URL == "" {
+		return lowest, lowest.URL != ""
+	}
 	if !hiRes && capped.URL != "" {
 		return capped, true
 	}
-	return best, best.URL != ""
+	return best, true
+}
+
+// HasHiResALAC reports whether the playlist lists an ALAC rendition above 48 kHz (Apple's Hi-Res Lossless tier).
+func (m *Master) HasHiResALAC() bool {
+	for _, c := range m.Variants {
+		if strings.Contains(strings.ToLower(c.Codecs), "alac") && c.SampleRate > 48000 {
+			return true
+		}
+	}
+	return false
 }
 
 // CPCSummary shortens an ALLOWED-CPC value for a log line: the key systems by name with their levels, for example

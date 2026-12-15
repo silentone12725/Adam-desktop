@@ -4,7 +4,7 @@ import { ipcMain, app, screen } from 'electron/main';
 import os from 'os';
 import { readFileSync } from 'fs';
 import { execFileSync } from 'child_process';
-import { createTelemetry, readMachineId, ramBucket } from './telemetry.mjs';
+import { createTelemetry, readMachineId, ramBucket, detectWm, configSummary } from './telemetry.mjs';
 import { installKind } from './diagnostics.mjs';
 
 // The collector's base URL (the Worker in telemetry-worker/). Empty until it is deployed: with no
@@ -30,8 +30,18 @@ async function gpuVendor() {
     } catch { return undefined; }
 }
 
-export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRequest }) {
+export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRequest, blurInputs = () => undefined, storeLoad }) {
     const endpoint = process.env.ADAM_TELEMETRY_URL || (app.isPackaged ? TELEMETRY_URL : '');
+
+    // Only whether each is on or connected; the store also holds credentials and history, none of which is read here.
+    const storeFlags = async () => {
+        try {
+            const s = (await storeLoad?.()) ?? {};
+            const on = (v) => v === true || v === 'true';
+            return { discord: on(s.discordEnabled), history: on(s.historyEnabled), hotkeys: on(s.hotkeysEnabled), resume: on(s.resumeEnabled),
+                soundCheck: on(s.soundCheckEnabled), lastfm: !!s.lastfm_sk, listenbrainz: !!s.lb_token };
+        } catch { return {}; }
+    };
 
     const collect = async () => {
         const cpus = os.cpus();
@@ -46,7 +56,7 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
             },
             os: {
                 platform: process.platform, release: os.release(), arch: process.arch, distro: osDistro(),
-                desktop: process.env.XDG_CURRENT_DESKTOP,
+                desktop: process.env.XDG_CURRENT_DESKTOP, wm: detectWm(process.env, process.platform),
                 sessionType: ['x11', 'wayland', 'tty'].includes(sessionType) ? sessionType : (process.env.WAYLAND_DISPLAY ? 'wayland' : 'unspecified'),
             },
             cpu: { model: cpus[0]?.model?.replace(/\s+/g, ' ').trim(), cores: cpus.length },
@@ -55,6 +65,7 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
             display: { count: displays.length, width: primary.size.width, height: primary.size.height, scale: primary.scaleFactor },
             runtime: { electron: process.versions.electron, chromium: process.versions.chrome },
             engine: { mode: !caps ? 'unavailable' : caps.lossless ? 'lossless' : 'aac' },
+            config: configSummary(loadPrefs(), process.platform, blurInputs(), await storeFlags()),
             locale: { language: app.getLocale() },
         };
     };

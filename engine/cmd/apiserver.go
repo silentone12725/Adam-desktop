@@ -97,6 +97,11 @@ func (a *drmAccountAdapter) GetMusicToken(ctx context.Context) (devToken, musicT
 	return info.DevToken, info.MusicToken, err
 }
 
+// GetHLSURL returns the HLS master playlist URL the device library gets for the asset (apple.HLSURLSource).
+func (a *drmAccountAdapter) GetHLSURL(ctx context.Context, adamID uint64) (string, error) {
+	return a.dm.GetM3U8(ctx, adamID)
+}
+
 func (a *drmAccountAdapter) GetProgressiveMVURL(ctx context.Context, adamID uint64) (string, string, error) {
 	return a.dm.GetProgressiveMVURL(ctx, adamID)
 }
@@ -586,7 +591,8 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	if drmBackend != nil {
 		s.backendName = "adamplay"
 		slog.Info("DRM backend", "name", "adamplay")
-		s.dm = drm.NewDRMManager(
+		// Deferred: the sign-out replay deletes account files, so it waits for Start to take the session lock.
+		s.dm = drm.NewDRMManagerDeferred(
 			drmBackend,
 			drmSession,
 			func(snap drm.DRMSnapshot) {
@@ -632,7 +638,6 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	// Eager-start decision (executed in Start(), after the session lock is held):
 	// if a session DB exists, initialise DRM immediately so process/fairplay
 	// state is visible without waiting for the first playback request.
-	s.eagerStart = s.drmReady && drmSession.HasSession()
 
 	// PlaybackManager receives DRMManager as the CBCSDialer for ALAC/Atmos.
 	// DRMManager.DialCBCS auto-starts DRM if a session exists, then returns an
@@ -645,7 +650,9 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 		cbcsDialer = s.dm
 		acctSource = &drmAccountAdapter{dm: s.dm, getMUT: s.musicUserToken}
 	}
-	s.pm = playback.NewWithProvider(apple.NewProviderWithCBCS(cbcsDialer, acctSource))
+	s.pm = playback.NewWithProvider(apple.NewProviderWithCBCS(cbcsDialer, acctSource,
+		apple.WithALACMax(Config.AlacMax),
+		apple.WithDeviceHLS(Config.GetM3u8FromDevice, Config.GetM3u8Mode == "all")))
 	s.installReleaseHook()
 
 	// Prefetch scheduler — credentials are resolved lazily at Submit time
@@ -763,6 +770,11 @@ func (s *APIServer) Start() error {
 		}
 		s.sessionLock = lock
 	}
+	// With the lock held this process owns the session: only now may a sign-out left on disk be completed.
+	if s.dm != nil {
+		s.dm.BeginService()
+	}
+	s.eagerStart = s.drmReady && s.session.HasSession()
 
 	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.port))
 	if err == nil {
@@ -967,6 +979,8 @@ func setCORSHeaders(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.Header().Set("Access-Control-Allow-Origin", "https://music.apple.com")
 	}
+	// The allowed origin depends on the request's, so a cache must not hand one origin's answer to another.
+	w.Header().Add("Vary", "Origin")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, Last-Event-ID, Cache-Control, X-Adam-Identity-Token")
 	w.Header().Set("Access-Control-Expose-Headers", "Content-Type, Content-Length")

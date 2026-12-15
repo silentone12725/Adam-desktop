@@ -118,7 +118,7 @@ export function registerThemeIpc(deps) {
     ipcMain.on('theme:apply-preset', (_, name) => {
         if (!str(name, 64)) return;
         const p = loadPrefs();
-        const palette = BUILTIN_PRESETS[name]
+        const palette = Object.hasOwn(BUILTIN_PRESETS, name)
             ? BUILTIN_PRESETS[name]()
             : (p.themePresets || []).find(x => x.name === name)?.palette;
         if (!palette) return;

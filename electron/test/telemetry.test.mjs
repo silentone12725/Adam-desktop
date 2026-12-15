@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-    readMachineId, deriveIds, ramBucket, bandwidthBucket, buildPing, pingIsSendable,
+    readMachineId, deriveIds, ramBucket, detectWm, configSummary, blurPath, bandwidthBucket, buildPing, pingIsSendable,
     isGranted, needsPrompt, isDue, createTelemetry, solvePow, parseChallenge, leadingZeroBits, POW_MAX_BITS, levelOf, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
 } from '../telemetry.mjs';
 
@@ -252,10 +252,10 @@ test('a ping is Standard unless asked otherwise, and says so', () => {
     }
 });
 
-test('Minimal is Standard without the user id, the speed, the language and the install type, and nothing else', () => {
+test('Minimal is Standard without the user id, the speed, the language and the install type, and nothing else (settings included)', () => {
     const min = buildPing(FULL_INPUT(), 'minimal');
     assert.equal(min.level, 'minimal');
-    assert.deepEqual(Object.keys(min).sort(), ['app', 'consentVersion', 'cpu', 'deviceId', 'display', 'engine', 'gpu', 'idSource', 'level', 'memory', 'os', 'runtime', 'schema'].sort());
+    assert.deepEqual(Object.keys(min).sort(), ['app', 'config', 'consentVersion', 'cpu', 'deviceId', 'display', 'engine', 'gpu', 'idSource', 'level', 'memory', 'os', 'runtime', 'schema'].sort());
     assert.deepEqual(min.app, { version: '1.5.0', channel: 'nightly' });
     assert.deepEqual(min.os, { platform: 'linux', release: '6.7.1-arch1', arch: 'x64', distro: 'arch 2026', desktop: 'KDE', sessionType: 'wayland' });
     assert.deepEqual(min.cpu, { model: 'AMD Ryzen 7 5800X 8-Core Processor', cores: 16 });
@@ -265,7 +265,7 @@ test('Minimal is Standard without the user id, the speed, the language and the i
     assert.deepEqual(min.runtime, { electron: '43.1.0', chromium: '140.0.1' });
     assert.deepEqual(min.engine, { mode: 'lossless' });
     const std = buildPing(FULL_INPUT(), 'standard');
-    for (const k of ['cpu', 'memory', 'gpu', 'display', 'runtime', 'engine', 'os', 'deviceId', 'idSource']) assert.deepEqual(min[k], std[k], k);
+    for (const k of ['cpu', 'memory', 'gpu', 'display', 'runtime', 'engine', 'os', 'config', 'deviceId', 'idSource']) assert.deepEqual(min[k], std[k], k);
     const text = JSON.stringify(min);
     assert.ok(!text.includes('userId') && !text.includes('downMbps') && !text.includes('language') && !text.includes('installKind'));
 });
@@ -613,4 +613,60 @@ test('XDG_CURRENT_DESKTOP values with a colon (ubuntu:GNOME) are kept', () => {
     const ping = buildPing({ ...deriveIds({ machineId: MID, username: 'u' }), os: { platform: 'linux', desktop: 'ubuntu:GNOME' } });
     assert.equal(ping.os.desktop, 'ubuntu:GNOME');
     assert.equal(buildPing({ ...deriveIds({ machineId: MID, username: 'u' }), os: { desktop: '../etc' } }).os.desktop, undefined);
+});
+
+test('detectWm names the compositor from the environment, Linux only', () => {
+    assert.equal(detectWm({ HYPRLAND_INSTANCE_SIGNATURE: 'x', XDG_CURRENT_DESKTOP: 'Hyprland' }), 'Hyprland');
+    assert.equal(detectWm({ SWAYSOCK: '/run/sway.sock', XDG_CURRENT_DESKTOP: 'sway' }), 'sway');
+    assert.equal(detectWm({ XDG_CURRENT_DESKTOP: 'KDE' }), 'KWin');
+    assert.equal(detectWm({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }), 'Mutter');
+    assert.equal(detectWm({ DESKTOP_SESSION: 'bspwm' }), 'bspwm');
+    assert.equal(detectWm({ DESKTOP_SESSION: '/usr/share/xsessions/../evil' }), undefined);
+    assert.equal(detectWm({}), undefined);
+    assert.equal(detectWm({ SWAYSOCK: 'x' }, 'win32'), undefined);
+});
+
+test('a window manager name travels in the os section and nothing odd does', () => {
+    const ok = buildPing({ os: { platform: 'linux', wm: 'Hyprland' } }, 'standard');
+    assert.equal(ok.os.wm, 'Hyprland');
+    assert.equal(buildPing({ os: { platform: 'linux', wm: '<script>' } }, 'standard').os.wm, undefined);
+});
+
+test('configSummary reduces settings to on/off, names and coarse levels, and drops everything else', () => {
+    const c = configSummary({ 'lossless-enabled': true, 'streaming-quality': 'lossless', 'crossfade-mode': 'auto', themeMode: 'blur', artTheme: false,
+        bgBlur: 40, glassOpacity: 0.5, zoomFactor: 110, autoLaunch: true, winAcrylic: { material: 'mica' }, 'crossfade-sec': 6,
+        persistLimitMB: 20000, persistTTLDays: 3, 'dl-quality': 'alac', 'dl-artwork-size': 1200, 'explicit-enabled': false,
+        'download-album-folder': '/home/me/x', 'ffmpeg-path': '/usr/bin/ffmpeg', 'dl-filename-track': '{artist}' }, 'win32', undefined,
+    { discord: true, lastfm: false, listenbrainz: true });
+    assert.deepEqual({ ...c }, { ...c, lossless: 'on', quality: 'lossless', crossfade: 'auto', theme: 'blur', artTheme: 'off', blur: 'high', glassOpacity: 'mid', zoom: 'larger',
+        launchAtLogin: 'on', acrylic: 'mica', crossfadeLength: 'mid', cacheSize: 'high', cacheTtl: 'low', dlQuality: 'alac', dlArtSize: '1200', explicit: 'off',
+        discord: 'on', lastfm: 'off', listenbrainz: 'on' });
+    const text = JSON.stringify(buildPing({ config: c }, 'standard').config);
+    assert.ok(!text.includes('/home') && !text.includes('ffmpeg') && !text.includes('artist'));
+    assert.equal(configSummary({ themeMode: '../x/y' }).theme, undefined);
+    assert.equal(configSummary({ bgBlur: 0 }).blur, 'off');
+    assert.equal(configSummary({}, 'linux').acrylic, undefined);
+    assert.equal(configSummary({ 'lossless-enabled': 'yes' }).lossless, undefined);
+});
+
+test('settings are part of both levels', () => {
+    const input = { config: { lossless: 'on', blur: 'mid', blurPath: 'kde-native' } };
+    assert.deepEqual(buildPing(input, 'standard').config, { lossless: 'on', blur: 'mid', blurPath: 'kde-native' });
+    assert.deepEqual(buildPing(input, 'minimal').config, { lossless: 'on', blur: 'mid', blurPath: 'kde-native' });
+    assert.equal(buildPing({ config: { blurPath: '/home/me' } }, 'minimal').config.blurPath, undefined);
+});
+
+test('blurPath follows the same precedence as the window setup', () => {
+    const L = { platform: 'linux' };
+    assert.equal(blurPath({ ...L, hyprland: true, softBlur: true }), 'hyprland-wallpaper');
+    assert.equal(blurPath({ ...L, desktop: 'GNOME', softBlur: true }), 'gnome-wallpaper');
+    assert.equal(blurPath({ ...L, desktop: 'sway', softBlur: true }), 'screenshot');
+    assert.equal(blurPath({ ...L, desktop: 'KDE', kde: true }), 'kde-native');
+    assert.equal(blurPath({ ...L, desktop: 'KDE', kde: true, wayland: true }), 'kde-wayland');
+    assert.equal(blurPath({ ...L, desktop: 'KDE', kde: true, softBlur: true }), 'screenshot');
+    assert.equal(blurPath({ platform: 'win32', acrylicKind: 'composition' }), 'acrylic-system');
+    assert.equal(blurPath({ platform: 'win32', acrylicKind: 'accent' }), 'acrylic-accent');
+    assert.equal(blurPath({ ...L, desktop: 'i3' }), 'none');
+    assert.equal(configSummary({}, 'linux', { desktop: 'KDE', kde: true }).blurPath, 'kde-native');
+    assert.equal(configSummary({}, 'linux').blurPath, undefined);
 });

@@ -485,6 +485,18 @@ test('store keys are restricted; hostile and inherited names never match', async
     assert.equal(await fake.ipc.call('store:read', 'constructor'), 'mine', 'an own key with an inherited name still works');
 });
 
+test('the page can neither read nor change the keys the main process keeps for itself', async () => {
+    const h = await storeHarness();
+    h.store.drm_password = 'hunter2'; h.store.lastfm_sk = 'sk'; h.store.lb_token = 'tok';
+    for (const k of ['drm_password', 'DRM_email', 'lastfm_secret', 'lastfm_sk', 'lb_token']) {
+        assert.equal(await fake.ipc.call('store:read', k), null, `${k} must not be readable`);
+        await fake.ipc.call('store:write', k, 'pwned');
+        await fake.ipc.call('store:delete', k);
+    }
+    assert.deepEqual(h.store, { drm_password: 'hunter2', lastfm_sk: 'sk', lb_token: 'tok' });
+    assert.equal(h.flushes(), 0);
+});
+
 test('store:write enforces the per-value, key-count and total caps', async () => {
     const h = await storeHarness();
     await fake.ipc.call('store:write', 'huge', 'x'.repeat(256 * 1024 + 10));

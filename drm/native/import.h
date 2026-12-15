@@ -248,6 +248,14 @@ extern long NfcRKVnxuKZy04KWbdFu71Ou(void *, uint32_t, void *, void *, size_t);
 extern void _ZN21RequestContextManager9configureERKNSt6__ndk110shared_ptrIN17storeservicescore14RequestContextEEE(
 	struct shared_ptr *);
 
+extern struct shared_ptr *_ZN22SVPlaybackLeaseManager12requestAssetERKmRKNSt6__ndk16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEERKb(
+	void *, void *, unsigned long *, struct std_vector *, uint8_t *
+);
+extern int _ZNK23SVPlaybackAssetResponse13hasValidAssetEv(void *);
+extern struct shared_ptr *_ZNK23SVPlaybackAssetResponse13playbackAssetEv(void *);
+extern union std_string *_ZNK17storeservicescore13PlaybackAsset9URLStringEv(void *, uint8_t *);
+extern union std_string *_ZNK17storeservicescore13PlaybackAsset11downloadKeyEv(void *, void *);
+
 extern union std_string *_ZNK17storeservicescore14RequestContext20storeFrontIdentifierERKNSt6__ndk110shared_ptrINS_6URLBagEEE(void *, void *, struct shared_ptr *);
 
 extern void _ZN21SVFootHillSessionCtrl16resetAllContextsEv(void *);

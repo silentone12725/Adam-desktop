@@ -1,0 +1,7 @@
+OpenSSL 3 (libssl.so.3, libcrypto.so.3)
+
+These two libraries are the OpenSSL 3 runtime this build of Adam's engine was linked against, copied from the build machine
+(Ubuntu 22.04's openssl package, OpenSSL 3.0.x). They are used only when the computer has no OpenSSL 3 of its own, so that the
+engine can start; when the system has one, that one is used and these files are ignored.
+
+OpenSSL is licensed under the Apache License 2.0 (https://www.openssl.org/source/license.html). Source: https://www.openssl.org/

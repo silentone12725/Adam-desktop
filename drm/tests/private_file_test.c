@@ -72,6 +72,24 @@ int main(void)
     assert(fgets(got, sizeof(got), fp) && strcmp(got, "x") == 0);
     fclose(fp);
 
+    /* The atomic write replaces the whole file, keeps it owner-only and leaves no temp file behind. */
+    assert(adam_write_private_atomic(p, "replacement", 11) == 0);
+    fp = fopen(p, "r");
+    assert(fp);
+    memset(got, 0, sizeof(got));
+    assert(fgets(got, sizeof(got), fp) && strcmp(got, "replacement") == 0);
+    fclose(fp);
+#ifndef _WIN32
+    assert(mode_of(p) == 0600);
+#endif
+    char tmpname[600];
+    snprintf(tmpname, sizeof(tmpname), "%s.tmp", p);
+    assert(access(tmpname, 0) != 0);
+    /* A target in a directory that does not exist fails cleanly and leaves nothing. */
+    char nowhere[600];
+    snprintf(nowhere, sizeof(nowhere), "%s/missing/dir/file", dir);
+    assert(adam_write_private_atomic(nowhere, "x", 1) != 0);
+
     /* A path that does not fit is refused, not truncated into a different one. */
     char small[16];
     assert(adam_join_path(small, sizeof(small), "/a/long/base/directory", "/MUSIC_TOKEN") == NULL);

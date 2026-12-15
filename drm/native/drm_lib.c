@@ -222,6 +222,16 @@ static int drm_lib_init_impl(const drm_lib_config_t *cfg)
 {
     pthread_mutex_lock(&g_init_mutex);
 
+    /* The base directory is copied into fixed buffers (and joined with a file name): a path that does not fit would be
+     * cut short and point mpl_db and the token files at the wrong place, so it is refused outright. */
+    if (cfg->base_dir && strlen(cfg->base_dir) >= sizeof(g_base_dir_copy) - 16) {
+        fprintf(stderr, "[drm_lib] base directory path is too long (%zu bytes)\n", strlen(cfg->base_dir));
+        snprintf(g_last_auth_error, 256, "The Adam data folder path is too long");
+        g_init_result = -1;
+        pthread_mutex_unlock(&g_init_mutex);
+        return -1;
+    }
+
     /* Store callbacks before any library call so write_drm_state fires them */
     g_drm_auth_cb  = cfg->auth_cb;
     g_drm_auth_ud  = cfg->auth_ud;
@@ -432,6 +442,11 @@ int drm_lib_login(const char *username, const char *password)
     return rc;
 }
 
+void drm_lib_forget_credentials(void)
+{
+    forget_credentials();
+}
+
 /* Why the last sign-in failed, in words fit for the sign-in form ("" when there is nothing to say). */
 const char *drm_lib_last_error(void)
 {
@@ -471,6 +486,24 @@ int drm_lib_decrypt(void *kd_ctx, uint8_t *sample, uint32_t size)
         return -1;
     NfcRKVnxuKZy04KWbdFu71Ou(ctx, (uint32_t)5, sample, sample, (size_t)size);
     return 0;
+}
+
+/* ── drm_lib_get_hls_url ────────────────────────────────────────────────────*/
+
+char *drm_lib_get_hls_url(const char *adam_id)
+{
+    if (!adam_id || !*adam_id)
+        return NULL;
+    char *end = NULL;
+    unsigned long id = strtoul(adam_id, &end, 10);
+    if (*end != '\0' || id == 0)
+        return NULL;
+    const char *url = get_m3u8_method_play(leaseMgr, id, NULL);
+    if (!url)
+        return NULL;
+    char *ret = strdup(url);
+    free((void *)url);
+    return ret;
 }
 
 /* ── drm_lib_is_recovery_active ─────────────────────────────────────────────*/

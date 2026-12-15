@@ -9,7 +9,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 // request cannot store arbitrary fields.
 const FIELDS = {
   app: ['version', 'channel', 'installKind'],
-  os: ['platform', 'release', 'arch', 'distro', 'desktop', 'sessionType'],
+  os: ['platform', 'release', 'arch', 'distro', 'desktop', 'sessionType', 'wm'],
   cpu: ['model', 'cores'],
   memory: ['ramGB'],
   gpu: ['vendor'],
@@ -17,6 +17,7 @@ const FIELDS = {
   runtime: ['electron', 'chromium'],
   engine: ['mode'],
   network: ['downMbps'],
+  config: ['lossless', 'artTheme', 'launchAtLogin', 'explicit', 'clean', 'adm', 'sing', 'convertFlac', 'dlFfmpeg', 'dlMotionArt', 'dlEmbedArt', 'dlLyrics', 'dlTimedLyrics', 'hideRadio', 'hideUpsell', 'hidePreviewBadge', 'reduceMotion', 'retryOnFail', 'preserveGapless', 'crossfadeStation', 'songinfoPlaylist', 'signedIn', 'discord', 'history', 'hotkeys', 'resume', 'soundCheck', 'lastfm', 'listenbrainz', 'quality', 'crossfade', 'theme', 'dlQuality', 'dlMvQuality', 'lyricsType', 'dlArtSize', 'blur', 'glassOpacity', 'zoom', 'crossfadeLength', 'cacheSize', 'cacheTtl', 'acrylic', 'blurPath'],
   locale: ['language'],
 };
 // 'minimal' is 'standard' without anything about the person: no user id, no connection speed, no language, no install type.
@@ -35,6 +36,12 @@ const ENUMS = {
   platform: ['linux', 'win32', 'darwin'],
   sessionType: ['x11', 'wayland', 'tty', 'unspecified'],
   mode: ['lossless', 'aac', 'unavailable'],
+  blur: ['off', 'low', 'mid', 'high'],
+  blurPath: ['hyprland-wallpaper', 'acrylic-system', 'acrylic-accent', 'gnome-wallpaper', 'screenshot', 'kde-native', 'kde-wayland', 'none'],
+  glassOpacity: ['low', 'mid', 'high'],
+  zoom: ['smaller', 'default', 'larger'],
+  ...Object.fromEntries(['lossless', 'artTheme', 'launchAtLogin', 'explicit', 'clean', 'adm', 'sing', 'convertFlac', 'dlFfmpeg', 'dlMotionArt', 'dlEmbedArt', 'dlLyrics', 'dlTimedLyrics', 'hideRadio', 'hideUpsell', 'hidePreviewBadge', 'reduceMotion', 'retryOnFail', 'preserveGapless', 'crossfadeStation', 'songinfoPlaylist', 'signedIn', 'discord', 'history', 'hotkeys', 'resume', 'soundCheck', 'lastfm', 'listenbrainz'].map((k) => [k, ['on', 'off']])),
+  crossfadeLength: ['low', 'mid', 'high'], cacheSize: ['low', 'mid', 'high'], cacheTtl: ['low', 'mid', 'high'],
 };
 // Numbers only where the client sends numbers, inside the range the client allows; everywhere else a string is required.
 const NUMERIC = { cores: [1, 1024], count: [0, 32], width: [1, 16384], height: [1, 16384], scale: [0.25, 8] };
@@ -252,16 +259,39 @@ async function handle(request, env) {
     }
 
     // Aggregates only, behind a key: active devices and users over 1/7/30 days, and counts by OS, version and engine mode.
-    if (request.method === 'GET' && url.pathname === '/v1/stats') {
-      // Every attempt counts against a tight per-address limit, whether or not the key is right.
+    // Every attempt counts against a tight per-address limit, whether or not the key is right.
+    const operatorGuard = async () => {
       if (env.RL_AUTH) {
         const { success } = await env.RL_AUTH.limit({ key: ip });
         if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
       }
       if (!env.STATS_KEY || !(await safeEqual(request.headers.get('authorization') ?? '', `Bearer ${env.STATS_KEY}`))) return json({ error: 'unauthorized' }, 401);
+      return null;
+    };
+
+    // The stored rows themselves, newest first, behind the same key: the device id is already a keyed hash, the payload is
+    // the validated ping. Paged so one request stays small.
+    if (request.method === 'GET' && url.pathname === '/v1/devices') {
+      const denied = await operatorGuard();
+      if (denied) return denied;
+      const limit = intVar(url.searchParams.get('limit'), 200, 1, 500);
+      const offset = intVar(url.searchParams.get('offset'), 0, 0, 1e7);
+      const total = (await env.DB.prepare('SELECT COUNT(*) AS n FROM devices').first()).n;
+      const rows = (await env.DB.prepare('SELECT device_id, first_seen, last_seen, payload FROM devices ORDER BY last_seen DESC LIMIT ?1 OFFSET ?2').bind(limit, offset).all()).results
+        .map((r) => { let payload = null; try { payload = JSON.parse(r.payload); } catch { /* keep the row */ } return { id: r.device_id.slice(0, 12), firstSeen: r.first_seen, lastSeen: r.last_seen, payload }; });
+      return json({ total, limit, offset, rows });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/v1/stats') {
+      const denied = await operatorGuard();
+      if (denied) return denied;
       const now = Math.floor(Date.now() / 1000);
       const active = async (table, days) =>
         (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE last_seen >= ?1`).bind(now - days * 86400).first()).n;
+      // The whole desktop stack as one key, because on Linux the parts combine in many ways.
+      const combo = async (paths, limit = 40) =>
+        (await env.DB.prepare(`SELECT ${paths.map((_, i) => `COALESCE(json_extract(payload, ?${i + 2}), '?')`).join(" || ' | ' || ")} AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 AND json_extract(payload, '$.os.platform') = 'linux' GROUP BY k ORDER BY n DESC LIMIT ${limit}`)
+          .bind(now - 30 * 86400, ...paths).all()).results;
       const by = async (path) =>
         (await env.DB.prepare(`SELECT json_extract(payload, ?1) AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?2 GROUP BY k ORDER BY n DESC LIMIT 25`)
           .bind(path, now - 30 * 86400).all()).results;
@@ -280,6 +310,12 @@ async function handle(request, env) {
         users: { d1: await active('users', 1), d7: await active('users', 7), d30: await active('users', 30) },
         byOs: await by('$.os.platform'), byVersion: await by('$.app.version'), byEngine: await by('$.engine.mode'),
         byRam: await by('$.memory.ramGB'), byNetwork: await by('$.network.downMbps'), byGpu: await by('$.gpu.vendor'),
+        byDistro: await by('$.os.distro'), byDesktop: await by('$.os.desktop'), bySession: await by('$.os.sessionType'), byWm: await by('$.os.wm'),
+        byLinuxStack: await combo(['$.os.distro', '$.os.desktop', '$.os.wm', '$.os.sessionType', '$.gpu.vendor', '$.config.blurPath']),
+        byConfig: (await env.DB.prepare("SELECT j.key || '=' || j.value AS k, COUNT(*) AS n FROM devices, json_each(json_extract(payload, '$.config')) AS j WHERE last_seen >= ?1 GROUP BY k ORDER BY j.key, n DESC LIMIT 400").bind(now - 30 * 86400).all()).results,
+        byLossless: await by('$.config.lossless'), byQuality: await by('$.config.quality'), byCrossfade: await by('$.config.crossfade'),
+        byTheme: await by('$.config.theme'), byBlur: await by('$.config.blur'), byGlassOpacity: await by('$.config.glassOpacity'),
+        byZoom: await by('$.config.zoom'), byLaunchAtLogin: await by('$.config.launchAtLogin'), byAcrylic: await by('$.config.acrylic'), byBlurPath: await by('$.config.blurPath'),
         // Rows written before levels existed carry no level and were full payloads. Network speed and users are
         // known for standard devices only, so those figures undercount by the minimal share.
         byLevel: (await env.DB.prepare("SELECT COALESCE(json_extract(payload, '$.level'), 'standard') AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY k").bind(now - 30 * 86400).all()).results,
