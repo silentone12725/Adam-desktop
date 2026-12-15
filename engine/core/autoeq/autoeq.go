@@ -378,6 +378,9 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	return s, nil
 }
 
+// ParseAPO parses EqualizerAPO parametric EQ text format.
+func ParseAPO(text string) (*Settings, error) { return parseAPO(text) }
+
 // parseAPO parses EqualizerAPO parametric EQ text format.
 func parseAPO(text string) (*Settings, error) {
 	s := &Settings{}

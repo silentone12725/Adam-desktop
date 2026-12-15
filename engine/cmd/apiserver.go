@@ -652,7 +652,8 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	}
 	s.pm = playback.NewWithProvider(apple.NewProviderWithCBCS(cbcsDialer, acctSource,
 		apple.WithALACMax(Config.AlacMax),
-		apple.WithDeviceHLS(Config.GetM3u8FromDevice, Config.GetM3u8Mode == "all")))
+		apple.WithDeviceHLS(Config.GetM3u8FromDevice, Config.GetM3u8Mode == "all"),
+		apple.WithSpatial(spatialRenderer{})))
 	s.installReleaseHook()
 
 	// Prefetch scheduler — credentials are resolved lazily at Submit time
@@ -737,6 +738,7 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	// The VLC handlers read s.vlcPlayer per request, so registration order does not matter.
 	vlcStart := time.Now()
 	s.vlcPlayer, _ = vlc.New() // nil if libvlc unavailable
+	s.applySavedEQ()
 	vlcSetup := time.Since(vlcStart)
 
 	// Every route goes through the route table (registerRoutes), which records it

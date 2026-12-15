@@ -73,6 +73,18 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/cavern",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/cavern/install",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/debug/runtime",
     "class": "json",
     "mutating": false
@@ -158,6 +170,66 @@
   {
     "method": "GET",
     "path": "/api/v1/drm/status",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/eq",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/eq/apply",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/bands",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/export",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/eq/import",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/models",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/response",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/targets",
     "class": "json",
     "mutating": false
   },
@@ -358,6 +430,18 @@
     "path": "/api/v1/recommendations/recently-played",
     "class": "json",
     "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/spatial",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/spatial",
+    "class": "json",
+    "mutating": true
   },
   {
     "method": "GET",

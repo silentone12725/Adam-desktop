@@ -88,6 +88,21 @@ var wiredRoutes = []struct{ method, path, pattern string }{
 	{"GET", "/api/v1/vlc/time", "GET /api/v1/vlc/time"},
 	{"POST", "/api/v1/vlc/seek", "POST /api/v1/vlc/seek"},
 	{"POST", "/api/v1/vlc/volume", "POST /api/v1/vlc/volume"},
+
+	{"GET", "/api/v1/eq", "GET /api/v1/eq"},
+	{"PUT", "/api/v1/eq", "PUT /api/v1/eq"},
+	{"DELETE", "/api/v1/eq", "DELETE /api/v1/eq"},
+	{"GET", "/api/v1/eq/models", "GET /api/v1/eq/models"},
+	{"GET", "/api/v1/eq/targets", "GET /api/v1/eq/targets"},
+	{"GET", "/api/v1/eq/bands", "GET /api/v1/eq/bands"},
+	{"GET", "/api/v1/eq/response", "GET /api/v1/eq/response"},
+	{"POST", "/api/v1/eq/apply", "POST /api/v1/eq/apply"},
+	{"GET", "/api/v1/eq/export", "GET /api/v1/eq/export"},
+	{"POST", "/api/v1/eq/import", "POST /api/v1/eq/import"},
+	{"GET", "/api/v1/spatial", "GET /api/v1/spatial"},
+	{"PUT", "/api/v1/spatial", "PUT /api/v1/spatial"},
+	{"GET", "/api/v1/cavern", "GET /api/v1/cavern"},
+	{"POST", "/api/v1/cavern/install", "POST /api/v1/cavern/install"},
 }
 
 func TestEveryDocumentedRouteIsRegisteredWithItsMethod(t *testing.T) {

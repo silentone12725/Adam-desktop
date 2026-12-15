@@ -134,6 +134,30 @@ func (p *Player) playLocked() error {
 
 // Volume reports the live mixer state rather than the last slider request.
 // Together with not re-applying volume on every Load, this is from PR #1 (https://github.com/silentone12725/apple-music-linux/pull/1).
+// SetEqualizer sets libvlc's ten-band equalizer (preamp and band gains in dB), or removes it with nil. libvlc copies the
+// equalizer into the player, so ours is released at once.
+func (p *Player) SetEqualizer(preamp float32, amps *[10]float32) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.mp == nil {
+		return
+	}
+	if amps == nil {
+		C.libvlc_media_player_set_equalizer(p.mp, nil)
+		return
+	}
+	eq := C.libvlc_audio_equalizer_new()
+	if eq == nil {
+		return
+	}
+	C.libvlc_audio_equalizer_set_preamp(eq, C.float(preamp))
+	for i, a := range amps {
+		C.libvlc_audio_equalizer_set_amp_at_index(eq, C.float(a), C.uint(i))
+	}
+	C.libvlc_media_player_set_equalizer(p.mp, eq)
+	C.libvlc_audio_equalizer_release(eq)
+}
+
 func (p *Player) Volume() (int, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

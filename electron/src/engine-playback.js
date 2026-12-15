@@ -47,6 +47,7 @@ import { getMVContainer } from './engine/mv-container.js';
 import { _deepLinkOpen } from './engine/deep-link-actions.js';
 import { _authStateSetup } from './engine/auth-wiring.js';
 import { _xfAreSequential } from './engine/crossfade-eligibility.js';
+import { canEnableAtOnce, atmosWanted, showAtmosPopup } from './engine/atmos-settings.js';
 import { _prewarmHandlePrecache } from './engine/gapless-prewarm.js';
 import { FF, dot, makeSection, makeRow, statusVal, makeBtn, makeInput, _adamMiniBtn, _adamIOSToggle, _adamCssColorToHex } from './engine/settings-ui-primitives.js';
 import { _DL_KNOWN_VARS, _DL_EX, _dlSubhead, _dlDropdown, _dlValidateTemplate, _dlRenderTemplate, _adamMakeTemplateRow } from './engine/settings-templates.js';
@@ -58,6 +59,8 @@ import './engine/downloads-menu.js';
 import { buildTelemetrySection } from './engine/telemetry-ui.js';
 import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
+import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
+import { buildEqSection, buildLayoutRow } from './engine/eq-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -778,6 +781,17 @@ let _prevSb           = null;
 // ── Engine capability snapshot (from SSE) ─────────────────────────────────────
 
 export let _engineCaps = { lossless: false, atmos: false };
+// Atmos: on when the user switched it on and the engine reports a renderer (Cavern or FFmpeg). Sent as capabilities.atmos.
+let _atmosOn = false;
+async function _atmosRefresh() {
+    try {
+        const [prefs, sp] = await Promise.all([
+            window.adamBridge?.getPrefs() ?? {},
+            fetch(`${ENGINE}/api/v1/spatial`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        _atmosOn = atmosWanted(prefs, sp);
+    } catch (_) { _atmosOn = false; }
+}
 let _streamingQuality  = 'lossless'; // 'high-quality' | 'lossless' | 'hi-res-lossless'
 // What smart-cache.js (a separate bundle) reads to tell the engine which quality to pre-warm. Updated wherever the
 // engine's capabilities or the quality setting change, so a changed setting is not stale until the next engine event.
@@ -1844,6 +1858,7 @@ async function startMVPipeline() {
     const mkAudio = document.createElement('audio');
     mkAudio.style.display = 'none';
     document.body.appendChild(mkAudio);
+    _eqAttachMv(mkAudio);
     mkAudio.addEventListener('error',   () => console.error(`[Adam MV-A] mkAudio error code=${mkAudio.error?.code} msg=${mkAudio.error?.message}`));
 
     // ── Video MSE: started early so browser buffers video frames during container poll ──
@@ -4151,7 +4166,7 @@ async function _hoverPrewarmById(adamId, isVideo = false) {
             body: JSON.stringify({
                 assetId:    adamId,
                 storefront: sf,
-                capabilities: { lossless, hiRes: lossless && _streamingQuality === 'hi-res-lossless', atmos: false, video: isVideo },
+                capabilities: { lossless, hiRes: lossless && _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: isVideo },
                 ...(isVideo ? { mvMaxHeight: _mvMaxHeight } : {}),
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
@@ -4244,7 +4259,7 @@ async function _prewarmNextAlac() {
             body: JSON.stringify({
                 assetId:    nextAdamId,
                 storefront: sf,
-                capabilities: { lossless: true, hiRes: _streamingQuality === 'hi-res-lossless', atmos: false, video: false },
+                capabilities: { lossless: true, hiRes: _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: false },
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
             }),
@@ -4319,7 +4334,7 @@ async function _prewarmNextAac() {
             body: JSON.stringify({
                 assetId:    nextAdamId,
                 storefront: sf,
-                capabilities: { lossless: false, atmos: false, video: false },
+                capabilities: { lossless: false, atmos: _atmosOn, video: false },
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
             }),
@@ -4518,7 +4533,7 @@ async function _resolveSession(item, adamId, sf, mk) {
             capabilities: {
                 lossless: losslessWanted,
                 hiRes:    losslessWanted && _streamingQuality === 'hi-res-lossless',
-                atmos:    false,
+                atmos:    _atmosOn,
                 video:    isVideo,
             },
             mvMaxHeight:    _mvMaxHeight,
@@ -4973,7 +4988,7 @@ async function _triggerDirectPlay(adamId, mk) {
             body: JSON.stringify({
                 assetId:    adamId,
                 storefront: sf,
-                capabilities: { lossless: losslessWanted, hiRes: losslessWanted && _streamingQuality === 'hi-res-lossless', atmos: false, video: false },
+                capabilities: { lossless: losslessWanted, hiRes: losslessWanted && _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: false },
                 mvMaxHeight: _mvMaxHeight,
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
@@ -5219,6 +5234,7 @@ async function handleTrackChange(mk) {
                 _prewarmNextMv().catch(() => {});
             }
             setPlayState(PLAY_STATE.STREAMING, `htc:aac:${adamId}`);
+            _eqSync().catch(() => {}); // pick up an EQ saved since the last track
             await _setupMSEPath(mkAudio, sess, mk, ctrl, t0);
         } else {
             _vlcLive = true;
@@ -5650,6 +5666,73 @@ const SC_TARGET_LKFS = -16; // Apple Sound Check reference level
 // Shared Web Audio graph (source → analyser → gain → destination), created once.
 // Loudness Normalisation drives the gain; Adaptive crossfade reads the analyser.
 let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioAnalyser = null, _audioGraphFailed = false;
+
+// The saved AutoEQ (the engine's /api/v1/eq) is global: it applies to every sound the page makes. The lossless (libvlc) and
+// FFmpeg paths get the same settings from the engine itself; here the song element (MSE) and each music-video audio element
+// pass through a chain of biquads. Nothing is built without bands, so a user without an EQ keeps the plain element output.
+let _eqNodes = [];
+let _eqState = { bands: [], preamp: 0 };
+const _eqMv = new Set(); // { el, src, nodes, ctx } for music-video audio elements
+function _eqChain(ctx, from) {
+    const nodes = [];
+    let tail = from;
+    const pre = ctx.createGain();
+    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
+    tail.connect(pre); tail = pre; nodes.push(pre);
+    for (const b of _eqState.bands) {
+        const f = ctx.createBiquadFilter();
+        f.type = b.type === 'LSC' ? 'lowshelf' : b.type === 'HSC' ? 'highshelf' : 'peaking';
+        f.frequency.value = b.freq; f.gain.value = b.gain; f.Q.value = b.q;
+        tail.connect(f); tail = f; nodes.push(f);
+    }
+    return { nodes, tail };
+}
+// A music-video audio element: routed through its own chain to the output while an EQ exists.
+function _eqAttachMv(el) {
+    if (!_eqState.bands.length || !el) return;
+    try {
+        const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const src = ctx.createMediaElementSource(el);
+        const ent = { el, src, ctx, nodes: [] };
+        const { nodes, tail } = _eqChain(ctx, src);
+        tail.connect(ctx.destination);
+        ent.nodes = nodes; _eqMv.add(ent);
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    } catch (e) { console.warn('[Adam EQ] music video audio not routed:', e?.message); }
+}
+async function _eqSync() {
+    let s = null;
+    try {
+        const r = await fetch(`${ENGINE}/api/v1/eq`);
+        if (r.ok) s = await r.json();
+    } catch (_) { return; }
+    _eqState = {
+        bands: (s?.bands || []).filter(b => b.enabled && b.freq > 0 && b.q > 0),
+        preamp: s?.preamp || 0,
+    };
+    // Music-video elements already routed: rebuild their chains, and drop those whose element is gone.
+    for (const ent of [..._eqMv]) {
+        try { ent.src.disconnect(); } catch (_) {}
+        for (const n of ent.nodes) { try { n.disconnect(); } catch (_) {} }
+        if (!ent.el.isConnected) { _eqMv.delete(ent); continue; }
+        const { nodes, tail } = _eqChain(ent.ctx, ent.src);
+        tail.connect(ent.ctx.destination); ent.nodes = nodes;
+    }
+    if (!_eqState.bands.length && !_audioGain) return;
+    if (!_ensureAudioGraph()) return;
+    try {
+        _audioAnalyser.disconnect();
+        for (const n of _eqNodes) { try { n.disconnect(); } catch (_) {} }
+        _eqNodes = [];
+        let tail = _audioAnalyser;
+        if (_eqState.bands.length) {
+            const c = _eqChain(_audioCtx, _audioAnalyser);
+            _eqNodes = c.nodes; tail = c.tail;
+        }
+        tail.connect(_audioGain);
+    } catch (e) { console.warn('[Adam EQ] could not apply:', e?.message); }
+}
+window._adamEqSync = _eqSync;
 
 function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -6330,6 +6413,8 @@ async function setup() {
         console.warn('[Adam Engine] Engine snapshot timeout:', e.message, '— continuing');
     }
 
+    _atmosRefresh();
+    _eqSync();
     // Push saved cache config to engine now that it's up; also load quality pref.
     window.adamBridge?.getPrefs().then(p => {
         if (p['streaming-quality']) _streamingQuality = p['streaming-quality'];
@@ -8836,7 +8921,7 @@ window.adamStartSession = async function (adamId, sf) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             assetId: adamId, storefront,
-            capabilities: { lossless: losslessWanted, atmos: false, video: false },
+            capabilities: { lossless: losslessWanted, atmos: _atmosOn, video: false },
             token: mk.developerToken ?? '',
             mediaUserToken: getMUT(),
         }),
@@ -9526,6 +9611,29 @@ window.adamGetQueueInfo = function () {
                               : 'Sign in to Apple Music to enable; AAC plays until then',
             false));
         aqBody.appendChild(sqRow);
+
+        // Spatial Audio (Dolby Atmos through Cavern). The first switch-on shows Cavern's licence and offers the download; once
+        // accepted and installed, the toggle just switches.
+        const atmosToggle = _adamIOSToggle(!!prefs['atmos-enabled'], async v => {
+            if (!v) {
+                window.adamBridge?.setTweak('atmos-enabled', false);
+                await _atmosRefresh();
+                return;
+            }
+            const status = await fetch(`${ENGINE}/api/v1/cavern`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+            const cur = await window.adamBridge?.getPrefs() ?? {};
+            let ok = canEnableAtOnce(status, cur);
+            if (!ok) {
+                ok = await showAtmosPopup({ ENGINE, status, openUrl: u => window.adamBridge?.openExternal?.(u) });
+                if (ok) window.adamBridge?.setTweak('atmos-cavern-ok', true);
+            }
+            atmosToggle._cb.checked = ok;
+            window.adamBridge?.setTweak('atmos-enabled', ok);
+            await _atmosRefresh();
+        });
+        aqBody.appendChild(makeRow('Spatial Audio (Atmos)', atmosToggle,
+            'Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it', false));
+        aqBody.appendChild(buildLayoutRow({ ENGINE, makeRow }));
 
         return { wrap, onLosslessChange: fn => { _onLosslessChange = fn; } };
     }
@@ -10355,7 +10463,9 @@ window.adamGetQueueInfo = function () {
     // After each await, stale callers (whose ID was superseded by a newer call)
     // bail out — preventing concurrent renders from appending duplicate sections.
     let _settingsGen = 0;
-    async function openSettings() {
+    let _settingsTab = 'account'; // the page that was open last, so a reopen (after sign-in, say) returns to it
+    async function openSettings(tab) {
+        if (typeof tab === 'string') _settingsTab = tab;
         const myGen = ++_settingsGen;
         const dlg = getDialog();
         dlg.innerHTML = '';
@@ -10442,31 +10552,39 @@ window.adamGetQueueInfo = function () {
         ]);
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
 
-        dlg.appendChild(buildAccountSection(drm, openSettings));
-        dlg.appendChild(identityWrap);
-        dlg.appendChild(_buildEngineStatusSection(drm));
-        dlg.appendChild(_buildDisplaySection(prefs));
-        dlg.appendChild(themeWrap);
+        // Each section is built once, then sorted onto its tab: the dialog shows one page at a time.
         const { wrap: audioWrap, onLosslessChange } = _buildAudioSection(prefs, drmSignedIn, drmAvailable);
-        dlg.appendChild(audioWrap);
-        dlg.appendChild(cacheWrap);
         const { wrap: dlWrap, applyLossless: applyDlLossless } = _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable);
-        dlg.appendChild(dlWrap);
         // Wire lossless toggle → downloads quality row.
         onLosslessChange(applyDlLossless);
-        dlg.appendChild(playbackWrap);
-        dlg.appendChild(_buildStartupSection().wrap);
-        dlg.appendChild(_buildShortcutsSection().wrap);
-        // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
-        // other desktops claim schemes from here.
-        if (window.adamBridge.platform !== 'win32') dlg.appendChild(_buildLinksSection().wrap);
-        dlg.appendChild(scrobbleWrap);
-        dlg.appendChild(historyWrap);
-        dlg.appendChild(libraryWrap);
         const privacyWrap = await buildTelemetrySection();
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
-        dlg.appendChild(privacyWrap);
-        dlg.appendChild(buildDataSection());
+        const sections = {
+            account: buildAccountSection(drm, openSettings),
+            identity: identityWrap,
+            audio: audioWrap,
+            eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+            playback: playbackWrap,
+            display: _buildDisplaySection(prefs),
+            theme: themeWrap,
+            library: libraryWrap,
+            downloads: dlWrap,
+            cache: cacheWrap,
+            history: historyWrap,
+            scrobble: scrobbleWrap,
+            // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
+            // other desktops claim schemes from here.
+            links: window.adamBridge.platform !== 'win32' ? _buildLinksSection().wrap : null,
+            engine: _buildEngineStatusSection(drm),
+            startup: _buildStartupSection().wrap,
+            shortcuts: _buildShortcutsSection().wrap,
+            privacy: privacyWrap,
+            data: buildDataSection(),
+        };
+        mountTabs(document, dlg, arrangeSections(sections), {
+            initial: _settingsTab,
+            onSelect: id => { _settingsTab = id; dlg.scrollTop = 0; },
+        });
     }
 
     // ── Settings cog + downloads button next to account row ───────────────

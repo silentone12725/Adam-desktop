@@ -68,6 +68,7 @@ func (s *APIServer) registerRoutes(t *routeTable, fontsDir string) {
 	s.registerCatalogRoutes(t)
 	s.registerRecommendationsRoutes(t)
 	s.registerVLCRoutes(t)
+	s.registerEQRoutes(t)
 }
 
 // routeInventoryEntry is one line of the checked-in route inventories.

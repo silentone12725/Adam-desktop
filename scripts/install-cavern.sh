@@ -45,6 +45,10 @@ git init -q "$WORK/Cavern"
 git -C "$WORK/Cavern" fetch -q --depth=1 https://github.com/VoidXH/Cavern "$CAVERN_COMMIT"
 git -C "$WORK/Cavern" checkout -q FETCH_HEAD
 
+# Stock CavernPipeServer cannot read from its own input queue and answers one reply per message; this patch fixes both
+# (it is the same patch the engine applies when it installs Cavern itself).
+git -C "$WORK/Cavern" apply --whitespace=nowarn "$(dirname "$0")/cavern-pipe.patch"
+
 # ── Build CavernPipeServer ─────────────────────────────────────────────────────
 echo "Building CavernPipeServer (Release, linux-x64, self-contained)..."
 dotnet publish "$WORK/Cavern/CavernSamples/CavernPipeServer.Multiplatform" \
