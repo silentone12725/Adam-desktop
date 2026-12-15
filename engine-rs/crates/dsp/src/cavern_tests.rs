@@ -472,3 +472,39 @@ fn a_speaker_layout_has_an_extensible_wav_header() {
     write_streaming_wav_header(&mut plain).unwrap();
     assert_eq!(st, plain);
 }
+
+/// Against a real CavernPipeServer: `ADAM_CAVERN` is the server and `ADAM_TEST_EC3` an E-AC-3 file (a 7.1 bed will do).
+/// Every layout must give a WAV header with its channel count and whole frames of audible float32 samples.
+#[test]
+#[ignore = "needs a built CavernPipeServer and an E-AC-3 file"]
+fn every_layout_renders_through_the_real_server() {
+    let (Some(bin), Some(file)) = (std::env::var_os("ADAM_CAVERN"), std::env::var_os("ADAM_TEST_EC3")) else {
+        panic!("set ADAM_CAVERN and ADAM_TEST_EC3");
+    };
+    let data = std::fs::read(file).unwrap();
+    for l in Layout::ALL {
+        let home = tempfile::tempdir().unwrap();
+        let mut src = CavernSource::new(bytes(&data)).with_layout(l);
+        src.home = Some(home.path().to_path_buf());
+        src.binary = Some(bin.to_string_lossy().into_owned());
+        let mut out = Vec::new();
+        src.stream(&Context::background(), &mut out)
+            .unwrap_or_else(|e| panic!("{}: {e:#}", l.name()));
+        let hlen = if l == Layout::Binaural { 44 } else { 68 };
+        assert!(out.len() > hlen, "{}: no audio", l.name());
+        let ch = u16::from_le_bytes([out[22], out[23]]);
+        assert_eq!(ch, l.channels(), "{}", l.name());
+        let pcm = &out[hlen..];
+        let frame = usize::from(ch) * 4;
+        assert_eq!(pcm.len() % frame, 0, "{}: whole frames", l.name());
+        let peak = pcm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b).abs())
+            .fold(0f32, f32::max);
+        let secs = pcm.len() as f64 / frame as f64 / 48000.0;
+        eprintln!("{}: {} ch, {:.2} s, peak {:.3}", l.name(), ch, secs, peak);
+        assert!(peak > 0.01, "{}: silent", l.name());
+    }
+}

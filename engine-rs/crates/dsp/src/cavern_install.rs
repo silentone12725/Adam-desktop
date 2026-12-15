@@ -12,6 +12,8 @@ use serde::Serialize;
 /// The pinned Cavern commit; keep equal to `CAVERN_COMMIT` in `scripts/install-cavern.sh`.
 pub const CAVERN_COMMIT: &str = "42c5850c3ead324e303c87e8e6d99142851e3b17";
 pub const CAVERN_REPO: &str = "https://github.com/VoidXH/Cavern";
+/// Cavern's pipe server cannot read from its own queue or stream replies as it stands; this patch makes it do both.
+const PIPE_PATCH: &str = include_str!("../../../../scripts/cavern-pipe.patch");
 const PROJECT: &str = "CavernSamples/CavernPipeServer.Multiplatform";
 
 /// Where the engine puts the server it built.
@@ -142,6 +144,11 @@ fn run(note: &dyn Fn(&str), what: &str, cmd: &mut Command) -> Result<()> {
 
 /// The real build: fetch the pinned commit, publish the pipe server self-contained, install it atomically.
 pub fn build_and_install(note: &dyn Fn(&str)) -> Result<PathBuf> {
+    build_and_install_to(&installed_path(), note)
+}
+
+/// [`build_and_install`] to a given path.
+pub fn build_and_install_to(dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
     if cfg!(windows) {
         bail!("Cavern rendering is not available on Windows; the FFmpeg binaural path is used there");
     }
@@ -154,12 +161,12 @@ pub fn build_and_install(note: &dyn Fn(&str)) -> Result<PathBuf> {
         None => bail!("the .NET SDK 8.0 is needed to build Cavern and was not found; install dotnet-sdk"),
     }
     let work = bad_apple_appdir::private_temp().map_err(|e| anyhow!("private temp folder: {e}"))?;
-    let r = build_in(&work, note);
+    let r = build_in(&work, dest, note);
     let _ = std::fs::remove_dir_all(&work);
     r
 }
 
-fn build_in(work: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
+fn build_in(work: &Path, dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
     let src = work.join("Cavern");
     run(
         note,
@@ -179,6 +186,16 @@ fn build_in(work: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
         Command::new("git")
             .current_dir(&src)
             .args(["checkout", "-q", "FETCH_HEAD"]),
+    )?;
+    let patch = work.join("cavern-pipe.patch");
+    std::fs::write(&patch, PIPE_PATCH).map_err(|e| anyhow!("write the patch: {e}"))?;
+    run(
+        note,
+        "applying the pipe patch",
+        Command::new("git")
+            .current_dir(&src)
+            .args(["apply", "--whitespace=nowarn"])
+            .arg(&patch),
     )?;
     let out = work.join("publish");
     run(
@@ -205,8 +222,8 @@ fn build_in(work: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
         .find(|p| p.is_file())
         .ok_or_else(|| anyhow!("the build produced no CavernPipeServer executable"))?;
     note("installing");
-    install_file(&bin, &installed_path())?;
-    Ok(installed_path())
+    install_file(&bin, dest)?;
+    Ok(dest.to_path_buf())
 }
 
 /// Copies `bin` to `dest` through a temp name and a rename, mode 0755.
@@ -268,6 +285,29 @@ mod tests {
         );
         let s = wait(&i);
         assert_eq!((s.phase, s.message.as_str()), (Phase::Failed, "no dotnet"));
+    }
+
+    #[test]
+    fn the_pipe_patch_is_embedded_and_covers_the_files_it_changes() {
+        for f in [
+            "QueueStream.cs",
+            "PipeHandler.cs",
+            "CavernPipeRenderer.cs",
+            "DecoderBasedAudioReader.cs",
+        ] {
+            assert!(PIPE_PATCH.contains(f), "{f}");
+        }
+    }
+
+    /// Builds the real server from the network and runs it; slow, so it is run by hand with a .NET SDK on PATH.
+    #[test]
+    #[ignore = "downloads Cavern and builds it with the .NET SDK"]
+    fn the_real_build_makes_a_working_server() {
+        let home = tempfile::tempdir().unwrap();
+        let dest = home.path().join("cavern").join("CavernPipeServer");
+        let p = build_and_install_to(&dest, &|m| eprintln!("[install] {m}")).unwrap();
+        assert!(p.is_file(), "{}", p.display());
+        eprintln!("installed {}", p.display());
     }
 
     #[cfg(unix)]
