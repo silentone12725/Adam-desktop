@@ -364,6 +364,12 @@ impl ApiServer {
             e.autoeq = Some(Arc::new(bad_apple_dsp::autoeq::AutoEq::new()));
             e.spatial_dir = Some(bad_apple_appdir::config());
             e.vlc = bad_apple_vlc::Player::new().ok().map(Arc::new);
+            // Lossless playback follows the saved EQ from the first track.
+            if let (Some(v), Some(eq)) = (&e.vlc, &e.autoeq)
+                && let Ok(s) = eq.load_settings()
+            {
+                v.set_equalizer(s.vlc_equalizer());
+            }
             e
         });
 

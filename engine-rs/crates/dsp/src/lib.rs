@@ -4,6 +4,7 @@
 
 pub mod autoeq;
 pub mod cavern;
+pub mod cavern_install;
 pub mod ffmpeg;
 mod proc;
 pub mod spatial;

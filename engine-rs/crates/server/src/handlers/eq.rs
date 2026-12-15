@@ -42,6 +42,8 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     route!("POST /api/v1/eq/import", import);
     route!("GET /api/v1/spatial", get_spatial);
     route!("PUT /api/v1/spatial", put_spatial);
+    route!("GET /api/v1/cavern", get_cavern);
+    route!("POST /api/v1/cavern/install", install_cavern);
 }
 
 /// The client, or the 503 a build with no EQ answers.
@@ -115,6 +117,42 @@ struct LayoutBody {
     layout: String,
 }
 
+static INSTALLER: std::sync::OnceLock<bad_apple_dsp::cavern_install::Installer> = std::sync::OnceLock::new();
+
+fn installer() -> &'static bad_apple_dsp::cavern_install::Installer {
+    INSTALLER.get_or_init(bad_apple_dsp::cavern_install::Installer::new)
+}
+
+/// Whether Cavern rendering is there, what an install needs, and how a running install is doing.
+fn get_cavern(_: &Engine, _: Request) -> Response {
+    use bad_apple_dsp::cavern_install as ci;
+    let found = bad_apple_dsp::cavern::cavern_binary();
+    Response::json(
+        200,
+        &json!({
+            "supported": !cfg!(windows),
+            "installed": found.is_some(),
+            "path": found,
+            "git": ci::tool_version("git").is_some(),
+            "dotnet": ci::tool_version("dotnet"),
+            "commit": ci::CAVERN_COMMIT,
+            "install": installer().status(),
+        }),
+    )
+}
+
+/// Builds CavernPipeServer from the pinned commit in the background; progress is on `GET /api/v1/cavern`. The app asks only
+/// after the user has accepted Cavern's licence.
+fn install_cavern(_: &Engine, _: Request) -> Response {
+    if cfg!(windows) {
+        return Response::error(501, "Cavern rendering is not available on Windows");
+    }
+    if !installer().start(bad_apple_dsp::cavern_install::build_and_install) {
+        return Response::error(409, "an install is already running");
+    }
+    Response::json(202, &json!({"install": installer().status()}))
+}
+
 fn get_spatial(e: &Engine, _: Request) -> Response {
     spatial(e)
 }
@@ -180,13 +218,23 @@ fn validate_band(i: usize, b: &Band) -> Result<(), String> {
     Ok(())
 }
 
-fn save(eq: &AutoEq, s: &Settings) -> Response {
+fn save(e: &Engine, eq: &AutoEq, s: &Settings) -> Response {
     if let Err(m) = validate(s) {
         return Response::error(400, &m);
     }
     match eq.save_settings(s) {
-        Ok(()) => Response::json(200, s),
+        Ok(()) => {
+            apply_to_vlc(e, s);
+            Response::json(200, s)
+        }
         Err(err) => fail(500, "saving the EQ", err),
+    }
+}
+
+/// Puts the saved EQ on the libvlc player too, so lossless playback follows it (as a ten-band approximation).
+pub fn apply_to_vlc(e: &Engine, s: &Settings) {
+    if let Some(v) = &e.vlc {
+        v.set_equalizer(s.vlc_equalizer());
     }
 }
 
@@ -199,14 +247,14 @@ fn put_settings(e: &Engine, r: Request) -> Response {
         return Response::error(413, "request body too large");
     }
     match serde_json::from_slice::<Settings>(&r.body) {
-        Ok(s) => save(eq, &s),
+        Ok(s) => save(e, eq, &s),
         Err(_) => Response::error(400, "invalid JSON body"),
     }
 }
 
 fn delete_settings(e: &Engine, _: Request) -> Response {
     match client(e) {
-        Ok(eq) => save(eq, &Settings::default()),
+        Ok(eq) => save(e, eq, &Settings::default()),
         Err(r) => r,
     }
 }
@@ -314,7 +362,7 @@ fn apply(e: &Engine, r: Request) -> Response {
         Err(r) => return r,
     };
     match eq.fetch_bands(&r.ctx, &p.source, &p.form, &p.name, &p.rig, &p.target) {
-        Ok(s) => save(eq, &s),
+        Ok(s) => save(e, eq, &s),
         Err(err) => fail(502, "fetching the EQ bands", err),
     }
 }
@@ -341,7 +389,7 @@ fn import(e: &Engine, r: Request) -> Response {
         return Response::error(413, "request body too large");
     }
     match autoeq::parse_apo(&String::from_utf8_lossy(&r.body)) {
-        Ok(s) => save(eq, &s),
+        Ok(s) => save(e, eq, &s),
         Err(_) => Response::error(400, "not an EqualizerAPO file"),
     }
 }
@@ -396,6 +444,18 @@ mod tests {
 
     fn body(r: &Response) -> String {
         String::from_utf8_lossy(r.bytes()).into_owned()
+    }
+
+    #[test]
+    fn the_cavern_route_reports_what_an_install_needs() {
+        let r = get_cavern(&Engine::bare(1), req("GET", "", ""));
+        assert_eq!(r.status, 200);
+        let v: serde_json::Value = serde_json::from_slice(r.bytes()).unwrap();
+        for k in ["supported", "installed", "git", "dotnet", "commit", "install"] {
+            assert!(v.get(k).is_some(), "{k}");
+        }
+        assert_eq!(v["commit"], bad_apple_dsp::cavern_install::CAVERN_COMMIT);
+        assert_eq!(v["install"]["phase"], "idle");
     }
 
     #[test]

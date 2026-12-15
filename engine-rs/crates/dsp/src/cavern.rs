@@ -142,7 +142,7 @@ pub fn is_available() -> bool {
 
 /// `cavernBinary`.
 pub fn cavern_binary() -> Option<String> {
-    cavern_binary_in(
+    cavern_binary_or_installed(
         std::env::var("ADAM_CAVERN").ok().as_deref(),
         std::env::var_os("PATH").as_deref(),
     )
@@ -158,6 +158,16 @@ pub fn cavern_binary_in(adam_cavern: Option<&str>, path: Option<&std::ffi::OsStr
         return Some(e.to_owned());
     }
     crate::proc::look_path_in("CavernPipeServer", path).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// [`cavern_binary_in`], then the server the engine built itself (`cavern_install`).
+fn cavern_binary_or_installed(adam_cavern: Option<&str>, path: Option<&std::ffi::OsStr>) -> Option<String> {
+    cavern_binary_in(adam_cavern, path).or_else(|| {
+        if cfg!(windows) {
+            return None;
+        }
+        crate::cavern_install::installed().map(|p| p.to_string_lossy().into_owned())
+    })
 }
 
 fn home_dir() -> Option<PathBuf> {

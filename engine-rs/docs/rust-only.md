@@ -29,3 +29,15 @@ without it a speaker choice falls back to the FFmpeg headphone render. The layou
 its source at the pinned commit, not tried against a running server.
 
 The Electron renderer sends `atmos: false` today, so nothing asks for this until a Settings toggle does.
+
+## Cavern install and EQ on every path
+
+- `GET /api/v1/cavern`: whether Cavern rendering is available (`installed`, `path`, `supported`), whether `git` and the .NET SDK
+  needed to build it exist, the pinned commit, and the progress of a running install (`install.phase`: idle, running, done,
+  failed). `POST /api/v1/cavern/install` builds CavernPipeServer from that commit in the background into
+  `~/.config/adam/cavern/` (no root); the app calls it only after the user accepted Cavern's licence in Settings. The engine
+  finds the built server after `$ADAM_CAVERN` and `PATH`.
+- The saved AutoEQ applies on all three paths: FFmpeg (binaural) as biquads, the MSE path in the renderer as WebAudio biquads
+  (`_eqSync`), and the libvlc (lossless) path through libvlc's equalizer, which has only ten fixed bands, so the engine samples
+  the parametric response at those bands (`Settings::vlc_equalizer`): an approximation, not the exact curve. No bands, no change
+  to any path.

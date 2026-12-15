@@ -47,6 +47,7 @@ import { getMVContainer } from './engine/mv-container.js';
 import { _deepLinkOpen } from './engine/deep-link-actions.js';
 import { _authStateSetup } from './engine/auth-wiring.js';
 import { _xfAreSequential } from './engine/crossfade-eligibility.js';
+import { canEnableAtOnce, atmosWanted, showAtmosPopup } from './engine/atmos-settings.js';
 import { _prewarmHandlePrecache } from './engine/gapless-prewarm.js';
 import { FF, dot, makeSection, makeRow, statusVal, makeBtn, makeInput, _adamMiniBtn, _adamIOSToggle, _adamCssColorToHex } from './engine/settings-ui-primitives.js';
 import { _DL_KNOWN_VARS, _DL_EX, _dlSubhead, _dlDropdown, _dlValidateTemplate, _dlRenderTemplate, _adamMakeTemplateRow } from './engine/settings-templates.js';
@@ -778,6 +779,17 @@ let _prevSb           = null;
 // ── Engine capability snapshot (from SSE) ─────────────────────────────────────
 
 export let _engineCaps = { lossless: false, atmos: false };
+// Atmos: on when the user switched it on and the engine reports a renderer (Cavern or FFmpeg). Sent as capabilities.atmos.
+let _atmosOn = false;
+async function _atmosRefresh() {
+    try {
+        const [prefs, sp] = await Promise.all([
+            window.adamBridge?.getPrefs() ?? {},
+            fetch(`${ENGINE}/api/v1/spatial`).then(r => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        _atmosOn = atmosWanted(prefs, sp);
+    } catch (_) { _atmosOn = false; }
+}
 let _streamingQuality  = 'lossless'; // 'high-quality' | 'lossless' | 'hi-res-lossless'
 // What smart-cache.js (a separate bundle) reads to tell the engine which quality to pre-warm. Updated wherever the
 // engine's capabilities or the quality setting change, so a changed setting is not stale until the next engine event.
@@ -4151,7 +4163,7 @@ async function _hoverPrewarmById(adamId, isVideo = false) {
             body: JSON.stringify({
                 assetId:    adamId,
                 storefront: sf,
-                capabilities: { lossless, hiRes: lossless && _streamingQuality === 'hi-res-lossless', atmos: false, video: isVideo },
+                capabilities: { lossless, hiRes: lossless && _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: isVideo },
                 ...(isVideo ? { mvMaxHeight: _mvMaxHeight } : {}),
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
@@ -4244,7 +4256,7 @@ async function _prewarmNextAlac() {
             body: JSON.stringify({
                 assetId:    nextAdamId,
                 storefront: sf,
-                capabilities: { lossless: true, hiRes: _streamingQuality === 'hi-res-lossless', atmos: false, video: false },
+                capabilities: { lossless: true, hiRes: _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: false },
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
             }),
@@ -4319,7 +4331,7 @@ async function _prewarmNextAac() {
             body: JSON.stringify({
                 assetId:    nextAdamId,
                 storefront: sf,
-                capabilities: { lossless: false, atmos: false, video: false },
+                capabilities: { lossless: false, atmos: _atmosOn, video: false },
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
             }),
@@ -4518,7 +4530,7 @@ async function _resolveSession(item, adamId, sf, mk) {
             capabilities: {
                 lossless: losslessWanted,
                 hiRes:    losslessWanted && _streamingQuality === 'hi-res-lossless',
-                atmos:    false,
+                atmos:    _atmosOn,
                 video:    isVideo,
             },
             mvMaxHeight:    _mvMaxHeight,
@@ -4973,7 +4985,7 @@ async function _triggerDirectPlay(adamId, mk) {
             body: JSON.stringify({
                 assetId:    adamId,
                 storefront: sf,
-                capabilities: { lossless: losslessWanted, hiRes: losslessWanted && _streamingQuality === 'hi-res-lossless', atmos: false, video: false },
+                capabilities: { lossless: losslessWanted, hiRes: losslessWanted && _streamingQuality === 'hi-res-lossless', atmos: _atmosOn, video: false },
                 mvMaxHeight: _mvMaxHeight,
                 token:          mk.developerToken ?? '',
                 mediaUserToken: getMUT(),
@@ -5219,6 +5231,7 @@ async function handleTrackChange(mk) {
                 _prewarmNextMv().catch(() => {});
             }
             setPlayState(PLAY_STATE.STREAMING, `htc:aac:${adamId}`);
+            _eqSync().catch(() => {}); // pick up an EQ saved since the last track
             await _setupMSEPath(mkAudio, sess, mk, ctrl, t0);
         } else {
             _vlcLive = true;
@@ -5650,6 +5663,40 @@ const SC_TARGET_LKFS = -16; // Apple Sound Check reference level
 // Shared Web Audio graph (source → analyser → gain → destination), created once.
 // Loudness Normalisation drives the gain; Adaptive crossfade reads the analyser.
 let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioAnalyser = null, _audioGraphFailed = false;
+
+// The saved AutoEQ (the engine's /api/v1/eq) on the MSE path: a chain of biquads between the analyser and the output gain.
+// The lossless (libvlc) and FFmpeg paths get the same settings from the engine itself. Nothing is built without bands, so a
+// user without an EQ keeps the plain element output.
+let _eqNodes = [];
+async function _eqSync() {
+    let s = null;
+    try {
+        const r = await fetch(`${ENGINE}/api/v1/eq`);
+        if (r.ok) s = await r.json();
+    } catch (_) { return; }
+    const bands = (s?.bands || []).filter(b => b.enabled && b.freq > 0 && b.q > 0);
+    if (!bands.length && !_audioGain) return;
+    if (!_ensureAudioGraph()) return;
+    try {
+        _audioAnalyser.disconnect();
+        for (const n of _eqNodes) { try { n.disconnect(); } catch (_) {} }
+        _eqNodes = [];
+        let tail = _audioAnalyser;
+        if (bands.length) {
+            const pre = _audioCtx.createGain();
+            pre.gain.value = Math.pow(10, (s.preamp || 0) / 20);
+            tail.connect(pre); tail = pre; _eqNodes.push(pre);
+            for (const b of bands) {
+                const f = _audioCtx.createBiquadFilter();
+                f.type = b.type === 'LSC' ? 'lowshelf' : b.type === 'HSC' ? 'highshelf' : 'peaking';
+                f.frequency.value = b.freq; f.gain.value = b.gain; f.Q.value = b.q;
+                tail.connect(f); tail = f; _eqNodes.push(f);
+            }
+        }
+        tail.connect(_audioGain);
+    } catch (e) { console.warn('[Adam EQ] could not apply:', e?.message); }
+}
+window._adamEqSync = _eqSync;
 
 function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -6330,6 +6377,8 @@ async function setup() {
         console.warn('[Adam Engine] Engine snapshot timeout:', e.message, '— continuing');
     }
 
+    _atmosRefresh();
+    _eqSync();
     // Push saved cache config to engine now that it's up; also load quality pref.
     window.adamBridge?.getPrefs().then(p => {
         if (p['streaming-quality']) _streamingQuality = p['streaming-quality'];
@@ -8836,7 +8885,7 @@ window.adamStartSession = async function (adamId, sf) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             assetId: adamId, storefront,
-            capabilities: { lossless: losslessWanted, atmos: false, video: false },
+            capabilities: { lossless: losslessWanted, atmos: _atmosOn, video: false },
             token: mk.developerToken ?? '',
             mediaUserToken: getMUT(),
         }),
@@ -9526,6 +9575,28 @@ window.adamGetQueueInfo = function () {
                               : 'Sign in to Apple Music to enable; AAC plays until then',
             false));
         aqBody.appendChild(sqRow);
+
+        // Spatial Audio (Dolby Atmos through Cavern). The first switch-on shows Cavern's licence and offers the download; once
+        // accepted and installed, the toggle just switches.
+        const atmosToggle = _adamIOSToggle(!!prefs['atmos-enabled'], async v => {
+            if (!v) {
+                window.adamBridge?.setTweak('atmos-enabled', false);
+                await _atmosRefresh();
+                return;
+            }
+            const status = await fetch(`${ENGINE}/api/v1/cavern`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+            const cur = await window.adamBridge?.getPrefs() ?? {};
+            let ok = canEnableAtOnce(status, cur);
+            if (!ok) {
+                ok = await showAtmosPopup({ ENGINE, status, openUrl: u => window.adamBridge?.openExternal?.(u) });
+                if (ok) window.adamBridge?.setTweak('atmos-cavern-ok', true);
+            }
+            atmosToggle._cb.checked = ok;
+            window.adamBridge?.setTweak('atmos-enabled', ok);
+            await _atmosRefresh();
+        });
+        aqBody.appendChild(makeRow('Spatial Audio (Atmos)', atmosToggle,
+            'Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it', false));
 
         return { wrap, onLosslessChange: fn => { _onLosslessChange = fn; } };
     }
