@@ -337,9 +337,27 @@ impl Master {
     /// is set (Apple's Hi-Res Lossless tier is the one above 48 kHz). When no ALAC rendition states a rate of
     /// 48 kHz or less, the highest-bandwidth ALAC variant. `None` when there is no ALAC variant.
     pub fn select_alac(&self, hi_res: bool) -> Option<Variant> {
-        let (mut best, mut capped) = (Variant::default(), Variant::default());
+        self.select_alac_max(hi_res, 0)
+    }
+
+    /// [`Master::select_alac`] with an upper bound on the sample rate (the `alac-max` setting): renditions that state a
+    /// rate above `max_rate` are left out. A rendition that states no rate is never left out, because its rate is unknown.
+    /// When every ALAC rendition is above the bound, the one with the lowest rate is returned, so a bound never means
+    /// silence. `max_rate <= 0` means no bound.
+    pub fn select_alac_max(&self, hi_res: bool, max_rate: i64) -> Option<Variant> {
+        let (mut best, mut capped, mut lowest) = (Variant::default(), Variant::default(), Variant::default());
         for c in &self.variants {
             if !c.codecs.to_lowercase().contains("alac") {
+                continue;
+            }
+            if c.sample_rate > 0
+                && (lowest.url.is_empty()
+                    || c.sample_rate < lowest.sample_rate
+                    || (c.sample_rate == lowest.sample_rate && c.bandwidth > lowest.bandwidth))
+            {
+                lowest = c.clone();
+            }
+            if max_rate > 0 && c.sample_rate > max_rate {
                 continue;
             }
             if best.url.is_empty() || c.bandwidth > best.bandwidth {
@@ -350,10 +368,20 @@ impl Master {
                 capped = c.clone();
             }
         }
+        if best.url.is_empty() {
+            return if lowest.url.is_empty() { None } else { Some(lowest) };
+        }
         if !hi_res && !capped.url.is_empty() {
             return Some(capped);
         }
-        if best.url.is_empty() { None } else { Some(best) }
+        Some(best)
+    }
+
+    /// Whether the playlist lists an ALAC rendition above 48 kHz (Apple's Hi-Res Lossless tier).
+    pub fn has_hires_alac(&self) -> bool {
+        self.variants
+            .iter()
+            .any(|c| c.codecs.to_lowercase().contains("alac") && c.sample_rate > 48000)
     }
 
     /// The variant with the given URL (as returned by [`Master::select_video_variant_with_codec`]).

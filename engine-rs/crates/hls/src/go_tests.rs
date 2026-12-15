@@ -781,3 +781,56 @@ fn bytes_that_are_not_utf8_are_carried_through_like_go_carries_them() {
         b"https://example.test/b.mp4?x=\xc3"
     );
 }
+
+#[test]
+fn select_alac_max() {
+    let m = parse_master("https://example.com/p/master.m3u8", ALAC_MASTER.as_bytes()).unwrap();
+    for (hi_res, max, want) in [
+        (true, 0, 192000),
+        (true, 192000, 192000),
+        (true, 96000, 48000),
+        (false, 192000, 48000),
+        (true, 44100, 48000),
+    ] {
+        let v = m.select_alac_max(hi_res, max).expect("a variant");
+        assert_eq!(v.sample_rate, want, "hi_res={hi_res} max={max}");
+    }
+    let unstated = Master {
+        variants: vec![Variant {
+            url: "a".into(),
+            bandwidth: 1,
+            codecs: "alac".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    assert_eq!(
+        unstated.select_alac_max(true, 48000).unwrap().url,
+        "a",
+        "a rendition with no stated rate survives a bound"
+    );
+}
+
+#[test]
+fn has_hires_alac() {
+    let m = parse_master("https://example.com/p/master.m3u8", ALAC_MASTER.as_bytes()).unwrap();
+    assert!(m.has_hires_alac());
+    let only48 = Master {
+        variants: vec![
+            Variant {
+                url: "a".into(),
+                codecs: "alac".into(),
+                sample_rate: 48000,
+                ..Default::default()
+            },
+            Variant {
+                url: "b".into(),
+                codecs: "mp4a.40.2".into(),
+                sample_rate: 96000,
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    };
+    assert!(!only48.has_hires_alac());
+}

@@ -124,6 +124,14 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
     return &g_slot;
 }
 
+char *hybris_get_hls_url(const char *adam)
+{
+    if (strcmp(adam, "none") == 0) return NULL;
+    char *u = malloc(64);
+    snprintf(u, 64, "https://aod.itunes.apple.com/%s/master.m3u8", adam);
+    return u;
+}
+
 int hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t len)
 {
     g_calls_dec++;

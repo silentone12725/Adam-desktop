@@ -447,7 +447,7 @@ impl Api {
     }
 
     /// `GetLibraryPlaylistTracksContext`: a signed-in listener's library playlist (ids starting `p.`), 100 a page,
-    /// every page followed (Go has no page limit here).
+    /// every page followed, up to a limit, and a repeated link ends it.
     pub fn get_library_playlist_tracks(
         &self,
         ctx: &Context,
@@ -474,11 +474,12 @@ impl Api {
         let mut out = LibraryPlaylistTrackResp::default();
         let mut all: Vec<LibraryPlaylistTrackItem> = Vec::new();
         let mut pages = 0usize;
+        let mut seen = std::collections::HashSet::new();
         while !next.is_empty() {
-            // Go has no limit here, so a server that never stops answering with a next link kept it requesting for ever.
+            // A looping or endless "next" must end. A server that never stops answering with a next link kept it requesting for ever.
             pages += 1;
-            if pages > MAX_TRACK_PAGES {
-                bail!("library playlist {id}: pagination exceeded {MAX_TRACK_PAGES} pages");
+            if pages > MAX_TRACK_PAGES || !seen.insert(next.clone()) {
+                bail!("library playlist {id}: pagination does not end");
             }
             let resp = self
                 .http

@@ -43,7 +43,43 @@ pub trait AccountTokenSource: Send + Sync {
     fn progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)>;
     /// Decrypts itun-encrypted samples. The native backend does not support it.
     fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>>;
+    /// The optional `HLSURLSource` of Go: the HLS master playlist the device library gets for a track. For hi-res
+    /// lossless tracks it can list renditions above 48 kHz that the catalog master leaves out. `None` (the default): the
+    /// source cannot give one and is not asked.
+    fn hls_url(&self, _ctx: &Context, _adam_id: u64) -> Option<Result<String>> {
+        None
+    }
 }
+
+/// What `NewProviderWithCBCS`'s options set in Go: `WithALACMax` and `WithDeviceHLS`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProviderOptions {
+    /// Highest ALAC sample rate to choose (the `alac-max` setting); 0 means no bound.
+    pub alac_max: i64,
+    /// Ask the device library for the master playlist of hi-res lossless tracks (`get-m3u8-from-device`).
+    pub device_hls: bool,
+    /// ... of every lossless track, not only those with the hi-res-lossless trait (`get-m3u8-mode all`).
+    pub device_hls_all: bool,
+}
+
+/// [`new_provider_with_cbcs`] with the options and, when `fast` is given, the fast-start cache.
+pub fn new_provider_with_options(
+    http: Arc<dyn HttpClient>,
+    fairplay: Arc<dyn FairPlay>,
+    dialer: Option<Arc<dyn CbcsDialer>>,
+    acct: Option<Arc<dyn AccountTokenSource>>,
+    fast: Option<Arc<FastStart>>,
+    opts: ProviderOptions,
+) -> Arc<dyn Provider> {
+    let mut p = AppleMusicProvider::new(http, fairplay, dialer, acct).with_options(opts);
+    if let Some(f) = fast {
+        p = p.with_fast_start(f);
+    }
+    Arc::new(p)
+}
+
+/// `hls.OpenMaster`, replaceable by a test.
+pub(crate) type OpenMasterFn = Arc<dyn Fn(&Context, &str) -> Result<Master> + Send + Sync>;
 
 /// `NewProviderWithCBCS`: a provider with CBCS/FairPlay decryption enabled for ALAC and Atmos tracks. `dialer`
 /// opens a decryption connection per stream attempt (`None`: ALAC and Atmos requests fail). `acct` is optional.
@@ -75,6 +111,9 @@ pub struct AppleMusicProvider {
     acct: Option<Arc<dyn AccountTokenSource>>,
     /// What resolving a song came to, kept so a replay starts without the lookups; `None` resolves every time.
     pub(crate) fast: Option<Arc<FastStart>>,
+    pub(crate) opts: ProviderOptions,
+    /// `hls.OpenMaster`; replaced in tests.
+    pub(crate) open_master: Option<OpenMasterFn>,
     /// `os.Getenv`, replaceable by a test (the standard library has no safe way to set a variable).
     pub(crate) getenv: fn(&str) -> Option<String>,
 }
@@ -94,7 +133,74 @@ impl AppleMusicProvider {
             dialer,
             acct,
             fast: None,
+            opts: ProviderOptions::default(),
+            open_master: None,
             getenv: |k| std::env::var(k).ok(),
+        }
+    }
+
+    pub fn with_options(mut self, opts: ProviderOptions) -> AppleMusicProvider {
+        self.opts = opts;
+        self
+    }
+
+    /// The master playlist to choose the ALAC rendition from. It is the catalog master unless the user wants hi-res, the
+    /// track is hi-res lossless (or the lookup is on for every track), the catalog master lists nothing above 48 kHz, and
+    /// the device library answers with a playlist that does: Apple's own client reads that playlist, and the catalog one can
+    /// lack the top tier. Any failure keeps the catalog master, so a lookup never blocks playback.
+    pub(crate) fn device_master(
+        &self,
+        ctx: &Context,
+        catalog: Master,
+        req: &OpenRequest,
+        hi_res_trait: bool,
+    ) -> Master {
+        let Some(acct) = &self.acct else { return catalog };
+        if !self.opts.device_hls
+            || !req.hi_res
+            || !(hi_res_trait || self.opts.device_hls_all)
+            || catalog.has_hires_alac()
+        {
+            return catalog;
+        }
+        let Ok(id) = req.asset_id.parse::<u64>() else {
+            return catalog;
+        };
+        let Some(answer) = acct.hls_url(ctx, id) else {
+            return catalog;
+        };
+        let url = match answer {
+            Ok(u) if u.contains(".m3u8") => u,
+            other => {
+                let why = other
+                    .err()
+                    .map_or_else(|| "not a playlist".to_string(), |e| e.to_string());
+                vlog::log(format_args!("device HLS for {}: not used ({why})", req.asset_id));
+                return catalog;
+            }
+        };
+        let opened = match &self.open_master {
+            Some(f) => f(ctx, &url),
+            None => bad_apple_hls::open_master(self.get(), ctx, &url),
+        };
+        match opened {
+            Ok(dev) if dev.has_hires_alac() => {
+                vlog::log(format_args!(
+                    "device HLS for {}: using the device playlist (catalog lists nothing above 48 kHz)",
+                    req.asset_id
+                ));
+                dev
+            }
+            other => {
+                let why = other
+                    .err()
+                    .map_or_else(|| "no rendition above 48 kHz".to_string(), |e| e.to_string());
+                vlog::log(format_args!(
+                    "device HLS for {}: no rendition above 48 kHz ({why})",
+                    req.asset_id
+                ));
+                catalog
+            }
         }
     }
 
@@ -214,7 +320,8 @@ impl AppleMusicProvider {
                 .map_err(|e| wrap("open master playlist", e))?;
             if codec == Codec::Alac {
                 // The playlist states each rendition's real format; report that, not a guess from the catalog traits.
-                let Some(v) = master.select_alac(req.hi_res) else {
+                let master = self.device_master(ctx, master, req, has("hi-res-lossless"));
+                let Some(v) = master.select_alac_max(req.hi_res, self.opts.alac_max) else {
                     bail!("no HLS variant matching codec {:?}", hls_filter);
                 };
                 playlist_url = v.url.clone();

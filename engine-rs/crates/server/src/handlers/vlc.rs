@@ -98,16 +98,20 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         hold = !(cached || ahead);
     }
     e.alac.foreground(&req.session_id, hold);
-    let mut src = match open_vlc_source(e, &req.session_id, &sess.asset_id, &qualifier) {
-        Ok(s) => s,
-        Err(err) => {
-            e.alac.done(&req.session_id);
-            return Response::error(500, &err.to_string());
-        }
-    };
-    if src.is_none() {
-        e.alac.done(&req.session_id); // served over HTTP (no cache); nothing of ours to wait for
-    }
+    let mut src: Option<Box<dyn Source>> =
+        match await_vlc_source(e, &r.ctx, &req.session_id, &sess.asset_id, &qualifier, VLC_SOURCE_WAIT) {
+            Ok(s) => Some(s),
+            Err(err) => {
+                e.alac.done(&req.session_id);
+                let code = match err {
+                    AwaitErr::NoDiskCache => 503,
+                    AwaitErr::Timeout => 504,
+                    AwaitErr::Canceled => 408,
+                    AwaitErr::Io(_) => 500,
+                };
+                return Response::error(code, &err.to_string());
+            }
+        };
     // A newer load, or a caller that has gone away, makes this one stale: it must not replace what is playing. The source it
     // opened is only released.
     let loaded = e.vlc_loads.run_if_current(load_seq, || {
@@ -117,24 +121,13 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         if pm.get_session(&req.session_id).is_none() {
             return Err(LoadErr::Released);
         }
-        let res = match src.take() {
-            Some(s) => {
-                bad_apple_core::vlog!(
-                    "[vlc] load in-process session={} startMs={}",
-                    req.session_id,
-                    req.start_ms
-                );
-                player.load_source(s)
-            }
-            None => {
-                let url = format!("http://127.0.0.1:{}/api/v1/playback/{}/audio", e.port, req.session_id);
-                eprintln!(
-                    "[vlc] load session={} startMs={} (no disk cache)",
-                    req.session_id, req.start_ms
-                );
-                player.load(&url)
-            }
-        };
+        let s = src.take().expect("a load has a source");
+        bad_apple_core::vlog!(
+            "[vlc] load in-process session={} startMs={}",
+            req.session_id,
+            req.start_ms
+        );
+        let res = player.load_source(s);
         res.map_err(LoadErr::Player)?;
         e.vlc_gate.set(&req.session_id);
         if req.start_ms > 0 {
@@ -250,9 +243,63 @@ fn volume(e: &Arc<Engine>, r: &Request) -> Response {
     Response::new(200)
 }
 
+/// Why [`await_vlc_source`] has no source to give.
+#[derive(Debug)]
+pub(crate) enum AwaitErr {
+    NoDiskCache,
+    Timeout,
+    Canceled,
+    Io(io::Error),
+}
+
+impl std::fmt::Display for AwaitErr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AwaitErr::NoDiskCache => f.write_str("disk cache unavailable: nothing to play from"),
+            AwaitErr::Timeout => f.write_str("context deadline exceeded"),
+            AwaitErr::Canceled => f.write_str("context canceled"),
+            AwaitErr::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+/// `vlcSourceWait`: how long a load waits for a pre-warm download that holds the cache key to finish.
+pub(crate) const VLC_SOURCE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `awaitVLCSource`: [`open_vlc_source`] for a caller that must end up with a source. The one case that has none to give at
+/// once is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then
+/// the committed file is opened) or to give the key up (then a download of its own starts). The engine's port only speaks
+/// TLS, so there is no loopback URL to hand libvlc instead.
+pub(crate) fn await_vlc_source(
+    e: &Arc<Engine>,
+    ctx: &bad_apple_core::context::Context,
+    id: &str,
+    asset_id: &str,
+    codec: &str,
+    wait: std::time::Duration,
+) -> Result<Box<dyn Source>, AwaitErr> {
+    if e.disk_cache.is_none() {
+        return Err(AwaitErr::NoDiskCache);
+    }
+    let (ctx, _cancel) = ctx.with_timeout(wait);
+    loop {
+        match open_vlc_source(e, id, asset_id, codec) {
+            Err(err) => return Err(AwaitErr::Io(err)),
+            Ok(Some(src)) => return Ok(src),
+            Ok(None) => {}
+        }
+        if let Err(c) = ctx.sleep(std::time::Duration::from_millis(100)) {
+            return Err(match c {
+                bad_apple_core::context::CtxError::DeadlineExceeded => AwaitErr::Timeout,
+                bad_apple_core::context::CtxError::Canceled => AwaitErr::Canceled,
+            });
+        }
+    }
+}
+
 /// `openVLCSource`: a libvlc callback source for the session's audio: the committed cache file, a reader on the in-progress
-/// download, or a freshly started download. `None` when no cache reader can be had, in which case the caller falls back to
-/// the loopback HTTP endpoint.
+/// download, or a freshly started download. `None` when no cache reader can be had (no disk cache, or a pre-warm download
+/// holds the key); see [`await_vlc_source`].
 pub(crate) fn open_vlc_source(
     e: &Arc<Engine>,
     id: &str,

@@ -197,7 +197,31 @@ pub fn sanitize_path_component(s: &str) -> String {
     if cfg!(windows) {
         s = windows_safe_name(&s);
     }
-    s
+    limit_component_bytes(&s, MAX_SANITIZED_BYTES)
+}
+
+/// Go's `maxComponentBytes`: keeps one path component well under the 255-byte limit of common file systems, leaving room for
+/// the " (N)" the no-clobber move can add.
+pub const MAX_SANITIZED_BYTES: usize = 200;
+
+/// `limitComponentBytes`: shortens `s` to at most `max` bytes on a character boundary, keeping a short trailing extension.
+pub fn limit_component_bytes(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_owned();
+    }
+    let (mut stem, mut ext) = (s, "");
+    if let Some(i) = s.rfind('.')
+        && i > 0
+        && s.len() - i <= 8
+    {
+        (stem, ext) = (&s[..i], &s[i..]);
+    }
+    let mut cut = max.saturating_sub(ext.len());
+    while cut > 0 && cut < stem.len() && !stem.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let cut = cut.min(stem.len());
+    format!("{}{ext}", stem[..cut].trim_matches(char::is_whitespace))
 }
 
 /// `windowsSafeName`: makes one path component valid on Windows: no trailing dots or spaces (Windows strips them, so the

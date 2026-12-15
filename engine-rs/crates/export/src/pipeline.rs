@@ -693,6 +693,7 @@ impl Manager {
         let _ = fs::remove_file(&video_tmp);
         let _ = fs::remove_file(&audio_tmp);
         if let Err(e) = r {
+            let _ = fs::remove_file(tmp_path); // ffmpeg -y may have left a partial output
             self.fail(id, &format!("mux video+audio: {e} (ffmpeg required)"));
             return false;
         }
@@ -1006,6 +1007,7 @@ impl Manager {
             match run_ffmpeg(ctx, ff, &tmp_path, "", &flac_tmp, meta) {
                 Err(e) => {
                     eprintln!("export {asset}: flac conversion failed: {e} — keeping .m4a");
+                    rm(&flac_tmp); // ffmpeg -y may have left a partial file
                     final_path = format!("{}.m4a", final_path.strip_suffix(".flac").unwrap_or(&final_path));
                 }
                 Ok(()) => {

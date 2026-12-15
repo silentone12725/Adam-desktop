@@ -124,6 +124,12 @@ type FairplayInit = unsafe extern "C" fn(
 type LastError = unsafe extern "C" fn() -> *const c_char;
 type OpenKd = unsafe extern "C" fn(*const c_char, *const c_char, *mut c_uint) -> *mut c_void;
 type Decrypt = unsafe extern "C" fn(*mut c_void, c_uint, *mut u8, u32) -> c_int;
+type GetHls = unsafe extern "C" fn(*const c_char) -> *mut c_char;
+
+unsafe extern "C" {
+    /// The C runtime's `free`, for the strings the library returns (`malloc`ed on its side, in the same runtime).
+    fn free(p: *mut c_void);
+}
 
 /// The loaded library. Obtained as `&'static`: it is never unloaded (see the crate docs).
 pub struct HybrisLib {
@@ -133,6 +139,8 @@ pub struct HybrisLib {
     last_error: LastError,
     open_kd: OpenKd,
     decrypt: Decrypt,
+    /// `hybris_get_hls_url`. Optional: a library built before it existed still loads, and a lookup then finds nothing.
+    get_hls: Option<GetHls>,
     auth: AuthCell,
     /// One `hybris_fairplay_init` at a time. A sign-in that was cancelled or timed out is still running in native code, and
     /// the library keeps the user name, password and last error in static buffers with no lock of their own: a second
@@ -160,6 +168,8 @@ impl HybrisLib {
             last_error: sym!("hybris_last_error", LastError),
             open_kd: sym!("hybris_open_kd_ctx_from_uri", OpenKd),
             decrypt: sym!("hybris_backend_decrypt", Decrypt),
+            // SAFETY: the declared type is the C signature in drm_hybris.h.
+            get_hls: unsafe { lib.get::<GetHls>(b"hybris_get_hls_url\0") }.ok().map(|s| *s),
             auth: AuthCell {
                 handler: Mutex::new(None),
             },
@@ -297,6 +307,22 @@ impl HybrisLib {
         // SAFETY: strings borrowed for the call; `epoch` is a valid out-pointer.
         let p = unsafe { (self.open_kd)(a.as_ptr(), u.as_ptr(), &mut epoch) };
         (!p.is_null()).then_some((KeyCtx(p), epoch))
+    }
+
+    /// `hybris_get_hls_url`: the HLS master playlist URL the device library gets for `adam`. `None` while FairPlay is not up,
+    /// during a lease recovery, when Apple has no asset for the id, and when the library predates the call.
+    pub fn hls_url(&self, adam: &str) -> Option<String> {
+        let f = self.get_hls?;
+        let a = CString::new(adam).ok()?;
+        // SAFETY: the string is borrowed for the call; a non-null result is a NUL-terminated `malloc`ed string we own.
+        let p = unsafe { f(a.as_ptr()) };
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: non-null, NUL-terminated; copied, then freed exactly once.
+        let url = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+        unsafe { free(p.cast()) };
+        Some(url)
     }
 
     /// `hybris_backend_decrypt`: in place, whole 16-byte blocks only (a shorter tail is left as it is).
@@ -570,6 +596,17 @@ mod tests {
             "654321",
             "the retained user data sees the new handler"
         );
+    }
+
+    #[test]
+    fn the_device_playlist_url_is_copied_out_and_a_missing_asset_is_none() {
+        let Some((l, _g)) = fake() else { return };
+        assert_eq!(
+            l.hls_url("123").as_deref(),
+            Some("https://aod.itunes.apple.com/123/master.m3u8")
+        );
+        assert_eq!(l.hls_url("none"), None);
+        assert_eq!(l.hls_url("a\0b"), None, "an id with a NUL cannot be passed");
     }
 
     #[test]

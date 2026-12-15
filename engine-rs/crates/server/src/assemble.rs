@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use bad_apple_apple::new_provider_with_cbcs;
 use bad_apple_core::context::Context;
 use bad_apple_core::media::Provider;
 use bad_apple_diskcache::Cache as DiskCache;
@@ -32,6 +31,11 @@ pub struct ServerConfig {
     pub drm_base_dir: String,
     /// The minimum export rate (KiB/s) while playback streams; 0 selects the export default.
     pub export_floor_kbps: i64,
+    /// `alac-max`: the highest ALAC sample rate played (0: no bound).
+    pub alac_max: i64,
+    /// `get-m3u8-from-device` and `get-m3u8-mode` (`all` asks for every lossless track).
+    pub get_m3u8_from_device: bool,
+    pub get_m3u8_all: bool,
 }
 
 /// `loopbackCertDirEnv`.
@@ -265,16 +269,18 @@ impl ApiServer {
             });
             e.fast_start = fast_start.clone();
             let http = Arc::new(bad_apple_http::Client::new(Duration::from_secs(30)));
-            let provider: Arc<dyn Provider> = match fast_start {
-                Some(fast) => bad_apple_apple::new_provider_with_fast_start(
-                    http,
-                    Arc::new(FairPlayAdapter::new()),
-                    dialer,
-                    acct,
-                    fast,
-                ),
-                None => new_provider_with_cbcs(http, Arc::new(FairPlayAdapter::new()), dialer, acct),
-            };
+            let provider: Arc<dyn Provider> = bad_apple_apple::new_provider_with_options(
+                http,
+                Arc::new(FairPlayAdapter::new()),
+                dialer,
+                acct,
+                fast_start,
+                bad_apple_apple::ProviderOptions {
+                    alac_max: cfg.alac_max,
+                    device_hls: cfg.get_m3u8_from_device,
+                    device_hls_all: cfg.get_m3u8_all,
+                },
+            );
             let pm = PlaybackManager::new_with_provider(provider);
             e.pm = Some(pm.clone());
 

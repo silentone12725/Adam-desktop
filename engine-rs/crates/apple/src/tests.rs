@@ -13,6 +13,7 @@ use flate2::read::GzDecoder;
 use serde_json::Value;
 
 use super::*;
+use crate::provider::OpenMasterFn;
 use crate::provider::{
     audio_format_fields, cap_by_refusal, declared_duration_ms, describe_variants, first_video_variant, fmt_artwork,
     make_seekable_track_opener, open_video_with_fallback, quality_line, quality_name, remember_refusal,
@@ -1445,4 +1446,255 @@ fn without_the_cache_every_open_resolves_as_before() {
     p.open_song(&ctx, &lossless_req()).unwrap();
     p.open_song(&ctx, &lossless_req()).unwrap();
     assert_eq!(r.count(SONG_URL), 2);
+}
+
+// ── device playlist for hi-res lossless (Go: devicehls_test.go) ─────────────────────────────────────────────
+
+struct HlsSource {
+    url: Result<String, String>,
+    asked: Mutex<Vec<u64>>,
+}
+
+impl AccountTokenSource for HlsSource {
+    fn music_token(&self, _: &Context) -> anyhow::Result<(String, String)> {
+        Ok((String::new(), String::new()))
+    }
+    fn progressive_mv_url(&self, _: &Context, _: u64) -> anyhow::Result<(String, String)> {
+        anyhow::bail!("unused")
+    }
+    fn decrypt_itun_samples(&self, _: &Context, _: u64, _: &[Vec<u8>]) -> anyhow::Result<Vec<Vec<u8>>> {
+        anyhow::bail!("unused")
+    }
+    fn hls_url(&self, _: &Context, id: u64) -> Option<anyhow::Result<String>> {
+        self.asked.lock().unwrap().push(id);
+        Some(self.url.clone().map_err(|e| anyhow::anyhow!(e)))
+    }
+}
+
+fn alac_master(rates: &[i64]) -> bad_apple_hls::Master {
+    bad_apple_hls::Master {
+        variants: rates
+            .iter()
+            .map(|&r| Variant {
+                url: "v".into(),
+                codecs: "alac".into(),
+                sample_rate: r,
+                bandwidth: r as _,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_device_master_is_used_only_when_the_catalog_lacks_the_hi_res_tier() {
+    const DEV: &str = "https://aod.itunes.apple.com/p/master.m3u8";
+    let ctx = Context::background();
+    let hi = OpenRequest {
+        asset_id: "123".into(),
+        hi_res: true,
+        ..Default::default()
+    };
+    let device_rates = |opened: Option<Result<Vec<i64>, ()>>| -> Option<OpenMasterFn> {
+        opened.map(|o| -> OpenMasterFn {
+            Arc::new(move |_c, u| {
+                assert_eq!(u, DEV);
+                o.clone().map(|r| alac_master(&r)).map_err(|_| anyhow::anyhow!("boom"))
+            })
+        })
+    };
+    // (name, device_hls, all, source, request, trait, opener, catalog rates, want device master, asked)
+    type Case = (
+        &'static str,
+        bool,
+        bool,
+        Option<Result<String, String>>,
+        OpenRequest,
+        bool,
+        Option<Result<Vec<i64>, ()>>,
+        Vec<i64>,
+        bool,
+        usize,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "hi-res track, catalog lacks the tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Ok(vec![48000, 96000])),
+            vec![48000],
+            true,
+            1,
+        ),
+        (
+            "catalog already has the tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000, 192000],
+            false,
+            0,
+        ),
+        (
+            "setting off",
+            false,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "hi-res off in the request",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            OpenRequest {
+                asset_id: "123".into(),
+                ..Default::default()
+            },
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "track without the trait",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            false,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "mode all asks for any track",
+            true,
+            true,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            false,
+            Some(Ok(vec![48000, 96000])),
+            vec![48000],
+            true,
+            1,
+        ),
+        (
+            "lookup fails",
+            true,
+            false,
+            Some(Err("no asset".into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "answer is not a playlist",
+            true,
+            false,
+            Some(Ok("https://x/y.mp4".into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "device playlist cannot be read",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Err(())),
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "device playlist has no higher tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Ok(vec![48000])),
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "id that is not a number",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            OpenRequest {
+                asset_id: "x".into(),
+                hi_res: true,
+                ..Default::default()
+            },
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "source cannot give a playlist",
+            true,
+            false,
+            None,
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+    ];
+    for (name, on, all, src, request, hi_trait, opened, catalog, want_device, asked) in cases {
+        let fake = Arc::new(Fake::default());
+        let source = src.map(|u| {
+            Arc::new(HlsSource {
+                url: u,
+                asked: Mutex::new(vec![]),
+            })
+        });
+        let mut p = AppleMusicProvider::new(
+            fake,
+            Arc::new(NoFairPlay::default()),
+            None,
+            source.clone().map(|s| s as Arc<dyn AccountTokenSource>),
+        )
+        .with_options(ProviderOptions {
+            alac_max: 0,
+            device_hls: on,
+            device_hls_all: all,
+        });
+        p.open_master = device_rates(opened);
+        let got = p.device_master(&ctx, alac_master(&catalog), &request, hi_trait);
+        let used_device = got.variants.iter().map(|v| v.sample_rate).collect::<Vec<_>>() != catalog;
+        assert_eq!(used_device, want_device, "{name}");
+        if let Some(s) = &source {
+            assert_eq!(s.asked.lock().unwrap().len(), asked, "{name}: times asked");
+        }
+    }
 }

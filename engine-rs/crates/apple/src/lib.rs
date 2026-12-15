@@ -14,7 +14,8 @@ mod webplayback;
 
 pub use faststart::{DEFAULT_TTL, Entry as FastStartEntry, FastStart};
 pub use provider::{
-    AccountTokenSource, AppleMusicProvider, AssetFlavor, new_provider_with_cbcs, new_provider_with_fast_start,
+    AccountTokenSource, AppleMusicProvider, AssetFlavor, ProviderOptions, new_provider_with_cbcs,
+    new_provider_with_fast_start, new_provider_with_options,
 };
 
 #[cfg(test)]

@@ -501,6 +501,7 @@ impl Inner {
         let tmp = PathBuf::from(tmp);
         if let Err(e) = write_private(&tmp, &enc) {
             eprintln!("[library] save write: {e}");
+            let _ = fs::remove_file(&tmp);
             return;
         }
         if let Err(e) = fs::rename(&tmp, &self.enc_path) {

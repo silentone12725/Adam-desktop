@@ -84,6 +84,10 @@ impl WvKey {
             out.command.extend(key.value.iter().map(|b| format!("{b:02x}")));
             out.key = key.value.clone();
         }
+        if out.key.is_empty() {
+            // A licence without a content key is a failure now, not an empty key that only breaks at the first fragment.
+            return Err(anyhow!("licence response has no content key"));
+        }
         Ok(out)
     }
 
