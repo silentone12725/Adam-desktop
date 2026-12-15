@@ -40,6 +40,7 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     route!("POST /api/v1/eq/apply", apply);
     route!("GET /api/v1/eq/export", export);
     route!("POST /api/v1/eq/import", import);
+    mux.handle("GET /api/v1/spatial", handler(|_| spatial()));
 }
 
 /// The client, or the 503 a build with no EQ answers.
@@ -83,6 +84,16 @@ fn pick(get: impl Fn(&str) -> String) -> Result<Pick, Response> {
         rig: clean_field("rig", &get("rig"), false)?,
         target: clean_field("target", &get("target"), false)?,
     })
+}
+
+/// Which binaural renderer an Atmos track would get now: Cavern (lossless) when `CavernPipeServer` is installed, else FFmpeg.
+fn spatial() -> Response {
+    let (cavern, ffmpeg) = (
+        bad_apple_dsp::cavern::is_available(),
+        bad_apple_dsp::ffmpeg::Env::system().has_ffmpeg(),
+    );
+    let mode = bad_apple_dsp::spatial::mode_in(cavern, ffmpeg).map(|m| m.label());
+    Response::json(200, &json!({"mode": mode, "cavern": cavern, "ffmpeg": ffmpeg}))
 }
 
 fn get_settings(e: &Engine, _: Request) -> Response {
@@ -342,6 +353,22 @@ mod tests {
 
     fn body(r: &Response) -> String {
         String::from_utf8_lossy(r.bytes()).into_owned()
+    }
+
+    #[test]
+    fn the_spatial_route_names_the_renderer_and_what_it_found() {
+        let r = spatial();
+        assert_eq!(r.status, 200);
+        let v: serde_json::Value = serde_json::from_slice(r.bytes()).unwrap();
+        let (c, f) = (v["cavern"].as_bool().unwrap(), v["ffmpeg"].as_bool().unwrap());
+        let want = if c {
+            json!("binaural-lossless")
+        } else if f {
+            json!("binaural")
+        } else {
+            serde_json::Value::Null
+        };
+        assert_eq!(v["mode"], want);
     }
 
     #[test]

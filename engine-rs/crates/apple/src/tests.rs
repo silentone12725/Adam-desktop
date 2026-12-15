@@ -1698,3 +1698,68 @@ fn the_device_master_is_used_only_when_the_catalog_lacks_the_hi_res_tier() {
         }
     }
 }
+
+struct FakeSpatial(Option<crate::SpatialKind>);
+
+impl crate::SpatialRenderer for FakeSpatial {
+    fn kind(&self) -> Option<crate::SpatialKind> {
+        self.0
+    }
+    fn wrap(
+        &self,
+        _: crate::SpatialKind,
+        inner: Arc<dyn bad_apple_core::pipeline::Source>,
+    ) -> Arc<dyn bad_apple_core::pipeline::Source> {
+        inner
+    }
+}
+
+/// An Atmos track is described as the renderer that will play it: Cavern is lossless PCM in a WAV, FFmpeg is AAC (and so is
+/// served as AAC), and with no renderer the track stays EC-3 as it was.
+#[test]
+fn an_atmos_track_is_described_as_its_binaural_rendering() {
+    let r = Router::new();
+    r.route("https://cdn.test/master.m3u8", 200, ENHANCED_MASTER);
+    r.route(
+        SONG_URL,
+        200,
+        &song_json("https://cdn.test/master.m3u8", &["atmos", "lossless"]),
+    );
+    let atmos = OpenRequest {
+        atmos: true,
+        lossless: true,
+        ..req("1", "t")
+    };
+    let ctx = Context::background();
+    let open = |spatial: Option<crate::SpatialKind>, atmos: &OpenRequest| {
+        let p = lossless_provider(&r, true).with_spatial(Arc::new(FakeSpatial(spatial)));
+        p.open_song(&ctx, atmos).unwrap().tracks.remove(0)
+    };
+    let t = open(Some(crate::SpatialKind::Lossless), &atmos);
+    assert_eq!(
+        (
+            t.codec,
+            t.channel_count,
+            t.spatial_audio.as_str(),
+            t.codec_mime_type.as_str(),
+            t.bit_depth
+        ),
+        (Codec::Atmos, 2, "binaural-lossless", "audio/wav", 32)
+    );
+    let t = open(Some(crate::SpatialKind::Lossy), &atmos);
+    assert_eq!(
+        (t.codec, t.channel_count, t.spatial_audio.as_str(), t.bit_rate),
+        (Codec::Aac, 2, "binaural", 256_000)
+    );
+    assert!(t.codec_mime_type.contains("mp4a.40.2"));
+    // no renderer: EC-3 as before
+    let t = open(None, &atmos);
+    assert_eq!(
+        (t.codec, t.channel_count, t.spatial_audio.as_str()),
+        (Codec::Atmos, 8, "")
+    );
+    // a track that is not Atmos is not touched
+    r.route(SONG_URL, 200, &song_json("https://cdn.test/master.m3u8", &["lossless"]));
+    let t = open(Some(crate::SpatialKind::Lossless), &atmos);
+    assert_eq!((t.codec, t.spatial_audio.as_str()), (Codec::Alac, ""));
+}

@@ -70,9 +70,9 @@ pub fn go_num(v: f64) -> serde_json::Value {
 }
 
 /// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
-/// never sends them to the Go engine. The EQ routes of [`eq`].
+/// never sends them to the Go engine. The EQ and spatial-audio routes of [`eq`].
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 10] = [
+pub(crate) const RUST_ONLY_ROUTES: [&str; 11] = [
     "GET /api/v1/eq",
     "PUT /api/v1/eq",
     "DELETE /api/v1/eq",
@@ -83,6 +83,7 @@ pub(crate) const RUST_ONLY_ROUTES: [&str; 10] = [
     "POST /api/v1/eq/apply",
     "GET /api/v1/eq/export",
     "POST /api/v1/eq/import",
+    "GET /api/v1/spatial",
 ];
 
 /// `registerRoutes`: every route, in production order. A fonts folder adds the bundled-fonts file server.

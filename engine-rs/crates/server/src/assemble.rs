@@ -268,7 +268,7 @@ impl ApiServer {
             });
             e.fast_start = fast_start.clone();
             let http = Arc::new(bad_apple_http::Client::new(Duration::from_secs(30)));
-            let provider: Arc<dyn Provider> = bad_apple_apple::new_provider_with_options(
+            let provider: Arc<dyn Provider> = bad_apple_apple::new_provider_with_spatial(
                 http,
                 Arc::new(FairPlayAdapter::new()),
                 dialer,
@@ -279,6 +279,7 @@ impl ApiServer {
                     device_hls: cfg.get_m3u8_from_device,
                     device_hls_all: cfg.get_m3u8_all,
                 },
+                Arc::new(crate::spatial::DspSpatial),
             );
             let pm = PlaybackManager::new_with_provider(provider);
             e.pm = Some(pm.clone());

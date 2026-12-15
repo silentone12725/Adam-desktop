@@ -78,6 +78,25 @@ pub fn new_provider_with_options(
     Arc::new(p)
 }
 
+/// [`new_provider_with_options`] whose Atmos tracks are rendered to binaural stereo by `spatial` when it has a renderer.
+pub fn new_provider_with_spatial(
+    http: Arc<dyn HttpClient>,
+    fairplay: Arc<dyn FairPlay>,
+    dialer: Option<Arc<dyn CbcsDialer>>,
+    acct: Option<Arc<dyn AccountTokenSource>>,
+    fast: Option<Arc<FastStart>>,
+    opts: ProviderOptions,
+    spatial: Arc<dyn crate::SpatialRenderer>,
+) -> Arc<dyn Provider> {
+    let mut p = AppleMusicProvider::new(http, fairplay, dialer, acct)
+        .with_options(opts)
+        .with_spatial(spatial);
+    if let Some(f) = fast {
+        p = p.with_fast_start(f);
+    }
+    Arc::new(p)
+}
+
 /// `hls.OpenMaster`, replaceable by a test.
 pub(crate) type OpenMasterFn = Arc<dyn Fn(&Context, &str) -> Result<Master> + Send + Sync>;
 
@@ -112,6 +131,8 @@ pub struct AppleMusicProvider {
     /// What resolving a song came to, kept so a replay starts without the lookups; `None` resolves every time.
     pub(crate) fast: Option<Arc<FastStart>>,
     pub(crate) opts: ProviderOptions,
+    /// Renders Atmos to binaural stereo; `None` leaves Atmos as EC-3.
+    pub(crate) spatial: Option<Arc<dyn crate::SpatialRenderer>>,
     /// `hls.OpenMaster`; replaced in tests.
     pub(crate) open_master: Option<OpenMasterFn>,
     /// `os.Getenv`, replaceable by a test (the standard library has no safe way to set a variable).
@@ -134,6 +155,7 @@ impl AppleMusicProvider {
             acct,
             fast: None,
             opts: ProviderOptions::default(),
+            spatial: None,
             open_master: None,
             getenv: |k| std::env::var(k).ok(),
         }
@@ -141,6 +163,12 @@ impl AppleMusicProvider {
 
     pub fn with_options(mut self, opts: ProviderOptions) -> AppleMusicProvider {
         self.opts = opts;
+        self
+    }
+
+    /// Renders Atmos tracks through `spatial`.
+    pub fn with_spatial(mut self, spatial: Arc<dyn crate::SpatialRenderer>) -> AppleMusicProvider {
+        self.spatial = Some(spatial);
         self
     }
 
@@ -377,7 +405,37 @@ impl AppleMusicProvider {
             self.cbcs_track_opener(&req.asset_id, &e.playlist_url, StreamKind::Audio, codec, e.duration_ms)
         };
 
-        let (br, ch, mime) = audio_format_fields(codec);
+        // An Atmos track is rendered to binaural stereo when a renderer exists: Cavern gives lossless PCM, FFmpeg gives AAC (which
+        // the AAC path then plays as any other). With neither it stays EC-3.
+        let spatial = if codec == Codec::Atmos {
+            self.spatial.as_ref().and_then(|r| r.kind().map(|k| (r.clone(), k)))
+        } else {
+            None
+        };
+        let (mut br, mut ch, mut mime) = audio_format_fields(codec);
+        let (mut track_codec, mut bit_depth, mut spatial_audio) = (codec, e.bit_depth as u32, String::new());
+        let mut track_open = track_open;
+        if let Some((renderer, kind)) = spatial {
+            (ch, spatial_audio) = (2, kind.label().to_owned());
+            match kind {
+                crate::SpatialKind::Lossless => {
+                    // A streaming WAV of 32-bit float at 48 kHz (what `writeStreamingWAVHeader` declares).
+                    (br, mime, bit_depth) = (48_000 * 2 * 32, "audio/wav".into(), 32);
+                }
+                crate::SpatialKind::Lossy => {
+                    (br, mime, track_codec) = (256_000, audio_format_fields(Codec::Aac).2, Codec::Aac);
+                }
+            }
+            let inner = track_open;
+            track_open = Arc::new(move |ctx: &Context| {
+                let mut st = inner(ctx)?;
+                st.source = renderer.wrap(kind, st.source);
+                if kind == crate::SpatialKind::Lossy {
+                    st.codec = Codec::Aac;
+                }
+                Ok(st)
+            });
+        }
         Ok(Session {
             kind: "song".into(),
             metadata: Metadata {
@@ -390,14 +448,14 @@ impl AppleMusicProvider {
             },
             tracks: vec![Track {
                 kind: StreamKind::Audio,
-                codec,
+                codec: track_codec,
                 codec_string: String::new(),
                 sample_rate: e.sample_rate as u32,
-                bit_depth: e.bit_depth as u32,
+                bit_depth,
                 bit_rate: br,
                 channel_count: ch,
                 codec_mime_type: mime,
-                spatial_audio: String::new(),
+                spatial_audio,
                 open: track_open,
             }],
             ..Default::default()
