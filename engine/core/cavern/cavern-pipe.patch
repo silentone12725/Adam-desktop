@@ -1,0 +1,204 @@
+diff --git a/Cavern.Format/Input/BaseClasses/DecoderBasedAudioReader.cs b/Cavern.Format/Input/BaseClasses/DecoderBasedAudioReader.cs
+index f27de06..7ab7021 100644
+--- a/Cavern.Format/Input/BaseClasses/DecoderBasedAudioReader.cs
++++ b/Cavern.Format/Input/BaseClasses/DecoderBasedAudioReader.cs
+@@ -24,7 +24,7 @@ namespace Cavern.Format {
+         /// <summary>
+         /// Bitsteam interpreter.
+         /// </summary>
+-        protected TDecoder Decoder { get; private set; }
++        public TDecoder Decoder { get; private set; }
+ 
+         /// <summary>
+         /// The sync word from which the format is detected was already read from the stream - allows for format detection in
+diff --git a/Cavern.Format/Utilities/QueueStream.cs b/Cavern.Format/Utilities/QueueStream.cs
+index a80b041..4aca149 100644
+--- a/Cavern.Format/Utilities/QueueStream.cs
++++ b/Cavern.Format/Utilities/QueueStream.cs
+@@ -44,28 +44,47 @@ namespace Cavern.Format.Utilities {
+ 
+         /// <inheritdoc/>
+         public override long Position {
+-            get => throw new NotSupportedException();
+-            set => throw new NotSupportedException();
++            get { lock (queue) { return consumed; } }
++            set { if (value != consumed) throw new NotSupportedException(); }
+         }
++        long consumed;
++        bool completed;
++
++        /// <summary>No more data will be written: a read that finds the queue empty ends instead of waiting.</summary>
++        public void Complete() { lock (queue) { completed = true; } }
++
++        /// <summary>True after <see cref="Complete"/>.</summary>
++        public bool Completed { get { lock (queue) { return completed; } } }
+ 
+         /// <inheritdoc/>
+         public override int Read(byte[] buffer, int offset, int count) {
+             int read = 0;
+             while (read < count) {
+                 lock (queue) {
+-                    int readUntil = Math.Min(read + queue.Count, count);
+-                    for (; read < readUntil; read++) {
+-                        buffer[offset + read] = queue.Dequeue();
++                    int n = Math.Min(queue.Count, count - read);
++                    for (int i = 0; i < n; i++) {
++                        buffer[offset + read++] = queue.Dequeue();
++                    }
++                    if (read < count && completed) {
++                        break;
+                     }
+                 }
++                if (read < count) {
++                    Thread.Sleep(1);
++                }
++            }
++
++            if (read == 0 && count > 0) {
++                throw new EndOfStreamException(); // completed and drained: readers that ignore short reads must stop here
+             }
+ 
+             lock (queue) {
++                consumed += read;
+                 if (queue.Count == 0) {
+                     dataAvailable.Reset();
+                 }
+             }
+-            return count;
++            return read;
+         }
+ 
+         /// <inheritdoc/>
+diff --git a/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs b/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
+index 76499ac..79d733b 100644
+--- a/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
++++ b/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
+@@ -45,6 +45,9 @@ public class CavernPipeRenderer : IDisposable {
+     /// </summary>
+     public QueueStream Output { get; private set; } = new();
+ 
++    /// <summary>Set when the render thread has ended: the input was completed and rendered, or rendering failed.</summary>
++    public ManualResetEventSlim Finished { get; } = new(false);
++
+     /// <summary>
+     /// Handles rendering of incoming audio content and special protocol additions/transformations.
+     /// </summary>
+@@ -80,7 +83,7 @@ public class CavernPipeRenderer : IDisposable {
+             };
+             OnRenderingStarted?.Invoke();
+ 
+-            float[] reRender = null;
++            float[] reRender = null, virtualOut = null;
+             if (Listener.Channels.Length != Protocol.OutputChannels) {
+                 reRender = new float[Protocol.OutputChannels * Protocol.UpdateRate];
+             }
+@@ -90,9 +93,24 @@ public class CavernPipeRenderer : IDisposable {
+             RIFFWaveWriter streamDumper = new RIFFWaveWriter(Output, Protocol.OutputChannels, long.MaxValue, reader.SampleRate, Protocol.OutputFormat);
+ 
+             while (Input != null) {
++                if (reader is EnhancedAC3Reader ac3 && ac3.Decoder.Finished) {
++                    break; // the whole E-AC-3 stream was rendered
++                }
+                 float[] render = listener.Render();
+                 UpdateMeters(render);
+-                if (reRender == null) {
++                if (Listener.HeadphoneVirtualizer) {
++                    // The virtualizer leaves its stereo result in the first two slots of each frame of the virtual layout.
++                    int stride = Listener.Channels.Length, frames = render.Length / stride, outCh = Protocol.OutputChannels;
++                    if (virtualOut == null || virtualOut.Length != frames * outCh) {
++                        virtualOut = new float[frames * outCh];
++                    }
++                    for (int f = 0; f < frames; f++) {
++                        for (int c = 0; c < outCh; c++) {
++                            virtualOut[f * outCh + c] = c < stride ? render[f * stride + c] : 0;
++                        }
++                    }
++                    streamDumper.WriteBlock(virtualOut, 0, virtualOut.LongLength);
++                } else if (reRender == null) {
+                     streamDumper.WriteBlock(render, 0, render.LongLength);
+                 } else {
+                     Array.Clear(reRender);
+@@ -101,8 +119,12 @@ public class CavernPipeRenderer : IDisposable {
+                 }
+             }
+         } catch (Exception e) {
+-            Dispose();
+-            OnException?.Invoke(e);
++            if (!(Input?.Completed ?? false)) {
++                Dispose();
++                OnException?.Invoke(e);
++            }
++        } finally {
++            Finished.Set();
+         }
+     }
+ 
+diff --git a/CavernSamples/Reusable/CavernPipeServer.Logic/PipeHandler.cs b/CavernSamples/Reusable/CavernPipeServer.Logic/PipeHandler.cs
+index ce09e51..a5ce738 100644
+--- a/CavernSamples/Reusable/CavernPipeServer.Logic/PipeHandler.cs
++++ b/CavernSamples/Reusable/CavernPipeServer.Logic/PipeHandler.cs
+@@ -126,29 +126,51 @@ public class PipeHandler : IDisposable {
+                 renderer.MetersAvailable += MetersAvailable;
+                 renderer.OnException += OnException;
+ 
+-                byte[] inBuffer = [],
+-                    outBuffer = [];
++                byte[] inBuffer = [];
++                object writeLock = new object();
++                // Rendered audio goes out as soon as it exists, as [length][bytes] messages, and a -1 ends the stream after the
++                // last of it: the client reads replies on its own schedule instead of one reply per message.
++                Task pump = Task.Run(() => {
++                    byte[] outBuffer = [];
++                    try {
++                        while (!renderer.Finished.IsSet || renderer.Output.Length > 0) {
++                            int n = (int)renderer.Output.Length;
++                            if (n == 0) {
++                                Thread.Sleep(1);
++                                continue;
++                            }
++                            if (outBuffer.Length < n) {
++                                outBuffer = new byte[n];
++                            }
++                            renderer.Output.Read(outBuffer, 0, n);
++                            lock (writeLock) {
++                                server.Write(BitConverter.GetBytes(n));
++                                server.Write(outBuffer, 0, n);
++                            }
++                        }
++                    } catch (Exception) { // the pipe or renderer was closed
++                    }
++                });
+                 while (Running) {
+                     int length = server.ReadInt32();
+                     if (length == -1) {
++                        renderer.Input.Complete();
++                        renderer.Finished.Wait();
++                        pump.Wait();
++                        lock (writeLock) {
++                            server.Write(BitConverter.GetBytes(-1));
++                            server.Flush();
++                        }
+                         break;
+                     }
++                    if (length == 0) {
++                        continue;
++                    }
+                     if (inBuffer.Length < length) {
+                         inBuffer = new byte[length];
+                     }
+                     ReadAll(inBuffer, length);
+                     renderer.Input.Write(inBuffer, 0, length);
+-
+-                    while (renderer.Output.Length < renderer.Protocol.MandatoryBytesToSend) {
+-                        // Wait until mandatory frames are rendered or pipe is closed
+-                    }
+-                    length = (int)renderer.Output.Length;
+-                    if (outBuffer.Length < length) {
+-                        outBuffer = new byte[length];
+-                    }
+-                    renderer.Output.Read(outBuffer, 0, length);
+-                    server.Write(BitConverter.GetBytes(length));
+-                    server.Write(outBuffer, 0, length);
+                 }
+             } catch (TimeoutException) {
+                 OnException?.Invoke(new CavernPipeLaunchTimeoutException());

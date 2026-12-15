@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"engine/internal/appdir"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -60,6 +61,9 @@ var filterRe = regexp.MustCompile(
 var preampRe = regexp.MustCompile(`(?i)Preamp:\s*(-?[\d.]+)\s*dB`)
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
+
+// maxResponseBytes bounds what one autoeq.app answer may be, so a misbehaving server cannot fill memory (the index is a few MB).
+const maxResponseBytes = 64 << 20
 
 // configDir returns ~/.config/adam, creating it if needed.
 func configDir() (string, error) {
@@ -204,7 +208,7 @@ func FetchTargets(ctx context.Context) ([]TargetEntry, error) {
 	}
 
 	var raw []targetRaw
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("autoeq: parse targets: %w", err)
 	}
 
@@ -230,6 +234,23 @@ func FetchTargets(ctx context.Context) ([]TargetEntry, error) {
 // FetchIndex fetches the AutoEQ headphone model list from autoeq.app/entries.
 // Results are cached at ~/.cache/adam/autoeq/index.json for 24 hours.
 func FetchIndex(ctx context.Context) ([]Model, error) {
+	models, err := fetchIndexLive(ctx)
+	if err == nil {
+		return models, nil
+	}
+	// Offline or autoeq.app down: the stale cache.
+	if dir, derr := cacheDir(); derr == nil {
+		if raw, rerr := os.ReadFile(filepath.Join(dir, "index.json")); rerr == nil {
+			var old []Model
+			if json.Unmarshal(raw, &old) == nil && len(old) > 0 {
+				return old, nil
+			}
+		}
+	}
+	return nil, err
+}
+
+func fetchIndexLive(ctx context.Context) ([]Model, error) {
 	dir, err := cacheDir()
 	if err != nil {
 		return nil, err
@@ -261,7 +282,7 @@ func FetchIndex(ctx context.Context) ([]Model, error) {
 
 	// Response: {"headphone name": [{form, rig, source}, ...], ...}
 	var raw map[string][]indexVariant
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("autoeq: parse index: %w", err)
 	}
 
@@ -329,7 +350,6 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	if s := tryCache(target); s != nil {
 		return s, nil
 	}
-
 	result, usedTarget, err := postEqualize(ctx, equalizeRequest{
 		Name: name, Source: source, Rig: rig, Target: target,
 		SoundSignature: nil, SoundSignatureSmoothingWindow: 1,
@@ -371,12 +391,18 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 		})
 	}
 
-	slug := slugify(source+"_"+name+"_"+usedTarget) + "_bands.json"
 	if out, err := json.Marshal(s); err == nil {
-		os.WriteFile(filepath.Join(dir, slug), out, 0o600) //nolint:errcheck
+		// Also under the target that was asked for: when AutoEQ answers with another target the next lookup of the asked one
+		// (and the background warm-up) then finds it on disk instead of asking again.
+		for _, t := range []string{usedTarget, target} {
+			os.WriteFile(filepath.Join(dir, slugify(source+"_"+name+"_"+t)+"_bands.json"), out, 0o600) //nolint:errcheck
+		}
 	}
 	return s, nil
 }
+
+// ParseAPO parses EqualizerAPO parametric EQ text format.
+func ParseAPO(text string) (*Settings, error) { return parseAPO(text) }
 
 // parseAPO parses EqualizerAPO parametric EQ text format.
 func parseAPO(text string) (*Settings, error) {
@@ -506,7 +532,7 @@ func postEqualize(ctx context.Context, req equalizeRequest, form string) (*equal
 			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 		}
 		var result equalizeResult
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&result); err != nil {
 			return nil, fmt.Errorf("decode: %w", err)
 		}
 		return &result, nil

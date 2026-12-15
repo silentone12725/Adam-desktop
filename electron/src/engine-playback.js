@@ -59,6 +59,9 @@ import './engine/downloads-menu.js';
 import { buildTelemetrySection } from './engine/telemetry-ui.js';
 import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
+import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
+import { buildBackupSection } from './engine/backup-settings.js';
+import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -5731,6 +5734,28 @@ async function _eqSync() {
     } catch (e) { console.warn('[Adam EQ] could not apply:', e?.message); }
 }
 window._adamEqSync = _eqSync;
+window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+// Quick control (the EQ button in the nav bar): on = something is playing through an EQ; click bypasses it, or restores it.
+window._adamEqQuick = {
+    async refresh() {
+        try {
+            const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+            const anyEq = (st.manual?.bands || []).some(b => b.enabled) || st.mode === 'device' || st.enabled;
+            const on = st.mode !== 'bypass' && (st.bands || []).some(b => b.enabled);
+            window._adamEqQuickState = { available: !!anyEq, on };
+            window.dispatchEvent(new CustomEvent('adam-eq-state', { detail: window._adamEqQuickState }));
+        } catch (_) { /* engine not up yet */ }
+    },
+    async toggle() {
+        const on = window._adamEqQuickState?.on;
+        try {
+            await fetch(`${ENGINE}/api/v1/eq/active`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: on ? 'bypass' : 'restore' }) });
+        } catch (_) { /* the eq event refreshes the button either way */ }
+        this.refresh();
+    },
+};
+
+registerEqEvents();
 
 function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -6413,6 +6438,7 @@ async function setup() {
 
     _atmosRefresh();
     _eqSync();
+    window._adamEqQuick?.refresh();
     // Push saved cache config to engine now that it's up; also load quality pref.
     window.adamBridge?.getPrefs().then(p => {
         if (p['streaming-quality']) _streamingQuality = p['streaming-quality'];
@@ -6432,6 +6458,7 @@ async function setup() {
 
     // React to DRM state changes pushed over SSE (session lost, re-auth, lossless ready).
     // SSE events arrive as {meta:{id,generation,...}, payload:<DRMSnapshot>} — unwrap payload.
+    registerEqEvents(); // the engine's "eq" events (output change, preset edits) re-sync the EQ chain and the open section
     window._adamEngine?.on('drm', (msg) => {
         // Skip events that predate our last engine.snapshot — they are stale ring-buffer
         // replays whose state is already captured in the snapshot. Applying them would
@@ -9089,8 +9116,8 @@ window.adamGetQueueInfo = function () {
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:2px solid var(--adam-settings-accent) !important;
-                outline-offset:2px;
+                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
                 accent-color:var(--adam-settings-accent) !important;
@@ -9631,6 +9658,7 @@ window.adamGetQueueInfo = function () {
         });
         aqBody.appendChild(makeRow('Spatial Audio (Atmos)', atmosToggle,
             'Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it', false));
+        aqBody.appendChild(buildLayoutRow({ ENGINE, makeRow }));
 
         return { wrap, onLosslessChange: fn => { _onLosslessChange = fn; } };
     }
@@ -10460,7 +10488,9 @@ window.adamGetQueueInfo = function () {
     // After each await, stale callers (whose ID was superseded by a newer call)
     // bail out — preventing concurrent renders from appending duplicate sections.
     let _settingsGen = 0;
-    async function openSettings() {
+    let _settingsTab = 'account'; // the page that was open last, so a reopen (after sign-in, say) returns to it
+    async function openSettings(tab) {
+        if (typeof tab === 'string') _settingsTab = tab;
         const myGen = ++_settingsGen;
         const dlg = getDialog();
         dlg.innerHTML = '';
@@ -10547,31 +10577,41 @@ window.adamGetQueueInfo = function () {
         ]);
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
 
-        dlg.appendChild(buildAccountSection(drm, openSettings));
-        dlg.appendChild(identityWrap);
-        dlg.appendChild(_buildEngineStatusSection(drm));
-        dlg.appendChild(_buildDisplaySection(prefs));
-        dlg.appendChild(themeWrap);
+        // Each section is built once, then sorted onto its tab: the dialog shows one page at a time.
         const { wrap: audioWrap, onLosslessChange } = _buildAudioSection(prefs, drmSignedIn, drmAvailable);
-        dlg.appendChild(audioWrap);
-        dlg.appendChild(cacheWrap);
         const { wrap: dlWrap, applyLossless: applyDlLossless } = _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable);
-        dlg.appendChild(dlWrap);
         // Wire lossless toggle → downloads quality row.
         onLosslessChange(applyDlLossless);
-        dlg.appendChild(playbackWrap);
-        dlg.appendChild(_buildStartupSection().wrap);
-        dlg.appendChild(_buildShortcutsSection().wrap);
-        // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
-        // other desktops claim schemes from here.
-        if (window.adamBridge.platform !== 'win32') dlg.appendChild(_buildLinksSection().wrap);
-        dlg.appendChild(scrobbleWrap);
-        dlg.appendChild(historyWrap);
-        dlg.appendChild(libraryWrap);
         const privacyWrap = await buildTelemetrySection();
         if (myGen !== _settingsGen) { _restoreProxy(); return; }
-        dlg.appendChild(privacyWrap);
-        dlg.appendChild(buildDataSection());
+        const sections = {
+            account: buildAccountSection(drm, openSettings),
+            identity: identityWrap,
+            audio: audioWrap,
+            eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+            outputs: buildDevicesSection({ ENGINE }),
+            playback: playbackWrap,
+            display: _buildDisplaySection(prefs),
+            theme: themeWrap,
+            library: libraryWrap,
+            downloads: dlWrap,
+            cache: cacheWrap,
+            history: historyWrap,
+            scrobble: scrobbleWrap,
+            // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
+            // other desktops claim schemes from here.
+            links: window.adamBridge.platform !== 'win32' ? _buildLinksSection().wrap : null,
+            engine: _buildEngineStatusSection(drm),
+            startup: _buildStartupSection().wrap,
+            shortcuts: _buildShortcutsSection().wrap,
+            privacy: privacyWrap,
+            backup: buildBackupSection(),
+            data: buildDataSection(),
+        };
+        mountTabs(document, dlg, arrangeSections(sections), {
+            initial: _settingsTab,
+            onSelect: id => { _settingsTab = id; dlg.scrollTop = 0; },
+        });
     }
 
     // ── Settings cog + downloads button next to account row ───────────────

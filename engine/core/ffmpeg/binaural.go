@@ -104,11 +104,7 @@ func (b *BinauralSource) Stream(ctx context.Context, w io.Writer) error {
 // eqFilterChain returns a comma-separated FFmpeg filter fragment for the
 // currently saved AutoEQ settings, or "" if no EQ is configured.
 func eqFilterChain() string {
-	s, err := autoeq.LoadSettings()
-	if err != nil || s == nil {
-		return ""
-	}
-	return s.FFmpegChain()
+	return autoeq.Default.ActiveNow().FFmpegChain()
 }
 
 // appendEQ appends the EQ filter chain to an existing filter string.

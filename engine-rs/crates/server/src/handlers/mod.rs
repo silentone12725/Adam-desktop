@@ -69,10 +69,13 @@ pub fn go_num(v: f64) -> serde_json::Value {
     }
 }
 
-/// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
-/// never sends them to the Go engine. The EQ and spatial-audio routes of [`eq`].
+/// Routes only the Rust engine has. None now: the Go engine serves the EQ and spatial-audio routes of [`eq`] too.
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 25] = [
+pub(crate) const RUST_ONLY_ROUTES: [&str; 0] = [];
+
+/// Routes the differential-harness contract (`contract/routes.json`) has no sample request for yet (both engines serve them).
+#[cfg(test)]
+pub(crate) const NOT_IN_CONTRACT: [&str; 25] = [
     "GET /api/v1/eq",
     "PUT /api/v1/eq",
     "DELETE /api/v1/eq",
@@ -160,7 +163,7 @@ mod inventory_tests {
             .collect()
     }
 
-    /// The Rust server registers exactly the 69 API routes of the Go engine plus `/fonts/`, nothing else.
+    /// The Rust server registers exactly the 94 API routes of the Go engine plus `/fonts/`, nothing else.
     #[test]
     fn the_routes_are_the_go_inventory_exactly() {
         // The Rust-only routes are registered, and are exactly the ones set aside.
@@ -171,7 +174,7 @@ mod inventory_tests {
             assert!(mux.patterns().any(|q| q == p), "{p} is not registered");
         }
         let api = inventory("routes.json");
-        assert_eq!(api.len(), 69);
+        assert_eq!(api.len(), 94);
         let mut want = api.clone();
         want.extend(inventory("static-routes.json"));
         assert_eq!(registered(true), want);

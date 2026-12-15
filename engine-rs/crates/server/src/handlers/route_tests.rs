@@ -18,7 +18,7 @@ fn wired_routes() -> Vec<(String, String, String)> {
         .iter()
         .map(|r| {
             let (m, p) = (r["method"].as_str().expect("method"), r["path"].as_str().expect("path"));
-            let concrete = p.replace("{id}", "abc").replace("{n}", "3");
+            let concrete = p.replace("{id}", "abc").replace("{n}", "3").replace("{key}", "abc");
             (m.to_owned(), concrete, format!("{m} {p}"))
         })
         .collect()
@@ -35,7 +35,7 @@ fn app() -> App {
 fn every_documented_route_is_registered_with_its_method() {
     let a = app();
     let routes = wired_routes();
-    assert_eq!(routes.len(), 69);
+    assert_eq!(routes.len(), 94);
     for (method, path, pattern) in routes {
         match a.mux.lookup(&method, &path) {
             Match::Found { pattern: got, .. } => assert_eq!(got, pattern, "{method} {path}"),
@@ -61,7 +61,7 @@ fn every_registered_pattern_is_reached_by_a_sample_request() {
     let patterns: BTreeSet<String> = a.mux.patterns().map(str::to_owned).collect();
     for p in &patterns {
         let (method, path) = p.split_once(' ').unwrap_or(("GET", p.as_str()));
-        let mut path = path.replace("{id}", "abc").replace("{n}", "3");
+        let mut path = path.replace("{id}", "abc").replace("{n}", "3").replace("{key}", "abc");
         if path == "/fonts/" {
             path = "/fonts/x.woff2".into();
         }

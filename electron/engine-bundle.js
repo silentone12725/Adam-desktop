@@ -3305,7 +3305,7 @@ ${ALL_SVG} { opacity:0 !important; }
   var MINIMAL_LINE = "App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.";
   var FULL_LINE = "Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.";
   var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.";
-  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:2px solid #fc3c44;outline-offset:2px;border-radius:6px}";
+  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:1.5px solid rgba(255,255,255,0.45);outline-offset:1px;border-radius:6px}";
   function ensureFocusStyle() {
     if (document.getElementById("adam-telemetry-style")) return;
     const st = document.createElement("style");
@@ -4062,6 +4062,713 @@ ${ALL_SVG} { opacity:0 !important; }
     render();
     onChanged(state);
     return wrap;
+  }
+
+  // src/engine/settings-tabs.js
+  var SETTINGS_TABS = [
+    { id: "account", label: "Account", sections: ["account", "identity"] },
+    { id: "audio", label: "Audio", sections: ["audio", "eq", "outputs", "playback"] },
+    { id: "appearance", label: "Appearance", sections: ["display", "theme"] },
+    { id: "library", label: "Library & Storage", sections: ["library", "downloads", "cache", "history"] },
+    { id: "connections", label: "Connections", sections: ["scrobble", "links"] },
+    { id: "system", label: "System", sections: ["engine", "startup", "shortcuts", "privacy", "backup", "data"] }
+  ];
+  var FALLBACK_TAB = "system";
+  function arrangeSections(sections) {
+    const known = new Set(SETTINGS_TABS.flatMap((t2) => t2.sections));
+    const out = [];
+    for (const tab of SETTINGS_TABS) {
+      const keys = [...tab.sections];
+      if (tab.id === FALLBACK_TAB) keys.push(...Object.keys(sections).filter((k) => !known.has(k)));
+      const nodes = keys.map((k) => sections[k]).filter(Boolean);
+      if (nodes.length) out.push({ id: tab.id, label: tab.label, nodes });
+    }
+    return out;
+  }
+  function pickTab(pages, wanted) {
+    return pages.some((p) => p.id === wanted) ? wanted : pages[0]?.id;
+  }
+  function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
+    const bar = doc.createElement("div");
+    bar.setAttribute("role", "tablist");
+    bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;padding:10px 32px;background:rgba(18,18,20,0.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-bottom:0.5px solid rgba(255,255,255,0.08);";
+    const group = doc.createElement("div");
+    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;background:rgba(255,255,255,0.08);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.08);scrollbar-width:none;";
+    bar.appendChild(group);
+    const pane = doc.createElement("div");
+    pane.setAttribute("role", "tabpanel");
+    host.appendChild(bar);
+    host.appendChild(pane);
+    const buttons = /* @__PURE__ */ new Map();
+    const style = (btn, on) => {
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.tabIndex = on ? 0 : -1;
+      btn.style.cssText = FF + "flex-shrink:0;border:0;cursor:pointer;white-space:nowrap;border-radius:7px;padding:5px 13px;font-size:13px;font-weight:500;letter-spacing:-0.1px;line-height:1.25;transition:background .15s,color .15s;" + (on ? "background:#fc3c44;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.35);" : "background:transparent;color:rgba(255,255,255,0.72);");
+    };
+    let current = null;
+    const select = (id) => {
+      const page = pages.find((p) => p.id === id) || pages[0];
+      if (!page) return;
+      current = page.id;
+      for (const [pid, btn] of buttons) style(btn, pid === current);
+      while (pane.firstChild) pane.removeChild(pane.firstChild);
+      page.nodes.forEach((n, i) => {
+        n.style.marginTop = i === 0 ? "18px" : "28px";
+        pane.appendChild(n);
+      });
+      onSelect?.(current);
+    };
+    for (const p of pages) {
+      const btn = doc.createElement("button");
+      btn.setAttribute("role", "tab");
+      btn.textContent = p.label;
+      style(btn, false);
+      btn.onmouseenter = () => {
+        if (p.id !== current) btn.style.background = "rgba(255,255,255,0.1)";
+      };
+      btn.onmouseleave = () => {
+        if (p.id !== current) btn.style.background = "transparent";
+      };
+      btn.onclick = () => select(p.id);
+      btn.onkeydown = (e) => {
+        const i = pages.findIndex((x) => x.id === current);
+        const to = e.key === "ArrowRight" ? pages[(i + 1) % pages.length] : e.key === "ArrowLeft" ? pages[(i - 1 + pages.length) % pages.length] : null;
+        if (!to) return;
+        e.preventDefault();
+        select(to.id);
+        buttons.get(to.id)?.focus?.();
+      };
+      buttons.set(p.id, btn);
+      group.appendChild(btn);
+    }
+    select(pickTab(pages, initial));
+    return select;
+  }
+
+  // src/engine/backup-settings.js
+  function buildBackupSection(bridge = window.adamBridge) {
+    const { wrap, body } = makeSection("Backup");
+    const msg = document.createElement("div");
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:8px 0 4px;color:rgba(255,255,255,0.45);";
+    const say = (t2, bad) => {
+      msg.textContent = t2;
+      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+    };
+    const save = makeBtn("Back up\u2026");
+    save.onclick = async () => {
+      try {
+        const text = await bridge.settingsBackup();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        a.download = `adam-settings-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+        say("Backup saved. It holds no sign-in or tokens.");
+      } catch (e) {
+        say("Backup failed: " + (e?.message || e), true);
+      }
+    };
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.style.display = "none";
+    const restore = makeBtn("Restore\u2026");
+    restore.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files?.[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        const r = await bridge.settingsRestore(await f.text());
+        say(r.ok ? "Restored. Adam is restarting\u2026" : r.error, !r.ok);
+      } catch (e) {
+        say("Restore failed: " + (e?.message || e), true);
+      }
+    };
+    const both = document.createElement("div");
+    both.style.cssText = "display:flex;gap:8px;";
+    both.append(save, restore, file);
+    body.appendChild(makeRow("Settings file", both, "Preferences, theme, the manual equalizer and your output presets. Not your sign-in, tokens or caches", true));
+    body.appendChild(msg);
+    return wrap;
+  }
+
+  // src/engine/eq-curve.js
+  function coeffs(b, sr) {
+    const A = Math.pow(10, b.gain / 40), w0 = 2 * Math.PI * b.freq / sr, cos = Math.cos(w0), sin = Math.sin(w0);
+    if (b.type === "LSC" || b.type === "HSC") {
+      const al2 = sin / 2 * Math.SQRT2, t2 = 2 * Math.sqrt(A) * al2;
+      if (b.type === "LSC") {
+        return [
+          A * (A + 1 - (A - 1) * cos + t2),
+          2 * A * (A - 1 - (A + 1) * cos),
+          A * (A + 1 - (A - 1) * cos - t2),
+          A + 1 + (A - 1) * cos + t2,
+          -2 * (A - 1 + (A + 1) * cos),
+          A + 1 + (A - 1) * cos - t2
+        ];
+      }
+      return [
+        A * (A + 1 + (A - 1) * cos + t2),
+        -2 * A * (A - 1 + (A + 1) * cos),
+        A * (A + 1 + (A - 1) * cos - t2),
+        A + 1 - (A - 1) * cos + t2,
+        2 * (A - 1 - (A + 1) * cos),
+        A + 1 - (A - 1) * cos - t2
+      ];
+    }
+    const al = sin / (2 * b.q);
+    return [1 + al * A, -2 * cos, 1 - al * A, 1 + al / A, -2 * cos, 1 - al / A];
+  }
+  function magDb(c, f, sr) {
+    const w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    const nr = c[0] + c[1] * c1 + c[2] * c2, ni = -(c[1] * s1 + c[2] * s2);
+    const dr = c[3] + c[4] * c1 + c[5] * c2, di = -(c[4] * s1 + c[5] * s2);
+    return 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+  }
+  function isOff(settings) {
+    return !(settings?.bands || []).some((b) => b.enabled && b.freq > 0 && b.q > 0);
+  }
+  function responseDb(settings, freqs, sr = 48e3) {
+    if (isOff(settings)) return freqs.map(() => 0);
+    const cs = settings.bands.filter((b) => b.enabled && b.freq > 0 && b.q > 0 && b.freq < sr / 2).map((b) => coeffs(b, sr));
+    return freqs.map((f) => (settings.preamp || 0) + cs.reduce((db, c) => db + magDb(c, f, sr), 0));
+  }
+  function logFreqs(n = 160, lo = 20, hi = 2e4) {
+    return Array.from({ length: n }, (_, i) => lo * Math.pow(hi / lo, i / (n - 1)));
+  }
+
+  // src/engine/eq-settings.js
+  function summarizeEq(s) {
+    const on = (s?.bands || []).filter((b) => b.enabled);
+    if (!on.length) return "Off";
+    const pre = s.preamp ? `, preamp ${s.preamp > 0 ? "+" : ""}${(+s.preamp).toFixed(1)} dB` : "";
+    return `${on.length} band${on.length === 1 ? "" : "s"}${pre}`;
+  }
+  function targetNames(t2) {
+    const list = Array.isArray(t2) ? t2 : t2?.targets || [];
+    return list.map((x) => typeof x === "string" ? x : x?.name || x?.label).filter(Boolean);
+  }
+  var PINK = "#fc3c44";
+  var eqEditor = {
+    target: "manual",
+    subs: /* @__PURE__ */ new Set(),
+    set(t2) {
+      this.target = t2 || "manual";
+      this.emit("target");
+    },
+    emit(why) {
+      for (const f of [...this.subs]) {
+        try {
+          f(why);
+        } catch (_) {
+        }
+      }
+    }
+  };
+  var _eqEventsWired = false;
+  function registerEqEvents(engine = window._adamEngine, sync = () => window._adamEqSync?.()) {
+    if (_eqEventsWired || !engine?.on) return;
+    _eqEventsWired = true;
+    engine.on("eq", () => {
+      sync();
+      window._adamEqQuick?.refresh?.();
+      eqEditor.emit("event");
+    });
+  }
+  var q = (target) => target === "manual" ? "" : `?device=${encodeURIComponent(target)}`;
+  var EMPTY = { preamp: 0, bands: [] };
+  function numInput(value, step, w) {
+    const i = document.createElement("input");
+    i.type = "number";
+    i.value = value;
+    i.step = step;
+    i.style.cssText = FF + `width:${w}px;padding:4px 6px;border-radius:6px;font-size:12px;box-sizing:border-box;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);`;
+    return i;
+  }
+  function buildEqSection({ ENGINE: ENGINE2, onChange = () => {
+  }, fetchFn = fetch }) {
+    const { wrap, body } = makeSection("Equalizer (AutoEQ)");
+    const api = async (path, init) => {
+      const r = await fetchFn(`${ENGINE2}/api/v1/eq${path}`, init);
+      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      return r;
+    };
+    const json = (method, obj) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+    let st = null;
+    let edit = { ...EMPTY };
+    let deviceName = "";
+    const header = document.createElement("div");
+    header.style.cssText = FF + "display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgba(255,255,255,0.55);";
+    const status = document.createElement("div");
+    status.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.7);text-align:right;";
+    const msg = document.createElement("div");
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
+    const note = (text, bad) => {
+      msg.textContent = text;
+      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+    };
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 260;
+    canvas.style.cssText = "width:100%;height:130px;display:block;border-radius:8px;background:rgba(0,0,0,0.25);";
+    const caption = document.createElement("div");
+    caption.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);padding:4px 0 10px;line-height:1.5;";
+    function draw() {
+      const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+      g.clearRect(0, 0, W, H);
+      const x = (f) => W * Math.log(f / 20) / Math.log(1e3), y = (db2) => H / 2 - db2 / 12 * (H / 2 - 12);
+      g.strokeStyle = "rgba(255,255,255,0.1)";
+      g.fillStyle = "rgba(255,255,255,0.35)";
+      g.font = "20px system-ui";
+      g.lineWidth = 1;
+      for (const f of [50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4]) {
+        g.beginPath();
+        g.moveTo(x(f), 0);
+        g.lineTo(x(f), H);
+        g.stroke();
+        g.fillText(f >= 1e3 ? f / 1e3 + "k" : String(f), x(f) + 3, H - 6);
+      }
+      for (const d of [-12, -6, 0, 6, 12]) {
+        g.beginPath();
+        g.moveTo(0, y(d));
+        g.lineTo(W, y(d));
+        g.stroke();
+      }
+      const sr = window._adamSampleRate?.() || 48e3, fs = logFreqs(200);
+      const db = responseDb(edit, fs, sr);
+      g.strokeStyle = PINK;
+      g.lineWidth = 3;
+      g.beginPath();
+      fs.forEach((f, i) => {
+        const yy = Math.max(2, Math.min(H - 2, y(db[i])));
+        i ? g.lineTo(x(f), yy) : g.moveTo(x(f), yy);
+      });
+      g.stroke();
+      const lines = [];
+      const t2 = eqEditor.target;
+      lines.push(t2 === "manual" ? "Manual EQ" : `Device: ${deviceName || t2}`);
+      if (st && (t2 === "manual" && st.mode !== "manual" || t2 !== "manual" && !(st.mode === "device" && st.device === t2))) lines.push("Not playing on this output");
+      if (isOff(edit)) lines.push("Off");
+      lines.push("Lossless uses a 10-band approximation" + (window._adamSampleRate?.() ? "" : "; drawn at 48 kHz"));
+      caption.textContent = lines.join(" \xB7 ");
+    }
+    const bandsBox = document.createElement("div");
+    bandsBox.style.cssText = "padding:0 0 10px;display:flex;flex-direction:column;gap:6px;";
+    let saveTimer = null;
+    function scheduleSave() {
+      draw();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try {
+          await api(q(eqEditor.target), json("PUT", { preamp: +edit.preamp || 0, bands: edit.bands }));
+          note("Saved" + (st && !playsTarget() ? ". Not playing on this output" : "."));
+        } catch (e) {
+          note(e.message, true);
+        }
+      }, 350);
+    }
+    const playsTarget = () => eqEditor.target === "manual" ? st?.mode === "manual" : st?.mode === "device" && st?.device === eqEditor.target;
+    function renderBands() {
+      bandsBox.textContent = "";
+      const pre = document.createElement("div");
+      pre.style.cssText = "display:flex;align-items:center;gap:8px;" + FF + "font-size:12px;color:rgba(255,255,255,0.6);";
+      const pi = numInput(edit.preamp ?? 0, "0.1", 70);
+      pi.oninput = () => {
+        edit.preamp = parseFloat(pi.value) || 0;
+        scheduleSave();
+      };
+      pre.append("Preamp", pi, "dB");
+      bandsBox.appendChild(pre);
+      edit.bands.forEach((b, i) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+        const on = document.createElement("input");
+        on.type = "checkbox";
+        on.checked = !!b.enabled;
+        on.onchange = () => {
+          b.enabled = on.checked;
+          scheduleSave();
+        };
+        const ty = document.createElement("select");
+        ty.style.cssText = FF + "padding:4px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);";
+        for (const t2 of ["PK", "LSC", "HSC"]) {
+          const o = document.createElement("option");
+          o.value = o.textContent = t2;
+          ty.appendChild(o);
+        }
+        ty.value = b.type;
+        ty.onchange = () => {
+          b.type = ty.value;
+          scheduleSave();
+        };
+        const mk = (key, step, w, unit) => {
+          const inp = numInput(b[key], step, w);
+          inp.oninput = () => {
+            const v = parseFloat(inp.value);
+            if (Number.isFinite(v)) {
+              b[key] = v;
+              scheduleSave();
+            }
+          };
+          const l = document.createElement("span");
+          l.textContent = unit;
+          l.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);";
+          return [inp, l];
+        };
+        const rm = makeBtn("Remove");
+        rm.onclick = () => {
+          edit.bands.splice(i, 1);
+          renderBands();
+          scheduleSave();
+        };
+        row.append(on, ty, ...mk("freq", "1", 74, "Hz"), ...mk("gain", "0.1", 62, "dB"), ...mk("q", "0.05", 58, "Q"), rm);
+        bandsBox.appendChild(row);
+      });
+      const add = makeBtn("Add band");
+      add.onclick = () => {
+        if (edit.bands.length >= 64) {
+          note("At most 64 bands.", true);
+          return;
+        }
+        edit.bands.push({ type: "PK", freq: 1e3, gain: 0, q: 1, enabled: true });
+        renderBands();
+        scheduleSave();
+      };
+      bandsBox.appendChild(add);
+    }
+    const resetBtn = makeBtn("Reset");
+    resetBtn.onclick = async () => {
+      try {
+        await api(q(eqEditor.target), { method: "DELETE" });
+        await load();
+        onChange();
+        note("Equalizer turned off.");
+      } catch (e) {
+        note(e.message, true);
+      }
+    };
+    const backBtn = makeBtn("Back to this output");
+    backBtn.onclick = () => eqEditor.set(st?.mode === "device" ? st.device : "manual");
+    async function load() {
+      try {
+        st = await (await api("")).json();
+      } catch (_) {
+        status.textContent = "Unavailable";
+        return;
+      }
+      const t2 = eqEditor.target;
+      if (t2 === "manual") {
+        edit = JSON.parse(JSON.stringify(st.manual || EMPTY));
+        deviceName = "";
+      } else {
+        const d = await (await api(`/devices/${encodeURIComponent(t2)}`)).json();
+        edit = JSON.parse(JSON.stringify(d.settings || EMPTY));
+        deviceName = d.alias || "";
+      }
+      edit.bands = edit.bands || [];
+      header.textContent = t2 === "manual" ? "Editing: Manual EQ" : `Editing: ${deviceName || "device preset"}`;
+      header.appendChild(backBtn);
+      backBtn.style.display = t2 === "manual" && st.mode !== "device" || st.mode === "device" && st.device === t2 ? "none" : "";
+      status.textContent = summarizeEq(st) + (st.mode === "bypass" ? " (bypassed)" : st.mode === "device" ? " (device)" : "");
+      resetBtn.style.opacity = "1";
+      renderBands();
+      draw();
+    }
+    eqEditor.subs.add((why) => {
+      if (wrap.isConnected) {
+        if (why !== "event" || true) load();
+      }
+    });
+    const top = document.createElement("div");
+    top.style.cssText = "display:flex;align-items:center;gap:10px;";
+    top.append(status, resetBtn);
+    body.appendChild(makeRow("Current equalizer", top, "One correction for every sound: lossless, AAC, Atmos and music-video audio", false));
+    body.appendChild(header);
+    body.appendChild(canvas);
+    body.appendChild(caption);
+    body.appendChild(bandsBox);
+    const searchWrap = document.createElement("div");
+    searchWrap.style.cssText = "padding:4px 0 10px;";
+    const search = makeInput("search", "Find your headphones (for example \u201CHD 650\u201D)");
+    search.style.marginTop = "0";
+    const targetSel = document.createElement("select");
+    targetSel.style.cssText = FF + "margin-top:8px;width:100%;padding:7px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
+    const def = document.createElement("option");
+    def.value = "";
+    def.textContent = "Target curve: default for the headphone type";
+    targetSel.appendChild(def);
+    const results = document.createElement("div");
+    results.style.cssText = "margin-top:8px;display:flex;flex-direction:column;";
+    searchWrap.append(search, targetSel, results);
+    body.appendChild(searchWrap);
+    let loadedTargets = false;
+    const loadTargets = async () => {
+      if (loadedTargets) return;
+      loadedTargets = true;
+      try {
+        for (const n of targetNames(await (await api("/targets")).json())) {
+          const o = document.createElement("option");
+          o.value = n;
+          o.textContent = `Target curve: ${n}`;
+          targetSel.appendChild(o);
+        }
+      } catch (_) {
+      }
+    };
+    const applyModel = async (m, btn) => {
+      btn.disabled = true;
+      btn.textContent = "Applying\u2026";
+      try {
+        await api(`/apply${q(eqEditor.target)}`, json("POST", { name: m.name, source: m.source, form: m.form || "over-ear", rig: m.rig || "", target: targetSel.value }));
+        await load();
+        onChange();
+        note(`Applied the correction for ${m.name}.` + (playsTarget() ? "" : " Not playing on this output."));
+      } catch (e) {
+        note("Could not apply: " + e.message, true);
+      }
+      btn.disabled = false;
+      btn.textContent = "Apply";
+    };
+    let seq = 0, timer = null;
+    const runSearch = async () => {
+      const mine = ++seq, qy = search.value.trim();
+      results.textContent = "";
+      if (qy.length < 2) {
+        note("");
+        return;
+      }
+      note("Searching\u2026");
+      try {
+        const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=8`)).json();
+        if (mine !== seq) return;
+        note(d.total ? `${d.total} match${d.total === 1 ? "" : "es"}${d.total > d.models.length ? ", showing the first " + d.models.length : ""}` : "No headphones found.");
+        for (const m of d.models) {
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+          const lbl = document.createElement("div");
+          lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+          lbl.textContent = m.name;
+          const sub = document.createElement("div");
+          sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.36);";
+          sub.textContent = [m.source, m.rig, m.form].filter(Boolean).join(" \xB7 ");
+          lbl.appendChild(sub);
+          const ap = makeBtn("Apply");
+          ap.style.background = PINK;
+          ap.style.color = "#fff";
+          ap.onmouseenter = ap.onmouseleave = null;
+          ap.onclick = () => applyModel(m, ap);
+          row.append(lbl, ap);
+          results.appendChild(row);
+        }
+      } catch (e) {
+        if (mine === seq) note("Search failed: " + e.message, true);
+      }
+    };
+    search.oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(runSearch, 300);
+    };
+    search.onfocus = loadTargets;
+    body.appendChild(msg);
+    const io = document.createElement("div");
+    io.style.cssText = "display:flex;gap:8px;";
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = ".txt,text/plain";
+    file.style.display = "none";
+    const imp = makeBtn("Import\u2026");
+    imp.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files?.[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        await api(`/import${q(eqEditor.target)}`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: await f.text() });
+        await load();
+        onChange();
+        note("Imported " + f.name + ".");
+      } catch (e) {
+        note("Import failed: " + e.message, true);
+      }
+    };
+    const exp = makeBtn("Export");
+    exp.onclick = async () => {
+      try {
+        const r = await api(`/export${q(eqEditor.target)}`);
+        const blob = await r.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `adam-eq-${eqEditor.target === "manual" ? "manual" : "device"}.txt`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+      } catch (e) {
+        note("Export failed: " + e.message, true);
+      }
+    };
+    io.append(imp, exp, file);
+    body.appendChild(makeRow("EqualizerAPO file", io, "The same text format EasyEffects, Equalizer APO and AutoEq itself use", true));
+    load();
+    return wrap;
+  }
+  function buildDevicesSection({ ENGINE: ENGINE2, bridge = window.adamBridge, fetchFn = fetch }) {
+    const { wrap, body } = makeSection("Output presets");
+    const api = (path, init) => fetchFn(`${ENGINE2}/api/v1/eq${path}`, init).then(async (r) => {
+      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      return r;
+    });
+    const json = (method, obj) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+    const msg = document.createElement("div");
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
+    const say = (t2, bad) => {
+      msg.textContent = t2;
+      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+    };
+    const list = document.createElement("div");
+    const sel = document.createElement("select");
+    sel.style.cssText = FF + "padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
+    for (const [v, l] of [["off", "EQ off"], ["manual", "Use my manual EQ"]]) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = l;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => api("/output-settings", json("PUT", { fallback: sel.value })).catch((e) => say(e.message, true));
+    let toggle = null;
+    async function render() {
+      let view;
+      try {
+        view = await (await api("/devices")).json();
+      } catch (_) {
+        list.textContent = "Unavailable";
+        return;
+      }
+      const outs = await bridge?.audioOutputs?.().catch(() => []) || [];
+      sel.value = view.fallback;
+      if (toggle) toggle._cb.checked = !!view.enabled;
+      list.textContent = "";
+      const rows = /* @__PURE__ */ new Map();
+      for (const o of outs) rows.set(o.key, { key: o.key, name: o.name, bluetooth: o.bluetooth, here: true, isDefault: o.isDefault });
+      for (const [key, d] of Object.entries(view.devices || {})) {
+        const r = rows.get(key) || { key, name: d.name || key, here: false };
+        rows.set(key, { ...r, dev: d });
+      }
+      if (!rows.size) {
+        list.textContent = "No audio outputs found.";
+        list.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.4);padding:6px 0;";
+      }
+      for (const r of rows.values()) {
+        const d = r.dev;
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;";
+        const lbl = document.createElement("div");
+        lbl.style.cssText = FF + "flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+        lbl.textContent = (r.here ? r.isDefault ? "\u25CF " : "\u25CB " : "") + (d?.alias || r.name);
+        const sub = document.createElement("div");
+        sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.4);";
+        const preset = d?.settings ? d.preset?.model || "Custom" : "None";
+        sub.textContent = `${r.bluetooth ? "Bluetooth" : "Wired"} \xB7 ${preset}${r.here ? "" : " \xB7 not connected"}${r.isDefault ? " \xB7 in use" : ""}`;
+        lbl.appendChild(sub);
+        const setup2 = makeBtn("Set up\u2026");
+        setup2.onclick = () => {
+          eqEditor.set(r.key);
+          say(`Editing ${d?.alias || r.name}: pick headphones or edit bands in the Equalizer above.`);
+        };
+        const rename = makeBtn("Rename");
+        rename.onclick = () => {
+          const inp = makeInput("text", "Name");
+          inp.value = d?.alias || "";
+          inp.style.cssText += "width:150px;margin:0;";
+          lbl.replaceChildren(inp);
+          inp.focus();
+          const done = async () => {
+            try {
+              await api(`/devices/${encodeURIComponent(r.key)}/alias`, json("PUT", { alias: inp.value }));
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          inp.onkeydown = (e) => {
+            if (e.key === "Enter") done();
+            else if (e.key === "Escape") render();
+          };
+          inp.onblur = done;
+        };
+        row.append(lbl, setup2, rename);
+        if (d?.settings) {
+          const rm = makeBtn("Remove preset");
+          rm.onclick = async () => {
+            try {
+              await api(`/devices/${encodeURIComponent(r.key)}`, { method: "DELETE" });
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          row.appendChild(rm);
+        } else {
+          const cp = makeBtn("Copy my manual EQ");
+          cp.onclick = async () => {
+            try {
+              const m = (await (await api("")).json()).manual || { preamp: 0, bands: [] };
+              if (isOff(m)) {
+                say("Your manual EQ has no enabled bands to copy.", true);
+                return;
+              }
+              await api(`/devices/${encodeURIComponent(r.key)}`, json("PUT", m));
+              say("Copied.");
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          row.appendChild(cp);
+        }
+        list.appendChild(row);
+      }
+    }
+    toggle = _adamIOSToggle(false, (on) => api("/output-settings", json("PUT", { enabled: on })).then(() => say(on ? "Presets follow the output." : "Presets are off: the manual EQ plays.")).catch((e) => say(e.message, true)));
+    body.appendChild(makeRow("Change EQ with the output", toggle, "When the system output changes, the EQ follows that output\u2019s preset", false));
+    body.appendChild(makeRow("Outputs without a preset", sel, "What plays on an output you have not set up", false));
+    const note = document.createElement("div");
+    note.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);line-height:1.5;padding:8px 0;";
+    note.textContent = "Device presets follow the system default output; per-app routing set in the OS is not detected.";
+    body.append(note, msg, list);
+    eqEditor.subs.add(() => {
+      if (wrap.isConnected) render();
+    });
+    render();
+    return wrap;
+  }
+  function buildLayoutRow({ ENGINE: ENGINE2, makeRow: makeRow2, fetchFn = fetch }) {
+    const sel = document.createElement("select");
+    sel.style.cssText = FF + "padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
+    const row = makeRow2("Spatial output", sel, "Headphones, or a speaker layout for a receiver or speakers. Applies to the next track", false);
+    row.style.display = "none";
+    fetchFn(`${ENGINE2}/api/v1/spatial`).then((r) => r.json()).then((s) => {
+      if (!s?.cavern) return;
+      for (const l of s.layouts || []) {
+        const o = document.createElement("option");
+        o.value = l.name;
+        o.textContent = l.name === "binaural" ? "Headphones (binaural)" : `${l.name} speakers (${l.channels} channels)`;
+        sel.appendChild(o);
+      }
+      sel.value = s.layout;
+      row.style.display = "";
+    }).catch(() => {
+    });
+    sel.onchange = () => fetchFn(`${ENGINE2}/api/v1/spatial`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ layout: sel.value })
+    }).catch(() => {
+    });
+    return row;
   }
 
   // src/engine-playback.js
@@ -9179,6 +9886,28 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   window._adamEqSync = _eqSync;
+  window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+  window._adamEqQuick = {
+    async refresh() {
+      try {
+        const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+        const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
+        const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
+        window._adamEqQuickState = { available: !!anyEq, on };
+        window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
+      } catch (_) {
+      }
+    },
+    async toggle() {
+      const on = window._adamEqQuickState?.on;
+      try {
+        await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
+      } catch (_) {
+      }
+      this.refresh();
+    }
+  };
+  registerEqEvents();
   function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
     if (_audioGain) return true;
@@ -9833,6 +10562,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     _atmosRefresh();
     _eqSync();
+    window._adamEqQuick?.refresh();
     window.adamBridge?.getPrefs().then((p) => {
       if (p["streaming-quality"]) _streamingQuality = p["streaming-quality"];
       if (p["lossless-enabled"] === false) _streamingQuality = "high-quality";
@@ -9847,6 +10577,7 @@ ${ALL_SVG} { opacity:0 !important; }
         });
     }).catch(() => {
     });
+    registerEqEvents();
     window._adamEngine?.on("drm", (msg) => {
       const eventId = msg?.meta?.id ?? Infinity;
       if (eventId <= _snapshotEventId) {
@@ -12054,8 +12785,8 @@ ${ALL_SVG} { opacity:0 !important; }
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:2px solid var(--adam-settings-accent) !important;
-                outline-offset:2px;
+                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
                 accent-color:var(--adam-settings-accent) !important;
@@ -12645,6 +13376,7 @@ ${ALL_SVG} { opacity:0 !important; }
         "Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it",
         false
       ));
+      aqBody.appendChild(buildLayoutRow({ ENGINE, makeRow }));
       return { wrap, onLosslessChange: (fn) => {
         _onLosslessChange = fn;
       } };
@@ -13535,7 +14267,9 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     setTimeout(_warmSettingsCache, 600);
     let _settingsGen = 0;
-    async function openSettings() {
+    let _settingsTab = "account";
+    async function openSettings(tab) {
+      if (typeof tab === "string") _settingsTab = tab;
       const myGen = ++_settingsGen;
       const dlg = getDialog();
       dlg.innerHTML = "";
@@ -13615,31 +14349,45 @@ ${ALL_SVG} { opacity:0 !important; }
         _restoreProxy();
         return;
       }
-      dlg.appendChild(buildAccountSection(drm, openSettings));
-      dlg.appendChild(identityWrap);
-      dlg.appendChild(_buildEngineStatusSection(drm));
-      dlg.appendChild(_buildDisplaySection(prefs));
-      dlg.appendChild(themeWrap);
       const { wrap: audioWrap, onLosslessChange } = _buildAudioSection(prefs, drmSignedIn, drmAvailable);
-      dlg.appendChild(audioWrap);
-      dlg.appendChild(cacheWrap);
       const { wrap: dlWrap, applyLossless: applyDlLossless } = _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable);
-      dlg.appendChild(dlWrap);
       onLosslessChange(applyDlLossless);
-      dlg.appendChild(playbackWrap);
-      dlg.appendChild(_buildStartupSection().wrap);
-      dlg.appendChild(_buildShortcutsSection().wrap);
-      if (window.adamBridge.platform !== "win32") dlg.appendChild(_buildLinksSection().wrap);
-      dlg.appendChild(scrobbleWrap);
-      dlg.appendChild(historyWrap);
-      dlg.appendChild(libraryWrap);
       const privacyWrap = await buildTelemetrySection();
       if (myGen !== _settingsGen) {
         _restoreProxy();
         return;
       }
-      dlg.appendChild(privacyWrap);
-      dlg.appendChild(buildDataSection());
+      const sections = {
+        account: buildAccountSection(drm, openSettings),
+        identity: identityWrap,
+        audio: audioWrap,
+        eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+        outputs: buildDevicesSection({ ENGINE }),
+        playback: playbackWrap,
+        display: _buildDisplaySection(prefs),
+        theme: themeWrap,
+        library: libraryWrap,
+        downloads: dlWrap,
+        cache: cacheWrap,
+        history: historyWrap,
+        scrobble: scrobbleWrap,
+        // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
+        // other desktops claim schemes from here.
+        links: window.adamBridge.platform !== "win32" ? _buildLinksSection().wrap : null,
+        engine: _buildEngineStatusSection(drm),
+        startup: _buildStartupSection().wrap,
+        shortcuts: _buildShortcutsSection().wrap,
+        privacy: privacyWrap,
+        backup: buildBackupSection(),
+        data: buildDataSection()
+      };
+      mountTabs(document, dlg, arrangeSections(sections), {
+        initial: _settingsTab,
+        onSelect: (id) => {
+          _settingsTab = id;
+          dlg.scrollTop = 0;
+        }
+      });
     }
     const COG_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:17%"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.05-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.03-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`;
     const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:19%"><path d="M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z"/></svg>`;

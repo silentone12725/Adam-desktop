@@ -54,6 +54,9 @@ const minimalSaveDat = "2\n0\n-30\nFalse\n0\n30\nFalse\n0\n10\n7\n10\nTrue\n"
 // It checks $ADAM_CAVERN first, then PATH.
 func IsAvailable() bool { return cavernBinary() != "" }
 
+// Binary is the path of the CavernPipeServer in use, or "".
+func Binary() string { return cavernBinary() }
+
 // cavernBinary returns the path to the CavernPipeServer binary.
 func cavernBinary() string {
 	if runtime.GOOS == "windows" {
@@ -62,8 +65,10 @@ func cavernBinary() string {
 	if env := os.Getenv("ADAM_CAVERN"); env != "" {
 		return env
 	}
-	p, _ := exec.LookPath("CavernPipeServer")
-	return p
+	if p, err := exec.LookPath("CavernPipeServer"); err == nil {
+		return p
+	}
+	return installed() // the server the engine built itself
 }
 
 // EnsureHRTF writes the minimal Save.dat if it is absent or if
@@ -98,12 +103,19 @@ func EnsureHRTF() error {
 // spawns CavernPipeServer, streams the EC-3 through the Unix socket, and writes
 // the resulting float32 PCM as a streaming WAV to w.
 type CavernSource struct {
-	inner pipeline.Source
+	inner  pipeline.Source
+	layout Layout
+}
+
+// WithLayout renders to a layout other than headphones.
+func (c *CavernSource) WithLayout(l Layout) *CavernSource {
+	c.layout = l
+	return c
 }
 
 // NewCavernSource returns a CavernSource that wraps inner.
 func NewCavernSource(inner pipeline.Source) *CavernSource {
-	return &CavernSource{inner: inner}
+	return &CavernSource{inner: inner, layout: Binaural}
 }
 
 // Stream implements pipeline.Source.
@@ -137,7 +149,7 @@ func (c *CavernSource) Stream(ctx context.Context, w io.Writer) error {
 	if err := os.MkdirAll(filepath.Join(cfgDir, "Cavern"), 0o700); err != nil {
 		return fmt.Errorf("cavern: config folder: %w", err)
 	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "Cavern", saveDatFile), []byte(minimalSaveDat), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfgDir, "Cavern", saveDatFile), []byte(c.layout.SaveDat()), 0o600); err != nil {
 		return fmt.Errorf("cavern: write Save.dat: %w", err)
 	}
 	cmd.Env = append(os.Environ(), "TMPDIR="+runDir, "XDG_CONFIG_HOME="+cfgDir)
@@ -173,16 +185,17 @@ func (c *CavernSource) Stream(ctx context.Context, w io.Writer) error {
 
 	// Send 8-byte handshake: BitDepth=32 | mandatoryFrames=1 | OutputChannels=2 (LE uint16) | UpdateRate=1024 (LE int32)
 	var hdr [8]byte
-	hdr[0] = 32                                   // BitDepth
-	hdr[1] = 1                                    // mandatoryFrames
-	binary.LittleEndian.PutUint16(hdr[2:4], 2)    // OutputChannels
-	binary.LittleEndian.PutUint32(hdr[4:8], 1024) // UpdateRate
+	frames, rate := c.layout.handshake()
+	hdr[0] = 32                                                          // BitDepth
+	hdr[1] = frames                                                      // mandatoryFrames
+	binary.LittleEndian.PutUint16(hdr[2:4], uint16(c.layout.Channels())) // OutputChannels
+	binary.LittleEndian.PutUint32(hdr[4:8], rate)                        // UpdateRate
 	if _, err := conn.Write(hdr[:]); err != nil {
 		return fmt.Errorf("cavern: send header: %w", err)
 	}
 
 	// Write streaming WAV header to the HTTP writer.
-	if err := writeStreamingWAVHeader(w); err != nil {
+	if err := writeWAVHeaderFor(w, c.layout); err != nil {
 		return fmt.Errorf("cavern: write WAV header: %w", err)
 	}
 

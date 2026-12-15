@@ -126,6 +126,8 @@ type appleMusicProvider struct {
 	deviceHLS    bool // ask the device library for the master playlist of hi-res lossless tracks
 	deviceHLSAll bool // ... of every lossless track
 
+	spatial SpatialRenderer // nil = Atmos stays EC-3
+
 	openMaster func(context.Context, string) (*hls.Master, error) // hls.OpenMaster; replaced in tests
 }
 
@@ -227,6 +229,31 @@ func (p *appleMusicProvider) openSong(ctx context.Context, req media.OpenRequest
 	}
 
 	br, ch, mimeType := audioFormatFields(codec, sr)
+	trackCodec, spatialLabel := codec, ""
+	if codec == pipeline.CodecAtmos && p.spatial != nil {
+		// An Atmos track is rendered when a renderer exists: Cavern gives lossless PCM (a streaming WAV), FFmpeg gives AAC,
+		// which the AAC path then plays as any other. With neither it stays EC-3.
+		if kind, ok := p.spatial.Kind(); ok {
+			renderer, inner := p.spatial, trackOpen
+			spatialLabel, ch = kind.Label, kind.Channels
+			if kind.Lossy {
+				trackCodec, br, _, mimeType = pipeline.CodecAAC, 256_000, 0, `audio/mp4; codecs="mp4a.40.2"`
+			} else {
+				br, mimeType, bd = 48000*ch*32, "audio/wav", 32
+			}
+			trackOpen = func(ctx context.Context) (*pipeline.Stream, error) {
+				st, err := inner(ctx)
+				if err != nil {
+					return nil, err
+				}
+				st.Source = renderer.Wrap(kind, st.Source)
+				if kind.Lossy {
+					st.Codec = pipeline.CodecAAC
+				}
+				return st, nil
+			}
+		}
+	}
 	return &media.Session{
 		Kind: "song",
 		Metadata: media.Metadata{
@@ -239,7 +266,8 @@ func (p *appleMusicProvider) openSong(ctx context.Context, req media.OpenRequest
 		},
 		Tracks: []media.Track{{
 			Kind:          pipeline.KindAudio,
-			Codec:         codec,
+			Codec:         trackCodec,
+			SpatialAudio:  spatialLabel,
 			SampleRate:    sr,
 			BitDepth:      bd,
 			BitRate:       br,

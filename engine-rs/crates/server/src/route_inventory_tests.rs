@@ -39,7 +39,7 @@ fn the_registered_routes_are_the_contract_exactly() {
     assert_eq!(rows.iter().filter(|r| r["class"] == "static").count(), 1);
     let got: BTreeSet<String> = mux(true)
         .patterns()
-        .filter(|p| !crate::handlers::RUST_ONLY_ROUTES.contains(p))
+        .filter(|p| !crate::handlers::NOT_IN_CONTRACT.contains(p))
         .map(str::to_owned)
         .collect();
     assert_eq!(got, want);
@@ -52,7 +52,7 @@ fn the_registered_routes_are_the_contract_exactly() {
     assert_eq!(
         mux(false)
             .patterns()
-            .filter(|p| !crate::handlers::RUST_ONLY_ROUTES.contains(p))
+            .filter(|p| !crate::handlers::NOT_IN_CONTRACT.contains(p))
             .map(str::to_owned)
             .collect::<BTreeSet<_>>(),
         api

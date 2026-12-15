@@ -7,10 +7,13 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"engine/core/autoeq"
+	"engine/core/eqplay"
 	"engine/core/vlc"
 	"engine/internal/vlog"
 )
@@ -126,8 +129,19 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 			return errLoadReleased
 		}
 		vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
-		loadErr := s.vlcPlayer.LoadSource(src)
+		playSrc, exact := s.exactEQSource(src)
+		if exact != nil {
+			s.vlcPlayer.SetEqualizer(0, nil) // the exact chain does the EQ: libvlc's own must stay flat
+		} else {
+			s.applyEQToVLC(activeEQ()) // a track after an exact one goes back to the ten-band approximation
+		}
+		loadErr := s.vlcPlayer.LoadSource(playSrc)
+		if loadErr != nil && exact != nil {
+			exact.Close() // closes the file source too
+			src = nil
+		}
 		if loadErr == nil {
+			s.vlcExact.Store(exact)
 			s.vlcGate.set(req.SessionID)
 			if req.StartMs > 0 {
 				s.vlcPlayer.SetTime(req.StartMs)
@@ -333,3 +347,41 @@ func (f *fileSource) Abort()      {}
 func (f *fileSource) Close()      { f.File.Close() }
 
 var _ vlc.Source = (*fileSource)(nil)
+
+// activeEQ is the EQ that should play now (the manual EQ, a device preset, or flat).
+func activeEQ() *autoeq.Settings {
+	manual, err := autoeq.LoadSettings()
+	if err != nil || manual == nil {
+		manual = &autoeq.Settings{}
+	}
+	a, _, _, _ := autoeq.Default.Active(manual)
+	return a
+}
+
+// exactEQSource wraps a committed lossless file so FFmpeg applies the parametric EQ at full precision instead of libvlc's ten
+// fixed bands. It is used only when an EQ is active, the track is a finished cache file, FFmpeg is installed and the file is
+// mono or stereo; anything else keeps the plain source and the approximation. ADAM_EXACT_EQ=0 turns it off.
+func (s *APIServer) exactEQSource(src vlc.Source) (vlc.Source, *eqplay.Source) {
+	fs, ok := src.(*fileSource)
+	if !ok || os.Getenv("ADAM_EXACT_EQ") == "0" {
+		return src, nil
+	}
+	chain := activeEQ().FFmpegChain()
+	if chain == "" {
+		return src, nil
+	}
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return src, nil
+	}
+	var ex *eqplay.Source
+	ex, err = eqplay.New(ff, fs.File.Name(), chain, func() {
+		fs.Close()
+		s.vlcExact.CompareAndSwap(ex, nil)
+	})
+	if err != nil {
+		log.Printf("[vlc] exact EQ unavailable for this track, using the ten-band approximation: %v", err)
+		return src, nil
+	}
+	return ex, ex
+}
