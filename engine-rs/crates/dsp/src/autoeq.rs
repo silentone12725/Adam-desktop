@@ -118,7 +118,74 @@ fn preamp_re() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"(?i)Preamp:[\t\n\f\r ]*(-?[0-9.]+)[\t\n\f\r ]*dB").expect("static pattern"))
 }
 
+/// libvlc's ten equalizer band centres, in Hz.
+pub const VLC_BANDS: [f64; 10] = [
+    31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+];
+
+/// Magnitude in dB at `f` Hz of one RBJ biquad (EqualizerAPO's PK, LSC and HSC) at a 48 kHz sample rate.
+pub fn band_response_db(b: &Band, f: f64) -> f64 {
+    use std::f64::consts::PI;
+    const FS: f64 = 48000.0;
+    if !(b.freq > 0.0 && b.q > 0.0) {
+        return 0.0;
+    }
+    let a = 10f64.powf(b.gain / 40.0);
+    let w0 = 2.0 * PI * b.freq / FS;
+    let (sw, cw) = (w0.sin(), w0.cos());
+    let alpha = sw / (2.0 * b.q);
+    let sq = 2.0 * a.sqrt() * alpha;
+    let (b0, b1, b2, a0, a1, a2) = match b.kind.as_str() {
+        "PK" => (
+            1.0 + alpha * a,
+            -2.0 * cw,
+            1.0 - alpha * a,
+            1.0 + alpha / a,
+            -2.0 * cw,
+            1.0 - alpha / a,
+        ),
+        "LSC" => (
+            a * ((a + 1.0) - (a - 1.0) * cw + sq),
+            2.0 * a * ((a - 1.0) - (a + 1.0) * cw),
+            a * ((a + 1.0) - (a - 1.0) * cw - sq),
+            (a + 1.0) + (a - 1.0) * cw + sq,
+            -2.0 * ((a - 1.0) + (a + 1.0) * cw),
+            (a + 1.0) + (a - 1.0) * cw - sq,
+        ),
+        "HSC" => (
+            a * ((a + 1.0) + (a - 1.0) * cw + sq),
+            -2.0 * a * ((a - 1.0) + (a + 1.0) * cw),
+            a * ((a + 1.0) + (a - 1.0) * cw - sq),
+            (a + 1.0) - (a - 1.0) * cw + sq,
+            2.0 * ((a - 1.0) - (a + 1.0) * cw),
+            (a + 1.0) - (a - 1.0) * cw - sq,
+        ),
+        _ => return 0.0,
+    };
+    let w = 2.0 * PI * f / FS;
+    let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
+    let num = ((b0 + b1 * c1 + b2 * c2).powi(2) + (b1 * s1 + b2 * s2).powi(2)).sqrt();
+    let den = ((a0 + a1 * c1 + a2 * c2).powi(2) + (a1 * s1 + a2 * s2).powi(2)).sqrt();
+    20.0 * (num / den).log10()
+}
+
 impl Settings {
+    /// The preamp and ten band gains (dB) of libvlc's equalizer that follow these settings' response at its band centres, or
+    /// `None` without an enabled band. libvlc has only that fixed ten-band shape, so this is an approximation of the
+    /// parametric curve; gains are held to its +-20 dB range.
+    pub fn vlc_equalizer(&self) -> Option<(f32, [f32; 10])> {
+        let on: Vec<&Band> = self.bands.iter().filter(|b| b.enabled).collect();
+        if on.is_empty() {
+            return None;
+        }
+        let mut amps = [0f32; 10];
+        for (i, f) in VLC_BANDS.iter().enumerate() {
+            let db: f64 = on.iter().map(|b| band_response_db(b, *f)).sum();
+            amps[i] = db.clamp(-20.0, 20.0) as f32;
+        }
+        Some((self.preamp.clamp(-20.0, 20.0) as f32, amps))
+    }
+
     /// `FFmpegChain`: the `-af` fragment for these settings, or "" when there are no bands.
     pub fn ffmpeg_chain(&self) -> String {
         if self.bands.is_empty() {

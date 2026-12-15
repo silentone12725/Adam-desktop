@@ -37,6 +37,11 @@ struct Symbols {
     audio_set_volume: unsafe extern "C" fn(Handle, c_int) -> c_int,
     audio_get_mute: unsafe extern "C" fn(Handle) -> c_int,
     audio_set_mute: unsafe extern "C" fn(Handle, c_int),
+    eq_new: unsafe extern "C" fn() -> Handle,
+    eq_release: unsafe extern "C" fn(Handle),
+    eq_set_preamp: unsafe extern "C" fn(Handle, f32) -> c_int,
+    eq_set_amp_at_index: unsafe extern "C" fn(Handle, f32, u32) -> c_int,
+    mp_set_equalizer: unsafe extern "C" fn(Handle, Handle) -> c_int,
 }
 
 /// The loaded library. Keep it alive for as long as any handle made from it.
@@ -258,6 +263,11 @@ impl Lib {
             audio_set_volume: sym!(b"libvlc_audio_set_volume"),
             audio_get_mute: sym!(b"libvlc_audio_get_mute"),
             audio_set_mute: sym!(b"libvlc_audio_set_mute"),
+            eq_new: sym!(b"libvlc_audio_equalizer_new"),
+            eq_release: sym!(b"libvlc_audio_equalizer_release"),
+            eq_set_preamp: sym!(b"libvlc_audio_equalizer_set_preamp"),
+            eq_set_amp_at_index: sym!(b"libvlc_audio_equalizer_set_amp_at_index"),
+            mp_set_equalizer: sym!(b"libvlc_media_player_set_equalizer"),
         };
         Ok(Arc::new(Lib {
             sym,
@@ -413,6 +423,29 @@ impl MediaPlayer {
     pub fn set_volume(&self, v: i32) {
         // SAFETY: valid player.
         unsafe { (self.lib.sym.audio_set_volume)(self.ptr, v) };
+    }
+
+    /// Sets libvlc's ten-band equalizer (preamp and band gains in dB), or removes it with `None`. libvlc copies the
+    /// equalizer into the player, so ours is released at once.
+    pub fn set_equalizer(&self, eq: Option<(f32, [f32; 10])>) {
+        let s = &self.lib.sym;
+        // SAFETY: valid player; the equalizer is made, filled, handed over and released here, on one thread.
+        unsafe {
+            let Some((pre, amps)) = eq else {
+                (s.mp_set_equalizer)(self.ptr, std::ptr::null_mut());
+                return;
+            };
+            let h = (s.eq_new)();
+            if h.is_null() {
+                return;
+            }
+            (s.eq_set_preamp)(h, pre);
+            for (i, a) in amps.iter().enumerate() {
+                (s.eq_set_amp_at_index)(h, *a, i as u32);
+            }
+            (s.mp_set_equalizer)(self.ptr, h);
+            (s.eq_release)(h);
+        }
     }
 
     pub fn muted(&self) -> bool {

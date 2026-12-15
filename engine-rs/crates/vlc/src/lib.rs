@@ -275,6 +275,13 @@ impl Player {
         }
     }
 
+    /// Sets libvlc's equalizer (see `MediaPlayer::set_equalizer`); `None` removes it. It stays on the player across loads.
+    pub fn set_equalizer(&self, eq: Option<(f32, [f32; 10])>) {
+        if let Some(mp) = &self.lock().mp {
+            mp.set_equalizer(eq);
+        }
+    }
+
     /// `Stop`: halts playback at once without releasing the player, which stays usable for another load.
     pub fn stop(&self) {
         let mut g = self.lock();

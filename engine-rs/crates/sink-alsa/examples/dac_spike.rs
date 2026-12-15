@@ -13,7 +13,10 @@ use bad_apple_sink::{AudioOutputSink, Container, StreamFormat, VolumeCurve};
 use bad_apple_sink_alsa::{AlsaConfig, AlsaSink, default_device, list_cards};
 
 fn arg(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+    args.iter()
+        .position(|a| a == name)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn main() {
@@ -27,11 +30,21 @@ fn main() {
     let pipewire = args.iter().any(|a| a == "--pipewire");
 
     println!("cards: {:?}", list_cards());
-    let mut sink = match AlsaSink::system(AlsaConfig { device: Some(device.clone()) }, pipewire) {
+    let mut sink = match AlsaSink::system(
+        AlsaConfig {
+            device: Some(device.clone()),
+        },
+        pipewire,
+    ) {
         Ok(s) => s,
         Err(e) => return eprintln!("cannot load libasound: {e}"),
     };
-    let want = StreamFormat { rate, channels, bits, container: Container::for_bits(bits) };
+    let want = StreamFormat {
+        rate,
+        channels,
+        bits,
+        container: Container::for_bits(bits),
+    };
     let n = match sink.open(want) {
         Ok(n) => n,
         Err(e) => return eprintln!("open {device} at {rate} Hz {bits}-bit x{channels}: {e}"),
@@ -60,15 +73,22 @@ fn main() {
         }
         slowest = slowest.max(t.elapsed());
         if written % u64::from(rate) < block as u64 {
-            println!("{:>4} s  delay {:>6} frames  slowest write {:?}", written / u64::from(rate), sink.delay_frames(), slowest);
+            println!(
+                "{:>4} s  delay {:>6} frames  slowest write {:?}",
+                written / u64::from(rate),
+                sink.delay_frames(),
+                slowest
+            );
         }
     }
     sink.drain();
     let wall = started.elapsed().as_secs_f64();
     let played = written as f64 / f64::from(rate);
     println!("wrote {written} frames = {played:.3} s of audio in {wall:.3} s of wall clock");
-    println!("clock offset ~ {:+.1} ppm (the device is the master: nothing corrects it)", (wall / played - 1.0) * 1e6);
+    println!(
+        "clock offset ~ {:+.1} ppm (the device is the master: nothing corrects it)",
+        (wall / played - 1.0) * 1e6
+    );
     sink.close();
     sink.restore_pipewire();
 }
-
