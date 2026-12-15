@@ -21,3 +21,9 @@ test('foreign, newer and damaged files are refused with a clear message', () => 
     assert.throws(() => parseBackup('{"app":"adam","version":99}'), /newer version/);
     assert.throws(() => parseBackup('{"app":"adam","version":1,"prefs":[1]}'), /damaged/);
 });
+
+test('prototype-polluting keys are dropped, even from a hand-edited file', () => {
+    const r = parseBackup('{"app":"adam","version":1,"prefs":{"__proto__":{"x":1},"constructor":2,"ok":3}}');
+    assert.deepEqual(r.prefs, { ok: 3 });
+    assert.equal({}.x, undefined);
+});

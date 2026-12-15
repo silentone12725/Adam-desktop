@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"engine/internal/appdir"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -60,6 +61,9 @@ var filterRe = regexp.MustCompile(
 var preampRe = regexp.MustCompile(`(?i)Preamp:\s*(-?[\d.]+)\s*dB`)
 
 var httpClient = &http.Client{Timeout: 15 * time.Second}
+
+// maxResponseBytes bounds what one autoeq.app answer may be, so a misbehaving server cannot fill memory (the index is a few MB).
+const maxResponseBytes = 64 << 20
 
 // configDir returns ~/.config/adam, creating it if needed.
 func configDir() (string, error) {
@@ -204,7 +208,7 @@ func FetchTargets(ctx context.Context) ([]TargetEntry, error) {
 	}
 
 	var raw []targetRaw
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("autoeq: parse targets: %w", err)
 	}
 
@@ -234,7 +238,7 @@ func FetchIndex(ctx context.Context) ([]Model, error) {
 	if err == nil {
 		return models, nil
 	}
-	// Offline or autoeq.app down: the stale cache, then the baked-in list.
+	// Offline or autoeq.app down: the stale cache.
 	if dir, derr := cacheDir(); derr == nil {
 		if raw, rerr := os.ReadFile(filepath.Join(dir, "index.json")); rerr == nil {
 			var old []Model
@@ -242,9 +246,6 @@ func FetchIndex(ctx context.Context) ([]Model, error) {
 				return old, nil
 			}
 		}
-	}
-	if b := LoadBundle(); b != nil {
-		return b.Models(), nil
 	}
 	return nil, err
 }
@@ -281,7 +282,7 @@ func fetchIndexLive(ctx context.Context) ([]Model, error) {
 
 	// Response: {"headphone name": [{form, rig, source}, ...], ...}
 	var raw map[string][]indexVariant
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("autoeq: parse index: %w", err)
 	}
 
@@ -333,7 +334,6 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	if err != nil {
 		return nil, err
 	}
-	wantDefault := target == ""
 	if target == "" {
 		target = DefaultTarget(form)
 	}
@@ -350,16 +350,6 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	if s := tryCache(target); s != nil {
 		return s, nil
 	}
-	// The baked-in profile is the default target's; a chosen target still needs the network.
-	baked := func() *Settings {
-		if b := LoadBundle(); b != nil && wantDefault {
-			if s, ok := b.Settings(source, form, name, rig); ok {
-				return s
-			}
-		}
-		return nil
-	}
-
 	result, usedTarget, err := postEqualize(ctx, equalizeRequest{
 		Name: name, Source: source, Rig: rig, Target: target,
 		SoundSignature: nil, SoundSignatureSmoothingWindow: 1,
@@ -373,9 +363,6 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 		Response: equalizeResponse{FrFStep: 1.02, FrFields: []string{}, Base64Fp16: false},
 	}, form)
 	if err != nil {
-		if s := baked(); s != nil {
-			return s, nil
-		}
 		return nil, err
 	}
 
@@ -404,9 +391,12 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 		})
 	}
 
-	slug := slugify(source+"_"+name+"_"+usedTarget) + "_bands.json"
 	if out, err := json.Marshal(s); err == nil {
-		os.WriteFile(filepath.Join(dir, slug), out, 0o600) //nolint:errcheck
+		// Also under the target that was asked for: when AutoEQ answers with another target the next lookup of the asked one
+		// (and the background warm-up) then finds it on disk instead of asking again.
+		for _, t := range []string{usedTarget, target} {
+			os.WriteFile(filepath.Join(dir, slugify(source+"_"+name+"_"+t)+"_bands.json"), out, 0o600) //nolint:errcheck
+		}
 	}
 	return s, nil
 }
@@ -542,7 +532,7 @@ func postEqualize(ctx context.Context, req equalizeRequest, form string) (*equal
 			return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 		}
 		var result equalizeResult
-		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, maxResponseBytes)).Decode(&result); err != nil {
 			return nil, fmt.Errorf("decode: %w", err)
 		}
 		return &result, nil

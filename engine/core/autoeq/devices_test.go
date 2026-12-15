@@ -1,10 +1,9 @@
 package autoeq
 
 import (
-	"bytes"
-	"compress/gzip"
-	"io"
+	"context"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -96,33 +95,53 @@ func TestAliasAndRemovePreset(t *testing.T) {
 	}
 }
 
-func TestBundleFallbackServesIndexAndProfile(t *testing.T) {
-	b := `{"date":"2026-12-01","models":[{"name":"HD 650","source":"oratory1990","rig":"GRAS","form":"over-ear","preamp":-5.5,"bands":[["PK",105,3.5,0.7],["HSC",8000,2,0.7]]}]}`
-	ResetBundleForTest(func() (io.ReadCloser, error) {
-		var buf bytes.Buffer
-		zw := gzip.NewWriter(&buf)
-		zw.Write([]byte(b))
-		zw.Close()
-		return io.NopCloser(&buf), nil
-	})
-	t.Cleanup(func() { ResetBundleForTest(nil) })
-	bd := LoadBundle()
-	if bd == nil || len(bd.Models()) != 1 || bd.Models()[0].Name != "HD 650" {
-		t.Fatalf("bundle not loaded: %+v", bd)
+func TestWarmSkipsCachedAndStopsOnCancel(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if cachedBands("src", "over-ear", "HD 650", "") {
+		t.Fatal("nothing is cached yet")
 	}
-	s, ok := bd.Settings("oratory1990", "over-ear", "HD 650", "GRAS")
-	if !ok || s.Preamp != -5.5 || len(s.Bands) != 2 || s.Bands[1].Type != "HSC" || !s.Bands[0].Enabled {
-		t.Fatalf("profile wrong: %+v %v", s, ok)
+	dir, err := cacheDir()
+	if err != nil {
+		t.Skip("no cache dir")
 	}
-	if _, ok := bd.Settings("oratory1990", "over-ear", "Other", "GRAS"); ok {
-		t.Fatal("unknown model must not match")
+	os.WriteFile(filepath.Join(dir, slugify("src_HD 650_"+DefaultTarget("over-ear"))+"_bands.json"), []byte("{}"), 0o600)
+	if !cachedBands("src", "over-ear", "HD 650", "") {
+		t.Fatal("a profile on disk must count as cached")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	Warm(ctx, 0) // a cancelled run returns at once and leaves the running flag clear
+	if Warming().Running {
+		t.Fatal("warm-up left running")
 	}
 }
 
-func TestNoBundleMeansNil(t *testing.T) {
-	ResetBundleForTest(func() (io.ReadCloser, error) { return nil, os.ErrNotExist })
-	t.Cleanup(func() { ResetBundleForTest(nil) })
-	if LoadBundle() != nil {
-		t.Fatal("a build without the file must have no bundle")
+func TestRestoreRefusesBadStoresWhole(t *testing.T) {
+	c := &Controller{}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	// appdir may have fixed its directory at the first test; make sure no earlier test's store is on disk
+	if p, err := devicesPath(); err == nil {
+		os.Remove(p)
+		t.Cleanup(func() { os.Remove(p) })
+	}
+	c.Reset()
+	long := make([]byte, 121)
+	for i := range long {
+		long[i] = 'a'
+	}
+	for name, st := range map[string]DeviceStore{
+		"empty key":  {Devices: map[string]Device{"": {}}},
+		"long alias": {Devices: map[string]Device{"k": {Alias: string(long)}}},
+		"nul key":    {Devices: map[string]Device{"a\x00b": {}}},
+	} {
+		if err := CheckStore(st); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if err := c.Restore(st); err == nil {
+			t.Errorf("%s: restored", name)
+		}
+	}
+	if v, _ := c.View(); len(v.Devices) != 0 {
+		t.Fatalf("a refused restore must change nothing: %+v", v.Devices)
 	}
 }

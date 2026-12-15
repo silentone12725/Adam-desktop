@@ -45,8 +45,8 @@ test('Windows endpoints: persistent id is the key, Bluetooth by enumerator, one 
     assert.deepEqual(parseWinOutputs(null), []);
 });
 
-test('the Windows script asks for the multimedia role only and encodes for -EncodedCommand', () => {
-    assert.match(LIST_SCRIPT, /GetDefaultAudioEndpoint\(0, 1,/, 'flow render, role eMultimedia (1)');
+test('the Windows script asks for the console role only (the one libvlc and Chromium follow) and encodes for -EncodedCommand', () => {
+    assert.match(LIST_SCRIPT, /GetDefaultAudioEndpoint\(0, 0,/, 'flow render, role eConsole (0)');
     assert.match(WATCH_SCRIPT, /Start-Sleep/);
     assert.equal(Buffer.from(encodePs('abc'), 'base64').toString('utf16le'), 'abc');
 });

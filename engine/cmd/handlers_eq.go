@@ -35,6 +35,7 @@ func (s *APIServer) registerEQRoutes(t *routeTable) {
 	t.handleFunc("DELETE /api/v1/eq", routeJSON, cors(s.handleEQDelete))
 	t.handleFunc("GET /api/v1/eq/models", routeJSON, cors(s.handleEQModels))
 	t.handleFunc("GET /api/v1/eq/targets", routeJSON, cors(s.handleEQTargets))
+	t.handleFunc("GET /api/v1/eq/cache", routeJSON, cors(s.handleEQCache))
 	t.handleFunc("GET /api/v1/eq/bands", routeJSON, cors(s.handleEQBands))
 	t.handleFunc("GET /api/v1/eq/response", routeJSON, cors(s.handleEQResponse))
 	t.handleFunc("POST /api/v1/eq/apply", routeJSON, cors(s.handleEQApply))
@@ -111,7 +112,13 @@ func (s *APIServer) refreshEQ(target string) {
 		manual = &autoeq.Settings{}
 	}
 	active, _, _, _ := autoeq.Default.Active(manual)
-	s.applyEQToVLC(active)
+	if ex := s.vlcExact.Load(); ex != nil {
+		// The playing track runs through the exact chain: change it there, and keep libvlc's own equalizer flat.
+		ex.SetChain(active.FFmpegChain())
+		s.applyEQToVLC(nil)
+	} else {
+		s.applyEQToVLC(active)
+	}
 	if s.events != nil {
 		s.events.emit("eq", map[string]string{"target": target})
 	}
@@ -269,6 +276,11 @@ func (s *APIServer) handleEQModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"total": total, "models": hits})
+}
+
+// handleEQCache reports the background download of AutoEQ profiles into the local cache (for offline search and Apply).
+func (s *APIServer) handleEQCache(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, autoeq.Warming())
 }
 
 func (s *APIServer) handleEQTargets(w http.ResponseWriter, r *http.Request) {
@@ -652,6 +664,10 @@ func (s *APIServer) handleEQBackupPut(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if err := autoeq.CheckStore(b.Devices); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest) // before anything is written
+		return
 	}
 	if b.Manual.Bands == nil {
 		b.Manual.Bands = []autoeq.Band{}

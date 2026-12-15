@@ -4,12 +4,13 @@
 export const BACKUP_VERSION = 1;
 const SECRET_KEY = /token|secret|password|session|credential|apikey|api_key/i;
 const MAX_VALUE_CHARS = 20000;
+const PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 // Only plain data under identifier keys goes in or out; main-owned keys (window geometry and the like) are the caller's `skip`.
 export function cleanPrefs(prefs, skip = new Set()) {
     const out = {};
     for (const [k, v] of Object.entries(prefs || {})) {
-        if (!/^[A-Za-z_][\w.-]{0,63}$/.test(k) || SECRET_KEY.test(k) || skip.has(k)) continue;
+        if (!/^[A-Za-z_][\w.-]{0,63}$/.test(k) || SECRET_KEY.test(k) || PROTO_KEYS.has(k) || skip.has(k)) continue;
         if (v === undefined || typeof v === 'function') continue;
         let text;
         try { text = JSON.stringify(v); } catch { continue; }

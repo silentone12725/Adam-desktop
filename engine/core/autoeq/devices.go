@@ -202,6 +202,22 @@ func (c *Controller) Device(key string) (Device, bool, error) {
 
 var ErrBadKey = errors.New("device key must be 1-200 characters")
 
+// CheckStore validates a store a backup brings in, before anything is written: keys, label lengths, fallback.
+func CheckStore(st DeviceStore) error {
+	for k, d := range st.Devices {
+		if err := checkKey(k); err != nil {
+			return fmt.Errorf("device %q: %w", k, err)
+		}
+		if len(d.Alias) > 120 || len(d.Name) > 200 {
+			return fmt.Errorf("device %q: alias or name is too long", k)
+		}
+		if d.Preset != nil && (len(d.Preset.Model) > 200 || len(d.Preset.Source) > 200 || len(d.Preset.Rig) > 200 || len(d.Preset.Target) > 200) {
+			return fmt.Errorf("device %q: preset label is too long", k)
+		}
+	}
+	return nil
+}
+
 func checkKey(key string) error {
 	if key == "" || len(key) > 200 || strings.ContainsAny(key, "\x00\n\r") {
 		return ErrBadKey
@@ -346,10 +362,8 @@ func (c *Controller) Restore(st DeviceStore) error {
 	if st.Fallback != FallbackManual {
 		st.Fallback = FallbackOff
 	}
-	for k := range st.Devices {
-		if err := checkKey(k); err != nil {
-			return err
-		}
+	if err := CheckStore(st); err != nil {
+		return err
 	}
 	c.store = st
 	return c.save()

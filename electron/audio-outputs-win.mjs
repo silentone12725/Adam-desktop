@@ -1,6 +1,6 @@
 // Windows audio outputs through Core Audio (IMMDeviceEnumerator), reached with a small PowerShell script that compiles a COM
-// wrapper once (Add-Type). The default output is the one for the eMultimedia role (music and movies), the role Adam's playback paths
-// follow; eConsole and eCommunications are ignored. An output's key is its persistent endpoint id.
+// wrapper once (Add-Type). The default output is the one for the eConsole role, the role libvlc (mmdevice.c) and Chromium
+// (audio_manager_win.cc) both open their default stream on; eMultimedia and eCommunications are ignored. An output key is its endpoint id.
 
 export const PS_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
@@ -31,8 +31,8 @@ public static class Out {
     return "{\"id\":" + J(id) + ",\"name\":" + J(Prop(d, 14)) + ",\"enumerator\":" + J(Prop(d, 24)) + ",\"isDefault\":" + (id == def ? "true" : "false") + "}";
   }
   static IMMDeviceEnumerator E() { return (IMMDeviceEnumerator)new MMDeviceEnumeratorCom(); }
-  public static string DefaultId() { IMMDevice d; if (E().GetDefaultAudioEndpoint(0, 1, out d) != 0) return ""; string id; d.GetId(out id); return id; }
-  public static string DefaultJson() { IMMDevice d; if (E().GetDefaultAudioEndpoint(0, 1, out d) != 0) return "null"; string id; d.GetId(out id); return One(d, id); }
+  public static string DefaultId() { IMMDevice d; if (E().GetDefaultAudioEndpoint(0, 0, out d) != 0) return ""; string id; d.GetId(out id); return id; }
+  public static string DefaultJson() { IMMDevice d; if (E().GetDefaultAudioEndpoint(0, 0, out d) != 0) return "null"; string id; d.GetId(out id); return One(d, id); }
   public static string ListJson() {
     string def = DefaultId(); IMMDeviceCollection c; E().EnumAudioEndpoints(0, 1, out c);
     uint n; c.GetCount(out n); List<string> a = new List<string>();

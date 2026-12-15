@@ -223,6 +223,12 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/eq/cache",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/eq/devices",
     "class": "json",
     "mutating": false

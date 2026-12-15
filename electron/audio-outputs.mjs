@@ -75,7 +75,7 @@ export function watchOutput(onChange, platform = process.platform) {
     return () => { stopped = true; clearTimeout(timer); try { child?.kill(); } catch { /* ignore */ } };
 }
 
-// One long-lived PowerShell that prints the default (eMultimedia) output whenever it changes.
+// One long-lived PowerShell that prints the default (eConsole) output whenever it changes.
 function watchWindows(onChange) {
     let child = null, stopped = false, buf = '';
     const start = () => {

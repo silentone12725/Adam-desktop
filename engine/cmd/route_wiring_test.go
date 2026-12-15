@@ -94,6 +94,7 @@ var wiredRoutes = []struct{ method, path, pattern string }{
 	{"DELETE", "/api/v1/eq", "DELETE /api/v1/eq"},
 	{"GET", "/api/v1/eq/models", "GET /api/v1/eq/models"},
 	{"GET", "/api/v1/eq/targets", "GET /api/v1/eq/targets"},
+	{"GET", "/api/v1/eq/cache", "GET /api/v1/eq/cache"},
 	{"GET", "/api/v1/eq/bands", "GET /api/v1/eq/bands"},
 	{"GET", "/api/v1/eq/response", "GET /api/v1/eq/response"},
 	{"POST", "/api/v1/eq/apply", "POST /api/v1/eq/apply"},
