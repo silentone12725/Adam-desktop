@@ -31,6 +31,110 @@ pub const MAX_CHUNK: i32 = 64 << 20;
 /// line: the Cavern deserializer is newline-delimited.
 pub const MINIMAL_SAVE_DAT: &str = "2\n0\n-30\nFalse\n0\n30\nFalse\n0\n10\n7\n10\nTrue\n";
 
+/// What CavernPipeServer renders to. `Binaural` is the Go engine's mode (the HeadphoneVirtualizer, stereo); the others place the
+/// JOC objects on a speaker layout, one output channel per speaker, in the order of the WAV channel mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    #[default]
+    Binaural,
+    S51,
+    S71,
+    S712,
+    S714,
+}
+
+/// A speaker for `Save.dat`: elevation (`X`, negative above), azimuth (`Y`) and whether it carries only LFE.
+type Speaker = (i32, i32, bool);
+
+const FL: Speaker = (0, -30, false);
+const FR: Speaker = (0, 30, false);
+const FC: Speaker = (0, 0, false);
+const LFE: Speaker = (0, 0, true);
+const RL: Speaker = (0, -150, false);
+const RR: Speaker = (0, 150, false);
+const SL: Speaker = (0, -110, false);
+const SR: Speaker = (0, 110, false);
+const TFL: Speaker = (-45, -70, false);
+const TFR: Speaker = (-45, 70, false);
+const TRL: Speaker = (-45, -150, false);
+const TRR: Speaker = (-45, 150, false);
+
+impl Layout {
+    pub const ALL: [Layout; 5] = [Layout::Binaural, Layout::S51, Layout::S71, Layout::S712, Layout::S714];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Layout::Binaural => "binaural",
+            Layout::S51 => "5.1",
+            Layout::S71 => "7.1",
+            Layout::S712 => "7.1.2",
+            Layout::S714 => "7.1.4",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Layout> {
+        Layout::ALL.into_iter().find(|l| l.name() == s)
+    }
+
+    /// Cavern's own standard layouts (`ChannelPrototype.HomeStandardMatrix` for 6, 8, 10 and 12 channels), in its order.
+    fn speakers(self) -> &'static [Speaker] {
+        match self {
+            Layout::Binaural => &[(0, -30, false), (0, 30, false)],
+            Layout::S51 => &[FL, FR, FC, LFE, SL, SR],
+            Layout::S71 => &[FL, FR, FC, LFE, RL, RR, SL, SR],
+            Layout::S712 => &[FL, FR, FC, LFE, RL, RR, SL, SR, TFL, TFR],
+            Layout::S714 => &[FL, FR, FC, LFE, RL, RR, SL, SR, TFL, TFR, TRL, TRR],
+        }
+    }
+
+    /// Output channels, which is what the pipe header must say and what the WAV carries.
+    pub fn channels(self) -> u16 {
+        self.speakers().len() as u16
+    }
+
+    /// The WAV channel mask. Cavern's channel order is the ascending order of these bits for every layout above.
+    pub fn wav_mask(self) -> u32 {
+        const M: [(Speaker, u32); 12] = [
+            (FL, 0x1),
+            (FR, 0x2),
+            (FC, 0x4),
+            (LFE, 0x8),
+            (RL, 0x10),
+            (RR, 0x20),
+            (SL, 0x200),
+            (SR, 0x400),
+            (TFL, 0x1000),
+            (TFR, 0x4000),
+            (TRL, 0x8000),
+            (TRR, 0x20000),
+        ];
+        self.speakers()
+            .iter()
+            .map(|sp| M.iter().find(|(m, _)| m == sp).map_or(0, |(_, bit)| *bit))
+            .fold(0, |a, b| a | b)
+    }
+
+    /// The `Save.dat` that sets this layout: the channel count, each channel's elevation, azimuth and LFE flag, the
+    /// environment (type, size), and the HeadphoneVirtualizer flag.
+    pub fn save_dat(self) -> String {
+        if self == Layout::Binaural {
+            return MINIMAL_SAVE_DAT.to_owned();
+        }
+        let mut s = format!("{}\n", self.speakers().len());
+        for (x, y, lfe) in self.speakers() {
+            s.push_str(&format!("{x}\n{y}\n{}\n", if *lfe { "True" } else { "False" }));
+        }
+        s.push_str("0\n10\n7\n10\nFalse\n");
+        s
+    }
+
+    /// The handshake the layout is rendered with. Cavern's documentation recommends 24 mandatory frames at an update rate of
+    /// 64 for E-AC-3 with JOC; the binaural mode keeps the Go engine's 1 and 1024.
+    fn handshake(self) -> (u8, u32) {
+        if self == Layout::Binaural { (1, 1024) } else { (24, 64) }
+    }
+}
+
 /// `IsAvailable`: whether CavernPipeServer can be found (`$ADAM_CAVERN`, then `PATH`).
 pub fn is_available() -> bool {
     cavern_binary().is_some()
@@ -94,6 +198,7 @@ pub struct CavernSource {
     pub(crate) binary: Option<String>,
     pub(crate) server_args: Vec<String>,
     pub(crate) server_env: Vec<(String, String)>,
+    layout: Layout,
 }
 
 impl CavernSource {
@@ -105,18 +210,30 @@ impl CavernSource {
             binary: None,
             server_args: Vec::new(),
             server_env: Vec::new(),
+            layout: Layout::Binaural,
         }
+    }
+
+    /// Renders to `layout` instead of the headphone virtualizer.
+    pub fn with_layout(mut self, layout: Layout) -> CavernSource {
+        self.layout = layout;
+        self
     }
 }
 
 impl Source for CavernSource {
     fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
-        let setup = match &self.home {
-            Some(h) => ensure_hrtf_in(h),
-            None => ensure_hrtf(),
-        };
-        if let Err(e) = setup {
-            eprintln!("[cavern] Save.dat setup failed: {e} — continuing anyway");
+        // The speaker layouts have a `Save.dat` of their own in a private config folder (see `run`), so the user's Cavern
+        // configuration is neither read nor changed; the virtualizer mode keeps the Go engine's behaviour of making sure the
+        // user's file has it on.
+        if self.layout == Layout::Binaural {
+            let setup = match &self.home {
+                Some(h) => ensure_hrtf_in(h),
+                None => ensure_hrtf(),
+            };
+            if let Err(e) = setup {
+                eprintln!("[cavern] Save.dat setup failed: {e} — continuing anyway");
+            }
         }
         let Some(bin) = self.binary.clone().or_else(cavern_binary) else {
             bail!("cavern: CavernPipeServer not found");
@@ -160,6 +277,15 @@ impl CavernSource {
         // only exits on its own when the stream ends, so waiting for it with a live context would hang.
         let (ctx, cancel) = ctx.with_cancel();
         let mut cmd = Command::new(bin);
+        if self.layout != Layout::Binaural {
+            // .NET's ApplicationData is `$XDG_CONFIG_HOME`: a folder of our own holds the layout, so nothing of the user's changes.
+            let cfg = run_dir.path().join("config");
+            let dir = cfg.join("Cavern");
+            std::fs::create_dir_all(&dir).map_err(|e| anyhow!("cavern: config folder: {e}"))?;
+            std::fs::write(dir.join(SAVE_DAT_FILE), self.layout.save_dat())
+                .map_err(|e| anyhow!("cavern: write Save.dat: {e}"))?;
+            cmd.env("XDG_CONFIG_HOME", &cfg);
+        }
         cmd.args(&self.server_args)
             .env("TMPDIR", run_dir.path())
             .stdin(Stdio::null())
@@ -193,17 +319,20 @@ impl CavernSource {
             bail!("cavern: socket {} did not appear within 5s", socket_path.display());
         };
 
-        // The 8-byte handshake: BitDepth=32, mandatoryFrames=1, OutputChannels=2 (LE u16), UpdateRate=1024 (LE i32).
+        // The 8-byte handshake: BitDepth=32, mandatory frames, OutputChannels (LE u16), UpdateRate (LE i32). The binaural mode
+        // sends the Go engine's 2 channels, 1 frame and 1024; a speaker layout its channel count and Cavern's recommended
+        // E-AC-3 rendering detail.
+        let (frames, rate) = self.layout.handshake();
         let mut hdr = [0u8; 8];
         hdr[0] = 32;
-        hdr[1] = 1;
-        hdr[2..4].copy_from_slice(&2u16.to_le_bytes());
-        hdr[4..8].copy_from_slice(&1024u32.to_le_bytes());
+        hdr[1] = frames;
+        hdr[2..4].copy_from_slice(&self.layout.channels().to_le_bytes());
+        hdr[4..8].copy_from_slice(&rate.to_le_bytes());
         (&conn)
             .write_all(&hdr)
             .map_err(|e| anyhow!("cavern: send header: {e}"))?;
 
-        write_streaming_wav_header(w).map_err(|e| anyhow!("cavern: write WAV header: {e}"))?;
+        write_streaming_wav_header_for(w, self.layout).map_err(|e| anyhow!("cavern: write WAV header: {e}"))?;
 
         // The inner EC-3 source feeds the socket on its own thread.
         let feed_conn = conn.try_clone()?;
@@ -261,6 +390,40 @@ pub fn write_streaming_wav_header(w: &mut dyn Write) -> io::Result<()> {
     b.extend_from_slice(&(BITS as u16).to_le_bytes());
     b.extend_from_slice(b"data");
     b.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes()); // data size placeholder
+    w.write_all(&b)
+}
+
+/// [`write_streaming_wav_header`] for a layout: the stereo layout is the same 44-byte header; the speaker layouts carry
+/// `WAVE_FORMAT_EXTENSIBLE` (a 68-byte header) with the channel mask, so a player knows where each channel belongs.
+pub fn write_streaming_wav_header_for(w: &mut dyn Write, layout: Layout) -> io::Result<()> {
+    if layout == Layout::Binaural {
+        return write_streaming_wav_header(w);
+    }
+    const SAMPLE_RATE: u32 = 48000;
+    const BITS: u16 = 32;
+    let ch = layout.channels();
+    let block_align = ch * BITS / 8;
+    let mut b = Vec::with_capacity(68);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+    b.extend_from_slice(b"WAVE");
+    b.extend_from_slice(b"fmt ");
+    b.extend_from_slice(&40u32.to_le_bytes());
+    b.extend_from_slice(&0xFFFEu16.to_le_bytes()); // WAVE_FORMAT_EXTENSIBLE
+    b.extend_from_slice(&ch.to_le_bytes());
+    b.extend_from_slice(&SAMPLE_RATE.to_le_bytes());
+    b.extend_from_slice(&(SAMPLE_RATE * u32::from(block_align)).to_le_bytes());
+    b.extend_from_slice(&block_align.to_le_bytes());
+    b.extend_from_slice(&BITS.to_le_bytes());
+    b.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+    b.extend_from_slice(&BITS.to_le_bytes()); // valid bits
+    b.extend_from_slice(&layout.wav_mask().to_le_bytes());
+    // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+    b.extend_from_slice(&[
+        0x03, 0, 0, 0, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71,
+    ]);
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
     w.write_all(&b)
 }
 

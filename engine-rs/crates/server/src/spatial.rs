@@ -14,16 +14,25 @@ impl SpatialRenderer for DspSpatial {
         spatial::mode().map(|m| match m {
             Mode::Lossless => SpatialKind::Lossless,
             Mode::Lossy => SpatialKind::Lossy,
+            Mode::Speakers(l) => SpatialKind::Speakers {
+                channels: u32::from(l.channels()),
+                label: Mode::Speakers(l).label(),
+            },
         })
     }
 
     fn wrap(&self, kind: SpatialKind, inner: Arc<dyn Source>) -> Arc<dyn Source> {
-        spatial::wrap(
-            match kind {
-                SpatialKind::Lossless => Mode::Lossless,
-                SpatialKind::Lossy => Mode::Lossy,
-            },
-            inner,
-        )
+        // The layout is read again here, not carried in `kind`: a session built a moment ago renders with the layout it
+        // described, which is what `label` names.
+        let mode = match kind {
+            SpatialKind::Lossless => Mode::Lossless,
+            SpatialKind::Lossy => Mode::Lossy,
+            SpatialKind::Speakers { label, .. } => bad_apple_dsp::cavern::Layout::ALL
+                .into_iter()
+                .map(Mode::Speakers)
+                .find(|m| m.label() == label)
+                .unwrap_or(Mode::Lossless),
+        };
+        spatial::wrap(mode, inner)
     }
 }

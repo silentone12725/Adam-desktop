@@ -362,6 +362,7 @@ impl ApiServer {
             // The clients that reach Apple.
             e.with_network_in_place();
             e.autoeq = Some(Arc::new(bad_apple_dsp::autoeq::AutoEq::new()));
+            e.spatial_dir = Some(bad_apple_appdir::config());
             e.vlc = bad_apple_vlc::Player::new().ok().map(Arc::new);
             e.direct = Arc::new(crate::direct::Direct::new(crate::direct::platform_factory()));
             e

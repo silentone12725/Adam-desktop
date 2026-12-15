@@ -407,3 +407,68 @@ fn feeding_marks_the_end_only_after_the_marker_is_written() {
     server.read_to_end(&mut all).unwrap();
     assert!(all.ends_with(&EOS));
 }
+
+#[test]
+fn the_speaker_layouts_match_cavern() {
+    // channel counts index Cavern's HomeStandardMatrix: 6, 8, 10 and 12 channels
+    let got: Vec<(&str, u16, u32)> = Layout::ALL
+        .into_iter()
+        .map(|l| (l.name(), l.channels(), l.wav_mask()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("binaural", 2, 0x3),
+            ("5.1", 6, 0x60F),
+            ("7.1", 8, 0x63F),
+            ("7.1.2", 10, 0x563F),
+            ("7.1.4", 12, 0x2D63F),
+        ]
+    );
+    for l in Layout::ALL {
+        assert_eq!(Layout::parse(l.name()), Some(l));
+        assert_eq!(l.wav_mask().count_ones() as u16, l.channels(), "{}", l.name());
+    }
+    assert_eq!(Layout::parse("9.1.6"), None);
+}
+
+#[test]
+fn the_save_dat_of_a_layout_is_what_cavern_reads() {
+    assert_eq!(Layout::Binaural.save_dat(), MINIMAL_SAVE_DAT);
+    let s = Layout::S712.save_dat();
+    let lines: Vec<&str> = s.lines().collect();
+    // count, 3 lines per channel, environment type, three size values, the virtualizer flag
+    assert_eq!(lines[0], "10");
+    assert_eq!(lines.len(), 1 + 3 * 10 + 1 + 3 + 1);
+    assert_eq!(&lines[1..4], ["0", "-30", "False"], "front left");
+    assert_eq!(&lines[10..13], ["0", "0", "True"], "the LFE channel");
+    assert_eq!(
+        &lines[25..28],
+        ["-45", "-70", "False"],
+        "top front left: elevation, azimuth"
+    );
+    assert_eq!(
+        lines.last(),
+        Some(&"False"),
+        "no headphone virtualizer in a speaker layout"
+    );
+}
+
+#[test]
+fn a_speaker_layout_has_an_extensible_wav_header() {
+    let mut b = Vec::new();
+    write_streaming_wav_header_for(&mut b, Layout::S714).unwrap();
+    assert_eq!(b.len(), 68);
+    assert_eq!(&b[0..4], b"RIFF");
+    assert_eq!(u16::from_le_bytes([b[20], b[21]]), 0xFFFE);
+    assert_eq!(u16::from_le_bytes([b[22], b[23]]), 12);
+    assert_eq!(u32::from_le_bytes([b[40], b[41], b[42], b[43]]), 0x2D63F);
+    assert_eq!(u32::from_le_bytes([b[28], b[29], b[30], b[31]]), 48000 * 12 * 4);
+    assert_eq!(&b[60..64], b"data");
+    assert_eq!(b[44], 3, "the float subformat");
+    let mut st = Vec::new();
+    write_streaming_wav_header_for(&mut st, Layout::Binaural).unwrap();
+    let mut plain = Vec::new();
+    write_streaming_wav_header(&mut plain).unwrap();
+    assert_eq!(st, plain);
+}

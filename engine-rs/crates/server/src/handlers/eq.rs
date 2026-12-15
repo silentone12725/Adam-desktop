@@ -40,7 +40,8 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     route!("POST /api/v1/eq/apply", apply);
     route!("GET /api/v1/eq/export", export);
     route!("POST /api/v1/eq/import", import);
-    mux.handle("GET /api/v1/spatial", handler(|_| spatial()));
+    route!("GET /api/v1/spatial", get_spatial);
+    route!("PUT /api/v1/spatial", put_spatial);
 }
 
 /// The client, or the 503 a build with no EQ answers.
@@ -86,14 +87,56 @@ fn pick(get: impl Fn(&str) -> String) -> Result<Pick, Response> {
     })
 }
 
-/// Which binaural renderer an Atmos track would get now: Cavern (lossless) when `CavernPipeServer` is installed, else FFmpeg.
-fn spatial() -> Response {
+/// What an Atmos track would be rendered to now, and the output layout that is chosen. `mode` is the renderer that exists:
+/// `speakers-*` (Cavern to a speaker layout), `binaural-lossless` (Cavern to headphones), `binaural` (FFmpeg) or null.
+fn spatial(e: &Engine) -> Response {
+    let layout = e.spatial_dir.as_deref().map_or(
+        bad_apple_dsp::cavern::Layout::Binaural,
+        bad_apple_dsp::spatial::load_layout_in,
+    );
     let (cavern, ffmpeg) = (
         bad_apple_dsp::cavern::is_available(),
         bad_apple_dsp::ffmpeg::Env::system().has_ffmpeg(),
     );
-    let mode = bad_apple_dsp::spatial::mode_in(cavern, ffmpeg).map(|m| m.label());
-    Response::json(200, &json!({"mode": mode, "cavern": cavern, "ffmpeg": ffmpeg}))
+    let mode = bad_apple_dsp::spatial::mode_in(cavern, ffmpeg, layout).map(|m| m.label());
+    let layouts: Vec<_> = bad_apple_dsp::cavern::Layout::ALL
+        .into_iter()
+        .map(|l| json!({"name": l.name(), "channels": l.channels()}))
+        .collect();
+    Response::json(
+        200,
+        &json!({"mode": mode, "cavern": cavern, "ffmpeg": ffmpeg, "layout": layout.name(), "layouts": layouts}),
+    )
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct LayoutBody {
+    layout: String,
+}
+
+fn get_spatial(e: &Engine, _: Request) -> Response {
+    spatial(e)
+}
+
+/// Chooses the output layout of Atmos rendering: `binaural` or a speaker layout. It applies to tracks opened afterwards.
+fn put_spatial(e: &Engine, r: Request) -> Response {
+    let Some(dir) = e.spatial_dir.as_deref() else {
+        return Response::error(503, "spatial audio unavailable");
+    };
+    if r.body.len() > 1024 {
+        return Response::error(413, "request body too large");
+    }
+    let Ok(b) = serde_json::from_slice::<LayoutBody>(&r.body) else {
+        return Response::error(400, "invalid JSON body");
+    };
+    let Some(layout) = bad_apple_dsp::cavern::Layout::parse(&b.layout) else {
+        return Response::error(400, "unknown layout: use binaural, 5.1, 7.1, 7.1.2 or 7.1.4");
+    };
+    if let Err(err) = bad_apple_dsp::spatial::save_layout_in(dir, layout) {
+        return fail(500, "saving the layout", err);
+    }
+    spatial(e)
 }
 
 fn get_settings(e: &Engine, _: Request) -> Response {
@@ -356,8 +399,32 @@ mod tests {
     }
 
     #[test]
+    fn the_layout_is_chosen_saved_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut e = Engine::bare(1);
+        assert_eq!(put_spatial(&e, req("PUT", "", r#"{"layout":"7.1.4"}"#)).status, 503);
+        e.spatial_dir = Some(dir.path().to_path_buf());
+        let v = |r: Response| serde_json::from_slice::<serde_json::Value>(r.bytes()).unwrap();
+        assert_eq!(v(get_spatial(&e, req("GET", "", "")))["layout"], "binaural");
+        let r = put_spatial(&e, req("PUT", "", r#"{"layout":"7.1.4"}"#));
+        assert_eq!(r.status, 200);
+        let got = v(r);
+        assert_eq!(got["layout"], "7.1.4");
+        assert_eq!(got["layouts"][4], json!({"name": "7.1.4", "channels": 12}));
+        assert_eq!(v(get_spatial(&e, req("GET", "", "")))["layout"], "7.1.4");
+        for bad in [r#"{"layout":"9.1.6"}"#, r#"{}"#, "nope", r#"{"layout":"5.1","x":1}"#] {
+            assert_eq!(put_spatial(&e, req("PUT", "", bad)).status, 400, "{bad}");
+        }
+        assert_eq!(
+            v(get_spatial(&e, req("GET", "", "")))["layout"],
+            "7.1.4",
+            "a bad request changes nothing"
+        );
+    }
+
+    #[test]
     fn the_spatial_route_names_the_renderer_and_what_it_found() {
-        let r = spatial();
+        let r = spatial(&Engine::bare(1));
         assert_eq!(r.status, 200);
         let v: serde_json::Value = serde_json::from_slice(r.bytes()).unwrap();
         let (c, f) = (v["cavern"].as_bool().unwrap(), v["ffmpeg"].as_bool().unwrap());

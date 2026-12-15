@@ -417,10 +417,13 @@ impl AppleMusicProvider {
         let mut track_open = track_open;
         if let Some((renderer, kind)) = spatial {
             (ch, spatial_audio) = (2, kind.label().to_owned());
+            if let crate::SpatialKind::Speakers { channels, .. } = kind {
+                ch = channels;
+            }
             match kind {
-                crate::SpatialKind::Lossless => {
+                crate::SpatialKind::Lossless | crate::SpatialKind::Speakers { .. } => {
                     // A streaming WAV of 32-bit float at 48 kHz (what `writeStreamingWAVHeader` declares).
-                    (br, mime, bit_depth) = (48_000 * 2 * 32, "audio/wav".into(), 32);
+                    (br, mime, bit_depth) = (48_000 * ch * 32, "audio/wav".into(), 32);
                 }
                 crate::SpatialKind::Lossy => {
                     (br, mime, track_codec) = (256_000, audio_format_fields(Codec::Aac).2, Codec::Aac);
