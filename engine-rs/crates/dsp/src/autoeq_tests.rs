@@ -541,3 +541,95 @@ fn the_vlc_equalizer_follows_the_parametric_response_at_its_bands() {
     big.bands = vec![band("PK", 1000.0, 40.0, 5.0)];
     assert!(big.vlc_equalizer().unwrap().1[5] <= 20.0, "held to libvlc's range");
 }
+
+static WARM_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(()); // the progress is process-wide
+
+const INDEX: &str = r#"{"HD 600":[{"form":"over-ear","rig":"GRAS","source":"oratory1990"}],"IEM":[{"form":"in-ear","rig":null,"source":"src"}]}"#;
+
+#[test]
+fn a_target_the_site_replaced_is_cached_under_the_asked_one_too() {
+    let t = fake(|_, _, _, body| {
+        let req: serde_json::Value = serde_json::from_slice(body).unwrap();
+        if req["target"] == "Odd Target" {
+            (400, "unknown target".into())
+        } else {
+            ok(&peq_body())
+        }
+    });
+    t.eq.fetch_bands(&bg(), "src", "in-ear", "IEM", "", "Odd Target")
+        .unwrap();
+    let after_first = hits(&t);
+    t.eq.fetch_bands(&bg(), "src", "in-ear", "IEM", "", "Odd Target")
+        .unwrap();
+    assert_eq!(hits(&t), after_first, "the asked target must now be a cache hit");
+}
+
+#[test]
+fn a_stale_index_is_used_when_the_site_is_down() {
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let d2 = down.clone();
+    let t = fake(move |_, _, _, _| {
+        if d2.load(Ordering::SeqCst) {
+            (503, "down".into())
+        } else {
+            ok(INDEX)
+        }
+    });
+    assert_eq!(t.eq.fetch_index(&bg()).unwrap().len(), 2);
+    // age the cache past its 24 hours
+    let f = fs::File::options()
+        .write(true)
+        .open(t.cache.join("index.json"))
+        .unwrap();
+    f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600))
+        .unwrap();
+    down.store(true, Ordering::SeqCst);
+    assert_eq!(t.eq.fetch_index(&bg()).unwrap().len(), 2, "stale beats nothing");
+    fs::remove_file(t.cache.join("index.json")).unwrap();
+    assert!(t.eq.fetch_index(&bg()).is_err(), "no cache at all is still an error");
+}
+
+#[test]
+fn warm_fills_the_cache_skips_what_is_there_and_is_resumable() {
+    let _g = WARM_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let t = fake(|method, _, _, _| if method == "GET" { ok(INDEX) } else { ok(&peq_body()) });
+    let ctx = bg();
+    t.eq.warm(&ctx, std::time::Duration::ZERO);
+    let s = warming();
+    assert_eq!((s.running, s.done, s.total, s.failed), (false, 2, 2, 0));
+    let first = hits(&t);
+    assert_eq!(first, 3, "the index and two profiles");
+    t.eq.warm(&ctx, std::time::Duration::ZERO);
+    assert_eq!(hits(&t), first, "a second run finds everything cached (the index too)");
+    // an offline engine gives up after a few failures instead of hammering
+    let off = fake(|method, _, _, _| {
+        if method == "GET" {
+            ok(&many_index())
+        } else {
+            (500, "no".into())
+        }
+    });
+    off.eq.warm(&ctx, std::time::Duration::ZERO);
+    assert!(
+        off.fake.hits.load(Ordering::SeqCst) <= 1 + 5,
+        "stops after five failures in a row"
+    );
+    assert!(warming().failed >= 5 && !warming().running);
+}
+
+fn many_index() -> String {
+    let rows: Vec<String> = (0..50)
+        .map(|i| format!(r#""M{i}":[{{"form":"over-ear","rig":"","source":"s"}}]"#))
+        .collect();
+    format!("{{{}}}", rows.join(","))
+}
+
+#[test]
+fn a_cancelled_warm_stops_at_once() {
+    let _g = WARM_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let t = fake(|method, _, _, _| if method == "GET" { ok(INDEX) } else { ok(&peq_body()) });
+    let (ctx, cancel) = Context::background().with_cancel();
+    cancel.cancel();
+    t.eq.warm(&ctx, std::time::Duration::ZERO);
+    assert!(!warming().running);
+}

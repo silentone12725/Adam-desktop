@@ -21,6 +21,10 @@ pub trait Source: Send + Sync {
     fn size(&self) -> i64;
     fn abort(&self);
     fn close(&self);
+    /// The committed file this source reads, when it is one (the exact EQ re-reads the file through FFmpeg).
+    fn file_path(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 /// `callbackMedia`: owns a [`Source`] for the lifetime of one libvlc media.

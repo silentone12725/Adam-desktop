@@ -65,6 +65,8 @@ pub struct Engine {
     pub vlc_gate: VlcGate,
     /// `/vlc/load` requests in arrival order.
     pub vlc_loads: LoadOrder,
+    /// The track playing through the exact EQ, if any (see `eqplay`).
+    pub(crate) vlc_exact: Mutex<Option<Arc<crate::eqplay::Shared>>>,
     /// Asset ids of music videos whose faststart file was written with caching disabled, to be removed at release.
     pub mv_ephemeral: Mutex<HashSet<String>>,
     /// Segmented-video producers by playback session id.
@@ -113,6 +115,7 @@ impl Engine {
             alac: Arc::new(AlacGate::new()),
             vlc_gate: VlcGate::default(),
             vlc_loads: LoadOrder::default(),
+            vlc_exact: Mutex::new(None),
             mv_ephemeral: Mutex::new(HashSet::new()),
             artwork_http: None,
             cached_token: Mutex::new(String::new()),

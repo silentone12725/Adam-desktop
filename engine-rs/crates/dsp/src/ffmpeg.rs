@@ -59,6 +59,11 @@ impl Env {
         self.ffmpeg().is_some()
     }
 
+    /// The `ffmpeg` binary this environment finds, if any.
+    pub fn ffmpeg_path(&self) -> Option<PathBuf> {
+        self.ffmpeg()
+    }
+
     fn ffmpeg(&self) -> Option<PathBuf> {
         let env = std::env::var_os("PATH");
         look_path_in("ffmpeg", self.search_path.as_deref().or(env.as_deref()))
@@ -66,10 +71,7 @@ impl Env {
 
     /// `eqFilterChain`: the FFmpeg fragment for the saved EQ, or "" when none is set or it cannot be read.
     pub fn eq_filter_chain(&self) -> String {
-        self.autoeq
-            .load_settings()
-            .map(|s| s.ffmpeg_chain())
-            .unwrap_or_default()
+        self.autoeq.active_now().ffmpeg_chain()
     }
 
     /// `appendEQ`: the EQ chain after an existing filter string.

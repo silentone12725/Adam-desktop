@@ -5,6 +5,7 @@
 pub mod autoeq;
 pub mod cavern;
 pub mod cavern_install;
+pub mod devices;
 pub mod ec3;
 pub mod ffmpeg;
 mod proc;
@@ -14,5 +15,7 @@ pub mod spatial;
 mod autoeq_tests;
 #[cfg(all(test, unix))]
 mod cavern_tests;
+#[cfg(test)]
+mod devices_tests;
 #[cfg(all(test, unix))]
 mod ffmpeg_tests;

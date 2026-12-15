@@ -2,6 +2,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bad_apple_diskcache::{AbortHandle, StreamingReader};
@@ -127,8 +128,21 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
             req.session_id,
             req.start_ms
         );
-        let res = player.load_source(s);
+        let (play, exact) = exact_eq_source(e, s);
+        if exact.is_some() {
+            player.set_equalizer(None); // the exact chain does the EQ: libvlc's own must stay flat
+        } else {
+            // a track after an exact one goes back to the ten-band approximation
+            player.set_equalizer(super::eq::active_now(e).vlc_equalizer());
+        }
+        let res = player.load_source(play);
+        if res.is_err()
+            && let Some(x) = &exact
+        {
+            x.close(); // the player did not take it
+        }
         res.map_err(LoadErr::Player)?;
+        *e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner()) = exact;
         e.vlc_gate.set(&req.session_id);
         if req.start_ms > 0 {
             player.set_time(req.start_ms);
@@ -161,6 +175,55 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
             Response::error(500, &msg)
         }
         Some(Ok(())) => Response::new(200),
+    }
+}
+
+/// Wraps a committed lossless file so FFmpeg applies the parametric EQ at full precision instead of libvlc's ten fixed
+/// bands. Used only when an EQ is active, the track is a finished cache file, FFmpeg is installed and the file is mono or
+/// stereo; anything else keeps the plain source and the approximation. `ADAM_EXACT_EQ=0` turns it off.
+fn exact_eq_source(e: &Arc<Engine>, src: Box<dyn Source>) -> (Box<dyn Source>, Option<Arc<crate::eqplay::Shared>>) {
+    use crate::eqplay::{ExactSource, Shared};
+    if std::env::var("ADAM_EXACT_EQ").as_deref() == Ok("0") {
+        return (src, None);
+    }
+    let Some(path) = src.file_path().map(std::path::Path::to_owned) else {
+        return (src, None);
+    };
+    let chain = super::eq::active_now(e).ffmpeg_chain();
+    if chain.is_empty() {
+        return (src, None);
+    }
+    let Some(ff) = bad_apple_dsp::ffmpeg::Env::system().ffmpeg_path() else {
+        return (src, None);
+    };
+    let weak = Arc::downgrade(e);
+    let slot: Arc<Mutex<Option<std::sync::Weak<crate::eqplay::Shared>>>> = Arc::new(Mutex::new(None));
+    let slot2 = slot.clone();
+    let on_close = Box::new(move || {
+        // forget this track as the playing one, unless a newer one already replaced it
+        if let Some(e) = weak.upgrade()
+            && let Some(me) = slot2
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .take()
+                .and_then(|w| w.upgrade())
+        {
+            let mut g = e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner());
+            if g.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &me)) {
+                *g = None;
+            }
+        }
+    });
+    match Shared::new(&ff, &path, &chain, Some(on_close)) {
+        Ok(x) => {
+            *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::downgrade(&x));
+            src.close(); // the file is re-read through FFmpeg
+            (Box::new(ExactSource(x.clone())), Some(x))
+        }
+        Err(err) => {
+            eprintln!("[vlc] exact EQ unavailable for this track, using the ten-band approximation: {err}");
+            (src, None)
+        }
     }
 }
 
@@ -311,9 +374,11 @@ pub(crate) fn open_vlc_source(
     for _ in 0..2 {
         if let Some(f) = dc.get(asset_id, codec) {
             let size = f.metadata()?.len() as i64;
+            let path = dc.path(asset_id, codec);
             return Ok(Some(Box::new(FileSource {
                 file: Mutex::new(f),
                 size,
+                path,
             })));
         }
         if let Some(spw) = dc.get_streaming(asset_id, codec) {
@@ -336,6 +401,7 @@ pub(crate) fn open_vlc_source(
 struct FileSource {
     file: Mutex<File>,
     size: i64,
+    path: Option<PathBuf>,
 }
 
 impl Source for FileSource {
@@ -358,6 +424,10 @@ impl Source for FileSource {
     fn abort(&self) {}
 
     fn close(&self) {}
+
+    fn file_path(&self) -> Option<&std::path::Path> {
+        self.path.as_deref()
+    }
 }
 
 /// An in-progress download as a [`Source`]: reads block until the bytes arrive, and `abort` unblocks them.
@@ -479,6 +549,7 @@ mod tests {
         let s = FileSource {
             file: Mutex::new(f),
             size: 10,
+            path: None,
         };
         let mut b = [0u8; 4];
         assert_eq!(s.read(&mut b).expect("read"), 4);

@@ -365,10 +365,20 @@ impl ApiServer {
             e.spatial_dir = Some(bad_apple_appdir::config());
             e.vlc = bad_apple_vlc::Player::new().ok().map(Arc::new);
             // Lossless playback follows the saved EQ from the first track.
-            if let (Some(v), Some(eq)) = (&e.vlc, &e.autoeq)
-                && let Ok(s) = eq.load_settings()
+            if let (Some(v), Some(eq)) = (&e.vlc, &e.autoeq) {
+                v.set_equalizer(eq.active_now().vlc_equalizer());
+            }
+            // Fill this machine's AutoEQ preset cache in the background, a couple of minutes after start so playback is not
+            // competed with. Resumable and polite (one request at a time); ADAM_AUTOEQ_WARM=0 turns it off.
+            if let Some(eq) = e.autoeq.clone()
+                && std::env::var("ADAM_AUTOEQ_WARM").as_deref() != Ok("0")
             {
-                v.set_equalizer(s.vlc_equalizer());
+                let ctx = e.shutdown_ctx.clone();
+                std::thread::spawn(move || {
+                    if ctx.sleep(Duration::from_secs(120)).is_ok() {
+                        eq.warm(&ctx, Duration::from_millis(750));
+                    }
+                });
             }
             e
         });

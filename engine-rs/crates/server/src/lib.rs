@@ -7,6 +7,7 @@ pub mod app;
 pub mod assemble;
 pub mod breaker;
 pub mod engine;
+mod eqplay;
 pub mod events;
 pub mod gates;
 pub mod guard;

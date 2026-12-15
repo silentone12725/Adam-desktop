@@ -72,17 +72,28 @@ pub fn go_num(v: f64) -> serde_json::Value {
 /// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
 /// never sends them to the Go engine. The EQ and spatial-audio routes of [`eq`].
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 14] = [
+pub(crate) const RUST_ONLY_ROUTES: [&str; 25] = [
     "GET /api/v1/eq",
     "PUT /api/v1/eq",
     "DELETE /api/v1/eq",
     "GET /api/v1/eq/models",
     "GET /api/v1/eq/targets",
+    "GET /api/v1/eq/cache",
     "GET /api/v1/eq/bands",
     "GET /api/v1/eq/response",
     "POST /api/v1/eq/apply",
     "GET /api/v1/eq/export",
     "POST /api/v1/eq/import",
+    "GET /api/v1/eq/devices",
+    "GET /api/v1/eq/devices/{key}",
+    "PUT /api/v1/eq/devices/{key}",
+    "DELETE /api/v1/eq/devices/{key}",
+    "PUT /api/v1/eq/devices/{key}/alias",
+    "PUT /api/v1/eq/output-settings",
+    "PUT /api/v1/eq/output",
+    "GET /api/v1/eq/backup",
+    "PUT /api/v1/eq/backup",
+    "PUT /api/v1/eq/active",
     "GET /api/v1/spatial",
     "PUT /api/v1/spatial",
     "GET /api/v1/cavern",

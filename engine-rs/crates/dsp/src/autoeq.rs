@@ -170,6 +170,15 @@ pub fn band_response_db(b: &Band, f: f64) -> f64 {
 }
 
 impl Settings {
+    /// The EQ as played: with no enabled band the EQ is Off, and Off bypasses the preamp on every path.
+    pub fn effective(&self) -> Settings {
+        if self.bands.iter().any(|b| b.enabled) {
+            self.clone()
+        } else {
+            Settings::default()
+        }
+    }
+
     /// The preamp and ten band gains (dB) of libvlc's equalizer that follow these settings' response at its band centres, or
     /// `None` without an enabled band. libvlc has only that fixed ten-band shape, so this is an approximation of the
     /// parametric curve; gains are held to its +-20 dB range.
@@ -389,7 +398,11 @@ pub struct AutoEq {
     http: Arc<dyn HttpClient>,
     config_dir: PathBuf,
     cache_dir: PathBuf,
+    devices: crate::devices::Controller,
 }
+
+/// The most one autoeq.app answer may be.
+const MAX_RESPONSE_BYTES: u64 = 64 << 20;
 
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -413,9 +426,21 @@ impl AutoEq {
     pub fn with(http: Arc<dyn HttpClient>, config_dir: PathBuf, cache_dir: PathBuf) -> AutoEq {
         AutoEq {
             http,
+            devices: crate::devices::Controller::new(config_dir.clone()),
             config_dir,
             cache_dir,
         }
+    }
+
+    /// The per-output presets and the active-EQ derivation.
+    pub fn devices(&self) -> &crate::devices::Controller {
+        &self.devices
+    }
+
+    /// What plays now: the manual EQ, the current output's preset or flat. An unreadable manual EQ counts as none.
+    pub fn active_now(&self) -> Settings {
+        let manual = self.load_settings().unwrap_or_default();
+        self.devices.active(&manual).settings
     }
 
     fn config_dir(&self) -> std::io::Result<&Path> {
@@ -487,6 +512,22 @@ impl AutoEq {
 
     /// `FetchIndex`: the headphone model list, cached for 24 hours.
     pub fn fetch_index(&self, ctx: &Context) -> Result<Vec<Model>> {
+        match self.fetch_index_live(ctx) {
+            Ok(v) => Ok(v),
+            // Offline or autoeq.app down: the stale cache.
+            Err(err) => {
+                let stale = self
+                    .cache_dir()
+                    .ok()
+                    .and_then(|d| fs::read(d.join("index.json")).ok())
+                    .and_then(|raw| serde_json::from_slice::<Vec<Model>>(&raw).ok())
+                    .filter(|v| !v.is_empty());
+                stale.ok_or(err)
+            }
+        }
+    }
+
+    fn fetch_index_live(&self, ctx: &Context) -> Result<Vec<Model>> {
         let dir = self.cache_dir()?;
         let cache = dir.join("index.json");
         if let Some(v) = read_fresh::<Vec<Model>>(&cache).filter(|v| !v.is_empty()) {
@@ -526,7 +567,8 @@ impl AutoEq {
         if resp.status != 200 {
             bail!("autoeq: {what} HTTP {}", resp.status);
         }
-        serde_json::from_reader(resp.body).map_err(|e| anyhow!("autoeq: parse {what}: {e}"))
+        // bounded: a misbehaving server must not fill memory (the index is a few MB)
+        serde_json::from_reader(resp.body.take(MAX_RESPONSE_BYTES)).map_err(|e| anyhow!("autoeq: parse {what}: {e}"))
     }
 
     /// `FetchBands`: optimised parametric bands for a model, from the `/equalize` API, cached per model and target. An empty
@@ -596,9 +638,12 @@ impl AutoEq {
                 })
                 .collect(),
         };
-        let slug = cache_file("bands", source, form, name, rig, &used);
         if let Ok(out) = bad_apple_core::gojson::marshal(&s) {
-            let _ = write_private(&dir.join(slug), &out);
+            // Also under the target that was asked for: when AutoEQ answers with another target, the next lookup of the asked
+            // one (and the background warm-up) finds it on disk instead of asking again.
+            for t in [used.as_str(), target.as_str()] {
+                let _ = write_private(&dir.join(cache_file("bands", source, form, name, rig, t)), &out);
+            }
         }
         Ok(s)
     }
@@ -907,5 +952,103 @@ mod cache_key_tests {
             a.starts_with("oratory1990_hd_58x_harman-") && a.ends_with("_fr.json"),
             "{a}"
         );
+    }
+}
+
+/// Progress of the background download of every model's default-target profile into this machine's cache.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct WarmStatus {
+    pub running: bool,
+    pub done: usize,
+    pub total: usize,
+    pub failed: usize,
+}
+
+static WARM: std::sync::Mutex<WarmStatus> = std::sync::Mutex::new(WarmStatus {
+    running: false,
+    done: 0,
+    total: 0,
+    failed: 0,
+});
+
+fn warm_state() -> std::sync::MutexGuard<'static, WarmStatus> {
+    WARM.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The current progress (zero values before the first run).
+pub fn warming() -> WarmStatus {
+    *warm_state()
+}
+
+impl AutoEq {
+    fn cached_bands(&self, m: &Model) -> bool {
+        self.cache_dir().is_ok_and(|d| {
+            d.join(cache_file(
+                "bands",
+                &m.source,
+                &m.form,
+                &m.name,
+                &m.rig,
+                &default_target(&m.form),
+            ))
+            .exists()
+        })
+    }
+
+    /// Downloads the model list and then each model's default-target profile into the cache, one request at a time with a
+    /// `pause` between them (about 8,850 small requests). Resumable: a profile already cached is skipped, so each later start
+    /// fetches only what is missing. Nothing is shipped or redistributed; each user's engine fetches the data for that user.
+    /// Pauses after five failures in a row (offline, or the site is down) and runs one at a time.
+    pub fn warm(&self, ctx: &Context, pause: Duration) {
+        {
+            let mut w = warm_state();
+            if w.running {
+                return;
+            }
+            w.running = true;
+        }
+        struct Done;
+        impl Drop for Done {
+            fn drop(&mut self) {
+                warm_state().running = false;
+            }
+        }
+        let _done = Done;
+        let Ok(models) = self.fetch_index(ctx) else { return };
+        if models.is_empty() {
+            return;
+        }
+        *warm_state() = WarmStatus {
+            running: true,
+            done: 0,
+            total: models.len(),
+            failed: 0,
+        };
+        let mut fails = 0;
+        for m in &models {
+            if ctx.err().is_some() {
+                return;
+            }
+            if self.cached_bands(m) {
+                warm_state().done += 1;
+                continue;
+            }
+            match self.fetch_bands(ctx, &m.source, &m.form, &m.name, &m.rig, "") {
+                Ok(_) => {
+                    fails = 0;
+                    warm_state().done += 1;
+                }
+                Err(err) => {
+                    warm_state().failed += 1;
+                    fails += 1;
+                    if fails >= 5 {
+                        eprintln!("[autoeq] warm-up paused after repeated failures: {err}");
+                        return;
+                    }
+                }
+            }
+            std::thread::sleep(pause);
+        }
+        eprintln!("[autoeq] preset cache complete: {} profiles", warm_state().done);
     }
 }

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use bad_apple_dsp::autoeq::{self, AutoEq, Band, Settings};
+use bad_apple_dsp::devices::{DeviceStore, PresetInfo};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -35,11 +36,22 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     route!("DELETE /api/v1/eq", delete_settings);
     route!("GET /api/v1/eq/models", models);
     route!("GET /api/v1/eq/targets", targets);
+    route!("GET /api/v1/eq/cache", cache_status);
     route!("GET /api/v1/eq/bands", bands);
     route!("GET /api/v1/eq/response", response);
     route!("POST /api/v1/eq/apply", apply);
     route!("GET /api/v1/eq/export", export);
     route!("POST /api/v1/eq/import", import);
+    route!("GET /api/v1/eq/devices", devices);
+    route!("GET /api/v1/eq/devices/{key}", device_get);
+    route!("PUT /api/v1/eq/devices/{key}", device_put);
+    route!("DELETE /api/v1/eq/devices/{key}", device_delete);
+    route!("PUT /api/v1/eq/devices/{key}/alias", device_alias);
+    route!("PUT /api/v1/eq/output-settings", output_settings);
+    route!("PUT /api/v1/eq/output", output);
+    route!("GET /api/v1/eq/backup", backup_get);
+    route!("PUT /api/v1/eq/backup", backup_put);
+    route!("PUT /api/v1/eq/active", active_put);
     route!("GET /api/v1/spatial", get_spatial);
     route!("PUT /api/v1/spatial", put_spatial);
     route!("GET /api/v1/cavern", get_cavern);
@@ -177,15 +189,64 @@ fn put_spatial(e: &Engine, r: Request) -> Response {
     spatial(e)
 }
 
+/// A settings value as the routes answer it: bands are always an array (an empty EQ has `[]`, not `null`).
+fn settings_json(s: &Settings) -> serde_json::Value {
+    let mut v = serde_json::to_value(s).unwrap_or_else(|_| json!({"preamp": 0, "bands": []}));
+    if s.bands.is_empty() {
+        v["bands"] = json!([]);
+    }
+    v
+}
+
+/// `eqState`: the active EQ (what plays) plus where it came from and the saved manual EQ.
+fn state(eq: &AutoEq) -> anyhow::Result<serde_json::Value> {
+    let manual = eq.load_settings()?;
+    let a = eq.devices().active(&manual);
+    let view = eq.devices().view()?;
+    let mut v = settings_json(&a.settings);
+    v["enabled"] = json!(view.enabled);
+    v["mode"] = json!(a.mode);
+    v["device"] = json!(a.device);
+    v["manual"] = settings_json(&manual);
+    Ok(v)
+}
+
 fn get_settings(e: &Engine, _: Request) -> Response {
     let eq = match client(e) {
         Ok(c) => c,
         Err(r) => return r,
     };
-    match eq.load_settings() {
-        Ok(s) => Response::json(200, &s),
+    match state(eq) {
+        Ok(v) => Response::json(200, &v),
         Err(err) => fail(500, "reading the EQ", err),
     }
+}
+
+/// The EQ that plays now (the manual EQ, a device preset, or flat); flat on a build with no EQ client.
+pub(crate) fn active_now(e: &Engine) -> Settings {
+    e.autoeq.as_ref().map(|c| c.active_now()).unwrap_or_default()
+}
+
+/// Re-derives the active EQ, puts it on the libvlc player (through the exact chain when the playing track has one) and tells
+/// clients, whose WebAudio chain and Equalizer section follow the `eq` event. `target` is `manual`, a device key or `active`.
+pub(crate) fn refresh(e: &Engine, target: &str) {
+    let active = active_now(e);
+    let exact = e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(x) = exact {
+        // The playing track runs through the exact chain: change it there, and keep libvlc's own equalizer flat.
+        x.set_chain(&active.ffmpeg_chain());
+        if let Some(v) = &e.vlc {
+            v.set_equalizer(None);
+        }
+    } else if let Some(v) = &e.vlc {
+        v.set_equalizer(active.vlc_equalizer());
+    }
+    e.events.emit("eq", &json!({"target": target}));
+}
+
+/// The optional `?device=<key>` the writes use: a device preset instead of the manual EQ.
+fn target_of(r: &Request) -> String {
+    r.query("device")
 }
 
 /// Checks what a client may store: finite numbers in a sane range, a known filter type, a bounded band count.
@@ -218,24 +279,27 @@ fn validate_band(i: usize, b: &Band) -> Result<(), String> {
     Ok(())
 }
 
-fn save(e: &Engine, eq: &AutoEq, s: &Settings) -> Response {
+/// Stores the settings in the target (the manual EQ, or a device preset) and re-derives the active EQ; it never applies the
+/// written settings directly, so saving a target that is not playing does not change the sound.
+fn save(e: &Engine, eq: &AutoEq, r: &Request, s: &Settings, info: Option<PresetInfo>) -> Response {
     if let Err(m) = validate(s) {
         return Response::error(400, &m);
     }
-    match eq.save_settings(s) {
-        Ok(()) => {
-            apply_to_vlc(e, s);
-            Response::json(200, s)
+    let dev = target_of(r);
+    let target = if dev.is_empty() {
+        "manual".to_owned()
+    } else {
+        dev.clone()
+    };
+    if dev.is_empty() {
+        if let Err(err) = eq.save_settings(s) {
+            return fail(500, "saving the EQ", err);
         }
-        Err(err) => fail(500, "saving the EQ", err),
+    } else if let Err(err) = eq.devices().put_preset(&dev, s.clone(), info) {
+        return fail(400, "saving the device preset", err);
     }
-}
-
-/// Puts the saved EQ on the libvlc player too, so lossless playback follows it (as a ten-band approximation).
-pub fn apply_to_vlc(e: &Engine, s: &Settings) {
-    if let Some(v) = &e.vlc {
-        v.set_equalizer(s.vlc_equalizer());
-    }
+    refresh(e, &target);
+    Response::json(200, &settings_json(s))
 }
 
 fn put_settings(e: &Engine, r: Request) -> Response {
@@ -247,16 +311,25 @@ fn put_settings(e: &Engine, r: Request) -> Response {
         return Response::error(413, "request body too large");
     }
     match serde_json::from_slice::<Settings>(&r.body) {
-        Ok(s) => save(e, eq, &s),
+        Ok(s) => save(e, eq, &r, &s, None),
         Err(_) => Response::error(400, "invalid JSON body"),
     }
 }
 
-fn delete_settings(e: &Engine, _: Request) -> Response {
-    match client(e) {
-        Ok(eq) => save(e, eq, &Settings::default()),
-        Err(r) => r,
+fn delete_settings(e: &Engine, r: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let dev = target_of(&r);
+    if !dev.is_empty() {
+        if let Err(err) = eq.devices().remove_preset(&dev) {
+            return fail(500, "removing the preset", err);
+        }
+        refresh(e, &dev);
+        return Response::json(200, &settings_json(&Settings::default()));
     }
+    save(e, eq, &r, &Settings::default(), None)
 }
 
 /// `?q=` filters the 8,850-model index by a case-insensitive substring of the name; `limit` (default 100, at most 1000)
@@ -362,19 +435,40 @@ fn apply(e: &Engine, r: Request) -> Response {
         Err(r) => return r,
     };
     match eq.fetch_bands(&r.ctx, &p.source, &p.form, &p.name, &p.rig, &p.target) {
-        Ok(s) => save(e, eq, &s),
+        Ok(s) => {
+            let info = PresetInfo {
+                model: p.name.clone(),
+                source: p.source.clone(),
+                rig: p.rig.clone(),
+                target: p.target.clone(),
+            };
+            save(e, eq, &r, &s, Some(info))
+        }
         Err(err) => fail(502, "fetching the EQ bands", err),
     }
 }
 
-fn export(e: &Engine, _: Request) -> Response {
+fn export(e: &Engine, r: Request) -> Response {
     let eq = match client(e) {
         Ok(c) => c,
         Err(r) => return r,
     };
-    match eq.load_settings() {
-        Ok(s) => Response::text(200, "text/plain; charset=utf-8", autoeq::export_apo(&s))
-            .header("Content-Disposition", "attachment; filename=\"adam-eq.txt\""),
+    let dev = target_of(&r);
+    let (set, name) = if dev.is_empty() {
+        (eq.load_settings(), "manual")
+    } else {
+        (
+            eq.devices()
+                .device(&dev)
+                .map(|d| d.and_then(|d| d.settings).unwrap_or_default()),
+            "device",
+        )
+    };
+    match set {
+        Ok(s) => Response::text(200, "text/plain; charset=utf-8", autoeq::export_apo(&s)).header(
+            "Content-Disposition",
+            &format!("attachment; filename=\"adam-eq-{name}.txt\""),
+        ),
         Err(err) => fail(500, "reading the EQ", err),
     }
 }
@@ -389,9 +483,231 @@ fn import(e: &Engine, r: Request) -> Response {
         return Response::error(413, "request body too large");
     }
     match autoeq::parse_apo(&String::from_utf8_lossy(&r.body)) {
-        Ok(s) => save(e, eq, &s),
+        Ok(s) => save(e, eq, &r, &s, None),
         Err(_) => Response::error(400, "not an EqualizerAPO file"),
     }
+}
+
+/// The background download of AutoEQ profiles into the local cache (for offline search and Apply).
+fn cache_status(_: &Engine, _: Request) -> Response {
+    Response::json(200, &autoeq::warming())
+}
+
+// ── Device presets ───────────────────────────────────────────────────────────
+
+fn devices(e: &Engine, _: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    match eq.devices().view() {
+        Ok(v) => Response::json(200, &v),
+        Err(err) => fail(500, "reading the device presets", err),
+    }
+}
+
+/// 200 with blank settings for a key without a preset, so "Set up…" opens an empty editor.
+fn device_get(e: &Engine, r: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let d = match eq.devices().device(r.param("key")) {
+        Ok(d) => d.unwrap_or_default(),
+        Err(err) => return fail(500, "reading the device preset", err),
+    };
+    match &d.settings {
+        None => Response::json(
+            200,
+            &json!({"exists": false, "settings": settings_json(&Settings::default()), "alias": d.alias, "preset": null}),
+        ),
+        Some(s) => Response::json(
+            200,
+            &json!({"exists": true, "settings": settings_json(s), "alias": d.alias, "preset": d.preset}),
+        ),
+    }
+}
+
+fn device_put(e: &Engine, mut r: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if r.body.len() > MAX_BODY {
+        return Response::error(413, "request body too large");
+    }
+    let Ok(set) = serde_json::from_slice::<Settings>(&r.body) else {
+        return Response::error(400, "invalid JSON body");
+    };
+    // the path's key is the target, whatever ?device= says
+    let key = r.param("key").to_owned();
+    r.raw_query = format!("device={}", bad_apple_core::gourl::query_escape(&key));
+    save(e, eq, &r, &set, None) // a hand edit is "Custom"
+}
+
+fn device_delete(e: &Engine, r: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let key = r.param("key");
+    if let Err(err) = eq.devices().remove_preset(key) {
+        return fail(500, "removing the preset", err);
+    }
+    refresh(e, key);
+    Response::json(200, &json!({"ok": true}))
+}
+
+fn device_alias(e: &Engine, r: Request) -> Response {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct B {
+        alias: String,
+    }
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let Ok(b) = serde_json::from_slice::<B>(&r.body)
+        .map_err(|_| ())
+        .and_then(|b| if r.body.len() > 4 << 10 { Err(()) } else { Ok(b) })
+    else {
+        return Response::error(400, "invalid JSON body");
+    };
+    if let Err(err) = eq.devices().set_alias(r.param("key"), &b.alias) {
+        return Response::error(400, &err.to_string());
+    }
+    refresh(e, r.param("key"));
+    Response::json(200, &json!({"ok": true}))
+}
+
+fn output_settings(e: &Engine, r: Request) -> Response {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct B {
+        enabled: Option<bool>,
+        fallback: Option<String>,
+    }
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let Ok(b) = serde_json::from_slice::<B>(&r.body) else {
+        return Response::error(400, "invalid JSON body");
+    };
+    if let Err(err) = eq.devices().set_output_settings(b.enabled, b.fallback.as_deref()) {
+        return Response::error(400, &err.to_string());
+    }
+    refresh(e, "active");
+    devices(e, r)
+}
+
+/// The main process reporting the current system output (at start and on every change).
+fn output(e: &Engine, r: Request) -> Response {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct B {
+        key: String,
+        name: String,
+    }
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let Ok(b) = serde_json::from_slice::<B>(&r.body) else {
+        return Response::error(400, "invalid JSON body");
+    };
+    let before = eq.devices().view().map(|v| v.key).unwrap_or_default();
+    if let Err(err) = eq.devices().report_output(&b.key, &b.name) {
+        return Response::error(400, &err.to_string());
+    }
+    if before != b.key {
+        // the main process repeats this report; only a real change re-derives and notifies
+        refresh(e, "active");
+    }
+    get_settings(e, r)
+}
+
+/// Quick control: `{"mode":"bypass"}` flattens the EQ until the next output change, `{"mode":"restore"}` re-derives.
+fn active_put(e: &Engine, r: Request) -> Response {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct B {
+        mode: String,
+    }
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    match serde_json::from_slice::<B>(&r.body) {
+        Ok(b) if b.mode == "bypass" || b.mode == "restore" => {
+            eq.devices().set_bypass(b.mode == "bypass");
+            refresh(e, "active");
+            get_settings(e, r)
+        }
+        _ => Response::error(400, "mode must be \"bypass\" or \"restore\""),
+    }
+}
+
+// ── Backup ───────────────────────────────────────────────────────────────────
+
+/// The EQ part of a settings backup: the manual EQ and the device presets.
+#[derive(serde::Serialize, Deserialize, Default)]
+#[serde(default)]
+struct EqBackup {
+    manual: Option<Settings>,
+    devices: Option<DeviceStore>,
+}
+
+const MAX_BACKUP_BODY: usize = 4 << 20;
+
+fn backup_get(e: &Engine, _: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    let manual = eq.load_settings().unwrap_or_default();
+    match eq.devices().snapshot() {
+        Ok(d) => Response::json(200, &json!({"manual": settings_json(&manual), "devices": d})),
+        Err(err) => fail(500, "reading the device presets", err),
+    }
+}
+
+/// Restores a backup: every preset is validated first, and nothing is written when any is bad.
+fn backup_put(e: &Engine, r: Request) -> Response {
+    let eq = match client(e) {
+        Ok(c) => c,
+        Err(r) => return r,
+    };
+    if r.body.len() > MAX_BACKUP_BODY {
+        return Response::error(400, "invalid JSON body");
+    }
+    let Ok(b) = serde_json::from_slice::<EqBackup>(&r.body) else {
+        return Response::error(400, "invalid JSON body");
+    };
+    let manual = b.manual.unwrap_or_default();
+    if let Err(m) = validate(&manual) {
+        return Response::error(400, &format!("manual EQ: {m}"));
+    }
+    let devices = b.devices.unwrap_or_default();
+    for (k, d) in &devices.devices {
+        if let Some(s) = &d.settings
+            && let Err(m) = validate(s)
+        {
+            return Response::error(400, &format!("preset {k}: {m}"));
+        }
+    }
+    if let Err(err) = bad_apple_dsp::devices::check_store(&devices) {
+        return Response::error(400, &err.to_string()); // before anything is written
+    }
+    if let Err(err) = eq.save_settings(&manual) {
+        return fail(500, "restoring the EQ", err);
+    }
+    if let Err(err) = eq.devices().restore(devices) {
+        return Response::error(400, &err.to_string());
+    }
+    refresh(e, "active");
+    get_settings(e, r)
 }
 
 #[cfg(test)]
@@ -510,10 +826,13 @@ mod tests {
     #[test]
     fn settings_are_saved_read_exported_imported_and_cleared() {
         let (e, _d) = engine();
+        let first: serde_json::Value = serde_json::from_slice(get_settings(&e, req("GET", "", "")).bytes()).unwrap();
+        assert_eq!(first["bands"], json!([]));
         assert_eq!(
-            body(&get_settings(&e, req("GET", "", ""))).trim(),
-            r#"{"preamp":0,"bands":null}"#
+            (first["mode"].as_str(), first["enabled"].as_bool()),
+            (Some("manual"), Some(false))
         );
+        assert_eq!(first["manual"]["bands"], json!([]));
         let put = r#"{"preamp":-3.5,"bands":[{"type":"PK","freq":1000,"gain":-2,"q":1.4,"enabled":true}]}"#;
         let r = put_settings(&e, req("PUT", "", put));
         assert_eq!(r.status, 200, "{}", body(&r));
@@ -524,7 +843,7 @@ mod tests {
         assert!(body(&apo).contains("Preamp: -3.5 dB"), "{}", body(&apo));
         // clear, then import what was exported
         assert_eq!(delete_settings(&e, req("DELETE", "", "")).status, 200);
-        assert!(body(&get_settings(&e, req("GET", "", ""))).contains(r#""bands":null"#));
+        assert!(body(&get_settings(&e, req("GET", "", ""))).contains(r#""bands":[]"#));
         let r = import(&e, req("POST", "", &body(&apo)));
         assert_eq!(r.status, 200, "{}", body(&r));
         assert!(body(&r).contains(r#""freq":1000"#), "{}", body(&r));
@@ -552,7 +871,7 @@ mod tests {
             vec![r#"{"type":"PK","freq":100,"gain":1,"q":1,"enabled":true}"#; MAX_BANDS + 1].join(",")
         );
         assert_eq!(put_settings(&e, req("PUT", "", &many)).status, 400);
-        assert!(body(&get_settings(&e, req("GET", "", ""))).contains(r#""bands":null"#));
+        assert!(body(&get_settings(&e, req("GET", "", ""))).contains(r#""bands":[]"#));
         assert_eq!(import(&e, req("POST", "", "this is not an EQ")).status, 400);
         assert_eq!(put_settings(&e, req("PUT", "", &"x".repeat(MAX_BODY + 1))).status, 413);
     }
@@ -577,5 +896,104 @@ mod tests {
         let r = bands(&e, req("GET", "name=HD600&source=oratory1990", ""));
         assert_eq!(r.status, 502);
         assert_eq!(body(&r), "fetching the EQ bands failed\n");
+    }
+
+    fn json_of(r: &Response) -> serde_json::Value {
+        serde_json::from_slice(r.bytes()).unwrap()
+    }
+
+    fn with_param(mut r: Request, key: &str) -> Request {
+        r.params = vec![("key".into(), key.into())];
+        r
+    }
+
+    const PRESET: &str = r#"{"preamp":-4,"bands":[{"type":"PK","freq":1000,"gain":5,"q":1,"enabled":true}]}"#;
+
+    #[test]
+    fn device_presets_follow_the_output_and_the_master_switch() {
+        let (e, _d) = engine();
+        let manual = r#"{"preamp":-1,"bands":[{"type":"PK","freq":100,"gain":2,"q":1,"enabled":true}]}"#;
+        assert_eq!(put_settings(&e, req("PUT", "", manual)).status, 200);
+        // a key with no preset answers 200 with a blank editor
+        let g = json_of(&device_get(&e, with_param(req("GET", "", ""), "bt:AA")));
+        assert_eq!(
+            (g["exists"].as_bool(), g["settings"]["bands"].clone()),
+            (Some(false), json!([]))
+        );
+        let r = device_put(&e, with_param(req("PUT", "", PRESET), "bt:AA"));
+        assert_eq!(r.status, 200, "{}", body(&r));
+        assert_eq!(
+            output(&e, req("PUT", "", r#"{"key":"bt:AA","name":"Buds"}"#)).status,
+            200
+        );
+        // the switch is off: the manual EQ still plays
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["mode"], "manual");
+        let r = output_settings(&e, req("PUT", "", r#"{"enabled":true}"#));
+        assert_eq!(json_of(&r)["enabled"], true);
+        let st = json_of(&get_settings(&e, req("GET", "", "")));
+        assert_eq!(
+            (st["mode"].as_str(), st["device"].as_str()),
+            (Some("device"), Some("bt:AA"))
+        );
+        assert_eq!(st["preamp"], -4);
+        // an output with no preset is flat (fallback off), the manual EQ with "manual"
+        output(&e, req("PUT", "", r#"{"key":"dev:spk","name":"Speakers"}"#));
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["mode"], "bypass");
+        output_settings(&e, req("PUT", "", r#"{"fallback":"manual"}"#));
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["mode"], "manual");
+        // quick control
+        assert_eq!(active_put(&e, req("PUT", "", r#"{"mode":"bypass"}"#)).status, 200);
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["mode"], "bypass");
+        active_put(&e, req("PUT", "", r#"{"mode":"restore"}"#));
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["mode"], "manual");
+        assert_eq!(active_put(&e, req("PUT", "", r#"{"mode":"loud"}"#)).status, 400);
+        // saving a preset for an output that is not playing changes nothing that plays
+        let before = json_of(&get_settings(&e, req("GET", "", "")))["preamp"].clone();
+        device_put(&e, with_param(req("PUT", "", PRESET), "bt:BB"));
+        assert_eq!(json_of(&get_settings(&e, req("GET", "", "")))["preamp"], before);
+        // remove keeps an alias; a bad body and a bad key are refused
+        device_alias(&e, with_param(req("PUT", "", r#"{"alias":"Desk"}"#), "bt:AA"));
+        assert_eq!(
+            device_delete(&e, with_param(req("DELETE", "", ""), "bt:AA")).status,
+            200
+        );
+        let d = json_of(&device_get(&e, with_param(req("GET", "", ""), "bt:AA")));
+        assert_eq!(
+            (d["exists"].as_bool(), d["alias"].as_str()),
+            (Some(false), Some("Desk"))
+        );
+        assert_eq!(device_put(&e, with_param(req("PUT", "", "nope"), "k")).status, 400);
+        assert_eq!(output(&e, req("PUT", "", r#"{"key":""}"#)).status, 400);
+        assert_eq!(output_settings(&e, req("PUT", "", r#"{"fallback":"x"}"#)).status, 400);
+        assert_eq!(devices(&e, req("GET", "", "")).status, 200);
+    }
+
+    #[test]
+    fn a_device_export_uses_its_own_file_name_and_preset() {
+        let (e, _d) = engine();
+        device_put(&e, with_param(req("PUT", "", PRESET), "k"));
+        let r = export(&e, req("GET", "device=k", ""));
+        assert!(body(&r).contains("Preamp: -4.0 dB"), "{}", body(&r));
+        assert!(
+            r.headers.iter().any(|(_, v)| v.contains("adam-eq-device.txt")),
+            "{:?}",
+            r.headers
+        );
+    }
+
+    #[test]
+    fn a_backup_round_trips_and_a_bad_preset_writes_nothing() {
+        let (e, _d) = engine();
+        put_settings(&e, req("PUT", "", PRESET));
+        device_put(&e, with_param(req("PUT", "", PRESET), "k"));
+        let snap = body(&backup_get(&e, req("GET", "", "")));
+        let (other, _d2) = engine();
+        let r = backup_put(&other, req("PUT", "", &snap));
+        assert_eq!(r.status, 200, "{}", body(&r));
+        assert!(body(&devices(&other, req("GET", "", ""))).contains(r#""k""#));
+        let bad =
+            r#"{"manual":{"preamp":0,"bands":[]},"devices":{"devices":{"k":{"settings":{"preamp":99,"bands":[]}}}}}"#;
+        assert_eq!(backup_put(&other, req("PUT", "", bad)).status, 400);
+        assert_eq!(backup_put(&other, req("PUT", "", "nope")).status, 400);
     }
 }
