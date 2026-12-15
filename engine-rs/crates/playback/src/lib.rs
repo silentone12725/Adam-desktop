@@ -425,6 +425,46 @@ impl Manager {
         r
     }
 
+    /// [`Manager::stream`] for a stream that can be taken up again after a failure: `progress` hears of every fragment once it is
+    /// written, and `from` carries on after a point it gave earlier, writing only what follows. [`pipeline::NotResumable`] (or
+    /// [`pipeline::ResumeRefused`]) comes back before anything is written when this stream cannot be, or the point is not for it;
+    /// the caller then streams from the start with [`Manager::stream`].
+    pub fn stream_resumable(
+        &self,
+        ctx: &Context,
+        session_id: &str,
+        kind: StreamKind,
+        dst: &mut dyn Write,
+        from: Option<&pipeline::ResumePoint>,
+        progress: &mut dyn FnMut(&pipeline::ResumePoint),
+    ) -> Result<()> {
+        let Some((sess, streams)) = self.lookup(session_id) else {
+            return Err(anyhow!("session {session_id} not found or expired"));
+        };
+        let Some(stream) = streams.get(&kind) else {
+            return Err(anyhow!("session {session_id} has no {kind} stream"));
+        };
+        let (mut w, _guard) = self.begin_stream(ctx, Some(&sess), kind, dst);
+        let r = pipeline::run_resumable(ctx, stream, &mut w, from, progress);
+        if let Err(e) = &r
+            && e.downcast_ref::<pipeline::NotResumable>().is_none()
+        {
+            eprintln!("[playback] StreamResumable END: session={session_id} err={e}");
+        }
+        r
+    }
+
+    /// Whether the session's `kind` stream could be resumed (its source offers it and nothing follows the source).
+    pub fn can_resume(&self, session_id: &str, kind: StreamKind) -> bool {
+        self.lookup(session_id)
+            .and_then(|(_, streams)| {
+                streams
+                    .get(&kind)
+                    .map(|s| s.source.as_resumable().is_some() && s.stages.is_empty())
+            })
+            .unwrap_or(false)
+    }
+
     /// `StreamFrom`: starts the stream about `start_sec` seconds into the track and pipes it to `dst` through the same
     /// stages as [`Manager::stream`]. Only for a stream whose source is seekable (AAC). Returns the actual presentation
     /// start, which is segment-granular and may be a little before `start_sec`.

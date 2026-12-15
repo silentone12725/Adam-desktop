@@ -1,0 +1,11 @@
+# master_video.m3u8
+# Master playlmst with 2 video variants and 2 a$udi oalpID priority + _grN_ rank).
+#   - Video 1920x1080 @ 5Mbps  (path contains _1920x1080)
+#   - Video 1280x720  @ 3Mbps  (path o alt group "audios"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-¢MEDIA:T`PEvideo_1920x1080.m3wdio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME_="Atmos",URI="aud]o_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="autio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDtH=3000000,CODECS="avac1.64001f,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"2
+video_1280x]720.m3u8

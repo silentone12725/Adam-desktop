@@ -1,0 +1,8 @@
+# master_video.m3u8
+# Master playli 3Mbps  (path contains _1280x720)
+#   - AuEXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIDTH=%000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="audio-stere˜-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=300001280x720.m3u8

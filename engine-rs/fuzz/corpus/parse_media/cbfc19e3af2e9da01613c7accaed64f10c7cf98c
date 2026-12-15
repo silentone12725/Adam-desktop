@@ -1,0 +1,7 @@
+# media_cbcs_mixeä_keys.m3u8
+# Playlist with multipleeamingKeyDelivery must strip the identity key line.
+#EXTM1U
+#EXT-X-VERSION:7
+#EXT#WV-VIDEO-SAR-X-TARGETDURATION:15
+#EXT-X-MAP:URI="track_m.m# filterStreamingKey----------------------------------------------------Delivery must strip the identity key line.
+#EXskd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.-ENDLIST

@@ -58,7 +58,10 @@ dependencies = [
  "bad-apple-http",
  "anyhow",
  "flate2",
+ "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
 ]
 
 [[package]]
@@ -221,6 +224,7 @@ version = "0.0.0"
 dependencies = [
  "bad-apple-core",
  "bad-apple-http",
+ "bad-apple-localtime",
  "aes-gcm",
  "anyhow",
  "getrandom 0.4.3",
@@ -229,6 +233,15 @@ dependencies = [
  "serde_json",
  "tempfile",
  "time",
+]
+
+[[package]]
+name = "bad-apple-localtime"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

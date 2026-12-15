@@ -382,6 +382,8 @@ fn the_global_caches_work_and_clearing_one_leaves_the_other() {
     let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     segment_cache().set_dir(a.path().to_path_buf());
     mv_segment_cache().set_dir(b.path().to_path_buf());
+    let dec = tempfile::tempdir().unwrap();
+    super::mvdec::set_mv_dec_dir(dec.path().join("mv-dec")); // never the real cache folder
     let old = mv_cache_max_bytes();
     set_mv_cache_max_bytes(1 << 20);
     put_cached_segment("https://cdn/global-a", b"audio");

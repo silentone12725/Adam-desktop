@@ -83,6 +83,26 @@ test('a start after a hard kill sweeps the dead run\'s unfinished downloads', { 
     } finally { try { engine.stdin.end(); } catch {} await wait(500); try { engine.kill('SIGKILL'); } catch {} sb.done(); }
 });
 
+// Only the Rust engine keeps a cut-off download that has a resume note (`<file>.tmp.resume`: good byte count, newline,
+// state); the Go engine sweeps every `.tmp`. Set ADAM_TEST_ENGINE_RESUMES=1 when ADAM_TEST_ENGINE is the Rust build.
+test('a start after a hard kill keeps a download that can be resumed and sweeps one whose note the file cannot back', { skip: skip || (process.env.ADAM_TEST_ENGINE_RESUMES === '1' ? false : 'the Go engine does not resume downloads') }, async () => {
+    const sb = sandbox(), port = await freePort();
+    const cacheRoot = IS_WIN ? sb.env.LOCALAPPDATA : sb.env.XDG_CACHE_HOME;
+    const playback = path.join(cacheRoot, 'adam', 'playback');
+    mkdirSync(playback, { recursive: true });
+    writeFileSync(path.join(playback, '111-alac.m4a.tmp'), 'goodbytes-and-more');
+    writeFileSync(path.join(playback, '111-alac.m4a.tmp.resume'), '9\nv1 3 9 9 4 0 0 fp');
+    writeFileSync(path.join(playback, '333-alac.m4a.tmp'), 'ab');
+    writeFileSync(path.join(playback, '333-alac.m4a.tmp.resume'), '50\nv1 1 50 9 4 0 0 fp'); // the file is shorter than the note says
+    const engine = startEngine(sb, port);
+    try {
+        assert.ok(await until(() => listening(port), 20000), 'engine did not start listening');
+        const left = readdirSync(playback);
+        assert.ok(left.includes('111-alac.m4a.tmp') && left.includes('111-alac.m4a.tmp.resume'), `resumable download dropped: ${left}`);
+        assert.ok(!left.some(n => n.startsWith('333-')), `unbacked partial kept: ${left}`);
+    } finally { try { engine.stdin.end(); } catch {} await wait(500); try { engine.kill('SIGKILL'); } catch {} sb.done(); }
+});
+
 test('a normal quit through the lifecycle lets the engine exit by itself (no forced kill)', { skip }, async () => {
     const sb = sandbox(), port = await freePort();
     let engine, exit;

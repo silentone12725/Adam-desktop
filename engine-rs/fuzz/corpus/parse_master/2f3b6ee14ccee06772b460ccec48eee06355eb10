@@ -1,0 +1,10 @@
+# master_audio.m3u8
+# Masteatmos",URI="audi¶°ÂÝž…di-X-STREAM-INF:BANDWIDTH=900000,CODECS="alac¢
+audRL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=300020,CODECS=ãmp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_25?.m3u8
+#EXT--INF:BANDWIDTH=900000,CODECS="alac¢
+audio_alac.m3u8

@@ -437,9 +437,11 @@ pub fn mv_cache_max_bytes() -> i64 {
     mv_segment_cache().max_bytes()
 }
 
-/// `MVCacheTotalBytes`: on-disk usage of the MV segment cache (and, once the decrypted-track cache is ported, of that too).
+/// `MVCacheTotalBytes`: the combined on-disk usage of the MV segment and decrypted-track caches (reading the second one
+/// creates its folder, as in Go).
 pub fn mv_cache_total_bytes() -> i64 {
-    mv_segment_cache().total_bytes()
+    let seg = mv_segment_cache().total_bytes();
+    seg + super::mvdec::mv_dec_total_bytes()
 }
 
 /// `ClearSegmentCache`: deletes the audio segment cache files and resets the index; the MV and ALAC caches are left alone.
@@ -447,7 +449,8 @@ pub fn clear_segment_cache() -> std::io::Result<()> {
     segment_cache().clear()
 }
 
-/// `ClearMVCache`: deletes the MV segment cache files and resets the index.
+/// `ClearMVCache`: deletes the MV segment cache files, the decrypted track files, and resets the index.
 pub fn clear_mv_cache() -> std::io::Result<()> {
-    mv_segment_cache().clear()
+    mv_segment_cache().clear()?;
+    super::mvdec::clear_mv_dec_cache()
 }

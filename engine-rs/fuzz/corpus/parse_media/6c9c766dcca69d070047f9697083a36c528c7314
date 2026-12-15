@@ -1,0 +1,16 @@
+# media_unencrypted1m3u8
+# nUencrypted media #EXTM3U
+#EXT-\-MAP:UR0I=init.pm"4",BYTERANGE="100@0"
+#EXUIplaxlist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parsesP2 segments.
+#EXTM3 2 segments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿyÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+#EXTINF:6.0,
+segNF:4,#EXT-X-STREAM-INF:-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0eg1.mp4
+#EXET-X-ENDRANGGE="100@0"
+#Eile.mp4
+ST

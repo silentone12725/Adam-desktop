@@ -794,3 +794,225 @@ fn the_wrong_key_does_not_give_the_clear_audio() {
     };
     assert_ne!(pcm(out), pcm(clear), "garbage in, garbage out");
 }
+
+// ── resuming a download that was cut off ──
+
+/// The Go-written fixtures (real encrypted fMP4 files with their keys, including the prefetch-key-then-content-key layouts) are
+/// cut off at every sample of the key service and taken up again from the last point reported: the two parts must be the
+/// output of a download that never stopped, byte for byte.
+mod resume {
+    use super::*;
+    use bad_apple_core::pipeline::{ResumableSource, ResumePoint, ResumeRefused};
+
+    struct Fixture {
+        name: String,
+        file: Vec<u8>,
+        keys: Vec<String>,
+        table: std::collections::HashMap<String, Vec<u8>>,
+        duration_ms: i64,
+    }
+
+    /// Every full-download case that decrypts cleanly and has more than one fragment.
+    fn fixtures() -> Vec<Fixture> {
+        let mut seen = std::collections::HashSet::new();
+        cases()
+            .iter()
+            .filter(|c| c["kind"] == "stream" && c["mode"] == "full" && c["drop_at"] == 0 && c["failed"] == false)
+            .filter(|c| c["segments"].as_array().is_some_and(|s| s.len() > 1))
+            .filter(|c| seen.insert(c["name"].as_str().unwrap().to_owned()))
+            .map(|c| Fixture {
+                name: c["name"].as_str().unwrap().to_owned(),
+                file: b64(&c["file"]),
+                keys: strs(&c["keys"]),
+                table: c["table"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(k, v)| (k.clone(), b64(v)))
+                    .collect(),
+                duration_ms: c["duration_ms"].as_i64().unwrap(),
+            })
+            .collect()
+    }
+
+    fn service(f: &Fixture, drop_at: usize) -> Arc<Service> {
+        Arc::new(Service {
+            keys: f.table.clone(),
+            opened: Arc::new(Mutex::new(Vec::new())),
+            drop_at,
+            conns: AtomicUsize::new(0),
+        })
+    }
+
+    fn source(f: &Fixture, svc: &Arc<Service>) -> CbcsSource {
+        cbcs_source(
+            env(svc, f.file.clone()),
+            TEST_ADAM_ID,
+            "http://fixture/track.m4a?token=abc",
+            &f.keys,
+            f.duration_ms,
+        )
+    }
+
+    fn ctx() -> Context {
+        Context::background().with_timeout(Duration::from_secs(120)).0
+    }
+
+    fn whole(f: &Fixture) -> (Vec<u8>, Vec<ResumePoint>) {
+        let (mut out, mut points) = (Vec::new(), Vec::new());
+        source(f, &service(f, 0))
+            .stream_resumable(&ctx(), &mut out, None, &mut |p| points.push(p.clone()))
+            .unwrap_or_else(|e| panic!("{}: {e}", f.name));
+        (out, points)
+    }
+
+    #[test]
+    fn there_are_fixtures_with_several_fragments_and_key_changes_to_cut() {
+        let f = fixtures();
+        assert!(f.len() >= 3, "{} fixtures", f.len());
+        assert!(
+            f.iter().any(|f| f.keys.iter().filter(|k| !k.is_empty()).count() > 1),
+            "one changes keys"
+        );
+    }
+
+    #[test]
+    fn the_resumable_path_writes_the_same_bytes_as_the_plain_one_and_reports_each_fragment() {
+        for f in fixtures() {
+            let mut plain = Vec::new();
+            source(&f, &service(&f, 0)).stream(&ctx(), &mut plain).expect("plain");
+            let (out, points) = whole(&f);
+            assert_eq!(out, plain, "{}: the same bytes", f.name);
+            assert_eq!(points.len(), f.keys.len(), "{}: a point after every fragment", f.name);
+            let last = points.last().unwrap();
+            assert_eq!(
+                last.out_bytes,
+                out.len() as u64,
+                "{}: the last point is the end of the output",
+                f.name
+            );
+            assert_eq!(last.source_offset, f.file.len() as u64, "{}: and of the source", f.name);
+            assert_eq!(last.source_len, f.file.len() as u64);
+            assert!(
+                points
+                    .windows(2)
+                    .all(|w| w[1].fragments == w[0].fragments + 1 && w[1].out_bytes > w[0].out_bytes)
+            );
+        }
+    }
+
+    #[test]
+    fn a_download_cut_off_at_any_sample_resumes_into_exactly_the_bytes_of_an_uninterrupted_one() {
+        let mut resumed = 0;
+        for f in fixtures() {
+            let (full, _) = whole(&f);
+            for cut in 1..200 {
+                let (mut part, mut last) = (Vec::new(), None);
+                let r = source(&f, &service(&f, cut))
+                    .stream_resumable(&ctx(), &mut part, None, &mut |p| last = Some(p.clone()));
+                if r.is_ok() {
+                    break; // the key service no longer drops: past the last sample
+                }
+                // Cut before the first fragment was in: nothing to resume, the download simply starts again.
+                let Some(point) = last else {
+                    assert!(part.len() < full.len(), "{} cut={cut}", f.name);
+                    continue;
+                };
+                assert_eq!(
+                    part.len() as u64,
+                    point.out_bytes,
+                    "{} cut={cut}: only whole fragments were written",
+                    f.name
+                );
+
+                let mut rest = Vec::new();
+                source(&f, &service(&f, 0))
+                    .stream_resumable(&ctx(), &mut rest, Some(&point), &mut |_| {})
+                    .unwrap_or_else(|e| panic!("{} cut={cut}: resume: {e}", f.name));
+                let joined: Vec<u8> = [part, rest].concat();
+                assert_eq!(joined, full, "{} cut={cut}: byte for byte", f.name);
+                resumed += 1;
+            }
+        }
+        assert!(resumed >= 6, "{resumed} cut points were resumed");
+    }
+
+    #[test]
+    fn a_resume_after_a_resume_still_gives_the_same_bytes() {
+        let f = fixtures().into_iter().max_by_key(|f| f.keys.len()).unwrap();
+        let (full, _) = whole(&f);
+        // Cut early; resume with a service that is cut again a little later; resume once more.
+        let (mut part, mut p1) = (Vec::new(), None);
+        let first = (1..200)
+            .find(|&cut| {
+                part.clear();
+                p1 = None;
+                source(&f, &service(&f, cut))
+                    .stream_resumable(&ctx(), &mut part, None, &mut |p| p1 = Some(p.clone()))
+                    .is_err()
+                    && p1.is_some()
+            })
+            .expect("a first cut");
+        let p1 = p1.unwrap();
+        let second = (1..200).find(|&cut| {
+            let mut mid = Vec::new();
+            let mut p2 = None;
+            let r = source(&f, &service(&f, cut))
+                .stream_resumable(&ctx(), &mut mid, Some(&p1), &mut |p| p2 = Some(p.clone()));
+            r.is_err() && p2.is_some()
+        });
+        let Some(second) = second else {
+            return; // the file has no second cut point after the first: one resume already covers it
+        };
+        let (mut mid, mut p2) = (Vec::new(), None);
+        let _ = source(&f, &service(&f, second))
+            .stream_resumable(&ctx(), &mut mid, Some(&p1), &mut |p| p2 = Some(p.clone()));
+        let p2 = p2.unwrap();
+        assert!(p2.fragments > p1.fragments, "cut {first} then {second}");
+        let mut rest = Vec::new();
+        source(&f, &service(&f, 0))
+            .stream_resumable(&ctx(), &mut rest, Some(&p2), &mut |_| {})
+            .unwrap();
+        assert_eq!([part, mid, rest].concat(), full);
+    }
+
+    #[test]
+    fn a_point_for_another_file_or_length_is_refused_before_anything_is_written() {
+        let f = fixtures().into_iter().max_by_key(|f| f.keys.len()).unwrap();
+        let (_, points) = whole(&f);
+        let point = points[1].clone();
+        let refused = |p: &ResumePoint| {
+            let mut out = Vec::new();
+            let e = source(&f, &service(&f, 0))
+                .stream_resumable(&ctx(), &mut out, Some(p), &mut |_| {})
+                .expect_err("refused");
+            assert!(e.downcast_ref::<ResumeRefused>().is_some(), "{e}");
+            assert!(out.is_empty(), "nothing written");
+        };
+        // The same file and keys resume (the query of the URL is not part of the name).
+        let mut ok = Vec::new();
+        source(&f, &service(&f, 0))
+            .stream_resumable(&ctx(), &mut ok, Some(&point), &mut |_| {})
+            .expect("resumes");
+        let mut other = point.clone();
+        other.fingerprint = "0000000000000000".into();
+        refused(&other);
+        let mut longer = point.clone();
+        longer.source_len += 1000;
+        refused(&longer);
+    }
+
+    #[test]
+    fn the_fingerprint_ignores_the_query_and_tells_files_and_keys_apart() {
+        let keys = vec!["skd://a".to_owned(), String::new()];
+        let base = fingerprint("https://cdn/x/track.m4a?token=1", &keys);
+        assert_eq!(base, fingerprint("https://cdn/x/track.m4a?token=2", &keys));
+        assert_eq!(base, fingerprint("https://cdn/x/track.m4a", &keys));
+        assert_ne!(base, fingerprint("https://cdn/x/other.m4a?token=1", &keys));
+        assert_ne!(
+            base,
+            fingerprint("https://cdn/x/track.m4a", &["skd://b".to_owned(), String::new()])
+        );
+        assert_ne!(base, fingerprint("https://cdn/x/track.m4a", &["skd://a".to_owned()]));
+    }
+}

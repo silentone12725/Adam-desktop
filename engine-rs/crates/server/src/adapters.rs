@@ -115,6 +115,10 @@ impl AccountTokenSource for DrmAccountAdapter {
     fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
         self.dm.decrypt_itun_samples(ctx, adam_id, samples)
     }
+
+    fn hls_url(&self, ctx: &Context, adam_id: u64) -> Option<Result<String>> {
+        Some(self.dm.get_m3u8(ctx, adam_id))
+    }
 }
 
 /// `diskAudioCache`: the disk cache as exports reuse it: a file path, and a reader on a download that is still running, only

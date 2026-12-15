@@ -1,0 +1,9 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist withe EXT-X-SION_le.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,U,KEQFORMAT="com.apple&streamingkeydelivery"2432024@3872
+track_m.mp4
+#EXT-X-KEY:M037727/c6",KEQFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.9T

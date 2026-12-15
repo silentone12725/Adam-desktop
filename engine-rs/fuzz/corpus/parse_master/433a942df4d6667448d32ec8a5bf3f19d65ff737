@@ -1,0 +1,4 @@
+# master_video.m3u8
+# Master playlist with5Mbps  XT-X-VERSION:7
+#EXT-X-TARGETDUR#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=2560s0

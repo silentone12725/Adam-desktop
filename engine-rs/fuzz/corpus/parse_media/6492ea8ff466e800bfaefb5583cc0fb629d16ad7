@@ -1,0 +1,7 @@
+# master_video.m3u8
+# Masternd
+#  group "audio-atmos"      ÿÿÿÿÿÿÿÿ(URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,G¤°ª¯Ò¶»Â"audio-stereo-280",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="I="audio_atmos @ 3Mbps  (path contains _1280x440)
+#   - Audio alt group "aud#E40x720.m3u8

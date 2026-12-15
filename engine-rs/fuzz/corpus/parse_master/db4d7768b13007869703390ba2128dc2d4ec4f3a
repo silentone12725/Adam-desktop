@@ -1,0 +1,18 @@
+# media_encrypted.m3u8
+# Encrypted media 6666666666stsle.streamingkeydelivery"
+#EXTINF:6.0,EXT-X,VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-X-;AP:URI="init.mp4"
+#EXT-X-I-FRAME-ST
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST

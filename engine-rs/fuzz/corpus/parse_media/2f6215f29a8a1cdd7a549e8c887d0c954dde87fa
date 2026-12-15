@@ -1,0 +1,20 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-KEY formats: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VERSIO:N7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.iPunes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGery",KEYFORMATVERSIONS="1"
+#EÚTINF:14.951836735,
+#EXT-X-JYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-Azeg2.mp-AES,URI=ENes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_).mp4
+#EXT-X-ENDLIST

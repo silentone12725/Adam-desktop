@@ -1,0 +1,11 @@
+# media_cbcs_mixed_keys.ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿm3u8
+# Playlist with oultiple EXT-X-KEY formats: stngkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-VERSION:#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1238037727/c6",KEYFORMAT="# master_audio.m3u8M: 
+#tist#  with 3m TVERSIONS="1"
+#EXTINF:1þÿÿÙ4.951836735,
+#EXT-X-BYTERANGE:2341580@2435892
+track_m.mp4
+#EXT-X-ENDLIST

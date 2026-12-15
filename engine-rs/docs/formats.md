@@ -469,7 +469,7 @@ Directory: `$CACHE/playback` (`cmd/apiserver.go:679-683`). `New` does `MkdirAll(
 `filename(assetID, qualifier) = safe(assetID) + "-" + safe(qualifier) + ".m4a"` where
 `safe` replaces **each Unicode code point** not in `[a-zA-Z0-9_-]` by a single `_` (regexp `[^a-zA-Z0-9_\-]`,
 `diskcache.go:33,78-81`; an invalid UTF-8 byte is also replaced by one `_`). Examples: qualifier `mv-vseg-seek-12.345` →
-`mv-vseg-seek-12_345` (cmd/handlers_vseg.go:398). In-flight file = final name + `".tmp"` (`diskcache.go:154`).
+`mv-vseg-seek-12_345` (cmd/handlers_vseg.go:398). In-flight file = final name + `".tmp"` (`diskcache.go:154`). Rust only: a resumable partial also has `<tmp>.resume` = `<good bytes>\n<state>`; Go has no such file and sweeps every `.tmp`.
 
 Qualifiers in use: the codec string `aac`, `alac`, `atmos` (`core/pipeline/pipeline.go:56-59`), and for ALAC with
 `SampleRate > 48000` `alac-hires` (`cmd/quality_clamp.go:39-46`); video qualifiers `mv-dl` (`handlers_playback.go:476`),

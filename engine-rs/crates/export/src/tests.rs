@@ -1812,3 +1812,19 @@ fn a_volume_probe_never_slices_inside_a_character() {
         assert!(s.is_char_boundary(n), "{s}");
     }
 }
+
+#[test]
+fn a_path_component_is_limited_in_bytes_on_a_character_boundary() {
+    use crate::template::{MAX_SANITIZED_BYTES, limit_component_bytes, sanitize_path_component};
+    let long = "日".repeat(85); // 255 bytes
+    let got = sanitize_path_component(&long);
+    assert!(got.len() <= MAX_SANITIZED_BYTES && !got.is_empty());
+    let with_ext = limit_component_bytes(&format!("{}.m4a", "a".repeat(300)), 200);
+    assert_eq!(with_ext.len(), 200);
+    assert!(with_ext.ends_with(".m4a"));
+    assert_eq!(
+        sanitize_path_component("Song title"),
+        "Song title",
+        "short names are untouched"
+    );
+}

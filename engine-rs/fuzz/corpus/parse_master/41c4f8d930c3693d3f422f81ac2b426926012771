@@ -1,0 +1,13 @@
+#EUXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-IDF:BANDWIDTH=1,AUDIO="
+am3u."="ax",URI="a.m3u8"
+#EXT-X-sTP-ID="7",NAME="x",URI="a.m3u="ax",URI="a.m3u8"
+#EXT-X-sTP-ID="a",NAME="x",URI="a.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="
+am3u."="ax",URI="a.m3u8"
+#EXT-X-sTP-ID="7",NAME="x",URI="a.m3u8",NAME="x",URI="a.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="
+am3u."="ax",URI="a.m3u8"
+#EXT-X-sTP-ID="3",NAME="x",URI="a.m3u"
+#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO="
+am3u."v8

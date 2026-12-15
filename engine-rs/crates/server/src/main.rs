@@ -165,6 +165,9 @@ fn run(port: i64) -> ExitCode {
             drm_binary_path: cfg.drm_binary_path.clone(),
             drm_base_dir: cfg.drm_base_dir.clone(),
             export_floor_kbps: cfg.export_throttle_floor_kbps,
+            alac_max: cfg.alac_max,
+            get_m3u8_from_device: cfg.get_m3u8_from_device,
+            get_m3u8_all: cfg.get_m3u8_mode == "all",
         },
     );
     if let Err(e) = srv.start() {

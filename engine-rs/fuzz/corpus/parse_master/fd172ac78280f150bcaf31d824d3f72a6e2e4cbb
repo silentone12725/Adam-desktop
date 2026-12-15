@@ -1,0 +1,9 @@
+# master_video.m3u8
+# 8,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="audio-stereo-2tains _1280x720)
+#   - Audio alt group "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="udio_atmos_ODECS"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=30,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"
+video_1280x720.m?3u8

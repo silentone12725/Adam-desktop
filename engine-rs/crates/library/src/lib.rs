@@ -140,11 +140,21 @@ struct DiskCache {
     revision: String,
 }
 
-/// `time.Format(time.RFC3339)` in UTC (seconds precision).
+/// `time.Format(time.RFC3339)`: seconds precision, in the time's own zone (`Z` for UTC, else `+05:30`).
 pub fn format_rfc3339(t: OffsetDateTime) -> String {
-    let t = t.to_offset(time::UtcOffset::UTC);
+    let off = t.offset().whole_seconds();
+    let zone = if off == 0 {
+        "Z".to_owned()
+    } else {
+        format!(
+            "{}{:02}:{:02}",
+            if off < 0 { '-' } else { '+' },
+            off.abs() / 3600,
+            off.abs() % 3600 / 60
+        )
+    };
     format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone}",
         t.year(),
         u8::from(t.month()),
         t.day(),
@@ -491,6 +501,7 @@ impl Inner {
         let tmp = PathBuf::from(tmp);
         if let Err(e) = write_private(&tmp, &enc) {
             eprintln!("[library] save write: {e}");
+            let _ = fs::remove_file(&tmp);
             return;
         }
         if let Err(e) = fs::rename(&tmp, &self.enc_path) {

@@ -1,0 +1,10 @@
+# master_video.m3u8
+# Master playlist with 2 video variants a"AME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=0000000,A15
+VERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1p80,ADIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,nd 2 a$udio alpID priority + _grN_ rank).
+#   - Video 1920x1080 @ 5Mbps  (path contain!_gr1_)
+#EXTM3U
+#EX-ID="audio-atmosN,"AME="Atmos",URI="audio_a_)
+#EXTQ3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stREAM-INF:Bïïïïï1ïïïïïïïïïïïïïïïY2PEïï=A

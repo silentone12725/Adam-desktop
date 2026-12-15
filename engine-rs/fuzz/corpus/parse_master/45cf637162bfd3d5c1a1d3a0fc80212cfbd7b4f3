@@ -1,0 +1,8 @@
+# master_audio.m3u8
+# Mastel praylist wi3U
+#EXT-X-STREAM-INF:BA4a.40th 3 audio-only variants at differen bitrateCode
+# : c - 320kbps AAC (mp4a.40þÿÿÿ -> highest AAC bandwidth
+#   - 256kb±±CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWc"
+audio_alac.m3u8

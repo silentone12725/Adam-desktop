@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use bad_apple_apple::new_provider_with_cbcs;
 use bad_apple_core::context::Context;
 use bad_apple_core::media::Provider;
 use bad_apple_diskcache::Cache as DiskCache;
@@ -32,6 +31,11 @@ pub struct ServerConfig {
     pub drm_base_dir: String,
     /// The minimum export rate (KiB/s) while playback streams; 0 selects the export default.
     pub export_floor_kbps: i64,
+    /// `alac-max`: the highest ALAC sample rate played (0: no bound).
+    pub alac_max: i64,
+    /// `get-m3u8-from-device` and `get-m3u8-mode` (`all` asks for every lossless track).
+    pub get_m3u8_from_device: bool,
+    pub get_m3u8_all: bool,
 }
 
 /// `loopbackCertDirEnv`.
@@ -45,7 +49,6 @@ pub struct ApiServer {
     /// A DRM backend was constructed (native build and the library found).
     drm_ready: bool,
     /// Launch the DRM layer at start when a session exists.
-    eager_start: bool,
     session_lock: Mutex<Option<SessionLock>>,
     server: Mutex<Option<Server>>,
 }
@@ -214,7 +217,8 @@ impl ApiServer {
                         e.events.emit("drm", &snap);
                     })
                 };
-                let dm = DrmManager::new(
+                // Deferred: the sign-out replay deletes account files, so it waits for `start` to take the session lock.
+                let dm = DrmManager::new_deferred(
                     backend,
                     session.clone(),
                     Some(sink),
@@ -250,16 +254,31 @@ impl ApiServer {
             }
             e.session = Some(session.clone());
             let drm_ready = e.dm.is_some();
-            let eager = drm_ready && session.has_session();
-            *flags.lock().unwrap_or_else(|x| x.into_inner()) = (drm_ready, eager);
+            *flags.lock().unwrap_or_else(|x| x.into_inner()) = (drm_ready, false);
             *session_dir_out.lock().unwrap_or_else(|x| x.into_inner()) = PathBuf::from(&drm_base_dir);
 
             // The playback manager gets nil interfaces when there is no DRM layer: ALAC and Atmos then fail cleanly.
-            let provider: Arc<dyn Provider> = new_provider_with_cbcs(
-                Arc::new(bad_apple_http::Client::new(Duration::from_secs(30))),
+            // Opening a song asks the network for the catalog entry and the playlists; a replay can skip those. Off with
+            // ADAM_NO_FAST_START=1.
+            let fast_start = (std::env::var("ADAM_NO_FAST_START").as_deref() != Ok("1")).then(|| {
+                Arc::new(bad_apple_apple::FastStart::new(
+                    Some(bad_apple_appdir::cache().join("fast-start")),
+                    bad_apple_apple::DEFAULT_TTL,
+                ))
+            });
+            e.fast_start = fast_start.clone();
+            let http = Arc::new(bad_apple_http::Client::new(Duration::from_secs(30)));
+            let provider: Arc<dyn Provider> = bad_apple_apple::new_provider_with_options(
+                http,
                 Arc::new(FairPlayAdapter::new()),
                 dialer,
                 acct,
+                fast_start,
+                bad_apple_apple::ProviderOptions {
+                    alac_max: cfg.alac_max,
+                    device_hls: cfg.get_m3u8_from_device,
+                    device_hls_all: cfg.get_m3u8_all,
+                },
             );
             let pm = PlaybackManager::new_with_provider(provider);
             e.pm = Some(pm.clone());
@@ -360,14 +379,13 @@ impl ApiServer {
             setup_start.elapsed(),
             engine.vlc.is_some()
         );
-        let (drm_ready, eager_start) = *flags.lock().unwrap_or_else(|x| x.into_inner());
+        let (drm_ready, _) = *flags.lock().unwrap_or_else(|x| x.into_inner());
         let session_dir = session_dir_out.lock().unwrap_or_else(|x| x.into_inner()).clone();
         ApiServer {
             engine,
             app: Arc::new(app),
             session_dir,
             drm_ready,
-            eager_start,
             session_lock: Mutex::new(None),
             server: Mutex::new(None),
         }
@@ -380,7 +398,6 @@ impl ApiServer {
             app: Arc::new(app),
             session_dir,
             drm_ready,
-            eager_start: false,
             session_lock: Mutex::new(None),
             server: Mutex::new(None),
         }
@@ -399,6 +416,11 @@ impl ApiServer {
             let lock = acquire_session_lock(&self.session_dir).map_err(|err| format!("acquire session lock: {err}"))?;
             *self.session_lock.lock().unwrap_or_else(|x| x.into_inner()) = lock;
         }
+        // With the lock held this process owns the session: only now may a sign-out left on disk be completed.
+        if let Some(dm) = &e.dm {
+            dm.begin_service();
+        }
+        let eager_start = self.drm_ready && e.session.as_ref().is_some_and(|s| s.has_session());
         let release_lock = || {
             if let Some(mut l) = self.session_lock.lock().unwrap_or_else(|x| x.into_inner()).take() {
                 let _ = l.release();
@@ -437,9 +459,7 @@ impl ApiServer {
 
         // Eager start now that the session lock is held: the backend initialises asynchronously and FairPlay may not be ready
         // at once, so retry with a growing delay until ready or 30 s have passed.
-        if self.eager_start
-            && let Some(dm) = e.dm.clone()
-        {
+        if eager_start && let Some(dm) = e.dm.clone() {
             std::thread::spawn(move || {
                 let (ctx, _c) = Context::background().with_timeout(Duration::from_secs(30));
                 let mut delay = Duration::from_millis(500);

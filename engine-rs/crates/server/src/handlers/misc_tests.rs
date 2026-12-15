@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bad_apple_vlc::Source;
 
 use crate::engine::Engine;
-use crate::handlers::vlc::open_vlc_source;
+use crate::handlers::vlc::{AwaitErr, await_vlc_source, open_vlc_source};
 use crate::testutil::{SongProvider, rig, song, wait_for};
 
 fn read_all(src: &dyn Source) -> Vec<u8> {
@@ -92,6 +92,46 @@ fn open_vlc_source_falls_back_when_a_plain_precache_holds_the_key() {
         .expect("a non-streaming writer owns the key");
     // (nil, nil) so the caller streams uncached.
     assert!(open_vlc_source(&r.e, "id", "asset", "q").expect("ok").is_none());
+}
+
+// The engine's port speaks only TLS, so a load that cannot have a source waits for one instead of handing libvlc a URL.
+#[test]
+fn await_vlc_source_waits_for_a_plain_precache_to_commit() {
+    let r = rig(SongProvider {
+        stream: Arc::new(|_| Err(anyhow::anyhow!("must not start a download"))),
+        codec: bad_apple_core::pipeline::Codec::Aac,
+        kind: "song",
+    });
+    let dc = r.e.disk_cache.clone().expect("cache");
+    let mut pw = dc.begin_put("asset", "q").expect("put").expect("writer");
+    let h = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        std::io::Write::write_all(&mut pw, b"committed bytes").expect("write");
+        pw.commit().expect("commit");
+    });
+    let ctx = bad_apple_core::context::Context::background();
+    let src = await_vlc_source(&r.e, &ctx, "id", "asset", "q", std::time::Duration::from_secs(10))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(src.size(), "committed bytes".len() as i64, "the committed file");
+    src.close();
+    h.join().unwrap();
+}
+
+#[test]
+fn await_vlc_source_gives_up_at_its_limit_and_without_a_disk_cache_says_so() {
+    let r = rig(song(""));
+    let dc = r.e.disk_cache.clone().expect("cache");
+    let _pw = dc.begin_put("asset", "q").expect("put").expect("writer");
+    let ctx = bad_apple_core::context::Context::background();
+    let err = await_vlc_source(&r.e, &ctx, "id", "asset", "q", std::time::Duration::from_millis(150))
+        .err()
+        .expect("no source while the precache holds the key");
+    assert!(matches!(err, AwaitErr::Timeout), "{err}");
+    let bare = Arc::new(Engine::bare(20025));
+    let err = await_vlc_source(&bare, &ctx, "id", "asset", "q", std::time::Duration::from_secs(1))
+        .err()
+        .expect("no cache");
+    assert!(matches!(err, AwaitErr::NoDiskCache), "{err}");
 }
 
 // ── export: what is rejected before any work is queued ──

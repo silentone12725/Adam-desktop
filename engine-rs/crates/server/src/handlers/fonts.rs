@@ -226,6 +226,8 @@ fn serve(dir: &Path, r: &Request) -> Response {
         return local_redirect(r, &format!("../{}", base(url)));
     }
     let dir_md = md.clone();
+    // Go names the content type after the file it opened: `index.html` for a directory that has one.
+    let mut served = name.clone();
     if md.is_dir() {
         // Use the contents of index.html for a directory, if present.
         let index = format!("{}/index.html", name.trim_end_matches('/'));
@@ -234,6 +236,7 @@ fn serve(dir: &Path, r: &Request) -> Response {
         {
             f = ff;
             md = mm;
+            served = index;
         }
     }
     if md.is_dir() {
@@ -242,7 +245,7 @@ fn serve(dir: &Path, r: &Request) -> Response {
     let Some(mut f) = f else {
         return Response::error(500, "500 Internal Server Error");
     };
-    let file_name = Path::new(&name)
+    let file_name = Path::new(&served)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();

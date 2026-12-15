@@ -1,0 +1,20 @@
+# media_unencrypted1m3uON:6
+#EXT-X-MAP:URI="init)mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+ia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init)mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET-X-ENDRANGALI:500@100
+file.mp4
+ST

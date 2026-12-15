@@ -1,0 +1,11 @@
+#EXT-OATCLS-SCTE35:# media_encrypted.m3u8
+# n of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -8
+# Unencrypted med-8
+# Unencrypted media playlist (no EXTX-Y-)EK.
+# Tests OpenMedia leavesarses 26
+#EXT-X-TARGETDUR¿«¶¸ia playlist (no EXT-X-KEY) Encryt inopnil and parses 1 segs 2 segments.
+#EXTM2U
+#EXTION:6X6
+#EXT-X-T

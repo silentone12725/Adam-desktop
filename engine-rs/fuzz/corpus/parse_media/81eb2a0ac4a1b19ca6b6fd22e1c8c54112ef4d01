@@ -1,0 +1,19 @@
+# m# media_cbcs_mixed_keys.edia_encrypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-ºº0000/s1/e1",KEYFORMAT="com.apple.streamingkeyde~iveu8
+# PlaylisM.itunes.apple.cAMPLom/ideN4:22E0324@3872
+track_m.mp4
+#WV-CYPHER-VERSION#EXºº0000/s1/e1",KEYFORMAT="com.apple.streamintityKeyXT-X-BYTERAN4:22E0324@3872
+track_m.mp4
+#WV-CYPHER-VERSION#EXT/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="2"
+#EXTI3872
+track_m.mp4
+#WV-CYPHER-VERSION#EXT/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="2"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+NF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+trÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿERAN4:22E0324@3872
+track_m.mp4
+#WV-CYPHER-VERSION#EXºº0000/s1RMAT="com.apple.streaming@3

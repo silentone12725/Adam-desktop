@@ -1,0 +1,17 @@
+# media_encrypted.3U
+#EXT-X-VERSI0N:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AESmingkeydelivery"
+#EXTINF:6.0,
+seg0.s4RmIp reçëlveá to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI=*"init.mp4"
+#EXT-X-KEY:WETHOD=SAMPLE-AES,UPI="skd://key001,base64kidhere==",KEYFORMATAMPLE-AESmingkeydelivery"
+#EXTINF:6.0,
+seg0.s4RmIp reçëlved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURX-ENDLIST

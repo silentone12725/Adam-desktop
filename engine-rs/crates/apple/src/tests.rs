@@ -1,6 +1,8 @@
 use std::collections::VecDeque;
 use std::io::{Cursor, Read};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bad_apple_core::context::Context;
 use bad_apple_core::media::{OpenRequest, Provider};
@@ -11,10 +13,12 @@ use flate2::read::GzDecoder;
 use serde_json::Value;
 
 use super::*;
+use crate::provider::OpenMasterFn;
 use crate::provider::{
     audio_format_fields, cap_by_refusal, declared_duration_ms, describe_variants, first_video_variant, fmt_artwork,
     make_seekable_track_opener, open_video_with_fallback, quality_line, quality_name, remember_refusal,
 };
+use crate::{DEFAULT_TTL, FastStart, FastStartEntry};
 
 fn gz_lines(name: &str) -> Vec<Value> {
     let path = format!("{}/../../testdata/compat/apple/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -1266,4 +1270,431 @@ fn a_provider_built_by_the_public_constructor_opens_songs() {
             .to_string()
             .contains("song 1 not found in us")
     );
+}
+
+// ── the fast-start cache ──
+
+fn lossless_router() -> Arc<Router> {
+    let r = Router::new();
+    r.route("https://cdn.test/master.m3u8", 200, ENHANCED_MASTER);
+    r.route("https://cdn.test/alac_44.m3u8", 200, CBCS_PLAYLIST);
+    r.route(SONG_URL, 200, &song_json("https://cdn.test/master.m3u8", &["lossless"]));
+    r
+}
+
+fn lossless_req() -> OpenRequest {
+    OpenRequest {
+        lossless: true,
+        mut_: "mut".into(),
+        ..req("1", "t")
+    }
+}
+
+fn fast_key_of(r: &OpenRequest) -> String {
+    FastStart::key(
+        &r.asset_id,
+        &r.storefront,
+        &r.language,
+        r.lossless,
+        r.hi_res,
+        r.atmos,
+        &r.mut_,
+    )
+}
+
+#[test]
+fn a_replay_skips_the_catalog_and_the_master_playlist() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let first = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!((r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")), (1, 1));
+    (first.tracks[0].open)(&ctx).unwrap();
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 1);
+
+    let again = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(
+        (r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")),
+        (1, 1),
+        "nothing asked of the network"
+    );
+    // The media playlist is still fetched fresh when the stream opens: that is where its URLs come from.
+    (again.tracks[0].open)(&ctx).unwrap();
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 2);
+    let (a, b) = (&first.tracks[0], &again.tracks[0]);
+    assert_eq!(
+        (a.codec, a.sample_rate, a.bit_depth),
+        (b.codec, b.sample_rate, b.bit_depth)
+    );
+    assert_eq!(first.metadata.title, again.metadata.title);
+    assert_eq!(first.metadata.artwork_url, again.metadata.artwork_url);
+    assert_eq!(first.metadata.duration_ms, again.metadata.duration_ms);
+    assert_eq!(fast.stats().hits, 1);
+}
+
+#[test]
+fn another_quality_or_account_is_a_miss() {
+    let r = lossless_router();
+    let p = lossless_provider(&r, true).with_fast_start(Arc::new(FastStart::new(None, DEFAULT_TTL)));
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    p.open_song(
+        &ctx,
+        &OpenRequest {
+            hi_res: true,
+            ..lossless_req()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.count(SONG_URL), 2, "hi-res is a different answer");
+    p.open_song(
+        &ctx,
+        &OpenRequest {
+            mut_: "someone else".into(),
+            ..lossless_req()
+        },
+    )
+    .unwrap();
+    assert_eq!(r.count(SONG_URL), 3, "so is another account");
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 3, "while the first is still held");
+}
+
+#[test]
+fn an_expired_entry_is_resolved_again() {
+    let r = lossless_router();
+    let now = Arc::new(std::sync::atomic::AtomicI64::new(5_000_000));
+    let c = now.clone();
+    let fast = Arc::new(FastStart::with_clock(
+        None,
+        Duration::from_secs(60),
+        Arc::new(move || c.load(Ordering::SeqCst)),
+    ));
+    let p = lossless_provider(&r, true).with_fast_start(fast);
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    now.fetch_add(61, Ordering::SeqCst);
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 2);
+}
+
+#[test]
+fn a_stale_entry_heals_itself_once_when_its_playlist_will_not_open() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let rq = lossless_req();
+    let mut stale = FastStartEntry::new("alac", "https://cdn.test/gone.m3u8");
+    stale.sample_rate = 44_100;
+    stale.bit_depth = 16;
+    stale.title = "Song".into();
+    fast.put(&fast_key_of(&rq), stale);
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let s = p.open_song(&ctx, &rq).unwrap();
+    assert_eq!(r.count(SONG_URL), 0, "the session came from the cache");
+    // The stream opens through the song resolved again.
+    (s.tracks[0].open)(&ctx).expect("healed");
+    assert_eq!(r.count("https://cdn.test/gone.m3u8"), 1);
+    assert_eq!((r.count(SONG_URL), r.count("https://cdn.test/master.m3u8")), (1, 1));
+    assert_eq!(r.count("https://cdn.test/alac_44.m3u8"), 1);
+    assert_eq!(fast.stats().forgotten, 1);
+    assert_eq!(
+        fast.get(&fast_key_of(&rq)).unwrap().playlist_url,
+        "https://cdn.test/alac_44.m3u8",
+        "the good answer is kept"
+    );
+}
+
+#[test]
+fn a_song_that_cannot_open_even_afresh_fails_with_its_error_and_is_not_kept_stale() {
+    let r = lossless_router();
+    r.route("https://cdn.test/alac_44.m3u8", 404, "");
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let ctx = Context::background();
+    let s = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert!(
+        (s.tracks[0].open)(&ctx).is_err(),
+        "no cache involved yet: the first open simply fails"
+    );
+    let again = p.open_song(&ctx, &lossless_req()).unwrap();
+    assert!(
+        (again.tracks[0].open)(&ctx).is_err(),
+        "healed once, failed again, and the error reaches the caller"
+    );
+    assert_eq!(fast.stats().forgotten, 1);
+}
+
+#[test]
+fn an_entry_with_an_unknown_codec_is_dropped_and_the_song_resolved() {
+    let r = lossless_router();
+    let fast = Arc::new(FastStart::new(None, DEFAULT_TTL));
+    let rq = lossless_req();
+    fast.put(&fast_key_of(&rq), FastStartEntry::new("wat", "https://cdn.test/x.m3u8"));
+    let p = lossless_provider(&r, true).with_fast_start(fast.clone());
+    let s = p.open_song(&Context::background(), &rq).unwrap();
+    assert_eq!(s.tracks[0].codec, Codec::Alac);
+    assert_eq!(r.count(SONG_URL), 1);
+}
+
+#[test]
+fn without_the_cache_every_open_resolves_as_before() {
+    let r = lossless_router();
+    let p = lossless_provider(&r, true);
+    let ctx = Context::background();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    p.open_song(&ctx, &lossless_req()).unwrap();
+    assert_eq!(r.count(SONG_URL), 2);
+}
+
+// ── device playlist for hi-res lossless (Go: devicehls_test.go) ─────────────────────────────────────────────
+
+struct HlsSource {
+    url: Result<String, String>,
+    asked: Mutex<Vec<u64>>,
+}
+
+impl AccountTokenSource for HlsSource {
+    fn music_token(&self, _: &Context) -> anyhow::Result<(String, String)> {
+        Ok((String::new(), String::new()))
+    }
+    fn progressive_mv_url(&self, _: &Context, _: u64) -> anyhow::Result<(String, String)> {
+        anyhow::bail!("unused")
+    }
+    fn decrypt_itun_samples(&self, _: &Context, _: u64, _: &[Vec<u8>]) -> anyhow::Result<Vec<Vec<u8>>> {
+        anyhow::bail!("unused")
+    }
+    fn hls_url(&self, _: &Context, id: u64) -> Option<anyhow::Result<String>> {
+        self.asked.lock().unwrap().push(id);
+        Some(self.url.clone().map_err(|e| anyhow::anyhow!(e)))
+    }
+}
+
+fn alac_master(rates: &[i64]) -> bad_apple_hls::Master {
+    bad_apple_hls::Master {
+        variants: rates
+            .iter()
+            .map(|&r| Variant {
+                url: "v".into(),
+                codecs: "alac".into(),
+                sample_rate: r,
+                bandwidth: r as _,
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_device_master_is_used_only_when_the_catalog_lacks_the_hi_res_tier() {
+    const DEV: &str = "https://aod.itunes.apple.com/p/master.m3u8";
+    let ctx = Context::background();
+    let hi = OpenRequest {
+        asset_id: "123".into(),
+        hi_res: true,
+        ..Default::default()
+    };
+    let device_rates = |opened: Option<Result<Vec<i64>, ()>>| -> Option<OpenMasterFn> {
+        opened.map(|o| -> OpenMasterFn {
+            Arc::new(move |_c, u| {
+                assert_eq!(u, DEV);
+                o.clone().map(|r| alac_master(&r)).map_err(|_| anyhow::anyhow!("boom"))
+            })
+        })
+    };
+    // (name, device_hls, all, source, request, trait, opener, catalog rates, want device master, asked)
+    type Case = (
+        &'static str,
+        bool,
+        bool,
+        Option<Result<String, String>>,
+        OpenRequest,
+        bool,
+        Option<Result<Vec<i64>, ()>>,
+        Vec<i64>,
+        bool,
+        usize,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "hi-res track, catalog lacks the tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Ok(vec![48000, 96000])),
+            vec![48000],
+            true,
+            1,
+        ),
+        (
+            "catalog already has the tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000, 192000],
+            false,
+            0,
+        ),
+        (
+            "setting off",
+            false,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "hi-res off in the request",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            OpenRequest {
+                asset_id: "123".into(),
+                ..Default::default()
+            },
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "track without the trait",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            false,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "mode all asks for any track",
+            true,
+            true,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            false,
+            Some(Ok(vec![48000, 96000])),
+            vec![48000],
+            true,
+            1,
+        ),
+        (
+            "lookup fails",
+            true,
+            false,
+            Some(Err("no asset".into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "answer is not a playlist",
+            true,
+            false,
+            Some(Ok("https://x/y.mp4".into())),
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "device playlist cannot be read",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Err(())),
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "device playlist has no higher tier",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            hi.clone(),
+            true,
+            Some(Ok(vec![48000])),
+            vec![48000],
+            false,
+            1,
+        ),
+        (
+            "id that is not a number",
+            true,
+            false,
+            Some(Ok(DEV.into())),
+            OpenRequest {
+                asset_id: "x".into(),
+                hi_res: true,
+                ..Default::default()
+            },
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+        (
+            "source cannot give a playlist",
+            true,
+            false,
+            None,
+            hi.clone(),
+            true,
+            None,
+            vec![48000],
+            false,
+            0,
+        ),
+    ];
+    for (name, on, all, src, request, hi_trait, opened, catalog, want_device, asked) in cases {
+        let fake = Arc::new(Fake::default());
+        let source = src.map(|u| {
+            Arc::new(HlsSource {
+                url: u,
+                asked: Mutex::new(vec![]),
+            })
+        });
+        let mut p = AppleMusicProvider::new(
+            fake,
+            Arc::new(NoFairPlay::default()),
+            None,
+            source.clone().map(|s| s as Arc<dyn AccountTokenSource>),
+        )
+        .with_options(ProviderOptions {
+            alac_max: 0,
+            device_hls: on,
+            device_hls_all: all,
+        });
+        p.open_master = device_rates(opened);
+        let got = p.device_master(&ctx, alac_master(&catalog), &request, hi_trait);
+        let used_device = got.variants.iter().map(|v| v.sample_rate).collect::<Vec<_>>() != catalog;
+        assert_eq!(used_device, want_device, "{name}");
+        if let Some(s) = &source {
+            assert_eq!(s.asked.lock().unwrap().len(), asked, "{name}: times asked");
+        }
+    }
 }

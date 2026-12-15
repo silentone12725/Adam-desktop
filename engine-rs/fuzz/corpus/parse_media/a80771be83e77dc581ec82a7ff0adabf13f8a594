@@ -1,0 +1,9 @@
+# media_cbcs_mixed_keys.m3u8
+##EXANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SA238037727/c6",KEYFORM.mp4
+ filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGJTDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3MDSAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.-ENDLIST

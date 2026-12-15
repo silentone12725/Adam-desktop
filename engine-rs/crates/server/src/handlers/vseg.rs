@@ -44,7 +44,16 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     ];
     for (pattern, f) in routes {
         let e = e.clone();
-        mux.handle(pattern, Arc::new(move |r| f(&e, &r)));
+        // `needDiskCache`: the segmented-video routes write through the disk cache, so without one they answer 503.
+        mux.handle(
+            pattern,
+            Arc::new(move |r| {
+                if e.disk_cache.is_none() {
+                    return Response::error(503, "disk cache unavailable");
+                }
+                f(&e, &r)
+            }),
+        );
     }
 }
 
@@ -1159,7 +1168,11 @@ mod tests {
     }
 
     fn call(method: &str, path: &str) -> Response {
-        let e = Arc::new(Engine::bare(20025));
+        // The routes need a disk cache (they answer 503 without one).
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut e = Engine::bare(20025);
+        e.disk_cache = Some(bad_apple_diskcache::Cache::new(dir.path().join("cache")).expect("cache"));
+        let e = Arc::new(e);
         let mut a = App::new(e.port);
         register(&e, &mut a.mux);
         a.handle(test_request(method, path, "127.0.0.1:20025"))
@@ -1307,6 +1320,25 @@ mod tests {
 
     fn vget(r: &Rig, id: &str, tail: &str) -> crate::app::Response {
         r.call("GET", &format!("/api/v1/playback/{id}{tail}"), "")
+    }
+
+    /// Without a disk cache the segmented-video routes answer 503, whatever the session.
+    #[test]
+    fn without_a_disk_cache_every_vseg_route_is_503() {
+        let mut e = Engine::bare(20025);
+        e.disk_cache = None;
+        let e = Arc::new(e);
+        let mut app = crate::app::App::new(e.port);
+        crate::handlers::register_all(&e, &mut app.mux, None);
+        let r = Rig {
+            e,
+            app,
+            _dir: tempfile::tempdir().expect("tempdir"),
+        };
+        for tail in ["/vseg/init", "/vseg/seg/0", "/vseg/manifest", "/vseg/seek?t=1"] {
+            assert_eq!(vget(&r, "any", tail).status, 503, "{tail}");
+        }
+        assert_eq!(r.call("DELETE", "/api/v1/playback/any/vseg", "").status, 503);
     }
 
     #[test]

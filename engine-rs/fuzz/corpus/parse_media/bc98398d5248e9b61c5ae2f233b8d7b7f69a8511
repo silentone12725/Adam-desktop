@@ -1,0 +1,4 @@
+# media_cbcs_mixed_keys.m3N:7
+#EXT-RXEV-SION:#EXT-X-TARGETDURATION:15
+#EXT-X-START:I# m="track_m.mp4",BYTERANGcsE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI=ed"https:

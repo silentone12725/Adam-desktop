@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 audio aio_atmos_gr2_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWISelectVideo,AVERAGE-BANDWIDTH=3000000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,!UDIO="audio-'tereo-256"
+video_1280x720.m3u8

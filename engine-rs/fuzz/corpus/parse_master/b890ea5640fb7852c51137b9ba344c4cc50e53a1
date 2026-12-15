@@ -1,0 +1,13 @@
+# media_unencrypted.m3u8
+# Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 3_.m3u8"ÿÿÿÿÿÿlÿÿÿÿÿÿÿÿ20x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=-256"
+vi-INF:BANDWIDTH=3000NFnil and parses 3_.m3u8"ÿÿÿÿÿÿlÿÿÿÿÿÿÿÿ20x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=-256"
+vi-INF:BANDWIDTH=3000NF:6.0,
+seg0.mp4
+#EXTI:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXT-X-ENLLIST

@@ -1,0 +1,7 @@
+# media_cbcs_mixed_keys.m3u8
+# Playli.
+#EXTM3U
+#EXT-100@0"
+#EXTINF:4,
+#EXT-ÿÿÿX-BYTERANGE:500@100
+fil/XT-X-MAP:URI="tom/P000000000/s1/e1",KEYFORMAT="com.appl00/s1/e1",KEYFORMAT="coDLISTJ

@@ -1,0 +1,9 @@
+# master_audio.m3u8
+# Master play base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900001,CODECS="alac¢
+audio_alac.m3u8

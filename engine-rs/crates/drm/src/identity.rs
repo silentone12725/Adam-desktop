@@ -522,6 +522,12 @@ impl IdentityStore {
         let meta = serde_json::json!({"format": 1, "label": label, "profile": profile, "created": created});
         write_private(&tmp.path().join(IDENTITY_META_FILE), meta.to_string().as_bytes())?;
         let tmp_path = tmp.keep();
+        #[cfg(unix)]
+        {
+            // Go's MkdirTemp makes the folder 0700; keep that whatever the temp-file library does
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o700))?;
+        }
         if let Err(e) = fs::rename(&tmp_path, self.dir.join(&id)) {
             let _ = fs::remove_dir_all(&tmp_path);
             return Err(e.into());

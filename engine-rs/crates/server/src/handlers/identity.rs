@@ -89,6 +89,11 @@ impl IdentityApi {
             return false;
         }
         let g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        // A token nobody has renewed is not left valid for ever: both the current and the previous one lapse two periods
+        // after the last issue, whether or not anyone has asked for a new one since.
+        if g.issued.is_none_or(|t| t.elapsed() > 2 * IDENTITY_TOKEN_TTL) {
+            return false;
+        }
         let eq = |a: &str, b: &str| {
             a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
         };
@@ -481,6 +486,20 @@ mod tests {
         let _t3 = token_of(&r);
         assert_eq!(del(&t1), 403);
         assert_eq!(del(&t2), 404);
+    }
+
+    /// Nobody asking for a new token must not leave the old one valid for ever.
+    #[test]
+    fn a_token_lapses_without_a_renewal() {
+        let a = IdentityApi::default();
+        let tok = a.token();
+        assert!(a.valid(&tok));
+        a.age_by(2 * IDENTITY_TOKEN_TTL + Duration::from_secs(1));
+        assert!(
+            !a.valid(&tok),
+            "two periods past its issue, even though no new one was requested"
+        );
+        assert!(!a.valid(""));
     }
 
     #[test]

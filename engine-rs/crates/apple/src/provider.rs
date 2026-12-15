@@ -14,6 +14,7 @@ use bad_apple_hls::{Master, Variant};
 use bad_apple_http::{HttpClient, HttpGet};
 
 use crate::fairplay::{CbcsDialer, FairPlay, LicenceRefused, LicenseRequest};
+use crate::faststart::{Entry as FastStartEntry, FastStart};
 use crate::webplayback;
 
 /// The DRM family and bitrate of a webplayback asset, `"<id>:<enc><bitrate>"` where enc is `ctrp` (CTR/Widevine),
@@ -42,7 +43,43 @@ pub trait AccountTokenSource: Send + Sync {
     fn progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)>;
     /// Decrypts itun-encrypted samples. The native backend does not support it.
     fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>>;
+    /// The optional `HLSURLSource` of Go: the HLS master playlist the device library gets for a track. For hi-res
+    /// lossless tracks it can list renditions above 48 kHz that the catalog master leaves out. `None` (the default): the
+    /// source cannot give one and is not asked.
+    fn hls_url(&self, _ctx: &Context, _adam_id: u64) -> Option<Result<String>> {
+        None
+    }
 }
+
+/// What `NewProviderWithCBCS`'s options set in Go: `WithALACMax` and `WithDeviceHLS`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProviderOptions {
+    /// Highest ALAC sample rate to choose (the `alac-max` setting); 0 means no bound.
+    pub alac_max: i64,
+    /// Ask the device library for the master playlist of hi-res lossless tracks (`get-m3u8-from-device`).
+    pub device_hls: bool,
+    /// ... of every lossless track, not only those with the hi-res-lossless trait (`get-m3u8-mode all`).
+    pub device_hls_all: bool,
+}
+
+/// [`new_provider_with_cbcs`] with the options and, when `fast` is given, the fast-start cache.
+pub fn new_provider_with_options(
+    http: Arc<dyn HttpClient>,
+    fairplay: Arc<dyn FairPlay>,
+    dialer: Option<Arc<dyn CbcsDialer>>,
+    acct: Option<Arc<dyn AccountTokenSource>>,
+    fast: Option<Arc<FastStart>>,
+    opts: ProviderOptions,
+) -> Arc<dyn Provider> {
+    let mut p = AppleMusicProvider::new(http, fairplay, dialer, acct).with_options(opts);
+    if let Some(f) = fast {
+        p = p.with_fast_start(f);
+    }
+    Arc::new(p)
+}
+
+/// `hls.OpenMaster`, replaceable by a test.
+pub(crate) type OpenMasterFn = Arc<dyn Fn(&Context, &str) -> Result<Master> + Send + Sync>;
 
 /// `NewProviderWithCBCS`: a provider with CBCS/FairPlay decryption enabled for ALAC and Atmos tracks. `dialer`
 /// opens a decryption connection per stream attempt (`None`: ALAC and Atmos requests fail). `acct` is optional.
@@ -55,12 +92,28 @@ pub fn new_provider_with_cbcs(
     Arc::new(AppleMusicProvider::new(http, fairplay, dialer, acct))
 }
 
+/// [`new_provider_with_cbcs`] with the fast-start cache.
+pub fn new_provider_with_fast_start(
+    http: Arc<dyn HttpClient>,
+    fairplay: Arc<dyn FairPlay>,
+    dialer: Option<Arc<dyn CbcsDialer>>,
+    acct: Option<Arc<dyn AccountTokenSource>>,
+    fast: Arc<FastStart>,
+) -> Arc<dyn Provider> {
+    Arc::new(AppleMusicProvider::new(http, fairplay, dialer, acct).with_fast_start(fast))
+}
+
 pub struct AppleMusicProvider {
     http: Arc<dyn HttpClient>,
     api: Api,
     fp: Arc<dyn FairPlay>,
     dialer: Option<Arc<dyn CbcsDialer>>,
     acct: Option<Arc<dyn AccountTokenSource>>,
+    /// What resolving a song came to, kept so a replay starts without the lookups; `None` resolves every time.
+    pub(crate) fast: Option<Arc<FastStart>>,
+    pub(crate) opts: ProviderOptions,
+    /// `hls.OpenMaster`; replaced in tests.
+    pub(crate) open_master: Option<OpenMasterFn>,
     /// `os.Getenv`, replaceable by a test (the standard library has no safe way to set a variable).
     pub(crate) getenv: fn(&str) -> Option<String>,
 }
@@ -79,8 +132,82 @@ impl AppleMusicProvider {
             fp,
             dialer,
             acct,
+            fast: None,
+            opts: ProviderOptions::default(),
+            open_master: None,
             getenv: |k| std::env::var(k).ok(),
         }
+    }
+
+    pub fn with_options(mut self, opts: ProviderOptions) -> AppleMusicProvider {
+        self.opts = opts;
+        self
+    }
+
+    /// The master playlist to choose the ALAC rendition from. It is the catalog master unless the user wants hi-res, the
+    /// track is hi-res lossless (or the lookup is on for every track), the catalog master lists nothing above 48 kHz, and
+    /// the device library answers with a playlist that does: Apple's own client reads that playlist, and the catalog one can
+    /// lack the top tier. Any failure keeps the catalog master, so a lookup never blocks playback.
+    pub(crate) fn device_master(
+        &self,
+        ctx: &Context,
+        catalog: Master,
+        req: &OpenRequest,
+        hi_res_trait: bool,
+    ) -> Master {
+        let Some(acct) = &self.acct else { return catalog };
+        if !self.opts.device_hls
+            || !req.hi_res
+            || !(hi_res_trait || self.opts.device_hls_all)
+            || catalog.has_hires_alac()
+        {
+            return catalog;
+        }
+        let Ok(id) = req.asset_id.parse::<u64>() else {
+            return catalog;
+        };
+        let Some(answer) = acct.hls_url(ctx, id) else {
+            return catalog;
+        };
+        let url = match answer {
+            Ok(u) if u.contains(".m3u8") => u,
+            other => {
+                let why = other
+                    .err()
+                    .map_or_else(|| "not a playlist".to_string(), |e| e.to_string());
+                vlog::log(format_args!("device HLS for {}: not used ({why})", req.asset_id));
+                return catalog;
+            }
+        };
+        let opened = match &self.open_master {
+            Some(f) => f(ctx, &url),
+            None => bad_apple_hls::open_master(self.get(), ctx, &url),
+        };
+        match opened {
+            Ok(dev) if dev.has_hires_alac() => {
+                vlog::log(format_args!(
+                    "device HLS for {}: using the device playlist (catalog lists nothing above 48 kHz)",
+                    req.asset_id
+                ));
+                dev
+            }
+            other => {
+                let why = other
+                    .err()
+                    .map_or_else(|| "no rendition above 48 kHz".to_string(), |e| e.to_string());
+                vlog::log(format_args!(
+                    "device HLS for {}: no rendition above 48 kHz ({why})",
+                    req.asset_id
+                ));
+                catalog
+            }
+        }
+    }
+
+    /// Keeps what resolving a song came to in `fast` (see [`FastStart`]).
+    pub fn with_fast_start(mut self, fast: Arc<FastStart>) -> AppleMusicProvider {
+        self.fast = Some(fast);
+        self
     }
 
     fn get(&self) -> &dyn HttpGet {
@@ -114,11 +241,41 @@ impl Provider for AppleMusicProvider {
 impl AppleMusicProvider {
     pub(crate) fn open_song(&self, ctx: &Context, req: &OpenRequest) -> Result<Session> {
         let token = self.resolve_token(ctx, &req.token)?;
+        let key = FastStart::key(
+            &req.asset_id,
+            &req.storefront,
+            &req.language,
+            req.lossless,
+            req.hi_res,
+            req.atmos,
+            &req.mut_,
+        );
+        if let Some(fs) = &self.fast
+            && let Some(entry) = fs.get(&key)
+        {
+            match self.song_session(req, &token, &entry) {
+                Ok(s) => {
+                    eprintln!("[fast-start] hit asset={} codec={}", req.asset_id, entry.codec);
+                    return Ok(self.healing(req, &key, fs.clone(), s));
+                }
+                Err(_) => fs.forget(&key),
+            }
+        }
+        let entry = self.resolve_song(ctx, req, &token)?;
+        if let Some(fs) = &self.fast {
+            fs.put(&key, entry.clone());
+        }
+        self.song_session(req, &token, &entry)
+    }
+
+    /// What opening a song asks the network: the catalog entry, then the master playlist and the choice of variant (or the
+    /// webplayback asset for AAC). The answer is what the fast-start cache keeps.
+    fn resolve_song(&self, ctx: &Context, req: &OpenRequest, token: &str) -> Result<FastStartEntry> {
         let tr = Tracer::from_context(ctx);
         tr.record_catalog_fetch_start();
         let song = self
             .api
-            .get_song_ctx(ctx, &req.storefront, &req.asset_id, &req.language, &token);
+            .get_song_ctx(ctx, &req.storefront, &req.asset_id, &req.language, token);
         tr.record_catalog_fetch_end();
         let song = song.map_err(|e| wrap(format!("song {} not found in {}", req.asset_id, req.storefront), e))?;
         // an unknown id is an empty list with no error
@@ -153,7 +310,7 @@ impl AppleMusicProvider {
                     ctx,
                     &req.asset_id,
                     &req.storefront,
-                    &token,
+                    token,
                     &req.mut_,
                     AssetFlavor::CTR256,
                 )
@@ -163,7 +320,8 @@ impl AppleMusicProvider {
                 .map_err(|e| wrap("open master playlist", e))?;
             if codec == Codec::Alac {
                 // The playlist states each rendition's real format; report that, not a guess from the catalog traits.
-                let Some(v) = master.select_alac(req.hi_res) else {
+                let master = self.device_master(ctx, master, req, has("hi-res-lossless"));
+                let Some(v) = master.select_alac_max(req.hi_res, self.opts.alac_max) else {
                     bail!("no HLS variant matching codec {:?}", hls_filter);
                 };
                 playlist_url = v.url.clone();
@@ -175,15 +333,39 @@ impl AppleMusicProvider {
                 }
             }
         }
+        let name = match codec {
+            Codec::Alac => "alac",
+            Codec::Atmos => "atmos",
+            _ => "aac",
+        };
+        let mut e = FastStartEntry::new(name, &playlist_url);
+        e.sample_rate = sr;
+        e.bit_depth = bd;
+        e.title = a.name.clone();
+        e.artist_name = a.artist_name.clone();
+        e.album_name = a.album_name.clone();
+        e.duration_ms = a.duration_in_millis;
+        e.artwork_url = fmt_artwork(&a.artwork.url, 500);
+        e.has_lyrics = a.has_lyrics;
+        Ok(e)
+    }
 
+    /// The session for a resolved song: the track opener of its DRM family and its metadata.
+    fn song_session(&self, req: &OpenRequest, token: &str, e: &FastStartEntry) -> Result<Session> {
+        let codec = match e.codec.as_str() {
+            "alac" => Codec::Alac,
+            "atmos" => Codec::Atmos,
+            "aac" => Codec::Aac,
+            other => bail!("unknown codec {other:?} in a fast-start entry"),
+        };
         // The track opener depends on the DRM family: AAC uses the CTR/Widevine path, ALAC and Atmos the CBCS/FairPlay
         // path (catalog enhanced HLS plus the CBCS dialer).
         let track_open: OpenFn = if codec == Codec::Aac {
             self.seekable_track_opener(
                 &req.asset_id,
-                &token,
+                token,
                 &req.mut_,
-                &playlist_url,
+                &e.playlist_url,
                 StreamKind::Audio,
                 codec,
                 false,
@@ -192,32 +374,26 @@ impl AppleMusicProvider {
             if self.dialer.is_none() {
                 bail!("ALAC/Atmos requires CBCS decryption (no CBCSDialer configured)");
             }
-            self.cbcs_track_opener(
-                &req.asset_id,
-                &playlist_url,
-                StreamKind::Audio,
-                codec,
-                a.duration_in_millis,
-            )
+            self.cbcs_track_opener(&req.asset_id, &e.playlist_url, StreamKind::Audio, codec, e.duration_ms)
         };
 
         let (br, ch, mime) = audio_format_fields(codec);
         Ok(Session {
             kind: "song".into(),
             metadata: Metadata {
-                title: a.name.clone(),
-                artist_name: a.artist_name.clone(),
-                album_name: a.album_name.clone(),
-                duration_ms: a.duration_in_millis,
-                artwork_url: fmt_artwork(&a.artwork.url, 500),
-                has_lyrics: a.has_lyrics,
+                title: e.title.clone(),
+                artist_name: e.artist_name.clone(),
+                album_name: e.album_name.clone(),
+                duration_ms: e.duration_ms,
+                artwork_url: e.artwork_url.clone(),
+                has_lyrics: e.has_lyrics,
             },
             tracks: vec![Track {
                 kind: StreamKind::Audio,
                 codec,
                 codec_string: String::new(),
-                sample_rate: sr as u32,
-                bit_depth: bd as u32,
+                sample_rate: e.sample_rate as u32,
+                bit_depth: e.bit_depth as u32,
                 bit_rate: br,
                 channel_count: ch,
                 codec_mime_type: mime,
@@ -226,6 +402,42 @@ impl AppleMusicProvider {
             }],
             ..Default::default()
         })
+    }
+
+    /// A session built from a cached entry, whose tracks fall back to resolving the song again if the playlist the entry names
+    /// will not open (it has expired, or moved): the entry is dropped and the song is resolved and opened afresh, once.
+    fn healing(&self, req: &OpenRequest, key: &str, fs: Arc<FastStart>, mut s: Session) -> Session {
+        let parts = (
+            self.http.clone(),
+            self.fp.clone(),
+            self.dialer.clone(),
+            self.acct.clone(),
+            self.getenv,
+        );
+        for t in &mut s.tracks {
+            let inner = t.open.clone();
+            let (req, key, fs, parts) = (req.clone(), key.to_owned(), fs.clone(), parts.clone());
+            t.open = Arc::new(move |ctx: &Context| match inner(ctx) {
+                Ok(stream) => Ok(stream),
+                // A cancelled request is not a stale entry.
+                Err(e) if ctx.err().is_none() => {
+                    eprintln!("[fast-start] {key}: the cached playlist would not open ({e}); resolving the song again");
+                    fs.forget(&key);
+                    let mut p =
+                        AppleMusicProvider::new(parts.0.clone(), parts.1.clone(), parts.2.clone(), parts.3.clone());
+                    p.getenv = parts.4;
+                    p.fast = Some(fs.clone());
+                    let mut fresh = p.open_song(ctx, &req)?;
+                    let track = fresh
+                        .tracks
+                        .pop()
+                        .ok_or_else(|| anyhow!("no track after resolving again"))?;
+                    (track.open)(ctx)
+                }
+                Err(e) => Err(e),
+            });
+        }
+        s
     }
 }
 

@@ -1,0 +1,23 @@
+# master_video.m4u8
+ (URI has _gr3_)
+#EXTM3U
+#EXT-X-MED#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒ# master_video.m3u8
+# Master playlist with 2 video variants aŒnd 2 audio alŒŒŒŒŒŒŒto_1920x1080.m3u8
+#EXT-X-STR(URI has _gr3_)
+#r_video.m4u8
+ (URI has _gr3_)
+#EXTM3U
+#EXT-X-MED#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒ# master_video.m3u8
+# Master playlist with 2 video variants aŒnd 2 audio alŒŒŒŒŒŒŒto_1920x1080.m3u8
+#EXT-X-STR(URI has _gr3_)
+#EXTM3U
+#EXT-X-MED#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒEAM-INF:BANDWIDTH=3000000,AVEXTM3U
+#EXT-X-MED#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒEAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,CODECS=ÿ"avc1.64001f,mp4a.40.2",RESOL20.m3u8

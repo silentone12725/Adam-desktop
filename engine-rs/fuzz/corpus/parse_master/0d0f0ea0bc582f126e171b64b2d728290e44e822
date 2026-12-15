@@ -1,0 +1,12 @@
+# master_video.m3u8
+# Master playlist wi20)
+#   - Audio alt group "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="aud3u8"
+#EXT-X-MEDIA}Å«¦¯ºÂ¾UDIO,GROUaudio_atmos_gr6_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDgroupTH=5000AVERAGD-B#EXT-X-MEDIA:000,CO.40.2",1RESOLUTION=1920x1080,AUDIO=baudio-stereo-256"
+video_192NAME="Atmos",URI="audio_atmos_gr6_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDgroupHT=5000AVERAGE-B#EXT-X-MEDIA:000,CO.40.2",RESOLUTION=1920x1080,AUDIO=baudio-eo-256"
+v%deo_1920x108ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0.m3u8
+#EXT-X-STREAM-INF:B720.m3u8

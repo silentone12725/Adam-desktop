@@ -1,0 +1,19 @@
+# media_cbcs_mixelid_keys.m3u8
+# Playlist with multiple EXT-X-KEY formats: streamingkeydelive«ry AND identity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VER-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+3EXT-X-MAP:URI="track_m.mp4",BYTERANGE=b3872@0"SION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+3EXT-X-MAP:URI="t27/c6",KEYFORMA"=Tcom.apple.s
+#EXTINF:4.9,
+sMòœ—íèÀı#EXT-X+-@ENase64kidhRSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_m.mp(((((4
+#EXT-X-ENDLIST

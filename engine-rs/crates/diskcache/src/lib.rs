@@ -51,6 +51,21 @@ fn is_tmp(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().ends_with(".tmp")
 }
 
+/// The note beside an unfinished download that says how far it got and how to take it up again (see [`Partial`]).
+const RESUME_SUFFIX: &str = ".resume";
+
+fn is_resume(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().ends_with(RESUME_SUFFIX)
+}
+
+/// An unfinished download that can be taken up again: its `.tmp` file holds `len` good bytes, and `state` is what the downloader
+/// needs to carry on from there (opaque to the cache, one line).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Partial {
+    pub len: u64,
+    pub state: String,
+}
+
 /// Moves a finished temp file to its final name. Windows will not replace a file that something has
 /// open (a replay being served from the same entry, say); there the entry already in place is kept and
 /// the temp file dropped, since both were built for the same asset and quality and hold the same bytes.
@@ -237,7 +252,7 @@ impl Cache {
             return Vec::new();
         };
         rd.filter_map(Result::ok)
-            .filter(|e| !is_tmp(&e.file_name()))
+            .filter(|e| !is_tmp(&e.file_name()) && !is_resume(&e.file_name()))
             .filter_map(|e| {
                 let m = e.metadata().ok()?;
                 (!m.is_dir()).then(|| (e.path(), m))
@@ -260,31 +275,81 @@ impl Cache {
         Ok(())
     }
 
-    /// Removes `.tmp` files left by a crash or kill; eviction skips them, so they would otherwise stay forever.
+    /// Removes `.tmp` files left by a crash or kill, with their resume notes; eviction skips them, so they would otherwise stay
+    /// forever. A note whose file is gone goes too.
     fn sweep_stale_tmp(&self) {
         let Ok(rd) = fs::read_dir(&self.0.dir) else { return };
         for e in rd.filter_map(Result::ok) {
-            if !is_tmp(&e.file_name()) {
-                continue;
-            }
-            if let Ok(m) = e.metadata()
-                && !m.is_dir()
-                && age(&m) > STALE_TMP_AGE
-            {
-                let _ = fs::remove_file(e.path());
+            let name = e.file_name();
+            if is_tmp(&name) {
+                if let Ok(m) = e.metadata()
+                    && !m.is_dir()
+                    && age(&m) > STALE_TMP_AGE
+                {
+                    let _ = fs::remove_file(e.path());
+                    let _ = fs::remove_file(e.path().with_extension("tmp.resume"));
+                }
+            } else if is_resume(&name) {
+                let tmp = self.0.dir.join(name.to_string_lossy().trim_end_matches(RESUME_SUFFIX));
+                if !tmp.is_file() {
+                    let _ = fs::remove_file(e.path());
+                }
             }
         }
     }
 
-    /// Deletes every `.tmp` file: the unfinished downloads. For shutdown, once nothing can write any
-    /// more, so an exit leaves no partial files for the next start to sweep. Committed entries stay.
+    /// Deletes the unfinished downloads that cannot be taken up again. For shutdown, once nothing can write any more, so an exit
+    /// leaves nothing for the next start to sweep. Committed entries stay, and so does a download with a good resume note (its
+    /// `.tmp` file holds at least the bytes the note says): that is what lets it carry on at the next start.
     pub fn remove_in_flight(&self) {
         let Ok(rd) = fs::read_dir(&self.0.dir) else { return };
         for e in rd.filter_map(Result::ok) {
-            if is_tmp(&e.file_name()) && !e.metadata().is_ok_and(|m| m.is_dir()) {
-                let _ = fs::remove_file(e.path());
+            if e.metadata().is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
+            let name = e.file_name();
+            if is_tmp(&name) {
+                let key = name.to_string_lossy().trim_end_matches(".tmp").to_owned();
+                if self.read_partial(&key).is_none() {
+                    let _ = fs::remove_file(e.path());
+                }
+            } else if is_resume(&name) {
+                let tmp = self.0.dir.join(name.to_string_lossy().trim_end_matches(RESUME_SUFFIX));
+                if !tmp.is_file() {
+                    let _ = fs::remove_file(e.path());
+                }
             }
         }
+    }
+
+    fn resume_path(&self, key: &str) -> PathBuf {
+        self.0.dir.join(format!("{key}.tmp{RESUME_SUFFIX}"))
+    }
+
+    /// The unfinished download of `asset_id`/`qualifier`, when it can be taken up again. A note that does not match its file (the
+    /// file is shorter than the note says, or the note is unreadable) is removed with the file.
+    pub fn partial(&self, asset_id: &str, qualifier: &str) -> Option<Partial> {
+        self.read_partial(&Cache::filename(asset_id, qualifier))
+    }
+
+    fn read_partial(&self, key: &str) -> Option<Partial> {
+        let tmp = self.0.dir.join(format!("{key}.tmp"));
+        let note = self.resume_path(key);
+        let raw = fs::read_to_string(&note).ok()?;
+        let good = (|| {
+            let (len, state) = raw.split_once('\n')?;
+            let len: u64 = len.trim().parse().ok()?;
+            let m = fs::metadata(&tmp).ok()?;
+            (m.is_file() && m.len() >= len && len > 0 && age(&m) <= STALE_TMP_AGE).then(|| Partial {
+                len,
+                state: state.trim_end().to_owned(),
+            })
+        })();
+        if good.is_none() {
+            let _ = fs::remove_file(&note);
+            let _ = fs::remove_file(&tmp);
+        }
+        good
     }
 
     /// Removes the oldest entries (by mtime) until the total size is within the limit. No-op when no
@@ -368,11 +433,26 @@ impl Cache {
             return Ok(None);
         }
         let tmp = self.0.dir.join(format!("{key}.tmp"));
+        // A download that was cut off and left a good note is taken up where it stopped: the file keeps the bytes the note vouches
+        // for, readers can have them at once, and the writer carries on after them. Anything else starts from nothing.
+        let partial = self.read_partial(&key);
         let mut o = OpenOptions::new();
-        o.create(true).read(true).write(true).truncate(true);
+        o.create(true).read(true).write(true);
+        if partial.is_none() {
+            o.truncate(true);
+            let _ = fs::remove_file(self.resume_path(&key));
+        }
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let file = match open_shared(&tmp, &o) {
+        let opened = open_shared(&tmp, &o).and_then(|mut f| {
+            if let Some(p) = &partial {
+                // The file may hold more than the note vouches for (a fragment cut in half): the rest goes.
+                f.set_len(p.len)?;
+                io::Seek::seek(&mut f, io::SeekFrom::Start(p.len))?;
+            }
+            Ok(f)
+        });
+        let file = match opened {
             Ok(f) => f,
             Err(e) => {
                 self.release(&key);
@@ -387,6 +467,10 @@ impl Cache {
             self.clone(),
             false,
         ));
+        if let Some(p) = partial {
+            lock(&sw.st).written = p.len as i64;
+            *lock(&sw.resumed) = Some(p.state);
+        }
         lock(&self.0.streaming).insert(key, sw.clone());
         Ok(Some(sw))
     }
@@ -535,6 +619,8 @@ struct StState {
 pub struct StreamingPutWriter {
     /// `None` once every reference is gone (the writer finished and its readers left).
     file: Mutex<Option<Arc<File>>>,
+    /// The state of the download this writer took up (`Some` when it did), for the downloader to carry on from.
+    resumed: Mutex<Option<String>>,
     name: PathBuf,
     final_path: PathBuf,
     key: String,
@@ -556,6 +642,7 @@ impl StreamingPutWriter {
     ) -> StreamingPutWriter {
         StreamingPutWriter {
             file: Mutex::new(Some(Arc::new(file))),
+            resumed: Mutex::new(None),
             name,
             final_path,
             key,
@@ -585,6 +672,63 @@ impl StreamingPutWriter {
     /// Bytes written so far.
     pub fn written(&self) -> i64 {
         lock(&self.st).written
+    }
+
+    /// The state of the cut-off download this writer took up, `None` for a download that started from nothing.
+    pub fn resume_state(&self) -> Option<String> {
+        lock(&self.resumed).clone()
+    }
+
+    /// Makes what has been written so far something a later start can take up: the file is synced, then a note says how many
+    /// bytes are good and what `state` (one line) the downloader needs to carry on from there. Call it only at a point where the
+    /// written bytes end at a boundary the state describes.
+    pub fn checkpoint(&self, state: &str) -> io::Result<()> {
+        let f = lock(&self.file)
+            .clone()
+            .ok_or_else(|| io::Error::other("file already closed"))?;
+        f.sync_all()?;
+        let len = self.written();
+        let note = self.cache.resume_path(&self.key);
+        let tmp = note.with_extension("new");
+        let mut o = OpenOptions::new();
+        o.create(true).write(true).truncate(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut n = open_shared(&tmp, &o)?;
+        n.write_all(format!("{len}\n{}", state.replace('\n', " ")).as_bytes())?;
+        n.sync_all()?;
+        drop(n);
+        fs::rename(&tmp, &note).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })
+    }
+
+    /// The download failed or was stopped, but it can be taken up again: readers are told it failed and the key is freed as for
+    /// `discard`, yet the file and its note stay for the next [`Cache::begin_streaming_put`]. With no note (no checkpoint was
+    /// reached) this is `discard`. Exactly once, like `commit` and `discard`.
+    pub fn keep_partial(&self) {
+        if !self.cache.resume_path(&self.key).is_file() {
+            self.discard();
+            return;
+        }
+        if !self.claim_finish() {
+            return;
+        }
+        if let Some(f) = lock(&self.file).clone() {
+            let _ = f.sync_all();
+        }
+        lock(&self.cache.0.streaming).remove(&self.key);
+        self.cache.release(&self.key);
+        {
+            let mut st = lock(&self.st);
+            st.done = true;
+            st.write_err = Some(WriteErr {
+                kind: io::ErrorKind::Other,
+                msg: "streaming cache download was cut off; it can be taken up again".into(),
+            });
+        }
+        self.cond.notify_all();
+        self.dec_ref();
     }
 
     fn dec_ref(&self) {
@@ -643,6 +787,7 @@ impl StreamingPutWriter {
         if err.is_err() {
             let _ = fs::remove_file(&self.name);
         }
+        let _ = fs::remove_file(self.cache.resume_path(&self.key)); // finished: nothing left to take up
         // Out of the streaming map first: once the key is released a new writer may register under it, and removing by key
         // afterwards would drop that one instead.
         lock(&self.cache.0.streaming).remove(&self.key);
@@ -670,6 +815,7 @@ impl StreamingPutWriter {
             return;
         }
         let _ = fs::remove_file(&self.name);
+        let _ = fs::remove_file(self.cache.resume_path(&self.key));
         // Out of the streaming map first: once the key is released a new writer may register under it, and removing by key
         // afterwards would drop that one instead.
         lock(&self.cache.0.streaming).remove(&self.key);

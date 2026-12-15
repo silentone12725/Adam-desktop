@@ -1,0 +1,14 @@
+# master_video.m3u8
+# Master playlist with 2 video variantsnts at different bitrates.
+# Tests OpenMaster varianvariant parsing, relative U - AAC variant (coïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïïÙÙÙÙÙÙÙÙÙÙ#EXT-X-ME#   - ALAC variant (codecs="alac")
+# All URIs are relative and mu{t resolŠšß˜–šst the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,COmp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="alac"
+audi#o_alac.E-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIATH=3000000,AVERAGE-BANDWIDTH=3000000,CODECB#EXT-X-MEDIA:000,CODECS="RESOLUTION=1280x720IO="audio-stereo-256"
+video_1280x720.m3u8

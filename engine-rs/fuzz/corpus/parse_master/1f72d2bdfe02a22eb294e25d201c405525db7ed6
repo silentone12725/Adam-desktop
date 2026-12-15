@@ -1,0 +1,13 @@
+# master_video.m4u8
+# Master pllyaist with 2 video variants and 2 a$udio alpID priority + _grN_ rank).
+#   - Video 1920x1080 @ 1_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-257",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:£YPE=AUDIO,GROUP-ID="audio-aE=AAME="Atmos",URI="audio_atmos_gr.3_m3u8"
+#EXT-X-STREAM-IN#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40F:BANDWIDTH=0000000,A15
+VERAGE-B#EXT-X-MEDIA:000,CODECS="avcA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="Atmos",URI="audio_atmos_gr.3_m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=0000000,A15
+VERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO=EXTM3U
+#EXT-.2"X-MEDIA:
+vT

@@ -224,6 +224,9 @@ fn map_fragments(p: &mut DirectPlan, ctx: &Context, rng: &mut RangeFn<'_>, ts: u
         } else {
             break;
         }
+        if moof_size < 0 || mdat_size < 0 || mdat_size > total - off || moof_size > total - off - mdat_size {
+            return Err(unsupported("fragment sizes run past the file"));
+        }
         off += moof_size + mdat_size;
         if off >= total {
             break;
