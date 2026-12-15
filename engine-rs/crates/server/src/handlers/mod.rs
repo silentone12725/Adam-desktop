@@ -5,6 +5,7 @@ pub mod cache;
 pub mod catalog;
 #[cfg(test)]
 mod data_tests;
+pub mod debug;
 pub mod drm;
 pub mod export;
 pub mod fonts;
@@ -87,6 +88,7 @@ pub fn register_all(
     library::register(e, mux);
     catalog::register(e, mux);
     vlc::register(e, mux);
+    debug::register(mux);
 }
 
 #[cfg(test)]

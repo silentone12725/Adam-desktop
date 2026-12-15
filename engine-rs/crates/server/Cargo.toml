@@ -56,3 +56,6 @@ bad-apple-mp4 = { path = "../mp4" }
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 x509-parser = { version = "0.17", features = ["verify"] }
+
+[target."cfg(unix)".dependencies]
+pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }

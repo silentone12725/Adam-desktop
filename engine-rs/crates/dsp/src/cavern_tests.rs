@@ -361,3 +361,49 @@ fn a_failing_writer_is_an_error() {
         "a writer that fails must be an error"
     );
 }
+
+/// The real CavernPipeServer sends no end marker: after our end marker it stops and closes the connection (`PipeHandler`
+/// breaks out of its loop on `-1`). That close is the end of the stream when the end marker went out, and a dead server
+/// when it did not.
+#[test]
+fn a_server_that_closes_after_our_end_marker_ends_the_stream_cleanly() {
+    use std::sync::atomic::AtomicBool;
+    let run = |ended: bool, wire: Vec<u8>| {
+        let (client, mut server) = UnixStream::pair().unwrap();
+        std::thread::spawn(move || {
+            let _ = server.write_all(&wire);
+            // dropping the socket closes the connection
+        });
+        let mut out = Vec::new();
+        let r = read_socket_ending(&bg(), &client, &mut out, &AtomicBool::new(ended));
+        (r, out)
+    };
+    let mut wire = chunk(b"abc");
+    wire.extend(chunk(b"defg"));
+    let (r, out) = run(true, wire.clone());
+    r.unwrap();
+    assert_eq!(out, b"abcdefg");
+    // before the end marker was sent, a close is a server that died
+    assert!(run(false, wire.clone()).0.is_err());
+    // a close in the middle of a chunk is an error either way
+    let mut cut = chunk(b"abc");
+    cut.extend([5u8, 0, 0, 0, b'x']);
+    assert!(run(true, cut).0.is_err());
+    // and an explicit end marker still ends it
+    let mut marked = chunk(b"ab");
+    marked.extend(EOS);
+    assert_eq!(run(false, marked).1, b"ab");
+}
+
+#[test]
+fn feeding_marks_the_end_only_after_the_marker_is_written() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (client, mut server) = UnixStream::pair().unwrap();
+    let ended = AtomicBool::new(false);
+    feed_socket_marking(&bg(), &client, &*bytes(b"xyz"), &ended).unwrap();
+    assert!(ended.load(Ordering::SeqCst));
+    drop(client);
+    let mut all = Vec::new();
+    server.read_to_end(&mut all).unwrap();
+    assert!(all.ends_with(&EOS));
+}
