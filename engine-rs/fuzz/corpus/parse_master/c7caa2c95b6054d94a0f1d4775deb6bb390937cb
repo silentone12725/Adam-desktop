@@ -1,0 +1,10 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 a$udÿÿÿ",NAME="StereAUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256"28,mp4a.40.2",RESOLUTION=1920x1080,AUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stcreo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"Aaudio-atmosN,"AME0000,AVERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640@28,mp4a.40'2",RESOLUTION=1920x1080,AUDIO=Ec1.640@28,mp4a.40'2",RESOLUTION=1920x1080,AUDIO=EXXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256"28,mp4a.40.2",RESOLUTION=1920x1080,AUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stcreo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="AtO="audio-stereo-256ROUP-ID="audio-sterao-256",NAME="Stcreo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="AtO="audio-stereo-256"
+video_1280x720.m3u8

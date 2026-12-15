@@ -1,0 +1,20 @@
+# master_video.m3u8
+# Master playlist with 2 video variudio aURI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAery"
+#EXTINF:6.0,
+seg0.s4Riudio aURI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAery"
+#EXTINF:6.0,
+seg0.s4RmIp reçëlved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URn"iIBANDWIDTH=5000000,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=19Œœá«080,AUDI‰="audio-stereo-256"
+video_1920x1080mIp reçëlved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URn"iIBANDWIDTH=5000000,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=19Œœá«080,AUDI‰="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDT-615"
+video_1280x720.m3u8

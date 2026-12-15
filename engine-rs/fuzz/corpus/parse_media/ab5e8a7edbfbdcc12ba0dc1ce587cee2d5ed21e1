@@ -1,0 +1,8 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-OD=SAMPLE-AES,URI="https://play.itun bandwidth
+#   - 256he served
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="ÿÿÿÿÿÿÿÿÿÿÿÿÿÿ6"KEYFORMAT=le.,KEYFORMAT="com.apple.streamingkeydelivery",KEYFORM(TVERSIONS="1"
+#EXTINF:14.95183.735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

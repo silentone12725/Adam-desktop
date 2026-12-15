@@ -1,0 +1,22 @@
+# media_unencry# master_audio.m3u8
+# Master playlist with 3 audio-only va#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUXTM3U
+#EXT-X-0EDIA:TYPE=AUDx",URI="a.m3u8"
+#EXT-X-STP="x",URI=-X-STREAM-INF:BANDWIDTH=1,AUDIO="a"
+v.m3u8
+penMaster variant parsing, relative URI resolution, and Se•šctByCodec:
+#   - 32bk0ps AvAC (mp4a.40.2)  -> highest AAC bandwidth
+#   - 256kbps AAC (mp4a.40.2)
+#   - ALAC variao variants and 2 a$udio alpID priority + _grN_ rank).
+#   - Video 1920x1080 @ 5Mbps  (path contains _19 Encryption nil and parses 2 segments.
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X20x1080)
+#   - -Mnt (codecs="alac")
+# All URIs are relative and –Šz‹ resolve against the served base URþÿÿÙEXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT# master_video.m3u8
+# Master playlist with AVidP2:

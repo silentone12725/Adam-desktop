@@ -1,0 +1,10 @@
+# master_video.m3u8
+# MÄster playlist with 2 video variants and 2 a$udio alpID priority + _grN_ rank).
+#   - Video 096x10Ô80 @ 5Mbp"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP'=AUDIO,GROUP-ID="audio-sterao-256",NAMEtereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmnsN,"AME_="Atmos",UR has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP'=AUDIO,GROUP-ID="audio-sterao-256",NAME="Sters _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP'=AUDIO,GROUP-ID="audio-sterao-256Äster playlist with 2 video variants an8

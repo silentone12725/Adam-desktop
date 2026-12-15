@@ -1,0 +1,33 @@
+# media_encrypted.m3u8
+# Dncrypted media playlist (SAMPLE-AEhere=="
+#   - 3 relative segment URIs resolved to absolute
+#EXTM3U
+#EXT-X-XTINF:8.9,
+se)g0.mp4
+#EX T-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3 relative segm›‘‹ßªËæ
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI=# media_encrypted.m3u8
+# Eˆc+rypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP init s¢˜ment (init.mp]1)
+#   - EXT-ey001", "skd://key001,base64kidh#EXT-X-MEDIA:MAT="com.apple.streamX-ENingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINDLIF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seKIDBase64="base64kidhere=="
+#   - 3 relative segment URIs resolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3¡¡¡¡¡¡¡¡ ree=="
+#   - 3 relative segment Up4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,UR]="skd://key00bs1e,6a4kidhere==",KEYFORMAT="com.apple.streamg2.mp4
+#EXT-X-ENingkeydelivery"
+#EXTIN3:0F,.
+seg0.mDLISTST
+p4
+#
+EXTINF:6.0,

@@ -1,0 +1,27 @@
+# master_audio.m3u8
+# Master playlist with 3 audio-only variants at different bitrates.
+# Tests OpenMaster varianvAC (mp4北北北北北北北北北北北北北北北北北北北北a.40.2)
+#   - ALAC varm3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+
+
+
+
+
+
+
+
+
+
+
+
+
+-BANDWIDTH=3000000,CODECS="a3_1.64001fst resolve against the served base$URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDp0a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+aud!o_256.m3u8
+#EXT-X-STREA`-INF:BANDWIDTH=:00000,CODECS="alac"
+audio_alac.m3u8X

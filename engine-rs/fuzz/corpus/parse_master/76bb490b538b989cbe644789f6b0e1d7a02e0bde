@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 video v gr   (URI hac _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUu8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,CODECS="a3_1.64001f,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"
+video_1280x720.m3u8

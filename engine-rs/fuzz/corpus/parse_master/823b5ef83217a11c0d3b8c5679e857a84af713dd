@@ -1,0 +1,5 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with ack_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identitj",IV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-PLAYLIST-TYPE:#EXT-X-KEY:METHOD=SAMPLE-RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRAES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFOÂÂÂÂÂÂÂÂRMAT="com.aptle.streaminT-X-STREAM-INF:BAwwwwwwwwwwwgkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:/¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦¦/itunes.apple.com/p1238037727/c²²²²²²²-X-ENDLIST

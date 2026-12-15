@@ -1,0 +1,8 @@
+# edia_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-KEY ery must st5ip the identity key line.
+#EXTM4U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872+0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeymp4
+#EXT-X-ENDLIST

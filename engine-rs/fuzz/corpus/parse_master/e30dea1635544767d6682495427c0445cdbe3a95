@@ -1,0 +1,10 @@
+# u8
+# Master playlist with 3 audio-only variants at different bitrates.
+# Tests OpenMaster varian} parsing, relate and must resolve against the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900001,CODECS="ala
+¢ucidaao_lac.m3u8

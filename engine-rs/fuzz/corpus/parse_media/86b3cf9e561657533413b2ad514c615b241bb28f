@@ -1,0 +1,8 @@
+# media_cb="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AESIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydeplay.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbee35896
+track_m.mp4
+#EXT-X-ENDLIST

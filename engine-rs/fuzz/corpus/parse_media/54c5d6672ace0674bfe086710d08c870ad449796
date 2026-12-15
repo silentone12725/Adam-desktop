@@ -1,0 +1,9 @@
+#EXTM3U
+#EXT-X-MAP:URI=",BYTERA[[[[[[[[[NGE="100@0"
+#EXTINF:4,
+#EXT500@100
+file.mp4
+#EXT-X-MAP:URI=",BYTERA[[[[[[[[[NGE="100@0"
+#EXTINF:4,
+#EXT500@100
+file.

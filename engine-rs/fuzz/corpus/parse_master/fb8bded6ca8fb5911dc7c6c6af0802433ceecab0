@@ -1,0 +1,11 @@
+# master_v1_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GR#UýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUio_a_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo"ýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýýP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="Atmos",URI="audio_a_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=0000000,AVERAGE-B#280x73u8

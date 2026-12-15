@@ -219,6 +219,8 @@ pub struct DrmManager {
     /// Set once by `shutdown`. From then on the manager state is absorbing at shutting_down: a crash handler or sign-in
     /// already in flight must not flip it back.
     closed: AtomicBool,
+    /// `begin_service` has run.
+    begun: AtomicBool,
     /// One background backend start at a time when the web session appears.
     warming: AtomicBool,
     /// A sign-in is in progress.
@@ -266,7 +268,23 @@ fn logout_pending(detail: Option<&str>) -> anyhow::Error {
 
 impl DrmManager {
     /// Creates a manager with the given backend. `sink` receives every snapshot and forwards it to SSE.
+    /// Creates the manager and starts it: a sign-out left on disk is completed and the session state is read at once.
     pub fn new(
+        backend: Arc<dyn DrmBackend>,
+        session: Arc<SessionManager>,
+        sink: Option<EventSink>,
+        cfg: BackendConfig,
+        policy: RestartPolicy,
+    ) -> Arc<DrmManager> {
+        let m = DrmManager::new_deferred(backend, session, sink, cfg, policy);
+        m.begin_service();
+        m
+    }
+
+    /// Creates the manager without touching the session files: the replay of a sign-out left on disk deletes the account
+    /// files, so a process that does not yet own the session (another engine may be running on it) must not do it. The
+    /// owner calls [`begin_service`](Self::begin_service) once it holds the session lock.
+    pub fn new_deferred(
         backend: Arc<dyn DrmBackend>,
         session: Arc<SessionManager>,
         sink: Option<EventSink>,
@@ -283,6 +301,7 @@ impl DrmManager {
             });
             DrmManager {
                 closed: AtomicBool::new(false),
+                begun: AtomicBool::new(false),
                 warming: AtomicBool::new(false),
                 signing_in: AtomicBool::new(false),
                 auth_sem: Sem::default(),
@@ -312,6 +331,17 @@ impl DrmManager {
         let auth: Arc<dyn AuthSource> = m.auth.clone();
         backend.set_auth_source(auth);
         m.set_manager_state(ManagerState::Ready);
+        m
+    }
+
+    /// Completes a sign-out left on disk, reads the session state and starts watching backend events. It runs once; later
+    /// calls do nothing.
+    pub fn begin_service(self: &Arc<DrmManager>) {
+        if self.begun.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let m = self.clone();
+        let (session, backend) = (m.session.clone(), m.backend.clone());
         // Complete a sign-out left on disk (interrupted, or recorded by the main process) before reading session state,
         // so the next start never shows a stale session. Bounded: if it does not finish in time the gate stays closed and
         // the pass completes in the background.
@@ -364,7 +394,6 @@ impl DrmManager {
                 }
             }
         });
-        m
     }
 
     fn gate_lock(&self) -> MutexGuard<'_, GateState> {

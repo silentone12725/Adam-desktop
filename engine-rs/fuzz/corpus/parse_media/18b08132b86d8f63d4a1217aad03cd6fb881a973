@@ -1,0 +1,5 @@
+#EXTM3U
+#EXT-X-MAP:URI=#EXT-XERA[[[[[Z[[[[[[[[[[NGE="10p@0"
+#EXTINF:6,
+#EXT500@300
+file.mp4

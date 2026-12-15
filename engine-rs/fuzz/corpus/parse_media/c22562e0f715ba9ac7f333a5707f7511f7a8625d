@@ -1,0 +1,11 @@
+# media_cbcs_alac.IO3[RmNS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METINenMediaarses 2 segments.
+#EXTM3U
+#XT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="in
+#EXTINF:9.9,
+seg0.mp4
+#EXT-X-ENLIST

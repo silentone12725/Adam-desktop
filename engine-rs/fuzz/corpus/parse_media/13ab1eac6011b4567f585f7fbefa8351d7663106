@@ -1,0 +1,6 @@
+# media_cbcs_alac.m3u8
+# Synthetic ALACching the realES,URI="skddelivery",KEYFORMATVERSIONS="1"
+#EXTINF:.41951836735,
+#EXT-X-BYTERANGE:2432024@37048@7076268
+track_m.mp4
+#EXT-X-ENDLIST

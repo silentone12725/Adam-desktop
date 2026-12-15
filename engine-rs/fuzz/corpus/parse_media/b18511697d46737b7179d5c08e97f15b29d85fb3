@@ -1,0 +1,4 @@
+# master_vid audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",ÐNAME="Stereo",URI="audio_stereo;gr1_.m3u8"
+#EXT-X-MEDIA:TYPM=AUDIO,G®°ªª-ID="audio-atmos",NAME="mp4a.40.2S"EOR,LUTIONSAM

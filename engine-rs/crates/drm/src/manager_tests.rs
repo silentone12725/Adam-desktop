@@ -2664,3 +2664,30 @@ fn forgetting_the_device_never_removes_the_profile_choice() {
         );
     }
 }
+
+/// A process that does not own the session yet must not delete its files: the replay of a recorded sign-out waits for
+/// `begin_service`, which the engine calls only once it holds the session lock.
+#[test]
+fn a_deferred_manager_leaves_the_session_until_begin_service() {
+    let dir = tempfile::tempdir().unwrap();
+    write_signed_in(dir.path(), LEGACY);
+    write(dir.path(), "logout-pending", "account");
+    let cfg = BackendConfig {
+        base_dir: dir.path().to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let backend = FakeBackend::new();
+    let m = DrmManager::new_deferred(
+        backend.clone(),
+        Arc::new(SessionManager::new(dir.path())),
+        None,
+        cfg,
+        policy(),
+    );
+    m.set_timing(FAST);
+    assert_kept(dir.path(), &ACCOUNT_NAMES);
+    m.begin_service();
+    assert_gone(dir.path(), &ACCOUNT_NAMES);
+    assert_gone(dir.path(), &["mpl_db"]);
+    m.begin_service(); // runs once
+}

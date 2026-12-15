@@ -1,0 +1,4 @@
+# media_cbcsz_mixed_keys.m3u8
+# Pljylist with multiple EXT-X-KEY formats: streamingkeydelivery AND identity.
+# filterStreami# #adbeef00000000deadbeef00000000
+#EXT-X-PLAYLIST-TYPE:#EXT-X-KEY:METHOD=SAMPLE-AES,//key0URI="skd://ituEXT-X-PLA01,base64kiYLIST-TYPE:#EXT-X-KEY:METdh

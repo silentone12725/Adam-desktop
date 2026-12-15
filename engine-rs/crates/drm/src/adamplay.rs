@@ -96,14 +96,21 @@ impl Done {
     }
 }
 
+/// What a call into the C library must check, kept apart from [`Inner`] because `start` holds `inner` for a whole
+/// sign-in (minutes, with a verification-code wait) and a playback request that only registers a call must not wait for
+/// that. Lock order: `inner`, then `st`; never `st` then `inner`.
 #[derive(Default)]
-struct Inner {
-    config: BackendConfig,
+struct St {
     running: bool,
     /// Calls currently inside the C library.
     active: usize,
     /// Incremented by every successful start.
     generation: u64,
+}
+
+#[derive(Default)]
+struct Inner {
+    config: BackendConfig,
     hybris_ready: bool,
     hybris_init_done: Option<Arc<Done>>,
     account_fallback: Option<Arc<dyn Fn() -> AccountInfo + Send + Sync>>,
@@ -128,6 +135,7 @@ pub struct AdamplayBackend {
     device_profile_env: String,
     me: std::sync::Weak<AdamplayBackend>,
     inner: Mutex<Inner>,
+    st: Mutex<St>,
     drain_cv: Condvar,
     auth: Arc<AuthShared>,
     /// Mirrors `hybris_ready` for the state loop, which must not take `inner` (a sign-in holds it).
@@ -146,7 +154,7 @@ struct Leave(Arc<AdamplayBackend>);
 
 impl Drop for Leave {
     fn drop(&mut self) {
-        let mut g = lock(&self.0.inner);
+        let mut g = lock(&self.0.st);
         g.active -= 1;
         if g.active == 0 {
             self.0.drain_cv.notify_all();
@@ -172,6 +180,7 @@ impl AdamplayBackend {
             device_profile_env,
             me: me.clone(),
             inner: Mutex::new(Inner::default()),
+            st: Mutex::new(St::default()),
             drain_cv: Condvar::new(),
             auth: auth.clone(),
             hybris_up: Arc::new(AtomicBool::new(false)),
@@ -195,7 +204,7 @@ impl AdamplayBackend {
     /// `enter`: registers one call into the C library. `gen` is the generation the caller's state (key contexts) belongs
     /// to, or 0 for a call that carries none.
     fn enter(&self, generation: u64) -> Result<Leave> {
-        let mut g = lock(&self.inner);
+        let mut g = lock(&self.st);
         if !g.running || (generation != 0 && generation != g.generation) {
             return Err(BackendStopped.into());
         }
@@ -204,7 +213,7 @@ impl AdamplayBackend {
     }
 
     fn current_gen(&self) -> u64 {
-        lock(&self.inner).generation
+        lock(&self.st).generation
     }
 
     /// `quiesce`: refuses new calls at once and waits (bounded) for the ones already inside to finish. Reports whether
@@ -212,7 +221,7 @@ impl AdamplayBackend {
     fn quiesce(&self, timeout: Duration) -> bool {
         self.stop_epoch.fetch_add(1, Ordering::SeqCst); // before taking the lock: a start holds it for a whole sign-in
         let end = Instant::now() + timeout;
-        let mut g = lock(&self.inner);
+        let mut g = lock(&self.st);
         g.running = false;
         while g.active > 0 {
             let left = end.saturating_duration_since(Instant::now());
@@ -501,8 +510,11 @@ impl DrmBackend for AdamplayBackend {
             .join("rootfs")
             .join("system")
             .join("lib64");
-        g.running = true;
-        g.generation += 1;
+        {
+            let mut st = lock(&self.st);
+            st.running = true;
+            st.generation += 1;
+        }
 
         // AAC is ready; ALAC state is determined below.
         self.emit_state(
@@ -529,7 +541,7 @@ impl DrmBackend for AdamplayBackend {
                 cfg.credentials.password.clone(),
             ) {
                 // A sign-in that did not complete leaves no half-started backend behind.
-                g.running = false;
+                lock(&self.st).running = false;
                 self.stop_epoch.fetch_add(1, Ordering::SeqCst);
                 self.shim.shutdown();
                 return Err(e);
@@ -570,7 +582,7 @@ impl DrmBackend for AdamplayBackend {
 
     fn authenticate(&self, _ctx: &Context) -> Result<()> {
         // Authentication is handled by callbacks; just verify we are running.
-        if lock(&self.inner).running {
+        if lock(&self.st).running {
             Ok(())
         } else {
             Err(anyhow!("backend not running"))
@@ -592,7 +604,7 @@ impl DrmBackend for AdamplayBackend {
     }
 
     fn running(&self) -> bool {
-        lock(&self.inner).running
+        lock(&self.st).running
     }
 
     fn set_auth_source(&self, source: Arc<dyn AuthSource>) {
@@ -601,8 +613,12 @@ impl DrmBackend for AdamplayBackend {
 
     fn get_m3u8(&self, _ctx: &Context, adam_id: u64) -> Result<String> {
         let _leave = self.enter(0)?;
-        // drm_get_hls_url is a stub that always fails; the provider builds the HLS URL from the catalog.
-        Err(anyhow!("failed to get HLS URL for asset {adam_id}"))
+        // The device library's playlist, from the FairPlay session's lease manager (`hybris_get_hls_url`). It fails while
+        // FairPlay is not up, during a lease recovery and when Apple has no asset for the id; the caller then keeps the
+        // catalog playlist. `drm_get_hls_url`, the flat API's own entry, stays a stub.
+        self.lib
+            .hls_url(&adam_id.to_string())
+            .ok_or_else(|| anyhow!("failed to get HLS URL for asset {adam_id}"))
     }
 
     fn get_account(&self, _ctx: &Context) -> Result<AccountInfo> {
@@ -719,9 +735,11 @@ impl DrmBackend for AdamplayBackend {
             }
         }
         let _reset = Reset(&self.retrying);
+        // A stop (sign-out, shutdown) while this retry runs must win: nothing below may mark FairPlay ready or write a token.
+        let epoch = self.stop_epoch.load(Ordering::SeqCst);
         let init_done = {
             let g = lock(&self.inner);
-            if g.hybris_ready || !g.running || mut_token.is_empty() {
+            if g.hybris_ready || !self.running() || mut_token.is_empty() {
                 return;
             }
             g.hybris_init_done.clone()
@@ -739,8 +757,14 @@ impl DrmBackend for AdamplayBackend {
         };
         // A web token alone is not enough for getPersistentKey: that uses the Apple ID session from mpl_db. Without a
         // real session the retry would report ready while ALAC still fails with "Invalid CKC".
+        if self.stop_epoch.load(Ordering::SeqCst) != epoch {
+            return;
+        }
         if !base_dir.join("session-ready").exists() {
             eprintln!("[drm] RetryFairPlay: session-ready marker absent, skipping (login required for ALAC)");
+            return;
+        }
+        if self.stop_epoch.load(Ordering::SeqCst) != epoch {
             return;
         }
         if crate::signin::write_private(&base_dir.join("MUSIC_TOKEN"), mut_token.as_bytes()).is_ok() {
@@ -760,8 +784,19 @@ impl DrmBackend for AdamplayBackend {
         match self.lib.fairplay_init(&base_dir, &device, &lib64, None) {
             Err(e) => eprintln!("[drm] RetryFairPlay: hybris_fairplay_init still failed: ret={}", e.code),
             Ok(()) => {
-                lock(&self.inner).hybris_ready = true;
-                self.hybris_up.store(true, Ordering::SeqCst);
+                let stopped = {
+                    let mut g = lock(&self.inner);
+                    let stopped = self.stop_epoch.load(Ordering::SeqCst) != epoch;
+                    if !stopped {
+                        g.hybris_ready = true;
+                        self.hybris_up.store(true, Ordering::SeqCst);
+                    }
+                    stopped
+                };
+                if stopped {
+                    eprintln!("[drm] RetryFairPlay: stopped while the retry ran; not marking FairPlay ready");
+                    return;
+                }
                 self.emit_fairplay_ready();
                 eprintln!("[drm] RetryFairPlay: FairPlay ready via web MUT");
             }

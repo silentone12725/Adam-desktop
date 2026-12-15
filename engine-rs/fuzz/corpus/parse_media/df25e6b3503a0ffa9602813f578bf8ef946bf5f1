@@ -1,0 +1,8 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple ERANGE="3872@0""Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTHEDIA:TYPE=AUDIO,GROUP-ID="audio¡atmos",NAME="Atmos",URI="audio™_atmos_wr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUD=O="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWISelectVideo,AVERAGE-BANDWIDTH=3000,COUP-ID="audio-atmos",NAME="Atmos",URI="audio™_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5W01280x720,AUDIO=
+tra#EXT-X-ENDLIST

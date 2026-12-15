@@ -1,0 +1,11 @@
+# master_vix729)
+#   - Audio alt group "audio-stereo-o alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-ste="track_m.mpROUP-ID="audio-stereo-256"#WV-ECMStereo",UR1f,mp4a.40.2",RESOLUTION=1280x720,AUDI256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-ste="track_m.mpROUP-ID="audio-stereo-256"#WV-ECMStereo",UR1f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="audio-stereo-256"
+#EXT-X-MEDIA:video_1280x720.m3u8

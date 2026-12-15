@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 audio alterÿnati group "audio-atmos"      (URI has_)
+#EXTM3U
+#EXT-X-MEDIA:Tvideo_1920x1080.m3u8
+#EXT-X-STREAM-INF:B¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶ANDWIDTH=30000///00,AVER000000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="audio-stereo-714"
+video_1280x720.mA3u8%

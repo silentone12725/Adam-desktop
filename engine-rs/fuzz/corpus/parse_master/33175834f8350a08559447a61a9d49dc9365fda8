@@ -1,0 +1,9 @@
+# media_cbc=256000,CCOSDE="mp4a.40.2beef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.co“Ð¯Ï00000000/s1/e1",KEYFORMAT="com.apple.stream:
+#   - 32bk0ps AAC (mp4a.40.2)  -> highest AAC bandwidth
+#   - 256kbps AAC (mp4a.40.2)
+#   - ALAC variaERSIONS="1"
+#EXTINF:1þÿÿÙ4.951836735,
+#EXTÿÿÿuYTERANGE:234158
+track_m.mp4
+#EXT-X-ENDLIST

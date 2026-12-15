@@ -1,0 +1,8 @@
+# master_video.m4u8
+ (URI /mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒ#3_)
+#EXTM3U
+#EXT-X-MED#EXTM3U
+#E0XT-X-STRU
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+//mŒŒŒCS="avc1.64001f,mp4:ODECS="wp4a.40.2"
+//mŒŒŒCS="avc1.64001f,mp4a.40.2",RESOL20.m3u8

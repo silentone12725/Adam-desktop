@@ -1,0 +1,11 @@
+#EXTM3U
+#E#ÿÿÿ/ter_audio.m3u8
+# Master playlist with 1 audio-only variants at diff at different bitrates.
+# Tests OpenMaster#EXT-X-MEDIA:$$$$$$$olve agains319999,CODECS="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODE-SþÿÿÙTREAMa.40.2",R=256000,CODESOLUTION=900000,CODECS="alac¢
+auECSdINF:#EXT-X-DISCONTINUITY-SEQUENCE:BAND¢XWIDTMEDIA:000ÿÿÿÿÿÿÿÿ,CODE-S000,CODECS="alac¢
+auECSdi="UUUUUmp3u8
+# Master playlist with 1 audio-only variants at diff at different bitrates.
+# Tests OpenMaster#EXT-X-MEDIA:$$$$$$$olve agains319999,CODECS="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODE-SþÿÿÙTREAMa.40.2",R=256000,CODESOLUTION=900000,CODECS="alac¢
+auECSdINF:#EXT-X-DISCONTINUITY-SEQUENCE:BAND¢XWIDTMEDIA:000ÿÿÿÿÿÿ

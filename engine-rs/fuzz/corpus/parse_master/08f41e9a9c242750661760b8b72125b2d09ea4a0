@@ -1,0 +1,25 @@
+# media_encr#   - EXT-X-KEY -> Encryption.URIPrefix="s?d://key000", KIDBase64="base64kidhere=="
+#   - 3 relative segment URIs resolved to absolute
+#EXTM3U
+#EX1-X-VERSION:6
+#EXTng of:
+#   - EXT-X-MAP initefi/key001,base64kidhere==",KEYÁORMATvideo_1920x1080.m3ingkeydelivery"
+##EXTINF:6.0,
+seç0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp absolute
+#EXTM3U
+#EX1-X-VERSION:6
+#EXTng of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -> Encryption.URIPrefi/key001,base64kidhere==",KEY5ORMAT="com.app0e.streamingkeydelivery"
+##EXTINF:6.0,
+seç0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-END
+#EXT-X-ENDLIST

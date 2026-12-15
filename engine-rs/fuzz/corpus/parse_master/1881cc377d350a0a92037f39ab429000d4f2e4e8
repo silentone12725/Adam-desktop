@@ -1,0 +1,26 @@
+# u8
+# UnenLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+# ests OpenMedia leaves Encryption nil and parEXT-X-VERSION:6
+#EXT-X-TAR#WV-VIDEFOO-RMATXT-X-MAP:URI="init.mp4"
+#E3u8
+# Unencrypted media p  - EXT-X-MAP inits: streamingkeydelivery AND id4"
+#E3u8
+# Unencrypted media playlist (no1.mp4
+#EXu8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Teamingkeydelivery AND id4"
+#E3u8
+# Unencrypted media playlist (no1.mp4
+#EXu8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+# ests OpenMedia leaves Encryption nil and parEXT-X-VERSION:6
+#EXT-X-TAR#WV-VIDEFOO-RMATXT-X-MAP:URI="init.mp4"
+#E3u8
+# Uests OpenMedia parsing of:
+# ests OpenMedia leaves Encryption nil and parEXT-X-VERSION:6
+#EXT-X-TAR#WV-VIDEFOO-RMATXT-X-MAP:URI="init.mp4"
+#E3u8
+# Unencrypted media p  - EXT-X-MAP inits: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the identity key -X-ENDLIST

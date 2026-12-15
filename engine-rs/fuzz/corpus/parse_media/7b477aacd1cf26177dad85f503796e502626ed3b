@@ -1,0 +1,14 @@
+# media_cbcs_alac.m3u8
+# Synthetic ALAC CBCS byterange playlist matching the real Apple Music formity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951853673,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@5"
+#EXT-X-KEY:METHOD=SAMN:7
+951853673,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@5"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.cLIST

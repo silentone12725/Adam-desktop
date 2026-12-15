@@ -1,0 +1,10 @@
+# media_unencrypted. Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption RMAT="identity",IV=0xdeadbeef00000000deadbeefnil and parses 2 segments.
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MA€€€€€€€ннннннннннннннннннннЄннннннннннннннннооооо∞∞∞∞∞∞∞∞t.mp4"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4J#EXT-X-EN'LIST

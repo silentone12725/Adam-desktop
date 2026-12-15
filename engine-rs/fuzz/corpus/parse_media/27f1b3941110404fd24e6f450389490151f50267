@@ -1,0 +1,14 @@
+# meditreamingKeyDelivery must strip the identity key line.
+#EXTM4U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDUR951853673,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.comidtnie/tyKeyRequest/abc",KEYFORMAT="iLE-AES,URI="\ttps://play.ines.apple.comidtnie/tyKeyRequest/abc",KEYFORMAT="iLE-AES,URI<"\ttps://play.itunes.apple.comidttin/eyKeyRequest/abc",KEdentity",IV=0xdeadbeef00000000de836735,
+#EXT-X-BYTERANGE:2341ÿÿÿ580@2435896
+track_mditreaEXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951853673,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="9278@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.comidtnie/tyKeyRequest/abc",KEYFORMAT="iLE-AES,URI="\ttps://play.itunes.apple.comidttin/eyKeyRequest/abc",KEdÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿentity",IV=0xdeadbeef00000000de836735,
+#EXT-X-BYTERANG.mp4#EXT-X-ENDLIST
