@@ -5643,6 +5643,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const mkAudio = document.createElement("audio");
     mkAudio.style.display = "none";
     document.body.appendChild(mkAudio);
+    _eqAttachMv(mkAudio);
     mkAudio.addEventListener("error", () => console.error(`[Adam MV-A] mkAudio error code=${mkAudio.error?.code} msg=${mkAudio.error?.message}`));
     let ms = new MediaSource();
     let msBlobUrl = URL.createObjectURL(ms);
@@ -9171,6 +9172,44 @@ ${ALL_SVG} { opacity:0 !important; }
   var _audioAnalyser = null;
   var _audioGraphFailed = false;
   var _eqNodes = [];
+  var _eqState = { bands: [], preamp: 0 };
+  var _eqMv = /* @__PURE__ */ new Set();
+  function _eqChain(ctx, from) {
+    const nodes = [];
+    let tail = from;
+    const pre = ctx.createGain();
+    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
+    tail.connect(pre);
+    tail = pre;
+    nodes.push(pre);
+    for (const b of _eqState.bands) {
+      const f = ctx.createBiquadFilter();
+      f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
+      f.frequency.value = b.freq;
+      f.gain.value = b.gain;
+      f.Q.value = b.q;
+      tail.connect(f);
+      tail = f;
+      nodes.push(f);
+    }
+    return { nodes, tail };
+  }
+  function _eqAttachMv(el3) {
+    if (!_eqState.bands.length || !el3) return;
+    try {
+      const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaElementSource(el3);
+      const ent = { el: el3, src, ctx, nodes: [] };
+      const { nodes, tail } = _eqChain(ctx, src);
+      tail.connect(ctx.destination);
+      ent.nodes = nodes;
+      _eqMv.add(ent);
+      if (ctx.state === "suspended") ctx.resume().catch(() => {
+      });
+    } catch (e) {
+      console.warn("[Adam EQ] music video audio not routed:", e?.message);
+    }
+  }
   async function _eqSync() {
     let s = null;
     try {
@@ -9179,8 +9218,30 @@ ${ALL_SVG} { opacity:0 !important; }
     } catch (_) {
       return;
     }
-    const bands = (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0);
-    if (!bands.length && !_audioGain) return;
+    _eqState = {
+      bands: (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0),
+      preamp: s?.preamp || 0
+    };
+    for (const ent of [..._eqMv]) {
+      try {
+        ent.src.disconnect();
+      } catch (_) {
+      }
+      for (const n of ent.nodes) {
+        try {
+          n.disconnect();
+        } catch (_) {
+        }
+      }
+      if (!ent.el.isConnected) {
+        _eqMv.delete(ent);
+        continue;
+      }
+      const { nodes, tail } = _eqChain(ent.ctx, ent.src);
+      tail.connect(ent.ctx.destination);
+      ent.nodes = nodes;
+    }
+    if (!_eqState.bands.length && !_audioGain) return;
     if (!_ensureAudioGraph()) return;
     try {
       _audioAnalyser.disconnect();
@@ -9192,22 +9253,10 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       _eqNodes = [];
       let tail = _audioAnalyser;
-      if (bands.length) {
-        const pre = _audioCtx.createGain();
-        pre.gain.value = Math.pow(10, (s.preamp || 0) / 20);
-        tail.connect(pre);
-        tail = pre;
-        _eqNodes.push(pre);
-        for (const b of bands) {
-          const f = _audioCtx.createBiquadFilter();
-          f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
-          f.frequency.value = b.freq;
-          f.gain.value = b.gain;
-          f.Q.value = b.q;
-          tail.connect(f);
-          tail = f;
-          _eqNodes.push(f);
-        }
+      if (_eqState.bands.length) {
+        const c = _eqChain(_audioCtx, _audioAnalyser);
+        _eqNodes = c.nodes;
+        tail = c.tail;
       }
       tail.connect(_audioGain);
     } catch (e) {
