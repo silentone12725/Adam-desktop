@@ -1,12 +1,11 @@
-//! The route gate: the routes the real assembly (`register_all`) puts on the mux are exactly the rows of
-//! `contract/routes.json` (69 API routes and `/fonts/`), so a route cannot be added or dropped silently. The same file feeds
-//! the differential harness (`scripts/diff_engines.py`), which sends each row's sample request to both engines.
+//! The route gate checks the shared Go/Rust route contract and the Rust-only direct output routes.
+//! The differential harness (`scripts/diff_engines.py`) exercises the shared contract against both engines.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::engine::Engine;
-use crate::handlers::register_all;
+use crate::handlers::{RUST_ONLY, register_all};
 use crate::router::{Match, Mux};
 
 fn contract(file: &str) -> Vec<serde_json::Value> {
@@ -30,22 +29,24 @@ fn mux(fonts: bool) -> Mux<crate::app::Handler> {
 #[test]
 fn the_registered_routes_are_the_contract_exactly() {
     let rows = contract("routes.json");
-    let want: BTreeSet<String> = rows
+    let mut want: BTreeSet<String> = rows
         .iter()
         .map(|r| r["pattern"].as_str().expect("pattern").to_owned())
         .collect();
     assert_eq!(want.len(), rows.len(), "a pattern appears twice in routes.json");
     assert_eq!(rows.iter().filter(|r| r["class"] == "api").count(), 69);
     assert_eq!(rows.iter().filter(|r| r["class"] == "static").count(), 1);
+    for (method, path) in RUST_ONLY {
+        assert!(
+            want.insert(format!("{method} {path}")),
+            "Rust-only route overlaps the shared contract"
+        );
+    }
     let got: BTreeSet<String> = mux(true).patterns().map(str::to_owned).collect();
     assert_eq!(got, want);
     // without a fonts folder the static route is not registered
-    let api: BTreeSet<String> = rows
-        .iter()
-        .filter(|r| r["class"] == "api")
-        .map(|r| r["pattern"].as_str().expect("pattern").to_owned())
-        .collect();
-    assert_eq!(mux(false).patterns().map(str::to_owned).collect::<BTreeSet<_>>(), api);
+    assert!(want.remove("/fonts/"));
+    assert_eq!(mux(false).patterns().map(str::to_owned).collect::<BTreeSet<_>>(), want);
 }
 
 #[test]
@@ -66,6 +67,17 @@ fn every_sample_request_reaches_its_own_pattern() {
             serde_json::json!(method != "GET" && r["class"] == "api"),
             "{pattern}"
         );
+    }
+}
+
+#[test]
+fn the_direct_output_routes_reach_their_own_patterns() {
+    let m = mux(true);
+    for (method, path) in RUST_ONLY {
+        match m.lookup(method, path) {
+            Match::Found { pattern, .. } => assert_eq!(pattern, format!("{method} {path}")),
+            _ => panic!("{method} {path} does not reach its handler"),
+        }
     }
 }
 

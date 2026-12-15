@@ -199,14 +199,16 @@ mod tests {
     /// that user is an administrator. Either way a child process of ours has the same owner as we do.
     #[test]
     fn a_child_process_has_the_same_owner_as_we_do() {
-        let mut child = std::process::Command::new("cmd")
-            .args(["/c", "ping -n 4 127.0.0.1 >nul"])
+        let mine = process_owner_sid(std::process::id()).expect("our owner");
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "4", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
             .spawn()
             .expect("spawn");
-        let mine = process_owner_sid(std::process::id()).expect("our owner");
-        let theirs = process_owner_sid(child.id()).expect("the child's owner");
+        let theirs = process_owner_sid(child.id());
         let _ = child.kill();
-        assert!(mine.equal(&theirs));
+        child.wait().expect("wait for the child");
+        assert!(mine.equal(&theirs.expect("the child's owner")));
     }
 
     use super::*;

@@ -39,6 +39,8 @@ pub struct Engine {
     pub fast_start: Option<Arc<adam_apple::FastStart>>,
     /// `None` when libvlc is not available.
     pub vlc: Option<Arc<Player>>,
+    /// The opt-in direct-output player (off until the app switches it on).
+    pub direct: Arc<crate::direct::Direct>,
     /// `None` when the library store is not initialised.
     pub lib_store: Option<Arc<Store>>,
     /// The Apple catalog client (developer token lookup).
@@ -94,6 +96,7 @@ impl Engine {
             disk_cache: None,
             fast_start: None,
             vlc: None,
+            direct: Arc::new(crate::direct::Direct::unsupported()),
             lib_store: None,
             amp: None,
             lyrics: None,

@@ -1,0 +1,20 @@
+//! The direct-output player core (custom-player-spec.md sections 5 and 8): a decode thread feeds a bounded ring, a sink
+//! thread drains it into an [`adam_sink::AudioOutputSink`], and the position is read from what the sink has been given
+//! and has not yet played, never from wall-clock time.
+//!
+//! ```text
+//! PcmSource -> decode thread -> ring (200-500 ms) -> sink thread (volume, mono duplication) -> AudioOutputSink
+//! ```
+//!
+//! Nothing here touches a device: the sink is a trait, and the tests drive the whole thing with `FakeSink`.
+
+mod core;
+mod decode;
+mod player;
+mod sinkthread;
+mod source;
+mod state;
+
+pub use player::{Player, PlayerConfig, Position, Status};
+pub use source::{AbortFn, PcmSource, SourceError, Track, TrackFormat};
+pub use state::{PlayerError, PlayerEvent, PlayerState};

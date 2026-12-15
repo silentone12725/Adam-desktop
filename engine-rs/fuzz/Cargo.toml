@@ -15,6 +15,7 @@ adam-alacstream = { path = "../crates/alacstream" }
 adam-core = { path = "../crates/core" }
 adam-lyrics = { path = "../crates/lyrics" }
 adam-streams = { path = "../crates/streams" }
+adam-alac = { path = "../crates/alac", features = ["fixtures"] }
 
 # Not part of the engine workspace: it needs a nightly toolchain.
 [workspace]
@@ -52,5 +53,17 @@ doc = false
 [[bin]]
 name = "mv_live_index"
 path = "fuzz_targets/mv_live_index.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "alac_packets"
+path = "fuzz_targets/alac_packets.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "alac_decoder"
+path = "fuzz_targets/alac_decoder.rs"
 test = false
 doc = false

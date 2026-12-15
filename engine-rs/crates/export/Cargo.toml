@@ -19,10 +19,12 @@ adam-playback = { path = "../playback" }
 anyhow = "1.0.105"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 regex = "1"
-rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1.0", features = ["derive"] }
 tempfile = "3"
 time = { version = "0.3", features = ["serde-well-known"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
 adam-diskcache = { path = "../diskcache" }
