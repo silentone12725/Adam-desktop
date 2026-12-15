@@ -1,8 +1,11 @@
 // The system's audio outputs, as the Equalizer's device presets need them: a stable key per physical output (never a runtime id
 // and never a profile), a friendly name, and whether it is Bluetooth. Linux reads PulseAudio/PipeWire sinks through `pactl`.
-// Windows (Core Audio) is not implemented yet: it reports no outputs and the feature stays off there.
+// Windows reads Core Audio through audio-outputs-win.mjs.
 
 import { execFile, spawn } from 'node:child_process';
+import { LIST_SCRIPT, WATCH_SCRIPT, encodePs, parseWinOutputs } from './audio-outputs-win.mjs';
+
+const PS_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand'];
 
 // sinks: `pactl --format=json list sinks`; defaultName: `pactl get-default-sink`. Returns [{key, name, bluetooth, wired, isDefault}].
 export function parseSinks(sinks, defaultName) {
@@ -31,6 +34,10 @@ function run(cmd, args) {
 }
 
 export async function listOutputs(platform = process.platform) {
+    if (platform === 'win32') {
+        const raw = await new Promise(resolve => execFile('powershell.exe', [...PS_ARGS, encodePs(LIST_SCRIPT)], { timeout: 20000, windowsHide: true, maxBuffer: 4 << 20 }, (err, out) => resolve(err ? null : out)));
+        try { return raw ? parseWinOutputs(JSON.parse(raw.trim().split(/\r?\n/).pop())) : []; } catch { return []; }
+    }
     if (platform !== 'linux') return [];
     const [raw, def] = await Promise.all([run('pactl', ['--format=json', 'list', 'sinks']), run('pactl', ['get-default-sink'])]);
     if (!raw) return [];
@@ -43,6 +50,7 @@ export async function currentOutput(platform = process.platform) {
 
 // Calls onChange(output) at start and whenever the default output changes. Returns stop().
 export function watchOutput(onChange, platform = process.platform) {
+    if (platform === 'win32') return watchWindows(onChange);
     if (platform !== 'linux') return () => {};
     let last = null, timer = null, child = null, stopped = false;
     const check = async () => {
@@ -65,4 +73,27 @@ export function watchOutput(onChange, platform = process.platform) {
         } catch { /* ignore */ }
     };
     return () => { stopped = true; clearTimeout(timer); try { child?.kill(); } catch { /* ignore */ } };
+}
+
+// One long-lived PowerShell that prints the default (eMultimedia) output whenever it changes.
+function watchWindows(onChange) {
+    let child = null, stopped = false, buf = '';
+    const start = () => {
+        try {
+            child = spawn('powershell.exe', [...PS_ARGS, encodePs(WATCH_SCRIPT)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+        } catch { return; }
+        child.stdout.on('data', d => {
+            buf += String(d);
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+                if (!line || line === 'null') continue;
+                try { const o = parseWinOutputs(JSON.parse(line))[0]; if (o) onChange(o); } catch { /* a partial line */ }
+            }
+        });
+        child.on('error', () => {});
+        child.on('exit', () => { child = null; if (!stopped) setTimeout(() => !stopped && start(), 5000); });
+    };
+    start();
+    return () => { stopped = true; try { child?.kill(); } catch { /* ignore */ } };
 }

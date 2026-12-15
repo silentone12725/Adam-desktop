@@ -603,6 +603,23 @@ function _findInNavStack(stack, cursor, href) {
     wrap.appendChild(back);
     wrap.appendChild(fwd);
 
+    // Quick equalizer switch: bypasses the EQ (or restores it) without opening Settings. engine-playback.js owns the state.
+    const eqBtn = document.createElement('button');
+    eqBtn.className = 'adam-nav-btn';
+    eqBtn.innerHTML = '<span style="font:600 10px -apple-system,system-ui,sans-serif;letter-spacing:.02em">EQ</span>';
+    eqBtn.setAttribute('aria-label', 'Equalizer on or off');
+    eqBtn.hidden = true;
+    eqBtn.addEventListener('click', () => window._adamEqQuick?.toggle());
+    window.addEventListener('adam-eq-state', e => {
+        const d = e.detail || {};
+        eqBtn.hidden = !d.available;
+        eqBtn.title = d.on ? 'Equalizer on (click to bypass)' : 'Equalizer off (click to turn on)';
+        eqBtn.style.opacity = d.on ? '1' : '0.45';
+        eqBtn.setAttribute('aria-pressed', d.on ? 'true' : 'false');
+    });
+    wrap.appendChild(eqBtn);
+    window._adamEqQuick?.refresh?.();
+
     let navResizeObserver = null;
     const attach = () => {
         if (document.getElementById('adam-nav-buttons')) return;

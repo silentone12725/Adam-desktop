@@ -1,6 +1,12 @@
 package autoeq
 
-import "testing"
+import (
+	"bytes"
+	"compress/gzip"
+	"io"
+	"os"
+	"testing"
+)
 
 func eqOf(preamp float64, on bool) *Settings {
 	return &Settings{Preamp: preamp, Bands: []Band{{Type: "PK", Freq: 1000, Gain: 3, Q: 1, Enabled: on}}}
@@ -87,5 +93,36 @@ func TestAliasAndRemovePreset(t *testing.T) {
 	}
 	if err := c.SetAlias("", "x"); err == nil {
 		t.Fatal("empty key must be rejected")
+	}
+}
+
+func TestBundleFallbackServesIndexAndProfile(t *testing.T) {
+	b := `{"date":"2026-12-01","models":[{"name":"HD 650","source":"oratory1990","rig":"GRAS","form":"over-ear","preamp":-5.5,"bands":[["PK",105,3.5,0.7],["HSC",8000,2,0.7]]}]}`
+	ResetBundleForTest(func() (io.ReadCloser, error) {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		zw.Write([]byte(b))
+		zw.Close()
+		return io.NopCloser(&buf), nil
+	})
+	t.Cleanup(func() { ResetBundleForTest(nil) })
+	bd := LoadBundle()
+	if bd == nil || len(bd.Models()) != 1 || bd.Models()[0].Name != "HD 650" {
+		t.Fatalf("bundle not loaded: %+v", bd)
+	}
+	s, ok := bd.Settings("oratory1990", "over-ear", "HD 650", "GRAS")
+	if !ok || s.Preamp != -5.5 || len(s.Bands) != 2 || s.Bands[1].Type != "HSC" || !s.Bands[0].Enabled {
+		t.Fatalf("profile wrong: %+v %v", s, ok)
+	}
+	if _, ok := bd.Settings("oratory1990", "over-ear", "Other", "GRAS"); ok {
+		t.Fatal("unknown model must not match")
+	}
+}
+
+func TestNoBundleMeansNil(t *testing.T) {
+	ResetBundleForTest(func() (io.ReadCloser, error) { return nil, os.ErrNotExist })
+	t.Cleanup(func() { ResetBundleForTest(nil) })
+	if LoadBundle() != nil {
+		t.Fatal("a build without the file must have no bundle")
 	}
 }

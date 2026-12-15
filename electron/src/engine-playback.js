@@ -60,6 +60,7 @@ import { buildTelemetrySection } from './engine/telemetry-ui.js';
 import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
 import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
+import { buildBackupSection } from './engine/backup-settings.js';
 import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
@@ -5734,6 +5735,26 @@ async function _eqSync() {
 }
 window._adamEqSync = _eqSync;
 window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+// Quick control (the EQ button in the nav bar): on = something is playing through an EQ; click bypasses it, or restores it.
+window._adamEqQuick = {
+    async refresh() {
+        try {
+            const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+            const anyEq = (st.manual?.bands || []).some(b => b.enabled) || st.mode === 'device' || st.enabled;
+            const on = st.mode !== 'bypass' && (st.bands || []).some(b => b.enabled);
+            window._adamEqQuickState = { available: !!anyEq, on };
+            window.dispatchEvent(new CustomEvent('adam-eq-state', { detail: window._adamEqQuickState }));
+        } catch (_) { /* engine not up yet */ }
+    },
+    async toggle() {
+        const on = window._adamEqQuickState?.on;
+        try {
+            await fetch(`${ENGINE}/api/v1/eq/active`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: on ? 'bypass' : 'restore' }) });
+        } catch (_) { /* the eq event refreshes the button either way */ }
+        this.refresh();
+    },
+};
+
 registerEqEvents();
 
 function _ensureAudioGraph() {
@@ -6417,6 +6438,7 @@ async function setup() {
 
     _atmosRefresh();
     _eqSync();
+    window._adamEqQuick?.refresh();
     // Push saved cache config to engine now that it's up; also load quality pref.
     window.adamBridge?.getPrefs().then(p => {
         if (p['streaming-quality']) _streamingQuality = p['streaming-quality'];
@@ -10583,6 +10605,7 @@ window.adamGetQueueInfo = function () {
             startup: _buildStartupSection().wrap,
             shortcuts: _buildShortcutsSection().wrap,
             privacy: privacyWrap,
+            backup: buildBackupSection(),
             data: buildDataSection(),
         };
         mountTabs(document, dlg, arrangeSections(sections), {

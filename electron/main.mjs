@@ -22,6 +22,7 @@ import { isatty } from 'tty';
 import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
 import { createWinIntegration, APP_USER_MODEL_ID } from './win-integration.mjs';
 import { listOutputs, watchOutput } from './audio-outputs.mjs';
+import { buildBackup, parseBackup } from './settings-backup.mjs';
 import { parseLink, isLinkArg, playsOnOpen, intentPageUrl, storefrontOf, withStorefront } from './deeplink.mjs';
 import { createLinkSchemeManager } from './link-schemes.mjs';
 import { createStartupManager } from './startup.mjs';
@@ -2554,8 +2555,31 @@ async function reportOutput(o) {
     const r = await engineRequest('PUT', '/api/v1/eq/output', { key: o.key, name: o.name });
     return !!r && r.status === 200;
 }
+// Settings backup: preferences + the manual EQ + the output presets. Machine-specific keys (link registration, launch at login,
+// the telemetry choice, a CSS file path) are neither saved nor restored.
+const BACKUP_SKIP = new Set(['customCssPath', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'launchAtLogin', 'startMinimized', 'telemetry']);
+function registerBackupIpc() {
+    ipcMain.handle('settings:backup', async () => {
+        const r = await engineRequest('GET', '/api/v1/eq/backup');
+        return JSON.stringify(buildBackup({ prefs: loadPrefs(), eq: r?.status === 200 ? r.json : null, skip: BACKUP_SKIP }), null, 2);
+    });
+    ipcMain.handle('settings:restore', async (_e, text) => {
+        if (typeof text !== 'string' || text.length > 8 << 20) return { ok: false, error: 'The file is too large.' };
+        let b;
+        try { b = parseBackup(text, BACKUP_SKIP); } catch (e) { return { ok: false, error: e.message }; }
+        if (b.eq) {
+            const r = await engineRequest('PUT', '/api/v1/eq/backup', b.eq);
+            if (!r || r.status !== 200) return { ok: false, error: 'The engine refused the equalizer settings in this backup.' };
+        }
+        const p = loadPrefs();
+        savePrefs({ ...p, ...b.prefs });
+        setTimeout(() => { app.relaunch(); app.quit(); }, 600);
+        return { ok: true, restart: true };
+    });
+}
 function startOutputWatch() {
     ipcMain.handle('audio:outputs', () => listOutputs());
+    registerBackupIpc();
     _stopOutputWatch = watchOutput(o => { _lastOutput = o; reportOutput(o); });
     setInterval(() => { if (_lastOutput) reportOutput(_lastOutput); }, 20000).unref();
 }

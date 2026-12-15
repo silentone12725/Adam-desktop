@@ -230,6 +230,26 @@ func FetchTargets(ctx context.Context) ([]TargetEntry, error) {
 // FetchIndex fetches the AutoEQ headphone model list from autoeq.app/entries.
 // Results are cached at ~/.cache/adam/autoeq/index.json for 24 hours.
 func FetchIndex(ctx context.Context) ([]Model, error) {
+	models, err := fetchIndexLive(ctx)
+	if err == nil {
+		return models, nil
+	}
+	// Offline or autoeq.app down: the stale cache, then the baked-in list.
+	if dir, derr := cacheDir(); derr == nil {
+		if raw, rerr := os.ReadFile(filepath.Join(dir, "index.json")); rerr == nil {
+			var old []Model
+			if json.Unmarshal(raw, &old) == nil && len(old) > 0 {
+				return old, nil
+			}
+		}
+	}
+	if b := LoadBundle(); b != nil {
+		return b.Models(), nil
+	}
+	return nil, err
+}
+
+func fetchIndexLive(ctx context.Context) ([]Model, error) {
 	dir, err := cacheDir()
 	if err != nil {
 		return nil, err
@@ -313,6 +333,7 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	if err != nil {
 		return nil, err
 	}
+	wantDefault := target == ""
 	if target == "" {
 		target = DefaultTarget(form)
 	}
@@ -329,6 +350,15 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 	if s := tryCache(target); s != nil {
 		return s, nil
 	}
+	// The baked-in profile is the default target's; a chosen target still needs the network.
+	baked := func() *Settings {
+		if b := LoadBundle(); b != nil && wantDefault {
+			if s, ok := b.Settings(source, form, name, rig); ok {
+				return s
+			}
+		}
+		return nil
+	}
 
 	result, usedTarget, err := postEqualize(ctx, equalizeRequest{
 		Name: name, Source: source, Rig: rig, Target: target,
@@ -343,6 +373,9 @@ func FetchBands(ctx context.Context, source, form, name, rig, target string) (*S
 		Response: equalizeResponse{FrFStep: 1.02, FrFields: []string{}, Base64Fp16: false},
 	}, form)
 	if err != nil {
+		if s := baked(); s != nil {
+			return s, nil
+		}
 		return nil, err
 	}
 

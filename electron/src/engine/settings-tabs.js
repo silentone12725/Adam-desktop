@@ -10,7 +10,7 @@ export const SETTINGS_TABS = [
     { id: 'appearance', label: 'Appearance', sections: ['display', 'theme'] },
     { id: 'library', label: 'Library & Storage', sections: ['library', 'downloads', 'cache', 'history'] },
     { id: 'connections', label: 'Connections', sections: ['scrobble', 'links'] },
-    { id: 'system', label: 'System', sections: ['engine', 'startup', 'shortcuts', 'privacy', 'data'] },
+    { id: 'system', label: 'System', sections: ['engine', 'startup', 'shortcuts', 'privacy', 'backup', 'data'] },
 ];
 
 const FALLBACK_TAB = 'system';

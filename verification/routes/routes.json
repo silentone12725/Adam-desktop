@@ -205,6 +205,18 @@
   },
   {
     "method": "GET",
+    "path": "/api/v1/eq/backup",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq/backup",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/eq/bands",
     "class": "json",
     "mutating": false

@@ -4071,7 +4071,7 @@ ${ALL_SVG} { opacity:0 !important; }
     { id: "appearance", label: "Appearance", sections: ["display", "theme"] },
     { id: "library", label: "Library & Storage", sections: ["library", "downloads", "cache", "history"] },
     { id: "connections", label: "Connections", sections: ["scrobble", "links"] },
-    { id: "system", label: "System", sections: ["engine", "startup", "shortcuts", "privacy", "data"] }
+    { id: "system", label: "System", sections: ["engine", "startup", "shortcuts", "privacy", "backup", "data"] }
   ];
   var FALLBACK_TAB = "system";
   function arrangeSections(sections) {
@@ -4143,6 +4143,56 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     select(pickTab(pages, initial));
     return select;
+  }
+
+  // src/engine/backup-settings.js
+  function buildBackupSection(bridge = window.adamBridge) {
+    const { wrap, body } = makeSection("Backup");
+    const msg = document.createElement("div");
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:8px 0 4px;color:rgba(255,255,255,0.45);";
+    const say = (t2, bad) => {
+      msg.textContent = t2;
+      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+    };
+    const save = makeBtn("Back up\u2026");
+    save.onclick = async () => {
+      try {
+        const text = await bridge.settingsBackup();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        a.download = `adam-settings-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+        say("Backup saved. It holds no sign-in or tokens.");
+      } catch (e) {
+        say("Backup failed: " + (e?.message || e), true);
+      }
+    };
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = ".json,application/json";
+    file.style.display = "none";
+    const restore = makeBtn("Restore\u2026");
+    restore.onclick = () => file.click();
+    file.onchange = async () => {
+      const f = file.files?.[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        const r = await bridge.settingsRestore(await f.text());
+        say(r.ok ? "Restored. Adam is restarting\u2026" : r.error, !r.ok);
+      } catch (e) {
+        say("Restore failed: " + (e?.message || e), true);
+      }
+    };
+    const both = document.createElement("div");
+    both.style.cssText = "display:flex;gap:8px;";
+    both.append(save, restore, file);
+    body.appendChild(makeRow("Settings file", both, "Preferences, theme, the manual equalizer and your output presets. Not your sign-in, tokens or caches", true));
+    body.appendChild(msg);
+    return wrap;
   }
 
   // src/engine/eq-curve.js
@@ -4224,6 +4274,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _eqEventsWired = true;
     engine.on("eq", () => {
       sync();
+      window._adamEqQuick?.refresh?.();
       eqEditor.emit("event");
     });
   }
@@ -9836,6 +9887,26 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   window._adamEqSync = _eqSync;
   window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+  window._adamEqQuick = {
+    async refresh() {
+      try {
+        const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+        const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
+        const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
+        window._adamEqQuickState = { available: !!anyEq, on };
+        window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
+      } catch (_) {
+      }
+    },
+    async toggle() {
+      const on = window._adamEqQuickState?.on;
+      try {
+        await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
+      } catch (_) {
+      }
+      this.refresh();
+    }
+  };
   registerEqEvents();
   function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -10491,6 +10562,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     _atmosRefresh();
     _eqSync();
+    window._adamEqQuick?.refresh();
     window.adamBridge?.getPrefs().then((p) => {
       if (p["streaming-quality"]) _streamingQuality = p["streaming-quality"];
       if (p["lossless-enabled"] === false) _streamingQuality = "high-quality";
@@ -14306,6 +14378,7 @@ ${ALL_SVG} { opacity:0 !important; }
         startup: _buildStartupSection().wrap,
         shortcuts: _buildShortcutsSection().wrap,
         privacy: privacyWrap,
+        backup: buildBackupSection(),
         data: buildDataSection()
       };
       mountTabs(document, dlg, arrangeSections(sections), {

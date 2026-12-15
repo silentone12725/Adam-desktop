@@ -47,6 +47,8 @@ func (s *APIServer) registerEQRoutes(t *routeTable) {
 	t.handleFunc("PUT /api/v1/eq/devices/{key}/alias", routeJSON, cors(s.handleEQDeviceAlias))
 	t.handleFunc("PUT /api/v1/eq/output-settings", routeJSON, cors(s.handleEQOutputSettings))
 	t.handleFunc("PUT /api/v1/eq/output", routeJSON, cors(s.handleEQOutput))
+	t.handleFunc("GET /api/v1/eq/backup", routeJSON, cors(s.handleEQBackupGet))
+	t.handleFunc("PUT /api/v1/eq/backup", routeJSON, cors(s.handleEQBackupPut))
 	t.handleFunc("PUT /api/v1/eq/active", routeJSON, cors(s.handleEQActive))
 	t.handleFunc("GET /api/v1/spatial", routeJSON, cors(s.handleSpatialGet))
 	t.handleFunc("PUT /api/v1/spatial", routeJSON, cors(s.handleSpatialPut))
@@ -599,6 +601,69 @@ func (s *APIServer) handleEQActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	autoeq.Default.SetBypass(b.Mode == "bypass")
+	s.refreshEQ("active")
+	s.handleEQGet(w, r)
+}
+
+// ── Backup ───────────────────────────────────────────────────────────────────
+
+// eqBackup is the EQ part of a settings backup: the manual EQ and the device presets.
+type eqBackup struct {
+	Manual  *autoeq.Settings   `json:"manual"`
+	Devices autoeq.DeviceStore `json:"devices"`
+}
+
+const maxBackupBody = 4 << 20
+
+func (s *APIServer) handleEQBackupGet(w http.ResponseWriter, r *http.Request) {
+	manual, err := autoeq.LoadSettings()
+	if err != nil || manual == nil {
+		manual = &autoeq.Settings{}
+	}
+	if manual.Bands == nil {
+		manual.Bands = []autoeq.Band{}
+	}
+	st, err := autoeq.Default.Snapshot()
+	if err != nil {
+		eqFail(w, http.StatusInternalServerError, "reading the device presets", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, eqBackup{Manual: manual, Devices: st})
+}
+
+// handleEQBackupPut restores a backup: every preset is validated first, and nothing is written when any is bad.
+func (s *APIServer) handleEQBackupPut(w http.ResponseWriter, r *http.Request) {
+	var b eqBackup
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBackupBody)).Decode(&b); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if b.Manual == nil {
+		b.Manual = &autoeq.Settings{}
+	}
+	if err := validateEQ(b.Manual); err != nil {
+		http.Error(w, "manual EQ: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	for k, d := range b.Devices.Devices {
+		if d.Settings != nil {
+			if err := validateEQ(d.Settings); err != nil {
+				http.Error(w, "preset "+k+": "+err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
+	}
+	if b.Manual.Bands == nil {
+		b.Manual.Bands = []autoeq.Band{}
+	}
+	if err := autoeq.SaveSettings(b.Manual); err != nil {
+		eqFail(w, http.StatusInternalServerError, "restoring the EQ", err)
+		return
+	}
+	if err := autoeq.Default.Restore(b.Devices); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	s.refreshEQ("active")
 	s.handleEQGet(w, r)
 }

@@ -317,3 +317,40 @@ func (c *Controller) SetBypass(on bool) {
 	c.bypass = on
 	c.mu.Unlock()
 }
+
+// Snapshot is the device store as a backup keeps it.
+func (c *Controller) Snapshot() (DeviceStore, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.load(); err != nil {
+		return DeviceStore{}, err
+	}
+	out := c.store
+	out.Devices = make(map[string]Device, len(c.store.Devices))
+	for k, v := range c.store.Devices {
+		out.Devices[k] = v
+	}
+	return out, nil
+}
+
+// Restore replaces the whole store (after the caller validated every preset). The output and bypass state is kept.
+func (c *Controller) Restore(st DeviceStore) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.load(); err != nil {
+		return err
+	}
+	if st.Devices == nil {
+		st.Devices = map[string]Device{}
+	}
+	if st.Fallback != FallbackManual {
+		st.Fallback = FallbackOff
+	}
+	for k := range st.Devices {
+		if err := checkKey(k); err != nil {
+			return err
+		}
+	}
+	c.store = st
+	return c.save()
+}

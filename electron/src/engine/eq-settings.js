@@ -41,7 +41,7 @@ let _eqEventsWired = false;
 export function registerEqEvents(engine = window._adamEngine, sync = () => window._adamEqSync?.()) {
     if (_eqEventsWired || !engine?.on) return;
     _eqEventsWired = true;
-    engine.on('eq', () => { sync(); eqEditor.emit('event'); });
+    engine.on('eq', () => { sync(); window._adamEqQuick?.refresh?.(); eqEditor.emit('event'); });
 }
 
 const q = target => (target === 'manual' ? '' : `?device=${encodeURIComponent(target)}`);

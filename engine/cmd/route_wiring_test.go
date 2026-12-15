@@ -107,6 +107,8 @@ var wiredRoutes = []struct{ method, path, pattern string }{
 	{"PUT", "/api/v1/eq/output-settings", "PUT /api/v1/eq/output-settings"},
 	{"PUT", "/api/v1/eq/output", "PUT /api/v1/eq/output"},
 	{"PUT", "/api/v1/eq/active", "PUT /api/v1/eq/active"},
+	{"GET", "/api/v1/eq/backup", "GET /api/v1/eq/backup"},
+	{"PUT", "/api/v1/eq/backup", "PUT /api/v1/eq/backup"},
 	{"GET", "/api/v1/spatial", "GET /api/v1/spatial"},
 	{"PUT", "/api/v1/spatial", "PUT /api/v1/spatial"},
 	{"GET", "/api/v1/cavern", "GET /api/v1/cavern"},

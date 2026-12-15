@@ -225,3 +225,4 @@ drm/tests/tlsver_test
 drm/tests/test_drm_linux
 drm/tests/music_token_request_test
 drm/tests/subscription_status_test
+engine/core/autoeq/bundle/autoeq-presets.bin.gz

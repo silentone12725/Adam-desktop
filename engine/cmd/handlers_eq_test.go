@@ -204,3 +204,30 @@ func TestEQDevicePresetsFlow(t *testing.T) {
 		t.Fatalf("device export name: %v", w.Header())
 	}
 }
+
+func TestEQBackupRoundTripAndRejectsBadPreset(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	autoeq.Default.Reset()
+	t.Cleanup(autoeq.Default.Reset)
+	s := &APIServer{}
+	good := `{"preamp":-2,"bands":[{"type":"PK","freq":1000,"gain":2,"q":1,"enabled":true}]}`
+	eqDo(t, s.handleEQPut, "PUT", "/api/v1/eq", good)
+	eqDoKey(t, s.handleEQDevicePut, "PUT", "/x", "bt:AA", good)
+	eqDoKey(t, s.handleEQDeviceAlias, "PUT", "/x", "bt:AA", `{"alias":"Buds"}`)
+	bk := eqDo(t, s.handleEQBackupGet, "GET", "/api/v1/eq/backup", "").Body.String()
+
+	eqDo(t, s.handleEQDelete, "DELETE", "/api/v1/eq", "")
+	eqDoKey(t, s.handleEQDeviceDelete, "DELETE", "/x", "bt:AA", "")
+	eqDoKey(t, s.handleEQDeviceAlias, "PUT", "/x", "bt:AA", `{"alias":""}`)
+	if w := eqDo(t, s.handleEQBackupPut, "PUT", "/api/v1/eq/backup", bk); w.Code != 200 {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	w := eqDo(t, s.handleEQDevices, "GET", "/api/v1/eq/devices", "")
+	if !strings.Contains(w.Body.String(), "Buds") || !strings.Contains(w.Body.String(), `"freq":1000`) {
+		t.Fatalf("device preset not restored: %s", w.Body)
+	}
+	bad := strings.Replace(bk, `"gain":2`, `"gain":99`, 1)
+	if w := eqDo(t, s.handleEQBackupPut, "PUT", "/api/v1/eq/backup", bad); w.Code != 400 {
+		t.Fatalf("an out-of-range preset must be rejected, got %d", w.Code)
+	}
+}

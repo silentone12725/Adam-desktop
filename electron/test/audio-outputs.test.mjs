@@ -30,3 +30,23 @@ test('a lone device is keyed by its device name or serial, Bluetooth by address 
 test('other platforms report no outputs', async () => {
     assert.deepEqual(await listOutputs('win32'), []);
 });
+
+import { parseWinOutputs, LIST_SCRIPT, WATCH_SCRIPT, encodePs } from '../audio-outputs-win.mjs';
+
+test('Windows endpoints: persistent id is the key, Bluetooth by enumerator, one default', () => {
+    const o = parseWinOutputs([
+        { id: '{0.0.0.00000000}.{aaa}', name: 'Speakers (Realtek)', enumerator: 'HDAUDIO', isDefault: true },
+        { id: '{0.0.0.00000000}.{bbb}', name: 'Headset (Buds)', enumerator: 'BTHENUM', isDefault: false },
+    ]);
+    assert.equal(o[0].key, 'win:{0.0.0.00000000}.{aaa}');
+    assert.equal(o[0].bluetooth, false);
+    assert.equal(o[1].bluetooth, true);
+    assert.deepEqual(parseWinOutputs({ id: 'x', name: 'One' }).length, 1, 'a single object (the watcher line) works');
+    assert.deepEqual(parseWinOutputs(null), []);
+});
+
+test('the Windows script asks for the multimedia role only and encodes for -EncodedCommand', () => {
+    assert.match(LIST_SCRIPT, /GetDefaultAudioEndpoint\(0, 1,/, 'flow render, role eMultimedia (1)');
+    assert.match(WATCH_SCRIPT, /Start-Sleep/);
+    assert.equal(Buffer.from(encodePs('abc'), 'base64').toString('utf16le'), 'abc');
+});
