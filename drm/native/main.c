@@ -88,10 +88,9 @@ static void write_drm_state(const char *state) {
     if (!args_info.base_dir_arg) return;
     char path[1100];
     if (!base_path(path, sizeof(path), "/drm-state")) return;
-    FILE *fp = adam_open_private(path);
-    if (!fp) return;
-    fprintf(fp, "%s\n", state);
-    fclose(fp);
+    char line[64];
+    int n = snprintf(line, sizeof(line), "%s\n", state);
+    if (n > 0 && (size_t)n < sizeof(line)) (void)adam_write_private_atomic(path, line, (size_t)n);
 }
 
 /* Protects preshareCtx against concurrent access from the main decrypt
@@ -722,11 +721,9 @@ void write_storefront_id(void) {
     char p[1100];
     const char *path = base_path(p, sizeof(p), "/STOREFRONT_ID");
     if (!path) return;
-    FILE *fp = adam_open_private(path);
-    if (!fp) return;
     DRM_DEBUG("[+] StoreFront ID: %s\n", g_storefront_id);
-    fprintf(fp, "%s", g_storefront_id);
-    fclose(fp);
+    if (adam_write_private_atomic(path, g_storefront_id, strlen(g_storefront_id)) != 0)
+        perror("[!] write_storefront_id");
 }
 
 char *get_guid() {
@@ -849,7 +846,12 @@ char* get_dev_token(struct shared_ptr reqCtx) {
     void *http_message_obj = resp->obj;
     void** data_ptr_location = (void**)((char*)http_message_obj + 48);
     void* data_ptr = *data_ptr_location;
-    char *respBody = _ZNK13mediaplatform4Data5bytesEv(data_ptr);
+    /* A response with no body has no data object: asking it for its bytes would fault inside Apple's code. */
+    char *respBody = data_ptr ? _ZNK13mediaplatform4Data5bytesEv(data_ptr) : NULL;
+    if (respBody == NULL) {
+        fprintf(stderr, "[!] devToken error: empty response\n");
+        return NULL;
+    }
     cJSON *json = cJSON_Parse(respBody);
     cJSON *token_obj = cJSON_GetObjectItemCaseSensitive(json, "token");
     char *token = cJSON_GetStringValue(token_obj);
@@ -866,11 +868,9 @@ void write_music_token(void) {
     char p[1100];
     const char *path = base_path(p, sizeof(p), "/MUSIC_TOKEN");
     if (!path) return;
-    FILE *fp = adam_open_private(path);
-    if (!fp) { perror("[!] write_music_token: open"); return; }
     DRM_DEBUG("[+] Music-Token: %.14s...\n", g_music_token);
-    fprintf(fp, "%s", g_music_token);
-    fclose(fp);
+    if (adam_write_private_atomic(path, g_music_token, strlen(g_music_token)) != 0)
+        perror("[!] write_music_token");
 }
 
 int offline_available() {
@@ -894,3 +894,63 @@ int offline_available() {
     return 0;
 }
 
+
+/* out_key: if non-NULL, receives a strdup'd downloadKey from the lease PlaybackAsset
+ * (caller must free). NULL on failure or if the asset carries no downloadKey. */
+const char* get_m3u8_method_play(uint8_t leaseMgr[16], unsigned long adam, char **out_key) {
+    if (out_key) *out_key = NULL;
+    union std_string HLS = new_std_string_short_mode("HLS");
+    struct std_vector HLSParam = new_std_vector(&HLS);
+    static uint8_t z0 = 0;
+    struct shared_ptr ptr_result;
+    _ZN22SVPlaybackLeaseManager12requestAssetERKmRKNSt6__ndk16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEERKb(
+        &ptr_result, leaseMgr, &adam, &HLSParam, &z0
+    );
+
+    if (ptr_result.obj == NULL) {
+        return NULL;
+    }
+
+    if (_ZNK23SVPlaybackAssetResponse13hasValidAssetEv(ptr_result.obj)) {
+        struct shared_ptr *playbackAsset = _ZNK23SVPlaybackAssetResponse13playbackAssetEv(ptr_result.obj);
+        if (playbackAsset == NULL || playbackAsset->obj == NULL) {
+            return NULL;
+        }
+
+        void *playbackObj = playbackAsset->obj;
+
+        union std_string *m3u8 = malloc(sizeof(union std_string));
+        if (m3u8 == NULL) {
+            return NULL;
+        }
+        _ZNK17storeservicescore13PlaybackAsset9URLStringEv(m3u8, playbackObj);
+
+        if (std_string_data(m3u8) == NULL) {
+            free(m3u8);
+            return NULL;
+        }
+
+        const char *m3u8_str = std_string_data(m3u8);
+        char *result = m3u8_str ? strdup(m3u8_str) : NULL;
+        free(m3u8);
+
+        if (result && out_key) {
+            union std_string *key_str = malloc(sizeof(union std_string));
+            if (key_str) {
+                _ZNK17storeservicescore13PlaybackAsset11downloadKeyEv(key_str, playbackObj);
+                const char *key = std_string_data(key_str);
+                if (key && *key) {
+                    *out_key = strdup(key);
+                    DRM_DEBUG("[.] lease downloadKey for %lu: %.16s...\n", adam, *out_key);
+                } else {
+                    DRM_DEBUG("[.] lease downloadKey for %lu: empty\n", adam);
+                }
+                free(key_str);
+            }
+        }
+
+        return result;
+    } else {
+        return NULL;
+    }
+}

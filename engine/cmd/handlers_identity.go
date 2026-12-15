@@ -67,6 +67,11 @@ func (a *identityAPI) valid(t string) bool {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A token nobody has renewed is not left valid forever: both the current and the previous one lapse two periods
+	// after the last issue, whether or not anyone has asked for a new one since.
+	if a.issued.IsZero() || time.Since(a.issued) > 2*identityTokenTTL {
+		return false
+	}
 	ok := a.tok != "" && subtle.ConstantTimeCompare([]byte(t), []byte(a.tok)) == 1
 	if a.prev != "" && subtle.ConstantTimeCompare([]byte(t), []byte(a.prev)) == 1 {
 		ok = true

@@ -58,6 +58,9 @@ int drm_lib_init(const drm_lib_config_t *cfg);
 /* drm_lib_abort_init — release the init lock after drm_lib_init did not return (exception barrier only). */
 void drm_lib_abort_init(void);
 
+/* drm_lib_forget_credentials — wipe the stored sign-in account (the guarded login calls it when it did not return normally). */
+void drm_lib_forget_credentials(void);
+
 /* ── DRM operations ──────────────────────────────────────────────────────────*/
 
 /* drm_lib_open_kd_ctx — acquire a FairPlay key-delivery context for
@@ -69,6 +72,11 @@ void *drm_lib_open_kd_ctx(const char *adam_id, const char *uri);
  * kd_ctx: value returned by drm_lib_open_kd_ctx.
  * Returns 0 on success. */
 int drm_lib_decrypt(void *kd_ctx, uint8_t *sample, uint32_t size);
+
+/* drm_lib_get_hls_url — the HLS master playlist URL the device library gets for adam_id, as a malloc'd string the caller
+ * frees, or NULL. Hi-res lossless tracks can list renditions there that the catalog master leaves out. Needs the
+ * FairPlay session (the lease manager); call it only through hybris_get_hls_url. */
+char *drm_lib_get_hls_url(const char *adam_id);
 
 /* drm_lib_is_recovery_active — 1 if lease recovery is in progress. */
 int drm_lib_is_recovery_active(void);

@@ -227,6 +227,7 @@ func convertFLAC(ctx context.Context, req ExportRequest, meta TrackMeta, tmpPath
 	if !converted {
 		if err := runFFmpeg(ctx, ffpathFlac, tmpPath, "", flacTmp, meta); err != nil {
 			log.Printf("export %s: flac conversion failed: %v — keeping .m4a", req.AssetID, err)
+			os.Remove(flacTmp) //nolint:errcheck // ffmpeg -y may have left a partial file
 			finalPath = strings.TrimSuffix(finalPath, ".flac") + ".m4a"
 		} else {
 			if !req.Options.KeepOriginal {

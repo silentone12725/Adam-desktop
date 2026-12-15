@@ -40,11 +40,11 @@ import (
 
 // registerVsegRoutes wires the segmented-video endpoints.
 func (s *APIServer) registerVsegRoutes(t *routeTable) {
-	t.handleFunc("GET /api/v1/playback/{id}/vseg/init", routeStream, cors(s.handlePlaybackVsegInit))
-	t.handleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", routeStream, cors(s.handlePlaybackVsegSeg))
-	t.handleFunc("GET /api/v1/playback/{id}/vseg/manifest", routeJSON, cors(s.handlePlaybackVsegManifest))
-	t.handleFunc("GET /api/v1/playback/{id}/vseg/seek", routeJSON, cors(s.handlePlaybackVsegSeek))
-	t.handleFunc("DELETE /api/v1/playback/{id}/vseg", routeJSON, cors(s.handlePlaybackVsegStop))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/init", routeStream, cors(s.needDiskCache(s.handlePlaybackVsegInit)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seg/{n}", routeStream, cors(s.needDiskCache(s.handlePlaybackVsegSeg)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/manifest", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegManifest)))
+	t.handleFunc("GET /api/v1/playback/{id}/vseg/seek", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegSeek)))
+	t.handleFunc("DELETE /api/v1/playback/{id}/vseg", routeJSON, cors(s.needDiskCache(s.handlePlaybackVsegStop)))
 }
 
 // vsegSession holds the per-producer state for one segmented video producer.
@@ -119,6 +119,17 @@ func (s *APIServer) vsegStateFor(id string) *vsegState {
 		return v.(*vsegState)
 	}
 	return nil
+}
+
+// needDiskCache answers 503 when the engine runs without a disk cache: the segmented-video routes write through it.
+func (s *APIServer) needDiskCache(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.diskCache == nil {
+			http.Error(w, "disk cache unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		h(w, r)
+	}
 }
 
 // ensureVsegSession returns an existing active session or creates a new vsegState

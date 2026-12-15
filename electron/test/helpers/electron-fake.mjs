@@ -52,7 +52,8 @@ export class BrowserWindow {
         this.focused = 0;
         this.webContents = {
             on() {}, insertCSS: async () => {}, executeJavaScript: async () => {},
-            setWindowOpenHandler() {}, session: {},
+            setWindowOpenHandler() {},
+            session: { permissionHandlers: [], setPermissionRequestHandler(f) { this.permissionHandlers.push(f); }, setPermissionCheckHandler() {} },
         };
         BrowserWindow.instances.push(this);
     }

@@ -188,7 +188,11 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
     function reload() {
         if (quitting() || !child) return;
         reloading = true;
-        try { child.kill('SIGTERM'); } catch { reloading = false; }
+        const target = child;
+        try { target.kill('SIGTERM'); } catch { reloading = false; return; }
+        // A hung teardown must not leave the old engine (and its signed-in account) running for ever.
+        const t = setTimeout(() => { if (child === target) { try { target.kill('SIGKILL'); } catch { /* already gone */ } } }, killDelay);
+        t.unref?.();
     }
     return { start, stop, reload };
 }

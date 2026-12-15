@@ -75,8 +75,27 @@ static void test_oversized_file_rejected(void)
     drm_shutdown();
 }
 
+/* After drm_shutdown (and before any init) there is no base directory: the account read must say "nothing", not read
+ * /MUSIC_TOKEN from the filesystem root. */
+static void test_account_after_shutdown_is_null(void)
+{
+    char dir[300];
+    assert(make_temp_dir(dir, sizeof dir));
+    write_file(dir, "MUSIC_TOKEN", "tok\n", 4);
+    struct drm_config cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.base_directory = dir;
+    assert(drm_init(&cfg) == 0);
+    char *j = drm_get_account();
+    assert(j);
+    free(j);
+    drm_shutdown();
+    assert(drm_get_account() == NULL);
+}
+
 int main(void)
 {
+    test_account_after_shutdown_is_null();
     test_account_json_escaped();
     test_oversized_file_rejected();
     puts("drm_linux: all tests passed");

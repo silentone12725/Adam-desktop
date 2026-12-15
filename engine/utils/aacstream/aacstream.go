@@ -886,7 +886,8 @@ func DownloadSegmentsParallel(ctx context.Context, urls []string, w io.Writer, c
 				return
 			}
 			go func() {
-				defer func() { <-sem }()
+				// The slot is held until the drain loop has written this segment, so a stalled consumer (or a slow
+				// first segment) bounds what is buffered to `concurrency` segments instead of the whole track.
 				t0 := time.Now()
 				data, err := fetchSegment(ctx, url)
 				if err == nil {
@@ -905,7 +906,9 @@ func DownloadSegmentsParallel(ctx context.Context, urls []string, w io.Writer, c
 			cancel()
 			return fmt.Errorf("segment %d: %w", i, r.err)
 		}
-		if _, err := w.Write(r.data); err != nil {
+		_, err := w.Write(r.data)
+		<-sem
+		if err != nil {
 			return err
 		}
 	}

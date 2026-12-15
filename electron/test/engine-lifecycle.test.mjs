@@ -206,6 +206,20 @@ test('reload restarts a running engine and is a no-op once stopped', async () =>
     assert.equal(children.length, 2, 'reload after stop must not start a new engine');
 });
 
+test('reload kills an engine that ignores SIGTERM', async () => {
+    const stuck = new EventEmitter();
+    stuck.stdout = new EventEmitter(); stuck.stderr = new EventEmitter();
+    stuck.signals = [];
+    stuck.kill = signal => { stuck.signals.push(signal); if (signal === 'SIGKILL') { stuck.emit('exit', null, signal); stuck.emit('close', null, signal); } };
+    const lifecycle = createEngineLifecycle({ prepare: async () => {}, spawn: () => stuck, log: noop, killDelay: 20, plat: 'linux' });
+    await lifecycle.start();
+    lifecycle.reload();
+    assert.deepEqual(stuck.signals, ['SIGTERM']);
+    await wait(60);
+    assert.deepEqual(stuck.signals, ['SIGTERM', 'SIGKILL'], 'a hung teardown must be forced after the kill delay');
+    await lifecycle.stop();
+});
+
 test('reload restarts at once instead of with the crash backoff', async () => {
     const children = [];
     const lifecycle = createEngineLifecycle({

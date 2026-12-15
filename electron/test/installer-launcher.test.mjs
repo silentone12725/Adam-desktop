@@ -43,7 +43,7 @@ test('the launcher no longer passes --no-sandbox unconditionally', () => {
 });
 
 test('the desktop entry starts the launcher, so it makes the same decision', () => {
-    assert.match(header, /^Exec=\$BIN_DIR\/adam %u$/m);
+    assert.match(header, /^Exec="\$BIN_DIR\/adam" %u$/m); // quoted: the path can hold a space
 });
 
 test('the sandbox stays on when user namespaces work', () => {

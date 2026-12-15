@@ -292,6 +292,7 @@ func (m *Manager) streamVideoAudio(ctx context.Context, req ExportRequest, job *
 	if err := muxVideoAudio(ctx, ffPath, videoTmp, audioTmp, tmpPath); err != nil {
 		os.Remove(videoTmp)
 		os.Remove(audioTmp)
+		os.Remove(tmpPath) // ffmpeg -y may have left a partial output
 		m.fail(job, fmt.Errorf("mux video+audio: %w (ffmpeg required)", err))
 		return err
 	}

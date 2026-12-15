@@ -20,6 +20,16 @@ export function parseLock(text) {
     return { sources, entries };
 }
 
+// Whether every library the lock lists, and our three stubs, is in `dir`. One missing file (a download cut short by a quit or
+// a network failure) means the set is not usable, so the fetch must run again rather than being skipped for good.
+export function fairPlayLibsComplete(lockPath, dir) {
+    try {
+        const { entries } = parseLock(readFileSync(lockPath, 'utf8'));
+        if (!entries.length) return false;
+        return [...entries.map(e => e.name), ...STUBS].every(n => existsSync(path.join(dir, n)));
+    } catch { return false; }
+}
+
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
 async function download(fetchImpl, url) {

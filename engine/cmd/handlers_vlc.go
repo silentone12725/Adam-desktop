@@ -1,14 +1,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"engine/core/vlc"
 	"engine/internal/vlog"
@@ -100,14 +101,20 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.alac.Foreground(req.SessionID, hold)
-	src, err := s.openVLCSource(req.SessionID, sess.AssetID, qualifier)
+	src, err := s.awaitVLCSource(r.Context(), req.SessionID, sess.AssetID, qualifier)
 	if err != nil {
 		s.alac.done(req.SessionID)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		code := http.StatusInternalServerError
+		switch {
+		case errors.Is(err, errNoDiskCache):
+			code = http.StatusServiceUnavailable
+		case errors.Is(err, context.DeadlineExceeded):
+			code = http.StatusGatewayTimeout
+		case errors.Is(err, context.Canceled):
+			code = http.StatusRequestTimeout
+		}
+		http.Error(w, err.Error(), code)
 		return
-	}
-	if src == nil {
-		s.alac.done(req.SessionID) // served over HTTP (no cache); nothing of ours to wait for
 	}
 	// A newer load, or a caller that has gone away, makes this one stale: it must not
 	// replace what is playing. The source it opened is only released.
@@ -118,15 +125,8 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		if _, live := s.pm.GetSession(req.SessionID); !live {
 			return errLoadReleased
 		}
-		var loadErr error
-		if src != nil {
-			vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
-			loadErr = s.vlcPlayer.LoadSource(src)
-		} else {
-			url := fmt.Sprintf("http://127.0.0.1:%d/api/v1/playback/%s/audio", s.port, req.SessionID)
-			log.Printf("[vlc] load session=%s startMs=%d (no disk cache)", req.SessionID, req.StartMs)
-			loadErr = s.vlcPlayer.Load(url)
-		}
+		vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
+		loadErr := s.vlcPlayer.LoadSource(src)
 		if loadErr == nil {
 			s.vlcGate.set(req.SessionID)
 			if req.StartMs > 0 {
@@ -252,10 +252,40 @@ func (s *APIServer) handleVLCVolume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+var errNoDiskCache = errors.New("disk cache unavailable: nothing to play from")
+
+// vlcSourceWait bounds how long a load waits for a pre-warm download that holds the cache key to finish.
+const vlcSourceWait = 60 * time.Second
+
+// awaitVLCSource is openVLCSource for a caller that must end up with a source. The one case that has none to give at once
+// is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then the
+// committed file is opened) or to give the key up (then a download of its own starts). The engine's port only speaks TLS,
+// so there is no loopback URL to hand libvlc instead.
+func (s *APIServer) awaitVLCSource(ctx context.Context, id, assetID, codec string) (vlc.Source, error) {
+	if s.diskCache == nil {
+		return nil, errNoDiskCache
+	}
+	ctx, cancel := context.WithTimeout(ctx, vlcSourceWait)
+	defer cancel()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		src, err := s.openVLCSource(id, assetID, codec)
+		if err != nil || src != nil {
+			return src, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 // openVLCSource returns a libvlc callback source for the session's audio:
 // the committed cache file, a reader on the in-progress download, or a
 // freshly started download. Returns (nil, nil) when no cache reader can be
-// had, in which case the caller falls back to the loopback HTTP endpoint.
+// had (no disk cache, or a pre-warm download holds the key); see awaitVLCSource.
 func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error) {
 	if s.diskCache == nil {
 		return nil, nil

@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -82,6 +85,15 @@ func peerSIDMatch(c net.Conn, self *windows.SID) (uint32, error) {
 		slog.Warn("peer runs as a different user", "pid", pid, "peerSID", sid.String(), "ourSID", self.String())
 		return 0, nil
 	}
+	// The session alone also admits another user running a process in this session (runas, a service-started helper).
+	// The restricted helpers we mean to admit are Adam's own Electron binary, the very executable that started this
+	// engine, so when that is known the peer must be it. When it is not known the session decides, as before.
+	if want := parentImagePath(); want != "" {
+		if got, ok := processImagePath(pid); !ok || !strings.EqualFold(got, want) {
+			slog.Warn("peer token unreadable and it is not the app that started the engine", "pid", pid, "image", got)
+			return 0, nil
+		}
+	}
 	var peerSession, ourSession uint32
 	if err := windows.ProcessIdToSessionId(pid, &peerSession); err != nil {
 		slog.Warn("peer token unreadable and its session unknown", "pid", pid, "err", err)
@@ -95,6 +107,36 @@ func peerSIDMatch(c net.Conn, self *windows.SID) (uint32, error) {
 	}
 	slog.Warn("peer token unreadable and it runs in another session", "pid", pid, "peerSession", peerSession, "ourSession", ourSession)
 	return 0, nil
+}
+
+var (
+	parentImageOnce sync.Once
+	parentImage     string
+)
+
+// parentImagePath is the executable file of the process that started the engine (Electron), or "" when it cannot be read.
+func parentImagePath() string {
+	parentImageOnce.Do(func() {
+		if p, ok := processImagePath(uint32(os.Getppid())); ok {
+			parentImage = p
+		}
+	})
+	return parentImage
+}
+
+// processImagePath returns the full path of a process's executable, or ok=false when it cannot be read.
+func processImagePath(pid uint32) (string, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return "", false
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(h, 0, &buf[0], &n); err != nil {
+		return "", false
+	}
+	return windows.UTF16ToString(buf[:n]), true
 }
 
 // processUserSID returns the user SID of a process, or ok=false when its token cannot be read.
