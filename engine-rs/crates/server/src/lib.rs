@@ -26,6 +26,7 @@ mod route_inventory_tests;
 pub mod router;
 pub mod serve;
 pub mod servecontent;
+pub mod spatial;
 pub mod stream;
 #[cfg(test)]
 pub(crate) mod testutil;

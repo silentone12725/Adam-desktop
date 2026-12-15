@@ -1,0 +1,32 @@
+//! The hook through which an Atmos track is rendered to binaural stereo. The provider does not know how (Cavern JOC or an
+//! FFmpeg HRTF; see `bad-apple-dsp`): it asks which renderer exists, describes the track accordingly and wraps the stream's source.
+
+use std::sync::Arc;
+
+use bad_apple_core::pipeline::Source;
+
+/// The renderer an Atmos track gets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpatialKind {
+    /// Lossless PCM from Cavern (`spatialAudio: "binaural-lossless"`), a streaming WAV.
+    Lossless,
+    /// AAC fMP4 from FFmpeg (`spatialAudio: "binaural"`), which the AAC path plays as it is.
+    Lossy,
+}
+
+impl SpatialKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            SpatialKind::Lossless => "binaural-lossless",
+            SpatialKind::Lossy => "binaural",
+        }
+    }
+}
+
+/// Renders an EC-3 source to stereo.
+pub trait SpatialRenderer: Send + Sync {
+    /// The renderer available now, or `None`: the track then stays EC-3.
+    fn kind(&self) -> Option<SpatialKind>;
+    /// The source rendered the `kind` way.
+    fn wrap(&self, kind: SpatialKind, inner: Arc<dyn Source>) -> Arc<dyn Source>;
+}

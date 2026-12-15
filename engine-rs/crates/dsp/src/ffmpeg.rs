@@ -54,6 +54,11 @@ impl Env {
             .clone()
     }
 
+    /// Whether an `ffmpeg` binary can be found.
+    pub fn has_ffmpeg(&self) -> bool {
+        self.ffmpeg().is_some()
+    }
+
     fn ffmpeg(&self) -> Option<PathBuf> {
         let env = std::env::var_os("PATH");
         look_path_in("ffmpeg", self.search_path.as_deref().or(env.as_deref()))

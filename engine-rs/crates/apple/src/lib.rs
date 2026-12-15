@@ -10,13 +10,15 @@
 pub mod fairplay;
 mod faststart;
 mod provider;
+mod spatial;
 mod webplayback;
 
 pub use faststart::{DEFAULT_TTL, Entry as FastStartEntry, FastStart};
 pub use provider::{
     AccountTokenSource, AppleMusicProvider, AssetFlavor, ProviderOptions, new_provider_with_cbcs,
-    new_provider_with_fast_start, new_provider_with_options,
+    new_provider_with_fast_start, new_provider_with_options, new_provider_with_spatial,
 };
+pub use spatial::{SpatialKind, SpatialRenderer};
 
 #[cfg(test)]
 mod tests;

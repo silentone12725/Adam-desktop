@@ -431,6 +431,22 @@ fn audio(e: &Arc<Engine>, r: &Request) -> Response {
         });
     }
 
+    // A binaural render (Cavern or FFmpeg) is made live from the EC-3 stream, with the listener's HRTF and EQ at that moment:
+    // it is never put in the disk cache, where it would sit under the key of the plain track, and it cannot be seeked into
+    // (a request with `t` starts again from the beginning).
+    if !sess.spatial_audio.is_empty() {
+        let ctype = if sess.spatial_audio == "binaural-lossless" {
+            "audio/wav"
+        } else {
+            "audio/mp4"
+        };
+        eprintln!("[audio] binaural render id={id} mode={}", sess.spatial_audio);
+        let ctx = r.ctx.clone();
+        return stream_media(&r.ctx, ctype, move |dst| {
+            pm.stream(&ctx, &id, StreamKind::Audio, dst).map_err(|e| e.to_string())
+        });
+    }
+
     if let Some(dc) = &e.disk_cache
         && seek_sec == 0.0
     {

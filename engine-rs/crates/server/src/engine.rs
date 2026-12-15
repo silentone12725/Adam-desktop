@@ -46,6 +46,9 @@ pub struct Engine {
     /// The Apple catalog client (developer token lookup).
     pub amp: Option<Arc<Api>>,
     pub lyrics: Option<Arc<Lyrics>>,
+    /// The headphone EQ client and its stored settings; `None` until the engine is assembled (a bare engine must not touch
+    /// the user's config directory).
+    pub autoeq: Option<Arc<bad_apple_dsp::autoeq::AutoEq>>,
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
     /// Epoch advances and the FairPlay session-age clock.
@@ -100,6 +103,7 @@ impl Engine {
             lib_store: None,
             amp: None,
             lyrics: None,
+            autoeq: None,
             export: None,
             vseg_states: Mutex::new(HashMap::new()),
             lifecycle,

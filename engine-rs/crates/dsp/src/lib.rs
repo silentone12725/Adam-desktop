@@ -1,11 +1,12 @@
 //! Port of `engine/core/autoeq`, `engine/core/cavern` and `engine/core/ffmpeg`: headphone EQ, lossless Atmos binaural
-//! rendering through CavernPipeServer, and the FFmpeg binaural stages. None of it is wired into playback yet (the `dsp`
-//! feature is for the server to switch on when it is).
+//! rendering through CavernPipeServer, and the FFmpeg binaural stages. [`spatial`] picks between the two renderers for an
+//! Atmos stream; the provider calls it, and the EQ routes of the server edit the settings the FFmpeg stage applies.
 
 pub mod autoeq;
 pub mod cavern;
 pub mod ffmpeg;
 mod proc;
+pub mod spatial;
 
 #[cfg(test)]
 mod autoeq_tests;

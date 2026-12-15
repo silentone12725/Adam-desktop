@@ -452,3 +452,69 @@ fn streaming_media_never_hangs_on_a_closed_context() {
     let r = crate::stream::stream_media(&Context::background(), "audio/mp4", |_| Err("upstream down".into()));
     assert_eq!(r.status, 502, "a failure before any byte");
 }
+
+/// A provider whose one song is a binaural render: the track says `spatial` and its bytes are `payload`.
+struct Binaural {
+    spatial: &'static str,
+    payload: &'static [u8],
+}
+
+impl bad_apple_core::media::Provider for Binaural {
+    fn open(
+        &self,
+        _: &bad_apple_core::context::Context,
+        _: &bad_apple_core::media::OpenRequest,
+    ) -> anyhow::Result<bad_apple_core::media::Session> {
+        use bad_apple_core::media::Track;
+        use bad_apple_core::pipeline::{Codec, Stream, StreamKind};
+        struct Src(&'static [u8]);
+        impl bad_apple_core::pipeline::Source for Src {
+            fn stream(&self, _: &bad_apple_core::context::Context, w: &mut dyn std::io::Write) -> anyhow::Result<()> {
+                Ok(w.write_all(self.0)?)
+            }
+        }
+        let src: Arc<dyn bad_apple_core::pipeline::Source> = Arc::new(Src(self.payload));
+        Ok(bad_apple_core::media::Session {
+            kind: "song".into(),
+            tracks: vec![Track {
+                kind: StreamKind::Audio,
+                codec: Codec::Atmos,
+                codec_string: String::new(),
+                sample_rate: 48000,
+                bit_depth: 32,
+                bit_rate: 0,
+                channel_count: 2,
+                codec_mime_type: String::new(),
+                spatial_audio: self.spatial.into(),
+                open: Arc::new(move |_| Ok(Stream::new(src.clone()))),
+            }],
+            ..Default::default()
+        })
+    }
+}
+
+/// A binaural render is streamed live under its own content type, never put in the disk cache (where it would be taken for
+/// the plain track) and not seekable.
+#[test]
+fn a_binaural_render_is_streamed_live_and_never_cached() {
+    for (spatial, ctype) in [("binaural-lossless", "audio/wav"), ("binaural", "audio/mp4")] {
+        let r = rig(Binaural {
+            spatial,
+            payload: b"RENDERED",
+        });
+        let sess = r.open("atmos-1");
+        let resp = r.call("GET", &format!("/api/v1/playback/{}/audio", sess.id), "");
+        assert_eq!(resp.status, 200, "{spatial}");
+        let got = resp
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+            .map(|(_, v)| v.clone());
+        assert_eq!(got.as_deref(), Some(ctype), "{spatial}");
+        assert_eq!(crate::testutil::body_of(resp), b"RENDERED");
+        let dc = r.e.disk_cache.clone().expect("cache");
+        for q in ["atmos", "aac", "alac"] {
+            assert!(dc.get("atmos-1", q).is_none(), "{spatial}: cached under {q}");
+        }
+    }
+}

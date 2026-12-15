@@ -13,6 +13,7 @@
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -146,6 +147,14 @@ impl CavernSource {
             .tempdir_in(root)
             .map_err(|e| anyhow!("cavern: private directory: {e}"))?;
         let socket_path = run_dir.path().join(PIPE_NAME);
+        // A Unix socket path holds at most 107 bytes (`sun_path`): past that .NET cannot create the pipe and the connect
+        // below would only time out.
+        if socket_path.as_os_str().len() > 107 {
+            bail!(
+                "cavern: the socket path {} is longer than a Unix socket allows; set TMPDIR to a shorter folder",
+                socket_path.display()
+            );
+        }
 
         // Leaving early (the player went away, a socket error) must also stop the server and the inner source: the server
         // only exits on its own when the stream ends, so waiting for it with a live context would hang.
@@ -199,10 +208,12 @@ impl CavernSource {
         // The inner EC-3 source feeds the socket on its own thread.
         let feed_conn = conn.try_clone()?;
         let (inner, fctx) = (self.inner.clone(), ctx.clone());
-        let feeder = std::thread::spawn(move || feed_socket(&fctx, feed_conn, inner.as_ref()));
+        let ended = Arc::new(AtomicBool::new(false));
+        let fended = ended.clone();
+        let feeder = std::thread::spawn(move || feed_socket_marking(&fctx, feed_conn, inner.as_ref(), &fended));
 
         // Read the PCM chunks off the socket and write them out.
-        read_socket(&ctx, &conn, w)?;
+        read_socket_ending(&ctx, &conn, w, &ended)?;
         feeder.join().map_err(|_| anyhow!("cavern: feeder panicked"))?
     }
 }
@@ -281,6 +292,12 @@ impl<W: Write> Write for ChunkWriter<W> {
 
 /// `feedSocket`: forwards the inner source to the Cavern socket as length-prefixed chunks, ending with -1.
 pub fn feed_socket<W: Write>(ctx: &Context, conn: W, inner: &dyn Source) -> Result<()> {
+    feed_socket_marking(ctx, conn, inner, &AtomicBool::new(false))
+}
+
+/// [`feed_socket`], setting `ended` once the end marker is on the socket: the reader then knows that a server that closes
+/// the connection has finished and not died.
+pub fn feed_socket_marking<W: Write>(ctx: &Context, conn: W, inner: &dyn Source, ended: &AtomicBool) -> Result<()> {
     let mut cw = ChunkWriter { conn, failed: false };
     let r = inner.stream(ctx, &mut cw);
     if cw.failed {
@@ -288,7 +305,9 @@ pub fn feed_socket<W: Write>(ctx: &Context, conn: W, inner: &dyn Source) -> Resu
         return r.and(Err(anyhow!("cavern: socket write failed")));
     }
     // The end-of-input sentinel.
-    let _ = cw.conn.write_all(&0xFFFF_FFFFu32.to_le_bytes());
+    if cw.conn.write_all(&0xFFFF_FFFFu32.to_le_bytes()).is_ok() {
+        ended.store(true, Ordering::SeqCst);
+    }
     match r {
         Err(e) if !is_eof(&e) => Err(e),
         _ => Ok(()),
@@ -301,17 +320,14 @@ fn is_eof(e: &anyhow::Error) -> bool {
         .any(|io| io.kind() == io::ErrorKind::UnexpectedEof)
 }
 
-/// Reads exactly `buf.len()` bytes, checking the context while a read waits.
-fn read_full<R: Read>(ctx: &Context, conn: &mut R, buf: &mut [u8]) -> io::Result<()> {
+/// Reads exactly `buf.len()` bytes, checking the context while a read waits. `Ok(false)` is a connection that closed before
+/// the first byte; one that closes after it is an error.
+fn read_full_or_eof<R: Read>(ctx: &Context, conn: &mut R, buf: &mut [u8]) -> io::Result<bool> {
     let mut got = 0;
     while got < buf.len() {
         match conn.read(&mut buf[got..]) {
-            Ok(0) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::UnexpectedEof,
-                    if got == 0 { "EOF" } else { "unexpected EOF" },
-                ));
-            }
+            Ok(0) if got == 0 => return Ok(false),
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF")),
             Ok(n) => got += n,
             Err(e)
                 if matches!(
@@ -326,11 +342,30 @@ fn read_full<R: Read>(ctx: &Context, conn: &mut R, buf: &mut [u8]) -> io::Result
             Err(e) => return Err(e),
         }
     }
-    Ok(())
+    Ok(true)
+}
+
+/// [`read_full_or_eof`] where any EOF is an error.
+fn read_full<R: Read>(ctx: &Context, conn: &mut R, buf: &mut [u8]) -> io::Result<()> {
+    if read_full_or_eof(ctx, conn, buf)? {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::UnexpectedEof, "EOF"))
+    }
 }
 
 /// `readSocket`: copies the length-prefixed PCM chunks from the socket to `w` until the end marker (-1).
 pub fn read_socket<R>(ctx: &Context, conn: R, w: &mut dyn Write) -> Result<()>
+where
+    R: Read + ReadTimeout,
+{
+    read_socket_ending(ctx, conn, w, &AtomicBool::new(false))
+}
+
+/// [`read_socket`] for the real CavernPipeServer, which never sends an end marker: after it reads ours it stops and closes the
+/// connection. A close at a chunk boundary is therefore the end of the stream once `input_ended` says the end marker went
+/// out; before that, or in the middle of a chunk, it is a server that died and stays an error.
+pub fn read_socket_ending<R>(ctx: &Context, conn: R, w: &mut dyn Write, input_ended: &AtomicBool) -> Result<()>
 where
     R: Read + ReadTimeout,
 {
@@ -342,7 +377,12 @@ where
         if let Some(e) = ctx.err() {
             return Err(anyhow!("{e}"));
         }
-        read_full(ctx, &mut conn, &mut lenbuf).map_err(|e| anyhow!("cavern: read chunk length: {e}"))?;
+        match read_full_or_eof(ctx, &mut conn, &mut lenbuf) {
+            Ok(true) => {}
+            Ok(false) if input_ended.load(Ordering::SeqCst) => return Ok(()),
+            Ok(false) => bail!("cavern: read chunk length: EOF"),
+            Err(e) => bail!("cavern: read chunk length: {e}"),
+        }
         let length = i32::from_le_bytes(lenbuf);
         if length < 0 {
             return Ok(()); // end of stream

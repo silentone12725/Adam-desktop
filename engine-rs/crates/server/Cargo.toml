@@ -22,6 +22,7 @@ bad-apple-apple = { path = "../apple" }
 bad-apple-diskcache = { path = "../diskcache" }
 bad-apple-drm = { path = "../drm" }
 bad-apple-drm-sys = { path = "../drm-sys" }
+bad-apple-dsp = { path = "../dsp" }
 bad-apple-fairplay = { path = "../fairplay" }
 bad-apple-export = { path = "../export" }
 bad-apple-hls = { path = "../hls" }
@@ -67,3 +68,6 @@ bad-apple-alac = { path = "../alac", features = ["fixtures"] }
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 x509-parser = { version = "0.17", features = ["verify"] }
+
+[target."cfg(unix)".dependencies]
+pprof = { version = "0.15", default-features = false, features = ["flamegraph"] }
