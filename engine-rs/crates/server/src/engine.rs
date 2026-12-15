@@ -47,6 +47,8 @@ pub struct Engine {
     /// The headphone EQ client and its stored settings; `None` until the engine is assembled (a bare engine must not touch
     /// the user's config directory).
     pub autoeq: Option<Arc<bad_apple_dsp::autoeq::AutoEq>>,
+    /// Where the Atmos output layout is saved; `None` on a bare engine, which must not write the user's config.
+    pub spatial_dir: Option<std::path::PathBuf>,
     /// `artworkClient`: proxies artwork and the artist catalog (10 s timeout).
     pub artwork_http: Option<Arc<dyn HttpGet>>,
     /// Epoch advances and the FairPlay session-age clock.
@@ -101,6 +103,7 @@ impl Engine {
             amp: None,
             lyrics: None,
             autoeq: None,
+            spatial_dir: None,
             export: None,
             vseg_states: Mutex::new(HashMap::new()),
             lifecycle,

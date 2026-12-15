@@ -435,7 +435,7 @@ fn audio(e: &Arc<Engine>, r: &Request) -> Response {
     // it is never put in the disk cache, where it would sit under the key of the plain track, and it cannot be seeked into
     // (a request with `t` starts again from the beginning).
     if !sess.spatial_audio.is_empty() {
-        let ctype = if sess.spatial_audio == "binaural-lossless" {
+        let ctype = if sess.spatial_audio == "binaural-lossless" || sess.spatial_audio.starts_with("speakers-") {
             "audio/wav"
         } else {
             "audio/mp4"

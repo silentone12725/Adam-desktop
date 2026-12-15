@@ -12,6 +12,8 @@ pub enum SpatialKind {
     Lossless,
     /// AAC fMP4 from FFmpeg (`spatialAudio: "binaural"`), which the AAC path plays as it is.
     Lossy,
+    /// Multichannel lossless PCM from Cavern for a speaker layout, in a streaming WAV with `channels` channels.
+    Speakers { channels: u32, label: &'static str },
 }
 
 impl SpatialKind {
@@ -19,6 +21,7 @@ impl SpatialKind {
         match self {
             SpatialKind::Lossless => "binaural-lossless",
             SpatialKind::Lossy => "binaural",
+            SpatialKind::Speakers { label, .. } => label,
         }
     }
 }

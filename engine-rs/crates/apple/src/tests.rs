@@ -1746,6 +1746,23 @@ fn an_atmos_track_is_described_as_its_binaural_rendering() {
         ),
         (Codec::Atmos, 2, "binaural-lossless", "audio/wav", 32)
     );
+    let t = open(
+        Some(crate::SpatialKind::Speakers {
+            channels: 12,
+            label: "speakers-7.1.4",
+        }),
+        &atmos,
+    );
+    assert_eq!(
+        (
+            t.codec,
+            t.channel_count,
+            t.spatial_audio.as_str(),
+            t.codec_mime_type.as_str(),
+            t.bit_rate
+        ),
+        (Codec::Atmos, 12, "speakers-7.1.4", "audio/wav", 48_000 * 12 * 32)
+    );
     let t = open(Some(crate::SpatialKind::Lossy), &atmos);
     assert_eq!(
         (t.codec, t.channel_count, t.spatial_audio.as_str(), t.bit_rate),
