@@ -6,7 +6,7 @@ import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
 const MINIMAL_LINE = 'App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.';
 const FULL_LINE = 'Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.';
 const NEVER_LINE = 'Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.';
-const FOCUS_CSS = '.adam-tel-focus:focus-visible{outline:2px solid #fc3c44;outline-offset:2px;border-radius:6px}';
+const FOCUS_CSS = '.adam-tel-focus:focus-visible{outline:1.5px solid rgba(255,255,255,0.45);outline-offset:1px;border-radius:6px}';
 
 function ensureFocusStyle() {
     if (document.getElementById('adam-telemetry-style')) return;

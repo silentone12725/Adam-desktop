@@ -3305,7 +3305,7 @@ ${ALL_SVG} { opacity:0 !important; }
   var MINIMAL_LINE = "App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.";
   var FULL_LINE = "Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.";
   var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.";
-  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:2px solid #fc3c44;outline-offset:2px;border-radius:6px}";
+  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:1.5px solid rgba(255,255,255,0.45);outline-offset:1px;border-radius:6px}";
   function ensureFocusStyle() {
     if (document.getElementById("adam-telemetry-style")) return;
     const st = document.createElement("style");
@@ -4067,7 +4067,7 @@ ${ALL_SVG} { opacity:0 !important; }
   // src/engine/settings-tabs.js
   var SETTINGS_TABS = [
     { id: "account", label: "Account", sections: ["account", "identity"] },
-    { id: "audio", label: "Audio", sections: ["audio", "eq", "playback"] },
+    { id: "audio", label: "Audio", sections: ["audio", "eq", "outputs", "playback"] },
     { id: "appearance", label: "Appearance", sections: ["display", "theme"] },
     { id: "library", label: "Library & Storage", sections: ["library", "downloads", "cache", "history"] },
     { id: "connections", label: "Connections", sections: ["scrobble", "links"] },
@@ -4091,7 +4091,10 @@ ${ALL_SVG} { opacity:0 !important; }
   function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
     const bar = doc.createElement("div");
     bar.setAttribute("role", "tablist");
-    bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;gap:2px;overflow-x:auto;margin:10px -32px 0;padding:6px 32px 0;background:rgba(18,18,20,0.92);border-bottom:0.5px solid rgba(255,255,255,0.1);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);";
+    bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;padding:10px 32px;background:rgba(18,18,20,0.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-bottom:0.5px solid rgba(255,255,255,0.08);";
+    const group = doc.createElement("div");
+    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;background:rgba(255,255,255,0.08);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.08);scrollbar-width:none;";
+    bar.appendChild(group);
     const pane = doc.createElement("div");
     pane.setAttribute("role", "tabpanel");
     host.appendChild(bar);
@@ -4100,7 +4103,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const style = (btn, on) => {
       btn.setAttribute("aria-selected", on ? "true" : "false");
       btn.tabIndex = on ? 0 : -1;
-      btn.style.cssText = FF + `flex-shrink:0;border:0;background:transparent;cursor:pointer;white-space:nowrap;padding:8px 12px 9px;font-size:13px;margin-bottom:-0.5px;color:${on ? "#fff" : "rgba(255,255,255,0.5)"};font-weight:${on ? "600" : "400"};border-bottom:2px solid ${on ? "#fc3c44" : "transparent"};transition:color .15s;`;
+      btn.style.cssText = FF + "flex-shrink:0;border:0;cursor:pointer;white-space:nowrap;border-radius:7px;padding:5px 13px;font-size:13px;font-weight:500;letter-spacing:-0.1px;line-height:1.25;transition:background .15s,color .15s;" + (on ? "background:#fc3c44;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.35);" : "background:transparent;color:rgba(255,255,255,0.72);");
     };
     let current = null;
     const select = (id) => {
@@ -4120,6 +4123,12 @@ ${ALL_SVG} { opacity:0 !important; }
       btn.setAttribute("role", "tab");
       btn.textContent = p.label;
       style(btn, false);
+      btn.onmouseenter = () => {
+        if (p.id !== current) btn.style.background = "rgba(255,255,255,0.1)";
+      };
+      btn.onmouseleave = () => {
+        if (p.id !== current) btn.style.background = "transparent";
+      };
       btn.onclick = () => select(p.id);
       btn.onkeydown = (e) => {
         const i = pages.findIndex((x) => x.id === current);
@@ -4130,10 +4139,55 @@ ${ALL_SVG} { opacity:0 !important; }
         buttons.get(to.id)?.focus?.();
       };
       buttons.set(p.id, btn);
-      bar.appendChild(btn);
+      group.appendChild(btn);
     }
     select(pickTab(pages, initial));
     return select;
+  }
+
+  // src/engine/eq-curve.js
+  function coeffs(b, sr) {
+    const A = Math.pow(10, b.gain / 40), w0 = 2 * Math.PI * b.freq / sr, cos = Math.cos(w0), sin = Math.sin(w0);
+    if (b.type === "LSC" || b.type === "HSC") {
+      const al2 = sin / 2 * Math.SQRT2, t2 = 2 * Math.sqrt(A) * al2;
+      if (b.type === "LSC") {
+        return [
+          A * (A + 1 - (A - 1) * cos + t2),
+          2 * A * (A - 1 - (A + 1) * cos),
+          A * (A + 1 - (A - 1) * cos - t2),
+          A + 1 + (A - 1) * cos + t2,
+          -2 * (A - 1 + (A + 1) * cos),
+          A + 1 + (A - 1) * cos - t2
+        ];
+      }
+      return [
+        A * (A + 1 + (A - 1) * cos + t2),
+        -2 * A * (A - 1 + (A + 1) * cos),
+        A * (A + 1 + (A - 1) * cos - t2),
+        A + 1 - (A - 1) * cos + t2,
+        2 * (A - 1 - (A + 1) * cos),
+        A + 1 - (A - 1) * cos - t2
+      ];
+    }
+    const al = sin / (2 * b.q);
+    return [1 + al * A, -2 * cos, 1 - al * A, 1 + al / A, -2 * cos, 1 - al / A];
+  }
+  function magDb(c, f, sr) {
+    const w = 2 * Math.PI * f / sr, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    const nr = c[0] + c[1] * c1 + c[2] * c2, ni = -(c[1] * s1 + c[2] * s2);
+    const dr = c[3] + c[4] * c1 + c[5] * c2, di = -(c[4] * s1 + c[5] * s2);
+    return 10 * Math.log10((nr * nr + ni * ni) / (dr * dr + di * di));
+  }
+  function isOff(settings) {
+    return !(settings?.bands || []).some((b) => b.enabled && b.freq > 0 && b.q > 0);
+  }
+  function responseDb(settings, freqs, sr = 48e3) {
+    if (isOff(settings)) return freqs.map(() => 0);
+    const cs = settings.bands.filter((b) => b.enabled && b.freq > 0 && b.q > 0 && b.freq < sr / 2).map((b) => coeffs(b, sr));
+    return freqs.map((f) => (settings.preamp || 0) + cs.reduce((db, c) => db + magDb(c, f, sr), 0));
+  }
+  function logFreqs(n = 160, lo = 20, hi = 2e4) {
+    return Array.from({ length: n }, (_, i) => lo * Math.pow(hi / lo, i / (n - 1)));
   }
 
   // src/engine/eq-settings.js
@@ -4143,16 +4197,46 @@ ${ALL_SVG} { opacity:0 !important; }
     const pre = s.preamp ? `, preamp ${s.preamp > 0 ? "+" : ""}${(+s.preamp).toFixed(1)} dB` : "";
     return `${on.length} band${on.length === 1 ? "" : "s"}${pre}`;
   }
-  function bandLabel(b) {
-    const f = b.freq >= 1e3 ? `${+(b.freq / 1e3).toFixed(2)} kHz` : `${Math.round(b.freq)} Hz`;
-    const g = `${b.gain > 0 ? "+" : ""}${(+b.gain).toFixed(1)} dB`;
-    return `${b.type}  ${f}  ${g}  Q ${(+b.q).toFixed(2)}`;
-  }
   function targetNames(t2) {
     const list = Array.isArray(t2) ? t2 : t2?.targets || [];
     return list.map((x) => typeof x === "string" ? x : x?.name || x?.label).filter(Boolean);
   }
   var PINK = "#fc3c44";
+  var eqEditor = {
+    target: "manual",
+    subs: /* @__PURE__ */ new Set(),
+    set(t2) {
+      this.target = t2 || "manual";
+      this.emit("target");
+    },
+    emit(why) {
+      for (const f of [...this.subs]) {
+        try {
+          f(why);
+        } catch (_) {
+        }
+      }
+    }
+  };
+  var _eqEventsWired = false;
+  function registerEqEvents(engine = window._adamEngine, sync = () => window._adamEqSync?.()) {
+    if (_eqEventsWired || !engine?.on) return;
+    _eqEventsWired = true;
+    engine.on("eq", () => {
+      sync();
+      eqEditor.emit("event");
+    });
+  }
+  var q = (target) => target === "manual" ? "" : `?device=${encodeURIComponent(target)}`;
+  var EMPTY = { preamp: 0, bands: [] };
+  function numInput(value, step, w) {
+    const i = document.createElement("input");
+    i.type = "number";
+    i.value = value;
+    i.step = step;
+    i.style.cssText = FF + `width:${w}px;padding:4px 6px;border-radius:6px;font-size:12px;box-sizing:border-box;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);`;
+    return i;
+  }
   function buildEqSection({ ENGINE: ENGINE2, onChange = () => {
   }, fetchFn = fetch }) {
     const { wrap, body } = makeSection("Equalizer (AutoEQ)");
@@ -4161,44 +4245,199 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
       return r;
     };
+    const json = (method, obj) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+    let st = null;
+    let edit = { ...EMPTY };
+    let deviceName = "";
+    const header = document.createElement("div");
+    header.style.cssText = FF + "display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgba(255,255,255,0.55);";
     const status = document.createElement("div");
     status.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.7);text-align:right;";
     const msg = document.createElement("div");
     msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
-    const bandsBox = document.createElement("div");
-    bandsBox.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.5);line-height:1.6;padding:0 0 10px;display:none;font-variant-numeric:tabular-nums;";
     const note = (text, bad) => {
       msg.textContent = text;
       msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
     };
-    const show = (s) => {
-      status.textContent = summarizeEq(s);
-      const on = (s?.bands || []).filter((b) => b.enabled);
-      bandsBox.style.display = on.length ? "block" : "none";
-      bandsBox.textContent = on.map(bandLabel).join("\n");
-      bandsBox.style.whiteSpace = "pre";
-      resetBtn.style.opacity = on.length ? "1" : "0.4";
-      resetBtn.disabled = !on.length;
-    };
-    const saved = async (s) => {
-      show(s);
-      onChange(s);
-    };
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 260;
+    canvas.style.cssText = "width:100%;height:130px;display:block;border-radius:8px;background:rgba(0,0,0,0.25);";
+    const caption = document.createElement("div");
+    caption.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);padding:4px 0 10px;line-height:1.5;";
+    function draw() {
+      const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+      g.clearRect(0, 0, W, H);
+      const x = (f) => W * Math.log(f / 20) / Math.log(1e3), y = (db2) => H / 2 - db2 / 12 * (H / 2 - 12);
+      g.strokeStyle = "rgba(255,255,255,0.1)";
+      g.fillStyle = "rgba(255,255,255,0.35)";
+      g.font = "20px system-ui";
+      g.lineWidth = 1;
+      for (const f of [50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4]) {
+        g.beginPath();
+        g.moveTo(x(f), 0);
+        g.lineTo(x(f), H);
+        g.stroke();
+        g.fillText(f >= 1e3 ? f / 1e3 + "k" : String(f), x(f) + 3, H - 6);
+      }
+      for (const d of [-12, -6, 0, 6, 12]) {
+        g.beginPath();
+        g.moveTo(0, y(d));
+        g.lineTo(W, y(d));
+        g.stroke();
+      }
+      const sr = window._adamSampleRate?.() || 48e3, fs = logFreqs(200);
+      const db = responseDb(edit, fs, sr);
+      g.strokeStyle = PINK;
+      g.lineWidth = 3;
+      g.beginPath();
+      fs.forEach((f, i) => {
+        const yy = Math.max(2, Math.min(H - 2, y(db[i])));
+        i ? g.lineTo(x(f), yy) : g.moveTo(x(f), yy);
+      });
+      g.stroke();
+      const lines = [];
+      const t2 = eqEditor.target;
+      lines.push(t2 === "manual" ? "Manual EQ" : `Device: ${deviceName || t2}`);
+      if (st && (t2 === "manual" && st.mode !== "manual" || t2 !== "manual" && !(st.mode === "device" && st.device === t2))) lines.push("Not playing on this output");
+      if (isOff(edit)) lines.push("Off");
+      lines.push("Lossless uses a 10-band approximation" + (window._adamSampleRate?.() ? "" : "; drawn at 48 kHz"));
+      caption.textContent = lines.join(" \xB7 ");
+    }
+    const bandsBox = document.createElement("div");
+    bandsBox.style.cssText = "padding:0 0 10px;display:flex;flex-direction:column;gap:6px;";
+    let saveTimer = null;
+    function scheduleSave() {
+      draw();
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try {
+          await api(q(eqEditor.target), json("PUT", { preamp: +edit.preamp || 0, bands: edit.bands }));
+          note("Saved" + (st && !playsTarget() ? ". Not playing on this output" : "."));
+        } catch (e) {
+          note(e.message, true);
+        }
+      }, 350);
+    }
+    const playsTarget = () => eqEditor.target === "manual" ? st?.mode === "manual" : st?.mode === "device" && st?.device === eqEditor.target;
+    function renderBands() {
+      bandsBox.textContent = "";
+      const pre = document.createElement("div");
+      pre.style.cssText = "display:flex;align-items:center;gap:8px;" + FF + "font-size:12px;color:rgba(255,255,255,0.6);";
+      const pi = numInput(edit.preamp ?? 0, "0.1", 70);
+      pi.oninput = () => {
+        edit.preamp = parseFloat(pi.value) || 0;
+        scheduleSave();
+      };
+      pre.append("Preamp", pi, "dB");
+      bandsBox.appendChild(pre);
+      edit.bands.forEach((b, i) => {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+        const on = document.createElement("input");
+        on.type = "checkbox";
+        on.checked = !!b.enabled;
+        on.onchange = () => {
+          b.enabled = on.checked;
+          scheduleSave();
+        };
+        const ty = document.createElement("select");
+        ty.style.cssText = FF + "padding:4px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);";
+        for (const t2 of ["PK", "LSC", "HSC"]) {
+          const o = document.createElement("option");
+          o.value = o.textContent = t2;
+          ty.appendChild(o);
+        }
+        ty.value = b.type;
+        ty.onchange = () => {
+          b.type = ty.value;
+          scheduleSave();
+        };
+        const mk = (key, step, w, unit) => {
+          const inp = numInput(b[key], step, w);
+          inp.oninput = () => {
+            const v = parseFloat(inp.value);
+            if (Number.isFinite(v)) {
+              b[key] = v;
+              scheduleSave();
+            }
+          };
+          const l = document.createElement("span");
+          l.textContent = unit;
+          l.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);";
+          return [inp, l];
+        };
+        const rm = makeBtn("Remove");
+        rm.onclick = () => {
+          edit.bands.splice(i, 1);
+          renderBands();
+          scheduleSave();
+        };
+        row.append(on, ty, ...mk("freq", "1", 74, "Hz"), ...mk("gain", "0.1", 62, "dB"), ...mk("q", "0.05", 58, "Q"), rm);
+        bandsBox.appendChild(row);
+      });
+      const add = makeBtn("Add band");
+      add.onclick = () => {
+        if (edit.bands.length >= 64) {
+          note("At most 64 bands.", true);
+          return;
+        }
+        edit.bands.push({ type: "PK", freq: 1e3, gain: 0, q: 1, enabled: true });
+        renderBands();
+        scheduleSave();
+      };
+      bandsBox.appendChild(add);
+    }
     const resetBtn = makeBtn("Reset");
     resetBtn.onclick = async () => {
       try {
-        await saved(await (await api("", { method: "DELETE" })).json());
+        await api(q(eqEditor.target), { method: "DELETE" });
+        await load();
+        onChange();
         note("Equalizer turned off.");
       } catch (e) {
         note(e.message, true);
       }
     };
-    body.appendChild(makeRow("Current equalizer", (() => {
-      const d = document.createElement("div");
-      d.style.cssText = "display:flex;align-items:center;gap:10px;";
-      d.append(status, resetBtn);
-      return d;
-    })(), "One correction for every sound: lossless, AAC, Atmos and music-video audio", false));
+    const backBtn = makeBtn("Back to this output");
+    backBtn.onclick = () => eqEditor.set(st?.mode === "device" ? st.device : "manual");
+    async function load() {
+      try {
+        st = await (await api("")).json();
+      } catch (_) {
+        status.textContent = "Unavailable";
+        return;
+      }
+      const t2 = eqEditor.target;
+      if (t2 === "manual") {
+        edit = JSON.parse(JSON.stringify(st.manual || EMPTY));
+        deviceName = "";
+      } else {
+        const d = await (await api(`/devices/${encodeURIComponent(t2)}`)).json();
+        edit = JSON.parse(JSON.stringify(d.settings || EMPTY));
+        deviceName = d.alias || "";
+      }
+      edit.bands = edit.bands || [];
+      header.textContent = t2 === "manual" ? "Editing: Manual EQ" : `Editing: ${deviceName || "device preset"}`;
+      header.appendChild(backBtn);
+      backBtn.style.display = t2 === "manual" && st.mode !== "device" || st.mode === "device" && st.device === t2 ? "none" : "";
+      status.textContent = summarizeEq(st) + (st.mode === "bypass" ? " (bypassed)" : st.mode === "device" ? " (device)" : "");
+      resetBtn.style.opacity = "1";
+      renderBands();
+      draw();
+    }
+    eqEditor.subs.add((why) => {
+      if (wrap.isConnected) {
+        if (why !== "event" || true) load();
+      }
+    });
+    const top = document.createElement("div");
+    top.style.cssText = "display:flex;align-items:center;gap:10px;";
+    top.append(status, resetBtn);
+    body.appendChild(makeRow("Current equalizer", top, "One correction for every sound: lossless, AAC, Atmos and music-video audio", false));
+    body.appendChild(header);
+    body.appendChild(canvas);
+    body.appendChild(caption);
     body.appendChild(bandsBox);
     const searchWrap = document.createElement("div");
     searchWrap.style.cssText = "padding:4px 0 10px;";
@@ -4232,13 +4471,10 @@ ${ALL_SVG} { opacity:0 !important; }
       btn.disabled = true;
       btn.textContent = "Applying\u2026";
       try {
-        const r = await api("/apply", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: m.name, source: m.source, form: m.form || "over-ear", rig: m.rig || "", target: targetSel.value })
-        });
-        await saved(await r.json());
-        note(`Applied the correction for ${m.name}.`);
+        await api(`/apply${q(eqEditor.target)}`, json("POST", { name: m.name, source: m.source, form: m.form || "over-ear", rig: m.rig || "", target: targetSel.value }));
+        await load();
+        onChange();
+        note(`Applied the correction for ${m.name}.` + (playsTarget() ? "" : " Not playing on this output."));
       } catch (e) {
         note("Could not apply: " + e.message, true);
       }
@@ -4247,15 +4483,15 @@ ${ALL_SVG} { opacity:0 !important; }
     };
     let seq = 0, timer = null;
     const runSearch = async () => {
-      const mine = ++seq, q = search.value.trim();
+      const mine = ++seq, qy = search.value.trim();
       results.textContent = "";
-      if (q.length < 2) {
+      if (qy.length < 2) {
         note("");
         return;
       }
       note("Searching\u2026");
       try {
-        const d = await (await api(`/models?q=${encodeURIComponent(q)}&limit=8`)).json();
+        const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=8`)).json();
         if (mine !== seq) return;
         note(d.total ? `${d.total} match${d.total === 1 ? "" : "es"}${d.total > d.models.length ? ", showing the first " + d.models.length : ""}` : "No headphones found.");
         for (const m of d.models) {
@@ -4299,7 +4535,9 @@ ${ALL_SVG} { opacity:0 !important; }
       file.value = "";
       if (!f) return;
       try {
-        await saved(await (await api("/import", { method: "POST", headers: { "Content-Type": "text/plain" }, body: await f.text() })).json());
+        await api(`/import${q(eqEditor.target)}`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: await f.text() });
+        await load();
+        onChange();
         note("Imported " + f.name + ".");
       } catch (e) {
         note("Import failed: " + e.message, true);
@@ -4308,10 +4546,11 @@ ${ALL_SVG} { opacity:0 !important; }
     const exp = makeBtn("Export");
     exp.onclick = async () => {
       try {
-        const blob = await (await api("/export")).blob();
+        const r = await api(`/export${q(eqEditor.target)}`);
+        const blob = await r.blob();
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = "adam-eq.txt";
+        a.download = `adam-eq-${eqEditor.target === "manual" ? "manual" : "device"}.txt`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -4322,9 +4561,137 @@ ${ALL_SVG} { opacity:0 !important; }
     };
     io.append(imp, exp, file);
     body.appendChild(makeRow("EqualizerAPO file", io, "The same text format EasyEffects, Equalizer APO and AutoEq itself use", true));
-    api("").then((r) => r.json()).then(show).catch(() => {
-      status.textContent = "Unavailable";
+    load();
+    return wrap;
+  }
+  function buildDevicesSection({ ENGINE: ENGINE2, bridge = window.adamBridge, fetchFn = fetch }) {
+    const { wrap, body } = makeSection("Output presets");
+    const api = (path, init) => fetchFn(`${ENGINE2}/api/v1/eq${path}`, init).then(async (r) => {
+      if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`);
+      return r;
     });
+    const json = (method, obj) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+    const msg = document.createElement("div");
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
+    const say = (t2, bad) => {
+      msg.textContent = t2;
+      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+    };
+    const list = document.createElement("div");
+    const sel = document.createElement("select");
+    sel.style.cssText = FF + "padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
+    for (const [v, l] of [["off", "EQ off"], ["manual", "Use my manual EQ"]]) {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = l;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => api("/output-settings", json("PUT", { fallback: sel.value })).catch((e) => say(e.message, true));
+    let toggle = null;
+    async function render() {
+      let view;
+      try {
+        view = await (await api("/devices")).json();
+      } catch (_) {
+        list.textContent = "Unavailable";
+        return;
+      }
+      const outs = await bridge?.audioOutputs?.().catch(() => []) || [];
+      sel.value = view.fallback;
+      if (toggle) toggle._cb.checked = !!view.enabled;
+      list.textContent = "";
+      const rows = /* @__PURE__ */ new Map();
+      for (const o of outs) rows.set(o.key, { key: o.key, name: o.name, bluetooth: o.bluetooth, here: true, isDefault: o.isDefault });
+      for (const [key, d] of Object.entries(view.devices || {})) {
+        const r = rows.get(key) || { key, name: d.name || key, here: false };
+        rows.set(key, { ...r, dev: d });
+      }
+      if (!rows.size) {
+        list.textContent = "No audio outputs found.";
+        list.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.4);padding:6px 0;";
+      }
+      for (const r of rows.values()) {
+        const d = r.dev;
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;";
+        const lbl = document.createElement("div");
+        lbl.style.cssText = FF + "flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+        lbl.textContent = (r.here ? r.isDefault ? "\u25CF " : "\u25CB " : "") + (d?.alias || r.name);
+        const sub = document.createElement("div");
+        sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.4);";
+        const preset = d?.settings ? d.preset?.model || "Custom" : "None";
+        sub.textContent = `${r.bluetooth ? "Bluetooth" : "Wired"} \xB7 ${preset}${r.here ? "" : " \xB7 not connected"}${r.isDefault ? " \xB7 in use" : ""}`;
+        lbl.appendChild(sub);
+        const setup2 = makeBtn("Set up\u2026");
+        setup2.onclick = () => {
+          eqEditor.set(r.key);
+          say(`Editing ${d?.alias || r.name}: pick headphones or edit bands in the Equalizer above.`);
+        };
+        const rename = makeBtn("Rename");
+        rename.onclick = () => {
+          const inp = makeInput("text", "Name");
+          inp.value = d?.alias || "";
+          inp.style.cssText += "width:150px;margin:0;";
+          lbl.replaceChildren(inp);
+          inp.focus();
+          const done = async () => {
+            try {
+              await api(`/devices/${encodeURIComponent(r.key)}/alias`, json("PUT", { alias: inp.value }));
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          inp.onkeydown = (e) => {
+            if (e.key === "Enter") done();
+            else if (e.key === "Escape") render();
+          };
+          inp.onblur = done;
+        };
+        row.append(lbl, setup2, rename);
+        if (d?.settings) {
+          const rm = makeBtn("Remove preset");
+          rm.onclick = async () => {
+            try {
+              await api(`/devices/${encodeURIComponent(r.key)}`, { method: "DELETE" });
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          row.appendChild(rm);
+        } else {
+          const cp = makeBtn("Copy my manual EQ");
+          cp.onclick = async () => {
+            try {
+              const m = (await (await api("")).json()).manual || { preamp: 0, bands: [] };
+              if (isOff(m)) {
+                say("Your manual EQ has no enabled bands to copy.", true);
+                return;
+              }
+              await api(`/devices/${encodeURIComponent(r.key)}`, json("PUT", m));
+              say("Copied.");
+            } catch (e) {
+              say(e.message, true);
+            }
+            render();
+          };
+          row.appendChild(cp);
+        }
+        list.appendChild(row);
+      }
+    }
+    toggle = _adamIOSToggle(false, (on) => api("/output-settings", json("PUT", { enabled: on })).then(() => say(on ? "Presets follow the output." : "Presets are off: the manual EQ plays.")).catch((e) => say(e.message, true)));
+    body.appendChild(makeRow("Change EQ with the output", toggle, "When the system output changes, the EQ follows that output\u2019s preset", false));
+    body.appendChild(makeRow("Outputs without a preset", sel, "What plays on an output you have not set up", false));
+    const note = document.createElement("div");
+    note.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);line-height:1.5;padding:8px 0;";
+    note.textContent = "Device presets follow the system default output; per-app routing set in the OS is not detected.";
+    body.append(note, msg, list);
+    eqEditor.subs.add(() => {
+      if (wrap.isConnected) render();
+    });
+    render();
     return wrap;
   }
   function buildLayoutRow({ ENGINE: ENGINE2, makeRow: makeRow2, fetchFn = fetch }) {
@@ -9468,6 +9835,8 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   window._adamEqSync = _eqSync;
+  window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+  registerEqEvents();
   function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
     if (_audioGain) return true;
@@ -10136,6 +10505,7 @@ ${ALL_SVG} { opacity:0 !important; }
         });
     }).catch(() => {
     });
+    registerEqEvents();
     window._adamEngine?.on("drm", (msg) => {
       const eventId = msg?.meta?.id ?? Infinity;
       if (eventId <= _snapshotEventId) {
@@ -12343,8 +12713,8 @@ ${ALL_SVG} { opacity:0 !important; }
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:2px solid var(--adam-settings-accent) !important;
-                outline-offset:2px;
+                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
                 accent-color:var(--adam-settings-accent) !important;
@@ -13920,6 +14290,7 @@ ${ALL_SVG} { opacity:0 !important; }
         identity: identityWrap,
         audio: audioWrap,
         eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+        outputs: buildDevicesSection({ ENGINE }),
         playback: playbackWrap,
         display: _buildDisplaySection(prefs),
         theme: themeWrap,

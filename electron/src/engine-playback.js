@@ -60,7 +60,7 @@ import { buildTelemetrySection } from './engine/telemetry-ui.js';
 import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
 import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
-import { buildEqSection, buildLayoutRow } from './engine/eq-settings.js';
+import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -5733,6 +5733,8 @@ async function _eqSync() {
     } catch (e) { console.warn('[Adam EQ] could not apply:', e?.message); }
 }
 window._adamEqSync = _eqSync;
+window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+registerEqEvents();
 
 function _ensureAudioGraph() {
     if (_audioGraphFailed) return false;
@@ -6434,6 +6436,7 @@ async function setup() {
 
     // React to DRM state changes pushed over SSE (session lost, re-auth, lossless ready).
     // SSE events arrive as {meta:{id,generation,...}, payload:<DRMSnapshot>} — unwrap payload.
+    registerEqEvents(); // the engine's "eq" events (output change, preset edits) re-sync the EQ chain and the open section
     window._adamEngine?.on('drm', (msg) => {
         // Skip events that predate our last engine.snapshot — they are stale ring-buffer
         // replays whose state is already captured in the snapshot. Applying them would
@@ -9091,8 +9094,8 @@ window.adamGetQueueInfo = function () {
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:2px solid var(--adam-settings-accent) !important;
-                outline-offset:2px;
+                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
                 accent-color:var(--adam-settings-accent) !important;
@@ -10564,6 +10567,7 @@ window.adamGetQueueInfo = function () {
             identity: identityWrap,
             audio: audioWrap,
             eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+            outputs: buildDevicesSection({ ENGINE }),
             playback: playbackWrap,
             display: _buildDisplaySection(prefs),
             theme: themeWrap,

@@ -192,6 +192,12 @@
     "mutating": true
   },
   {
+    "method": "PUT",
+    "path": "/api/v1/eq/active",
+    "class": "json",
+    "mutating": true
+  },
+  {
     "method": "POST",
     "path": "/api/v1/eq/apply",
     "class": "json",
@@ -202,6 +208,36 @@
     "path": "/api/v1/eq/bands",
     "class": "json",
     "mutating": false
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/devices",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/eq/devices/{key}",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/eq/devices/{key}",
+    "class": "json",
+    "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq/devices/{key}",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq/devices/{key}/alias",
+    "class": "json",
+    "mutating": true
   },
   {
     "method": "GET",
@@ -220,6 +256,18 @@
     "path": "/api/v1/eq/models",
     "class": "json",
     "mutating": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq/output",
+    "class": "json",
+    "mutating": true
+  },
+  {
+    "method": "PUT",
+    "path": "/api/v1/eq/output-settings",
+    "class": "json",
+    "mutating": true
   },
   {
     "method": "GET",

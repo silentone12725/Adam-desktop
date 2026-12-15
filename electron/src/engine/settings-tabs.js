@@ -6,7 +6,7 @@ import { FF } from './settings-ui-primitives.js';
 
 export const SETTINGS_TABS = [
     { id: 'account', label: 'Account', sections: ['account', 'identity'] },
-    { id: 'audio', label: 'Audio', sections: ['audio', 'eq', 'playback'] },
+    { id: 'audio', label: 'Audio', sections: ['audio', 'eq', 'outputs', 'playback'] },
     { id: 'appearance', label: 'Appearance', sections: ['display', 'theme'] },
     { id: 'library', label: 'Library & Storage', sections: ['library', 'downloads', 'cache', 'history'] },
     { id: 'connections', label: 'Connections', sections: ['scrobble', 'links'] },

@@ -96,7 +96,7 @@ test('every control is keyboard focusable with a visible focus ring', async () =
     await mod.maybeShowTelemetryConsent();
     const css = env.document.getElementById('adam-telemetry-style');
     assert.ok(css);
-    assert.match(css.textContent, /\.adam-tel-focus:focus-visible\{outline:2px solid #fc3c44/);
+    assert.match(css.textContent, /\.adam-tel-focus:focus-visible\{outline:1.5px solid rgba\(255,255,255,0.45\)/);
     for (const b of buttons()) {
         assert.ok(b.classList.contains('adam-tel-focus'), b.textContent);
         assert.notEqual(b.getAttribute('tabindex'), '-1', b.textContent);

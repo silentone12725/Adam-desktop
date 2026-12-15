@@ -21,6 +21,7 @@ import os from 'os';
 import { isatty } from 'tty';
 import { hasSessionBus, mprisRetryDelay, IS_WIN, IS_LINUX, configRoot, engineFileName, engineLibEnv, yamlStr, migrateLegacyConfig, migrateStoreKeys } from './platform.mjs';
 import { createWinIntegration, APP_USER_MODEL_ID } from './win-integration.mjs';
+import { listOutputs, watchOutput } from './audio-outputs.mjs';
 import { parseLink, isLinkArg, playsOnOpen, intentPageUrl, storefrontOf, withStorefront } from './deeplink.mjs';
 import { createLinkSchemeManager } from './link-schemes.mjs';
 import { createStartupManager } from './startup.mjs';
@@ -2545,10 +2546,25 @@ function serveLocalMediaRange(filePath, rangeHeader, method = 'GET') {
     return new Response(fileWebStream({ start, end }, `206 ${start}-${end}`), { status: 206, headers });
 }
 
+// Device presets: the engine learns the system's default output at start and on every change, and again when it restarted and
+// forgot it (it only re-derives when the key really changed, so the repeat is cheap).
+let _stopOutputWatch = null, _lastOutput = null;
+async function reportOutput(o) {
+    if (!o) return false;
+    const r = await engineRequest('PUT', '/api/v1/eq/output', { key: o.key, name: o.name });
+    return !!r && r.status === 200;
+}
+function startOutputWatch() {
+    ipcMain.handle('audio:outputs', () => listOutputs());
+    _stopOutputWatch = watchOutput(o => { _lastOutput = o; reportOutput(o); });
+    setInterval(() => { if (_lastOutput) reportOutput(_lastOutput); }, 20000).unref();
+}
+
 app.whenReady().then(() => {
     // A second instance can reach whenReady before app.quit() finishes. Do not
     // create windows or start services after failing to acquire the lock.
     if (!_gotLock) return;
+    startOutputWatch();
 
     // Defer MPRIS init by 1.5 s — Electron's D-Bus socket access isn't
     // reliable the instant app is ready; a short delay avoids the EPIPE
@@ -2790,6 +2806,7 @@ function releaseResources() {
     if (_released) return;
     _released = true;
     try { globalShortcut.unregisterAll(); } catch (_) {}
+    try { _stopOutputWatch?.(); } catch (_) {}
     // Presence outlives a killed process on Discord's side until it is cleared.
     try { discordShutdown(); } catch (_) {}
     if (_mprisRetryTimer) { clearTimeout(_mprisRetryTimer); _mprisRetryTimer = null; }

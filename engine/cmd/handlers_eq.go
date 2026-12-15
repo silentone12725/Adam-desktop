@@ -40,6 +40,14 @@ func (s *APIServer) registerEQRoutes(t *routeTable) {
 	t.handleFunc("POST /api/v1/eq/apply", routeJSON, cors(s.handleEQApply))
 	t.handleFunc("GET /api/v1/eq/export", routeJSON, cors(s.handleEQExport))
 	t.handleFunc("POST /api/v1/eq/import", routeJSON, cors(s.handleEQImport))
+	t.handleFunc("GET /api/v1/eq/devices", routeJSON, cors(s.handleEQDevices))
+	t.handleFunc("GET /api/v1/eq/devices/{key}", routeJSON, cors(s.handleEQDeviceGet))
+	t.handleFunc("PUT /api/v1/eq/devices/{key}", routeJSON, cors(s.handleEQDevicePut))
+	t.handleFunc("DELETE /api/v1/eq/devices/{key}", routeJSON, cors(s.handleEQDeviceDelete))
+	t.handleFunc("PUT /api/v1/eq/devices/{key}/alias", routeJSON, cors(s.handleEQDeviceAlias))
+	t.handleFunc("PUT /api/v1/eq/output-settings", routeJSON, cors(s.handleEQOutputSettings))
+	t.handleFunc("PUT /api/v1/eq/output", routeJSON, cors(s.handleEQOutput))
+	t.handleFunc("PUT /api/v1/eq/active", routeJSON, cors(s.handleEQActive))
 	t.handleFunc("GET /api/v1/spatial", routeJSON, cors(s.handleSpatialGet))
 	t.handleFunc("PUT /api/v1/spatial", routeJSON, cors(s.handleSpatialPut))
 	t.handleFunc("GET /api/v1/cavern", routeJSON, cors(s.handleCavernGet))
@@ -90,14 +98,29 @@ func (s *APIServer) applyEQToVLC(set *autoeq.Settings) {
 	s.vlcPlayer.SetEqualizer(0, nil)
 }
 
-// applySavedEQ is called once at start so the first lossless track already follows the saved EQ.
-func (s *APIServer) applySavedEQ() {
-	if set, err := autoeq.LoadSettings(); err == nil {
-		s.applyEQToVLC(set)
+// applySavedEQ is called once at start so the first lossless track already follows the active EQ.
+func (s *APIServer) applySavedEQ() { s.refreshEQ("active") }
+
+// refreshEQ re-derives the active EQ (manual EQ, device preset or bypass), puts it on the libvlc player and tells clients,
+// whose WebAudio chain and Equalizer section follow the "eq" event. target is "manual", a device key or "active".
+func (s *APIServer) refreshEQ(target string) {
+	manual, err := autoeq.LoadSettings()
+	if err != nil || manual == nil {
+		manual = &autoeq.Settings{}
+	}
+	active, _, _, _ := autoeq.Default.Active(manual)
+	s.applyEQToVLC(active)
+	if s.events != nil {
+		s.events.emit("eq", map[string]string{"target": target})
 	}
 }
 
-func (s *APIServer) saveEQ(w http.ResponseWriter, set *autoeq.Settings) {
+// eqTarget is the optional ?device=<key> the writes use: a device preset instead of the manual EQ.
+func eqTarget(r *http.Request) string { return r.URL.Query().Get("device") }
+
+// saveEQ stores the settings in the target (the manual EQ, or a device preset) and re-derives the active EQ; it never applies
+// the written settings directly, so saving a target that is not playing does not change the sound.
+func (s *APIServer) saveEQ(w http.ResponseWriter, r *http.Request, set *autoeq.Settings, info *autoeq.PresetInfo) {
 	if err := validateEQ(set); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -105,27 +128,54 @@ func (s *APIServer) saveEQ(w http.ResponseWriter, set *autoeq.Settings) {
 	if set.Bands == nil {
 		set.Bands = []autoeq.Band{}
 	}
-	if err := autoeq.SaveSettings(set); err != nil {
+	target := "manual"
+	if dev := eqTarget(r); dev != "" {
+		target = dev
+		if err := autoeq.Default.PutPreset(dev, set, info); err != nil {
+			eqFail(w, http.StatusBadRequest, "saving the device preset", err)
+			return
+		}
+	} else if err := autoeq.SaveSettings(set); err != nil {
 		eqFail(w, http.StatusInternalServerError, "saving the EQ", err)
 		return
 	}
-	s.applyEQToVLC(set)
+	s.refreshEQ(target)
 	writeJSON(w, http.StatusOK, set)
 }
 
+// eqState is GET /eq: the active EQ (what plays) plus where it came from and the saved manual EQ.
+func eqState() (map[string]any, error) {
+	manual, err := autoeq.LoadSettings()
+	if err != nil {
+		return nil, err
+	}
+	if manual == nil {
+		manual = &autoeq.Settings{}
+	}
+	if manual.Bands == nil {
+		manual.Bands = []autoeq.Band{}
+	}
+	active, mode, key, err := autoeq.Default.Active(manual)
+	if err != nil {
+		return nil, err
+	}
+	view, err := autoeq.Default.View()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"preamp": active.Preamp, "bands": active.Bands,
+		"enabled": view.Enabled, "mode": mode, "device": key, "manual": manual,
+	}, nil
+}
+
 func (s *APIServer) handleEQGet(w http.ResponseWriter, r *http.Request) {
-	set, err := autoeq.LoadSettings()
+	st, err := eqState()
 	if err != nil {
 		eqFail(w, http.StatusInternalServerError, "reading the EQ", err)
 		return
 	}
-	if set == nil {
-		set = &autoeq.Settings{}
-	}
-	if set.Bands == nil {
-		set.Bands = []autoeq.Band{}
-	}
-	writeJSON(w, http.StatusOK, set)
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *APIServer) handleEQPut(w http.ResponseWriter, r *http.Request) {
@@ -136,11 +186,20 @@ func (s *APIServer) handleEQPut(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON body", http.StatusBadRequest)
 		return
 	}
-	s.saveEQ(w, &set)
+	s.saveEQ(w, r, &set, nil)
 }
 
 func (s *APIServer) handleEQDelete(w http.ResponseWriter, r *http.Request) {
-	s.saveEQ(w, &autoeq.Settings{})
+	if dev := eqTarget(r); dev != "" {
+		if err := autoeq.Default.RemovePreset(dev); err != nil {
+			eqFail(w, http.StatusInternalServerError, "removing the preset", err)
+			return
+		}
+		s.refreshEQ(dev)
+		writeJSON(w, http.StatusOK, &autoeq.Settings{Bands: []autoeq.Band{}})
+		return
+	}
+	s.saveEQ(w, r, &autoeq.Settings{}, nil)
 }
 
 func cleanEQField(name, v string, required bool) (string, error) {
@@ -279,11 +338,19 @@ func (s *APIServer) handleEQApply(w http.ResponseWriter, r *http.Request) {
 		eqFail(w, http.StatusBadGateway, "fetching the EQ bands", err)
 		return
 	}
-	s.saveEQ(w, set)
+	s.saveEQ(w, r, set, &autoeq.PresetInfo{Model: p.name, Source: p.source, Rig: p.rig, Target: p.target})
 }
 
 func (s *APIServer) handleEQExport(w http.ResponseWriter, r *http.Request) {
-	set, err := autoeq.LoadSettings()
+	var set *autoeq.Settings
+	var err error
+	name := "manual"
+	if dev := eqTarget(r); dev != "" {
+		d, _, derr := autoeq.Default.Device(dev)
+		set, err, name = d.Settings, derr, "device"
+	} else {
+		set, err = autoeq.LoadSettings()
+	}
 	if err != nil {
 		eqFail(w, http.StatusInternalServerError, "reading the EQ", err)
 		return
@@ -292,7 +359,7 @@ func (s *APIServer) handleEQExport(w http.ResponseWriter, r *http.Request) {
 		set = &autoeq.Settings{}
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="adam-eq.txt"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="adam-eq-`+name+`.txt"`)
 	_, _ = io.WriteString(w, autoeq.ExportAPO(set))
 }
 
@@ -308,7 +375,7 @@ func (s *APIServer) handleEQImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not an EqualizerAPO file", http.StatusBadRequest)
 		return
 	}
-	s.saveEQ(w, set)
+	s.saveEQ(w, r, set, nil)
 }
 
 // ── Spatial audio and Cavern ─────────────────────────────────────────────────
@@ -420,4 +487,118 @@ func (spatialRenderer) Wrap(k apple.SpatialKind, inner pipeline.Source) pipeline
 		}
 	}
 	return cavern.NewCavernSource(inner)
+}
+
+// ── Device presets ───────────────────────────────────────────────────────────
+
+func (s *APIServer) handleEQDevices(w http.ResponseWriter, r *http.Request) {
+	v, err := autoeq.Default.View()
+	if err != nil {
+		eqFail(w, http.StatusInternalServerError, "reading the device presets", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// handleEQDeviceGet answers 200 with blank settings for a key without a preset, so "Set up…" opens an empty editor.
+func (s *APIServer) handleEQDeviceGet(w http.ResponseWriter, r *http.Request) {
+	d, ok, err := autoeq.Default.Device(r.PathValue("key"))
+	if err != nil {
+		eqFail(w, http.StatusInternalServerError, "reading the device preset", err)
+		return
+	}
+	blank := &autoeq.Settings{Bands: []autoeq.Band{}}
+	if !ok || d.Settings == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"exists": false, "settings": blank, "alias": d.Alias, "preset": nil})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"exists": true, "settings": d.Settings, "alias": d.Alias, "preset": d.Preset})
+}
+
+func (s *APIServer) handleEQDevicePut(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxEQBody)
+	var set autoeq.Settings
+	if err := json.NewDecoder(r.Body).Decode(&set); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	q := r.URL.Query()
+	q.Set("device", r.PathValue("key"))
+	r.URL.RawQuery = q.Encode()
+	s.saveEQ(w, r, &set, nil) // a hand edit is "Custom"
+}
+
+func (s *APIServer) handleEQDeviceDelete(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	if err := autoeq.Default.RemovePreset(key); err != nil {
+		eqFail(w, http.StatusInternalServerError, "removing the preset", err)
+		return
+	}
+	s.refreshEQ(key)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *APIServer) handleEQDeviceAlias(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Alias string `json:"alias"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if err := autoeq.Default.SetAlias(r.PathValue("key"), b.Alias); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.refreshEQ(r.PathValue("key"))
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *APIServer) handleEQOutputSettings(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Enabled  *bool   `json:"enabled"`
+		Fallback *string `json:"fallback"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	if err := autoeq.Default.SetOutputSettings(b.Enabled, b.Fallback); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.refreshEQ("active")
+	s.handleEQDevices(w, r)
+}
+
+// handleEQOutput is the main process reporting the current system output (at start and on every change).
+func (s *APIServer) handleEQOutput(w http.ResponseWriter, r *http.Request) {
+	var b struct{ Key, Name string }
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
+	before, _ := autoeq.Default.View()
+	if err := autoeq.Default.ReportOutput(b.Key, b.Name); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if before.Key != b.Key { // the main process repeats this report; only a real change re-derives and notifies
+		s.refreshEQ("active")
+	}
+	s.handleEQGet(w, r)
+}
+
+// handleEQActive is quick control: {"mode":"bypass"} flattens the EQ until the next output change, {"mode":"restore"} re-derives.
+func (s *APIServer) handleEQActive(w http.ResponseWriter, r *http.Request) {
+	var b struct {
+		Mode string `json:"mode"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil || (b.Mode != "bypass" && b.Mode != "restore") {
+		http.Error(w, `mode must be "bypass" or "restore"`, http.StatusBadRequest)
+		return
+	}
+	autoeq.Default.SetBypass(b.Mode == "bypass")
+	s.refreshEQ("active")
+	s.handleEQGet(w, r)
 }
