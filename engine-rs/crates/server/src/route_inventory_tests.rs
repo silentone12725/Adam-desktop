@@ -20,6 +20,14 @@ fn contract(file: &str) -> Vec<serde_json::Value> {
         .clone()
 }
 
+/// Routes only the Rust engine has (the direct audio output): the Go engine never gets them, so they are not in the
+/// contract the two engines are compared by.
+const RUST_ONLY: [&str; 3] = [
+    "GET /api/v1/audio/output",
+    "PUT /api/v1/audio/output",
+    "POST /api/v1/audio/local",
+];
+
 fn mux(fonts: bool) -> Mux<crate::app::Handler> {
     let e = Arc::new(Engine::bare(20025));
     let mut m = Mux::new();
@@ -37,7 +45,11 @@ fn the_registered_routes_are_the_contract_exactly() {
     assert_eq!(want.len(), rows.len(), "a pattern appears twice in routes.json");
     assert_eq!(rows.iter().filter(|r| r["class"] == "api").count(), 69);
     assert_eq!(rows.iter().filter(|r| r["class"] == "static").count(), 1);
-    let got: BTreeSet<String> = mux(true).patterns().map(str::to_owned).collect();
+    let got: BTreeSet<String> = mux(true)
+        .patterns()
+        .filter(|p| !RUST_ONLY.contains(p))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(got, want);
     // without a fonts folder the static route is not registered
     let api: BTreeSet<String> = rows
@@ -45,7 +57,12 @@ fn the_registered_routes_are_the_contract_exactly() {
         .filter(|r| r["class"] == "api")
         .map(|r| r["pattern"].as_str().expect("pattern").to_owned())
         .collect();
-    assert_eq!(mux(false).patterns().map(str::to_owned).collect::<BTreeSet<_>>(), api);
+    let bare: BTreeSet<String> = mux(false)
+        .patterns()
+        .filter(|p| !RUST_ONLY.contains(p))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(bare, api);
 }
 
 #[test]
