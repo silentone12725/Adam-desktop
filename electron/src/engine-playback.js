@@ -1856,6 +1856,7 @@ async function startMVPipeline() {
     const mkAudio = document.createElement('audio');
     mkAudio.style.display = 'none';
     document.body.appendChild(mkAudio);
+    _eqAttachMv(mkAudio);
     mkAudio.addEventListener('error',   () => console.error(`[Adam MV-A] mkAudio error code=${mkAudio.error?.code} msg=${mkAudio.error?.message}`));
 
     // ── Video MSE: started early so browser buffers video frames during container poll ──
@@ -5664,34 +5665,67 @@ const SC_TARGET_LKFS = -16; // Apple Sound Check reference level
 // Loudness Normalisation drives the gain; Adaptive crossfade reads the analyser.
 let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioAnalyser = null, _audioGraphFailed = false;
 
-// The saved AutoEQ (the engine's /api/v1/eq) on the MSE path: a chain of biquads between the analyser and the output gain.
-// The lossless (libvlc) and FFmpeg paths get the same settings from the engine itself. Nothing is built without bands, so a
-// user without an EQ keeps the plain element output.
+// The saved AutoEQ (the engine's /api/v1/eq) is global: it applies to every sound the page makes. The lossless (libvlc) and
+// FFmpeg paths get the same settings from the engine itself; here the song element (MSE) and each music-video audio element
+// pass through a chain of biquads. Nothing is built without bands, so a user without an EQ keeps the plain element output.
 let _eqNodes = [];
+let _eqState = { bands: [], preamp: 0 };
+const _eqMv = new Set(); // { el, src, nodes, ctx } for music-video audio elements
+function _eqChain(ctx, from) {
+    const nodes = [];
+    let tail = from;
+    const pre = ctx.createGain();
+    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
+    tail.connect(pre); tail = pre; nodes.push(pre);
+    for (const b of _eqState.bands) {
+        const f = ctx.createBiquadFilter();
+        f.type = b.type === 'LSC' ? 'lowshelf' : b.type === 'HSC' ? 'highshelf' : 'peaking';
+        f.frequency.value = b.freq; f.gain.value = b.gain; f.Q.value = b.q;
+        tail.connect(f); tail = f; nodes.push(f);
+    }
+    return { nodes, tail };
+}
+// A music-video audio element: routed through its own chain to the output while an EQ exists.
+function _eqAttachMv(el) {
+    if (!_eqState.bands.length || !el) return;
+    try {
+        const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const src = ctx.createMediaElementSource(el);
+        const ent = { el, src, ctx, nodes: [] };
+        const { nodes, tail } = _eqChain(ctx, src);
+        tail.connect(ctx.destination);
+        ent.nodes = nodes; _eqMv.add(ent);
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    } catch (e) { console.warn('[Adam EQ] music video audio not routed:', e?.message); }
+}
 async function _eqSync() {
     let s = null;
     try {
         const r = await fetch(`${ENGINE}/api/v1/eq`);
         if (r.ok) s = await r.json();
     } catch (_) { return; }
-    const bands = (s?.bands || []).filter(b => b.enabled && b.freq > 0 && b.q > 0);
-    if (!bands.length && !_audioGain) return;
+    _eqState = {
+        bands: (s?.bands || []).filter(b => b.enabled && b.freq > 0 && b.q > 0),
+        preamp: s?.preamp || 0,
+    };
+    // Music-video elements already routed: rebuild their chains, and drop those whose element is gone.
+    for (const ent of [..._eqMv]) {
+        try { ent.src.disconnect(); } catch (_) {}
+        for (const n of ent.nodes) { try { n.disconnect(); } catch (_) {} }
+        if (!ent.el.isConnected) { _eqMv.delete(ent); continue; }
+        const { nodes, tail } = _eqChain(ent.ctx, ent.src);
+        tail.connect(ent.ctx.destination); ent.nodes = nodes;
+    }
+    if (!_eqState.bands.length && !_audioGain) return;
     if (!_ensureAudioGraph()) return;
     try {
         _audioAnalyser.disconnect();
         for (const n of _eqNodes) { try { n.disconnect(); } catch (_) {} }
         _eqNodes = [];
         let tail = _audioAnalyser;
-        if (bands.length) {
-            const pre = _audioCtx.createGain();
-            pre.gain.value = Math.pow(10, (s.preamp || 0) / 20);
-            tail.connect(pre); tail = pre; _eqNodes.push(pre);
-            for (const b of bands) {
-                const f = _audioCtx.createBiquadFilter();
-                f.type = b.type === 'LSC' ? 'lowshelf' : b.type === 'HSC' ? 'highshelf' : 'peaking';
-                f.frequency.value = b.freq; f.gain.value = b.gain; f.Q.value = b.q;
-                tail.connect(f); tail = f; _eqNodes.push(f);
-            }
+        if (_eqState.bands.length) {
+            const c = _eqChain(_audioCtx, _audioAnalyser);
+            _eqNodes = c.nodes; tail = c.tail;
         }
         tail.connect(_audioGain);
     } catch (e) { console.warn('[Adam EQ] could not apply:', e?.message); }
