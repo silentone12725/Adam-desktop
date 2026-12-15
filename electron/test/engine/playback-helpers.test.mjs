@@ -33,7 +33,6 @@ function sandbox(extra = {}) {
     vm.runInContext([
         'const _itemTypes = new Map();',
         fn('_recordItemTypes'), line(/const _isVideoId = .*;/),
-        'let _sessionContainers = [];', fn('_sessionFlatIds'), fn('_sessionFlatIdx'),
         'let _vlcMode = false, _vlcPosMs = 0, _activeMvControls = null;',
         fn('_mprisPosMs'),
         line(/const _HIST_MAX = \d+;/), 'let _queueHistory = []; let saves = 0, renders = 0;',
@@ -67,17 +66,6 @@ test('a catalog id is preferred over the library id when recording', () => {
     run(`_recordItemTypes([{ id: 'i.lib', playParams: { catalogId: '555' }, type: 'music-videos' }])`);
     assert.equal(run(`_isVideoId('555')`), true);
     assert.equal(run(`_isVideoId('i.lib')`), false);
-});
-
-test('flat session ids and positions across containers', () => {
-    const run = sandbox();
-    run(`_sessionContainers = [{ items: ['a', 'b'] }, { items: [] }, { items: ['c', 'd', 'e'] }]`);
-    assert.deepEqual([...run('_sessionFlatIds()')], ['a', 'b', 'c', 'd', 'e']);
-    assert.equal(run('_sessionFlatIdx(0, 1)'), 1);
-    assert.equal(run('_sessionFlatIdx(2, 0)'), 2, 'an empty container adds no offset');
-    assert.equal(run('_sessionFlatIdx(2, 2)'), 4);
-    run('_sessionContainers = []');
-    assert.deepEqual([...run('_sessionFlatIds()')], []);
 });
 
 test('MPRIS position: VLC value in VLC mode, MV controls next, else the audio element, else the last VLC value', () => {

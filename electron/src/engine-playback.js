@@ -481,14 +481,6 @@ function _recordItemTypes(mkItems) {
 
 const _isVideoId = (id) => _itemTypes.get(id) === 'music-videos';
 
-function _sessionFlatIds() {
-    return _sessionContainers.flatMap(c => c.items);
-}
-function _sessionFlatIdx(ci, ii) {
-    let n = 0;
-    for (let i = 0; i < ci; i++) n += _sessionContainers[i].items.length;
-    return n + ii;
-}
 let _vlcLyricsFreezeTimer = null; // fires timeupdate at frozen pos while VLC paused (keeps karaoke at exact word)
 
 function _startLyricsFreeze(mkAudio) {
@@ -5336,7 +5328,7 @@ function _resumeMark() {
     _resumeState = {
         v:            2,
         // Full queue snapshot: every container's song-id list, plus position.
-        containers:   _sessionContainers.map(c => ({ items: c.items.slice() })),
+        containers:   _sessionContainers.map(c => ({ ...c, items: c.items.slice(), sourceItems: c.sourceItems?.slice() })),
         containerIdx: _sessionContainerIdx,
         itemIdx:      _sessionItemIdx,
         shuffle:      _mkInstance?.shuffleMode === 1,
@@ -5449,36 +5441,65 @@ function _resumeSeekWhenReady(mk, saved) {
 }
 
 async function _resumePlay(mk, saved) {
-    try {
-        // Rebuild Adam's internal queue model first so next/prev work immediately
-        // and the NPIDF sync recognizes the restored container.
-        const containers = Array.isArray(saved.containers) ? saved.containers : [];
-        const flatIds = containers.flatMap(c => (c.items || []).slice());
-        if (containers.length) {
-            _sessionContainers   = containers.map(c => ({ items: (c.items || []).slice() }));
-            _sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, _sessionContainers.length - 1));
-            _sessionItemIdx      = saved.itemIdx ?? 0;
-        }
-        // Restore playback modes before building the queue.
-        if (typeof saved.shuffle === 'boolean') { try { mk.shuffleMode = saved.shuffle ? 1 : 0; } catch (_) {} }
-        if (Number.isFinite(saved.repeat))      { try { mk.repeatMode  = saved.repeat; } catch (_) {} }
-
-        const targetIdx = flatIds.indexOf(saved.adamId);
-        if (flatIds.length && targetIdx >= 0) {
-            // Full-session restore: rebuild the whole queue and jump to the track.
-            await mk.setQueue({ songs: flatIds });
-            await mk.changeToMediaAtIndex(targetIdx);
-        } else {
-            // Fallback (legacy v1 snapshot or empty queue): just the last track.
-            await mk.setQueue({ song: saved.adamId });
-            await mk.play();
-        }
-        _resumeSeekWhenReady(mk, saved);
-    } catch (e) {
-        console.warn('[Adam Resume] restore failed, falling back to single track:', e?.message);
-        try { await mk.setQueue({ song: saved.adamId }); await mk.play(); _resumeSeekWhenReady(mk, saved); }
-        catch (_) {}
+    // Each MusicKit queue represents a single container. Keep the others for cross-list Previous/Next.
+    const containers = Array.isArray(saved.containers) ? saved.containers : [];
+    _sessionContainers = containers.map(c => ({ ...c, items: Array.isArray(c?.items) ? c.items.slice() : [],
+        sourceItems: Array.isArray(c?.sourceItems) ? c.sourceItems.slice() : undefined, queueNeedsReset: false, queueMirrored: false }));
+    let ci = saved.containerIdx ?? 0;
+    if (!_sessionContainers[ci]?.items.includes(saved.adamId)) {
+        ci = _sessionContainers.findIndex(c => c.items.includes(saved.adamId));
     }
+    const container = _sessionContainers[ci];
+    const ids = container?.items ?? [];
+    const ii = ids[saved.itemIdx] === saved.adamId ? saved.itemIdx : ids.indexOf(saved.adamId);
+    _sessionContainerIdx = ci;
+    _sessionItemIdx = ii;
+    try {
+        if (typeof saved.shuffle === 'boolean') mk.shuffleMode = saved.shuffle ? 1 : 0;
+        if (Number.isFinite(saved.repeat)) mk.repeatMode = saved.repeat;
+        if (ii >= 0) {
+            await mk.setQueue({ songs: ids });
+            if (typeof saved.shuffle === 'boolean') mk.shuffleMode = saved.shuffle ? 1 : 0;
+            if (typeof mk.queue?.updateItems === 'function') {
+                const itemsById = new Map();
+                for (const item of mk.queue.items) {
+                    const id = _extractItemId(item);
+                    if (!itemsById.has(id)) itemsById.set(id, []);
+                    itemsById.get(id).push(item);
+                }
+                const ordered = ids.map(id => itemsById.get(id)?.shift());
+                if (ordered.every(Boolean)) await mk.queue.updateItems(ordered);
+            }
+            // Read back the actual order. The SDK may skip unavailable items, deduplicate or ignore updateItems.
+            const liveIds = (mk.queue?.items ?? []).map(_extractItemId);
+            const matches = [];
+            for (let i = 0; i < liveIds.length; i++) {
+                if (liveIds[i] === saved.adamId) matches.push(i);
+            }
+            if (matches.length && liveIds.every(Boolean)) {
+                const occurrence = ids.slice(0, ii).filter(id => id === saved.adamId).length;
+                const liveIndex = matches[Math.min(occurrence, matches.length - 1)];
+                container.items = liveIds;
+                container.queueMirrored = true;
+                _sessionItemIdx = liveIndex;
+                await mk.changeToMediaAtIndex(liveIndex);
+                _resumeSeekWhenReady(mk, saved);
+                return;
+            }
+        }
+    } catch (error) {
+        console.warn('[Adam Resume] Could not restore queue:', error?.message);
+    }
+    // The saved song was missing or the snapshot predates queue persistence.
+    try {
+        const single = { items: [saved.adamId] };
+        if (ci >= 0) _sessionContainers[ci] = single;
+        else { _sessionContainers.push(single); _sessionContainerIdx = _sessionContainers.length - 1; }
+        _sessionItemIdx = 0;
+        await mk.setQueue({ song: saved.adamId });
+        await mk.play();
+        _resumeSeekWhenReady(mk, saved);
+    } catch (error) { console.warn('[Adam Resume] Could not play saved track:', error?.message); }
 }
 
 async function _resumeSetup(mk) {
@@ -6610,7 +6631,7 @@ async function setup() {
             const cur = _sessionContainers[ci];
             return {active: _vlcLive, paused: _pendingVLCIntent ?? _vlcPaused,
                 canPrevious: !!cur,
-                canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length || mk.queue?.playbackMode === 1)};
+                canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || (!cur.playlistId && ci + 1 < _sessionContainers.length) || mk.queue?.playbackMode === 1)};
         },
         command: action => {
             if (!_vlcMode && (action === 'play' || action === 'pause')) {
@@ -6658,7 +6679,9 @@ async function setup() {
         });
     }
 
+    let _libraryPlaylistRequest = 0;
     function _cancelNavigation() {
+        ++_libraryPlaylistRequest;
         // An external Play replaces the queue, so the old target must no longer filter its events.
         ++_adamNavRevision;
         ++trackEventRevision;
@@ -6673,20 +6696,60 @@ async function setup() {
         _clearAdvancing();
     }
 
+    // MusicKit's visible queue owns insertion, removal, reordering and shuffle order.
+    // Ignore replacement events until controlled navigation has settled on its item.
+    function _syncOwnedQueue(reason) {
+        const container = _sessionContainers[_sessionContainerIdx];
+        if (!container || container.queueNeedsReset || _adamNavInternal || _adamAdvancing || _adamGotoTarget !== null) return false;
+        const nativeItems = mk.queue?.items ?? [];
+        const position = mk.queue?.position ?? -1;
+        const currentId = _extractItemId(mk.nowPlayingItem);
+        if (!currentId || currentId !== container.items[_sessionItemIdx]) return false;
+        const ids = nativeItems.map(_extractItemId);
+        if (!ids.length || ids.some(id => !id) || ids[position] !== currentId) return false;
+        const changed = position !== _sessionItemIdx || ids.length !== container.items.length
+            || ids.some((id, index) => id !== container.items[index]);
+        container.queueMirrored = true;
+        container.isShuffled = mk.shuffleMode === 1;
+        if (!changed) return false;
+        container.items = ids;
+        _sessionItemIdx = position;
+        _recordItemTypes(nativeItems);
+        _htcDiscardStalePrewarms(ids[position + 1] ?? null);
+        _nextAlacTried = false;
+        _nextAacTried = false;
+        _nextMvTried = false;
+        _nextAlacRetries = 0;
+        _updateTransportButtons();
+        _resumeMark();
+        console.log('[Adam Queue] synced reason=' + reason + ' count=' + ids.length + ' position=' + position);
+        return true;
+    }
+
+    let _queueSyncPending = false;
+    function _scheduleOwnedQueueSync() {
+        if (_queueSyncPending) return;
+        _queueSyncPending = true;
+        queueMicrotask(() => {
+            _queueSyncPending = false;
+            _syncOwnedQueue('edit');
+        });
+    }
+
     // Navigate to container ci, item ii within that container.
     async function _adamGoto(ci, ii) {
         if (_adamAdvancing) { _adamQueuedGoto = [ci, ii]; return; }
         const navigationRevision = ++_adamNavRevision;
+        const targetContainer = _sessionContainers[ci];
         _adamAdvancing = true;
         _adamTransitioning = true;
         _adamLastGotoMs = performance.now(); // open 1s suppression window for error dialog (handleTrackChange also stamps this)
         _adamNavInternal = true;
         _adamPendingCI = ci;
         _adamPendingII = ii;
-        const targetFlat = _sessionFlatIdx(ci, ii);
-        _adamGotoTarget = targetFlat;
+        _adamGotoTarget = ii;
         _adamInGotoTransition = true;
-        console.log('[Adam] _adamGoto ci=', ci, 'ii=', ii, 'flat=', targetFlat);
+        console.log('[Adam] _adamGoto ci=', ci, 'ii=', ii);
 
         // Stop the VLC poll first — it dispatches timeupdate events that cause MK's
         // AudioPlayer to access its detached SourceBuffer (InvalidStateError) on
@@ -6751,20 +6814,22 @@ async function setup() {
         // in same playlist" error on subsequent skips. Only rebuild with setQueue when the
         // target track is not yet in MK's queue (cross-container/cross-playlist jump).
         const mkCurrentItems = mk.queue?.items ?? [];
-        const mkDirectIdx = targetSongId
-            ? mkCurrentItems.findIndex(it => _extractItemId(it) === targetSongId)
-            : -1;
+        const mkDirectIdx = targetContainer?.queueMirrored && _extractItemId(mkCurrentItems[ii]) === targetSongId
+            ? ii
+            : targetSongId ? mkCurrentItems.findIndex(it => _extractItemId(it) === targetSongId) : -1;
 
         // Music videos must always go through setQueue({musicVideo}) + ctmi(0) even when
         // the item is already in MK's queue. If MK is already at that position, ctmi alone
         // is a no-op and nowPlayingItemDidChange never fires, leaving the player stuck.
         const targetIsVideo = _isVideoId(targetSongId);
-        if (mkDirectIdx >= 0 && !targetIsVideo) {
+        // A shared track in another album or playlist does not make its queue the target container.
+        const withinContainer = _sessionContainers.length === 1 || ci === _sessionContainerIdx;
+        if (withinContainer && mkDirectIdx >= 0 && !targetIsVideo && !targetContainer?.queueNeedsReset) {
             _adamGotoTarget = mkDirectIdx;
             _adamGotoTargetId = targetSongId ?? null;
             await mk.changeToMediaAtIndex(mkDirectIdx).catch(() => {});
         } else {
-            const allIds = _sessionFlatIds();
+            const allIds = (targetContainer?.queueNeedsReset ? targetContainer.sourceItems : targetContainer?.items) ?? [];
             if (!allIds.length) {
                 clearTimeout(_adamAdvancingTimer);
                 _clearAdvancing();
@@ -6805,7 +6870,7 @@ async function setup() {
                 if (navigationRevision !== _adamNavRevision) return;
                 await mk.changeToMediaAtIndex(songIdx).catch(() => {});
             } else {
-                const targetIdx = Math.max(0, Math.min(targetFlat, allIds.length - 1));
+                const targetIdx = Math.max(0, Math.min(ii, allIds.length - 1));
                 _adamGotoTarget = targetIdx;
                 _adamGotoTargetId = targetSongId ?? null;
                 // Use setQueue+play() rather than setQueue+ctmi. ctmi hangs when MK tries to
@@ -6815,8 +6880,28 @@ async function setup() {
                 const sqDesc = targetSongId
                     ? { songs: allIds, startWith: { id: targetSongId } }
                     : { songs: allIds };
-                await mk.setQueue(sqDesc).catch(() => {});
+                try {
+                    await mk.setQueue(sqDesc);
+                } catch (error) {
+                    if (navigationRevision !== _adamNavRevision) return;
+                    _cancelNavigation();
+                    console.warn('[Adam Queue] replacement failed:', error.message);
+                    _adamToast(_t('playback.error'));
+                    return;
+                }
                 if (navigationRevision !== _adamNavRevision) return;
+                if (targetContainer?.playlistId) {
+                    targetContainer.queueNeedsReset = false;
+                    mk.shuffleMode = targetContainer.isShuffled ? 1 : 0;
+                    const queueIds = (mk.queue?.items ?? []).map(_extractItemId);
+                    const targetIndex = queueIds.indexOf(targetSongId);
+                    if (targetIndex >= 0 && queueIds.every(Boolean)) {
+                        targetContainer.items = queueIds;
+                        targetContainer.queueMirrored = true;
+                        _adamPendingII = targetIndex;
+                        _adamGotoTarget = targetIndex;
+                    }
+                }
                 await mk.play().catch(() => {});
             }
         }
@@ -6824,6 +6909,7 @@ async function setup() {
         if (navigationRevision !== _adamNavRevision) return;
         _adamCommandRevision = navigationRevision;
         if (_adamReadyRevision === navigationRevision) _clearAdvancing();
+        _scheduleOwnedQueueSync();
 
         // Keep navigation locked until the target's pipeline is ready; queued skips
         // otherwise detach its audio element while it is still being configured.
@@ -6838,6 +6924,7 @@ async function setup() {
     // manual=false → auto-advance (respects repeat-one: restarts same track)
     // manual=true  → explicit user skip (always advances past current track)
     async function _adamNext(manual = false) {
+        _syncOwnedQueue('next');
         if (!manual && _adamInGotoTransition) return;
         const repeat = mk.repeatMode ?? 0; // 0=none, 1=one, 2=all
         const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0
@@ -6858,7 +6945,7 @@ async function setup() {
         } else if (repeat === 2) {
             // Repeat-all: wrap to start of current container only (Android-matching).
             await _adamGoto(ci, 0);
-        } else if (ci + 1 < _sessionContainers.length) {
+        } else if (!cur.playlistId && ci + 1 < _sessionContainers.length) {
             // Cross into the next container.
             await _adamGoto(ci + 1, 0);
         } else {
@@ -6881,6 +6968,7 @@ async function setup() {
     }
 
     async function _adamPrev() {
+        _syncOwnedQueue('previous');
         const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0
             ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
         if (ci < 0) return; // no container yet
@@ -7008,7 +7096,7 @@ async function setup() {
         const repeat = mk.repeatMode ?? 0;
 
         const hasPrev = ci > 0 || ii > 0;
-        const hasNext = repeat !== 0 || (cur && (ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length));
+        const hasNext = repeat !== 0 || (cur && (ii + 1 < cur.items.length || (!cur.playlistId && ci + 1 < _sessionContainers.length)));
 
         // The transport skip controls, found by element and not by their translated labels (see transport-skip.js).
         // Queue and menu buttons are neither, so they are left alone.
@@ -7165,7 +7253,9 @@ async function setup() {
     });
 
     mk.addEventListener('shuffleModeDidChange', () => {
+        _syncOwnedQueue('shuffle');
         window.adamBridge?.mprisUpdate?.({ shuffle: mk.shuffleMode === 1 });
+        _updateTransportButtons();
     });
     mk.addEventListener('repeatModeDidChange', () => {
         window.adamBridge?.mprisUpdate?.({ repeat: mk.repeatMode ?? 0 });
@@ -7181,6 +7271,30 @@ async function setup() {
     // interceptor to build {songs:[catalogIds]} without touching Apple's slow
     // setQueue({playlists:[...]}) path. The engine handles DB miss via a live fetch
     // using the DRM token; returns empty tracks if neither is available.
+    async function _startLibraryPlaylist(playlistId, shuffled) {
+        _cancelNavigation();
+        const request = ++_libraryPlaylistRequest;
+        const result = await _prewarmLibraryPlaylist(playlistId);
+        if (request !== _libraryPlaylistRequest) return;
+        const sourceItems = (result?.tracks || []).map(track => String(track.cid || ''));
+        if (!sourceItems.length || sourceItems.some(id => !/^\d{6,}$/.test(id))) {
+            throw new Error('The playlist catalog mapping is incomplete');
+        }
+        _closeCDNGate(mk);
+        const container = {
+            playlistId, sourceItems, items: sourceItems.slice(),
+            isShuffled: shuffled, queueNeedsReset: true,
+        };
+        _sessionContainers = [container];
+        _sessionContainerIdx = 0;
+        _sessionItemIdx = shuffled ? Math.floor(Math.random() * sourceItems.length) : 0;
+        mk.shuffleMode = shuffled ? 1 : 0;
+        window.adamBridge?.mprisUpdate?.({ shuffle: shuffled });
+        _ourBlobUrl = null;
+        _allowCDNTransition = true;
+        await _adamGoto(0, _sessionItemIdx);
+    }
+
     function _prewarmLibraryPlaylist(playlistId) {
         return fetch(ENGINE + '/api/v1/library/playlists/' + encodeURIComponent(playlistId) + '/tracks')
             .then(r => r.ok ? r.json() : null)
@@ -7195,6 +7309,25 @@ async function setup() {
         // Exclude context-menu clicks ("Play Next", "Add to Queue" etc.) — those
         // insert at pos+1 intentionally without immediate playback advance.
         if (e.target.closest('.contextual-menu')) return;
+
+        const playlistMatch = location.pathname.match(/\/library\/playlist\/(p\.[A-Za-z0-9]+)/);
+        const playlistAction = e.target.closest('.primary-actions__button--shuffle, .primary-actions__button--play');
+        if (playlistMatch && playlistAction) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const shuffled = playlistAction.matches('.primary-actions__button--shuffle');
+            const activePlaylist = _sessionContainers[_sessionContainerIdx];
+            if (shuffled && activePlaylist?.playlistId === playlistMatch[1]) {
+                ++_libraryPlaylistRequest;
+                mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+                return;
+            }
+            _startLibraryPlaylist(playlistMatch[1], shuffled).catch(error => {
+                console.warn('[Adam Playlist] start failed:', error.message);
+                _adamToast(_t('playback.error'));
+            });
+            return;
+        }
 
         // When VLC is playing and the user clicks a play button for a new track,
         // MK calls audio.load() BEFORE changing the queue or firing NPIDF. Our VLC
@@ -7975,29 +8108,9 @@ async function setup() {
     _hotkeysSetup();       // async; fire-and-forget: install in-app media hotkeys
     _installHoverPrewarm(); // hover → pre-warm DRM+HLS so external clicks are instant
 
-    // Persistent listener: whenever MK appends tracks to the queue (station/autoplay
-    // fetches the next batch asynchronously), sync them into the active container so
-    // _adamNext and gapless pre-warm see the full list immediately.
-    mk.addEventListener('queueItemsDidChange', () => {
-        const activeCur = _sessionContainers[_sessionContainerIdx];
-        if (!activeCur) return;
-        const mkLive = mk.queue?.items ?? [];
-        _recordItemTypes(mkLive);
-        const activeCurSet = new Set(activeCur.items);
-        let added = 0;
-        for (const mkItem of mkLive) {
-            const id = _extractItemId(mkItem);
-            if (id && !activeCurSet.has(id)) {
-                activeCur.items.push(id);
-                activeCurSet.add(id);
-                added++;
-            }
-        }
-        if (added) {
-            console.log(`[Adam Station] queueItemsDidChange — added ${added} new item(s) to container, total=${activeCur.items.length}`);
-            _updateTransportButtons();
-        }
-    });
+    // Queue edits may publish several events in one drag operation.
+    mk.addEventListener('queueItemsDidChange', _scheduleOwnedQueueSync);
+    mk.addEventListener('queueDidChange', _scheduleOwnedQueueSync);
 
     // True for the whole lifetime of one NPIDF handler run (including its own internal polling for a
     // settled item, well before handleTrackChange sets _currentAssetId). The playbackStateDidChange
@@ -8054,10 +8167,17 @@ async function setup() {
                     }
                     _allowCDNTransition = false;
                     clearTimeout(_externalPlayGateTimer); _externalPlayGateTimer = null;
-                    if (_adamPendingCI >= 0 && !_adamAdvancing) {
-                        const rCI = _adamPendingCI, rII = _adamPendingII;
-                        console.log('[Adam] NPIDF filter: gate closed — retrying _adamGoto ci=', rCI, 'ii=', rII);
-                        setTimeout(() => _adamGoto(rCI, rII), 250);
+                    if (_adamPendingCI >= 0) {
+                        const retry = [_adamPendingCI, _adamPendingII];
+                        if (_adamAdvancing && _currentAssetId !== targetId) {
+                            // No decoder owns this target yet. Invalidate the blocked cold-start
+                            // command and retry through the existing serialized navigation path.
+                            ++_adamNavRevision;
+                            _adamQueuedGoto ??= retry;
+                            _clearAdvancing();
+                        } else if (!_adamAdvancing) {
+                            setTimeout(() => _adamGoto(...retry), 250);
+                        }
                     }
                 }
                 return;
@@ -8162,22 +8282,6 @@ async function setup() {
                 }
             }
 
-            // On every track load, sync MK's live queue into the current container.
-            // Station/radio queues grow track-by-track; this catches new additions
-            // before _adamNext fires so prev/next state and gapless pre-warm are accurate.
-            const activeCur = _sessionContainers[_sessionContainerIdx];
-            if (activeCur) {
-                const mkLive = mk.queue?.items ?? [];
-                _recordItemTypes(mkLive);
-                const activeCurSet = new Set(activeCur.items);
-                for (const mkItem of mkLive) {
-                    const id = _extractItemId(mkItem);
-                    if (id && !activeCurSet.has(id)) {
-                        activeCur.items.push(id);
-                        activeCurSet.add(id);
-                    }
-                }
-            }
         }
         // Duplicate notifications (including library/favorite refreshes) must not restart the decoder.
         if (wasInternal || externalPlay || _extractItemId(item) !== _currentAssetId) trackChangePending = handleTrackChange(mk);
@@ -8199,6 +8303,8 @@ async function setup() {
                 if (navigationRevision === _adamNavRevision) _clearAdvancing();
             }, 6000);
         }
+        _syncOwnedQueue('track');
+        _scheduleOwnedQueueSync();
         _updateTransportButtons();
         // Signal queue context to the prefetch scheduler.
         window._adamSmartCache?.onTrackChange(mk);
