@@ -203,8 +203,7 @@ pub fn ensure_hrtf_in(home: &Path) -> Result<()> {
 /// PCM as a streaming WAV to the writer.
 pub struct CavernSource {
     inner: Arc<dyn Source>,
-    /// Test seams: where `Save.dat` lives, the server binary, and what it is started with.
-    pub(crate) home: Option<PathBuf>,
+    /// Test seams: the server binary and what it is started with.
     pub(crate) binary: Option<String>,
     pub(crate) server_args: Vec<String>,
     pub(crate) server_env: Vec<(String, String)>,
@@ -216,7 +215,6 @@ impl CavernSource {
     pub fn new(inner: Arc<dyn Source>) -> CavernSource {
         CavernSource {
             inner,
-            home: None,
             binary: None,
             server_args: Vec::new(),
             server_env: Vec::new(),
@@ -233,18 +231,8 @@ impl CavernSource {
 
 impl Source for CavernSource {
     fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
-        // The speaker layouts have a `Save.dat` of their own in a private config folder (see `run`), so the user's Cavern
-        // configuration is neither read nor changed; the virtualizer mode keeps the Go engine's behaviour of making sure the
-        // user's file has it on.
-        if self.layout == Layout::Binaural {
-            let setup = match &self.home {
-                Some(h) => ensure_hrtf_in(h),
-                None => ensure_hrtf(),
-            };
-            if let Err(e) = setup {
-                eprintln!("[cavern] Save.dat setup failed: {e} — continuing anyway");
-            }
-        }
+        // Every layout, binaural included, has a `Save.dat` of its own in a private config folder (see `run`), so the user's
+        // Cavern configuration is neither read nor changed, and the server never renders with a layout we did not choose.
         let Some(bin) = self.binary.clone().or_else(cavern_binary) else {
             bail!("cavern: CavernPipeServer not found");
         };
@@ -287,15 +275,13 @@ impl CavernSource {
         // only exits on its own when the stream ends, so waiting for it with a live context would hang.
         let (ctx, cancel) = ctx.with_cancel();
         let mut cmd = Command::new(bin);
-        if self.layout != Layout::Binaural {
-            // .NET's ApplicationData is `$XDG_CONFIG_HOME`: a folder of our own holds the layout, so nothing of the user's changes.
-            let cfg = run_dir.path().join("config");
-            let dir = cfg.join("Cavern");
-            std::fs::create_dir_all(&dir).map_err(|e| anyhow!("cavern: config folder: {e}"))?;
-            std::fs::write(dir.join(SAVE_DAT_FILE), self.layout.save_dat())
-                .map_err(|e| anyhow!("cavern: write Save.dat: {e}"))?;
-            cmd.env("XDG_CONFIG_HOME", &cfg);
-        }
+        // .NET's ApplicationData is `$XDG_CONFIG_HOME`: a folder of our own holds the layout, so nothing of the user's changes.
+        let cfg = run_dir.path().join("config");
+        let dir = cfg.join("Cavern");
+        std::fs::create_dir_all(&dir).map_err(|e| anyhow!("cavern: config folder: {e}"))?;
+        std::fs::write(dir.join(SAVE_DAT_FILE), self.layout.save_dat())
+            .map_err(|e| anyhow!("cavern: write Save.dat: {e}"))?;
+        cmd.env("XDG_CONFIG_HOME", &cfg);
         cmd.args(&self.server_args)
             .env("TMPDIR", run_dir.path())
             .stdin(Stdio::null())

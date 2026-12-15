@@ -50,5 +50,9 @@ to read the next message until it has produced output, and it never ends the str
 engine's installer and by `scripts/install-cavern.sh`) fixes this: reads return what the queue has and end cleanly after `-1`,
 rendered audio is sent as it appears as `[len][float32 PCM]`, and the end of the stream is answered with `-1`. The Atmos track
 is a decrypted fragmented MP4, which Cavern's MP4 reader cannot read from a queue (it seeks), so `ec3::Ec3Demux` unpacks it to
-the raw E-AC-3 stream first. Measured with a 7.1 E-AC-3 bed: every layout renders with its channel count; the last ~0.3 s of a
-stream is not rendered (the decoder's look-ahead). Tested with an E-AC-3 bed, not with real Atmos objects (no sample at hand).
+the raw E-AC-3 stream first. Measured with a 7.1 E-AC-3 bed: every layout renders with its channel count; about 20 ms at the end of a
+stream (one render block) is not rendered. Tested with an E-AC-3 bed, not with real Atmos objects (no sample at hand).
+
+With the virtualizer on, stock Cavern renders a 16-channel virtual layout and leaves the binaural stereo pair in the first two
+slots of each frame; the patch writes only that pair. Every layout, binaural included, runs with a `Save.dat` in a private
+`XDG_CONFIG_HOME` of its own, so the user's Cavern configuration is never read or changed (both engines).

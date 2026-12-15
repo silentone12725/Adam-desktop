@@ -108,10 +108,6 @@ func NewCavernSource(inner pipeline.Source) *CavernSource {
 
 // Stream implements pipeline.Source.
 func (c *CavernSource) Stream(ctx context.Context, w io.Writer) error {
-	if err := EnsureHRTF(); err != nil {
-		log.Printf("[cavern] Save.dat setup failed: %v — continuing anyway", err)
-	}
-
 	bin := cavernBinary()
 	if bin == "" {
 		return fmt.Errorf("cavern: CavernPipeServer not found")
@@ -135,7 +131,16 @@ func (c *CavernSource) Stream(ctx context.Context, w io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin)
-	cmd.Env = append(os.Environ(), "TMPDIR="+runDir)
+	// .NET's ApplicationData is $XDG_CONFIG_HOME: a folder of our own holds the virtualizer setup, so the user's Cavern
+	// configuration is neither read nor changed and the server never renders with a layout we did not choose.
+	cfgDir := filepath.Join(runDir, "config")
+	if err := os.MkdirAll(filepath.Join(cfgDir, "Cavern"), 0o700); err != nil {
+		return fmt.Errorf("cavern: config folder: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "Cavern", saveDatFile), []byte(minimalSaveDat), 0o600); err != nil {
+		return fmt.Errorf("cavern: write Save.dat: %w", err)
+	}
+	cmd.Env = append(os.Environ(), "TMPDIR="+runDir, "XDG_CONFIG_HOME="+cfgDir)
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
@@ -233,7 +238,8 @@ func feedSocket(ctx context.Context, conn net.Conn, inner pipeline.Source) error
 	pr, pw := io.Pipe()
 	innerErr := make(chan error, 1)
 	go func() {
-		err := inner.Stream(ctx, pw)
+		// The stream is a fragmented MP4: Cavern gets its E-AC-3 samples, not the container.
+		err := inner.Stream(ctx, newEC3Demux(pw))
 		pw.CloseWithError(err)
 		innerErr <- err
 	}()

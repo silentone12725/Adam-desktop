@@ -70,7 +70,7 @@ index a80b041..4aca149 100644
  
          /// <inheritdoc/>
 diff --git a/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs b/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
-index 76499ac..471f86b 100644
+index 76499ac..79d733b 100644
 --- a/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
 +++ b/CavernSamples/Reusable/CavernPipeServer.Logic/CavernPipeRenderer.cs
 @@ -45,6 +45,9 @@ public class CavernPipeRenderer : IDisposable {
@@ -83,7 +83,16 @@ index 76499ac..471f86b 100644
      /// <summary>
      /// Handles rendering of incoming audio content and special protocol additions/transformations.
      /// </summary>
-@@ -90,6 +93,9 @@ public class CavernPipeRenderer : IDisposable {
+@@ -80,7 +83,7 @@ public class CavernPipeRenderer : IDisposable {
+             };
+             OnRenderingStarted?.Invoke();
+ 
+-            float[] reRender = null;
++            float[] reRender = null, virtualOut = null;
+             if (Listener.Channels.Length != Protocol.OutputChannels) {
+                 reRender = new float[Protocol.OutputChannels * Protocol.UpdateRate];
+             }
+@@ -90,9 +93,24 @@ public class CavernPipeRenderer : IDisposable {
              RIFFWaveWriter streamDumper = new RIFFWaveWriter(Output, Protocol.OutputChannels, long.MaxValue, reader.SampleRate, Protocol.OutputFormat);
  
              while (Input != null) {
@@ -92,8 +101,24 @@ index 76499ac..471f86b 100644
 +                }
                  float[] render = listener.Render();
                  UpdateMeters(render);
-                 if (reRender == null) {
-@@ -101,8 +107,12 @@ public class CavernPipeRenderer : IDisposable {
+-                if (reRender == null) {
++                if (Listener.HeadphoneVirtualizer) {
++                    // The virtualizer leaves its stereo result in the first two slots of each frame of the virtual layout.
++                    int stride = Listener.Channels.Length, frames = render.Length / stride, outCh = Protocol.OutputChannels;
++                    if (virtualOut == null || virtualOut.Length != frames * outCh) {
++                        virtualOut = new float[frames * outCh];
++                    }
++                    for (int f = 0; f < frames; f++) {
++                        for (int c = 0; c < outCh; c++) {
++                            virtualOut[f * outCh + c] = c < stride ? render[f * stride + c] : 0;
++                        }
++                    }
++                    streamDumper.WriteBlock(virtualOut, 0, virtualOut.LongLength);
++                } else if (reRender == null) {
+                     streamDumper.WriteBlock(render, 0, render.LongLength);
+                 } else {
+                     Array.Clear(reRender);
+@@ -101,8 +119,12 @@ public class CavernPipeRenderer : IDisposable {
                  }
              }
          } catch (Exception e) {

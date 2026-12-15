@@ -210,9 +210,7 @@ fn the_binary_is_found_by_env_then_path() {
 
 #[test]
 fn streaming_without_a_server_is_not_found() {
-    let home = tempfile::tempdir().unwrap();
-    let mut s = CavernSource::new(bytes(b""));
-    s.home = Some(home.path().into());
+    let s = CavernSource::new(bytes(b""));
     // With no $ADAM_CAVERN and an empty PATH there is no binary: the lookup is what the real source does.
     let empty = tempfile::tempdir().unwrap();
     if cavern_binary_in(None, Some(empty.path().as_os_str())).is_none() && !is_available() {
@@ -280,7 +278,6 @@ fn run_fake_server(mode: &str) -> i32 {
 fn with_fake_server(mode: &str, inner: Arc<dyn Source>) -> (CavernSource, tempfile::TempDir) {
     let home = tempfile::tempdir().unwrap();
     let mut s = CavernSource::new(inner);
-    s.home = Some(home.path().into());
     s.binary = Some(std::env::current_exe().unwrap().to_string_lossy().into_owned());
     s.server_args = [
         "--exact",
@@ -483,9 +480,7 @@ fn every_layout_renders_through_the_real_server() {
     };
     let data = std::fs::read(file).unwrap();
     for l in Layout::ALL {
-        let home = tempfile::tempdir().unwrap();
         let mut src = CavernSource::new(bytes(&data)).with_layout(l);
-        src.home = Some(home.path().to_path_buf());
         src.binary = Some(bin.to_string_lossy().into_owned());
         let mut out = Vec::new();
         src.stream(&Context::background(), &mut out)
