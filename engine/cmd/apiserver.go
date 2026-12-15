@@ -97,6 +97,11 @@ func (a *drmAccountAdapter) GetMusicToken(ctx context.Context) (devToken, musicT
 	return info.DevToken, info.MusicToken, err
 }
 
+// GetHLSURL returns the HLS master playlist URL the device library gets for the asset (apple.HLSURLSource).
+func (a *drmAccountAdapter) GetHLSURL(ctx context.Context, adamID uint64) (string, error) {
+	return a.dm.GetM3U8(ctx, adamID)
+}
+
 func (a *drmAccountAdapter) GetProgressiveMVURL(ctx context.Context, adamID uint64) (string, string, error) {
 	return a.dm.GetProgressiveMVURL(ctx, adamID)
 }
@@ -645,7 +650,9 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 		cbcsDialer = s.dm
 		acctSource = &drmAccountAdapter{dm: s.dm, getMUT: s.musicUserToken}
 	}
-	s.pm = playback.NewWithProvider(apple.NewProviderWithCBCS(cbcsDialer, acctSource))
+	s.pm = playback.NewWithProvider(apple.NewProviderWithCBCS(cbcsDialer, acctSource,
+		apple.WithALACMax(Config.AlacMax),
+		apple.WithDeviceHLS(Config.GetM3u8FromDevice, Config.GetM3u8Mode == "all")))
 	s.installReleaseHook()
 
 	// Prefetch scheduler — credentials are resolved lazily at Submit time

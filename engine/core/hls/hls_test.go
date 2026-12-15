@@ -538,3 +538,42 @@ func TestSelectALAC(t *testing.T) {
 		t.Error("no ALAC variant: ok=true, want false")
 	}
 }
+
+func TestSelectALACMax(t *testing.T) {
+	t.Parallel()
+	base, _ := url.Parse("https://example.com/p/master.m3u8")
+	m, _ := parseMaster(base, base.String(), []byte(alacMaster))
+	for _, c := range []struct {
+		hiRes bool
+		max   int
+		want  int
+	}{
+		{true, 0, 192000},      // no bound: the top rendition
+		{true, 192000, 192000}, // at the bound is allowed
+		{true, 96000, 48000},   // above the bound is left out
+		{false, 192000, 48000}, // hi-res off still means at most 48 kHz
+		{true, 44100, 48000},   // everything above the bound: the lowest rendition, never silence
+	} {
+		v, ok := m.SelectALACMax(c.hiRes, c.max)
+		if !ok || v.SampleRate != c.want {
+			t.Errorf("hiRes=%v max=%d: got %d ok=%v, want %d", c.hiRes, c.max, v.SampleRate, ok, c.want)
+		}
+	}
+	unstated := &Master{Variants: []Variant{{URL: "a", Bandwidth: 1, Codecs: "alac"}}}
+	if v, ok := unstated.SelectALACMax(true, 48000); !ok || v.URL != "a" {
+		t.Errorf("a rendition with no stated rate must survive a bound: got %q ok=%v", v.URL, ok)
+	}
+}
+
+func TestHasHiResALAC(t *testing.T) {
+	t.Parallel()
+	base, _ := url.Parse("https://example.com/p/master.m3u8")
+	m, _ := parseMaster(base, base.String(), []byte(alacMaster))
+	if !m.HasHiResALAC() {
+		t.Error("a master with a 192 kHz rendition: HasHiResALAC=false")
+	}
+	only48 := &Master{Variants: []Variant{{URL: "a", Codecs: "alac", SampleRate: 48000}, {URL: "b", Codecs: "mp4a.40.2", SampleRate: 96000}}}
+	if only48.HasHiResALAC() {
+		t.Error("48 kHz ALAC plus a 96 kHz AAC entry: HasHiResALAC=true")
+	}
+}

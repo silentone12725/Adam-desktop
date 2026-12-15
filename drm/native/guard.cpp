@@ -121,6 +121,35 @@ extern "C" void *aml_open_kd_ctx_guarded(const char *adam, const char *uri)
     return result;
 }
 
+extern "C" char *aml_get_hls_url_guarded(const char *adam)
+{
+    char *result = nullptr;
+
+    arm_sigabrt();
+    g_recovery_valid = true;
+    if (sigsetjmp(g_recovery_jmp, 1) != 0) {
+        g_recovery_valid = false;
+        disarm_sigabrt();
+        fprintf(stderr, "[guard] HLS lookup: SVError escaped\n");
+        fflush(stderr);
+        return nullptr;
+    }
+
+    try {
+        result = drm_lib_get_hls_url(adam);
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] HLS lookup exception: %s\n", e.what());
+        fflush(stderr);
+    } catch (...) {
+        fprintf(stderr, "[guard] HLS lookup: unknown C++ exception\n");
+        fflush(stderr);
+    }
+
+    g_recovery_valid = false;
+    disarm_sigabrt();
+    return result;
+}
+
 extern "C" int aml_lib_login_guarded(const char *username, const char *password)
 {
     int result = -1;
@@ -231,6 +260,18 @@ extern "C" void *aml_open_kd_ctx_guarded(const char *adam, const char *uri)
         fprintf(stderr, "[guard] key context exception: %s\n", e.what());
     } catch (...) {
         fprintf(stderr, "[guard] key context: unknown C++ exception\n");
+    }
+    return nullptr;
+}
+
+extern "C" char *aml_get_hls_url_guarded(const char *adam)
+{
+    try {
+        return drm_lib_get_hls_url(adam);
+    } catch (const std::exception &e) {
+        fprintf(stderr, "[guard] HLS lookup exception: %s\n", e.what());
+    } catch (...) {
+        fprintf(stderr, "[guard] HLS lookup: unknown C++ exception\n");
     }
     return nullptr;
 }

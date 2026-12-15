@@ -488,6 +488,24 @@ int drm_lib_decrypt(void *kd_ctx, uint8_t *sample, uint32_t size)
     return 0;
 }
 
+/* ── drm_lib_get_hls_url ────────────────────────────────────────────────────*/
+
+char *drm_lib_get_hls_url(const char *adam_id)
+{
+    if (!adam_id || !*adam_id)
+        return NULL;
+    char *end = NULL;
+    unsigned long id = strtoul(adam_id, &end, 10);
+    if (*end != '\0' || id == 0)
+        return NULL;
+    const char *url = get_m3u8_method_play(leaseMgr, id, NULL);
+    if (!url)
+        return NULL;
+    char *ret = strdup(url);
+    free((void *)url);
+    return ret;
+}
+
 /* ── drm_lib_is_recovery_active ─────────────────────────────────────────────*/
 
 int drm_lib_is_recovery_active(void)

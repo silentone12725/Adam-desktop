@@ -54,6 +54,7 @@ int  hybris_fairplay_init(const char *base_dir, const char *device_info, const c
 const char *hybris_last_error(void);
 void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *epoch);
 int  hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t len);
+char *hybris_get_hls_url(const char *adam);
 
 // ── CGO bridge function pointers ────────────────────────────────────────────
 extern void adamplayBridgeAuth(char *ctype, char *buf, int size, void *ud);
@@ -72,6 +73,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/cgo"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -636,14 +638,18 @@ func (b *adamplayBackend) SetAuthSource(src AuthSource) {
 	b.authSrcV.Store(authSrcHolder{src})
 }
 
-// GetM3U8 returns the HLS URL for an asset
+// GetM3U8 returns the HLS master playlist URL the device library gets for an asset, from the FairPlay session's lease
+// manager (hybris_get_hls_url). It fails while FairPlay is not up, during a lease recovery and when Apple has no asset for
+// the id; the caller then keeps the catalog playlist. drm_get_hls_url, the flat API's own entry, stays a stub.
 func (b *adamplayBackend) GetM3U8(ctx context.Context, adamID uint64) (string, error) {
 	leave, err := b.enter(0)
 	if err != nil {
 		return "", err
 	}
 	defer leave()
-	cURL := C.drm_get_hls_url(C.drm_adam_id_t(adamID))
+	cAdam := C.CString(strconv.FormatUint(adamID, 10))
+	defer C.free(unsafe.Pointer(cAdam))
+	cURL := C.hybris_get_hls_url(cAdam)
 	if cURL == nil {
 		return "", fmt.Errorf("failed to get HLS URL for asset %d", adamID)
 	}

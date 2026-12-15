@@ -894,3 +894,63 @@ int offline_available() {
     return 0;
 }
 
+
+/* out_key: if non-NULL, receives a strdup'd downloadKey from the lease PlaybackAsset
+ * (caller must free). NULL on failure or if the asset carries no downloadKey. */
+const char* get_m3u8_method_play(uint8_t leaseMgr[16], unsigned long adam, char **out_key) {
+    if (out_key) *out_key = NULL;
+    union std_string HLS = new_std_string_short_mode("HLS");
+    struct std_vector HLSParam = new_std_vector(&HLS);
+    static uint8_t z0 = 0;
+    struct shared_ptr ptr_result;
+    _ZN22SVPlaybackLeaseManager12requestAssetERKmRKNSt6__ndk16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEERKb(
+        &ptr_result, leaseMgr, &adam, &HLSParam, &z0
+    );
+
+    if (ptr_result.obj == NULL) {
+        return NULL;
+    }
+
+    if (_ZNK23SVPlaybackAssetResponse13hasValidAssetEv(ptr_result.obj)) {
+        struct shared_ptr *playbackAsset = _ZNK23SVPlaybackAssetResponse13playbackAssetEv(ptr_result.obj);
+        if (playbackAsset == NULL || playbackAsset->obj == NULL) {
+            return NULL;
+        }
+
+        void *playbackObj = playbackAsset->obj;
+
+        union std_string *m3u8 = malloc(sizeof(union std_string));
+        if (m3u8 == NULL) {
+            return NULL;
+        }
+        _ZNK17storeservicescore13PlaybackAsset9URLStringEv(m3u8, playbackObj);
+
+        if (std_string_data(m3u8) == NULL) {
+            free(m3u8);
+            return NULL;
+        }
+
+        const char *m3u8_str = std_string_data(m3u8);
+        char *result = m3u8_str ? strdup(m3u8_str) : NULL;
+        free(m3u8);
+
+        if (result && out_key) {
+            union std_string *key_str = malloc(sizeof(union std_string));
+            if (key_str) {
+                _ZNK17storeservicescore13PlaybackAsset11downloadKeyEv(key_str, playbackObj);
+                const char *key = std_string_data(key_str);
+                if (key && *key) {
+                    *out_key = strdup(key);
+                    DRM_DEBUG("[.] lease downloadKey for %lu: %.16s...\n", adam, *out_key);
+                } else {
+                    DRM_DEBUG("[.] lease downloadKey for %lu: empty\n", adam);
+                }
+                free(key_str);
+            }
+        }
+
+        return result;
+    } else {
+        return NULL;
+    }
+}

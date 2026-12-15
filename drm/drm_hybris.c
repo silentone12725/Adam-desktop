@@ -859,6 +859,30 @@ void *hybris_open_kd_ctx_from_uri(const char *adam, const char *uri, unsigned *e
     return ctx;
 }
 
+extern char *aml_get_hls_url_guarded(const char *adam);
+
+char *hybris_get_hls_url(const char *adam)
+{
+    if (!g_hybris.initialized || !__atomic_load_n(&g_hybris.fairplay_inited, __ATOMIC_ACQUIRE)) {
+        fprintf(stderr, "[hybris] get_hls_url: FairPlay session not ready\n");
+        return NULL;
+    }
+    if (!adam) return NULL;
+    hybris_commit_thread_stack();
+    if (drm_lib_is_recovery_active()) {
+        fprintf(stderr, "[hybris] HLS lookup refused: lease recovery in progress\n");
+        return NULL;
+    }
+    pthread_mutex_lock(&g_fp_call_mutex);
+    char *url = aml_get_hls_url_guarded(adam);
+    pthread_mutex_unlock(&g_fp_call_mutex);
+    if (!url)
+        fprintf(stderr, "[hybris] HLS lookup failed for adam=%s\n", adam);
+    else
+        DRM_DEBUG("[hybris] HLS url adam=%s: %s\n", adam, url);
+    return url;
+}
+
 /* ── Decryption ──────────────────────────────────────────────────────────────*/
 
 int hybris_backend_decrypt(void *ctx, unsigned epoch, uint8_t *data, uint32_t len)
