@@ -37,7 +37,11 @@ fn the_registered_routes_are_the_contract_exactly() {
     assert_eq!(want.len(), rows.len(), "a pattern appears twice in routes.json");
     assert_eq!(rows.iter().filter(|r| r["class"] == "api").count(), 69);
     assert_eq!(rows.iter().filter(|r| r["class"] == "static").count(), 1);
-    let got: BTreeSet<String> = mux(true).patterns().map(str::to_owned).collect();
+    let got: BTreeSet<String> = mux(true)
+        .patterns()
+        .filter(|p| !crate::handlers::RUST_ONLY_ROUTES.contains(p))
+        .map(str::to_owned)
+        .collect();
     assert_eq!(got, want);
     // without a fonts folder the static route is not registered
     let api: BTreeSet<String> = rows
@@ -45,7 +49,14 @@ fn the_registered_routes_are_the_contract_exactly() {
         .filter(|r| r["class"] == "api")
         .map(|r| r["pattern"].as_str().expect("pattern").to_owned())
         .collect();
-    assert_eq!(mux(false).patterns().map(str::to_owned).collect::<BTreeSet<_>>(), api);
+    assert_eq!(
+        mux(false)
+            .patterns()
+            .filter(|p| !crate::handlers::RUST_ONLY_ROUTES.contains(p))
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>(),
+        api
+    );
 }
 
 #[test]

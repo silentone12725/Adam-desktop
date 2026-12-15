@@ -7,6 +7,7 @@ pub mod catalog;
 mod data_tests;
 pub mod debug;
 pub mod drm;
+pub mod eq;
 pub mod export;
 pub mod fonts;
 pub mod identity;
@@ -68,6 +69,22 @@ pub fn go_num(v: f64) -> serde_json::Value {
     }
 }
 
+/// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
+/// never sends them to the Go engine. The EQ routes of [`eq`].
+#[cfg(test)]
+pub(crate) const RUST_ONLY_ROUTES: [&str; 10] = [
+    "GET /api/v1/eq",
+    "PUT /api/v1/eq",
+    "DELETE /api/v1/eq",
+    "GET /api/v1/eq/models",
+    "GET /api/v1/eq/targets",
+    "GET /api/v1/eq/bands",
+    "GET /api/v1/eq/response",
+    "POST /api/v1/eq/apply",
+    "GET /api/v1/eq/export",
+    "POST /api/v1/eq/import",
+];
+
 /// `registerRoutes`: every route, in production order. A fonts folder adds the bundled-fonts file server.
 pub fn register_all(
     e: &std::sync::Arc<Engine>,
@@ -88,6 +105,7 @@ pub fn register_all(
     library::register(e, mux);
     catalog::register(e, mux);
     vlc::register(e, mux);
+    eq::register(e, mux);
     debug::register(mux);
 }
 
@@ -119,6 +137,7 @@ mod inventory_tests {
         let mut mux = crate::router::Mux::new();
         register_all(&e, &mut mux, fonts.then(|| std::path::PathBuf::from("fonts")));
         mux.patterns()
+            .filter(|p| !RUST_ONLY_ROUTES.contains(p))
             .map(|p| match p.split_once(' ') {
                 Some((m, path)) => (m.to_owned(), path.to_owned()),
                 None => ("ANY".to_owned(), p.to_owned()),
@@ -129,6 +148,13 @@ mod inventory_tests {
     /// The Rust server registers exactly the 69 API routes of the Go engine plus `/fonts/`, nothing else.
     #[test]
     fn the_routes_are_the_go_inventory_exactly() {
+        // The Rust-only routes are registered, and are exactly the ones set aside.
+        let e = std::sync::Arc::new(Engine::bare(20025));
+        let mut mux = crate::router::Mux::new();
+        register_all(&e, &mut mux, None);
+        for p in RUST_ONLY_ROUTES {
+            assert!(mux.patterns().any(|q| q == p), "{p} is not registered");
+        }
         let api = inventory("routes.json");
         assert_eq!(api.len(), 69);
         let mut want = api.clone();

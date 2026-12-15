@@ -360,6 +360,7 @@ impl ApiServer {
 
             // The clients that reach Apple.
             e.with_network_in_place();
+            e.autoeq = Some(Arc::new(bad_apple_dsp::autoeq::AutoEq::new()));
             e.vlc = bad_apple_vlc::Player::new().ok().map(Arc::new);
             e
         });

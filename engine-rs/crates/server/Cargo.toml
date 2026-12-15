@@ -22,6 +22,7 @@ bad-apple-apple = { path = "../apple" }
 bad-apple-diskcache = { path = "../diskcache" }
 bad-apple-drm = { path = "../drm" }
 bad-apple-drm-sys = { path = "../drm-sys" }
+bad-apple-dsp = { path = "../dsp" }
 bad-apple-fairplay = { path = "../fairplay" }
 bad-apple-export = { path = "../export" }
 bad-apple-hls = { path = "../hls" }
