@@ -153,15 +153,7 @@ mod inventory_tests {
             .collect()
     }
 
-    /// Routes only the Rust engine has: the direct-output player's status and switch (custom-player-spec.md section 8). The Go
-    /// engine never gets this backend, so it has no such route.
-    const RUST_ONLY: [(&str, &str); 3] = [
-        ("GET", "/api/v1/audio/output"),
-        ("PUT", "/api/v1/audio/output"),
-        ("POST", "/api/v1/audio/local"),
-    ];
-
-    /// The Rust server registers the 69 API routes of the Go engine plus `/fonts/`, and only the routes of [`RUST_ONLY`] besides.
+    /// The Rust server registers the 69 API routes of the Go engine plus `/fonts/`, and besides them only [`RUST_ONLY_ROUTES`].
     #[test]
     fn the_routes_are_the_go_inventory_exactly() {
         // The Rust-only routes are registered, and are exactly the ones set aside.
@@ -173,15 +165,9 @@ mod inventory_tests {
         }
         let api = inventory("routes.json");
         assert_eq!(api.len(), 69);
-        let rust_only: BTreeSet<(String, String)> = RUST_ONLY
-            .iter()
-            .map(|(m, p)| ((*m).to_owned(), (*p).to_owned()))
-            .collect();
-        let mut want = api.clone();
-        want.extend(rust_only.clone());
-        let mut with_fonts = want.clone();
+        let mut with_fonts = api.clone();
         with_fonts.extend(inventory("static-routes.json"));
         assert_eq!(registered(true), with_fonts);
-        assert_eq!(registered(false), want);
+        assert_eq!(registered(false), api);
     }
 }
