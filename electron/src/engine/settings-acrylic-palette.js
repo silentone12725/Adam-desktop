@@ -2,6 +2,7 @@
 // Each talks to window.adamBridge directly and is otherwise self-contained.
 
 import { FF, makeRow, makeBtn, _adamCssColorToHex } from './settings-ui-primitives.js';
+import { makeThemedSelect } from './themed-select.js';
 
 // Windows blur theme: a per-window host-backdrop Gaussian, with every control persisted by the main process.
 export function _adamRenderAcrylicControls(container, info) {
@@ -9,12 +10,9 @@ export function _adamRenderAcrylicControls(container, info) {
     const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
     const cur = { ...info };
     const send = patch => { Object.assign(cur, patch); window.adamBridge.setAcrylic(patch); };
-    const selectCss = FF + 'min-width:150px;padding:5px 8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);' +
-        'background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.88);font-size:13px;outline:none;color-scheme:dark;';
     function select(labels, keys, value, onChange) {
-        const el = document.createElement('select');
-        el.style.cssText = selectCss;
-        keys.forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = labels[k]; el.appendChild(o); });
+        const el = makeThemedSelect(document, { compact: true, minWidth: 150 });
+        keys.forEach(k => el.addOption(k, labels[k]));
         el.value = value;
         el.onchange = () => onChange(el.value);
         return el;

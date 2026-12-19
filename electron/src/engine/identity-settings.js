@@ -7,6 +7,7 @@
 // The state comes from GET /api/v1/drm/identity: { active, presets, saved, locked, lockReason, maxSaved,
 // minPassphrase, token }. A change is a POST with that token in X-Adam-Identity-Token.
 import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
+import { makeThemedSelect } from './themed-select.js';
 
 const ACCENT = '#fc3c44'; // Apple Music pink: every control in Settings uses it
 const TOKEN_HEADER = 'X-Adam-Identity-Token';
@@ -318,20 +319,11 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
         }
         const vm = viewModel(state, selected);
 
-        const select = document.createElement('select');
+        const select = makeThemedSelect(document, { compact: true, minWidth: 230 });
         select.id = 'adam-identity-select';
         select.setAttribute('aria-label', 'Device model');
-        select.style.cssText = FF + 'min-width:230px;padding:6px 8px;border-radius:8px;font-size:13px;color-scheme:dark;' +
-            'border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);accent-color:' + ACCENT + ';' +
-            (vm.selectDisabled || busy ? 'opacity:0.45;cursor:not-allowed;' : 'cursor:pointer;');
-        const groups = {};
-        for (const o of optionsFor(state)) {
-            if (!groups[o.group]) { groups[o.group] = document.createElement('optgroup'); groups[o.group].setAttribute('label', o.group); select.appendChild(groups[o.group]); }
-            const opt = document.createElement('option');
-            opt.value = o.value;
-            opt.textContent = o.label;
-            groups[o.group].appendChild(opt);
-        }
+        select.style.cssText += (vm.selectDisabled || busy ? 'opacity:0.45;cursor:not-allowed;' : '');
+        for (const o of optionsFor(state)) select.addOption(o.value, o.label, o.group);
         select.value = selected;
         select.disabled = vm.selectDisabled || busy;
         select.onchange = () => { selected = select.value; panel = null; setNote(''); render(); };
