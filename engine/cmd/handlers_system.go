@@ -199,6 +199,10 @@ func (s *APIServer) handleEvents(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		fl.Flush()
+		// The deadline bounds this write and its flush only. Left armed it is still the connection's deadline when the
+		// stream goes quiet, so the next 30 s heartbeat never arrived: the server cut every idle stream 20 s after its
+		// last frame and clients reconnected in a loop.
+		_ = rc.SetWriteDeadline(time.Time{})
 		return nil
 	}
 
