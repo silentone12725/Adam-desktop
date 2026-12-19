@@ -4,18 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"engine/core/autoeq"
 	"engine/core/eqplay"
+	"engine/core/pipeline"
 	"engine/core/vlc"
 	"engine/internal/vlog"
+	"engine/utils/alacstream"
 )
 
 // registerVLCRoutes wires the libvlc-backed playback control endpoints.
@@ -199,7 +204,7 @@ func (s *APIServer) handleVLCTime(w http.ResponseWriter, r *http.Request) {
 	}
 	posMs, lengthMs, state := s.vlcPlayer.Time()
 	volume, muted := s.vlcPlayer.Volume()
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"posMs":    posMs,
 		"lengthMs": lengthMs,
 		"state":    state,
@@ -207,7 +212,13 @@ func (s *APIServer) handleVLCTime(w http.ResponseWriter, r *http.Request) {
 		"muted":    muted,
 		// eof: the source ended cleanly, so an "ended" state is the real end of the data, not a failed read.
 		"eof": s.vlcPlayer.SourceEnded(),
-	})
+	}
+	// audioPlayed is libvlc's count of audio buffers handed to the output. It stops while posMs advances when the decoder is
+	// failing, which is playback with no sound; absent when libvlc has no statistics.
+	if _, played, _, ok := s.vlcPlayer.AudioStats(); ok {
+		resp["audioPlayed"] = played
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *APIServer) handleVLCSeek(w http.ResponseWriter, r *http.Request) {
@@ -313,6 +324,12 @@ func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error)
 				f.Close()
 				return nil, err
 			}
+			if !cachedALACPlayable(f, fi, assetID, codec) {
+				// Noise decrypts "fine" and plays as silence; drop it so the loop downloads it again.
+				f.Close()
+				s.diskCache.Remove(assetID, codec)
+				continue
+			}
 			return &fileSource{File: f, size: fi.Size()}, nil
 		}
 		if spw := s.diskCache.GetStreaming(assetID, codec); spw != nil {
@@ -333,6 +350,29 @@ func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error)
 	}
 	// A non-streaming precache holds the key; the HTTP endpoint streams uncached.
 	return nil, nil
+}
+
+// checkedALAC remembers the cache files (path, size, modification time) that already passed the audio check, so a
+// replay does not read the whole file again.
+var checkedALAC sync.Map
+
+// cachedALACPlayable reports whether a committed ALAC cache file holds real audio. A file that cannot be read as
+// fragments is kept: only a positive finding of noise (alacstream.ErrImplausibleAudio) condemns it.
+func cachedALACPlayable(f *os.File, fi os.FileInfo, assetID, codec string) bool {
+	if !strings.HasPrefix(codec, string(pipeline.CodecALAC)) {
+		return true
+	}
+	key := fmt.Sprintf("%s|%d|%d", f.Name(), fi.Size(), fi.ModTime().UnixNano())
+	if _, ok := checkedALAC.Load(key); ok {
+		return true
+	}
+	err := alacstream.ScanDecrypted(io.NewSectionReader(f, 0, fi.Size()))
+	if errors.Is(err, alacstream.ErrImplausibleAudio) {
+		log.Printf("[vlc] cached ALAC asset %s failed the audio check (%v); downloading it again", assetID, err)
+		return false
+	}
+	checkedALAC.Store(key, struct{}{})
+	return true
 }
 
 // fileSource adapts a committed cache file to vlc.Source. Reads never block,

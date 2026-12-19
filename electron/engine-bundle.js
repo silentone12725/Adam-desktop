@@ -786,6 +786,40 @@
     return { action: "advance", shortOfReported: shortOfEnd && dataEnded };
   }
 
+  // src/engine/silent-playback.js
+  var SILENT_AFTER_MS = 3e3;
+  function createSilenceWatch(minAdvanceMs = SILENT_AFTER_MS) {
+    let anchor = null;
+    return {
+      reset() {
+        anchor = null;
+      },
+      // True once the position has run minAdvanceMs, in step with the wall clock, with no buffer played. Pauses, seeks,
+      // a counter that moved or reset (a new track) and a missing counter (an engine without it) start the window again.
+      observe({ state, posMs, played, now = Date.now() }) {
+        if (state !== "playing" || !Number.isFinite(posMs) || !Number.isFinite(played) || posMs <= 0) {
+          anchor = null;
+          return false;
+        }
+        if (!anchor || played !== anchor.played || posMs < anchor.posMs) {
+          anchor = { posMs, played, at: now };
+          return false;
+        }
+        const advanced = posMs - anchor.posMs;
+        const elapsed = now - anchor.at;
+        if (advanced > elapsed * 1.5 + 500) {
+          anchor = { posMs, played, at: now };
+          return false;
+        }
+        if (advanced >= minAdvanceMs && elapsed >= minAdvanceMs) {
+          anchor = null;
+          return true;
+        }
+        return false;
+      }
+    };
+  }
+
   // src/engine/av-sync.js
   var AV_DEADBAND_S = 0.04;
   var AV_MAX_RATE_DELTA = 0.06;
@@ -8296,12 +8330,17 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!r.ok) throw new Error(`VLC status: HTTP ${r.status}`);
       if (_sessionId !== mySession || generation !== _vlcPollGeneration) return;
       _vlcErrCount = 0;
-      const { posMs, lengthMs, state, volume, muted, eof } = await r.json();
+      const { posMs, lengthMs, state, volume, muted, eof, audioPlayed } = await r.json();
       if (_sessionId !== mySession || generation !== _vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return;
       _vlcSyncVolume?.(volume, muted);
       _vlcSourceEof = eof === true;
       _vlcHandleLength(lengthMs);
       _vlcUpdatePosition(posMs, state, mkAudio);
+      if (!_vlcSeekFrozen && _vlcSilence.observe({ state, posMs, played: audioPlayed })) {
+        console.warn(`[Adam VLC] playing but silent at ${posMs}ms (no audio buffers played) \u2014 reloading`);
+        _vlcHandleEnded(Math.max(posMs, _vlcPosMs), mkAudio, "error");
+        return;
+      }
       if (state === _vlcPrevState) return;
       const prev = _vlcPrevState;
       _vlcPrevState = state;
@@ -8315,8 +8354,10 @@ ${ALL_SVG} { opacity:0 !important; }
       if (generation === _vlcPollGeneration) _vlcFetching = false;
     }
   }
+  var _vlcSilence = createSilenceWatch();
   function startVLCPoll(mkAudio) {
     stopVLCPoll();
+    _vlcSilence.reset();
     _vlcPrevState = null;
     _vlcErrCount = 0;
     _vlcTickCount = 0;

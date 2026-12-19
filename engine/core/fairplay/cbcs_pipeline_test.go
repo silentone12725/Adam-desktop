@@ -51,6 +51,13 @@ func buildEncryptedTrack(t *testing.T, nFrags int) encryptedTrack {
 
 func buildEncryptedTrackWithPrefetch(t *testing.T, nFrags, prefetchFrags int) encryptedTrack {
 	t.Helper()
+	return buildTrack(t, nFrags, prefetchFrags, samplesPerFrag, false)
+}
+
+// buildTrack builds the encrypted file. With alacFrames every plaintext sample
+// starts with the channel pair tag of a real stereo ALAC frame.
+func buildTrack(t *testing.T, nFrags, prefetchFrags, perFrag int, alacFrames bool) encryptedTrack {
+	t.Helper()
 	rng := rand.New(rand.NewSource(1))
 	init := mp4.CreateEmptyInit()
 	init.AddEmptyTrack(44100, "audio", "en")
@@ -72,10 +79,13 @@ func buildEncryptedTrackWithPrefetch(t *testing.T, nFrags, prefetchFrags int) en
 			t.Fatal(err)
 		}
 		var plain [][]byte
-		for s := 0; s < samplesPerFrag; s++ {
+		for s := 0; s < perFrag; s++ {
 			// Sizes that are not multiples of 16 exercise the clear tail.
 			data := make([]byte, 200+rng.Intn(300))
 			rng.Read(data)
+			if alacFrames {
+				data[0] = data[0]&0x1f | 0x20 // element tag 1: channel pair
+			}
 			plain = append(plain, append([]byte(nil), data...))
 			frag.AddFullSample(mp4.FullSample{
 				Sample:     mp4.Sample{Dur: sampleDur, Size: uint32(len(data))},
@@ -248,7 +258,7 @@ func checkFragments(t *testing.T, got []decodedFragment, want [][][]byte, firstF
 	}
 	for i, g := range got {
 		f := firstFrag + i
-		if wantT := uint64(f * samplesPerFrag * sampleDur); g.tfdt != wantT {
+		if wantT := uint64(f * len(want[f]) * sampleDur); g.tfdt != wantT {
 			t.Errorf("fragment %d tfdt = %d, want %d (decode times must be monotonic)", f, g.tfdt, wantT)
 		}
 		for s := range want[f] {
