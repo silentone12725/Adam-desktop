@@ -125,6 +125,49 @@ sheet.replaceSync(`
   footer::before, footer::after { display: none !important; }
   footer > * { display: none !important; }
 
+  /* ── Artist page: the detail pane is Apple's opaque #1f1f1f slab; draw it as the same glass as the sidebar, tinted by the art,
+     and give its controls (play, shuffle, favourite, more) the glass fill used elsewhere. Translucent fills, no extra backdrop passes. ── */
+  [data-testid="artist-detail-container"] {
+    background: color-mix(in srgb, rgba(255,255,255,0.06) 82%, var(--adam-art-tint, transparent) 18%) !important;
+    border-left: 1px solid var(--adam-nav-border, rgba(255,255,255,0.10)) !important;
+    transition: background 1.4s ease !important;
+  }
+  [data-testid="artist-detail-container"] .click-action,
+  [data-testid="artist-detail-container"] .favorite-button,
+  [data-testid="artist-detail-container"] .more-button--material {
+    background: rgba(255,255,255,0.10) !important;
+    color: rgba(255,255,255,0.92) !important;
+    border-radius: 999px !important;
+  }
+  [data-testid="artist-detail-container"] .click-action:hover,
+  [data-testid="artist-detail-container"] .favorite-button:hover { background: rgba(255,255,255,0.18) !important; }
+  /* the shelf rule above (.scrollable-page .more-button--material) paints the "..." button a dark #262628; match its specificity so
+     all four buttons share one fill and size */
+  .scrollable-page [data-testid="artist-detail-container"] .more-button,
+  .scrollable-page [data-testid="artist-detail-container"] .more-button--material {
+    background-color: rgba(255,255,255,0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
+  }
+  .scrollable-page [data-testid="artist-detail-container"] .more-button:hover { background-color: rgba(255,255,255,0.18) !important; }
+  /* the Play button paints its fill on the inner svg (.play-icon), not on itself: move the fill to the button so it matches the rest */
+  [data-testid="artist-detail-container"] .play-button--platter {
+    background: rgba(255,255,255,0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
+    color: rgba(255,255,255,0.92) !important;
+  }
+  [data-testid="artist-detail-container"] .play-button--platter:hover { background: rgba(255,255,255,0.18) !important; }
+  /* Play and "..." draw their own 5% white circle inside the svg (--iconCircleFillBG / --iconCircleFill), on top of the button fill:
+     that second layer made them lighter than Shuffle and the star. The button fill is the only one now. */
+  [data-testid="artist-detail-container"] .artist-detail-header__buttons .play-button,
+  [data-testid="artist-detail-container"] .artist-detail-header__buttons .more-button,
+  [data-testid="artist-detail-container"] .artist-detail-header__buttons .favorite-button {
+    --iconCircleFillBG: transparent !important; --iconCircleFill: transparent !important;
+  }
+  /* Apple also fills the Play svg itself with a dark disc (rgba(40,40,40,.5)); with the button fill above that made two layers */
+  [data-testid="artist-detail-container"] .artist-detail-header__buttons [data-testid="play-icon"],
+  [data-testid="artist-detail-container"] .play-button--platter:hover [data-testid="play-icon"] { background: transparent !important; fill: currentColor !important; }
+  /* the artist list beside it: its selected row follows the accent, like the sidebar */
+  [data-testid="library-artists-component"] [class*="selected"],
+  [data-testid="library-artists-component"] [aria-selected="true"] { background: var(--adam-accent-active, rgba(255,255,255,0.16)) !important; }
+
   /* ── Songs library column header bar — glass-themed instead of solid dark ── */
   .library-track--header {
     background: rgba(255,255,255,0.05) !important;
