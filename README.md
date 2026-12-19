@@ -413,6 +413,36 @@ The export is a plain zip with two entries: `manifest.json` (readable: format ve
 | **Lossless tracks download again after an update** | The lossless cache format changed in 1.6.0; the old files are removed once. |
 | **Something else** | Start Adam from a terminal with `ADAM_DEBUG=1` for full output. The log files are in `~/.config/adam/logs/` (`%APPDATA%\adam\logs` on Windows); tokens and paths in them are removed on a best-effort basis, but read a log before you share it. Report bugs with the [bug report form](https://github.com/silentone12725/Adam-desktop/issues/new/choose). |
 
+### Debug logging
+
+Adam prints events and errors to the terminal and writes a fuller log to `~/.config/adam/logs/` (`%APPDATA%\adam\logs` on Windows). The newest 10 logs are kept. To see more detail while reproducing a problem, start Adam from a terminal with one or more of these variables set:
+
+| Variable | What it adds |
+|---|---|
+| `ADAM_DEBUG=1` | Mirrors everything the page logs to the terminal and turns on the engine's profiling routes (`/debug/pprof/*`). |
+| `ADAM_ENGINE_DEBUG=1` | Per-track and per-request tracing from the playback engine. |
+| `ADAM_DRM_DEBUG=1` | Lossless sign-in and key details: start-up checkpoints, each key opened, and Apple's own Android logs. |
+
+Set them only for the run you need and then start Adam normally again. They add a lot of output, and `ADAM_DEBUG=1` should not be left on, because the profiling routes can reveal memory contents.
+
+**Start Adam with logging on**
+
+| How you installed Adam | Command |
+|---|---|
+| `.run` installer or package (Linux) | `ADAM_ENGINE_DEBUG=1 ADAM_DRM_DEBUG=1 adam 2>&1 \| tee adam-debug.log` |
+| AppImage | `ADAM_ENGINE_DEBUG=1 ADAM_DRM_DEBUG=1 ./Adam-*-x86_64.AppImage 2>&1 \| tee adam-debug.log` |
+| Flatpak | `flatpak run --env=ADAM_ENGINE_DEBUG=1 --env=ADAM_DRM_DEBUG=1 io.github.silentone12725.Adam 2>&1 \| tee adam-debug.log` |
+| Windows (PowerShell) | `$env:ADAM_ENGINE_DEBUG=1; $env:ADAM_DRM_DEBUG=1; & "$env:LOCALAPPDATA\Programs\Adam\Adam.exe" *> adam-debug.log` |
+
+On Linux, `tee` shows the output and also saves it to `adam-debug.log` in the current folder. On Windows the output goes to the file only.
+
+**Sharing a log**
+
+1. Reproduce the problem, then close Adam so the log is complete.
+2. Open `adam-debug.log` (or the newest file in the logs folder) and remove anything personal: your account name, email, device names and file paths. Tokens and paths are stripped on a best-effort basis only.
+3. Attach the file to the bug report, or paste the relevant lines. For lossless problems, lines containing `key context`, `refreshed context`, `decrypt` or `[alac]` are the most useful: `grep -E 'key context|refreshed context|decrypt|\[alac\]' adam-debug.log`.
+4. Add your Adam version, how you installed it and your distribution or Windows version.
+
 ## Dev
 
 The bundled FFmpeg (`third_party/ffmpeg`) and the Android linker (`drm/hybris-linker/q.so`) are stored with [Git LFS](https://git-lfs.com), so install it before cloning.
