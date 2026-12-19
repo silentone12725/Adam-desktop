@@ -62,6 +62,7 @@ import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
 import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
 import { buildBackupSection } from './engine/backup-settings.js';
+import { ensureDropdownStyles } from './engine/themed-select.js';
 import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
@@ -9114,8 +9115,8 @@ window.adamGetQueueInfo = function () {
         st.textContent = `
             #adam-settings-dialog {
                 position:fixed; inset:0; margin:auto;
-                width:min(660px,calc(100vw - 48px));
-                max-height:min(82vh,760px); overflow-y:auto;
+                width:clamp(min(660px,calc(100vw - 48px)),52vw,1040px);
+                max-height:clamp(min(760px,90vh),86vh,1240px); overflow-y:auto;
                 border:0.5px solid rgba(255,255,255,0.14); border-radius:16px;
                 background:rgba(18,18,20,0.78);
                 backdrop-filter:blur(48px) saturate(1.9);
@@ -9528,53 +9529,7 @@ window.adamGetQueueInfo = function () {
     function _buildAudioSection(prefs, drmSignedIn, drmAvailable = true) {
         const { wrap, body: aqBody } = makeSection('Audio Quality');
 
-        if (!document.getElementById('adam-quality-dropdown-style')) {
-            const ds = document.createElement('style');
-            ds.id = 'adam-quality-dropdown-style';
-            ds.textContent = `
-                .adam-qdrop-btn {
-                    display:flex;align-items:center;justify-content:space-between;gap:8px;
-                    padding:6px 10px 6px 12px;
-                    background:rgba(255,255,255,0.10);
-                    border:0.5px solid rgba(255,255,255,0.18);
-                    border-radius:8px;cursor:pointer;
-                    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-                    font-size:11px;color:rgba(255,255,255,0.88);
-                    transition:background 0.15s;user-select:none;white-space:nowrap;
-                }
-                .adam-qdrop-btn:hover { background:rgba(255,255,255,0.15); }
-                .adam-qdrop-chevron { font-size:8px;color:rgba(255,255,255,0.45);flex-shrink:0; }
-                .adam-qdrop-menu {
-                    background:rgba(32,32,36,0.72);
-                    border:0.5px solid rgba(255,255,255,0.14);
-                    border-radius:10px;
-                    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgba(255,255,255,0.06) inset;
-                    backdrop-filter:blur(40px) saturate(2.0);
-                    -webkit-backdrop-filter:blur(40px) saturate(2.0);
-                    overflow:hidden;padding:4px 0;
-                }
-                .adam-qdrop-item {
-                    display:flex;align-items:center;gap:0;
-                    padding:0;cursor:pointer;
-                    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-                    font-size:11px;color:rgba(255,255,255,0.88);
-                    transition:background 0.1s;
-                    border-radius:0;position:relative;white-space:nowrap;
-                }
-                .adam-qdrop-item:hover { background:rgba(255,255,255,0.07); }
-                .adam-qdrop-accent {
-                    width:3px;align-self:stretch;flex-shrink:0;
-                    background:transparent;border-radius:0;
-                    transition:background 0.15s;
-                }
-                .adam-qdrop-item.selected .adam-qdrop-accent { background:#fc3c44; }
-                .adam-qdrop-item-label {
-                    flex:1;padding:8px 16px 8px 10px;
-                }
-                .adam-qdrop-item.selected .adam-qdrop-item-label { color:#fff;font-weight:500; }
-            `;
-            document.head.appendChild(ds);
-        }
+        ensureDropdownStyles(document);
         // The toggle only records the preference. Lossless needs the DRM layer and a signed-in account; without
         // either, the toggle and the quality dropdown are shown as AAC / High Quality, greyed out, and the saved
         // preference is left alone so it comes back after signing in.
@@ -10172,10 +10127,12 @@ window.adamGetQueueInfo = function () {
             if (v) _discordUpdateNow();
             else window.adamBridge?.discordDisable?.();
         });
-        body.appendChild(makeRow('Discord Rich Presence', discordToggle,
-            'Show the current track on your Discord profile (requires a client ID in main.mjs)', false));
+        // Its own section: it lives on the Account tab, not with the playback options.
+        const { wrap: discordWrap, body: discordBody } = makeSection('Discord');
+        discordBody.appendChild(makeRow('Discord Rich Presence', discordToggle,
+            'Show the current track on your Discord profile (requires a client ID in main.mjs)', true));
 
-        return { wrap };
+        return { wrap, discordWrap };
     }
 
     // Settings → Links: which URL schemes Adam claims as the system handler (the list and the
@@ -10576,7 +10533,7 @@ window.adamGetQueueInfo = function () {
         const drmAvailable = drm?.available !== false;
 
         // Build all async sections in parallel now that we have prefs.
-        const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
+        const [themeWrap, cacheWrap, { wrap: playbackWrap, discordWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
             _buildThemeSection(prefs),
             _buildCacheSection(),
             _buildPlaybackSection(prefs),
@@ -10601,6 +10558,7 @@ window.adamGetQueueInfo = function () {
             eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
             outputs: buildDevicesSection({ ENGINE }),
             playback: playbackWrap,
+            discord: discordWrap,
             display: _buildDisplaySection(prefs),
             theme: themeWrap,
             library: libraryWrap,

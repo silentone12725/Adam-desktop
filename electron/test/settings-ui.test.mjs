@@ -271,7 +271,7 @@ test('acrylic: changing a control sends only that patch; re-rendering replaces t
     A._adamRenderAcrylicControls(c, ACRYLIC);
     A._adamRenderAcrylicControls(c, ACRYLIC);
     assert.equal(c.children.length, 8);
-    const select = c.querySelector('select');
+    const select = c.querySelector('.adam-themed-select');
     select.value = 'light'; select.onchange();
     assert.deepEqual(bridge.calls.at(-1), ['setAcrylic', { theme: 'light' }]);
     const slider = c.querySelectorAll('input').find((i) => i.type === 'range');
@@ -288,7 +288,7 @@ test('acrylic: Reset sends the defaults and refreshes every control from the rep
     const reset = c.children.at(-1);
     bridge.ret = { setAcrylic: null };
     await reset.onclick();
-    const select = c.querySelector('select');
+    const select = c.querySelector('.adam-themed-select');
     assert.equal(select.value, 'dark', 'unchanged after a null reply');
     bridge.ret = { setAcrylic: ACRYLIC.defaults };
     await reset.onclick();

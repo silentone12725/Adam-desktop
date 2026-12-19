@@ -659,15 +659,18 @@
   // src/engine/transport-controls.js
   function installTransportControls({ root = document, state, command }) {
     const original = /* @__PURE__ */ new Map();
-    const playIcon = '<svg viewBox="0 0 32 28" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M10 4v20l16-10z"/></svg>';
-    const pauseIcon = '<svg viewBox="0 0 32 28" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M10 4h4v20h-4zm8 0h4v20h-4z"/></svg>';
+    const SVG = 'viewBox="0 0 32 28" width="28" height="28" aria-hidden="true"';
+    const ROUND = 'fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"';
+    const playIcon = `<svg ${SVG}><path ${ROUND} d="M11 6.2v15.6c0 .9 1 1.4 1.8.9l12.4-7.8c.7-.4.7-1.4 0-1.8L12.8 5.3c-.8-.5-1.8 0-1.8.9z"/></svg>`;
+    const pauseIcon = `<svg ${SVG}><rect ${ROUND} x="9.6" y="5.4" width="4.2" height="17.2" rx="1.6"/><rect ${ROUND} x="18.2" y="5.4" width="4.2" height="17.2" rx="1.6"/></svg>`;
+    const skipIcon = (previous) => `<svg ${SVG}><g ${ROUND}${previous ? ' transform="translate(32 0) scale(-1 1)"' : ""}><path d="M6.2 7.2v13.6c0 .8.9 1.2 1.5.8l8.3-6.8c.5-.4.5-1.1 0-1.5L7.7 6.4c-.6-.4-1.5 0-1.5.8zM16.6 7.2v13.6c0 .8.9 1.2 1.5.8l8.3-6.8c.5-.4.5-1.1 0-1.5l-8.3-6.9c-.6-.4-1.5 0-1.5.8z"/></g></svg>`;
     function button(host, action, icon, label) {
       let b = host.querySelector("[data-aml-transport]");
       if (!b) {
         b = root.createElement("button");
         b.dataset.amlTransport = action;
         b.dataset.testid = `aml-transport-${action}`;
-        b.style.cssText = "display:flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;background:transparent;color:inherit;cursor:pointer";
+        b.style.cssText = "display:flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;background:transparent;color:inherit;cursor:pointer";
         b.onclick = (event) => {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -702,7 +705,7 @@
         } else {
           const previous = host.getAttribute("direction") === "previous";
           const action = previous ? "previous" : "next";
-          const icon = `<svg viewBox="0 0 32 28" width="24" height="24" aria-hidden="true"><g fill="currentColor"${previous ? ' transform="translate(32 0) scale(-1 1)"' : ""}><path d="M5 5v18l11-9zm11 0v18l11-9zM27 5h2v18h-2z"/></g></svg>`;
+          const icon = skipIcon(previous);
           const b = button(host, action, icon, previous ? "Previous track" : "Next track");
           const disabled = previous ? !s.canPrevious : !s.canNext;
           if (b.disabled !== disabled) b.disabled = disabled;
@@ -1868,7 +1871,8 @@
   function showAtmosPopup({ ENGINE: ENGINE2, status, openUrl, fetchFn = fetch }) {
     return new Promise((resolve) => {
       const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
-      const back = el2("div", "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;");
+      const back = el2("dialog", "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(0,0,0,0.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;");
+      back.addEventListener("cancel", (e) => e.preventDefault());
       const box = el2("div", FF2 + "width:440px;max-width:90vw;background:#242426;color:#fff;border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,0.6);");
       box.appendChild(el2("div", "font-size:16px;font-weight:600;margin-bottom:10px;", "Spatial Audio needs Cavern"));
       box.appendChild(el2(
@@ -1910,6 +1914,13 @@
       box.appendChild(row);
       back.appendChild(box);
       document.body.appendChild(back);
+      if (typeof back.showModal === "function") {
+        try {
+          back.showModal();
+        } catch (_) {
+          back.setAttribute("open", "");
+        }
+      }
       const done = (v) => {
         back.remove();
         resolve(v);
@@ -2282,6 +2293,178 @@
     return rowWrap;
   }
 
+  // src/engine/themed-select.js
+  var STYLE_ID = "adam-quality-dropdown-style";
+  var CSS = `
+.adam-qdrop-btn {
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:6px 10px 6px 12px;
+    background:rgba(255,255,255,0.10);
+    border:0.5px solid rgba(255,255,255,0.18);
+    border-radius:8px;cursor:pointer;
+    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
+    font-size:11px;color:rgba(255,255,255,0.88);
+    transition:background 0.15s;user-select:none;white-space:nowrap;
+}
+.adam-qdrop-btn:hover { background:rgba(255,255,255,0.15); }
+.adam-qdrop-chevron { font-size:8px;color:rgba(255,255,255,0.45);flex-shrink:0; }
+.adam-qdrop-menu {
+    background:rgba(32,32,36,0.72);
+    border:0.5px solid rgba(255,255,255,0.14);
+    border-radius:10px;
+    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgba(255,255,255,0.06) inset;
+    backdrop-filter:blur(40px) saturate(2.0);
+    -webkit-backdrop-filter:blur(40px) saturate(2.0);
+    overflow:hidden;padding:4px 0;
+}
+.adam-qdrop-item {
+    display:flex;align-items:center;gap:0;
+    padding:0;cursor:pointer;
+    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
+    font-size:11px;color:rgba(255,255,255,0.88);
+    transition:background 0.1s;
+    border-radius:0;position:relative;white-space:nowrap;
+}
+.adam-qdrop-item:hover { background:rgba(255,255,255,0.07); }
+.adam-qdrop-accent {
+    width:3px;align-self:stretch;flex-shrink:0;
+    background:transparent;border-radius:0;
+    transition:background 0.15s;
+}
+.adam-qdrop-item.selected .adam-qdrop-accent { background:#fc3c44; }
+.adam-qdrop-item-label {
+    flex:1;padding:8px 16px 8px 10px;
+}
+.adam-qdrop-item.selected .adam-qdrop-item-label { color:#fff;font-weight:500; }
+`;
+  var SCROLL_ID = "adam-macscroll-style";
+  var SCROLL_CSS = `
+.adam-macscroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.adam-macscroll:hover { scrollbar-color: rgba(255,255,255,0.38) transparent; }
+.adam-macscroll::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
+.adam-macscroll::-webkit-scrollbar-track { background: transparent; }
+.adam-macscroll::-webkit-scrollbar-corner { background: transparent; }
+.adam-macscroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+.adam-macscroll:hover::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,0.34); }
+.adam-macscroll::-webkit-scrollbar-thumb:hover, .adam-macscroll::-webkit-scrollbar-thumb:active { background-color: rgba(255,255,255,0.55); }
+`;
+  function ensureScrollStyles(doc = document) {
+    if (doc.getElementById(SCROLL_ID)) return;
+    const s = doc.createElement("style");
+    s.id = SCROLL_ID;
+    s.textContent = SCROLL_CSS;
+    doc.head.appendChild(s);
+  }
+  function ensureDropdownStyles(doc = document) {
+    ensureScrollStyles(doc);
+    if (doc.getElementById(STYLE_ID)) return;
+    const ds = doc.createElement("style");
+    ds.id = STYLE_ID;
+    ds.textContent = CSS;
+    doc.head.appendChild(ds);
+  }
+  function makeThemedSelect(doc, { placeholder = "", onChange = null, compact = false, minWidth = 0 } = {}) {
+    ensureDropdownStyles(doc);
+    const options = [];
+    let current = "";
+    let disabled = false;
+    let lastGroup = null;
+    const wrap = doc.createElement("div");
+    wrap.className = "adam-themed-select";
+    wrap.style.cssText = "position:relative;" + (compact ? "display:inline-block;" : "display:block;width:100%;") + (minWidth ? `min-width:${minWidth}px;` : "");
+    const btn = doc.createElement("div");
+    btn.className = "adam-qdrop-btn";
+    btn.style.fontSize = "12px";
+    const label = doc.createElement("span");
+    label.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    const chevron = doc.createElement("span");
+    chevron.className = "adam-qdrop-chevron";
+    chevron.textContent = "\u25BC";
+    btn.append(label, chevron);
+    const menu = doc.createElement("div");
+    menu.className = "adam-qdrop-menu adam-macscroll";
+    menu.style.cssText += "display:none;position:absolute;top:calc(100% + 4px);left:0;" + (compact ? "min-width:100%;" : "right:0;") + "z-index:10;max-height:240px;overflow-y:auto;";
+    const close = () => {
+      menu.style.display = "none";
+    };
+    const paint = () => {
+      const o = options.find((x) => x.value === current);
+      label.textContent = o ? o.label : placeholder;
+      for (const el3 of menu.children) if (el3.dataset.value !== void 0) el3.classList.toggle("selected", el3.dataset.value === current);
+    };
+    const fire = () => {
+      if (typeof wrap.onchange === "function") wrap.onchange();
+      if (onChange) onChange(current);
+    };
+    const addGroup = (text) => {
+      const h = doc.createElement("div");
+      h.style.cssText = "padding:8px 16px 4px 13px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,0.38);cursor:default;";
+      h.textContent = text;
+      menu.appendChild(h);
+    };
+    wrap.addOption = (value, text, group) => {
+      if (group && group !== lastGroup) addGroup(group);
+      lastGroup = group || null;
+      options.push({ value, label: text });
+      const item = doc.createElement("div");
+      item.className = "adam-qdrop-item";
+      item.dataset.value = value;
+      const accent = doc.createElement("div");
+      accent.className = "adam-qdrop-accent";
+      const lbl = doc.createElement("div");
+      lbl.className = "adam-qdrop-item-label";
+      lbl.textContent = text;
+      item.append(accent, lbl);
+      item.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        close();
+        if (value !== current) {
+          current = value;
+          paint();
+          fire();
+        }
+      });
+      menu.appendChild(item);
+      paint();
+    };
+    wrap.clear = () => {
+      options.length = 0;
+      lastGroup = null;
+      menu.textContent = "";
+      paint();
+    };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (disabled) return;
+      const open = menu.style.display !== "none";
+      doc.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
+        m.style.display = "none";
+      });
+      if (!open) {
+        menu.style.display = "block";
+        menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
+      }
+    });
+    doc.addEventListener("click", close);
+    wrap.append(btn, menu);
+    Object.defineProperty(wrap, "value", { get: () => current, set: (v) => {
+      current = v;
+      paint();
+    }, configurable: true });
+    Object.defineProperty(wrap, "disabled", {
+      get: () => disabled,
+      set: (v) => {
+        disabled = !!v;
+        btn.style.opacity = disabled ? "0.45" : "";
+        btn.style.cursor = disabled ? "not-allowed" : "pointer";
+      },
+      configurable: true
+    });
+    wrap.wrap = wrap;
+    paint();
+    return wrap;
+  }
+
   // src/engine/settings-acrylic-palette.js
   function _adamRenderAcrylicControls(container, info) {
     container.innerHTML = "";
@@ -2291,16 +2474,9 @@
       Object.assign(cur, patch);
       window.adamBridge.setAcrylic(patch);
     };
-    const selectCss = FF + "min-width:150px;padding:5px 8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.1);color:rgba(255,255,255,0.88);font-size:13px;outline:none;color-scheme:dark;";
     function select(labels, keys, value, onChange) {
-      const el3 = document.createElement("select");
-      el3.style.cssText = selectCss;
-      keys.forEach((k) => {
-        const o = document.createElement("option");
-        o.value = k;
-        o.textContent = labels[k];
-        el3.appendChild(o);
-      });
+      const el3 = makeThemedSelect(document, { compact: true, minWidth: 150 });
+      keys.forEach((k) => el3.addOption(k, labels[k]));
       el3.value = value;
       el3.onchange = () => onChange(el3.value);
       return el3;
@@ -3974,22 +4150,11 @@ ${ALL_SVG} { opacity:0 !important; }
         return;
       }
       const vm = viewModel(state, selected);
-      const select = document.createElement("select");
+      const select = makeThemedSelect(document, { compact: true, minWidth: 230 });
       select.id = "adam-identity-select";
       select.setAttribute("aria-label", "Device model");
-      select.style.cssText = FF + "min-width:230px;padding:6px 8px;border-radius:8px;font-size:13px;color-scheme:dark;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);accent-color:" + ACCENT2 + ";" + (vm.selectDisabled || busy ? "opacity:0.45;cursor:not-allowed;" : "cursor:pointer;");
-      const groups = {};
-      for (const o of optionsFor(state)) {
-        if (!groups[o.group]) {
-          groups[o.group] = document.createElement("optgroup");
-          groups[o.group].setAttribute("label", o.group);
-          select.appendChild(groups[o.group]);
-        }
-        const opt = document.createElement("option");
-        opt.value = o.value;
-        opt.textContent = o.label;
-        groups[o.group].appendChild(opt);
-      }
+      select.style.cssText += vm.selectDisabled || busy ? "opacity:0.45;cursor:not-allowed;" : "";
+      for (const o of optionsFor(state)) select.addOption(o.value, o.label, o.group);
       select.value = selected;
       select.disabled = vm.selectDisabled || busy;
       select.onchange = () => {
@@ -4100,12 +4265,12 @@ ${ALL_SVG} { opacity:0 !important; }
 
   // src/engine/settings-tabs.js
   var SETTINGS_TABS = [
-    { id: "account", label: "Account", sections: ["account", "identity"] },
+    { id: "account", label: "Overview", sections: ["account", "engine", "startup", "shortcuts", "discord"] },
     { id: "audio", label: "Audio", sections: ["audio", "eq", "outputs", "playback"] },
     { id: "appearance", label: "Appearance", sections: ["display", "theme"] },
-    { id: "library", label: "Library & Storage", sections: ["library", "downloads", "cache", "history"] },
-    { id: "connections", label: "Connections", sections: ["scrobble", "links"] },
-    { id: "system", label: "System", sections: ["engine", "startup", "shortcuts", "privacy", "backup", "data"] }
+    { id: "library", label: "Library & Downloads", sections: ["library", "downloads", "cache", "history", "scrobble"] },
+    { id: "links", label: "Links", sections: ["links"] },
+    { id: "system", label: "System and Data", sections: ["identity", "privacy", "backup", "data"] }
   ];
   var FALLBACK_TAB = "system";
   function arrangeSections(sections) {
@@ -4125,9 +4290,9 @@ ${ALL_SVG} { opacity:0 !important; }
   function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
     const bar = doc.createElement("div");
     bar.setAttribute("role", "tablist");
-    bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;padding:10px 32px;background:rgba(18,18,20,0.72);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6);border-bottom:0.5px solid rgba(255,255,255,0.08);";
+    bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;padding:10px 32px;pointer-events:none;";
     const group = doc.createElement("div");
-    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;background:rgba(255,255,255,0.08);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.08);scrollbar-width:none;";
+    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;pointer-events:auto;background:rgba(48,48,54,0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.1);scrollbar-width:none;";
     bar.appendChild(group);
     const pane = doc.createElement("div");
     pane.setAttribute("role", "tabpanel");
@@ -4426,13 +4591,8 @@ ${ALL_SVG} { opacity:0 !important; }
           b.enabled = on.checked;
           scheduleSave();
         };
-        const ty = document.createElement("select");
-        ty.style.cssText = FF + "padding:4px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);";
-        for (const t2 of ["PK", "LSC", "HSC"]) {
-          const o = document.createElement("option");
-          o.value = o.textContent = t2;
-          ty.appendChild(o);
-        }
+        const ty = makeThemedSelect(document, { compact: true, minWidth: 64 });
+        for (const k of ["PK", "LSC", "HSC"]) ty.addOption(k, k);
         ty.value = b.type;
         ty.onchange = () => {
           b.type = ty.value;
@@ -4508,6 +4668,7 @@ ${ALL_SVG} { opacity:0 !important; }
       backBtn.style.display = t2 === "manual" && st.mode !== "device" || st.mode === "device" && st.device === t2 ? "none" : "";
       status.textContent = summarizeEq(st) + (st.mode === "bypass" ? " (bypassed)" : st.mode === "device" ? " (device)" : "");
       resetBtn.style.opacity = "1";
+      onSwitch._cb.checked = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
       renderBands();
       draw();
     }
@@ -4518,8 +4679,33 @@ ${ALL_SVG} { opacity:0 !important; }
     });
     const top = document.createElement("div");
     top.style.cssText = "display:flex;align-items:center;gap:10px;";
-    top.append(status, resetBtn);
+    const onSwitch = _adamIOSToggle(false, async (v) => {
+      try {
+        await api("/active", json("PUT", { mode: v ? "restore" : "bypass" }));
+        await load();
+        onChange();
+        window._adamEqQuick?.refresh?.();
+        if (v && st?.mode === "bypass") note("There is no equalizer to turn on yet: add a band or pick your headphones below.", true);
+      } catch (e) {
+        note(e.message, true);
+        await load();
+      }
+    });
+    onSwitch.title = "Equalizer on or off";
+    top.append(status, onSwitch, resetBtn);
     body.appendChild(makeRow("Current equalizer", top, "One correction for every sound: lossless, AAC, Atmos and music-video audio", false));
+    {
+      const bridge = window.adamBridge;
+      const quick = _adamIOSToggle(false, (v) => {
+        bridge?.setTweak?.("showEqButton", v);
+        window.dispatchEvent(new CustomEvent("adam-eq-button-pref", { detail: v }));
+      });
+      Promise.resolve(bridge?.getPrefs?.()).then((p) => {
+        if (p?.showEqButton === true) quick._cb.checked = true;
+      }).catch(() => {
+      });
+      body.appendChild(makeRow("Show EQ button", quick, "A quick equalizer on/off button next to the back and forward arrows. Shown only while an EQ is set up.", false));
+    }
     body.appendChild(header);
     body.appendChild(canvas);
     body.appendChild(caption);
@@ -4528,15 +4714,14 @@ ${ALL_SVG} { opacity:0 !important; }
     searchWrap.style.cssText = "padding:4px 0 10px;";
     const search = makeInput("search", "Find your headphones (for example \u201CHD 650\u201D)");
     search.style.marginTop = "0";
-    const targetSel = document.createElement("select");
-    targetSel.style.cssText = FF + "margin-top:8px;width:100%;padding:7px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
-    const def = document.createElement("option");
-    def.value = "";
-    def.textContent = "Target curve: default for the headphone type";
-    targetSel.appendChild(def);
+    const targetSel = makeThemedSelect(document, { placeholder: "Target curve: default for the headphone type" });
+    targetSel.wrap.style.marginTop = "8px";
+    targetSel.addOption("", "Target curve: default for the headphone type");
     const results = document.createElement("div");
-    results.style.cssText = "margin-top:8px;display:flex;flex-direction:column;";
-    searchWrap.append(search, targetSel, results);
+    ensureScrollStyles(document);
+    results.className = "adam-macscroll";
+    results.style.cssText = "margin-top:8px;display:flex;flex-direction:column;max-height:300px;overflow-y:auto;padding-right:4px;";
+    searchWrap.append(search, targetSel.wrap, results);
     body.appendChild(searchWrap);
     let loadedTargets = false;
     const loadTargets = async () => {
@@ -4544,10 +4729,7 @@ ${ALL_SVG} { opacity:0 !important; }
       loadedTargets = true;
       try {
         for (const n of targetNames(await (await api("/targets")).json())) {
-          const o = document.createElement("option");
-          o.value = n;
-          o.textContent = `Target curve: ${n}`;
-          targetSel.appendChild(o);
+          targetSel.addOption(n, `Target curve: ${n}`);
         }
       } catch (_) {
       }
@@ -4576,9 +4758,9 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       note("Searching\u2026");
       try {
-        const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=8`)).json();
+        const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=1000`)).json();
         if (mine !== seq) return;
-        note(d.total ? `${d.total} match${d.total === 1 ? "" : "es"}${d.total > d.models.length ? ", showing the first " + d.models.length : ""}` : "No headphones found.");
+        note(d.total ? `${d.total} match${d.total === 1 ? "" : "es"}${d.total > d.models.length ? ", showing the first " + d.models.length + " (narrow the search)" : ""}` : "No headphones found.");
         for (const m of d.models) {
           const row = document.createElement("div");
           row.style.cssText = "display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
@@ -4663,14 +4845,8 @@ ${ALL_SVG} { opacity:0 !important; }
       msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
     };
     const list = document.createElement("div");
-    const sel = document.createElement("select");
-    sel.style.cssText = FF + "padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
-    for (const [v, l] of [["off", "EQ off"], ["manual", "Use my manual EQ"]]) {
-      const o = document.createElement("option");
-      o.value = v;
-      o.textContent = l;
-      sel.appendChild(o);
-    }
+    const sel = makeThemedSelect(document, { compact: true, minWidth: 170 });
+    for (const [v, l] of [["off", "EQ off"], ["manual", "Use my manual EQ"]]) sel.addOption(v, l);
     sel.onchange = () => api("/output-settings", json("PUT", { fallback: sel.value })).catch((e) => say(e.message, true));
     let toggle = null;
     async function render() {
@@ -4701,7 +4877,13 @@ ${ALL_SVG} { opacity:0 !important; }
         row.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;";
         const lbl = document.createElement("div");
         lbl.style.cssText = FF + "flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
-        lbl.textContent = (r.here ? r.isDefault ? "\u25CF " : "\u25CB " : "") + (d?.alias || r.name);
+        if (r.here) {
+          const dot2 = document.createElement("span");
+          dot2.style.cssText = "display:inline-block;width:9px;height:9px;border-radius:50%;box-sizing:border-box;margin-right:8px;vertical-align:baseline;" + (r.isDefault ? "background:#fc3c44;border:1.5px solid #fc3c44;box-shadow:0 0 0 2px rgba(252,60,68,0.25);" : "border:1.5px solid rgba(255,255,255,0.45);");
+          dot2.setAttribute("aria-hidden", "true");
+          lbl.appendChild(dot2);
+        }
+        lbl.appendChild(document.createTextNode(d?.alias || r.name));
         const sub = document.createElement("div");
         sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.4);";
         const preset = d?.settings ? d.preset?.model || "Custom" : "None";
@@ -4780,17 +4962,13 @@ ${ALL_SVG} { opacity:0 !important; }
     return wrap;
   }
   function buildLayoutRow({ ENGINE: ENGINE2, makeRow: makeRow2, fetchFn = fetch }) {
-    const sel = document.createElement("select");
-    sel.style.cssText = FF + "padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);";
+    const sel = makeThemedSelect(document, { compact: true, minWidth: 190 });
     const row = makeRow2("Spatial output", sel, "Headphones, or a speaker layout for a receiver or speakers. Applies to the next track", false);
     row.style.display = "none";
     fetchFn(`${ENGINE2}/api/v1/spatial`).then((r) => r.json()).then((s) => {
       if (!s?.cavern) return;
       for (const l of s.layouts || []) {
-        const o = document.createElement("option");
-        o.value = l.name;
-        o.textContent = l.name === "binaural" ? "Headphones (binaural)" : `${l.name} speakers (${l.channels} channels)`;
-        sel.appendChild(o);
+        sel.addOption(l.name, l.name === "binaural" ? "Headphones (binaural)" : `${l.name} speakers (${l.channels} channels)`);
       }
       sel.value = s.layout;
       row.style.display = "";
@@ -12814,8 +12992,8 @@ ${ALL_SVG} { opacity:0 !important; }
       st.textContent = `
             #adam-settings-dialog {
                 position:fixed; inset:0; margin:auto;
-                width:min(660px,calc(100vw - 48px));
-                max-height:min(82vh,760px); overflow-y:auto;
+                width:clamp(min(660px,calc(100vw - 48px)),52vw,1040px);
+                max-height:clamp(min(760px,90vh),86vh,1240px); overflow-y:auto;
                 border:0.5px solid rgba(255,255,255,0.14); border-radius:16px;
                 background:rgba(18,18,20,0.78);
                 backdrop-filter:blur(48px) saturate(1.9);
@@ -13283,53 +13461,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     function _buildAudioSection(prefs, drmSignedIn, drmAvailable = true) {
       const { wrap, body: aqBody } = makeSection("Audio Quality");
-      if (!document.getElementById("adam-quality-dropdown-style")) {
-        const ds = document.createElement("style");
-        ds.id = "adam-quality-dropdown-style";
-        ds.textContent = `
-                .adam-qdrop-btn {
-                    display:flex;align-items:center;justify-content:space-between;gap:8px;
-                    padding:6px 10px 6px 12px;
-                    background:rgba(255,255,255,0.10);
-                    border:0.5px solid rgba(255,255,255,0.18);
-                    border-radius:8px;cursor:pointer;
-                    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-                    font-size:11px;color:rgba(255,255,255,0.88);
-                    transition:background 0.15s;user-select:none;white-space:nowrap;
-                }
-                .adam-qdrop-btn:hover { background:rgba(255,255,255,0.15); }
-                .adam-qdrop-chevron { font-size:8px;color:rgba(255,255,255,0.45);flex-shrink:0; }
-                .adam-qdrop-menu {
-                    background:rgba(32,32,36,0.72);
-                    border:0.5px solid rgba(255,255,255,0.14);
-                    border-radius:10px;
-                    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgba(255,255,255,0.06) inset;
-                    backdrop-filter:blur(40px) saturate(2.0);
-                    -webkit-backdrop-filter:blur(40px) saturate(2.0);
-                    overflow:hidden;padding:4px 0;
-                }
-                .adam-qdrop-item {
-                    display:flex;align-items:center;gap:0;
-                    padding:0;cursor:pointer;
-                    font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-                    font-size:11px;color:rgba(255,255,255,0.88);
-                    transition:background 0.1s;
-                    border-radius:0;position:relative;white-space:nowrap;
-                }
-                .adam-qdrop-item:hover { background:rgba(255,255,255,0.07); }
-                .adam-qdrop-accent {
-                    width:3px;align-self:stretch;flex-shrink:0;
-                    background:transparent;border-radius:0;
-                    transition:background 0.15s;
-                }
-                .adam-qdrop-item.selected .adam-qdrop-accent { background:#fc3c44; }
-                .adam-qdrop-item-label {
-                    flex:1;padding:8px 16px 8px 10px;
-                }
-                .adam-qdrop-item.selected .adam-qdrop-item-label { color:#fff;font-weight:500; }
-            `;
-        document.head.appendChild(ds);
-      }
+      ensureDropdownStyles(document);
       const losslessUsable = drmAvailable && drmSignedIn;
       const losslessOn = prefs["lossless-enabled"] !== false && losslessUsable;
       const qualityOpts = [
@@ -13974,13 +14106,14 @@ ${ALL_SVG} { opacity:0 !important; }
         if (v) _discordUpdateNow();
         else window.adamBridge?.discordDisable?.();
       });
-      body.appendChild(makeRow(
+      const { wrap: discordWrap, body: discordBody } = makeSection("Discord");
+      discordBody.appendChild(makeRow(
         "Discord Rich Presence",
         discordToggle,
         "Show the current track on your Discord profile (requires a client ID in main.mjs)",
-        false
+        true
       ));
-      return { wrap };
+      return { wrap, discordWrap };
     }
     function _buildLinksSection() {
       const { wrap, body } = makeSection("Links");
@@ -14377,7 +14510,7 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       const drmSignedIn = losslessReady(drm);
       const drmAvailable = drm?.available !== false;
-      const [themeWrap, cacheWrap, { wrap: playbackWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
+      const [themeWrap, cacheWrap, { wrap: playbackWrap, discordWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
         _buildThemeSection(prefs),
         _buildCacheSection(),
         _buildPlaybackSection(prefs),
@@ -14405,6 +14538,7 @@ ${ALL_SVG} { opacity:0 !important; }
         eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
         outputs: buildDevicesSection({ ENGINE }),
         playback: playbackWrap,
+        discord: discordWrap,
         display: _buildDisplaySection(prefs),
         theme: themeWrap,
         library: libraryWrap,

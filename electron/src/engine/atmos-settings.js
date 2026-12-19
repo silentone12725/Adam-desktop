@@ -35,7 +35,10 @@ function el(tag, css, text) {
 export function showAtmosPopup({ ENGINE, status, openUrl, fetchFn = fetch }) {
     return new Promise(resolve => {
         const FF = 'font-family:-apple-system,SF Pro Text,system-ui,sans-serif;';
-        const back = el('div', 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;');
+        // A modal <dialog>: Settings is one too, and the top layer ignores z-index, so only a later showModal() draws above it.
+        const back = el('dialog', 'position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;' +
+            'background:rgba(0,0,0,0.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;');
+        back.addEventListener('cancel', e => e.preventDefault());
         const box = el('div', FF + 'width:440px;max-width:90vw;background:#242426;color:#fff;border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,0.6);');
         box.appendChild(el('div', 'font-size:16px;font-weight:600;margin-bottom:10px;', 'Spatial Audio needs Cavern'));
         box.appendChild(el('div', 'font-size:12px;color:rgba(255,255,255,0.7);margin-bottom:10px;line-height:1.45;',
@@ -67,6 +70,7 @@ export function showAtmosPopup({ ENGINE, status, openUrl, fetchFn = fetch }) {
         box.appendChild(row);
         back.appendChild(box);
         document.body.appendChild(back);
+        if (typeof back.showModal === 'function') { try { back.showModal(); } catch (_) { back.setAttribute('open', ''); } }
         const done = v => { back.remove(); resolve(v); };
         cancel.onclick = () => done(false);
         ok.onclick = async () => {

@@ -366,12 +366,16 @@ sheet.replaceSync(`
     position: relative !important;
   }
   /* extend hit area to fill the full visual circle via pseudo-element */
+  .adam-nav-btn[hidden] { display: none !important; }
   .adam-nav-btn::before {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: 50%;
   }
+  /* the EQ quick switch: tinted with the accent while the equalizer is on, plain and dimmed while it is bypassed */
+  #adam-eq-quick[aria-pressed="true"] { background: rgba(252,60,68,0.24) !important; color: #ff6b72 !important; box-shadow: inset 0 0 0 1px rgba(252,60,68,0.55) !important; }
+  #adam-eq-quick[aria-pressed="false"] { color: rgba(255,255,255,0.7) !important; }
   .adam-nav-btn:hover:not(:disabled) {
     background: rgba(255,255,255,0.22) !important;
   }
@@ -603,21 +607,29 @@ function _findInNavStack(stack, cursor, href) {
     wrap.appendChild(back);
     wrap.appendChild(fwd);
 
-    // Quick equalizer switch: bypasses the EQ (or restores it) without opening Settings. engine-playback.js owns the state.
+    // Quick equalizer switch, in the nav bar after the forward button: bypasses the EQ (or restores it) without opening
+    // Settings. engine-playback.js owns the state. Off by default; Settings > Audio > Equalizer > "Show EQ button" turns it on.
     const eqBtn = document.createElement('button');
+    eqBtn.id = 'adam-eq-quick';
     eqBtn.className = 'adam-nav-btn';
     eqBtn.innerHTML = '<span style="font:600 10px -apple-system,system-ui,sans-serif;letter-spacing:.02em">EQ</span>';
     eqBtn.setAttribute('aria-label', 'Equalizer on or off');
     eqBtn.hidden = true;
     eqBtn.addEventListener('click', () => window._adamEqQuick?.toggle());
+    let eqWanted = false;       // the "Show EQ button" setting
+    let eqAvailable = false;    // an EQ is stored and in use
+    const syncEqBtn = () => { eqBtn.hidden = !(eqWanted && eqAvailable); };
     window.addEventListener('adam-eq-state', e => {
         const d = e.detail || {};
-        eqBtn.hidden = !d.available;
+        eqAvailable = !!d.available;
+        syncEqBtn();
         eqBtn.title = d.on ? 'Equalizer on (click to bypass)' : 'Equalizer off (click to turn on)';
-        eqBtn.style.opacity = d.on ? '1' : '0.45';
+        eqBtn.style.opacity = d.on ? '1' : '0.55';
         eqBtn.setAttribute('aria-pressed', d.on ? 'true' : 'false');
     });
-    wrap.appendChild(eqBtn);
+    window.addEventListener('adam-eq-button-pref', e => { eqWanted = e.detail === true; syncEqBtn(); });
+    Promise.resolve(window.adamBridge?.getPrefs?.()).then(p => { eqWanted = p?.showEqButton === true; syncEqBtn(); }).catch(() => {});
+    wrap.insertBefore(eqBtn, wrap.firstChild);
     window._adamEqQuick?.refresh?.();
 
     let navResizeObserver = null;
