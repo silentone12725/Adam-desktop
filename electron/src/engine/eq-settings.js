@@ -4,6 +4,7 @@
 
 import { FF, makeSection, makeRow, makeBtn, makeInput, _adamIOSToggle } from './settings-ui-primitives.js';
 import { responseDb, logFreqs, isOff } from './eq-curve.js';
+import { makeThemedSelect, ensureScrollStyles } from './themed-select.js';
 
 // A one-line description of the stored EQ.
 export function summarizeEq(s) {
@@ -134,9 +135,8 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
             row.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap;';
             const on = document.createElement('input'); on.type = 'checkbox'; on.checked = !!b.enabled;
             on.onchange = () => { b.enabled = on.checked; scheduleSave(); };
-            const ty = document.createElement('select');
-            ty.style.cssText = FF + 'padding:4px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);';
-            for (const t of ['PK', 'LSC', 'HSC']) { const o = document.createElement('option'); o.value = o.textContent = t; ty.appendChild(o); }
+            const ty = makeThemedSelect(document, { compact: true, minWidth: 64 });
+            for (const k of ['PK', 'LSC', 'HSC']) ty.addOption(k, k);
             ty.value = b.type; ty.onchange = () => { b.type = ty.value; scheduleSave(); };
             const mk = (key, step, w, unit) => {
                 const inp = numInput(b[key], step, w);
@@ -181,6 +181,7 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
         backBtn.style.display = (t === 'manual' && st.mode !== 'device') || (st.mode === 'device' && st.device === t) ? 'none' : '';
         status.textContent = summarizeEq(st) + (st.mode === 'bypass' ? ' (bypassed)' : st.mode === 'device' ? ' (device)' : '');
         resetBtn.style.opacity = '1';
+        onSwitch._cb.checked = st.mode !== 'bypass' && (st.bands || []).some(b => b.enabled);
         renderBands();
         draw();
     }
@@ -188,8 +189,26 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
 
     const top = document.createElement('div');
     top.style.cssText = 'display:flex;align-items:center;gap:10px;';
-    top.append(status, resetBtn);
+    // On/off without losing the bands: the same bypass/restore the nav-bar button uses.
+    const onSwitch = _adamIOSToggle(false, async v => {
+        try {
+            await api('/active', json('PUT', { mode: v ? 'restore' : 'bypass' })); await load(); onChange(); window._adamEqQuick?.refresh?.();
+            if (v && st?.mode === 'bypass') note('There is no equalizer to turn on yet: add a band or pick your headphones below.', true);
+        }
+        catch (e) { note(e.message, true); await load(); }
+    });
+    onSwitch.title = 'Equalizer on or off';
+    top.append(status, onSwitch, resetBtn);
     body.appendChild(makeRow('Current equalizer', top, 'One correction for every sound: lossless, AAC, Atmos and music-video audio', false));
+    {   // the quick on/off button in the nav bar: off by default, shown only while an EQ is set up
+        const bridge = window.adamBridge;
+        const quick = _adamIOSToggle(false, v => {
+            bridge?.setTweak?.('showEqButton', v);
+            window.dispatchEvent(new CustomEvent('adam-eq-button-pref', { detail: v }));
+        });
+        Promise.resolve(bridge?.getPrefs?.()).then(p => { if (p?.showEqButton === true) quick._cb.checked = true; }).catch(() => {});
+        body.appendChild(makeRow('Show EQ button', quick, 'A quick equalizer on/off button next to the back and forward arrows. Shown only while an EQ is set up.', false));
+    }
     body.appendChild(header);
     body.appendChild(canvas);
     body.appendChild(caption);
@@ -200,15 +219,15 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     searchWrap.style.cssText = 'padding:4px 0 10px;';
     const search = makeInput('search', 'Find your headphones (for example “HD 650”)');
     search.style.marginTop = '0';
-    const targetSel = document.createElement('select');
-    targetSel.style.cssText = FF + 'margin-top:8px;width:100%;padding:7px 8px;border-radius:6px;font-size:12px;' +
-        'background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);';
-    const def = document.createElement('option');
-    def.value = ''; def.textContent = 'Target curve: default for the headphone type';
-    targetSel.appendChild(def);
+    const targetSel = makeThemedSelect(document, { placeholder: 'Target curve: default for the headphone type' });
+    targetSel.wrap.style.marginTop = '8px';
+    targetSel.addOption('', 'Target curve: default for the headphone type');
     const results = document.createElement('div');
-    results.style.cssText = 'margin-top:8px;display:flex;flex-direction:column;';
-    searchWrap.append(search, targetSel, results);
+    ensureScrollStyles(document);
+    results.className = 'adam-macscroll';
+    // Every match is listed; the list scrolls inside the section instead of cutting the results off.
+    results.style.cssText = 'margin-top:8px;display:flex;flex-direction:column;max-height:300px;overflow-y:auto;padding-right:4px;';
+    searchWrap.append(search, targetSel.wrap, results);
     body.appendChild(searchWrap);
 
     let loadedTargets = false;
@@ -217,9 +236,7 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
         loadedTargets = true;
         try {
             for (const n of targetNames(await (await api('/targets')).json())) {
-                const o = document.createElement('option');
-                o.value = n; o.textContent = `Target curve: ${n}`;
-                targetSel.appendChild(o);
+                targetSel.addOption(n, `Target curve: ${n}`);
             }
         } catch (_) { /* the default target still works */ }
     };
@@ -241,9 +258,9 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
         if (qy.length < 2) { note(''); return; }
         note('Searching…');
         try {
-            const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=8`)).json();
+            const d = await (await api(`/models?q=${encodeURIComponent(qy)}&limit=1000`)).json();
             if (mine !== seq) return;
-            note(d.total ? `${d.total} match${d.total === 1 ? '' : 'es'}${d.total > d.models.length ? ', showing the first ' + d.models.length : ''}` : 'No headphones found.');
+            note(d.total ? `${d.total} match${d.total === 1 ? '' : 'es'}${d.total > d.models.length ? ', showing the first ' + d.models.length + ' (narrow the search)' : ''}` : 'No headphones found.');
             for (const m of d.models) {
                 const row = document.createElement('div');
                 row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);';
@@ -316,9 +333,8 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
     const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ff6b6b' : 'rgba(255,255,255,0.45)'; };
     const list = document.createElement('div');
 
-    const sel = document.createElement('select');
-    sel.style.cssText = FF + 'padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);';
-    for (const [v, l] of [['off', 'EQ off'], ['manual', 'Use my manual EQ']]) { const o = document.createElement('option'); o.value = v; o.textContent = l; sel.appendChild(o); }
+    const sel = makeThemedSelect(document, { compact: true, minWidth: 170 });
+    for (const [v, l] of [['off', 'EQ off'], ['manual', 'Use my manual EQ']]) sel.addOption(v, l);
     sel.onchange = () => api('/output-settings', json('PUT', { fallback: sel.value })).catch(e => say(e.message, true));
     let toggle = null;
 
@@ -342,7 +358,15 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
             row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;';
             const lbl = document.createElement('div');
             lbl.style.cssText = FF + 'flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;';
-            lbl.textContent = (r.here ? (r.isDefault ? '● ' : '○ ') : '') + (d?.alias || r.name);
+            if (r.here) {   // a drawn radio dot: Apple Music pink while this is the output in use, a plain ring otherwise
+                const dot = document.createElement('span');
+                dot.style.cssText = 'display:inline-block;width:9px;height:9px;border-radius:50%;box-sizing:border-box;margin-right:8px;vertical-align:baseline;' +
+                    (r.isDefault ? 'background:#fc3c44;border:1.5px solid #fc3c44;box-shadow:0 0 0 2px rgba(252,60,68,0.25);'
+                        : 'border:1.5px solid rgba(255,255,255,0.45);');
+                dot.setAttribute('aria-hidden', 'true');
+                lbl.appendChild(dot);
+            }
+            lbl.appendChild(document.createTextNode(d?.alias || r.name));
             const sub = document.createElement('div');
             sub.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.4);';
             const preset = d?.settings ? (d.preset?.model || 'Custom') : 'None';
@@ -394,18 +418,13 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
 // The output layout of Atmos rendering: headphones or a speaker layout. Shown only while Cavern renders (a speaker layout
 // needs it).
 export function buildLayoutRow({ ENGINE, makeRow, fetchFn = fetch }) {
-    const sel = document.createElement('select');
-    sel.style.cssText = FF + 'padding:6px 8px;border-radius:6px;font-size:12px;background:rgba(255,255,255,0.07);' +
-        'color:rgba(255,255,255,0.85);border:0.5px solid rgba(255,255,255,0.2);';
+    const sel = makeThemedSelect(document, { compact: true, minWidth: 190 });
     const row = makeRow('Spatial output', sel, 'Headphones, or a speaker layout for a receiver or speakers. Applies to the next track', false);
     row.style.display = 'none';
     fetchFn(`${ENGINE}/api/v1/spatial`).then(r => r.json()).then(s => {
         if (!s?.cavern) return;
         for (const l of s.layouts || []) {
-            const o = document.createElement('option');
-            o.value = l.name;
-            o.textContent = l.name === 'binaural' ? 'Headphones (binaural)' : `${l.name} speakers (${l.channels} channels)`;
-            sel.appendChild(o);
+            sel.addOption(l.name, l.name === 'binaural' ? 'Headphones (binaural)' : `${l.name} speakers (${l.channels} channels)`);
         }
         sel.value = s.layout;
         row.style.display = '';

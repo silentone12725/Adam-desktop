@@ -5,12 +5,12 @@
 import { FF } from './settings-ui-primitives.js';
 
 export const SETTINGS_TABS = [
-    { id: 'account', label: 'Account', sections: ['account', 'identity'] },
+    { id: 'account', label: 'Overview', sections: ['account', 'engine', 'startup', 'shortcuts', 'discord'] },
     { id: 'audio', label: 'Audio', sections: ['audio', 'eq', 'outputs', 'playback'] },
     { id: 'appearance', label: 'Appearance', sections: ['display', 'theme'] },
-    { id: 'library', label: 'Library & Storage', sections: ['library', 'downloads', 'cache', 'history'] },
-    { id: 'connections', label: 'Connections', sections: ['scrobble', 'links'] },
-    { id: 'system', label: 'System', sections: ['engine', 'startup', 'shortcuts', 'privacy', 'backup', 'data'] },
+    { id: 'library', label: 'Library & Downloads', sections: ['library', 'downloads', 'cache', 'history', 'scrobble'] },
+    { id: 'links', label: 'Links', sections: ['links'] },
+    { id: 'system', label: 'System and Data', sections: ['identity', 'privacy', 'backup', 'data'] },
 ];
 
 const FALLBACK_TAB = 'system';
@@ -42,14 +42,15 @@ export function pickTab(pages, wanted) {
 // stays as short as that page. Arrow keys move between tabs.
 export function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
     // A segmented control, as macOS draws one: a rounded group on a faint well, the selected segment filled with the accent.
+    // The sticky bar behind it is transparent (no banner across the dialog); only the group itself has a backing.
     const bar = doc.createElement('div');
     bar.setAttribute('role', 'tablist');
     bar.style.cssText = FF + 'position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;' +
-        'padding:10px 32px;background:rgba(18,18,20,0.72);backdrop-filter:blur(24px) saturate(1.6);' +
-        '-webkit-backdrop-filter:blur(24px) saturate(1.6);border-bottom:0.5px solid rgba(255,255,255,0.08);';
+        'padding:10px 32px;pointer-events:none;';
     const group = doc.createElement('div');
     group.style.cssText = 'display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;' +
-        'background:rgba(255,255,255,0.08);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.08);scrollbar-width:none;';
+        'pointer-events:auto;background:rgba(48,48,54,0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);' +
+        'box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.1);scrollbar-width:none;';
     bar.appendChild(group);
     const pane = doc.createElement('div');
     pane.setAttribute('role', 'tabpanel');
