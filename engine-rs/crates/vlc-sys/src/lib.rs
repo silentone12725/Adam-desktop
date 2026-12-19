@@ -9,6 +9,37 @@ use std::sync::Arc;
 
 type Handle = *mut c_void;
 
+/// `libvlc_media_stats_t`, the field order of libvlc 3.
+#[repr(C)]
+#[derive(Default)]
+struct MediaStats {
+    read_bytes: c_int,
+    input_bitrate: f32,
+    demux_read_bytes: c_int,
+    demux_bitrate: f32,
+    demux_corrupted: c_int,
+    demux_discontinuity: c_int,
+    decoded_video: c_int,
+    decoded_audio: c_int,
+    displayed_pictures: c_int,
+    lost_pictures: c_int,
+    played_abuffers: c_int,
+    lost_abuffers: c_int,
+    sent_packets: c_int,
+    sent_bytes: c_int,
+    send_bitrate: f32,
+}
+
+/// What libvlc counts about the audio of the loaded media.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AudioStats {
+    /// Audio blocks the decoder produced.
+    pub decoded: i64,
+    /// Audio blocks the output played. Flat while `decoded` rises means the sound is being thrown away.
+    pub played: i64,
+    pub lost: i64,
+}
+
 type OpenCb = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut u64) -> c_int;
 type ReadCb = unsafe extern "C" fn(*mut c_void, *mut u8, usize) -> isize;
 type SeekCb = unsafe extern "C" fn(*mut c_void, u64) -> c_int;
@@ -31,6 +62,8 @@ struct Symbols {
     mp_set_pause: unsafe extern "C" fn(Handle, c_int),
     mp_get_state: unsafe extern "C" fn(Handle) -> c_int,
     mp_get_time: unsafe extern "C" fn(Handle) -> i64,
+    mp_get_media: unsafe extern "C" fn(Handle) -> Handle,
+    media_get_stats: unsafe extern "C" fn(Handle, *mut MediaStats) -> c_int,
     mp_set_time: unsafe extern "C" fn(Handle, i64),
     mp_get_length: unsafe extern "C" fn(Handle) -> i64,
     audio_get_volume: unsafe extern "C" fn(Handle) -> c_int,
@@ -257,6 +290,8 @@ impl Lib {
             mp_set_pause: sym!(b"libvlc_media_player_set_pause"),
             mp_get_state: sym!(b"libvlc_media_player_get_state"),
             mp_get_time: sym!(b"libvlc_media_player_get_time"),
+            mp_get_media: sym!(b"libvlc_media_player_get_media"),
+            media_get_stats: sym!(b"libvlc_media_get_stats"),
             mp_set_time: sym!(b"libvlc_media_player_set_time"),
             mp_get_length: sym!(b"libvlc_media_player_get_length"),
             audio_get_volume: sym!(b"libvlc_audio_get_volume"),
@@ -403,6 +438,25 @@ impl MediaPlayer {
     pub fn time(&self) -> i64 {
         // SAFETY: valid player.
         unsafe { (self.lib.sym.mp_get_time)(self.ptr) }
+    }
+
+    /// The decoded, played and lost audio block counts of the loaded media, or `None` with no media or no stats.
+    pub fn audio_stats(&self) -> Option<AudioStats> {
+        // SAFETY: valid player; the media is released after use, as `get_media` hands out a reference.
+        unsafe {
+            let media = (self.lib.sym.mp_get_media)(self.ptr);
+            if media.is_null() {
+                return None;
+            }
+            let mut st = MediaStats::default();
+            let ok = (self.lib.sym.media_get_stats)(media, &mut st);
+            (self.lib.sym.media_release)(media);
+            (ok != 0).then_some(AudioStats {
+                decoded: i64::from(st.decoded_audio),
+                played: i64::from(st.played_abuffers),
+                lost: i64::from(st.lost_abuffers),
+            })
+        }
     }
 
     pub fn set_time(&self, ms: i64) {

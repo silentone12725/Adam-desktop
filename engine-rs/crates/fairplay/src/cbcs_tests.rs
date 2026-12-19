@@ -173,6 +173,17 @@ impl HttpStream for FileHttp {
     }
 }
 
+fn unchecked_seekable(mut s: CbcsSeekableSource) -> CbcsSeekableSource {
+    s.frame_check = false;
+    s
+}
+
+/// The fixtures hold random bytes where ALAC frames would be, so the noise check would refuse all of them.
+fn unchecked(mut s: CbcsSource) -> CbcsSource {
+    s.frame_check = false;
+    s
+}
+
 fn env(svc: &Arc<Service>, file: Vec<u8>) -> CbcsEnv {
     CbcsEnv {
         dialer: Arc::new(ServiceDialer(svc.clone())),
@@ -205,13 +216,13 @@ fn streams_decrypt_and_seek_byte_for_byte_like_go() {
         let (ctx, _cancel) = Context::background().with_timeout(Duration::from_secs(60));
         let mut out = Vec::new();
         let r = if mode == "full" {
-            cbcs_source(
+            unchecked(cbcs_source(
                 env(&svc, file),
                 TEST_ADAM_ID,
                 "http://fixture/track.m4a",
                 &keys,
                 duration_ms,
-            )
+            ))
             .stream(&ctx, &mut out)
         } else {
             let media = CbcsMedia {
@@ -225,7 +236,7 @@ fn streams_decrypt_and_seek_byte_for_byte_like_go() {
                     .map(|v| v.as_f64().unwrap())
                     .collect(),
             };
-            let seekable = cbcs_seekable_source(env(&svc, file), TEST_ADAM_ID, &media, duration_ms);
+            let seekable = unchecked_seekable(cbcs_seekable_source(env(&svc, file), TEST_ADAM_ID, &media, duration_ms));
             let (src, actual) = seekable.source_from(c["start_sec"].as_f64().unwrap());
             assert_eq!(
                 actual,
@@ -715,13 +726,39 @@ mod resume {
     }
 
     fn source(f: &Fixture, svc: &Arc<Service>) -> CbcsSource {
-        cbcs_source(
+        unchecked(cbcs_source(
             env(svc, f.file.clone()),
             TEST_ADAM_ID,
             "http://fixture/track.m4a?token=abc",
             &f.keys,
             f.duration_ms,
-        )
+        ))
+    }
+
+    #[test]
+    fn noise_instead_of_alac_is_refused_not_written() {
+        // The fixtures hold random bytes where ALAC frames would be. A fragment too short to judge passes, so not every
+        // fixture is refused, but those with enough samples must be, and nothing of a refused stream is kept.
+        let mut refused = 0;
+        for f in fixtures() {
+            let svc = service(&f, 0);
+            let checked = cbcs_source(
+                env(&svc, f.file.clone()),
+                TEST_ADAM_ID,
+                "http://fixture/track.m4a?token=abc",
+                &f.keys,
+                f.duration_ms,
+            );
+            let (ctx, cancel) = Context::background().with_cancel();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                cancel.cancel();
+            });
+            if checked.stream(&ctx, &mut Vec::new()).is_err() {
+                refused += 1;
+            }
+        }
+        assert!(refused > 0, "no fixture of random bytes was refused");
     }
 
     fn ctx() -> Context {

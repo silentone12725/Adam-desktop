@@ -493,6 +493,8 @@ pub struct CbcsSource {
     skip: bool,
     start_frag: usize,
     start_key: String,
+    /// Refuse decrypted noise. Off only in tests whose fixtures carry random bytes instead of ALAC frames.
+    pub(crate) frame_check: bool,
 }
 
 /// `CBCSSource`: production uses [`CbcsSeekableSource`]; tests use this to exercise the same streaming loop.
@@ -507,6 +509,7 @@ pub fn cbcs_source(env: CbcsEnv, adam_id: &str, file_url: &str, key_uris: &[Stri
         skip: false,
         start_frag: 0,
         start_key: String::new(),
+        frame_check: true,
     }
 }
 
@@ -719,6 +722,13 @@ impl CbcsSource {
         if let Err(e) = alac::sanitize_init(Some(&mut init)) {
             eprintln!("{label}: warning: sanitize init: {e}");
         }
+        // Refuse noise: a key context that decrypts "successfully" to the wrong bytes must fail the fragment, not reach
+        // the cache.
+        let frame_check = if self.frame_check {
+            alac::DecryptOptions::frame_check(alac::init_channel_count(&init))
+        } else {
+            alac::DecryptOptions::default()
+        };
         patch_moov_duration(&mut init, self.duration_ms);
         let mut bytes = Vec::new();
         init.encode(&mut bytes)
@@ -778,7 +788,7 @@ impl CbcsSource {
 
             // Snapshot the data before the in-place decrypt, to restore it if the connection fails.
             let backup = frag.mdat().map(|m| m.data.clone()).unwrap_or_default();
-            if let Err(e) = alac::decrypt_fragment(&mut frag, &tracks, dc.rw()) {
+            if let Err(e) = alac::decrypt_fragment_with(&mut frag, &tracks, dc.rw(), frame_check) {
                 eprintln!("{label}: decrypt fragment {i} failed ({e}), reconnecting DRM socket…");
                 if let Some(old) = dc.conn.take() {
                     old.close();
@@ -800,7 +810,7 @@ impl CbcsSource {
                 send_key_handshake(dc.rw(), &self.adam_id, &key)
                     .map_err(|e| err(format!("key after reconnect {i}"), e))?;
                 armed = key;
-                if let Err(e2) = alac::decrypt_fragment(&mut frag, &tracks, dc.rw()) {
+                if let Err(e2) = alac::decrypt_fragment_with(&mut frag, &tracks, dc.rw(), frame_check) {
                     return Err(err(format!("decrypt fragment {i} after reconnect"), anyhow!("{e2}")));
                 }
                 eprintln!("{label}: fragment {i} decrypted after reconnect");
@@ -879,6 +889,8 @@ pub struct CbcsSeekableSource {
     adam_id: String,
     media: CbcsMedia,
     duration_ms: i64,
+    /// As on [`CbcsSource`].
+    pub(crate) frame_check: bool,
 }
 
 pub fn cbcs_seekable_source(env: CbcsEnv, adam_id: &str, media: &CbcsMedia, duration_ms: i64) -> CbcsSeekableSource {
@@ -887,6 +899,7 @@ pub fn cbcs_seekable_source(env: CbcsEnv, adam_id: &str, media: &CbcsMedia, dura
         adam_id: adam_id.to_owned(),
         media: media.clone(),
         duration_ms,
+        frame_check: true,
     }
 }
 
@@ -901,6 +914,7 @@ impl CbcsSeekableSource {
             skip: false,
             start_frag: 0,
             start_key: String::new(),
+            frame_check: self.frame_check,
         }
     }
 }

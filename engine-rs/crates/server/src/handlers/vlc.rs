@@ -243,15 +243,18 @@ fn time(e: &Arc<Engine>, _: &Request) -> Response {
     let Some(p) = &e.vlc else { return no_vlc() };
     let (pos_ms, length_ms, state) = p.time();
     let (volume, muted) = p.volume();
-    Response::json(
-        200,
-        &json!({
-            "posMs": pos_ms, "lengthMs": length_ms, "state": state,
-            "volume": volume, "muted": muted,
-            // eof: the source ended cleanly, so an "ended" state is the real end of the data, not a failed read.
-            "eof": p.source_ended(),
-        }),
-    )
+    let mut resp = json!({
+        "posMs": pos_ms, "lengthMs": length_ms, "state": state,
+        "volume": volume, "muted": muted,
+        // eof: the source ended cleanly, so an "ended" state is the real end of the data, not a failed read.
+        "eof": p.source_ended(),
+    });
+    // audioPlayed: audio blocks libvlc's output has played. It stands still while posMs advances when the stream decodes
+    // to noise, so the page can tell a silent track from a playing one.
+    if let Some((_, played, _)) = p.audio_stats() {
+        resp["audioPlayed"] = json!(played);
+    }
+    Response::json(200, &resp)
 }
 
 fn seek(e: &Arc<Engine>, r: &Request) -> Response {
@@ -375,6 +378,12 @@ pub(crate) fn open_vlc_source(
         if let Some(f) = dc.get(asset_id, codec) {
             let size = f.metadata()?.len() as i64;
             let path = dc.path(asset_id, codec);
+            if !cached_alac_playable(&f, path.as_deref(), asset_id, codec) {
+                // Noise decrypts "fine" and plays as silence; drop it so the next pass downloads it again.
+                drop(f);
+                dc.remove(asset_id, codec);
+                continue;
+            }
             return Ok(Some(Box::new(FileSource {
                 file: Mutex::new(f),
                 size,
@@ -395,6 +404,47 @@ pub(crate) fn open_vlc_source(
     }
     // A non-streaming precache holds the key; the HTTP endpoint streams uncached.
     Ok(None)
+}
+
+/// The cache files (path, size, modification time) that already passed the audio check, so a replay does not read the
+/// whole file again.
+static CHECKED_ALAC: Mutex<Option<std::collections::HashSet<String>>> = Mutex::new(None);
+
+/// Whether a committed ALAC cache file holds real audio. A file that cannot be read as fragments is kept: only a
+/// positive finding of noise condemns it.
+fn cached_alac_playable(f: &File, path: Option<&std::path::Path>, asset_id: &str, codec: &str) -> bool {
+    if !codec.starts_with("alac") {
+        return true;
+    }
+    let (Some(path), Ok(meta)) = (path, f.metadata()) else {
+        return true;
+    };
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    let key = format!("{}|{}|{mtime}", path.display(), meta.len());
+    if CHECKED_ALAC
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(&key))
+    {
+        return true;
+    }
+    // A second handle: the source reads the first from the start and its position must not move.
+    let Ok(scan) = File::open(path) else { return true };
+    if let Some(why) = bad_apple_fairplay::cached_alac_noise(scan) {
+        eprintln!("[vlc] cached ALAC asset {asset_id} failed the audio check ({why}); downloading it again");
+        return false;
+    }
+    CHECKED_ALAC
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(key);
+    true
 }
 
 /// A committed cache file as a [`Source`]. Reads never block, so `abort` is a no-op.
@@ -478,6 +528,66 @@ impl Source for StreamSource {
 mod tests {
     use super::*;
     use crate::app::{App, test_request};
+
+    /// A decrypted fMP4 of 20 samples whose first byte is `first`: 0x20 is a channel pair tag, 0xe0 is not ALAC.
+    fn cache_file(dir: &std::path::Path, first: u8) -> (File, PathBuf) {
+        use bad_apple_mp4::{AudioSampleEntry, Box, Fragment, InitSegment, Sample};
+        let mut init = InitSegment::create_empty();
+        init.add_empty_track(44100, "audio", "und");
+        init.moov_mut()
+            .unwrap()
+            .traks_mut()
+            .next()
+            .unwrap()
+            .mdia_mut()
+            .unwrap()
+            .minf_mut()
+            .unwrap()
+            .stbl_mut()
+            .unwrap()
+            .stsd_mut()
+            .unwrap()
+            .add_child(Box::Audio(AudioSampleEntry::create("alac", 2, 16, 44100, None)));
+        let mut bytes = init.encode_to_vec().unwrap();
+        let mut frag = Fragment::create(1, 1);
+        for _ in 0..20 {
+            let mut data = vec![0u8; 64];
+            data[0] = first;
+            frag.add_full_sample(
+                Sample {
+                    dur: 4096,
+                    size: 64,
+                    ..Default::default()
+                },
+                0,
+                &data,
+            );
+        }
+        bytes.extend(frag.encode_to_vec().unwrap());
+        let path = dir.join("1-alac.m4a");
+        std::fs::write(&path, bytes).unwrap();
+        (File::open(&path).unwrap(), path)
+    }
+
+    #[test]
+    fn a_cached_file_of_noise_is_refused_and_a_good_one_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let (good, gp) = cache_file(dir.path(), 0x20);
+        assert!(cached_alac_playable(&good, Some(&gp), "1", "alac"));
+        let dir2 = tempfile::tempdir().unwrap();
+        let (bad, bp) = cache_file(dir2.path(), 0xe0);
+        assert!(
+            !cached_alac_playable(&bad, Some(&bp), "2", "alac"),
+            "noise was accepted"
+        );
+        assert!(
+            !cached_alac_playable(&bad, Some(&bp), "2", "alac"),
+            "a refused file was remembered as good"
+        );
+        // Only lossless entries are judged, and a file with no known path is never condemned.
+        assert!(cached_alac_playable(&bad, Some(&bp), "2", "aac"));
+        assert!(cached_alac_playable(&bad, None, "2", "alac"));
+    }
 
     fn call(e: Engine, method: &str, path: &str, body: &str) -> Response {
         let e = Arc::new(e);

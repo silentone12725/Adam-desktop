@@ -250,6 +250,14 @@ impl Player {
         }
     }
 
+    /// `AudioStats`: the decoded, played and lost audio blocks libvlc counted for the loaded media. The played count
+    /// stands still while the clock runs when the decoder is fed noise, which is how silent playback is told from
+    /// real playback. `None` with nothing loaded.
+    pub fn audio_stats(&self) -> Option<(i64, i64, i64)> {
+        let g = self.lock();
+        g.mp.as_ref()?.audio_stats().map(|s| (s.decoded, s.played, s.lost))
+    }
+
     /// `SourceEnded`: whether the attached source delivered all its data and ended cleanly, as opposed to failing or being
     /// aborted. libvlc reaching its end while this is false means the read failed, not that the track ended.
     pub fn source_ended(&self) -> bool {

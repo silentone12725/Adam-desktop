@@ -131,6 +131,8 @@ pub enum DecryptError {
     Io(io::Error),
     Mp4(Error),
     Msg(String),
+    /// The decrypted samples are not ALAC: the key context decrypted to noise.
+    Implausible(String),
 }
 
 impl std::fmt::Display for DecryptError {
@@ -139,6 +141,7 @@ impl std::fmt::Display for DecryptError {
             DecryptError::Io(e) => e.fmt(f),
             DecryptError::Mp4(e) => e.fmt(f),
             DecryptError::Msg(m) => f.write_str(m),
+            DecryptError::Implausible(m) => write!(f, "decrypted audio is not valid ALAC: {m}"),
         }
     }
 }
@@ -299,6 +302,17 @@ pub fn decrypt_fragment(
     tracks: &HashMap<u32, DecryptTrackInfo>,
     conn: &mut impl Conn,
 ) -> Result<(), DecryptError> {
+    decrypt_fragment_with(frag, tracks, conn, DecryptOptions::default())
+}
+
+/// [`decrypt_fragment`] with options: with `check_frames` the decrypted samples must look like ALAC, or the fragment
+/// fails with [`DecryptError::Implausible`] before anything is stripped from it.
+pub fn decrypt_fragment_with(
+    frag: &mut Fragment,
+    tracks: &HashMap<u32, DecryptTrackInfo>,
+    conn: &mut impl Conn,
+    opts: DecryptOptions,
+) -> Result<(), DecryptError> {
     let Some(n_trafs) = frag.moof().map(|m| m.trafs().count()) else {
         return dmsg("fragment has no moof");
     };
@@ -350,13 +364,11 @@ pub fn decrypt_fragment(
         let mdat = frag
             .mdat_mut()
             .ok_or_else(|| DecryptError::Msg("fragment has no mdat".into()))?;
-        decrypt_ranges(
-            mdat,
-            &samples.iter().map(|s| s.data.clone()).collect::<Vec<_>>(),
-            conn,
-            tenc,
-            &sub_samples,
-        )?;
+        let ranges: Vec<std::ops::Range<usize>> = samples.iter().map(|s| s.data.clone()).collect();
+        decrypt_ranges(mdat, &ranges, conn, tenc, &sub_samples)?;
+        if opts.check_frames {
+            check_alac_frames(&mdat.data, &ranges, &sub_samples)?;
+        }
         bytes_removed += frag
             .moof_mut()
             .and_then(|m| m.trafs_mut().nth(i))
@@ -491,6 +503,10 @@ pub fn transform_init(init: &mut InitSegment) -> (HashMap<u32, DecryptTrackInfo>
     }
     (tracks, None)
 }
+
+mod framecheck;
+use framecheck::check_alac_frames;
+pub use framecheck::{DecryptOptions, init_channel_count, scan_decrypted};
 
 #[cfg(test)]
 mod tests;

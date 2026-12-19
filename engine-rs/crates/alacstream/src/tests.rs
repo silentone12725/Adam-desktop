@@ -1226,3 +1226,67 @@ fn local_key_decryption_agrees_with_go() {
         bad.iter().take(10).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+// ── the frame check: FairPlay "succeeds" with the wrong key ─────────────────────────────────
+
+/// Encrypts whole samples (ALAC's 0:0 pattern) under `key`, the way `encrypt` does under the key the service uses.
+fn encrypt_under(key: [u8; 16], sample: &[u8]) -> Vec<u8> {
+    let mut enc = sample.to_vec();
+    let mut cipher = cbc::Encryptor::<Aes128>::new(&key.into(), &SAMPLE_IV.into());
+    let whole = enc.len() & !15;
+    for block in enc[..whole].as_chunks_mut::<16>().0 {
+        cipher.encrypt_block_mut(GenericArray::from_mut_slice(block));
+    }
+    enc
+}
+
+/// Twelve ALAC-looking samples (each starts with the channel pair tag), encrypted under `key`, as one `mdat`.
+fn alac_mdat_under(key: [u8; 16]) -> (bad_apple_mp4::Mdat, Vec<std::ops::Range<usize>>, Vec<Vec<u8>>) {
+    let plain: Vec<Vec<u8>> = (0..12)
+        .map(|i| {
+            let mut s = random_bytes(200 + i * 7, i as u64 + 1);
+            s[0] = 0x20 | (s[0] & 0x1f);
+            s
+        })
+        .collect();
+    let (mut data, mut ranges) = (Vec::new(), Vec::new());
+    for s in &plain {
+        let start = data.len();
+        data.extend(encrypt_under(key, s));
+        ranges.push(start..data.len());
+    }
+    let mdat = bad_apple_mp4::Mdat {
+        start_pos: 0,
+        go_cap: data.len(),
+        data,
+        large_size: false,
+        lazy_data_size: 0,
+    };
+    (mdat, ranges, plain)
+}
+
+#[test]
+fn the_right_key_gives_back_audio_the_check_accepts() {
+    let (mut mdat, ranges, plain) = alac_mdat_under(SAMPLE_KEY);
+    decrypt_ranges(&mut mdat, &ranges, &mut PipeDecryptor::new(), &tenc(0, 0), &[]).unwrap();
+    for (r, p) in ranges.iter().zip(&plain) {
+        assert_eq!(&mdat.data[r.clone()], p.as_slice());
+    }
+    check_alac_frames(&mdat.data, &ranges, &[]).unwrap();
+}
+
+#[test]
+fn a_wrong_key_decrypts_without_error_to_noise_the_check_refuses() {
+    let (mut mdat, ranges, plain) = alac_mdat_under([0x77; 16]);
+    // The key service answers every packet, so nothing reports a failure: this is the silent case.
+    decrypt_ranges(&mut mdat, &ranges, &mut PipeDecryptor::new(), &tenc(0, 0), &[]).unwrap();
+    assert_ne!(
+        &mdat.data[ranges[0].clone()],
+        plain[0].as_slice(),
+        "the wrong key must not give the audio back"
+    );
+    match check_alac_frames(&mdat.data, &ranges, &[]) {
+        Err(DecryptError::Implausible(_)) => {}
+        other => panic!("expected the noise to be refused, got {other:?}"),
+    }
+}
