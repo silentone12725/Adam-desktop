@@ -31,6 +31,7 @@ import { installTransportControls } from './engine/transport-controls.js';
 import { playbackMode, leaveLossless } from './engine/handoff.js';
 import { PLAY_STATE, isLegalPlayTransition } from './engine/playstate.js';
 import { classifyVlcEnd } from './engine/vlc-end.js';
+import { createSilenceWatch } from './engine/silent-playback.js';
 import { avSyncAction } from './engine/av-sync.js';
 import { actualDurationSec, lengthDiffers, lengthAfterOverrun } from './engine/track-end.js';
 import { createAccountSheet } from './engine/account-sheet.js';
@@ -4067,12 +4068,18 @@ async function _vlcPollTick(mkAudio, mySession, generation = _vlcPollGeneration)
         if (!r.ok) throw new Error(`VLC status: HTTP ${r.status}`);
         if (_sessionId !== mySession || generation !== _vlcPollGeneration) return;
         _vlcErrCount = 0;
-        const { posMs, lengthMs, state, volume, muted, eof } = await r.json();
+        const { posMs, lengthMs, state, volume, muted, eof, audioPlayed } = await r.json();
         if (_sessionId !== mySession || generation !== _vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return; // stale after command/skip
         _vlcSyncVolume?.(volume, muted);
         _vlcSourceEof = eof === true;
         _vlcHandleLength(lengthMs);
         _vlcUpdatePosition(posMs, state, mkAudio);
+        // VLC keeps saying "playing" while it decodes nothing: treat the stall as a failed read and reload from here.
+        if (!_vlcSeekFrozen && _vlcSilence.observe({ state, posMs, played: audioPlayed })) {
+            console.warn(`[Adam VLC] playing but silent at ${posMs}ms (no audio buffers played) — reloading`);
+            _vlcHandleEnded(Math.max(posMs, _vlcPosMs), mkAudio, 'error');
+            return;
+        }
         if (state === _vlcPrevState) return;
         const prev = _vlcPrevState;
         _vlcPrevState = state;
@@ -4092,8 +4099,11 @@ async function _vlcPollTick(mkAudio, mySession, generation = _vlcPollGeneration)
     }
 }
 
+const _vlcSilence = createSilenceWatch();
+
 function startVLCPoll(mkAudio) {
     stopVLCPoll();
+    _vlcSilence.reset();
     _vlcPrevState = null;
     _vlcErrCount  = 0;
     _vlcTickCount = 0;

@@ -349,7 +349,11 @@ func cbcsDecryptSamples(samples []mp4.FullSample, conn *bufio.ReadWriter,
 	return nil
 }
 
-func DecryptFragment(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo, conn *bufio.ReadWriter) error {
+func DecryptFragment(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo, conn *bufio.ReadWriter, opts ...DecryptOption) error {
+	var cfg decryptConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	moof := frag.Moof
 	var bytesRemoved uint64 = 0
 
@@ -408,6 +412,11 @@ func DecryptFragment(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo,
 		err = cbcsDecryptSamples(samples, conn, ti.Sinf.Schi.Tenc, senc)
 		if err != nil {
 			return err
+		}
+		if cfg.checkFrames {
+			if err := checkALACFrames(samples, senc); err != nil {
+				return err
+			}
 		}
 
 		bytesRemoved += traf.RemoveEncryptionBoxes()

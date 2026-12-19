@@ -231,6 +231,27 @@ func (p *Player) Time() (posMs, lengthMs int64, state string) {
 	return
 }
 
+// AudioStats returns libvlc's counters for the loaded media: audio blocks decoded, played and lost. ok is false when
+// nothing is loaded or libvlc has no statistics. A position that advances while decoded does not is playback with no
+// sound: the decoder is failing and the clock keeps running regardless.
+func (p *Player) AudioStats() (decoded, played, lost int64, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.mp == nil {
+		return 0, 0, 0, false
+	}
+	media := C.libvlc_media_player_get_media(p.mp)
+	if media == nil {
+		return 0, 0, 0, false
+	}
+	defer C.libvlc_media_release(media)
+	var st C.libvlc_media_stats_t
+	if C.libvlc_media_get_stats(media, &st) == 0 {
+		return 0, 0, 0, false
+	}
+	return int64(st.i_decoded_audio), int64(st.i_played_abuffers), int64(st.i_lost_abuffers), true
+}
+
 // SourceEnded reports whether the attached source delivered all of its data and ended cleanly, as opposed to failing or
 // being aborted. libvlc reaching its end while this is false means the read failed, not that the track ended.
 func (p *Player) SourceEnded() bool {
