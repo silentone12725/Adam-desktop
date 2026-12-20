@@ -59,6 +59,9 @@ export const ACRYLIC_CSS = `
 #_adamAcrylicDrag { position: fixed; top: 0; left: 0; width: 100%;
     height: ${ACRYLIC_TITLEBAR_HEIGHT}px; -webkit-app-region: drag; z-index: 2147483000; }
 #_adamAcrylicTint { background: var(--adam-acrylic-tint); }
+/* The strip above is hit-tested natively, so a control inside it never receives the click. Apple's lyrics
+   full-screen close button sits at top: 20px; move it just below the strip. */
+html:has(#_adamAcrylicDrag) [data-testid="lyrics-fullscreen-modal-close-button"] { top: ${ACRYLIC_TITLEBAR_HEIGHT + 8}px !important; }
 html[data-adam-acrylic-material="none"] #_adamAcrylicLum { opacity: 1 !important; }
 body[data-adam-mode="accent"] #_adamAcrylicLum, body[data-adam-mode="accent"] #_adamAcrylicTint,
 body[data-adam-mode="custom"] #_adamAcrylicLum, body[data-adam-mode="custom"] #_adamAcrylicTint { display: none !important; }
