@@ -547,6 +547,33 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
         .child(pic)
 }
 
+/// A row that scrolls sideways only for a gesture that is mostly sideways (or shift + wheel). A vertical gesture,
+/// even one with a little sideways drift, passes through and scrolls the page.
+fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx: &mut Context<App>) -> Stateful<Div> {
+    let offset = app.rows.get(&key).copied().unwrap_or(0.);
+    let viewport = (app.view_w - 320.).max(300.);
+    let max = (n as f32 * (item_w + gap) - gap - viewport + 36.).max(0.);
+    let k = key.clone();
+    div()
+        .id(SharedString::from(key))
+        .w_full()
+        .overflow_hidden()
+        .on_scroll_wheel(cx.listener(move |app, e: &gpui::ScrollWheelEvent, window, cx| {
+            let d = e.delta.pixel_delta(window.line_height());
+            let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
+            if e.modifiers.shift && dx == 0. {
+                dx = dy;
+            } else if dx.abs() <= dy.abs() * 2. || dx.abs() < 0.5 {
+                return;
+            }
+            let now = app.rows.get(&k).copied().unwrap_or(0.);
+            app.rows.insert(k.clone(), (now + dx).clamp(-max, 0.));
+            cx.stop_propagation();
+            cx.notify();
+        }))
+        .child(inner.ml(px(offset)))
+}
+
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
     let library = matches!(app.source, Source::LibraryHome);
     let mut block = div().flex().flex_col().gap(px(14.)).w_full();
@@ -607,14 +634,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             block.child(row)
         }
         SectionKind::Hero => {
-            let mut row = div()
-                .id(("hero", index))
-                .flex()
-                .flex_row()
-                .gap(px(20.))
-                .overflow_x_scroll()
-                .restrict_scroll_to_axis()
-                .pr(px(36.));
+            let mut row = div().flex().flex_row().gap(px(20.)).pr(px(36.));
             match s.display.as_deref() {
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
@@ -643,18 +663,16 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     }
                 }
             }
-            block.child(row)
+            let w = if s.display.as_deref() == Some("MusicNotesHeroShelf") {
+                240.
+            } else {
+                475.
+            };
+            block.child(hrow(app, format!("hero{index}"), s.items.len(), w, 20., row, cx))
         }
         _ if !library && s.items.iter().take(4).all(|i| i.kind == "songs") => {
             // Songs as columns of two rows, scrolling sideways, as the web player lays out "Best New Songs".
-            let mut row = div()
-                .id(("songs", index))
-                .flex()
-                .flex_row()
-                .gap(px(24.))
-                .overflow_x_scroll()
-                .restrict_scroll_to_axis()
-                .pr(px(36.));
+            let mut row = div().flex().flex_row().gap(px(24.)).pr(px(36.));
             for pair in s.items.chunks(2).take(10) {
                 let mut colm = div().w(px(330.)).flex_none().flex().flex_col();
                 for i in pair {
@@ -662,17 +680,18 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 }
                 row = row.child(colm);
             }
-            block.child(row)
+            block.child(hrow(
+                app,
+                format!("songs{index}"),
+                s.items.len().div_ceil(2).min(10),
+                330.,
+                24.,
+                row,
+                cx,
+            ))
         }
         _ => {
-            let mut row = div()
-                .id(("shelf", index))
-                .flex()
-                .flex_row()
-                .gap(px(26.))
-                .overflow_x_scroll()
-                .restrict_scroll_to_axis()
-                .pr(px(36.));
+            let mut row = div().flex().flex_row().gap(px(26.)).pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
                 let t = tile(loaded, i);
                 row = row.child(match opens(i) {
@@ -684,7 +703,20 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     None => t.into_any_element(),
                 });
             }
-            block.child(row)
+            let w = if s.items.first().is_some_and(|i| i.kind.ends_with("videos")) {
+                240.
+            } else {
+                160.
+            };
+            block.child(hrow(
+                app,
+                format!("shelf{index}"),
+                s.items.len().min(30),
+                w,
+                26.,
+                row,
+                cx,
+            ))
         }
     }
 }
@@ -1224,6 +1256,7 @@ impl App {
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
         let width = f32::from(window.viewport_size().width);
+        self.view_w = width;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - if show_side { 213. } else { 0. };
         let top = if searching {
@@ -1479,13 +1512,7 @@ impl App {
                         .child(sec.title.clone().unwrap_or_default())
                         .child(icon("chev", 14., white(0.5))),
                 );
-                let mut row = div()
-                    .id(("art-shelf", n))
-                    .flex()
-                    .flex_row()
-                    .gap(px(26.))
-                    .overflow_x_scroll()
-                    .restrict_scroll_to_axis();
+                let mut row = div().flex().flex_row().gap(px(26.));
                 for (k, i) in sec.items.iter().take(20).enumerate() {
                     let t = tile(l, i);
                     row = row.child(match opens(i) {
@@ -1497,7 +1524,8 @@ impl App {
                         None => t.into_any_element(),
                     });
                 }
-                sh = sh.child(row);
+                let count = sec.items.len().min(20);
+                sh = sh.child(hrow(self, format!("art-shelf{n}"), count, 160., 26., row, cx));
                 col = col.child(sh);
             }
         }

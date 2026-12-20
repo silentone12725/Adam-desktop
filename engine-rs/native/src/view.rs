@@ -58,6 +58,9 @@ pub struct App {
     motion: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
     frame: usize,
     ticking: bool,
+    /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
+    rows: std::collections::HashMap<String, f32>,
+    view_w: f32,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -99,6 +102,8 @@ impl App {
             motion: Default::default(),
             frame: 0,
             ticking: false,
+            rows: Default::default(),
+            view_w: 1200.,
         };
         app.fetch(source, cx);
         if signed_in {
