@@ -68,6 +68,13 @@ test('the drag strip is the title-bar height and a Chromium drag region', () => 
     assert.match(ACRYLIC_CSS, new RegExp(`#_adamAcrylicDrag \\{[^}]*height: ${ACRYLIC_TITLEBAR_HEIGHT}px[^}]*-webkit-app-region: drag`));
 });
 
+test('Apple\'s lyrics close button is moved below the native drag strip', () => {
+    const m = ACRYLIC_CSS.match(/lyrics-fullscreen-modal-close-button"\] \{ top: (\d+)px !important/);
+    assert.ok(m, 'rule present');
+    assert.ok(Number(m[1]) >= ACRYLIC_TITLEBAR_HEIGHT, 'clears the strip');
+    assert.match(ACRYLIC_CSS, /html:has\(#_adamAcrylicDrag\) \[data-testid="lyrics-fullscreen-modal-close-button"\]/);
+});
+
 function fakeDom() {
     const byId = new Map(), bodyOrder = [], appended = [], props = {}, attrs = {};
     const document = {
