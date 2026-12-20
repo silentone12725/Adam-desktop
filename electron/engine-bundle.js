@@ -6079,6 +6079,7 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!sr) return;
       _npBadge = document.createElement("div");
       _npBadge.id = "adam-np-badge";
+      _npBadgeLast = "";
       _npBadge.style.cssText = "display:none;align-items:center;gap:5px;padding:3.5px 7px;border-radius:5px;font-size:11px;font-weight:500;letter-spacing:0em;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.65);background:rgb(var(--adam-ink,255 255 255) / 0.08);transition:opacity 0.12s;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;";
       _npBadge.addEventListener("click", (e) => {
         e.stopPropagation();
