@@ -75,6 +75,10 @@ pub struct App {
     now: Option<Now>,
     /// Bumped for every track started, so an old poll loop stops.
     play_gen: usize,
+    /// The page's scroll position, and the glide left after the wheel stops (px per frame).
+    page_scroll: gpui::ScrollHandle,
+    scroll_vel: f32,
+    gliding: bool,
 }
 
 /// What the player bar shows.
@@ -148,6 +152,9 @@ impl App {
             menu_sub: false,
             now: None,
             play_gen: 0,
+            page_scroll: gpui::ScrollHandle::new(),
+            scroll_vel: 0.,
+            gliding: false,
         };
         app.fetch(source, cx);
         if signed_in {
@@ -736,6 +743,46 @@ impl App {
                     })
                     .unwrap_or(false);
                 if !alive {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Adds the wheel's push to the glide and keeps it running: it fades by a twelfth a frame, so a flick coasts
+    /// about a second and a single notch only a little.
+    fn glide(&mut self, push: f32, cx: &mut Context<Self>) {
+        self.scroll_vel = (self.scroll_vel + push * 0.1).clamp(-22., 22.);
+        if self.gliding {
+            return;
+        }
+        self.gliding = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let go = this
+                    .update(cx, |app, cx| {
+                        app.scroll_vel *= 0.92;
+                        if app.scroll_vel.abs() < 0.4 {
+                            app.scroll_vel = 0.;
+                            app.gliding = false;
+                            return false;
+                        }
+                        let off = app.page_scroll.offset();
+                        let max = app.page_scroll.max_offset().y;
+                        let y = (off.y + px(app.scroll_vel)).clamp(-max, px(0.));
+                        if y == off.y {
+                            app.scroll_vel = 0.;
+                            app.gliding = false;
+                            return false;
+                        }
+                        app.page_scroll.set_offset(gpui::point(off.x, y));
+                        cx.notify();
+                        true
+                    })
+                    .unwrap_or(false);
+                if !go {
                     return;
                 }
             }
