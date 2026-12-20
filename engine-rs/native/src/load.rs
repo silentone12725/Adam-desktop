@@ -136,6 +136,37 @@ pub struct Loaded {
     pub art: HashMap<String, PathBuf>,
 }
 
+/// Apple's developer token, scraped from the web player once (two page loads, one of them a large script) and then
+/// kept for the process and for six hours on disk. Without this every request paid for the scrape.
+fn dev_token(api: &Api, ctx: &Context) -> String {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            let file = cache_dir().join("dev-token");
+            let fresh = std::fs::metadata(&file)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age < Duration::from_secs(6 * 3600));
+            if fresh {
+                if let Ok(t) = std::fs::read_to_string(&file) {
+                    if t.starts_with("eyJ") {
+                        return t.trim().to_owned();
+                    }
+                }
+            }
+            match api.get_token(ctx) {
+                Ok(t) => {
+                    let _ = std::fs::create_dir_all(cache_dir());
+                    let _ = std::fs::write(&file, &t);
+                    t
+                }
+                Err(_) => String::new(),
+            }
+        })
+        .clone()
+}
+
 pub fn load(source: &Source) -> Result<Loaded> {
     let api = Api::default();
     let ctx = Context::background();
@@ -147,8 +178,9 @@ pub fn load(source: &Source) -> Result<Loaded> {
         Some(u) => (u.token.as_str(), country(&u.storefront).to_owned()),
         None => ("", SF.to_owned()),
     };
+    let dev = dev_token(&api, &ctx);
     let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
-        let body = api.get_raw(&ctx, path, query, "", if with_user { mut_ } else { "" })?;
+        let body = api.get_raw(&ctx, path, query, &dev, if with_user { mut_ } else { "" })?;
         serde_json::from_slice(&body).context("Apple's answer was not JSON")
     };
     let page = match source {
@@ -457,11 +489,12 @@ pub fn playlists() -> Vec<(String, String)> {
     let Some(user) = session() else { return Vec::new() };
     let api = Api::default();
     let ctx = Context::background();
+    let dev = dev_token(&api, &ctx);
     let Ok(body) = api.get_raw(
         &ctx,
         "/v1/me/library/playlists",
         &[("limit", "100"), ("l", LANG), ("platform", "web")],
-        "",
+        &dev,
         &user.token,
     ) else {
         return Vec::new();

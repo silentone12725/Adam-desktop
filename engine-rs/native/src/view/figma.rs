@@ -281,13 +281,22 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
         ))
 }
 
+/// Column name and width; 0 means the column shares the leftover width.
 const COLS: [(&str, f32); 5] = [
-    ("Time", 62.),
-    ("Artist name", 140.),
-    ("Album name", 192.),
-    ("Genre", 139.),
-    ("Year", 70.),
+    ("Time", 52.),
+    ("Artist name", 0.),
+    ("Album name", 0.),
+    ("Genre", 0.),
+    ("Year", 48.),
 ];
+
+fn col(w: f32) -> Div {
+    if w > 0. {
+        div().w(px(w)).flex_none()
+    } else {
+        div().flex_1().min_w(px(70.)).overflow_hidden()
+    }
+}
 
 /// The header of the song table: Song Name, Time, Artist name, Album name, Genre, Year.
 fn table_head() -> Div {
@@ -300,10 +309,16 @@ fn table_head() -> Div {
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(white(0.6))
-        .child(div().w(px(290.)).flex_none().pl(px(44.)).child("Song Name"));
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(150.))
+                .child(div().pl(px(44.)).child("Song Name")),
+        );
     for (name, w) in COLS {
-        row = row.child(div().w(px(w)).flex_none().child(name));
+        row = row.child(col(w).pr(px(8.)).child(name));
     }
+    row = row.child(div().w(px(96.)).flex_none());
     row
 }
 
@@ -320,9 +335,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
         None => thumb,
     };
     let cell = |w: f32, t: String| {
-        div()
-            .w(px(w))
-            .flex_none()
+        col(w)
             .pr(px(8.))
             .text_size(px(11.))
             .line_height(px(14.))
@@ -341,8 +354,8 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
         .hover(|s| s.bg(rgb(0x2a2626)))
         .child(
             div()
-                .w(px(290.))
-                .flex_none()
+                .flex_1()
+                .min_w(px(150.))
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -359,18 +372,19 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
                         .child(item.name.clone()),
                 ),
         )
-        .child(cell(62., item.duration_ms.map(clock).unwrap_or_default()))
-        .child(cell(140., item.subtitle.clone().unwrap_or_default()))
-        .child(cell(192., item.album.clone().unwrap_or_default()))
-        .child(cell(139., item.genre.clone().unwrap_or_default()))
-        .child(cell(70., item.year.clone().unwrap_or_default()))
-        .child(div().flex_1())
+        .child(cell(52., item.duration_ms.map(clock).unwrap_or_default()))
+        .child(cell(0., item.subtitle.clone().unwrap_or_default()))
+        .child(cell(0., item.album.clone().unwrap_or_default()))
+        .child(cell(0., item.genre.clone().unwrap_or_default()))
+        .child(cell(48., item.year.clone().unwrap_or_default()))
         .child(
             div()
+                .w(px(96.))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(14.))
-                .pr(px(10.))
+                .pl(px(10.))
                 .child(icon("download", 15., white(0.6)))
                 .child(icon("star", 17., white(0.6)))
                 .child(icon("dots", 15., white(0.6))),
