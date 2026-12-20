@@ -1506,6 +1506,14 @@ impl App {
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut page = div()
             .id("fig-page")
+            .track_scroll(&self.page_scroll)
+            .on_scroll_wheel(cx.listener(|app, e: &gpui::ScrollWheelEvent, window, cx| {
+                let d = e.delta.pixel_delta(window.line_height());
+                let (dx, dy) = (f32::from(d.x), f32::from(d.y));
+                if dy.abs() > dx.abs() {
+                    app.glide(dy, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .size_full()
