@@ -873,6 +873,8 @@ fn opens(item: &Item) -> Option<Source> {
     match item.kind.as_str() {
         "genres" => Some(Source::Genre(item.id.clone())),
         "library-playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
+        "albums" => Some(Source::Album(item.id.clone())),
+        "artists" => Some(Source::Artist(item.id.clone())),
         _ => None,
     }
 }
@@ -945,7 +947,8 @@ fn section(loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) ->
                 .gap(px(20.))
                 .mt(gap)
                 .pr(px(40.))
-                .overflow_x_scroll();
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis();
             for (n, i) in items.enumerate() {
                 let tile = match kind {
                     SectionKind::Hero => swoosh(loaded, i),

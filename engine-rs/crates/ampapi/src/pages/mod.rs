@@ -585,5 +585,84 @@ pub fn stack_page(kind: &str, title: &str, sections: Vec<Section>) -> Page {
     Page::new(kind, title, sections)
 }
 
+/// An album's own page: a `head` section (the album, its facts in `subtitle`, its blurb in `display`) and its
+/// `tracks`. `body` is `/v1/catalog/{sf}/albums/{id}?include=tracks`.
+pub fn album_page(body: &Value) -> Page {
+    let d = &body["data"][0];
+    let attrs = &d["attributes"];
+    let tracks: Vec<Item> = arr(d, &["relationships", "tracks", "data"])
+        .iter()
+        .filter_map(item)
+        .collect();
+    let minutes = tracks.iter().filter_map(|t| t.duration_ms).sum::<i64>() / 60_000;
+    let genre = arr(attrs, &["genreNames"])
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|g| *g != "Music");
+    let year = owned(attrs, &["releaseDate"]).map(|r| r.chars().take(4).collect::<String>());
+    let mut facts: Vec<String> = Vec::new();
+    facts.extend(genre.map(str::to_owned));
+    facts.extend(year.filter(|y| !y.is_empty()));
+    if !tracks.is_empty() {
+        facts.push(format!("{} Songs, {} Minutes", tracks.len(), minutes));
+    }
+    let name = owned(attrs, &["name"]).unwrap_or_default();
+    let mut sections = Vec::new();
+    if let Some(head) = item(d) {
+        let mut sec = section("head", SectionKind::Banner, None, vec![head]);
+        sec.subtitle = Some(facts.join(" \u{2022} "));
+        sec.display = owned(attrs, &["editorialNotes", "standard"])
+            .or_else(|| owned(attrs, &["editorialNotes", "short"]))
+            .map(|n| strip_tags(&n));
+        sections.push(sec);
+    }
+    if !tracks.is_empty() {
+        sections.push(section("tracks", SectionKind::List, None, tracks));
+    }
+    Page::new("album", &name, sections)
+}
+
+/// The text of an editorial note without its HTML tags.
+fn strip_tags(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            _ if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+}
+
+/// An artist's page: a `head` section (the artist) and the shelves Apple's artist views give: `top-songs`,
+/// `latest-release`, `full-albums`, `singles`. `body` is `/v1/catalog/{sf}/artists/{id}?views=...`.
+pub fn artist_page(body: &Value) -> Page {
+    let d = &body["data"][0];
+    let name = owned(&d["attributes"], &["name"]).unwrap_or_default();
+    let mut sections = Vec::new();
+    if let Some(mut head) = item(d) {
+        if head.hero_artwork.is_none() {
+            head.hero_artwork = head.artwork.clone();
+        }
+        sections.push(section("head", SectionKind::Banner, None, vec![head]));
+    }
+    for (view, title, kind) in [
+        ("top-songs", "Top Songs", SectionKind::List),
+        ("latest-release", "Latest Release", SectionKind::Shelf),
+        ("full-albums", "Albums", SectionKind::Shelf),
+        ("singles", "Singles & EPs", SectionKind::Shelf),
+        ("featured-albums", "Essential Albums", SectionKind::Shelf),
+    ] {
+        let items: Vec<Item> = arr(&d["views"][view], &["data"]).iter().filter_map(item).collect();
+        if !items.is_empty() {
+            sections.push(section(view, kind, Some(title.to_owned()), items));
+        }
+    }
+    Page::new("artist", &name, sections)
+}
+
 #[cfg(test)]
 mod tests;

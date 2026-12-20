@@ -36,6 +36,10 @@ pub enum Source {
     History,
     /// The Library overview: several lists on one page.
     LibraryHome,
+    /// A catalog album's page.
+    Album(String),
+    /// A catalog artist's page.
+    Artist(String),
     /// One of the user's library playlists: its id and name.
     Playlist(String, String),
 }
@@ -49,6 +53,8 @@ impl Source {
             Some("landing") => Source::Landing,
             Some("history") => Source::History,
             Some("library-home") => Source::LibraryHome,
+            Some("album") => Source::Album(args.get(1).cloned().unwrap_or_default()),
+            Some("artist") => Source::Artist(args.get(1).cloned().unwrap_or_default()),
             Some("library") => Source::Library(
                 LIBRARY
                     .iter()
@@ -261,6 +267,32 @@ pub fn load(source: &Source) -> Result<Loaded> {
                 true,
             )?,
         ),
+        Source::Album(id) | Source::Artist(id) => {
+            anyhow::ensure!(
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || b == b'.' || b == b'l' || b.is_ascii_alphanumeric()),
+                "bad id"
+            );
+            if matches!(source, Source::Album(_)) {
+                pages::album_page(&get(
+                    &format!("/v1/catalog/{sf}/albums/{id}"),
+                    &[("include", "tracks,artists"), ("l", LANG), ("extend", "editorialNotes")],
+                    false,
+                )?)
+            } else {
+                pages::artist_page(&get(
+                    &format!("/v1/catalog/{sf}/artists/{id}"),
+                    &[
+                        ("views", "top-songs,latest-release,full-albums,singles,featured-albums"),
+                        ("l", LANG),
+                        ("limit[artists:top-songs]", "10"),
+                    ],
+                    false,
+                )?)
+            }
+        }
         Source::LibraryHome => {
             let mut sections = Vec::new();
             for (kind, title, shape) in [

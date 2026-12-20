@@ -8,9 +8,10 @@ use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb, rgba, svg,
 };
+use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
 
-use super::{App, State, art, loading, opens, song_row};
+use super::{App, State, art, clock, loading, opens, song_row};
 use crate::load::{Loaded, Source};
 
 const WINDOW: u32 = 0x171717;
@@ -214,9 +215,167 @@ fn library_song(loaded: &Loaded, item: &Item) -> Div {
             div()
                 .text_size(px(11.))
                 .text_color(white(0.5))
-                .child(item.duration_ms.map(super::clock).unwrap_or_default()),
+                .child(item.duration_ms.map(clock).unwrap_or_default()),
         )
         .child(icon("star", 14., white(0.6)))
+        .child(icon("dots", 14., white(0.6)))
+}
+
+/// A small glass pill of icon buttons / a label (Play, shuffle, star, download, dots).
+fn action_pill(parts: &[(&'static str, Option<&'static str>)]) -> Div {
+    let mut row = glass(40.).h(px(32.)).px(px(10.)).flex().items_center().gap(px(12.));
+    for (i, (glyph, label)) in parts.iter().enumerate() {
+        if i > 0 && label.is_some() {
+            row = row.child(div().w(px(1.)).h(px(14.)).bg(white(0.2)));
+        }
+        let mut b = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(icon(glyph, 14., rgba(0xffffffe6)));
+        if let Some(l) = label {
+            b = b.child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba(0xffffffe6))
+                    .child(*l),
+            );
+        }
+        row = row.child(b);
+    }
+    row
+}
+
+fn search_pill(label: &'static str) -> Div {
+    glass(40.)
+        .w(px(210.))
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(icon("search", 13., white(0.6)))
+        .child(div().text_size(px(12.)).text_color(white(0.4)).child(label))
+}
+
+/// A tint in the album's own colour that fades out downward.
+fn tint(hex: Option<&str>, height: f32) -> Div {
+    let v = hex
+        .and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
+        .unwrap_or(0x3a3a3c);
+    let mut top = rgba((v << 8) | 0xff);
+    top.a = 0.55;
+    let mut bottom = rgba((v << 8) | 0xff);
+    bottom.a = 0.0;
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(height))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(top, 0.),
+            linear_color_stop(bottom, 1.),
+        ))
+}
+
+/// A numbered track row: number, title, time, then download / star / dots.
+fn track_row(n: usize, item: &Item) -> Div {
+    div()
+        .h(px(62.))
+        .w_full()
+        .flex()
+        .items_center()
+        .border_b_1()
+        .border_color(white(0.06))
+        .hover(|s| s.bg(rgba(0xffffff08)))
+        .child(
+            div()
+                .w(px(34.))
+                .pl(px(10.))
+                .text_size(px(12.))
+                .text_color(white(0.5))
+                .child(format!("{}", n + 1)),
+        )
+        .child(
+            div()
+                .w(px(260.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(0xffffffe6))
+                .truncate()
+                .child(item.name.clone()),
+        )
+        .child(
+            div()
+                .flex_1()
+                .text_size(px(12.))
+                .text_color(white(0.5))
+                .child(item.duration_ms.map(clock).unwrap_or_default()),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(18.))
+                .pr(px(14.))
+                .child(icon("download", 16., white(0.6)))
+                .child(icon("star", 18., white(0.6)))
+                .child(icon("dots", 16., white(0.6))),
+        )
+}
+
+/// One of the artist's top songs: cover, title, "album - year", time, then the three icons.
+fn top_song(loaded: &Loaded, item: &Item) -> Div {
+    let thumb = div()
+        .size(px(36.))
+        .flex_none()
+        .rounded(px(4.))
+        .overflow_hidden()
+        .bg(rgb(0x2a2a2c));
+    let thumb = match art(loaded, item, false) {
+        Some(p) => thumb.child(img(p).size(px(36.)).object_fit(ObjectFit::Cover)),
+        None => thumb,
+    };
+    div()
+        .h(px(52.))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .child(thumb)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .child(
+                    div()
+                        .text_color(rgba(0xffffffe6))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(item.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(white(0.5))
+                        .truncate()
+                        .child(item.subtitle.clone().unwrap_or_default()),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(white(0.5))
+                .child(item.duration_ms.map(clock).unwrap_or_default()),
+        )
+        .child(icon("download", 14., white(0.6)))
+        .child(icon("star", 16., white(0.6)))
         .child(icon("dots", 14., white(0.6)))
 }
 
@@ -286,6 +445,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 .flex_row()
                 .gap(px(26.))
                 .overflow_x_scroll()
+                .restrict_scroll_to_axis()
                 .pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
                 let t = tile(loaded, i);
@@ -722,6 +882,19 @@ impl App {
                     self.source,
                     Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
                 );
+                if matches!(self.source, Source::Album(_) | Source::Artist(_)) {
+                    let body = if matches!(self.source, Source::Album(_)) {
+                        self.album_body(&l, cx)
+                    } else {
+                        self.artist_body(&l, cx)
+                    };
+                    page = page.child(body.with_animation(
+                        ("fig-fade", self.generation),
+                        Animation::new(Duration::from_millis(260)),
+                        |el, v| el.opacity(v),
+                    ));
+                    return self.finish_figma(page, window, cx);
+                }
                 let mut content = div().flex().flex_col().gap(px(if searching { 40. } else { 26. }));
                 if searching {
                     content = content.children(
@@ -749,6 +922,10 @@ impl App {
                 ));
             }
         }
+        self.finish_figma(page, window, cx)
+    }
+
+    fn finish_figma(&mut self, page: Stateful<Div>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let searching = matches!(
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
@@ -787,5 +964,228 @@ impl App {
             );
         }
         root.child(main)
+    }
+}
+
+impl App {
+    fn album_body(&self, l: &Loaded, cx: &mut Context<Self>) -> Div {
+        let _ = cx;
+        let head = l.page.sections.iter().find(|s| s.id == "head");
+        let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
+        let mut col = div().relative().flex().flex_col().gap(px(24.)).w_full().pt(px(10.));
+        if let Some(h) = head {
+            let it = &h.items[0];
+            col = col.child(tint(it.artwork.as_ref().and_then(|a| a.bg_color.as_deref()), 420.));
+            let cover = div()
+                .size(px(200.))
+                .flex_none()
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(rgb(0x1d1d1f))
+                .shadow_md();
+            let cover = match art(l, it, false) {
+                Some(p) => cover.child(img(p).size(px(200.)).object_fit(ObjectFit::Cover)),
+                None => cover,
+            };
+            let mut text = div().flex().flex_col().gap(px(6.)).pt(px(6.)).flex_1().min_w_0();
+            text = text
+                .child(
+                    div()
+                        .text_size(px(28.))
+                        .line_height(px(34.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xffffff))
+                        .child(it.name.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xf0b987))
+                        .child(it.subtitle.clone().unwrap_or_default())
+                        .child(icon("chev", 14., rgb(0xf0b987))),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(white(0.6))
+                        .child(h.subtitle.clone().unwrap_or_default()),
+                );
+            if let Some(n) = &h.display {
+                text = text.child(
+                    div()
+                        .max_w(px(640.))
+                        .h(px(48.))
+                        .overflow_hidden()
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(white(0.5))
+                        .child(n.clone()),
+                );
+            }
+            col = col.child(div().relative().flex().gap(px(28.)).child(cover).child(text));
+        }
+        col = col.child(
+            div()
+                .relative()
+                .flex()
+                .items_center()
+                .justify_between()
+                .pr(px(36.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(action_pill(&[("play", Some("Play")), ("shuffle", None)]))
+                        .child(action_pill(&[
+                            ("star", None),
+                            ("pin", None),
+                            ("download", None),
+                            ("dots", None),
+                        ])),
+                )
+                .child(search_pill("Search Album")),
+        );
+        if let Some(t) = tracks {
+            let mut list = div().relative().flex().flex_col().w_full().pr(px(36.));
+            for (n, i) in t.items.iter().enumerate() {
+                list = list.child(track_row(n, i));
+            }
+            col = col.child(list);
+        }
+        col
+    }
+
+    fn artist_body(&self, l: &Loaded, cx: &mut Context<Self>) -> Div {
+        let section = |id: &str| l.page.sections.iter().find(|s| s.id == id);
+        let mut col = div().flex().flex_col().gap(px(26.)).w_full().pr(px(36.));
+        if let Some(h) = section("head") {
+            let it = &h.items[0];
+            let hero = div()
+                .relative()
+                .w_full()
+                .h(px(380.))
+                .rounded(px(14.))
+                .overflow_hidden()
+                .bg(rgb(0x1d1d1f));
+            let hero = match art(l, it, true) {
+                Some(p) => hero.child(img(p).w_full().h(px(380.)).object_fit(ObjectFit::Cover)),
+                None => hero,
+            };
+            let fade = div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(160.))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(0x17171700), 0.),
+                    linear_color_stop(rgba(0x171717ff), 1.),
+                ));
+            let name = div()
+                .absolute()
+                .left(px(24.))
+                .right(px(24.))
+                .bottom(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .text_size(px(28.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xffffff))
+                        .child(it.name.clone()),
+                )
+                .child(action_pill(&[("play", Some("Play")), ("shuffle", None)]))
+                .child(action_pill(&[("star", None), ("dots", None)]))
+                .child(div().flex_1())
+                .child(search_pill("Search Artist"));
+            col = col.child(hero.child(fade).child(name));
+        }
+        let mut cols = div().flex().flex_wrap().gap(px(40.)).w_full();
+        if let Some(top) = section("top-songs") {
+            let mut list = div().flex().flex_col().w(px(520.)).flex_none();
+            list = list.child(
+                div()
+                    .text_size(px(18.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0xffffff))
+                    .pb(px(8.))
+                    .child("Top Songs"),
+            );
+            for i in top.items.iter().take(10) {
+                list = list.child(top_song(l, i));
+            }
+            cols = cols.child(list);
+        }
+        let mut side = div().flex().flex_col().gap(px(20.)).flex_none().min_w(px(340.));
+        for (id, title) in [
+            ("latest-release", "Latest Release"),
+            ("featured-albums", "Essential Albums"),
+        ] {
+            if let Some(sec) = section(id) {
+                let mut row = div().flex().gap(px(16.));
+                for i in sec.items.iter().take(2) {
+                    row = row.child(tile(l, i));
+                }
+                side = side.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(10.))
+                        .child(
+                            div()
+                                .text_size(px(18.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgb(0xffffff))
+                                .child(title),
+                        )
+                        .child(row),
+                );
+            }
+        }
+        col = col.child(cols.child(side));
+        for (n, id) in ["full-albums", "singles"].into_iter().enumerate() {
+            if let Some(sec) = section(id) {
+                let mut sh = div().flex().flex_col().gap(px(14.)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xffffff))
+                        .child(sec.title.clone().unwrap_or_default())
+                        .child(icon("chev", 14., white(0.5))),
+                );
+                let mut row = div()
+                    .id(("art-shelf", n))
+                    .flex()
+                    .flex_row()
+                    .gap(px(26.))
+                    .overflow_x_scroll()
+                    .restrict_scroll_to_axis();
+                for (k, i) in sec.items.iter().take(20).enumerate() {
+                    let t = tile(l, i);
+                    row = row.child(match opens(i) {
+                        Some(target) => t
+                            .id(("art-tile", n * 100 + k))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                            .into_any_element(),
+                        None => t.into_any_element(),
+                    });
+                }
+                sh = sh.child(row);
+                col = col.child(sh);
+            }
+        }
+        col
     }
 }
