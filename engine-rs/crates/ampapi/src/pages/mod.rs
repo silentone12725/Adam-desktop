@@ -35,6 +35,9 @@ pub struct Item {
     /// The portrait picture Apple draws on "Top Picks" style shelves (the still of the animated tall card).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tall_artwork: Option<Artwork>,
+    /// The HLS playlist of the short portrait loop Apple animates this card with, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
     /// The wide picture of a hero banner, when Apple sends one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hero_artwork: Option<Artwork>,
@@ -196,7 +199,13 @@ fn artwork(v: &Value) -> Option<Artwork> {
 }
 
 /// The wide pictures Apple attaches to editorial items, best first.
-const HERO_ART: [&str; 5] = ["superHeroWide", "bannerUber", "storeFlowcase", "staticDetailTall", "backgroundStatic1x1"];
+const HERO_ART: [&str; 5] = [
+    "superHeroWide",
+    "bannerUber",
+    "storeFlowcase",
+    "staticDetailTall",
+    "backgroundStatic1x1",
+];
 
 fn detail_route(kind: &str, id: &str) -> Option<String> {
     match kind {
@@ -249,7 +258,11 @@ fn item(res: &Value) -> Option<Item> {
             .find_map(|k| attrs.get("editorialArtwork").and_then(|e| e.get(*k)).and_then(artwork))
     };
     let tall_artwork = editorial(&["superHeroTall", "staticDetailTall", "subscriptionCover"]);
+    let motion = ["motionTallVideo3x4", "motionDetailTall"]
+        .iter()
+        .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     Some(Item {
+        motion,
         tall_artwork,
         album: owned(attrs, &["albumName"]),
         genre,

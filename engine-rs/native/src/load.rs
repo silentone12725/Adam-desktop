@@ -600,3 +600,43 @@ pub fn account_name() -> String {
         .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
         .unwrap_or_else(|| "Account".into())
 }
+
+/// Frames of an animated portrait card: the first seconds of Apple's loop, cut by ffmpeg into small pictures and
+/// cached on disk. `None` when ffmpeg is missing or the loop cannot be fetched (the card then stays a still).
+pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
+    // Only Apple's video host is handed to ffmpeg.
+    if !url.starts_with("https://mvod.itunes.apple.com/") {
+        return None;
+    }
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    let dir = cache_dir().join("motion").join(format!("{:016x}", h.finish()));
+    let list = |dir: &std::path::Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "jpg"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        v.sort();
+        v
+    };
+    let cached = list(&dir);
+    if cached.len() >= 10 {
+        return Some(cached);
+    }
+    std::fs::create_dir_all(&dir).ok()?;
+    let out = dir.join("%03d.jpg");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-t", "6", "-i", url, "-an", "-vf"])
+        .arg("fps=10,scale=360:480:force_original_aspect_ratio=increase,crop=360:480")
+        .args(["-q:v", "5"])
+        .arg(&out)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .ok()?;
+    let frames = list(&dir);
+    (status.success() && frames.len() >= 10).then_some(frames)
+}

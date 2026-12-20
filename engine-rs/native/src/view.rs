@@ -54,6 +54,10 @@ pub struct App {
     sidebar_open: bool,
     /// The user opened the sidebar in a window narrow enough to hide it by default.
     sidebar_pinned: bool,
+    /// Frames of the animated portrait cards, by item id, and the frame being shown.
+    motion: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
+    frame: usize,
+    ticking: bool,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -92,6 +96,9 @@ impl App {
             redesign: !std::env::args().any(|a| a == "--classic"),
             sidebar_open: true,
             sidebar_pinned: false,
+            motion: Default::default(),
+            frame: 0,
+            ticking: false,
         };
         app.fetch(source, cx);
         if signed_in {
@@ -135,6 +142,7 @@ impl App {
                 app.state = match result {
                     Ok(l) => {
                         app.remember(&l);
+                        app.start_motion(&l, cx);
                         State::Ready(l)
                     }
                     Err(e) => State::Failed(e.into()),
@@ -144,6 +152,59 @@ impl App {
             });
         })
         .detach();
+    }
+
+    /// Cuts the loops of the animated portrait cards into frames, one card at a time, and keeps the frame counter
+    /// running while there is anything to animate.
+    fn start_motion(&mut self, l: &Loaded, cx: &mut Context<Self>) {
+        let jobs: Vec<(String, String)> = l
+            .page
+            .sections
+            .iter()
+            .filter(|s| s.display.as_deref() == Some("MusicNotesHeroShelf"))
+            .flat_map(|s| s.items.iter())
+            .filter(|i| !self.motion.contains_key(&i.id))
+            .filter_map(|i| Some((i.id.clone(), i.motion.clone()?)))
+            .collect();
+        if !jobs.is_empty() {
+            cx.spawn(async move |this, cx| {
+                for (id, url) in jobs {
+                    let frames = cx
+                        .background_executor()
+                        .spawn(async move { load::motion_frames(&url) })
+                        .await;
+                    let Some(frames) = frames else { continue };
+                    if this
+                        .update(cx, |app, cx| {
+                            app.motion.insert(id, frames);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
+        if !self.ticking {
+            self.ticking = true;
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    let alive = this.update(cx, |app, cx| {
+                        if !app.motion.is_empty() && app.source == Source::Home {
+                            app.frame = app.frame.wrapping_add(1);
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
     }
 
     /// After a catalog search: keeps its best result for "Recently Searched".

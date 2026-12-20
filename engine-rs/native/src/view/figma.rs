@@ -44,14 +44,14 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 /// Videos are drawn landscape (16:9), the rest square.
 fn tile(loaded: &Loaded, item: &Item) -> Div {
     if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
-        tile_sized(loaded, item, 240., 135., false)
+        tile_sized(loaded, item, 240., 135., false, None)
     } else {
-        tile_sized(loaded, item, 160., 160., false)
+        tile_sized(loaded, item, 160., 160., false, None)
     }
 }
 
 /// A cover of the given size; `tall` uses the portrait picture Apple sends for "Top Picks" cards.
-fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool) -> Div {
+fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool, frame: Option<std::path::PathBuf>) -> Div {
     let cover = div()
         .relative()
         .w(px(w))
@@ -60,7 +60,9 @@ fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool) -> Div {
         .rounded(px(8.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    let picture = if tall {
+    let picture = if let Some(f) = frame {
+        Some(f)
+    } else if tall {
         item.tall_artwork
             .as_ref()
             .or(item.artwork.as_ref())
@@ -617,7 +619,8 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
                     for (n, i) in s.items.iter().enumerate() {
-                        let t = tile_sized(loaded, i, 240., 320., true);
+                        let frame = app.motion.get(&i.id).and_then(|f| f.get(app.frame % f.len())).cloned();
+                        let t = tile_sized(loaded, i, 240., 320., true, frame);
                         row = row.child(match opens(i) {
                             Some(target) => t
                                 .id(("tall", index * 1000 + n))
