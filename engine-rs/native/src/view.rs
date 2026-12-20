@@ -52,6 +52,8 @@ pub struct App {
     /// Draw the Figma redesign (default) rather than the web-player layout (`--classic`).
     redesign: bool,
     sidebar_open: bool,
+    /// The user opened the sidebar in a window narrow enough to hide it by default.
+    sidebar_pinned: bool,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -89,6 +91,7 @@ impl App {
             recent: Vec::new(),
             redesign: !std::env::args().any(|a| a == "--classic"),
             sidebar_open: true,
+            sidebar_pinned: false,
         };
         app.fetch(source, cx);
         if signed_in {

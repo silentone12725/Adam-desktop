@@ -282,6 +282,10 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
 }
 
 /// Column name and width; 0 means the column shares the leftover width.
+/// Below this window width the sidebar starts hidden.
+const NARROW: f32 = 900.;
+
+/// Column name and width; 0 means the column shares the leftover width.
 const COLS: [(&str, f32); 5] = [
     ("Time", 52.),
     ("Artist name", 0.),
@@ -736,7 +740,7 @@ impl App {
             .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
     }
 
-    fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+    fn top_bar(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
         let s = &self.source;
         let toggle = div()
             .id("fig-toggle")
@@ -748,8 +752,12 @@ impl App {
             .cursor_pointer()
             .hover(|s| s.bg(rgba(0xffffff14)))
             .child(icon("panel", 18., white(0.6)))
-            .on_click(cx.listener(|app, _, _, cx| {
-                app.sidebar_open = !app.sidebar_open;
+            .on_click(cx.listener(|app, _, window, cx| {
+                // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
+                let shown =
+                    app.sidebar_open && (f32::from(window.viewport_size().width) >= NARROW || app.sidebar_pinned);
+                app.sidebar_pinned = !shown;
+                app.sidebar_open = !shown || f32::from(window.viewport_size().width) < NARROW;
                 cx.notify();
             }));
         let nav = glass(40.)
@@ -793,7 +801,7 @@ impl App {
                 Source::Landing,
                 cx,
             ));
-        div()
+        let bar = div()
             .relative()
             .h(px(62.))
             .flex_none()
@@ -802,8 +810,11 @@ impl App {
             .px(px(14.))
             .gap(px(12.))
             .child(toggle)
-            .child(nav)
-            .child(
+            .child(nav);
+        // Centred on the bar when there is room for it between the buttons and the right edge; otherwise it
+        // simply follows the buttons.
+        if main_w >= 700. {
+            bar.child(
                 div()
                     .absolute()
                     .top(px(8.))
@@ -813,6 +824,9 @@ impl App {
                     .justify_center()
                     .child(menu),
             )
+        } else {
+            bar.child(div().flex_1().min_w_0().flex().justify_center().child(menu))
+        }
     }
 
     /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
@@ -953,7 +967,7 @@ impl App {
     }
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
-    fn glass_player(&self) -> Div {
+    fn glass_player(&self, main_w: f32) -> Div {
         let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
         let transport = div()
             .flex()
@@ -1005,7 +1019,7 @@ impl App {
             .justify_center()
             .child(
                 glass(30.)
-                    .w(px(592.))
+                    .w(px(592.0_f32.min((main_w - 28.).max(240.))))
                     .h(px(48.))
                     .px(px(14.))
                     .flex()
@@ -1013,7 +1027,7 @@ impl App {
                     .gap(px(18.))
                     .child(track)
                     .child(transport)
-                    .child(extras),
+                    .children((main_w >= 560.).then_some(extras)),
             )
     }
 
@@ -1097,12 +1111,15 @@ impl App {
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
+        let width = f32::from(window.viewport_size().width);
+        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
+        let main_w = width - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
         } else if matches!(self.source, Source::Library("songs")) {
             self.songs_top(cx)
         } else {
-            self.top_bar(cx)
+            self.top_bar(main_w, cx)
         };
         let main = div()
             .relative()
@@ -1113,7 +1130,7 @@ impl App {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
-            .child(self.glass_player());
+            .child(self.glass_player(main_w));
         let mut root = div()
             .flex()
             .flex_row()
@@ -1122,7 +1139,7 @@ impl App {
             .font_family("SF Pro")
             .text_size(px(13.))
             .text_color(rgb(0xffffff));
-        if self.sidebar_open {
+        if show_side {
             root = root.child(
                 div()
                     .h_full()
