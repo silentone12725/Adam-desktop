@@ -1755,6 +1755,8 @@ impl App {
                 .id("menu-away")
                 .absolute()
                 .size_full()
+                .occlude()
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, _, _, cx| {
