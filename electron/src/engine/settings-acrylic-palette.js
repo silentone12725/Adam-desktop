@@ -5,6 +5,15 @@ import { FF, makeRow, makeBtn, _adamCssColorToHex } from './settings-ui-primitiv
 import { makeThemedSelect } from './themed-select.js';
 
 // Windows blur theme: a per-window host-backdrop Gaussian, with every control persisted by the main process.
+// Built-in presets first, in the order the app defines them; the user's own A to Z (case and accents ignored, numbers
+// in natural order), so saving, importing or re-saving a preset never moves the others.
+export function sortThemePresets(presets) {
+    const builtins = presets.filter(x => x.builtin);
+    const own = presets.filter(x => !x.builtin)
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
+    return [...builtins, ...own];
+}
+
 export function _adamRenderAcrylicControls(container, info) {
     container.innerHTML = '';
     const THEME_LABELS = { system: 'System', light: 'Light', dark: 'Dark' };
@@ -122,6 +131,7 @@ export function _adamRenderPaletteEditor(container, thInfo, st, svgClose) {
             presetList.appendChild(none);
             return;
         }
+        st.thPresets = sortThemePresets(st.thPresets);
         st.thPresets.forEach(({ name, builtin }) => {
             const chip = document.createElement('div');
             chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin?'rgba(252,60,68,0.18)':'rgb(var(--adam-ink,255 255 255) / 0.1)'};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin?'border:1px solid rgba(252,60,68,0.35);':''}`;

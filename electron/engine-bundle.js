@@ -2466,6 +2466,11 @@
   }
 
   // src/engine/settings-acrylic-palette.js
+  function sortThemePresets(presets) {
+    const builtins = presets.filter((x) => x.builtin);
+    const own = presets.filter((x) => !x.builtin).sort((a, b) => a.name.localeCompare(b.name, void 0, { sensitivity: "base", numeric: true }));
+    return [...builtins, ...own];
+  }
   function _adamRenderAcrylicControls(container, info) {
     container.innerHTML = "";
     const THEME_LABELS = { system: "System", light: "Light", dark: "Dark" };
@@ -2603,6 +2608,7 @@
         presetList.appendChild(none);
         return;
       }
+      st.thPresets = sortThemePresets(st.thPresets);
       st.thPresets.forEach(({ name, builtin }) => {
         const chip = document.createElement("div");
         chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin ? "rgba(252,60,68,0.18)" : "rgb(var(--adam-ink,255 255 255) / 0.1)"};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin ? "border:1px solid rgba(252,60,68,0.35);" : ""}`;
