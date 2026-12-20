@@ -42,11 +42,11 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 
 /// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
 /// Videos are drawn landscape (16:9), the rest square.
-fn tile(loaded: &Loaded, item: &Item) -> Div {
+fn tile(loaded: &Loaded, item: &Item, frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>) -> Div {
     if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
         tile_sized(loaded, item, 240., 135., false, None)
     } else {
-        tile_sized(loaded, item, 160., 160., false, None)
+        tile_sized(loaded, item, 160., 160., false, frame)
     }
 }
 
@@ -851,7 +851,11 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         _ => {
             let mut row = div().flex().flex_row().gap(px(26.)).pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
-                let t = tile(loaded, i);
+                let frame = app.motion.get(&format!("sq:{}", i.id)).map(|f| {
+                    let at = app.frame % f.len();
+                    (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
+                });
+                let t = tile(loaded, i, frame);
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("tile", index * 1000 + n))
@@ -1502,9 +1506,29 @@ impl App {
                 .overflow_hidden()
                 .bg(rgb(0x1d1d1f))
                 .shadow_md();
-            let cover = match art(l, it, false) {
+            // Apple's animated cover plays once its loop is cut; the next frames are decoded ahead, as on the cards.
+            let frames = self.motion.get(&format!("sq:{}", it.id));
+            let still = frames
+                .map(|f| f[self.frame % f.len()].clone())
+                .or_else(|| art(l, it, false));
+            let cover = match still {
                 Some(p) => cover.child(img(p).size(px(200.)).object_fit(ObjectFit::Cover)),
                 None => cover,
+            };
+            let cover = if let Some(f) = frames {
+                (1..=4).fold(cover, |c, k| {
+                    c.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size(px(1.))
+                            .opacity(0.01)
+                            .child(img(f[(self.frame + k) % f.len()].clone()).size(px(1.))),
+                    )
+                })
+            } else {
+                cover
             };
             let mut text = div().flex().flex_col().gap(px(6.)).pt(px(6.)).flex_1().min_w_0();
             text = text
@@ -1668,7 +1692,7 @@ impl App {
             if let Some(sec) = section(id) {
                 let mut row = div().flex().gap(px(16.));
                 for i in sec.items.iter().take(2) {
-                    row = row.child(tile(l, i));
+                    row = row.child(tile(l, i, None));
                 }
                 side = side.child(
                     div()
@@ -1702,7 +1726,7 @@ impl App {
                 );
                 let mut row = div().flex().flex_row().gap(px(26.));
                 for (k, i) in sec.items.iter().take(20).enumerate() {
-                    let t = tile(l, i);
+                    let t = tile(l, i, None);
                     row = row.child(match opens(i) {
                         Some(target) => t
                             .id(("art-tile", n * 100 + k))

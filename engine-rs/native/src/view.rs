@@ -238,21 +238,29 @@ impl App {
     /// Cuts the loops of the animated portrait cards into frames, one card at a time, and keeps the frame counter
     /// running while there is anything to animate.
     fn start_motion(&mut self, l: &Loaded, cx: &mut Context<Self>) {
-        let jobs: Vec<(String, String)> = l
-            .page
-            .sections
-            .iter()
-            .filter(|s| s.display.as_deref() == Some("MusicNotesHeroShelf"))
-            .flat_map(|s| s.items.iter())
-            .filter(|i| !self.motion.contains_key(&i.id))
-            .filter_map(|i| Some((i.id.clone(), i.motion.clone()?)))
-            .collect();
+        // Portrait "Top Picks" loops, then the square loops of the covers in the first sections (a few at a time:
+        // each one is an ffmpeg run).
+        let mut jobs: Vec<(String, String, bool)> = Vec::new();
+        for s in &l.page.sections {
+            let tall = s.display.as_deref() == Some("MusicNotesHeroShelf");
+            for i in &s.items {
+                if tall {
+                    if let Some(m) = &i.motion {
+                        jobs.push((i.id.clone(), m.clone(), false));
+                    }
+                } else if let Some(m) = &i.motion_square {
+                    jobs.push((format!("sq:{}", i.id), m.clone(), true));
+                }
+            }
+        }
+        jobs.retain(|(k, _, _)| !self.motion.contains_key(k));
+        jobs.truncate(16);
         if !jobs.is_empty() {
             cx.spawn(async move |this, cx| {
-                for (id, url) in jobs {
+                for (id, url, square) in jobs {
                     let frames = cx
                         .background_executor()
-                        .spawn(async move { load::motion_frames(&url) })
+                        .spawn(async move { load::motion_frames(&url, square) })
                         .await;
                     let Some(frames) = frames else { continue };
                     if this
@@ -274,7 +282,9 @@ impl App {
                 loop {
                     cx.background_executor().timer(Duration::from_millis(100)).await;
                     let alive = this.update(cx, |app, cx| {
-                        if !app.motion.is_empty() && app.source == Source::Home {
+                        if !app.motion.is_empty()
+                            && matches!(app.source, Source::Home | Source::New | Source::Playlist(..))
+                        {
                             app.frame = app.frame.wrapping_add(1);
                             cx.notify();
                         }

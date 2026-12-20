@@ -44,6 +44,9 @@ pub struct Item {
     /// The HLS playlist of the short portrait loop Apple animates this card with, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<String>,
+    /// The HLS playlist of the square loop Apple animates playlist and album covers with, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_square: Option<String>,
     /// The wide picture of a hero banner, when Apple sends one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hero_artwork: Option<Artwork>,
@@ -268,6 +271,9 @@ fn item(res: &Value) -> Option<Item> {
     let motion = ["motionTallVideo3x4", "motionDetailTall"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
+    let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
+        .iter()
+        .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let description = owned(attrs, &["plainEditorialNotes", "short"])
         .or_else(|| owned(attrs, &["editorialNotes", "short"]))
         .map(|t| strip_tags(&t));
@@ -275,6 +281,7 @@ fn item(res: &Value) -> Option<Item> {
         badge: None,
         description,
         motion,
+        motion_square,
         tall_artwork,
         album: owned(attrs, &["albumName"]),
         genre,
