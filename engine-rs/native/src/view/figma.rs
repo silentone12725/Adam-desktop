@@ -1745,7 +1745,7 @@ impl App {
         list = list.child(idle("Play Next", Some("nextq"), 13, cx));
         list = list.child(idle("Play Last", Some("lastq"), 14, cx));
         list = list.child(rule());
-        list = list.child(idle("Favourite", Some("star"), 15, cx));
+        list = list.child(idle("Favourite", Some("favourite"), 15, cx));
         list = list.child(idle("Suggest Less", Some("thumbdown"), 16, cx));
         list = list.child(rule());
         let link = item.url.clone().or_else(|| {

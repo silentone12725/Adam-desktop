@@ -95,6 +95,7 @@ fn source(name: &str) -> Option<String> {
         "link" => icon(
             r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#,
         ),
+        "favourite" => icon(r#"<path d="M12 4l2.5 5.2 5.7.8-4.1 4 1 5.7L12 17l-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>"#),
         "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
         _ => return None,
