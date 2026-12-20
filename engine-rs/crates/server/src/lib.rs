@@ -14,6 +14,7 @@ pub mod guard;
 pub mod handlers;
 pub mod headguard;
 pub mod httpdate;
+pub mod hwinfo;
 mod jsonin;
 pub mod lifecycle;
 #[cfg(test)]

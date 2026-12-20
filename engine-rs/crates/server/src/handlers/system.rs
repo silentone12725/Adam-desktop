@@ -180,6 +180,11 @@ pub fn build_diagnostics(e: &Engine, ff: &FFmpegInfo) -> Value {
             "vlc": e.vlc.is_some(),
         },
     });
+    // Display adapters read from the OS (vendor and kind only); left out when nothing could be read.
+    let gpus = crate::hwinfo::detect();
+    if !gpus.is_empty() {
+        out["hardware"] = json!({"gpus": gpus});
+    }
     if let Some(dm) = &e.dm {
         let snap = dm.status();
         out["drm"] = json!({
