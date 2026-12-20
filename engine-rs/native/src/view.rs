@@ -63,6 +63,10 @@ pub struct App {
     view_w: f32,
     /// Pages seen lately, so Back and re-opening are instant.
     pages: Vec<(Source, std::time::Instant, Arc<Loaded>)>,
+    /// The open results came from typing, not Enter: they are not added to "Recently Searched".
+    live: bool,
+    /// Counts keystrokes, so only the last one of a burst searches.
+    typing: usize,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -107,6 +111,8 @@ impl App {
             rows: Default::default(),
             view_w: 1200.,
             pages: Vec::new(),
+            live: false,
+            typing: 0,
         };
         app.fetch(source, cx);
         if signed_in {
@@ -124,6 +130,7 @@ impl App {
 
     /// Opens a page and remembers the one left, for Back.
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
+        self.live = false;
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
             self.trail.push(from);
@@ -133,6 +140,7 @@ impl App {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.trail.pop() {
+            self.live = false;
             self.fetch(prev, cx);
         }
     }
@@ -152,7 +160,9 @@ impl App {
             cx.notify();
             return;
         }
-        self.state = State::Loading;
+        if !(self.live && matches!(self.state, State::Ready(_))) {
+            self.state = State::Loading;
+        }
         cx.notify();
         cx.spawn(async move |this, cx| {
             let src = source.clone();
@@ -280,6 +290,9 @@ impl App {
 
     /// After a catalog search: keeps its best result for "Recently Searched".
     fn remember(&mut self, l: &Loaded) {
+        if self.live {
+            return;
+        }
         let Source::Search(term) = &self.source else { return };
         let Some(top) = l.page.sections.first().and_then(|s| s.items.first()) else {
             return;
@@ -587,6 +600,47 @@ impl App {
                 }
                 cx.notify();
             }))
+    }
+
+    /// Searches as the user types: a short pause after the last key, then the results replace the page
+    /// (and an emptied box returns to the categories). Nothing is added to the search history until Enter.
+    fn live_search(&mut self, cx: &mut Context<Self>) {
+        self.typing += 1;
+        let tick = self.typing;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(350)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.typing != tick {
+                    return;
+                }
+                let term = app.query.trim().to_owned();
+                let on_results = matches!(app.source, Source::Search(_) | Source::LibrarySearch(_));
+                let target = if term.is_empty() {
+                    if !on_results {
+                        return;
+                    }
+                    Source::Landing
+                } else if term.chars().count() < 2 {
+                    return;
+                } else if app.library_scope && app.signed_in {
+                    Source::LibrarySearch(term)
+                } else {
+                    Source::Search(term)
+                };
+                if app.source == target {
+                    return;
+                }
+                if on_results || matches!(target, Source::Landing) {
+                    // Keep the old results on screen until the new ones arrive.
+                    app.live = true;
+                    app.fetch(target, cx);
+                } else {
+                    app.open(target, cx);
+                }
+                app.live = true;
+            });
+        })
+        .detach();
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {

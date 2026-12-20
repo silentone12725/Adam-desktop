@@ -1214,18 +1214,30 @@ impl App {
             }))
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
+                let before = app.query.clone();
                 match k.key.as_str() {
-                    "enter" => app.submit(cx),
+                    "enter" => {
+                        app.typing += 1;
+                        app.submit(cx);
+                    }
                     "backspace" => {
                         app.query.pop();
                     }
                     "escape" => app.query.clear(),
+                    "v" if k.modifiers.control || k.modifiers.platform => {
+                        if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                            app.query.push_str(t.lines().next().unwrap_or(""));
+                        }
+                    }
                     _ if !k.modifiers.control && !k.modifiers.platform => {
                         if let Some(c) = &k.key_char {
                             app.query.push_str(c);
                         }
                     }
                     _ => {}
+                }
+                if app.query != before {
+                    app.live_search(cx);
                 }
                 cx.notify();
             }));
@@ -1266,6 +1278,13 @@ impl App {
                     .justify_center()
                     .child(pill),
             )
+            .children((f32::from(window.viewport_size().width) > 900.).then(|| {
+                div()
+                    .absolute()
+                    .right(px(36.))
+                    .top(px(12.))
+                    .child(self.scope_toggle(cx))
+            }))
     }
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
