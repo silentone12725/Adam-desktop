@@ -107,7 +107,7 @@ fn tile_sized(
                 .child(img(p).size(px(1.))),
         )
     });
-    let cover = if item.play.is_some() {
+    let cover = if item.play.is_some() && !tall {
         cover.child(
             div()
                 .absolute()
