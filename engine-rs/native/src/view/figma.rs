@@ -1599,7 +1599,7 @@ impl App {
                 .justify_between()
                 .rounded(px(5.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0xfc3c44)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(rgb(0x5c5c60)).text_color(rgb(0xffffff)))
                 .on_click(cx.listener(|app, _, _, cx| {
                     app.menu = None;
                     app.menu_sub = false;
@@ -1668,7 +1668,7 @@ impl App {
                 .justify_between()
                 .rounded(px(5.))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0xfc3c44)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(rgb(0x5c5c60)).text_color(rgb(0xffffff)))
                 .child(label);
             if let Some(g) = glyph {
                 r = r.child(icon(g, 14., white(0.85)));
@@ -1679,7 +1679,7 @@ impl App {
         let open = opens(&item);
         let library = item.id.starts_with("l.") || item.id.starts_with("i.") || item.id.starts_with("p.");
         if let Some(target) = open {
-            list = list.child(row("Open", None, 0).on_click(cx.listener(move |app, _, _, cx| {
+            list = list.child(row("Open", Some("open"), 0).on_click(cx.listener(move |app, _, _, cx| {
                 app.menu = None;
                 app.open(target.clone(), cx);
             })));
@@ -1709,17 +1709,17 @@ impl App {
         if library && !kind.is_empty() {
             list = list.child(idle(
                 if kind == "Album" { "Pin Album" } else { "Pin Playlist" },
-                None,
+                Some("pin"),
                 10,
                 cx,
             ));
-            list = list.child(idle("Delete from Library", None, 11, cx));
+            list = list.child(idle("Delete from Library", Some("trash"), 11, cx));
             list = list.child(rule());
         }
         let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
         if addable {
             let flip = x + 224. * 2. + 8. > self.view_w;
-            let mut add = row("Add to Playlist", Some("right"), 12)
+            let mut add = row("Add to Playlist", Some("addpl"), 12)
                 .relative()
                 .on_hover(cx.listener(|app, on: &bool, _, cx| {
                     if *on && !app.menu_sub {
@@ -1736,18 +1736,20 @@ impl App {
             }
             list = list.child(add).child(rule());
         }
-        list = list.child(idle("Play Next", None, 13, cx));
-        list = list.child(idle("Play Last", None, 14, cx));
+        list = list.child(idle("Play Next", Some("nextq"), 13, cx));
+        list = list.child(idle("Play Last", Some("lastq"), 14, cx));
         list = list.child(rule());
         list = list.child(idle("Favourite", Some("star"), 15, cx));
-        list = list.child(idle("Suggest Less", None, 16, cx));
+        list = list.child(idle("Suggest Less", Some("thumbdown"), 16, cx));
         list = list.child(rule());
         if let Some(u) = item.url.clone() {
-            list = list.child(row("Copy Link", None, 1).on_click(cx.listener(move |app, _, _, cx| {
-                app.menu = None;
-                cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
-                cx.notify();
-            })));
+            list = list.child(
+                row("Copy Link", Some("link"), 1).on_click(cx.listener(move |app, _, _, cx| {
+                    app.menu = None;
+                    cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
+                    cx.notify();
+                })),
+            );
         }
         list = list.child(idle("Download", Some("download"), 17, cx));
         Some(
