@@ -523,6 +523,9 @@ fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
             if let Some(a) = &i.artwork {
                 want(&a.url, own);
             }
+            if let Some(a) = &i.hero_artwork {
+                want(&a.url, FEATURE);
+            }
             match s.display.as_deref() {
                 Some("MusicNotesHeroShelf") => {
                     if let Some(a) = &i.tall_artwork {

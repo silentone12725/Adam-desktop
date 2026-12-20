@@ -611,7 +611,7 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
         .rounded(px(10.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    if let Some(p) = art(loaded, item, item.kind != "editorial-elements") {
+    if let Some(p) = art(loaded, item, true) {
         pic = pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover));
     }
     if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
