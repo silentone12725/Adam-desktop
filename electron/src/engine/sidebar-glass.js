@@ -2,15 +2,15 @@
 // main.mjs so both sides agree on ranges, defaults and which stored value a slider edits.
 //
 // The sidebar background is, per theme:
-//   accent  the palette's sidebar colour at themeNavBgAlpha (default 72%)
+//   accent  the palette's sidebar colour at themeNavBgAlpha (default 60%, as on music.apple.com)
 //   blur / custom CSS  a white veil over the blur at glassOpacity (default 7%)
 // so "Sidebar opacity" edits a different value, on a different scale, in each. It used to write one pref while
 // driving the other's CSS variable, and a blur of 0 became 20 (0 || 20).
 
 export const GLASS = Object.freeze({
-    blur: Object.freeze({ def: 20, min: 0, max: 80 }),
+    blur: Object.freeze({ def: 16, min: 0, max: 80 }),
     glassOpacity: Object.freeze({ def: 0.07, min: 0, max: 0.5 }),
-    navAlpha: Object.freeze({ def: 0.72, min: 0, max: 1 }),
+    navAlpha: Object.freeze({ def: 0.6, min: 0, max: 1 }),
     // Album-art theming colours the sidebar with this alpha when the veil is at its default.
     artNavAlpha: 0.6,
 });

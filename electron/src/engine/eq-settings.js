@@ -52,7 +52,7 @@ function numInput(value, step, w) {
     const i = document.createElement('input');
     i.type = 'number'; i.value = value; i.step = step;
     i.style.cssText = FF + `width:${w}px;padding:4px 6px;border-radius:6px;font-size:12px;box-sizing:border-box;` +
-        'background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);';
+        'background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.88);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);';
     return i;
 }
 
@@ -70,24 +70,25 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     let deviceName = '';
 
     const header = document.createElement('div');
-    header.style.cssText = FF + 'display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgba(255,255,255,0.55);';
+    header.style.cssText = FF + 'display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.55);';
     const status = document.createElement('div');
-    status.style.cssText = FF + 'font-size:13px;color:rgba(255,255,255,0.7);text-align:right;';
+    status.style.cssText = FF + 'font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.7);text-align:right;';
     const msg = document.createElement('div');
-    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);';
-    const note = (text, bad) => { msg.textContent = text; msg.style.color = bad ? '#ff6b6b' : 'rgba(255,255,255,0.45)'; };
+    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:0 0 8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);';
+    const note = (text, bad) => { msg.textContent = text; msg.style.color = bad ? '#ff6b6b' : 'rgb(var(--adam-ink,255 255 255) / 0.45)'; };
 
     // Graph
     const canvas = document.createElement('canvas');
     canvas.width = 1200; canvas.height = 260;
     canvas.style.cssText = 'width:100%;height:130px;display:block;border-radius:8px;background:rgba(0,0,0,0.25);';
     const caption = document.createElement('div');
-    caption.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);padding:4px 0 10px;line-height:1.5;';
+    caption.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:4px 0 10px;line-height:1.5;';
     function draw() {
         const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
         g.clearRect(0, 0, W, H);
         const x = f => W * Math.log(f / 20) / Math.log(1000), y = db => H / 2 - (db / 12) * (H / 2 - 12);
-        g.strokeStyle = 'rgba(255,255,255,0.1)'; g.fillStyle = 'rgba(255,255,255,0.35)'; g.font = '20px system-ui'; g.lineWidth = 1;
+        const ink = getComputedStyle(document.documentElement).getPropertyValue('--adam-ink').trim() || '255 255 255'; // canvas cannot read var()
+        g.strokeStyle = `rgb(${ink} / 0.1)`; g.fillStyle = `rgb(${ink} / 0.35)`; g.font = '20px system-ui'; g.lineWidth = 1;
         for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
             g.beginPath(); g.moveTo(x(f), 0); g.lineTo(x(f), H); g.stroke();
             g.fillText(f >= 1000 ? f / 1000 + 'k' : String(f), x(f) + 3, H - 6);
@@ -125,7 +126,7 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
     function renderBands() {
         bandsBox.textContent = '';
         const pre = document.createElement('div');
-        pre.style.cssText = 'display:flex;align-items:center;gap:8px;' + FF + 'font-size:12px;color:rgba(255,255,255,0.6);';
+        pre.style.cssText = 'display:flex;align-items:center;gap:8px;' + FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.6);';
         const pi = numInput(edit.preamp ?? 0, '0.1', 70);
         pi.oninput = () => { edit.preamp = parseFloat(pi.value) || 0; scheduleSave(); };
         pre.append('Preamp', pi, 'dB');
@@ -142,7 +143,7 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
                 const inp = numInput(b[key], step, w);
                 inp.oninput = () => { const v = parseFloat(inp.value); if (Number.isFinite(v)) { b[key] = v; scheduleSave(); } };
                 const l = document.createElement('span'); l.textContent = unit;
-                l.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);';
+                l.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);';
                 return [inp, l];
             };
             const rm = makeBtn('Remove');
@@ -185,7 +186,7 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
         renderBands();
         draw();
     }
-    eqEditor.subs.add(why => { if (wrap.isConnected) { if (why !== 'event' || true) load(); } });
+    eqEditor.subs.add(() => { if (wrap.isConnected) load(); });
 
     const top = document.createElement('div');
     top.style.cssText = 'display:flex;align-items:center;gap:10px;';
@@ -263,12 +264,12 @@ export function buildEqSection({ ENGINE, onChange = () => {}, fetchFn = fetch })
             note(d.total ? `${d.total} match${d.total === 1 ? '' : 'es'}${d.total > d.models.length ? ', showing the first ' + d.models.length + ' (narrow the search)' : ''}` : 'No headphones found.');
             for (const m of d.models) {
                 const row = document.createElement('div');
-                row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);';
+                row.style.cssText = 'display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);';
                 const lbl = document.createElement('div');
-                lbl.style.cssText = FF + 'flex:1;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;';
+                lbl.style.cssText = FF + 'flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);line-height:1.3;';
                 lbl.textContent = m.name;
                 const sub = document.createElement('div');
-                sub.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.36);';
+                sub.style.cssText = 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.36);';
                 sub.textContent = [m.source, m.rig, m.form].filter(Boolean).join(' · ');
                 lbl.appendChild(sub);
                 const ap = makeBtn('Apply');
@@ -329,8 +330,8 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
     });
     const json = (method, obj) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(obj) });
     const msg = document.createElement('div');
-    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);';
-    const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ff6b6b' : 'rgba(255,255,255,0.45)'; };
+    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:0 0 8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);';
+    const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ff6b6b' : 'rgb(var(--adam-ink,255 255 255) / 0.45)'; };
     const list = document.createElement('div');
 
     const sel = makeThemedSelect(document, { compact: true, minWidth: 170 });
@@ -351,24 +352,24 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
             const r = rows.get(key) || { key, name: d.name || key, here: false };
             rows.set(key, { ...r, dev: d });
         }
-        if (!rows.size) { list.textContent = 'No audio outputs found.'; list.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.4);padding:6px 0;'; }
+        if (!rows.size) { list.textContent = 'No audio outputs found.'; list.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:6px 0;'; }
         for (const r of rows.values()) {
             const d = r.dev;
             const row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;';
+            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);flex-wrap:wrap;';
             const lbl = document.createElement('div');
-            lbl.style.cssText = FF + 'flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;';
+            lbl.style.cssText = FF + 'flex:1;min-width:160px;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);line-height:1.3;';
             if (r.here) {   // a drawn radio dot: Apple Music pink while this is the output in use, a plain ring otherwise
                 const dot = document.createElement('span');
                 dot.style.cssText = 'display:inline-block;width:9px;height:9px;border-radius:50%;box-sizing:border-box;margin-right:8px;vertical-align:baseline;' +
                     (r.isDefault ? 'background:#fc3c44;border:1.5px solid #fc3c44;box-shadow:0 0 0 2px rgba(252,60,68,0.25);'
-                        : 'border:1.5px solid rgba(255,255,255,0.45);');
+                        : 'border:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45);');
                 dot.setAttribute('aria-hidden', 'true');
                 lbl.appendChild(dot);
             }
             lbl.appendChild(document.createTextNode(d?.alias || r.name));
             const sub = document.createElement('div');
-            sub.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.4);';
+            sub.style.cssText = 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);';
             const preset = d?.settings ? (d.preset?.model || 'Custom') : 'None';
             sub.textContent = `${r.bluetooth ? 'Bluetooth' : 'Wired'} · ${preset}${r.here ? '' : ' · not connected'}${r.isDefault ? ' · in use' : ''}`;
             lbl.appendChild(sub);
@@ -407,7 +408,7 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
     body.appendChild(makeRow('Change EQ with the output', toggle, 'When the system output changes, the EQ follows that output’s preset', false));
     body.appendChild(makeRow('Outputs without a preset', sel, 'What plays on an output you have not set up', false));
     const note = document.createElement('div');
-    note.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);line-height:1.5;padding:8px 0;';
+    note.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);line-height:1.5;padding:8px 0;';
     note.textContent = 'Device presets follow the system default output; per-app routing set in the OS is not detected.';
     body.append(note, msg, list);
     eqEditor.subs.add(() => { if (wrap.isConnected) render(); });

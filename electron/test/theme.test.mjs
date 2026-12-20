@@ -6,7 +6,7 @@ import { BUILTIN_PRESETS, DEFAULT_PRESET, defaultPalette, migrateThemePrefs, THE
 import { parseGsettingsUri, gnomeWallpaperPath, imageMime } from '../wallpaper.mjs';
 
 test('the built-in presets are fixed neutral palettes, the default with red as the accent', () => {
-    assert.deepEqual(Object.keys(BUILTIN_PRESETS), ['Apple Music', 'New Blue']);
+    assert.deepEqual(Object.keys(BUILTIN_PRESETS), ['Apple Music', 'New Blue', 'Apple Music Light']);
     assert.equal(BUILTIN_PRESETS['New Blue']().accent, '#5ac8f5');
     assert.equal(DEFAULT_PRESET, 'Apple Music');
     const p = defaultPalette();

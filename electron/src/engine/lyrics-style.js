@@ -22,6 +22,6 @@ export function _slApplyWordStyle(sp, w, posMs, wi, lastWi) {
     const on   = posMs >= w.begin && (posMs < w.end || wi === lastWi);
     const past = posMs >= w.end && wi < lastWi;
     if (on)        { sp.style.color = '#fff'; sp.style.transform = 'scale(1.06)'; }
-    else if (past) { sp.style.color = 'rgba(255,255,255,0.48)'; sp.style.transform = 'scale(1)'; }
-    else           { sp.style.color = 'rgba(255,255,255,0.28)'; sp.style.transform = 'scale(1)'; }
+    else if (past) { sp.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.48)'; sp.style.transform = 'scale(1)'; }
+    else           { sp.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.28)'; sp.style.transform = 'scale(1)'; }
 }

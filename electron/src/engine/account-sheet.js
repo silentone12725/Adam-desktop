@@ -8,21 +8,21 @@ const ACCENT = '#fc3c44'; // Adam's control accent (Settings UI rule)
 
 const STYLE = `
 #adam-account{width:380px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:0;border:0;border-radius:12px;
-  background:rgba(43,43,45,.97);color:rgba(255,255,255,.88);overflow:hidden;
-  box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08) inset,0 22px 70px rgba(0,0,0,.55);
+  background:rgb(var(--adam-surface,43 43 45) / .97);color:rgb(var(--adam-ink,255 255 255) / .88);overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 0 0 1px rgb(var(--adam-ink,255 255 255) / .08) inset,0 22px 70px rgba(0,0,0,.55);
   font:13px/1.38 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased}
 #adam-account[open]{animation:adamSheetIn .2s ease-out}
 #adam-account::backdrop{background:rgba(0,0,0,.32)}
 #adam-account .body{padding:22px 22px 18px;display:flex;flex-direction:column;align-items:center;text-align:center}
 #adam-account .app-icon{width:56px;height:56px;margin-bottom:12px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
-#adam-account h1{margin:0;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;color:#fff}
+#adam-account h1{margin:0;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;color:rgb(var(--adam-ink,255 255 255))}
 #adam-account .sub{margin:4px 0 16px;max-width:300px;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .group{align-self:stretch;border-radius:7px;background:rgba(0,0,0,.22);
-  box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;text-align:left;overflow:hidden}
+  box-shadow:0 0 0 .5px rgb(var(--adam-ink,255 255 255) / .14) inset;text-align:left;overflow:hidden}
 #adam-account .group input{display:block;width:100%;box-sizing:border-box;height:30px;padding:0 10px;border:0;margin:0;
-  background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;outline:none}
-#adam-account .group .pw{position:relative;border-top:.5px solid rgba(255,255,255,.12)}
+  background:transparent;color:rgb(var(--adam-ink,255 255 255));font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;outline:none}
+#adam-account .group .pw{position:relative;border-top:.5px solid rgb(var(--adam-ink,255 255 255) / .12)}
 #adam-account .group .pw input{padding-right:34px}
 #adam-account .group button.eye{position:absolute;top:3px;right:4px;min-width:0;width:24px;height:24px;padding:0;border-radius:5px;
   background:transparent;box-shadow:none;color:rgba(235,235,245,.45)}
@@ -30,7 +30,7 @@ const STYLE = `
 #adam-account .group button.eye[aria-pressed="true"]{color:${ACCENT}}
 #adam-account .group button.eye svg{width:16px;height:16px}
 #adam-account .group input::placeholder{color:rgba(235,235,245,.3)}
-#adam-account .group input:disabled{color:rgba(255,255,255,.45)}
+#adam-account .group input:disabled{color:rgb(var(--adam-ink,255 255 255) / .45)}
 #adam-account .note .link{background:none;border:0;padding:0 0 0 6px;font:inherit;color:#fc3c44;cursor:pointer}
 #adam-account .note{align-self:stretch;margin:8px 2px 0;font-size:11px;color:rgba(235,235,245,.38);text-align:left}
 #adam-account .msg{align-self:stretch;min-height:16px;margin:8px 0 0;font-size:12px;color:rgba(235,235,245,.6)}
@@ -39,9 +39,9 @@ const STYLE = `
 #adam-account .remember{display:flex;align-items:center;gap:6px;align-self:flex-start;margin:10px 2px 0;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .remember input{accent-color:#fc3c44;margin:0}
 #adam-account .digits{display:flex;gap:7px;align-items:center;justify-content:center;margin:2px 0 0}
-#adam-account .digits .sep{width:8px;height:1px;background:rgba(255,255,255,.25);margin:0 2px}
+#adam-account .digits .sep{width:8px;height:1px;background:rgb(var(--adam-ink,255 255 255) / .25);margin:0 2px}
 #adam-account .digits input{width:38px;height:46px;box-sizing:border-box;padding:0;border:0;border-radius:7px;text-align:center;
-  background:rgba(0,0,0,.22);box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;color:#fff;caret-color:${ACCENT};
+  background:rgba(0,0,0,.22);box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;color:rgb(var(--adam-ink,255 255 255));caret-color:${ACCENT};
   font:500 22px/1 -apple-system,BlinkMacSystemFont,"SF Pro Rounded","SF Pro Display",system-ui,sans-serif;
   font-variant-numeric:tabular-nums;outline:none}
 #adam-account .digits input:disabled{opacity:.55}
@@ -51,19 +51,19 @@ const STYLE = `
 #adam-account .code-links button.link-sm:hover{color:rgba(235,235,245,.8)}
 #adam-account .choice-list{align-self:stretch;display:flex;flex-direction:column;gap:6px;margin:4px 0 0}
 #adam-account .choice-list button{width:100%;justify-content:flex-start;text-align:left;padding:0 12px;height:36px;border-radius:8px;font-size:13px}
-#adam-account .phone-opts{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:8px 0 0;padding:8px 10px;background:rgba(255,255,255,.06);border-radius:8px}
+#adam-account .phone-opts{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:8px 0 0;padding:8px 10px;background:rgb(var(--adam-ink,255 255 255) / .06);border-radius:8px}
 #adam-account .phone-opts button:not(.link-sm){width:100%;justify-content:flex-start;text-align:left;padding:0 10px;height:34px;border-radius:7px;font-size:13px}
 #adam-account .phone-opts .link-sm{align-self:center;margin-top:2px}
 #adam-account .bar{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 14px;
-  border-top:.5px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02)}
+  border-top:.5px solid rgb(var(--adam-ink,255 255 255) / .08);background:rgb(var(--adam-ink,255 255 255) / .02)}
 #adam-account button{min-width:76px;height:24px;padding:0 12px;border:0;border-radius:6px;cursor:default;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#fff;
-  background:rgba(255,255,255,.14);box-shadow:0 .5px 0 rgba(255,255,255,.08) inset,0 1px 1.5px rgba(0,0,0,.25)}
+  font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:rgb(var(--adam-ink,255 255 255));
+  background:rgb(var(--adam-ink,255 255 255) / .14);box-shadow:0 .5px 0 rgb(var(--adam-ink,255 255 255) / .08) inset,0 1px 1.5px rgba(0,0,0,.25)}
 #adam-account button.primary{background:${ACCENT};box-shadow:0 .5px 0 rgba(255,255,255,.25) inset,0 1px 1.5px rgba(0,0,0,.3)}
 #adam-account button:disabled{opacity:.45}
 #adam-account button{outline:none}
-#adam-account .spin{width:11px;height:11px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35);border-top-color:#fff;
+#adam-account .spin{width:11px;height:11px;border-radius:50%;border:1.5px solid rgb(var(--adam-ink,255 255 255) / .35);border-top-color:#fff;
   animation:adamSpin .8s linear infinite}
 @keyframes adamSheetIn{from{opacity:0;transform:translateY(-8px) scale(.98)}}
 @keyframes adamShake{0%,100%{transform:none}20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}

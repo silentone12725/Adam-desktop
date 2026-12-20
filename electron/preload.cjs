@@ -99,6 +99,7 @@ if (IS_APPLE_MUSIC) contextBridge.exposeInMainWorld('adamBridge', {
     identitySaveFile:    (label, bytes) => ipcRenderer.invoke('identity:save-file', label, bytes),
     identityOpenFile:    ()        => ipcRenderer.invoke('identity:open-file'),
     setThemeMode:      (m)        => ipcRenderer.send('theme:set-mode', m),
+    setThemeAppearance:(v)        => ipcRenderer.send('theme:set-appearance', v),
     setThemePalette:   (k, v)     => ipcRenderer.send('theme:set-palette', k, v),
     resetThemePalette: ()         => ipcRenderer.invoke('theme:reset-palette'),
     importThemeCss:    ()         => ipcRenderer.invoke('theme:import-css'),

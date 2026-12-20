@@ -60,7 +60,7 @@ test('layout: two either-or options side by side, a small "No thanks" link below
     assert.equal(full.style.width, minimal.style.width);
     assert.equal(full.style.background, '#fc3c44', 'the full option is the pink primary');
     assert.notEqual(minimal.style.background, '#fc3c44');
-    assert.match(minimal.style.border, /rgba\(255,255,255,0\.4\)/, 'the minimal option is outlined');
+    assert.match(minimal.style.border, /rgb\(var\(--adam-ink,255 255 255\) \/ 0\.4\)/, 'the minimal option is outlined');
     // the two options share one row that wraps on narrow screens
     assert.equal(full.parentNode.parentNode, minimal.parentNode.parentNode);
     assert.match(full.parentNode.parentNode.style.flexWrap, /wrap/);
@@ -73,7 +73,7 @@ test('layout: two either-or options side by side, a small "No thanks" link below
     assert.equal(no.style.fontSize, '12px');
     assert.equal(no.style.textDecoration, 'underline');
     assert.equal(no.style.background, 'none');
-    assert.match(no.style.color, /rgba\(255,255,255,0\.7/);
+    assert.match(no.style.color, /rgb\(var\(--adam-ink,255 255 255\) \/ 0\.7/);
     assert.equal(no.disabled, false);
 });
 
@@ -96,7 +96,7 @@ test('every control is keyboard focusable with a visible focus ring', async () =
     await mod.maybeShowTelemetryConsent();
     const css = env.document.getElementById('adam-telemetry-style');
     assert.ok(css);
-    assert.match(css.textContent, /\.adam-tel-focus:focus-visible\{outline:1.5px solid rgba\(255,255,255,0.45\)/);
+    assert.match(css.textContent, /\.adam-tel-focus:focus-visible\{outline:1.5px solid rgb\(var\(--adam-ink,255 255 255\) \/ 0.45\)/);
     for (const b of buttons()) {
         assert.ok(b.classList.contains('adam-tel-focus'), b.textContent);
         assert.notEqual(b.getAttribute('tabindex'), '-1', b.textContent);

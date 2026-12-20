@@ -4,8 +4,8 @@ import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
 export function buildBackupSection(bridge = window.adamBridge) {
     const { wrap, body } = makeSection('Backup');
     const msg = document.createElement('div');
-    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:8px 0 4px;color:rgba(255,255,255,0.45);';
-    const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ff6b6b' : 'rgba(255,255,255,0.45)'; };
+    msg.style.cssText = FF + 'font-size:11px;min-height:15px;padding:8px 0 4px;color:rgb(var(--adam-ink,255 255 255) / 0.45);';
+    const say = (t, bad) => { msg.textContent = t; msg.style.color = bad ? '#ff6b6b' : 'rgb(var(--adam-ink,255 255 255) / 0.45)'; };
 
     const save = makeBtn('Back up…');
     save.onclick = async () => {

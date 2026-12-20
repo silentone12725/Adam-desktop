@@ -13,14 +13,14 @@ if (!document.getElementById('adam-dl-kf')) {
 @keyframes adam-dl-dot{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes adam-dl-skel{0%{opacity:.4}50%{opacity:.8}100%{opacity:.4}}
 .adam-dl-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;letter-spacing:0.1px;flex-shrink:0}
-.adam-dl-pill-q{background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.38)}
+.adam-dl-pill-q{background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.38)}
 .adam-dl-pill-r{background:rgba(255,214,10,0.13);color:rgba(255,210,80,0.85)}
-.adam-dl-pill-dl{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.60)}
+.adam-dl-pill-dl{background:rgb(var(--adam-ink,255 255 255) / 0.10);color:rgb(var(--adam-ink,255 255 255) / 0.60)}
 .adam-dl-pill-ok{background:rgba(48,209,88,0.14);color:#30d158}
 .adam-dl-pill-err{background:rgba(255,69,58,0.15);color:#ff453a}
-.adam-dl-pill-x{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.25)}
-.adam-dl-skel-line{border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
-.adam-dl-art-skel{background:linear-gradient(135deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
+.adam-dl-pill-x{background:rgb(var(--adam-ink,255 255 255) / 0.05);color:rgb(var(--adam-ink,255 255 255) / 0.25)}
+.adam-dl-skel-line{border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
+.adam-dl-art-skel{background:linear-gradient(135deg,rgb(var(--adam-ink,255 255 255) / 0.08) 0%,rgb(var(--adam-ink,255 255 255) / 0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
     document.head.appendChild(_kfs);
 }
 
@@ -64,12 +64,12 @@ function buildDownloadsPanel() {
         'left:8px',
         'width:320px',
         'max-height:520px',
-        'background:rgba(24,24,26,0.92)',
+        'background:rgb(var(--adam-surface,24 24 26) / 0.92)',
         'backdrop-filter:blur(40px) saturate(1.8)',
         '-webkit-backdrop-filter:blur(40px) saturate(1.8)',
-        'border:0.5px solid rgba(255,255,255,0.12)',
+        'border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12)',
         'border-radius:14px',
-        'box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgba(255,255,255,0.06) inset',
+        'box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgb(var(--adam-ink,255 255 255) / 0.06) inset',
         'z-index:99999',
         'display:flex',
         'flex-direction:column',
@@ -79,16 +79,16 @@ function buildDownloadsPanel() {
 
     // Header
     const hdr = document.createElement('div');
-    hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgba(255,255,255,0.09);flex-shrink:0;gap:8px;';
+    hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.09);flex-shrink:0;gap:8px;';
 
     const titleGroup = document.createElement('div');
     titleGroup.style.cssText = 'display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;';
     const title = document.createElement('span');
     title.textContent = 'Downloads';
-    title.style.cssText = 'color:#fff;font-size:15px;font-weight:600;letter-spacing:-0.3px;';
+    title.style.cssText = 'color:rgb(var(--adam-ink,255 255 255));font-size:15px;font-weight:600;letter-spacing:-0.3px;';
     const countBadge = document.createElement('span');
     countBadge.id = 'adam-dl-count';
-    countBadge.style.cssText = 'font-size:11px;color:rgba(255,255,255,0.30);font-weight:400;display:none;';
+    countBadge.style.cssText = 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.30);font-weight:400;display:none;';
     titleGroup.append(title, countBadge);
 
     const btnGroup = document.createElement('div');
@@ -97,16 +97,16 @@ function buildDownloadsPanel() {
     const clearBtn = document.createElement('button');
     clearBtn.id = 'adam-dl-cleardone';
     clearBtn.textContent = 'Clear done';
-    clearBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;';
-    clearBtn.onmouseenter = () => { clearBtn.style.color = 'rgba(255,255,255,0.75)'; clearBtn.style.background = 'rgba(255,255,255,0.07)'; };
-    clearBtn.onmouseleave = () => { clearBtn.style.color = 'rgba(255,255,255,0.32)'; clearBtn.style.background = 'none'; };
+    clearBtn.style.cssText = 'background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;';
+    clearBtn.onmouseenter = () => { clearBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.75)'; clearBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.07)'; };
+    clearBtn.onmouseleave = () => { clearBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.32)'; clearBtn.style.background = 'none'; };
     clearBtn.onclick = clearDoneJobs;
 
     const closeBtn = document.createElement('button');
     closeBtn.innerHTML = `<svg viewBox="0 0 14 14" fill="currentColor" width="14" height="14"><path d="M1.4 1.4a1 1 0 0 1 1.414 0L7 5.586l4.186-4.186a1 1 0 1 1 1.414 1.414L8.414 7l4.186 4.186a1 1 0 1 1-1.414 1.414L7 8.414 2.814 12.6A1 1 0 0 1 1.4 11.186L5.586 7 1.4 2.814A1 1 0 0 1 1.4 1.4z"/></svg>`;
-    closeBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;';
-    closeBtn.onmouseenter = () => { closeBtn.style.color = '#fff'; closeBtn.style.background = 'rgba(255,255,255,0.10)'; };
-    closeBtn.onmouseleave = () => { closeBtn.style.color = 'rgba(255,255,255,0.40)'; closeBtn.style.background = 'none'; };
+    closeBtn.style.cssText = 'background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;';
+    closeBtn.onmouseenter = () => { closeBtn.style.color = '#fff'; closeBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.10)'; };
+    closeBtn.onmouseleave = () => { closeBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.40)'; closeBtn.style.background = 'none'; };
     closeBtn.onclick = closeDownloadsPanel;
 
     btnGroup.append(clearBtn, closeBtn);
@@ -163,7 +163,7 @@ function renderJobs(jobs) {
     if (!jobs?.length) {
         list.innerHTML = '';
         const empty = document.createElement('div');
-        empty.style.cssText = 'padding:44px 20px;text-align:center;color:rgba(255,255,255,0.28);font-size:12.5px;letter-spacing:-0.1px;';
+        empty.style.cssText = 'padding:44px 20px;text-align:center;color:rgb(var(--adam-ink,255 255 255) / 0.28);font-size:12.5px;letter-spacing:-0.1px;';
         empty.textContent = 'No downloads yet';
         list.appendChild(empty);
         if (countEl) { countEl.textContent = ''; countEl.style.display = 'none'; }
@@ -252,7 +252,7 @@ const PILL_CLASS = {
 function buildJobRow(job) {
     const row = document.createElement('div');
     row.dataset.jobId = job.jobId;
-    row.style.cssText = 'padding:12px 16px;border-bottom:0.5px solid rgba(255,255,255,0.06);display:flex;gap:13px;align-items:flex-start;';
+    row.style.cssText = 'padding:12px 16px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.06);display:flex;gap:13px;align-items:flex-start;';
 
     // Artwork thumbnail
     const art = document.createElement('div');
@@ -278,14 +278,14 @@ function buildJobRow(job) {
 
     const name = document.createElement('span');
     name.className = 'adam-dl-name';
-    name.style.cssText = 'flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
+    name.style.cssText = 'flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
 
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'adam-dl-cancel';
     cancelBtn.innerHTML = `<svg viewBox="0 0 10 10" width="9" height="9"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
-    cancelBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;';
-    cancelBtn.onmouseenter = () => { cancelBtn.style.color = 'rgba(255,255,255,0.65)'; };
-    cancelBtn.onmouseleave = () => { cancelBtn.style.color = 'rgba(255,255,255,0.20)'; };
+    cancelBtn.style.cssText = 'background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;';
+    cancelBtn.onmouseenter = () => { cancelBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.65)'; };
+    cancelBtn.onmouseleave = () => { cancelBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.20)'; };
     cancelBtn.onclick = () => cancelJob(job.jobId);
     titleRow.append(name, cancelBtn);
 
@@ -295,7 +295,7 @@ function buildJobRow(job) {
 
     const artist = document.createElement('span');
     artist.className = 'adam-dl-artist';
-    artist.style.cssText = 'color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+    artist.style.cssText = 'color:rgb(var(--adam-ink,255 255 255) / 0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
 
     const pill = document.createElement('span');
     pill.className = 'adam-dl-pill adam-dl-pill-q';
@@ -307,15 +307,15 @@ function buildJobRow(job) {
     progRow.style.cssText = 'display:flex;align-items:center;gap:8px;';
 
     const bar = document.createElement('div');
-    bar.style.cssText = 'flex:1;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;';
+    bar.style.cssText = 'flex:1;height:3px;background:rgb(var(--adam-ink,255 255 255) / 0.08);border-radius:2px;overflow:hidden;';
     const fill = document.createElement('div');
     fill.className = 'adam-dl-fill';
-    fill.style.cssText = 'height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgba(255,255,255,0.85);';
+    fill.style.cssText = 'height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgb(var(--adam-ink,255 255 255) / 0.85);';
     bar.appendChild(fill);
 
     const sizeLabel = document.createElement('span');
     sizeLabel.className = 'adam-dl-size';
-    sizeLabel.style.cssText = 'font-size:10.5px;color:rgba(255,255,255,0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;';
+    sizeLabel.style.cssText = 'font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;';
     progRow.append(bar, sizeLabel);
 
     col.append(titleRow, metaRow, progRow);
@@ -328,28 +328,28 @@ function _applyJobNameArtist(name, artist, hasTitle, job) {
     if (name) {
         if (hasTitle) {
             name.textContent = job.title || job.output.split('/').pop();
-            name.style.cssText = 'flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
+            name.style.cssText = 'flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;';
         } else {
             name.textContent = '';
-            name.style.cssText = 'flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;';
+            name.style.cssText = 'flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;';
         }
     }
     if (artist) {
         if (hasTitle) {
             artist.textContent = job.artistName || '';
-            artist.style.cssText = 'color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
+            artist.style.cssText = 'color:rgb(var(--adam-ink,255 255 255) / 0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
         } else {
             artist.textContent = '';
-            artist.style.cssText = 'flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;';
+            artist.style.cssText = 'flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;';
         }
     }
 }
 
 function _applyJobFill(fill, phase, isActive, isTerminal, job) {
     if (!fill) return;
-    const BG = { done: '#30d158', failed: '#ff453a', cancelled: 'rgba(255,255,255,0.10)' };
+    const BG = { done: '#30d158', failed: '#ff453a', cancelled: 'rgb(var(--adam-ink,255 255 255) / 0.10)' };
     const pct = isTerminal ? 100 : (job.percent ?? 0);
-    const bg  = BG[phase] || 'rgba(255,255,255,0.85)';
+    const bg  = BG[phase] || 'rgb(var(--adam-ink,255 255 255) / 0.85)';
     if (phase === 'downloading') {
         // Real byte-based fill — smooth transition, no animation
         fill.style.cssText = `height:100%;border-radius:2px;width:${pct}%;transition:width 0.6s ease;background:${bg};animation:none;`;
@@ -390,7 +390,7 @@ function _applyJobRetry(row, job, phase) {
             if (!countdownEl && col) {
                 countdownEl = document.createElement('span');
                 countdownEl.className = 'adam-dl-countdown';
-                countdownEl.style.cssText = 'font-size:10px;color:rgba(255,255,255,0.28);margin-top:1px;align-self:flex-start;';
+                countdownEl.style.cssText = 'font-size:10px;color:rgb(var(--adam-ink,255 255 255) / 0.28);margin-top:1px;align-self:flex-start;';
                 col.appendChild(countdownEl);
             }
             if (countdownEl) {

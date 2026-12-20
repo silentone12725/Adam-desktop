@@ -51,6 +51,9 @@ sheet.replaceSync(`
   }
 
   html, body { background: transparent !important; }
+  /* Blur theme in light appearance: the window is transparent over the desktop, so a frosted-white backing (defined
+     only while the appearance is light) gives the light surfaces something to sit on. Dark appearance gets none. */
+  html:has(body[data-adam-mode="blur"]) { background: rgb(var(--adam-surface,246 246 248) / var(--adam-blur-veil,0)) !important; }
 
   /* Home and New are long pages of shelves. Apple's artwork onload handler reads getComputedStyle() for every
      image, which forces a style recalculation over the whole page each time, so a signed-in Home (about 6,500
@@ -61,7 +64,19 @@ sheet.replaceSync(`
   main [data-testid="shelf-component"] {
     content-visibility: auto;
     contain-intrinsic-block-size: auto 320px;
+    /* content-visibility clips a shelf to its own box, which starts at the sidebar's edge, so a carousel scrolled
+       sideways was cut off there instead of passing under the translucent sidebar as it does on music.apple.com.
+       The box now reaches under the sidebar (--adam-nav-w, kept by engine-playback.js) and the padding puts the
+       content back where it was. */
+    margin-left: calc(-1 * var(--adam-nav-w, 0px)) !important;
+    padding-left: calc(25px + var(--adam-nav-w, 0px)) !important;
+    width: calc(100% + var(--adam-nav-w, 0px)) !important;
+    box-sizing: border-box !important;
   }
+
+  /* The favourite star is Apple's system yellow; it follows the theme accent instead (Apple Music pink in the default preset). */
+  .favorite-icon__star-fill,
+  .favorite-icon path { fill: var(--keyAccentColor, #fc3c44) !important; }
 
   /* Small controls move with every shelf: a translucent fill avoids repeated backdrop passes. */
   .scrollable-page .more-button,
@@ -72,7 +87,7 @@ sheet.replaceSync(`
     -webkit-backdrop-filter: none !important;
   }
   .scrollable-page .more-button--material,
-  .scrollable-page .shelf-grid-nav__arrow { background-color: rgba(38,38,40,.85) !important; }
+  .scrollable-page .shelf-grid-nav__arrow { background-color: rgb(var(--adam-surface,38 38 40) / .85) !important; }
 
   [data-testid="logo"] a { display: flex; align-items: center; gap: 1px; }
   [data-testid="logo"] .adam-wordmark-icon { width: 23px !important; height: 27px !important; overflow: hidden; }
@@ -86,13 +101,14 @@ sheet.replaceSync(`
   nav.navigation {
     background: var(--adam-nav-bg, color-mix(
       in srgb,
-      rgba(255, 255, 255, var(--adam-glass-opacity)) 80%,
+      rgb(var(--adam-ink,255 255 255) / var(--adam-glass-opacity)) 80%,
       var(--adam-art-tint) 20%
     )) !important;
-    backdrop-filter: blur(var(--adam-glass-blur)) saturate(2.2) brightness(1.08) !important;
-    -webkit-backdrop-filter: blur(var(--adam-glass-blur)) saturate(2.2) brightness(1.08) !important;
-    border-right: 1px solid var(--adam-nav-border, rgba(255,255,255,0.12)) !important;
-    box-shadow: 1px 0 32px rgba(0,0,0,0.18) !important;
+    /* The same material as the Resume popup: blur and saturation over what is behind, a hairline edge and a top highlight. */
+    backdrop-filter: saturate(2.2) blur(var(--adam-glass-blur)) !important;
+    -webkit-backdrop-filter: saturate(2.2) blur(var(--adam-glass-blur)) !important;
+    border-right: 0.5px solid var(--adam-nav-border, rgb(var(--adam-ink,255 255 255) / 0.16)) !important;
+    box-shadow: 1px 0 32px rgba(0,0,0,0.18), inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18) !important;
     transition: background 1.4s ease !important;
     color: var(--adam-nav-text, inherit) !important;
   }
@@ -107,7 +123,7 @@ sheet.replaceSync(`
   }
   nav.navigation [class*="active"],
   nav.navigation [class*="selected"] {
-    background: var(--adam-accent-active, rgba(255,255,255,0.12)) !important;
+    background: var(--adam-accent-active, rgb(var(--adam-ink,255 255 255) / 0.12)) !important;
     border-radius: 8px !important;
   }
 
@@ -128,32 +144,32 @@ sheet.replaceSync(`
   /* ── Artist page: the detail pane is Apple's opaque #1f1f1f slab; draw it as the same glass as the sidebar, tinted by the art,
      and give its controls (play, shuffle, favourite, more) the glass fill used elsewhere. Translucent fills, no extra backdrop passes. ── */
   [data-testid="artist-detail-container"] {
-    background: color-mix(in srgb, rgba(255,255,255,0.06) 82%, var(--adam-art-tint, transparent) 18%) !important;
-    border-left: 1px solid var(--adam-nav-border, rgba(255,255,255,0.10)) !important;
+    background: color-mix(in srgb, rgb(var(--adam-ink,255 255 255) / 0.06) 82%, var(--adam-art-tint, transparent) 18%) !important;
+    border-left: 1px solid var(--adam-nav-border, rgb(var(--adam-ink,255 255 255) / 0.10)) !important;
     transition: background 1.4s ease !important;
   }
   [data-testid="artist-detail-container"] .click-action,
   [data-testid="artist-detail-container"] .favorite-button,
   [data-testid="artist-detail-container"] .more-button--material {
-    background: rgba(255,255,255,0.10) !important;
-    color: rgba(255,255,255,0.92) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.10) !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.92) !important;
     border-radius: 999px !important;
   }
   [data-testid="artist-detail-container"] .click-action:hover,
-  [data-testid="artist-detail-container"] .favorite-button:hover { background: rgba(255,255,255,0.18) !important; }
+  [data-testid="artist-detail-container"] .favorite-button:hover { background: rgb(var(--adam-ink,255 255 255) / 0.18) !important; }
   /* the shelf rule above (.scrollable-page .more-button--material) paints the "..." button a dark #262628; match its specificity so
      all four buttons share one fill and size */
   .scrollable-page [data-testid="artist-detail-container"] .more-button,
   .scrollable-page [data-testid="artist-detail-container"] .more-button--material {
-    background-color: rgba(255,255,255,0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
+    background-color: rgb(var(--adam-ink,255 255 255) / 0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
   }
-  .scrollable-page [data-testid="artist-detail-container"] .more-button:hover { background-color: rgba(255,255,255,0.18) !important; }
+  .scrollable-page [data-testid="artist-detail-container"] .more-button:hover { background-color: rgb(var(--adam-ink,255 255 255) / 0.18) !important; }
   /* the Play button paints its fill on the inner svg (.play-icon), not on itself: move the fill to the button so it matches the rest */
   [data-testid="artist-detail-container"] .play-button--platter {
-    background: rgba(255,255,255,0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
-    color: rgba(255,255,255,0.92) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.10) !important; border-radius: 999px !important; width: 28px !important; height: 28px !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.92) !important;
   }
-  [data-testid="artist-detail-container"] .play-button--platter:hover { background: rgba(255,255,255,0.18) !important; }
+  [data-testid="artist-detail-container"] .play-button--platter:hover { background: rgb(var(--adam-ink,255 255 255) / 0.18) !important; }
   /* Play and "..." draw their own 5% white circle inside the svg (--iconCircleFillBG / --iconCircleFill), on top of the button fill:
      that second layer made them lighter than Shuffle and the star. The button fill is the only one now. */
   [data-testid="artist-detail-container"] .artist-detail-header__buttons .play-button,
@@ -166,18 +182,18 @@ sheet.replaceSync(`
   [data-testid="artist-detail-container"] .play-button--platter:hover [data-testid="play-icon"] { background: transparent !important; fill: currentColor !important; }
   /* the artist list beside it: its selected row follows the accent, like the sidebar */
   [data-testid="library-artists-component"] [class*="selected"],
-  [data-testid="library-artists-component"] [aria-selected="true"] { background: var(--adam-accent-active, rgba(255,255,255,0.16)) !important; }
+  [data-testid="library-artists-component"] [aria-selected="true"] { background: var(--adam-accent-active, rgb(var(--adam-ink,255 255 255) / 0.16)) !important; }
 
   /* ── Songs library column header bar — glass-themed instead of solid dark ── */
   .library-track--header {
-    background: rgba(255,255,255,0.05) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.05) !important;
     backdrop-filter: blur(20px) saturate(1.8) !important;
     -webkit-backdrop-filter: blur(20px) saturate(1.8) !important;
-    border-bottom: 0.5px solid rgba(255,255,255,0.10) !important;
-    color: rgba(255,255,255,0.45) !important;
+    border-bottom: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.10) !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.45) !important;
   }
   .library-track--header * {
-    color: rgba(255,255,255,0.45) !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.45) !important;
     font-size: 11px !important;
     letter-spacing: 0.04em !important;
     text-transform: uppercase !important;
@@ -195,7 +211,7 @@ sheet.replaceSync(`
   #adam-tracklist-stats {
     display: block;
     font-size: 13px;
-    color: rgba(255,255,255,0.52);
+    color: rgb(var(--adam-ink,255 255 255) / 0.52);
     margin: 4px 0 0;
     padding: 0;
     letter-spacing: 0.01em;
@@ -206,10 +222,10 @@ sheet.replaceSync(`
      Selectors use 3 attribute chains (specificity 0,3,0) to beat Apple's
      Svelte-scoped 2-class rules (0,2,0) even with equal !important weight. */
   [class*="pill-container"] {
-    background: rgba(255,255,255,0.08) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.08) !important;
     backdrop-filter: blur(20px) saturate(1.8) !important;
     -webkit-backdrop-filter: blur(20px) saturate(1.8) !important;
-    border: 0.5px solid rgba(255,255,255,0.12) !important;
+    border: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12) !important;
     border-radius: 9999px !important;
     padding: 3px !important;
   }
@@ -225,10 +241,10 @@ sheet.replaceSync(`
     position: absolute !important;
     inset: 0 !important;
     border-radius: 9999px !important;
-    background: rgba(255,255,255,0.13) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.13) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.12), inset 0 0 0 0.5px rgba(255,255,255,0.18) !important;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.12), inset 0 0 0 0.5px rgb(var(--adam-ink,255 255 255) / 0.18) !important;
     pointer-events: none !important;
     z-index: 0 !important;
   }
@@ -238,11 +254,11 @@ sheet.replaceSync(`
     z-index: 1 !important;
   }
   [class*="pill-container"] [class*="pill-option"] .search-scope-bar__pill-label {
-    color: rgba(255,255,255,0.45) !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.45) !important;
     transition: color 0.15s !important;
   }
   [class*="pill-container"] .search-scope-bar__pill-option--selected .search-scope-bar__pill-label {
-    color: rgba(255,255,255,0.95) !important;
+    color: rgb(var(--adam-ink,255 255 255) / 0.95) !important;
     font-weight: 600 !important;
   }
 
@@ -262,8 +278,8 @@ sheet.replaceSync(`
   .navigation__scrollable-container[class*="svelte"] { scrollbar-width: auto !important; }
   .navigation__scrollable-container::-webkit-scrollbar       { width: 3px !important; }
   .navigation__scrollable-container::-webkit-scrollbar-track { background: transparent !important; box-shadow: none !important; }
-  .navigation__scrollable-container::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.28) !important; border-radius: 9999px !important; border: none !important; }
-  .navigation__scrollable-container::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.55) !important; }
+  .navigation__scrollable-container::-webkit-scrollbar-thumb { background: rgb(var(--adam-ink,255 255 255) / 0.28) !important; border-radius: 9999px !important; border: none !important; }
+  .navigation__scrollable-container::-webkit-scrollbar-thumb:hover { background: rgb(var(--adam-ink,255 255 255) / 0.55) !important; }
   .navigation__scrollable-container:hover::-webkit-scrollbar { width: 7px !important; }
 
   /* ── Account button — strip pill, keep context menu ──
@@ -277,7 +293,7 @@ sheet.replaceSync(`
     padding: 0 !important;
   }
   [class*="navigation"] [class*="account-menu"][class*="svelte"]:hover {
-    background: rgba(255,255,255,0.08) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.08) !important;
     border-radius: 8px !important;
   }
 
@@ -287,10 +303,10 @@ sheet.replaceSync(`
      compositing layer no longer traps the dropdown's backdrop-filter.
      Both can now blur independently and always-on. */
   .search-input-wrapper {
-    background: rgba(255,255,255,0.11) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.11) !important;
     backdrop-filter: blur(24px) saturate(1.8) !important;
     -webkit-backdrop-filter: blur(24px) saturate(1.8) !important;
-    border: 0.5px solid rgba(255,255,255,0.18) !important;
+    border: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.18) !important;
     border-radius: 9999px !important;
     box-shadow: none !important;
   }
@@ -309,17 +325,17 @@ sheet.replaceSync(`
      Apple uses .search-suggestions.svelte-XXXX (specificity 0,2,0).
      Chain two attribute selectors to match; adoptedStyleSheets wins cascade ties. */
   [class*="search-suggestions"][class*="svelte"] {
-    background: rgba(14,14,18,0.55) !important;
+    background: rgb(var(--adam-surface,14 14 18) / 0.55) !important;
     backdrop-filter: blur(32px) saturate(1.8) brightness(0.92) !important;
     -webkit-backdrop-filter: blur(32px) saturate(1.8) brightness(0.92) !important;
-    border: 0.5px solid rgba(255,255,255,0.10) !important;
+    border: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.10) !important;
     border-radius: 12px !important;
     box-shadow: 0 8px 32px rgba(0,0,0,0.35) !important;
   }
   /* Search hint icons — SVGs inside hint rows are black by default; make them white */
   [class*="search-suggestions"] [class*="search-hint"] > svg,
   [class*="search-suggestions"] [class*="search-hint"] > svg path {
-    fill: rgba(255,255,255,0.5) !important;
+    fill: rgb(var(--adam-ink,255 255 255) / 0.5) !important;
   }
 
   /* ── Search result row hover / keyboard selection ──
@@ -336,7 +352,7 @@ sheet.replaceSync(`
   [class*="search-suggestions"] [class*="list-item"]:hover,
   [class*="search-suggestions"] [class*="selected"],
   [class*="search-suggestions"] [class*="highlighted"] {
-    background: var(--adam-accent-active, rgba(255,255,255,0.14)) !important;
+    background: var(--adam-accent-active, rgb(var(--adam-ink,255 255 255) / 0.14)) !important;
     border-radius: 8px !important;
   }
   /* Keep ONE highlight — the big row hover above. Each row nests title/subtitle
@@ -401,8 +417,8 @@ sheet.replaceSync(`
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
-    background: rgba(255,255,255,0.13) !important;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.20) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.13) !important;
+    box-shadow: inset 0 1px 0 rgb(var(--adam-ink,255 255 255) / 0.20) !important;
     transition: background 0.15s, transform 0.1s, opacity 0.15s;
     -webkit-app-region: no-drag;
     overflow: visible !important;
@@ -418,9 +434,9 @@ sheet.replaceSync(`
   }
   /* the EQ quick switch: tinted with the accent while the equalizer is on, plain and dimmed while it is bypassed */
   #adam-eq-quick[aria-pressed="true"] { background: rgba(252,60,68,0.24) !important; color: #ff6b72 !important; box-shadow: inset 0 0 0 1px rgba(252,60,68,0.55) !important; }
-  #adam-eq-quick[aria-pressed="false"] { color: rgba(255,255,255,0.7) !important; }
+  #adam-eq-quick[aria-pressed="false"] { color: rgb(var(--adam-ink,255 255 255) / 0.7) !important; }
   .adam-nav-btn:hover:not(:disabled) {
-    background: rgba(255,255,255,0.22) !important;
+    background: rgb(var(--adam-ink,255 255 255) / 0.22) !important;
   }
   .adam-nav-btn:active:not(:disabled) {
     transform: scale(0.88);
@@ -433,7 +449,7 @@ sheet.replaceSync(`
     width: 14px;
     height: 14px;
     fill: none;
-    stroke: rgba(255,255,255,0.88);
+    stroke: rgb(var(--adam-ink,255 255 255) / 0.88);
     stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
@@ -461,14 +477,14 @@ sheet.replaceSync(`
     background: transparent;
   }
   *::-webkit-scrollbar-thumb {
-    background-color: rgba(255,255,255,0.22);
+    background-color: rgb(var(--adam-ink,255 255 255) / 0.22);
     border-radius: 9999px;
     border: 4px solid transparent;
     background-clip: padding-box;
     transition: background-color 0.2s ease, border-width 0.2s ease;
   }
   *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(255,255,255,0.50);
+    background-color: rgb(var(--adam-ink,255 255 255) / 0.50);
     border-width: 2px;
   }
   *::-webkit-scrollbar-corner {
@@ -745,7 +761,7 @@ function _findInNavStack(stack, cursor, href) {
     css.id = 'adam-nav-activity-css';
     css.textContent = `
         #adam-nav-activity { position: fixed; width: 16px; height: 16px; z-index: 2147483647;
-            pointer-events: none; color: rgba(235, 235, 245, 0.6); }
+            pointer-events: none; color: rgb(var(--adam-ink,235 235 245) / 0.6); }
         #adam-nav-activity[hidden] { display: none; }
         #adam-nav-activity svg { display: block; width: 100%; height: 100%;
             animation: adam-nav-spin 1s steps(12) infinite; }

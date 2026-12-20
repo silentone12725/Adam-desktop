@@ -14,7 +14,7 @@ function confirmButton(text, danger) {
     const b = document.createElement('button');
     b.textContent = text;
     b.style.cssText = FF + 'padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:0.5px solid ' +
-        (danger ? '#ff453a;background:#ff453a;color:#fff;' : 'rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);');
+        (danger ? '#ff453a;background:#ff453a;color:#fff;' : 'rgb(var(--adam-ink,255 255 255) / 0.18);background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.88);');
     return b;
 }
 
@@ -29,13 +29,13 @@ export function buildDataSection() {
     panel.style.cssText = 'display:none;padding:4px 0 14px;';
     const intro = document.createElement('div');
     intro.textContent = 'This permanently deletes:';
-    intro.style.cssText = FF + 'font-size:12.5px;color:rgba(255,255,255,0.85);margin-bottom:6px;';
+    intro.style.cssText = FF + 'font-size:12.5px;color:rgb(var(--adam-ink,255 255 255) / 0.85);margin-bottom:6px;';
     const list = document.createElement('ul');
-    list.style.cssText = FF + 'margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);';
+    list.style.cssText = FF + 'margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);';
     for (const t of WHAT_IS_DELETED) { const li = document.createElement('li'); li.textContent = t; list.appendChild(li); }
     const stays = document.createElement('div');
     stays.textContent = AFTER + ' ' + WHAT_STAYS;
-    stays.style.cssText = FF + 'font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-bottom:12px;';
+    stays.style.cssText = FF + 'font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-bottom:12px;';
     const status = document.createElement('div');
     status.setAttribute('role', 'status');
     status.style.cssText = FF + 'font-size:12px;min-height:16px;color:#ff453a;margin-bottom:8px;';
@@ -52,7 +52,7 @@ export function buildDataSection() {
     cancel.onclick = close;
     go.onclick = async () => {
         go.disabled = cancel.disabled = true;
-        status.style.color = 'rgba(255,255,255,0.7)';
+        status.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.7)';
         status.textContent = 'Deleting… Adam will close.';
         let res = null;
         try { res = await window.adamBridge.deleteAllData('DELETE'); } catch { res = null; }
