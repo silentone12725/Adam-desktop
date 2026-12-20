@@ -86,6 +86,7 @@ fn source(name: &str) -> Option<String> {
         "list" => icon(
             r#"<circle cx="5" cy="7" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><path d="M9 7h11M9 12h11M9 17h11"/>"#,
         ),
+        "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
         _ => return None,
     })
