@@ -1,0 +1,32 @@
+[package]
+name = "bad-apple-alac"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Reader, decoder wrapper and gapless trim for the ALAC fragments the engine's cache holds (custom-player-spec.md sections 2-4)"
+
+[lints]
+workspace = true
+
+[features]
+# The fixture builders (box writer, ALAC escape-frame encoder, fragment shapes). Always on for this crate's own tests;
+# the fuzz targets and bad-apple-player's tests switch it on.
+fixtures = ["dep:aes", "dep:cbc"]
+
+[dependencies]
+bad-apple-mp4 = { path = "../mp4" }
+symphonia-codec-alac = "0.6.1"
+symphonia-core = "0.6.1"
+aes = { version = "0.8.4", optional = true }
+cbc = { version = "0.1.2", optional = true }
+
+[dev-dependencies]
+sha2 = "0.10.9"
+bad-apple-alac = { path = ".", features = ["fixtures"] }
+
+[[example]]
+name = "gen_fixtures"
+required-features = ["fixtures"]

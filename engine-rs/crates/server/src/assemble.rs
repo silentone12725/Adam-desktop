@@ -364,6 +364,7 @@ impl ApiServer {
             e.autoeq = Some(Arc::new(bad_apple_dsp::autoeq::AutoEq::new()));
             e.spatial_dir = Some(bad_apple_appdir::config());
             e.vlc = bad_apple_vlc::Player::new().ok().map(Arc::new);
+            e.direct = Arc::new(crate::direct::Direct::new(crate::direct::platform_factory()));
             // Lossless playback follows the saved EQ from the first track.
             if let (Some(v), Some(eq)) = (&e.vlc, &e.autoeq) {
                 v.set_equalizer(eq.active_now().vlc_equalizer());
@@ -509,6 +510,8 @@ impl ApiServer {
         if let Some(v) = &e.vlc {
             v.close();
         }
+        // The direct player too: the device is released and, on Linux, a card PipeWire freed is given back.
+        e.direct.shutdown();
         // End the background work.
         e.shutdown_stop();
         if let Some(em) = &e.export {

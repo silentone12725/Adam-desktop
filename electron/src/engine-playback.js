@@ -65,6 +65,7 @@ import { buildBackupSection } from './engine/backup-settings.js';
 import { ensureDropdownStyles, makeThemedSelect } from './engine/themed-select.js';
 import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
 import { dolbyAtmosLabel } from './engine/dolby-badge.js';
+import { buildDirectOutputRow, syncToEngine as syncDirectOutput } from './engine/direct-output.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -6458,6 +6459,8 @@ async function setup() {
         // The Downloads dropdown saves 'dl-quality'; 'downloads-quality' is what older builds read.
         if (p['dl-quality'] || p['downloads-quality']) _downloadsQuality = p['dl-quality'] || p['downloads-quality'];
         _syncQualityFlags();
+        // The engine forgets the direct-output switch on every start: a saved "on" is sent again.
+        syncDirectOutput(ENGINE, p).catch(() => {});
 
         const body = {};
         if (p.prewarmLimitMB  != null) body.prewarmLimitMB  = p.prewarmLimitMB;
@@ -9629,6 +9632,8 @@ window.adamGetQueueInfo = function () {
                               : 'Sign in to Apple Music to enable; AAC plays until then',
             false));
         aqBody.appendChild(sqRow);
+        // Direct audio output: off by default; the engine says whether this platform has it.
+        aqBody.appendChild(buildDirectOutputRow({ engine: ENGINE, bridge: window.adamBridge, prefs }));
 
         // Spatial Audio (Dolby Atmos through Cavern). The first switch-on shows Cavern's licence and offers the download; once
         // accepted and installed, the toggle just switches.

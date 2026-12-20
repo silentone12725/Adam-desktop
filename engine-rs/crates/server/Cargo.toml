@@ -33,6 +33,10 @@ bad-apple-playback = { path = "../playback" }
 bad-apple-prefetch = { path = "../prefetch" }
 bad-apple-streams = { path = "../streams" }
 bad-apple-vlc = { path = "../vlc" }
+bad-apple-alac = { path = "../alac" }
+bad-apple-player = { path = "../player" }
+bad-apple-sink = { path = "../sink" }
+
 anyhow = "1.0.105"
 base64 = "0.22"
 bytes = "1"
@@ -52,8 +56,15 @@ sha2 = "0.10"
 tempfile = "3"
 time = { version = "0.3", features = ["serde-well-known", "formatting"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+bad-apple-sink-alsa = { path = "../sink-alsa" }
+
+[target.'cfg(windows)'.dependencies]
+bad-apple-sink-wasapi = { path = "../sink-wasapi" }
+
 [dev-dependencies]
 bad-apple-mp4 = { path = "../mp4" }
+bad-apple-alac = { path = "../alac", features = ["fixtures"] }
 rustls-pki-types = "1"
 rustls-webpki = { version = "0.103", default-features = false, features = ["ring", "std"] }
 x509-parser = { version = "0.17", features = ["verify"] }

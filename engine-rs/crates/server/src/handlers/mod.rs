@@ -1,5 +1,6 @@
 //! The route handlers, one module per Go `handlers_*.go`.
 
+pub mod audio_output;
 pub mod audioanalysis;
 pub mod cache;
 pub mod catalog;
@@ -14,6 +15,7 @@ pub mod identity;
 #[cfg(test)]
 mod identity_tests;
 pub mod library;
+pub mod local_audio;
 pub mod metadata;
 #[cfg(test)]
 mod misc_tests;
@@ -69,9 +71,14 @@ pub fn go_num(v: f64) -> serde_json::Value {
     }
 }
 
-/// Routes only the Rust engine has. None now: the Go engine serves the EQ and spatial-audio routes of [`eq`] too.
+/// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
+/// never sends them to the Go engine. The direct audio output.
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 0] = [];
+pub(crate) const RUST_ONLY_ROUTES: [&str; 3] = [
+    "GET /api/v1/audio/output",
+    "PUT /api/v1/audio/output",
+    "POST /api/v1/audio/local",
+];
 
 /// Routes the differential-harness contract (`contract/routes.json`) has no sample request for yet (both engines serve them).
 #[cfg(test)]
@@ -123,6 +130,8 @@ pub fn register_all(
     library::register(e, mux);
     catalog::register(e, mux);
     vlc::register(e, mux);
+    audio_output::register(e, mux);
+    local_audio::register(e, mux);
     eq::register(e, mux);
     debug::register(mux);
 }
@@ -163,7 +172,7 @@ mod inventory_tests {
             .collect()
     }
 
-    /// The Rust server registers exactly the 94 API routes of the Go engine plus `/fonts/`, nothing else.
+    /// The Rust server registers the 94 API routes of the Go engine plus `/fonts/`, and besides them only [`RUST_ONLY_ROUTES`].
     #[test]
     fn the_routes_are_the_go_inventory_exactly() {
         // The Rust-only routes are registered, and are exactly the ones set aside.
@@ -175,9 +184,9 @@ mod inventory_tests {
         }
         let api = inventory("routes.json");
         assert_eq!(api.len(), 94);
-        let mut want = api.clone();
-        want.extend(inventory("static-routes.json"));
-        assert_eq!(registered(true), want);
+        let mut with_fonts = api.clone();
+        with_fonts.extend(inventory("static-routes.json"));
+        assert_eq!(registered(true), with_fonts);
         assert_eq!(registered(false), api);
     }
 }

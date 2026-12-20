@@ -6,6 +6,7 @@ pub mod adapters;
 pub mod app;
 pub mod assemble;
 pub mod breaker;
+pub mod direct;
 pub mod engine;
 mod eqplay;
 pub mod events;
