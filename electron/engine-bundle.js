@@ -13481,7 +13481,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
       const appearanceSel = makeThemedSelect(document, { compact: true, minWidth: 120 });
       for (const [v, l] of [["dark", "Dark"], ["light", "Light"], ["system", "Match system"]]) appearanceSel.addOption(v, l);
-      appearanceSel.value = thInfo.themeAppearance || "dark";
+      appearanceSel.value = thInfo.themeAppearance || "system";
       appearanceSel.onchange = () => window.adamBridge.setThemeAppearance(appearanceSel.value);
       thBody.appendChild(makeRow("Appearance", appearanceSel.el || appearanceSel.wrap || appearanceSel, "Light, dark, or follow the system", false));
       thBody.appendChild(makeRow("Album art theming", artToggle, "Colour album and playlist pages with a palette from their artwork", false));

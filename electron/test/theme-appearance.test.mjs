@@ -8,8 +8,9 @@ test('the saved choice wins, system follows the OS, no choice follows the palett
     assert.equal(resolveAppearance('system', true, {}), 'dark');
     assert.equal(resolveAppearance('system', false, {}), 'light');
     assert.equal(resolveAppearance(undefined, false, { appearance: 'light' }), 'light');
-    assert.equal(resolveAppearance(undefined, false, {}), 'dark');
-    assert.equal(resolveAppearance('bogus', false, {}), 'dark');
+    assert.equal(resolveAppearance(undefined, false, {}), 'light'); // no saved choice and no palette preference: follow the system
+    assert.equal(resolveAppearance(undefined, true, {}), 'dark');
+    assert.equal(resolveAppearance('bogus', true, {}), 'dark');
 });
 
 test('changing appearance swaps the neutrals and keeps accent and tint', () => {

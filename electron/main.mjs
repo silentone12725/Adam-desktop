@@ -261,7 +261,7 @@ const _devWindowIcon = IS_WIN && !app.isPackaged ? { icon: path.join(__dirname, 
 if (_acrylicBackend) nativeTheme.on('updated', () => {
     if (_acrylicSettings().theme === 'system') _applyAcrylic();
 });
-nativeTheme.on('updated', () => { if (loadPrefs().themeAppearance === 'system') applyThemeMode(); });
+nativeTheme.on('updated', () => { const a = loadPrefs().themeAppearance; if (a === 'system' || (a !== 'light' && a !== 'dark')) applyThemeMode(); });
 let winIntegration = null; // Windows only: SMTC, taskbar buttons, jump list, login item
 let _startHidden = process.argv.includes('--hidden'); // cleared once the window is shown on purpose (tray, second launch, link)
 let isQuitting = false;
@@ -832,7 +832,8 @@ const _LIGHT_VARS_CSS = ':root[data-adam-appearance="light"]:not(:has(.app-conta
 // The appearance in use for a palette (the saved choice, the system, or the palette), with the native theme set to match.
 // The choice 'system' leaves the native theme on the system so Apple's own page follows it too.
 function _resolveAppearance(palette) {
-    const pref = loadPrefs().themeAppearance;
+    const saved = loadPrefs().themeAppearance;
+    const pref = saved === 'light' || saved === 'dark' || saved === 'system' ? saved : (palette?.appearance ? undefined : 'system');
     if (pref === 'system') nativeTheme.themeSource = 'system';
     const appearance = resolveAppearance(pref, nativeTheme.shouldUseDarkColors, palette);
     if (pref !== 'system') nativeTheme.themeSource = appearance;

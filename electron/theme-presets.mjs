@@ -45,7 +45,9 @@ export const defaultPalette = () => BUILTIN_PRESETS[DEFAULT_PRESET]();
 export function resolveAppearance(pref, systemDark, palette) {
     if (pref === 'light' || pref === 'dark') return pref;
     if (pref === 'system') return systemDark ? 'dark' : 'light';
-    return palette?.appearance === 'light' ? 'light' : 'dark';
+    // No saved choice: a palette that sets its own appearance keeps it, otherwise follow the system.
+    if (palette?.appearance === 'light' || palette?.appearance === 'dark') return palette.appearance;
+    return systemDark === false ? 'light' : 'dark';
 }
 
 // The palette as it should look in `appearance`: unchanged when it already is that appearance, otherwise with the neutral

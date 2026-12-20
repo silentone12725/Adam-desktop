@@ -29,7 +29,7 @@ export function registerThemeIpc(deps) {
             compositorBlur: !!getIsHyprland(),
             themeMode:      resolveThemeMode({ signedIn: true, themeMode: p.themeMode, isHyprland: getIsHyprland() }),
             themePalette:   p.themePalette || null,
-            themeAppearance: ['system', 'light', 'dark'].includes(p.themeAppearance) ? p.themeAppearance : 'dark',
+            themeAppearance: ['system', 'light', 'dark'].includes(p.themeAppearance) ? p.themeAppearance : 'system',
             defaultPalette: defaultPalette(),
             themePresets:   [
                 ...Object.entries(BUILTIN_PRESETS).map(([name, fn]) => ({ name, palette: fn(), builtin: true })),
