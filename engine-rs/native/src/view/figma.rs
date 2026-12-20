@@ -400,25 +400,47 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
 /// Below this window width the sidebar starts hidden.
 const NARROW: f32 = 900.;
 
-/// Column name and width; 0 means the column shares the leftover width.
-const COLS: [(&str, f32); 5] = [
-    ("Time", 52.),
-    ("Artist name", 0.),
-    ("Album name", 0.),
-    ("Genre", 0.),
-    ("Year", 48.),
-];
+/// The song table's column widths for a page `avail` px wide: narrow windows drop Year, Genre and Album in turn,
+/// and the rest share the leftover width (title 3 : artist 2 : album 2 : genre 1.2).
+#[derive(Clone, Copy)]
+struct Cols {
+    title: f32,
+    artist: f32,
+    album: f32,
+    genre: f32,
+    year: f32,
+}
 
-fn col(w: f32) -> Div {
-    if w > 0. {
-        div().w(px(w)).flex_none()
-    } else {
-        div().flex_1().min_w(px(70.)).overflow_hidden()
+const TIME_W: f32 = 52.;
+const YEAR_W: f32 = 48.;
+const ACTIONS_W: f32 = 96.;
+
+fn table_cols(avail: f32) -> Cols {
+    let year = if avail >= 760. { YEAR_W } else { 0. };
+    let weights = [
+        3.,
+        if avail >= 380. { 2. } else { 0. },
+        if avail >= 520. { 2. } else { 0. },
+        if avail >= 640. { 1.2 } else { 0. },
+    ];
+    let flex = (avail - TIME_W - ACTIONS_W - year - 8.).max(120.);
+    let total: f32 = weights.iter().sum();
+    let w = |k: f32| (flex * k / total).floor();
+    Cols {
+        title: w(weights[0]),
+        artist: w(weights[1]),
+        album: w(weights[2]),
+        genre: w(weights[3]),
+        year,
     }
 }
 
+fn cell_w(w: f32) -> Div {
+    div().w(px(w)).flex_none().overflow_hidden()
+}
+
 /// The header of the song table: Song Name, Time, Artist name, Album name, Genre, Year.
-fn table_head() -> Div {
+fn table_head(c: Cols) -> Div {
     let mut row = div()
         .h(px(52.))
         .w_full()
@@ -428,21 +450,23 @@ fn table_head() -> Div {
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(white(0.6))
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(150.))
-                .child(div().pl(px(44.)).child("Song Name")),
-        );
-    for (name, w) in COLS {
-        row = row.child(col(w).pr(px(8.)).child(name));
+        .child(cell_w(c.title).child(div().pl(px(44.)).child("Song Name")))
+        .child(cell_w(TIME_W).child("Time"));
+    for (name, w) in [
+        ("Artist name", c.artist),
+        ("Album name", c.album),
+        ("Genre", c.genre),
+        ("Year", c.year),
+    ] {
+        if w > 0. {
+            row = row.child(cell_w(w).pr(px(8.)).child(name));
+        }
     }
-    row = row.child(div().w(px(96.)).flex_none());
-    row
+    row.child(div().w(px(ACTIONS_W)).flex_none())
 }
 
 /// A song as a table row: cover and title, time, artist, album, genre, year, then download / star / dots.
-fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
+fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
     let thumb = div()
         .size(px(34.))
         .flex_none()
@@ -454,7 +478,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
         None => thumb,
     };
     let cell = |w: f32, t: String| {
-        col(w)
+        cell_w(w)
             .pr(px(8.))
             .text_size(px(11.))
             .line_height(px(14.))
@@ -462,52 +486,51 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
             .truncate()
             .child(t)
     };
-    div()
+    let mut row = div()
         .h(px(62.))
         .w_full()
         .px(px(4.))
         .flex()
         .items_center()
         .rounded(px(8.))
-        .bg(if shaded { rgb(0x232020) } else { rgba(0x00000000) })
-        .hover(|s| s.bg(rgb(0x2a2626)))
+        .bg(if shaded { rgba(0xffffff14) } else { rgba(0x00000000) })
+        .hover(|s| s.bg(rgba(0xffffff1f)))
         .child(
-            div()
-                .flex_1()
-                .min_w(px(150.))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(thumb)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .pr(px(8.))
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgba(0xffffffe6))
-                        .truncate()
-                        .child(item.name.clone()),
-                ),
+            cell_w(c.title).flex().items_center().gap(px(10.)).child(thumb).child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pr(px(8.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba(0xffffffe6))
+                    .truncate()
+                    .child(item.name.clone()),
+            ),
         )
-        .child(cell(52., item.duration_ms.map(clock).unwrap_or_default()))
-        .child(cell(0., item.subtitle.clone().unwrap_or_default()))
-        .child(cell(0., item.album.clone().unwrap_or_default()))
-        .child(cell(0., item.genre.clone().unwrap_or_default()))
-        .child(cell(48., item.year.clone().unwrap_or_default()))
-        .child(
-            div()
-                .w(px(96.))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(14.))
-                .pl(px(10.))
-                .child(icon("download", 15., white(0.6)))
-                .child(icon("star", 17., white(0.6)))
-                .child(icon("dots", 15., white(0.6))),
-        )
+        .child(cell(TIME_W, item.duration_ms.map(clock).unwrap_or_default()));
+    for (w, t) in [
+        (c.artist, item.subtitle.clone()),
+        (c.album, item.album.clone()),
+        (c.genre, item.genre.clone()),
+        (c.year, item.year.clone()),
+    ] {
+        if w > 0. {
+            row = row.child(cell(w, t.unwrap_or_default()));
+        }
+    }
+    row.child(
+        div()
+            .w(px(ACTIONS_W))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .pl(px(10.))
+            .child(icon("download", 15., white(0.6)))
+            .child(icon("star", 17., white(0.6)))
+            .child(icon("dots", 15., white(0.6))),
+    )
 }
 
 /// A numbered track row: number, title, time, then download / star / dots.
@@ -1422,10 +1445,12 @@ impl App {
                     return self.finish_figma(page, window, cx);
                 }
                 if matches!(self.source, Source::Library("songs")) {
-                    let mut list = div().flex().flex_col().w_full().pr(px(36.)).child(table_head());
+                    let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+                    let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
+                    let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
                         for (n, i) in t.items.iter().enumerate() {
-                            list = list.child(table_row(&l, i, n % 2 == 0));
+                            list = list.child(table_row(&l, i, n % 2 == 0, cols));
                         }
                     }
                     page = page.child(list.with_animation(
@@ -1638,11 +1663,13 @@ impl App {
                 }),
         );
         if let Some(t) = tracks {
-            let mut list = div().relative().flex().flex_col().w_full().pr(px(36.));
+            let mut list = div().relative().flex().flex_col().w_full();
             if playlist {
-                list = list.child(table_head());
+                let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+                let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
+                list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
-                    list = list.child(table_row(l, i, n % 2 == 0));
+                    list = list.child(table_row(l, i, n % 2 == 0, cols));
                 }
             } else {
                 for (n, i) in t.items.iter().enumerate() {
