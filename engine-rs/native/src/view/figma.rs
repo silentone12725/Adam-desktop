@@ -1395,8 +1395,19 @@ impl App {
                             .child(l.page.title.clone()),
                     );
                 }
-                for (i, s) in l.page.sections.iter().enumerate() {
-                    content = content.child(shelf(self, &l, i, s, cx));
+                if matches!(self.source, Source::Landing) {
+                    // The categories are one grid: Apple splits the first card off into its own shelf.
+                    let mut all = l.page.sections.first().cloned();
+                    if let Some(a) = all.as_mut() {
+                        for extra in l.page.sections.iter().skip(1).filter(|x| x.kind == a.kind) {
+                            a.items.extend(extra.items.iter().cloned());
+                        }
+                        content = content.child(shelf(self, &l, 0, a, cx));
+                    }
+                } else {
+                    for (i, s) in l.page.sections.iter().enumerate() {
+                        content = content.child(shelf(self, &l, i, s, cx));
+                    }
                 }
                 page = page.child(content.with_animation(
                     ("fig-fade", self.generation),

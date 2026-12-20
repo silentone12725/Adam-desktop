@@ -295,7 +295,7 @@ impl App {
                 art,
             },
         );
-        self.recent.truncate(5);
+        self.recent.truncate(8);
     }
 
     // ── sidebar ─────────────────────────────────────────────────────────────
@@ -659,7 +659,7 @@ impl App {
             )
     }
 
-    /// "Recently Searched": up to five cards of what was last opened.
+    /// "Recently Searched": up to eight cards of what was last opened.
     fn recent_block(&self, cx: &mut Context<Self>) -> Option<Div> {
         if self.recent.is_empty() {
             return None;
