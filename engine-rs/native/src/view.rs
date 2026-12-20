@@ -61,6 +61,8 @@ pub struct App {
     /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
     rows: std::collections::HashMap<String, f32>,
     view_w: f32,
+    /// Pages seen lately, so Back and re-opening are instant.
+    pages: Vec<(Source, std::time::Instant, Arc<Loaded>)>,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -104,6 +106,7 @@ impl App {
             ticking: false,
             rows: Default::default(),
             view_w: 1200.,
+            pages: Vec::new(),
         };
         app.fetch(source, cx);
         if signed_in {
@@ -136,18 +139,42 @@ impl App {
 
     fn fetch(&mut self, source: Source, cx: &mut Context<Self>) {
         self.source = source.clone();
+        if let Some(l) = self
+            .pages
+            .iter()
+            .find(|(s, at, _)| *s == source && at.elapsed() < Duration::from_secs(300))
+            .map(|(_, _, l)| l.clone())
+        {
+            self.remember(&l);
+            self.start_motion(&l, cx);
+            self.state = State::Ready(l);
+            self.generation += 1;
+            cx.notify();
+            return;
+        }
         self.state = State::Loading;
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let src = source.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { load::load(&source).map(Arc::new).map_err(|e| format!("{e:#}")) })
+                .spawn(async move {
+                    load::load(&src, load::EAGER_SECTIONS)
+                        .map(Arc::new)
+                        .map_err(|e| format!("{e:#}"))
+                })
                 .await;
+            let first = result.as_ref().ok().cloned();
             let _ = this.update(cx, |app, cx| {
+                // A newer navigation has taken over: drop this answer.
+                if app.source != source {
+                    return;
+                }
                 app.state = match result {
                     Ok(l) => {
                         app.remember(&l);
                         app.start_motion(&l, cx);
+                        app.keep(&source, &l);
                         State::Ready(l)
                     }
                     Err(e) => State::Failed(e.into()),
@@ -155,8 +182,47 @@ impl App {
                 app.generation += 1;
                 cx.notify();
             });
+            // Lazy loading: the pictures below the fold arrive two sections at a time.
+            let Some(mut cur) = first else { return };
+            let total = cur.page.sections.len();
+            let mut start = load::EAGER_SECTIONS;
+            while start < total {
+                let page = cur.clone();
+                let more = cx
+                    .background_executor()
+                    .spawn(async move { load::more_art(&page.page, start, 2) })
+                    .await;
+                let mut art = cur.art.clone();
+                art.extend(more);
+                cur = Arc::new(Loaded {
+                    page: cur.page.clone(),
+                    art,
+                });
+                let next = cur.clone();
+                let src = source.clone();
+                let alive = this.update(cx, |app, cx| {
+                    if app.source == src {
+                        app.keep(&src, &next);
+                        app.state = State::Ready(next);
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+                start += 2;
+            }
         })
         .detach();
+    }
+
+    /// Remembers a page (the eight most recent) for instant return.
+    fn keep(&mut self, source: &Source, l: &Arc<Loaded>) {
+        self.pages.retain(|(s, _, _)| s != source);
+        self.pages.push((source.clone(), std::time::Instant::now(), l.clone()));
+        if self.pages.len() > 8 {
+            self.pages.remove(0);
+        }
     }
 
     /// Cuts the loops of the animated portrait cards into frames, one card at a time, and keeps the frame counter

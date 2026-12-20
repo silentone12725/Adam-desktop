@@ -178,6 +178,7 @@ fn country(sf: &str) -> &str {
     STOREFRONTS.iter().find(|(n, _)| *n == num).map_or(SF, |(_, c)| c)
 }
 
+#[derive(Clone)]
 pub struct Loaded {
     pub page: Page,
     pub art: HashMap<String, PathBuf>,
@@ -214,7 +215,11 @@ fn dev_token(api: &Api, ctx: &Context) -> String {
         .clone()
 }
 
-pub fn load(source: &Source) -> Result<Loaded> {
+/// Sections whose pictures are fetched before the page is first shown; the rest follow in the background.
+pub const EAGER_SECTIONS: usize = 3;
+
+/// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
+pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     let api = Api::default();
     let ctx = Context::background();
     let user = session();
@@ -227,8 +232,20 @@ pub fn load(source: &Source) -> Result<Loaded> {
     };
     let dev = dev_token(&api, &ctx);
     let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
-        let body = api.get_raw(&ctx, path, query, &dev, if with_user { mut_ } else { "" })?;
-        serde_json::from_slice(&body).context("Apple's answer was not JSON")
+        let user_tok = if with_user { mut_ } else { "" };
+        let file = page_file(path, query, user_tok);
+        if let Some(v) = read_cached(&file, PAGE_FRESH) {
+            return Ok(v);
+        }
+        match api.get_raw(&ctx, path, query, &dev, user_tok) {
+            Ok(body) => {
+                let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
+                write_cached(&file, &body);
+                Ok(v)
+            }
+            // Offline or rate limited: an old copy beats an error page.
+            Err(e) => read_cached(&file, PAGE_STALE).ok_or(e),
+        }
     };
     let page = match source {
         Source::Home => pages::recommendations_page(
@@ -477,8 +494,67 @@ pub fn load(source: &Source) -> Result<Loaded> {
             pages::stack_page("history", "History", sections)
         }
     };
-    let art = fetch_art(&page);
+    let art = fetch_art(&page, 0, eager);
     Ok(Loaded { page, art })
+}
+
+/// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
+pub fn more_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
+    fetch_art(page, start, count)
+}
+
+/// An answer younger than this is served without asking Apple.
+const PAGE_FRESH: Duration = Duration::from_secs(10 * 60);
+/// An answer this old is still used when Apple cannot be reached.
+const PAGE_STALE: Duration = Duration::from_secs(7 * 24 * 3600);
+
+fn page_file(path: &str, query: &[(&str, &str)], user_token: &str) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    (path, query, user_token).hash(&mut h);
+    cache_dir()
+        .with_file_name("pages")
+        .join(format!("{:016x}.json", h.finish()))
+}
+
+fn read_cached(file: &std::path::Path, max_age: Duration) -> Option<Value> {
+    let age = std::fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()?;
+    if age > max_age {
+        return None;
+    }
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+fn write_cached(file: &std::path::Path, body: &[u8]) {
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let tmp = file.with_extension("part");
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(tmp, file);
+    }
+}
+
+/// Deletes cached pictures and answers nobody has needed for a month (once per run).
+fn prune_caches() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let month = Duration::from_secs(30 * 24 * 3600);
+        for dir in [cache_dir(), cache_dir().with_file_name("pages")] {
+            let Ok(rd) = std::fs::read_dir(dir) else { continue };
+            for e in rd.flatten() {
+                let old = e.metadata().is_ok_and(|m| {
+                    m.is_file()
+                        && m.modified()
+                            .ok()
+                            .and_then(|t| t.elapsed().ok())
+                            .is_some_and(|a| a > month)
+                });
+                if old {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    });
 }
 
 const HOME_KINDS: &str = "MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
@@ -504,7 +580,8 @@ fn art_url(template: &str, size: &str) -> String {
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
 /// Each is fetched in the shape its card is drawn in: landscape for videos, wide for feature cards, portrait for
 /// "Top Picks" cards, square for everything else.
-fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
+fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
+    prune_caches();
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
     let mut wanted: Vec<(String, &'static str)> = Vec::new();
@@ -513,7 +590,7 @@ fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
             wanted.push((url.to_owned(), size));
         }
     };
-    for s in &page.sections {
+    for s in page.sections.iter().skip(start).take(count) {
         for i in s.items.iter().take(24) {
             let own = match i.kind.as_str() {
                 "music-videos" | "uploaded-videos" => LANDSCAPE,
