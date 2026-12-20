@@ -16,7 +16,7 @@ for name in ("devices", "users"):
     a = d[name]
     print(f"{name:<14}{a['d1']:>7}{a['d7']:>9}{a['d30']:>9}")
 for title, key in (("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byEngine"), ("RAM (GB)", "byRam"),
-                   ("Download speed (Mbps)", "byNetwork"), ("GPU vendor", "byGpu"),
+                   ("Download speed (Mbps)", "byNetwork"), ("GPU vendor (the one doing the work)", "byGpu"), ("Integrated GPU", "byIgpu"), ("Discrete GPU", "byDgpu"),
                    ("Linux distribution", "byDistro"), ("Desktop environment", "byDesktop"), ("Display server", "bySession"), ("Window manager / compositor", "byWm"),
                    ("Linux stack: distro | desktop | window manager | display server | GPU | blur path", "byLinuxStack"), ("Lossless on", "byLossless"), ("Streaming quality", "byQuality"), ("Crossfade", "byCrossfade"), ("Theme mode", "byTheme"),
                    ("Background blur", "byBlur"), ("Glass opacity", "byGlassOpacity"), ("Zoom", "byZoom"), ("Launch at login", "byLaunchAtLogin"), ("Window blur path", "byBlurPath"), ("Windows blur material", "byAcrylic"), ("Consent level", "byLevel")):

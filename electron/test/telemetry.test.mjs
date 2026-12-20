@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {
-    readMachineId, deriveIds, ramBucket, detectWm, configSummary, blurPath, bandwidthBucket, buildPing, pingIsSendable,
+    readMachineId, deriveIds, ramBucket, detectWm, windowsVersion, gpuSummary, configSummary, blurPath, bandwidthBucket, buildPing, pingIsSendable,
     isGranted, needsPrompt, isDue, createTelemetry, solvePow, parseChallenge, leadingZeroBits, POW_MAX_BITS, levelOf, CONSENT_VERSION, PING_INTERVAL_MS, PROBE_BYTES,
 } from '../telemetry.mjs';
 
@@ -669,4 +669,20 @@ test('blurPath follows the same precedence as the window setup', () => {
     assert.equal(blurPath({ ...L, desktop: 'i3' }), 'none');
     assert.equal(configSummary({}, 'linux', { desktop: 'KDE', kde: true }).blurPath, 'kde-native');
     assert.equal(configSummary({}, 'linux').blurPath, undefined);
+});
+
+test('windowsVersion names the product and build from os.release(), and ignores anything else', () => {
+    assert.equal(windowsVersion('10.0.26100'), 'windows 11 26100');
+    assert.equal(windowsVersion('10.0.22000'), 'windows 11 22000');
+    assert.equal(windowsVersion('10.0.19045'), 'windows 10 19045');
+    for (const bad of ['6.7.1-arch1', '6.1.7601', '', undefined, null, '10.0.abc']) assert.equal(windowsVersion(bad), undefined);
+});
+
+test('gpuSummary reports an integrated and a discrete GPU separately, vendor being the one doing the work', () => {
+    assert.deepEqual(gpuSummary([{ vendor: 'Intel', kind: 'integrated' }, { vendor: 'NVIDIA', kind: 'discrete' }]),
+        { vendor: 'NVIDIA', igpu: 'Intel', dgpu: 'NVIDIA' });
+    assert.deepEqual(gpuSummary([{ vendor: 'AMD', kind: 'integrated' }]), { vendor: 'AMD', igpu: 'AMD' });
+    assert.deepEqual(gpuSummary([{ vendor: 'NVIDIA', kind: 'discrete' }]), { vendor: 'NVIDIA', dgpu: 'NVIDIA' });
+    assert.deepEqual(gpuSummary([{ vendor: 'Other', kind: 'unknown' }]), { vendor: 'Other' });
+    for (const none of [undefined, null, [], 'x', [{}], [{ vendor: '' , kind: 'discrete' }]]) assert.equal(gpuSummary(none), undefined);
 });

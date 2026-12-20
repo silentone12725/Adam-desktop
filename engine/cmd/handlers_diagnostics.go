@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"engine/core/export"
+	"engine/core/hwinfo"
 )
 
 const diagnosticsSchemaVersion = 1
@@ -32,6 +33,13 @@ func (s *APIServer) buildDiagnostics(ff export.FFmpegInfo) map[string]any {
 			"drm":        s.dm != nil,
 			"vlc":        s.vlcPlayer != nil,
 		},
+	}
+
+	// Display adapters read from the OS (sysfs, the registry): vendor and kind only. Electron sees just the one GPU
+	// Chromium picked, and none when its GPU process is off, so the telemetry reads this instead. Left out when
+	// nothing could be read.
+	if gpus := hwinfo.Detect(); len(gpus) > 0 {
+		out["hardware"] = map[string]any{"gpus": gpus}
 	}
 
 	if s.dm != nil {

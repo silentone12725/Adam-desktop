@@ -60,6 +60,41 @@ export function deriveIds({ machineId, username, fallbackId }) {
     };
 }
 
+// ── GPUs ─────────────────────────────────────────────────────────────────────
+
+const GPU_KINDS = new Set(['integrated', 'discrete']);
+
+/**
+ * The gpu section from the engine's `hardware.gpus` ([{vendor, kind}]): one vendor per kind, and `vendor` for the GPU
+ * doing the work (the discrete one when there is one), which is what that field always meant. Undefined when the engine
+ * reported none, so the caller can fall back to what Electron can see.
+ */
+export function gpuSummary(gpus) {
+    if (!Array.isArray(gpus)) return undefined;
+    const pick = (kind) => gpus.find((g) => g && g.kind === kind && typeof g.vendor === 'string' && g.vendor)?.vendor;
+    const igpu = pick('integrated'), dgpu = pick('discrete');
+    const any = gpus.find((g) => g && typeof g.vendor === 'string' && g.vendor && !GPU_KINDS.has(g.kind))?.vendor;
+    const vendor = dgpu ?? igpu ?? any;
+    if (!vendor) return undefined;
+    const out = { vendor };
+    if (igpu) out.igpu = igpu;
+    if (dgpu) out.dgpu = dgpu;
+    return out;
+}
+
+// ── Windows version ──────────────────────────────────────────────────────────
+
+/**
+ * "windows 11 26100" from os.release() ("10.0.26100"): the product (builds from 22000 are Windows 11) and the build
+ * number, which identifies the feature update. Undefined when the release is not a Windows NT version.
+ */
+export function windowsVersion(release) {
+    const m = /^10\.0\.(\d{4,6})$/.exec(String(release ?? ''));
+    if (!m) return undefined;
+    const build = Number(m[1]);
+    return `windows ${build >= 22000 ? '11' : '10'} ${build}`;
+}
+
 // ── Window manager ───────────────────────────────────────────────────────────
 
 const WM_BY_SOCKET = [['HYPRLAND_INSTANCE_SIGNATURE', 'Hyprland'], ['SWAYSOCK', 'sway'], ['NIRI_SOCKET', 'niri'], ['I3SOCK', 'i3']];
@@ -220,10 +255,10 @@ const CONFIG_SPEC = {
 
 const SPEC = {
     app: { version: ident(32), channel: oneOf(['nightly', 'release', 'dev', 'unknown']), installKind: ident(24) },
-    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/), sessionType: oneOf(['x11', 'wayland', 'tty', 'unspecified']), wm: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/) },
+    os: { platform: oneOf(['linux', 'win32', 'darwin']), release: ident(48), arch: ident(16), distro: ident(48), desktop: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/), sessionType: oneOf(['x11', 'wayland', 'tty', 'windows', 'unspecified']), wm: str(48, /^[A-Za-z0-9][A-Za-z0-9._+~ :-]*$/) },
     cpu: { model: printable(64), cores: int(1024) },
     memory: { ramGB: oneOf(['4', '8', '16', '32', '64', '64+']) },
-    gpu: { vendor: ident(48) },
+    gpu: { vendor: ident(48), igpu: ident(48), dgpu: ident(48) },
     display: { count: int(32), width: int(16384), height: int(16384), scale: num(0.25, 8) },
     runtime: { electron: ident(24), chromium: ident(24) },
     engine: { mode: oneOf(['lossless', 'aac', 'unavailable']) },

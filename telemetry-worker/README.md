@@ -15,8 +15,8 @@ Privacy → "Show data". Every field is picked by name and validated by shape; n
 |---|---|---|
 | App version, release channel | yes | yes |
 | How Adam was installed (AppImage, installer, ...) | no | yes |
-| OS, release, architecture, Linux distribution id, desktop environment, window manager, display server | yes | yes |
-| CPU model and core count, RAM (rounded up to 4/8/16/32/64/64+ GB), GPU vendor | yes | yes |
+| OS, release, architecture, Linux distribution id (on Windows the version, e.g. "windows 11 26100"), desktop environment, window manager, display server (on Windows: Explorer, DWM, "windows") | yes | yes |
+| CPU model and core count, RAM (rounded up to 4/8/16/32/64/64+ GB), GPU vendor (read by the engine from the OS; an integrated and a discrete GPU are reported separately as `igpu` and `dgpu`, and `vendor` is the one doing the work) | yes | yes |
 | Screen count, primary screen size and scale | yes | yes |
 | Adam settings as on/off, a named choice or a coarse level (playback, appearance and blur path, filters, download options, cache level, launch at login, signed in or not, whether Discord, Last.fm, ListenBrainz, hotkeys, resume and history are on). Never a path, name template, key or token | yes | yes |
 | Electron and Chromium versions | yes | yes |
