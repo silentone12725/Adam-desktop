@@ -24,7 +24,37 @@ export const BUILTIN_PRESETS = {
     }),
 };
 
+// The neutral colours of each appearance: page, sidebar and sidebar edge. A palette keeps its own accent and tint when the
+// appearance changes; only these follow the appearance.
+export const APPEARANCE_BASE = {
+    dark:  { bgColor: '#000000', navBg: '#303030', navBorder: '#3b3b3b', accentActive: 'hsla(358, 87%, 60%, 0.28)' },
+    light: { bgColor: '#f5f5f7', navBg: '#e9e9ed', navBorder: '#d2d2d7', accentActive: 'hsla(358, 87%, 55%, 0.16)' },
+};
+
+BUILTIN_PRESETS['Apple Music Light'] = () => ({
+    accent:     '#fc3c44',
+    tint:       '#fa243c',
+    appearance: 'light',
+    ...APPEARANCE_BASE.light,
+});
+
 export const defaultPalette = () => BUILTIN_PRESETS[DEFAULT_PRESET]();
+
+// The saved choice ('system' | 'light' | 'dark', or none) and the system's dark/light setting give the appearance in use;
+// with no choice the palette decides, as before.
+export function resolveAppearance(pref, systemDark, palette) {
+    if (pref === 'light' || pref === 'dark') return pref;
+    if (pref === 'system') return systemDark ? 'dark' : 'light';
+    return palette?.appearance === 'light' ? 'light' : 'dark';
+}
+
+// The palette as it should look in `appearance`: unchanged when it already is that appearance, otherwise with the neutral
+// colours of that appearance and its own accent and tint.
+export function paletteForAppearance(palette, appearance) {
+    const own = palette?.appearance === 'light' ? 'light' : 'dark';
+    if (own === appearance) return { ...palette, appearance };
+    return { ...palette, ...APPEARANCE_BASE[appearance], appearance };
+}
 
 // Bump when saved theme data needs a one-time reset.
 export const THEME_VERSION = 2;

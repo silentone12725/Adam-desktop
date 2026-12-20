@@ -6,7 +6,7 @@ import { FF, makeSection, makeRow, makeBtn } from './settings-ui-primitives.js';
 const MINIMAL_LINE = 'App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.';
 const FULL_LINE = 'Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.';
 const NEVER_LINE = 'Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.';
-const FOCUS_CSS = '.adam-tel-focus:focus-visible{outline:1.5px solid rgba(255,255,255,0.45);outline-offset:1px;border-radius:6px}';
+const FOCUS_CSS = '.adam-tel-focus:focus-visible{outline:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45);outline-offset:1px;border-radius:6px}';
 
 function ensureFocusStyle() {
     if (document.getElementById('adam-telemetry-style')) return;
@@ -22,12 +22,12 @@ function payloadBlock(payload, label) {
     if (label) {
         const l = document.createElement('div');
         l.textContent = label;
-        l.style.cssText = FF + 'font-size:11px;font-weight:600;color:rgba(255,255,255,0.55);margin-top:8px;';
+        l.style.cssText = FF + 'font-size:11px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.55);margin-top:8px;';
         wrap.appendChild(l);
     }
     const pre = document.createElement('pre');
     pre.textContent = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
-    pre.style.cssText = FF + 'font-family:ui-monospace,monospace;font-size:10.5px;line-height:1.45;color:rgba(255,255,255,0.7);' +
+    pre.style.cssText = FF + 'font-family:ui-monospace,monospace;font-size:10.5px;line-height:1.45;color:rgb(var(--adam-ink,255 255 255) / 0.7);' +
         'background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;margin:4px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;';
     wrap.appendChild(pre);
     wrap.pre = pre;
@@ -74,11 +74,11 @@ function optionColumn({ primary, label, caption, captionId, tag }) {
     btn.setAttribute('aria-describedby', captionId);
     btn.style.cssText = FF + 'width:100%;padding:12px 10px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;' +
         (primary ? 'border:0.5px solid #fc3c44;background:#fc3c44;color:#fff;'
-            : 'border:1px solid rgba(255,255,255,0.4);background:transparent;color:rgba(255,255,255,0.92);');
+            : 'border:1px solid rgb(var(--adam-ink,255 255 255) / 0.4);background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.92);');
     const cap = document.createElement('div');
     cap.id = captionId;
     cap.textContent = caption;
-    cap.style.cssText = FF + 'font-size:11px;line-height:1.45;color:rgba(255,255,255,0.58);';
+    cap.style.cssText = FF + 'font-size:11px;line-height:1.45;color:rgb(var(--adam-ink,255 255 255) / 0.58);';
     col.append(tagRow, btn, cap);
     return { col, btn };
 }
@@ -100,8 +100,8 @@ export async function maybeShowTelemetryConsent() {
     card.setAttribute('aria-labelledby', 'adam-tel-title');
     card.setAttribute('aria-describedby', 'adam-tel-intro');
     card.setAttribute('tabindex', '-1');
-    card.style.cssText = FF + 'width:min(540px,92vw);max-height:90vh;overflow:auto;background:#1c1c1e;border:0.5px solid rgba(255,255,255,0.14);' +
-        'border-radius:16px;padding:24px;color:rgba(255,255,255,0.9);box-shadow:0 20px 60px rgba(0,0,0,0.6);outline:none;';
+    card.style.cssText = FF + 'width:min(540px,92vw);max-height:90vh;overflow:auto;background:rgb(var(--adam-surface,28 28 30));border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);' +
+        'border-radius:16px;padding:24px;color:rgb(var(--adam-ink,255 255 255) / 0.9);box-shadow:0 20px 60px rgba(0,0,0,0.6);outline:none;';
 
     const h = document.createElement('div');
     h.id = 'adam-tel-title';
@@ -110,7 +110,7 @@ export async function maybeShowTelemetryConsent() {
     const intro = document.createElement('div');
     intro.id = 'adam-tel-intro';
     intro.textContent = 'Share statistics once a day so we can count how many devices use Adam and what hardware to optimise for. They are tied to a one-way device id, not to your name or account. Nothing is sent until you choose: pick one of the two options below, or say no thanks.';
-    intro.style.cssText = 'font-size:12.5px;line-height:1.5;color:rgba(255,255,255,0.68);margin-bottom:14px;';
+    intro.style.cssText = 'font-size:12.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.68);margin-bottom:14px;';
 
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;';
@@ -123,7 +123,7 @@ export async function maybeShowTelemetryConsent() {
     no.setAttribute('role', 'button');
     no.textContent = 'No thanks';
     no.style.cssText = FF + 'display:block;margin:14px auto 0;background:none;border:none;padding:4px 6px;font-size:12px;' +
-        'text-decoration:underline;color:rgba(255,255,255,0.72);cursor:pointer;';
+        'text-decoration:underline;color:rgb(var(--adam-ink,255 255 255) / 0.72);cursor:pointer;';
 
     const ps = payloadsOf(info);
     const blocks = { minimal: payloadBlock(ps.minimal, 'Minimal'), standard: payloadBlock(ps.standard, 'Full') };
@@ -134,10 +134,10 @@ export async function maybeShowTelemetryConsent() {
     linkRow.appendChild(link);
     const never = document.createElement('div');
     never.textContent = NEVER_LINE;
-    never.style.cssText = 'font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-top:14px;';
+    never.style.cssText = 'font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:14px;';
     const foot = document.createElement('div');
     foot.textContent = 'You can change this any time in Settings → Privacy. Turning it off also asks the server to delete what it holds for this device.';
-    foot.style.cssText = 'font-size:11px;line-height:1.5;color:rgba(255,255,255,0.42);margin-top:10px;';
+    foot.style.cssText = 'font-size:11px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.42);margin-top:10px;';
 
     const controls = [full.btn, minimal.btn, no];
     const decide = async (choice) => {
@@ -171,7 +171,7 @@ export async function buildTelemetrySection() {
     if (!info?.available) {
         const note = document.createElement('div');
         note.textContent = 'Off';
-        note.style.cssText = FF + 'font-size:13px;color:rgba(255,255,255,0.5);';
+        note.style.cssText = FF + 'font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.5);';
         body.appendChild(makeRow('Anonymous usage statistics', note, 'This build has no statistics server configured, so nothing is ever sent.', true));
         return wrap;
     }
@@ -179,13 +179,13 @@ export async function buildTelemetrySection() {
     const choices = [['off', 'Off'], ['minimal', 'Minimal'], ['standard', 'Full']];
     let current = info.decision === 'granted' ? (info.level === 'minimal' ? 'minimal' : 'standard') : 'off';
     const seg = document.createElement('div');
-    seg.style.cssText = 'display:flex;border:0.5px solid rgba(255,255,255,0.18);border-radius:8px;overflow:hidden;flex-shrink:0;';
+    seg.style.cssText = 'display:flex;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);border-radius:8px;overflow:hidden;flex-shrink:0;';
     const segButtons = {};
     const paint = () => {
         for (const [k] of choices) {
             const on = k === current;
             segButtons[k].style.cssText = FF + 'padding:5px 12px;font-size:12px;border:none;cursor:pointer;' +
-                (on ? 'background:#fc3c44;color:#fff;font-weight:600;' : 'background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.7);');
+                (on ? 'background:#fc3c44;color:#fff;font-weight:600;' : 'background:rgb(var(--adam-ink,255 255 255) / 0.06);color:rgb(var(--adam-ink,255 255 255) / 0.7);');
             segButtons[k].setAttribute('aria-pressed', on ? 'true' : 'false');
         }
     };

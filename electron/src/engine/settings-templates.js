@@ -19,7 +19,7 @@ export const _DL_EX = {
 
 export function _dlSubhead(text) {
     const h = document.createElement('div');
-    h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;';
+    h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;';
     h.textContent = text;
     return h;
 }
@@ -104,34 +104,34 @@ export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix
     const topRow = document.createElement('div');
     topRow.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
     const customLbl = document.createElement('span');
-    customLbl.style.cssText = FF + 'display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:11px;flex-shrink:0;';
+    customLbl.style.cssText = FF + 'display:inline-flex;align-items:center;gap:6px;color:rgb(var(--adam-ink,255 255 255) / 0.4);font-size:11px;flex-shrink:0;';
     const _customToggleEl = _adamIOSToggle(isCustom, () => syncMode && syncMode());
     const customCb = _customToggleEl._cb;
     customLbl.append(_customToggleEl, document.createTextNode('Custom'));
     const resetBtn = document.createElement('button');
     resetBtn.textContent = 'Reset';
     resetBtn.title = 'Restore default';
-    resetBtn.style.cssText = FF + 'padding:2px 8px;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;';
-    resetBtn.onmouseenter = () => { resetBtn.style.background = 'rgba(255,255,255,0.12)'; resetBtn.style.color = 'rgba(255,255,255,0.7)'; };
-    resetBtn.onmouseleave = () => { resetBtn.style.background = 'rgba(255,255,255,0.06)'; resetBtn.style.color = 'rgba(255,255,255,0.38)'; };
+    resetBtn.style.cssText = FF + 'padding:2px 8px;background:rgb(var(--adam-ink,255 255 255) / 0.06);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:5px;color:rgb(var(--adam-ink,255 255 255) / 0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;';
+    resetBtn.onmouseenter = () => { resetBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.12)'; resetBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.7)'; };
+    resetBtn.onmouseleave = () => { resetBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.06)'; resetBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.38)'; };
     const { wrap: ddWrap, getValue, setValue } = _dlDropdown(presets, isCustom ? presets[0].value : savedValue, v => {
         window.adamBridge?.setTweak(prefKey, v);
         exampleEl.textContent = _dlRenderTemplate(v) + (suffix || '');
         updatePreview();
     });
     const exampleEl = document.createElement('div');
-    exampleEl.style.cssText = FF + 'font-size:10.5px;color:rgba(255,255,255,0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;';
+    exampleEl.style.cssText = FF + 'font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;';
     const customWrap = document.createElement('div');
     customWrap.style.cssText = 'display:flex;flex-direction:column;gap:4px;';
     const customInp = document.createElement('input');
     customInp.type = 'text';
     customInp.value = isCustom ? savedValue : (getValue() || '');
     customInp.placeholder = prefKey.includes('album') ? '{album_artist}/{year} - {album}' : '{track_number:02d} - {title}';
-    customInp.style.cssText = FF + 'width:100%;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;';
+    customInp.style.cssText = FF + 'width:100%;padding:5px 10px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;';
     customInp.onfocus = () => { customInp.style.borderColor = 'rgba(252,60,68,0.45)'; };
     customInp.onblur = () => {
         const err = _dlValidateTemplate(customInp.value);
-        customInp.style.borderColor = err ? 'rgba(255,69,58,0.5)' : customInp.value ? 'rgba(48,209,88,0.4)' : 'rgba(255,255,255,0.15)';
+        customInp.style.borderColor = err ? 'rgba(255,69,58,0.5)' : customInp.value ? 'rgba(48,209,88,0.4)' : 'rgb(var(--adam-ink,255 255 255) / 0.15)';
     };
     const validMsg = document.createElement('div');
     validMsg.style.cssText = FF + 'font-size:10.5px;min-height:14px;';
@@ -146,7 +146,7 @@ export function _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix
         } else {
             validMsg.style.color = '#30d158';
             validMsg.textContent = val ? '✓ Valid' : '';
-            customInp.style.borderColor = val ? 'rgba(48,209,88,0.4)' : 'rgba(255,255,255,0.15)';
+            customInp.style.borderColor = val ? 'rgba(48,209,88,0.4)' : 'rgb(var(--adam-ink,255 255 255) / 0.15)';
             if (persist) window.adamBridge?.setTweak(prefKey, val);
             exampleEl.textContent = val ? (_dlRenderTemplate(val) + (suffix || '')) : '';
             updatePreview();

@@ -29,7 +29,7 @@ test('values are clamped to their range and junk falls back to the default', () 
 test('Sidebar opacity edits the accent colour in accent and the blur veil everywhere else', () => {
     assert.equal(sidebarOpacityControl('accent').pref, 'themeNavBgAlpha');
     for (const mode of ['blur', 'custom', undefined, 'nonsense']) assert.equal(sidebarOpacityControl(mode).pref, 'glassOpacity', String(mode));
-    assert.deepEqual([sidebarOpacityControl('accent').def, sidebarOpacityControl('accent').max], [0.72, 1]);
+    assert.deepEqual([sidebarOpacityControl('accent').def, sidebarOpacityControl('accent').max], [0.6, 1]);
     assert.deepEqual([sidebarOpacityControl('blur').def, sidebarOpacityControl('blur').max], [0.07, 0.5]);
 });
 
@@ -37,8 +37,8 @@ test('the slider shows the value stored for the current theme', () => {
     const prefs = { themeNavBgAlpha: 0.4, glassOpacity: 0.12 };
     assert.equal(sidebarOpacityValue('accent', prefs), 0.4);
     assert.equal(sidebarOpacityValue('blur', prefs), 0.12);
-    assert.equal(sidebarOpacityValue('blur', {}), 0.07, 'blur default is the 7% veil, not the accent 72%');
-    assert.equal(sidebarOpacityValue('accent', {}), 0.72);
+    assert.equal(sidebarOpacityValue('blur', {}), 0.07, 'blur default is the 7% veil, not the accent 50%');
+    assert.equal(sidebarOpacityValue('accent', {}), 0.6);
     assert.equal(sidebarOpacityValue('blur', { glassOpacity: 0 }), 0, 'a saved 0 stays 0');
 });
 

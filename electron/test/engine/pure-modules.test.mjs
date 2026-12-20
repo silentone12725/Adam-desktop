@@ -78,10 +78,10 @@ test('lyric words: the current one is lit, finished ones dim, upcoming ones dimm
     const word = (posMs, w, wi, last) => { const sp = env.document.createElement('span'); lyr._slApplyWordStyle(sp, w, posMs, wi, last); return sp.style.color; };
     const w = { begin: 1000, end: 2000 };
     assert.equal(word(1500, w, 1, 3), '#fff');
-    assert.equal(word(2500, w, 1, 3), 'rgba(255,255,255,0.48)');
-    assert.equal(word(500, w, 1, 3), 'rgba(255,255,255,0.28)');
+    assert.equal(word(2500, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.48)');
+    assert.equal(word(500, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.28)');
     assert.equal(word(2500, w, 3, 3), '#fff', 'the last word does not go dim');
-    assert.equal(word(2000, w, 1, 3), 'rgba(255,255,255,0.48)', 'end is exclusive');
+    assert.equal(word(2000, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.48)', 'end is exclusive');
 });
 
 // ── mk-dom ────────────────────────────────────────────────────────────────────

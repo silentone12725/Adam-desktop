@@ -8,20 +8,20 @@ const CSS = `
 .adam-qdrop-btn {
     display:flex;align-items:center;justify-content:space-between;gap:8px;
     padding:6px 10px 6px 12px;
-    background:rgba(255,255,255,0.10);
-    border:0.5px solid rgba(255,255,255,0.18);
+    background:rgb(var(--adam-ink,255 255 255) / 0.10);
+    border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);
     border-radius:8px;cursor:pointer;
     font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-    font-size:11px;color:rgba(255,255,255,0.88);
+    font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.88);
     transition:background 0.15s;user-select:none;white-space:nowrap;
 }
-.adam-qdrop-btn:hover { background:rgba(255,255,255,0.15); }
-.adam-qdrop-chevron { font-size:8px;color:rgba(255,255,255,0.45);flex-shrink:0; }
+.adam-qdrop-btn:hover { background:rgb(var(--adam-ink,255 255 255) / 0.15); }
+.adam-qdrop-chevron { font-size:8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);flex-shrink:0; }
 .adam-qdrop-menu {
-    background:rgba(32,32,36,0.72);
-    border:0.5px solid rgba(255,255,255,0.14);
+    background:rgb(var(--adam-surface,32 32 36) / 0.72);
+    border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);
     border-radius:10px;
-    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgba(255,255,255,0.06) inset;
+    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgb(var(--adam-ink,255 255 255) / 0.06) inset;
     backdrop-filter:blur(40px) saturate(2.0);
     -webkit-backdrop-filter:blur(40px) saturate(2.0);
     overflow:hidden;padding:4px 0;
@@ -30,11 +30,11 @@ const CSS = `
     display:flex;align-items:center;gap:0;
     padding:0;cursor:pointer;
     font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-    font-size:11px;color:rgba(255,255,255,0.88);
+    font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.88);
     transition:background 0.1s;
     border-radius:0;position:relative;white-space:nowrap;
 }
-.adam-qdrop-item:hover { background:rgba(255,255,255,0.07); }
+.adam-qdrop-item:hover { background:rgb(var(--adam-ink,255 255 255) / 0.07); }
 .adam-qdrop-accent {
     width:3px;align-self:stretch;flex-shrink:0;
     background:transparent;border-radius:0;
@@ -44,20 +44,20 @@ const CSS = `
 .adam-qdrop-item-label {
     flex:1;padding:8px 16px 8px 10px;
 }
-.adam-qdrop-item.selected .adam-qdrop-item-label { color:#fff;font-weight:500; }
+.adam-qdrop-item.selected .adam-qdrop-item-label { color:rgb(var(--adam-ink,255 255 255));font-weight:500; }
 `;
 
 const SCROLL_ID = 'adam-macscroll-style';
 // A macOS-style overlay scrollbar: a slim rounded thumb with no track that appears while the list is hovered or scrolled.
 const SCROLL_CSS = `
 .adam-macscroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.adam-macscroll:hover { scrollbar-color: rgba(255,255,255,0.38) transparent; }
+.adam-macscroll:hover { scrollbar-color: rgb(var(--adam-ink,255 255 255) / 0.38) transparent; }
 .adam-macscroll::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
 .adam-macscroll::-webkit-scrollbar-track { background: transparent; }
 .adam-macscroll::-webkit-scrollbar-corner { background: transparent; }
 .adam-macscroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
-.adam-macscroll:hover::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,0.34); }
-.adam-macscroll::-webkit-scrollbar-thumb:hover, .adam-macscroll::-webkit-scrollbar-thumb:active { background-color: rgba(255,255,255,0.55); }
+.adam-macscroll:hover::-webkit-scrollbar-thumb { background-color: rgb(var(--adam-ink,255 255 255) / 0.34); }
+.adam-macscroll::-webkit-scrollbar-thumb:hover, .adam-macscroll::-webkit-scrollbar-thumb:active { background-color: rgb(var(--adam-ink,255 255 255) / 0.55); }
 `;
 
 export function ensureScrollStyles(doc = document) {
@@ -113,7 +113,7 @@ export function makeThemedSelect(doc, { placeholder = '', onChange = null, compa
     const addGroup = text => {
         const h = doc.createElement('div');
         h.style.cssText = 'padding:8px 16px 4px 13px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;' +
-            'color:rgba(255,255,255,0.38);cursor:default;';
+            'color:rgb(var(--adam-ink,255 255 255) / 0.38);cursor:default;';
         h.textContent = text;
         menu.appendChild(h);
     };

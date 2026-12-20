@@ -101,7 +101,7 @@ function pill(text, danger) {
     b.type = 'button';
     b.textContent = text;
     b.style.cssText = FF + 'padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;border:0.5px solid ' +
-        (danger ? `#ff453a;background:#ff453a;color:#fff;` : 'rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);');
+        (danger ? `#ff453a;background:#ff453a;color:#fff;` : 'rgb(var(--adam-ink,255 255 255) / 0.18);background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.88);');
     return b;
 }
 
@@ -125,7 +125,7 @@ function field(type, placeholder, label) {
     i.setAttribute('aria-label', label);
     if (type === 'password') i.setAttribute('autocomplete', 'new-password');
     i.style.cssText = FF + 'width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;' +
-        'border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;accent-color:' + ACCENT + ';';
+        'border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:13px;outline:none;accent-color:' + ACCENT + ';';
     return i;
 }
 
@@ -190,8 +190,8 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
         box.setAttribute('role', 'group');
         box.setAttribute('aria-label', 'Confirm the device identity change');
         const target = optionsFor(state).find((o) => o.value === selected);
-        box.appendChild(textBlock(`Switch to ${target?.label ?? ''}?`, 'font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;'));
-        box.appendChild(textBlock(TEXT[kind] ?? '', 'font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);'));
+        box.appendChild(textBlock(`Switch to ${target?.label ?? ''}?`, 'font-size:13px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.9);margin-bottom:6px;'));
+        box.appendChild(textBlock(TEXT[kind] ?? '', 'font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);'));
         const cancel = pill('Cancel');
         cancel.onclick = () => { panel = null; render(); };
         const [targetKind, targetValue] = String(selected).split(/:(.*)/s);
@@ -213,7 +213,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
             const erase = pill('Switch without saving', true);
             erase.onclick = () => doApply('', done);
             box.append(name, msg);
-            if (vm.atLimit) box.appendChild(textBlock('You have reached the limit of saved identities. Delete one first, or switch without saving.', 'font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;'));
+            if (vm.atLimit) box.appendChild(textBlock('You have reached the limit of saved identities. Delete one first, or switch without saving.', 'font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;'));
             box.appendChild(rowOf(cancel, saveFirst, erase));
         } else {
             const go = accentPill('Switch');
@@ -226,7 +226,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
     function savePanel() {
         const box = document.createElement('div');
         box.style.cssText = 'padding:4px 0 14px;';
-        box.appendChild(textBlock('Save the current identity so you can switch back to it later.', 'font-size:12px;color:rgba(255,255,255,0.7);'));
+        box.appendChild(textBlock('Save the current identity so you can switch back to it later.', 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);'));
         const name = field('text', 'Name', 'Name for the saved identity');
         name.maxLength = 40;
         const msg = textBlock('', 'font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;');
@@ -245,7 +245,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
     function exportPanel(p) {
         const box = document.createElement('div');
         box.style.cssText = 'padding:4px 0 14px;';
-        box.appendChild(textBlock(`Export ${p.label ?? 'the current identity'} as an encrypted zip file.`, 'font-size:12px;color:rgba(255,255,255,0.7);'));
+        box.appendChild(textBlock(`Export ${p.label ?? 'the current identity'} as an encrypted zip file.`, 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);'));
         const label = p.source === 'active' ? field('text', 'Name stored in the file', 'Name stored in the file') : null;
         if (label) { label.value = 'My identity'; label.maxLength = 40; box.appendChild(label); }
         const one = field('password', `Passphrase (at least ${state.minPassphrase} characters)`, 'Passphrase');
@@ -269,15 +269,15 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
                 return { exportedAs: res.name };
             }, 'Exported. ' + TEXT.exportNote);
         };
-        box.append(...[one, two, msg, textBlock(TEXT.exportNote, 'font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-top:4px;'), rowOf(cancel, go)]);
+        box.append(...[one, two, msg, textBlock(TEXT.exportNote, 'font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;'), rowOf(cancel, go)]);
         return box;
     }
 
     function importPanel(p) {
         const box = document.createElement('div');
         box.style.cssText = 'padding:4px 0 14px;';
-        box.appendChild(textBlock('Enter the passphrase this identity was exported with.', 'font-size:12px;color:rgba(255,255,255,0.7);'));
-        box.appendChild(textBlock(TEXT.importNote, 'font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;'));
+        box.appendChild(textBlock('Enter the passphrase this identity was exported with.', 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);'));
+        box.appendChild(textBlock(TEXT.importNote, 'font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;'));
         const pass = field('password', 'Passphrase', 'Passphrase');
         const msg = textBlock('', 'font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;');
         msg.setAttribute('role', 'status');
@@ -298,8 +298,8 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
         const box = document.createElement('div');
         box.style.cssText = 'padding:4px 0 14px;';
         box.setAttribute('role', 'alertdialog');
-        box.appendChild(textBlock(`Delete “${p.label}”?`, 'font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;'));
-        box.appendChild(textBlock(TEXT.deleteWarning, 'font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);'));
+        box.appendChild(textBlock(`Delete “${p.label}”?`, 'font-size:13px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.9);margin-bottom:6px;'));
+        box.appendChild(textBlock(TEXT.deleteWarning, 'font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);'));
         const cancel = pill('Cancel'); cancel.onclick = () => { panel = null; render(); };
         const exp = accentPill('Export first…');
         exp.onclick = () => { panel = { kind: 'export', source: 'saved', id: p.id, label: `“${p.label}”` }; render(); };
@@ -313,7 +313,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
     function render() {
         body.textContent = '';
         if (!state) {
-            body.appendChild(makeRow('Device model', textBlock(failedToLoad ? 'Unavailable' : 'Loading…', 'font-size:13px;color:rgba(255,255,255,0.5);'),
+            body.appendChild(makeRow('Device model', textBlock(failedToLoad ? 'Unavailable' : 'Loading…', 'font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.5);'),
                 'The engine did not answer. Restart Adam and try again.', true));
             return;
         }
@@ -330,7 +330,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
 
         const apply = makeBtn('Apply…');
         apply.disabled = !vm.canApply || busy;
-        apply.style.cssText += `background:${vm.canApply && !busy ? ACCENT : 'rgba(255,255,255,0.12)'};color:${vm.canApply && !busy ? '#fff' : 'rgba(255,255,255,0.4)'};` + (vm.canApply && !busy ? '' : 'cursor:not-allowed;');
+        apply.style.cssText += `background:${vm.canApply && !busy ? ACCENT : 'rgb(var(--adam-ink,255 255 255) / 0.12)'};color:${vm.canApply && !busy ? '#fff' : 'rgb(var(--adam-ink,255 255 255) / 0.4)'};` + (vm.canApply && !busy ? '' : 'cursor:not-allowed;');
         apply.onmouseenter = apply.onmouseleave = null;
         apply.onclick = () => { panel = { kind: 'apply' }; setNote(''); render(); };
 
@@ -341,13 +341,13 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
 
         if (state.saved.length) {
             const list = document.createElement('div');
-            list.style.cssText = 'padding:8px 0 4px;border-bottom:0.5px solid rgba(255,255,255,0.07);';
-            list.appendChild(textBlock('Saved identities', 'font-size:11px;font-weight:600;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;'));
+            list.style.cssText = 'padding:8px 0 4px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);';
+            list.appendChild(textBlock('Saved identities', 'font-size:11px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.4);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;'));
             for (const s of state.saved) {
                 const r = document.createElement('div');
                 r.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 0;flex-wrap:wrap;';
-                const name = textBlock(`${s.label}`, 'flex:1;min-width:120px;font-size:13px;color:rgba(255,255,255,0.88);');
-                name.appendChild(textBlock(`${describe(s)}${state.active.savedAs === s.id ? ' · in use' : ''}`, 'font-size:11px;color:rgba(255,255,255,0.38);'));
+                const name = textBlock(`${s.label}`, 'flex:1;min-width:120px;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);');
+                name.appendChild(textBlock(`${describe(s)}${state.active.savedAs === s.id ? ' · in use' : ''}`, 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);'));
                 const sw = pill('Switch…'); sw.disabled = !vm.canSwitchSaved || state.active.savedAs === s.id || busy;
                 sw.onclick = () => { selected = 'saved:' + s.id; panel = { kind: 'apply' }; setNote(''); render(); };
                 const ex = pill('Export…'); ex.disabled = busy;
@@ -382,7 +382,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
         };
         for (const b of [save, exp, imp]) if (b.disabled) b.style.opacity = '0.45';
         actions.append(save, exp, imp);
-        if (vm.atLimit) actions.appendChild(textBlock(`Limit of ${state.maxSaved} saved identities reached.`, 'font-size:11.5px;color:rgba(255,255,255,0.5);'));
+        if (vm.atLimit) actions.appendChild(textBlock(`Limit of ${state.maxSaved} saved identities reached.`, 'font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);'));
         body.appendChild(actions);
 
         if (panel) {
@@ -391,7 +391,7 @@ export async function buildIdentitySection({ engine, bridge = globalThis.window?
             body.appendChild(p);
         }
         if (note) {
-            const n = textBlock(note.text, `font-size:12px;line-height:1.5;padding:0 0 12px;color:${note.error ? '#ff453a' : 'rgba(255,255,255,0.6)'};`);
+            const n = textBlock(note.text, `font-size:12px;line-height:1.5;padding:0 0 12px;color:${note.error ? '#ff453a' : 'rgb(var(--adam-ink,255 255 255) / 0.6)'};`);
             n.setAttribute('role', 'status');
             body.appendChild(n);
         }

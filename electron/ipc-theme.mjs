@@ -16,7 +16,7 @@ export function registerThemeIpc(deps) {
     const {
         loadPrefs, savePrefs, getWin, getDesktop, getIsHyprland,
         getAcrylicBackend, acrylicSettings,
-        applyThemeVars, clearThemeVars, injectCustomCss, clearCustomCss, injectCustomFallbackBg, applyNavAlpha,
+        applyThemeVars, clearThemeVars, applyThemeMode, injectCustomCss, clearCustomCss, injectCustomFallbackBg, applyNavAlpha,
         str, safeName, paletteEntryOk,
     } = deps;
 
@@ -26,8 +26,10 @@ export function registerThemeIpc(deps) {
         return {
             desktop:        getDesktop() || 'unknown',
             blurAvailable:  true,
+            compositorBlur: !!getIsHyprland(),
             themeMode:      resolveThemeMode({ signedIn: true, themeMode: p.themeMode, isHyprland: getIsHyprland() }),
             themePalette:   p.themePalette || null,
+            themeAppearance: ['system', 'light', 'dark'].includes(p.themeAppearance) ? p.themeAppearance : 'dark',
             defaultPalette: defaultPalette(),
             themePresets:   [
                 ...Object.entries(BUILTIN_PRESETS).map(([name, fn]) => ({ name, palette: fn(), builtin: true })),
@@ -41,6 +43,14 @@ export function registerThemeIpc(deps) {
     // Mode changes run one after another: each awaits the custom stylesheet, so two quick clicks would interleave
     // and the earlier mode's palette could be applied after the later mode had cleared it.
     let _themeModeChain = Promise.resolve();
+    // Light, dark or the system's setting. The page may only choose one of these three.
+    ipcMain.on('theme:set-appearance', (_, value) => {
+        if (value !== 'system' && value !== 'light' && value !== 'dark') return;
+        const p = loadPrefs();
+        p.themeAppearance = value;
+        savePrefs(p);
+        applyThemeMode();
+    });
     ipcMain.on('theme:set-mode', (_, mode) => {
         if (mode !== 'blur' && mode !== 'accent' && mode !== 'custom') return; // the page picks from three buttons
         _themeModeChain = _themeModeChain.then(() => _setThemeMode(mode)).catch((e) => console.warn('[Adam] theme mode change failed:', e.message));

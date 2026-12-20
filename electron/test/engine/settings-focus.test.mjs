@@ -16,5 +16,5 @@ test('Settings focus rings are neutral, not the accent', () => {
 test('the dialog focus rule stays !important so inline outline:none cannot hide it', () => {
     const m = read('engine-playback.js').match(/#adam-settings-dialog :where\(input,button,select,textarea\):focus-visible\s*\{([^}]*)\}/);
     assert.ok(m, 'rule present');
-    assert.match(m[1], /outline:1\.5px solid rgba\(255,255,255,0\.45\) !important/);
+    assert.match(m[1], /outline:1\.5px solid rgb\(var\(--adam-ink,255 255 255\) \/ 0\.45\) !important/);
 });

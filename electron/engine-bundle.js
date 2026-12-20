@@ -102,9 +102,9 @@
 
   // src/engine/sidebar-glass.js
   var GLASS = Object.freeze({
-    blur: Object.freeze({ def: 20, min: 0, max: 80 }),
+    blur: Object.freeze({ def: 16, min: 0, max: 80 }),
     glassOpacity: Object.freeze({ def: 0.07, min: 0, max: 0.5 }),
-    navAlpha: Object.freeze({ def: 0.72, min: 0, max: 1 }),
+    navAlpha: Object.freeze({ def: 0.6, min: 0, max: 1 }),
     // Album-art theming colours the sidebar with this alpha when the veil is at its default.
     artNavAlpha: 0.6
   });
@@ -892,21 +892,21 @@
   var ACCENT = "#fc3c44";
   var STYLE = `
 #adam-account{width:380px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:0;border:0;border-radius:12px;
-  background:rgba(43,43,45,.97);color:rgba(255,255,255,.88);overflow:hidden;
-  box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08) inset,0 22px 70px rgba(0,0,0,.55);
+  background:rgb(var(--adam-surface,43 43 45) / .97);color:rgb(var(--adam-ink,255 255 255) / .88);overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.6),0 0 0 1px rgb(var(--adam-ink,255 255 255) / .08) inset,0 22px 70px rgba(0,0,0,.55);
   font:13px/1.38 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
   -webkit-font-smoothing:antialiased}
 #adam-account[open]{animation:adamSheetIn .2s ease-out}
 #adam-account::backdrop{background:rgba(0,0,0,.32)}
 #adam-account .body{padding:22px 22px 18px;display:flex;flex-direction:column;align-items:center;text-align:center}
 #adam-account .app-icon{width:56px;height:56px;margin-bottom:12px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))}
-#adam-account h1{margin:0;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;color:#fff}
+#adam-account h1{margin:0;font:600 15px/1.3 -apple-system,BlinkMacSystemFont,"SF Pro Display",system-ui,sans-serif;color:rgb(var(--adam-ink,255 255 255))}
 #adam-account .sub{margin:4px 0 16px;max-width:300px;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .group{align-self:stretch;border-radius:7px;background:rgba(0,0,0,.22);
-  box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;text-align:left;overflow:hidden}
+  box-shadow:0 0 0 .5px rgb(var(--adam-ink,255 255 255) / .14) inset;text-align:left;overflow:hidden}
 #adam-account .group input{display:block;width:100%;box-sizing:border-box;height:30px;padding:0 10px;border:0;margin:0;
-  background:transparent;color:#fff;font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;outline:none}
-#adam-account .group .pw{position:relative;border-top:.5px solid rgba(255,255,255,.12)}
+  background:transparent;color:rgb(var(--adam-ink,255 255 255));font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;outline:none}
+#adam-account .group .pw{position:relative;border-top:.5px solid rgb(var(--adam-ink,255 255 255) / .12)}
 #adam-account .group .pw input{padding-right:34px}
 #adam-account .group button.eye{position:absolute;top:3px;right:4px;min-width:0;width:24px;height:24px;padding:0;border-radius:5px;
   background:transparent;box-shadow:none;color:rgba(235,235,245,.45)}
@@ -914,7 +914,7 @@
 #adam-account .group button.eye[aria-pressed="true"]{color:${ACCENT}}
 #adam-account .group button.eye svg{width:16px;height:16px}
 #adam-account .group input::placeholder{color:rgba(235,235,245,.3)}
-#adam-account .group input:disabled{color:rgba(255,255,255,.45)}
+#adam-account .group input:disabled{color:rgb(var(--adam-ink,255 255 255) / .45)}
 #adam-account .note .link{background:none;border:0;padding:0 0 0 6px;font:inherit;color:#fc3c44;cursor:pointer}
 #adam-account .note{align-self:stretch;margin:8px 2px 0;font-size:11px;color:rgba(235,235,245,.38);text-align:left}
 #adam-account .msg{align-self:stretch;min-height:16px;margin:8px 0 0;font-size:12px;color:rgba(235,235,245,.6)}
@@ -923,9 +923,9 @@
 #adam-account .remember{display:flex;align-items:center;gap:6px;align-self:flex-start;margin:10px 2px 0;font-size:12px;color:rgba(235,235,245,.6)}
 #adam-account .remember input{accent-color:#fc3c44;margin:0}
 #adam-account .digits{display:flex;gap:7px;align-items:center;justify-content:center;margin:2px 0 0}
-#adam-account .digits .sep{width:8px;height:1px;background:rgba(255,255,255,.25);margin:0 2px}
+#adam-account .digits .sep{width:8px;height:1px;background:rgb(var(--adam-ink,255 255 255) / .25);margin:0 2px}
 #adam-account .digits input{width:38px;height:46px;box-sizing:border-box;padding:0;border:0;border-radius:7px;text-align:center;
-  background:rgba(0,0,0,.22);box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;color:#fff;caret-color:${ACCENT};
+  background:rgba(0,0,0,.22);box-shadow:0 0 0 .5px rgba(255,255,255,.14) inset;color:rgb(var(--adam-ink,255 255 255));caret-color:${ACCENT};
   font:500 22px/1 -apple-system,BlinkMacSystemFont,"SF Pro Rounded","SF Pro Display",system-ui,sans-serif;
   font-variant-numeric:tabular-nums;outline:none}
 #adam-account .digits input:disabled{opacity:.55}
@@ -935,19 +935,19 @@
 #adam-account .code-links button.link-sm:hover{color:rgba(235,235,245,.8)}
 #adam-account .choice-list{align-self:stretch;display:flex;flex-direction:column;gap:6px;margin:4px 0 0}
 #adam-account .choice-list button{width:100%;justify-content:flex-start;text-align:left;padding:0 12px;height:36px;border-radius:8px;font-size:13px}
-#adam-account .phone-opts{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:8px 0 0;padding:8px 10px;background:rgba(255,255,255,.06);border-radius:8px}
+#adam-account .phone-opts{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:8px 0 0;padding:8px 10px;background:rgb(var(--adam-ink,255 255 255) / .06);border-radius:8px}
 #adam-account .phone-opts button:not(.link-sm){width:100%;justify-content:flex-start;text-align:left;padding:0 10px;height:34px;border-radius:7px;font-size:13px}
 #adam-account .phone-opts .link-sm{align-self:center;margin-top:2px}
 #adam-account .bar{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px 14px;
-  border-top:.5px solid rgba(255,255,255,.08);background:rgba(255,255,255,.02)}
+  border-top:.5px solid rgb(var(--adam-ink,255 255 255) / .08);background:rgb(var(--adam-ink,255 255 255) / .02)}
 #adam-account button{min-width:76px;height:24px;padding:0 12px;border:0;border-radius:6px;cursor:default;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
-  font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#fff;
-  background:rgba(255,255,255,.14);box-shadow:0 .5px 0 rgba(255,255,255,.08) inset,0 1px 1.5px rgba(0,0,0,.25)}
+  font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:rgb(var(--adam-ink,255 255 255));
+  background:rgb(var(--adam-ink,255 255 255) / .14);box-shadow:0 .5px 0 rgb(var(--adam-ink,255 255 255) / .08) inset,0 1px 1.5px rgba(0,0,0,.25)}
 #adam-account button.primary{background:${ACCENT};box-shadow:0 .5px 0 rgba(255,255,255,.25) inset,0 1px 1.5px rgba(0,0,0,.3)}
 #adam-account button:disabled{opacity:.45}
 #adam-account button{outline:none}
-#adam-account .spin{width:11px;height:11px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35);border-top-color:#fff;
+#adam-account .spin{width:11px;height:11px;border-radius:50%;border:1.5px solid rgb(var(--adam-ink,255 255 255) / .35);border-top-color:#fff;
   animation:adamSpin .8s linear infinite}
 @keyframes adamSheetIn{from{opacity:0;transform:translateY(-8px) scale(.98)}}
 @keyframes adamShake{0%,100%{transform:none}20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
@@ -1514,10 +1514,10 @@
       Object.assign(pop.style, {
         position: "fixed",
         zIndex: "1000002",
-        background: "rgba(30,30,32,0.92)",
+        background: "rgb(var(--adam-surface,30 30 32) / 0.92)",
         backdropFilter: "blur(60px) saturate(200%)",
         WebkitBackdropFilter: "blur(60px) saturate(200%)",
-        border: "0.5px solid rgba(255,255,255,0.11)",
+        border: "0.5px solid rgb(var(--adam-ink,255 255 255) / 0.11)",
         borderRadius: "12px",
         padding: "9px 13px 10px",
         color: "#fff",
@@ -1562,10 +1562,10 @@
       sp.style.color = "#fff";
       sp.style.transform = "scale(1.06)";
     } else if (past) {
-      sp.style.color = "rgba(255,255,255,0.48)";
+      sp.style.color = "rgb(var(--adam-ink,255 255 255) / 0.48)";
       sp.style.transform = "scale(1)";
     } else {
-      sp.style.color = "rgba(255,255,255,0.28)";
+      sp.style.color = "rgb(var(--adam-ink,255 255 255) / 0.28)";
       sp.style.transform = "scale(1)";
     }
   }
@@ -1873,14 +1873,14 @@
       const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
       const back = el2("dialog", "position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(0,0,0,0.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;");
       back.addEventListener("cancel", (e) => e.preventDefault());
-      const box = el2("div", FF2 + "width:440px;max-width:90vw;background:#242426;color:#fff;border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,0.6);");
+      const box = el2("div", FF2 + "width:440px;max-width:90vw;background:rgb(var(--adam-surface,36 36 38));color:rgb(var(--adam-ink,255 255 255));border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,0.6);");
       box.appendChild(el2("div", "font-size:16px;font-weight:600;margin-bottom:10px;", "Spatial Audio needs Cavern"));
       box.appendChild(el2(
         "div",
-        "font-size:12px;color:rgba(255,255,255,0.7);margin-bottom:10px;line-height:1.45;",
+        "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);margin-bottom:10px;line-height:1.45;",
         "Atmos tracks are rendered with Cavern, a separate open-source program under its own licence:"
       ));
-      const ul = el2("ul", "margin:0 0 12px 18px;padding:0;font-size:12px;color:rgba(255,255,255,0.85);line-height:1.5;");
+      const ul = el2("ul", "margin:0 0 12px 18px;padding:0;font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.85);line-height:1.5;");
       for (const t2 of LICENCE_POINTS) ul.appendChild(el2("li", "margin-bottom:6px;", t2));
       box.appendChild(ul);
       const links = el2("div", "font-size:12px;margin-bottom:12px;");
@@ -1896,10 +1896,10 @@
         if (!status?.git) needs.push("git is needed and was not found.");
         if (!status?.dotnet) needs.push("The .NET SDK 8.0 is needed and was not found (install the dotnet-sdk package).");
       }
-      const msg = el2("div", "font-size:12px;min-height:16px;margin-bottom:12px;color:" + (needs.length ? "#ff9f0a" : "rgba(255,255,255,0.6)") + ";", needs.join(" "));
+      const msg = el2("div", "font-size:12px;min-height:16px;margin-bottom:12px;color:" + (needs.length ? "#ff9f0a" : "rgb(var(--adam-ink,255 255 255) / 0.6)") + ";", needs.join(" "));
       box.appendChild(msg);
       const row = el2("div", "display:flex;justify-content:flex-end;gap:10px;");
-      const cancel = el2("button", FF2 + "padding:7px 16px;border-radius:8px;border:0;background:rgba(255,255,255,0.12);color:#fff;font-size:12px;cursor:pointer;", "Cancel");
+      const cancel = el2("button", FF2 + "padding:7px 16px;border-radius:8px;border:0;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255));font-size:12px;cursor:pointer;", "Cancel");
       const ok = el2(
         "button",
         FF2 + "padding:7px 16px;border-radius:8px;border:0;background:#fc3c44;color:#fff;font-size:12px;font-weight:600;cursor:pointer;",
@@ -1938,7 +1938,7 @@
             const s = await fetchFn(`${ENGINE2}/api/v1/cavern`).then((x) => x.json());
             const ph = s.install?.phase;
             if (ph === "running") {
-              msg.style.color = "rgba(255,255,255,0.6)";
+              msg.style.color = "rgb(var(--adam-ink,255 255 255) / 0.6)";
               msg.textContent = (s.install.message || "working") + "\u2026";
               continue;
             }
@@ -1974,25 +1974,25 @@
     wrap.style.cssText = "margin-top:28px;";
     const h = document.createElement("h2");
     h.textContent = title;
-    h.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:rgba(255,255,255,0.38);margin:0 0 7px;padding-left:2px;";
+    h.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.07em;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin:0 0 7px;padding-left:2px;";
     const body = document.createElement("div");
-    body.style.cssText = "background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.1);border-radius:12px;padding:0 14px;";
+    body.style.cssText = "background:rgb(var(--adam-ink,255 255 255) / 0.07);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.1);border-radius:12px;padding:0 14px;";
     wrap.appendChild(h);
     wrap.appendChild(body);
     return { wrap, body };
   }
   function makeRow(label, val, subtitle, isLast) {
     const r = document.createElement("div");
-    r.style.cssText = "display:flex;align-items:center;padding:12px 0;" + (isLast ? "" : "border-bottom:0.5px solid rgba(255,255,255,0.07);");
+    r.style.cssText = "display:flex;align-items:center;padding:12px 0;" + (isLast ? "" : "border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);");
     const lbl = document.createElement("div");
     lbl.style.cssText = "flex:1;";
     const m = document.createElement("div");
-    m.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+    m.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);line-height:1.3;";
     m.textContent = label;
     lbl.appendChild(m);
     if (subtitle) {
       const s = document.createElement("div");
-      s.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.36);margin-top:2px;line-height:1.4;";
+      s.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.36);margin-top:2px;line-height:1.4;";
       s.textContent = subtitle;
       lbl.appendChild(s);
     }
@@ -2002,7 +2002,7 @@
   }
   function statusVal(text, ok) {
     const v = document.createElement("div");
-    v.style.cssText = FF + "display:flex;align-items:center;gap:6px;font-size:13px;color:rgba(255,255,255,0.5);";
+    v.style.cssText = FF + "display:flex;align-items:center;gap:6px;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.5);";
     if (ok !== void 0) v.appendChild(dot(ok));
     v.appendChild(document.createTextNode(text));
     return v;
@@ -2010,12 +2010,12 @@
   function makeBtn(text) {
     const b = document.createElement("button");
     b.textContent = text;
-    b.style.cssText = FF + "padding:6px 14px;border-radius:8px;border:none;font-size:13px;cursor:pointer;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.88);white-space:nowrap;transition:background 0.15s;";
+    b.style.cssText = FF + "padding:6px 14px;border-radius:8px;border:none;font-size:13px;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.88);white-space:nowrap;transition:background 0.15s;";
     b.onmouseenter = () => {
-      b.style.background = "rgba(255,255,255,0.2)";
+      b.style.background = "rgb(var(--adam-ink,255 255 255) / 0.2)";
     };
     b.onmouseleave = () => {
-      b.style.background = "rgba(255,255,255,0.12)";
+      b.style.background = "rgb(var(--adam-ink,255 255 255) / 0.12)";
     };
     return b;
   }
@@ -2023,21 +2023,21 @@
     const inp = document.createElement("input");
     inp.type = type;
     inp.placeholder = placeholder;
-    inp.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;";
+    inp.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:13px;outline:none;";
     return inp;
   }
   function _adamMiniBtn(onClick, svgReset) {
     const b = document.createElement("button");
     b.innerHTML = svgReset;
     b.title = "Reset to default";
-    b.style.cssText = FF + "width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.35);cursor:pointer;transition:all 0.15s;";
+    b.style.cssText = FF + "width:22px;height:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:rgb(var(--adam-ink,255 255 255) / 0.06);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:5px;color:rgb(var(--adam-ink,255 255 255) / 0.35);cursor:pointer;transition:all 0.15s;";
     b.onmouseenter = () => {
-      b.style.background = "rgba(255,255,255,0.12)";
-      b.style.color = "rgba(255,255,255,0.7)";
+      b.style.background = "rgb(var(--adam-ink,255 255 255) / 0.12)";
+      b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.7)";
     };
     b.onmouseleave = () => {
-      b.style.background = "rgba(255,255,255,0.06)";
-      b.style.color = "rgba(255,255,255,0.35)";
+      b.style.background = "rgb(var(--adam-ink,255 255 255) / 0.06)";
+      b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.35)";
     };
     b.onclick = onClick;
     return b;
@@ -2045,13 +2045,13 @@
   function _adamIOSToggle(on, onChange) {
     let _on = !!on;
     const track = document.createElement("div");
-    track.style.cssText = "position:relative;width:34px;height:20px;border-radius:10px;background:" + (_on ? "#fc3c44" : "rgba(255,255,255,0.2)") + ";cursor:pointer;flex-shrink:0;transition:background 0.2s;box-sizing:border-box;";
+    track.style.cssText = "position:relative;width:34px;height:20px;border-radius:10px;background:" + (_on ? "#fc3c44" : "rgb(var(--adam-ink,255 255 255) / 0.2)") + ";cursor:pointer;flex-shrink:0;transition:background 0.2s;box-sizing:border-box;";
     const thumb = document.createElement("div");
     thumb.style.cssText = "position:absolute;top:2px;left:" + (_on ? "16px" : "2px") + ";width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,0.4);transition:left 0.22s cubic-bezier(0.34,1.4,0.64,1);";
     track.appendChild(thumb);
     track.addEventListener("click", () => {
       _on = !_on;
-      track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
+      track.style.background = _on ? "#fc3c44" : "rgb(var(--adam-ink,255 255 255) / 0.2)";
       thumb.style.left = _on ? "16px" : "2px";
       onChange(_on);
     });
@@ -2061,7 +2061,7 @@
       },
       set checked(v) {
         _on = !!v;
-        track.style.background = _on ? "#fc3c44" : "rgba(255,255,255,0.2)";
+        track.style.background = _on ? "#fc3c44" : "rgb(var(--adam-ink,255 255 255) / 0.2)";
         thumb.style.left = _on ? "16px" : "2px";
       }
     };
@@ -2124,7 +2124,7 @@
   };
   function _dlSubhead(text) {
     const h = document.createElement("div");
-    h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;";
+    h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;";
     h.textContent = text;
     return h;
   }
@@ -2208,21 +2208,21 @@
     const topRow = document.createElement("div");
     topRow.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
     const customLbl = document.createElement("span");
-    customLbl.style.cssText = FF + "display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,0.4);font-size:11px;flex-shrink:0;";
+    customLbl.style.cssText = FF + "display:inline-flex;align-items:center;gap:6px;color:rgb(var(--adam-ink,255 255 255) / 0.4);font-size:11px;flex-shrink:0;";
     const _customToggleEl = _adamIOSToggle(isCustom, () => syncMode && syncMode());
     const customCb = _customToggleEl._cb;
     customLbl.append(_customToggleEl, document.createTextNode("Custom"));
     const resetBtn = document.createElement("button");
     resetBtn.textContent = "Reset";
     resetBtn.title = "Restore default";
-    resetBtn.style.cssText = FF + "padding:2px 8px;background:rgba(255,255,255,0.06);border:0.5px solid rgba(255,255,255,0.12);border-radius:5px;color:rgba(255,255,255,0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;";
+    resetBtn.style.cssText = FF + "padding:2px 8px;background:rgb(var(--adam-ink,255 255 255) / 0.06);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:5px;color:rgb(var(--adam-ink,255 255 255) / 0.38);font-size:10.5px;cursor:pointer;flex-shrink:0;transition:all 0.15s;";
     resetBtn.onmouseenter = () => {
-      resetBtn.style.background = "rgba(255,255,255,0.12)";
-      resetBtn.style.color = "rgba(255,255,255,0.7)";
+      resetBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.12)";
+      resetBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.7)";
     };
     resetBtn.onmouseleave = () => {
-      resetBtn.style.background = "rgba(255,255,255,0.06)";
-      resetBtn.style.color = "rgba(255,255,255,0.38)";
+      resetBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.06)";
+      resetBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.38)";
     };
     const { wrap: ddWrap, getValue, setValue } = _dlDropdown(presets, isCustom ? presets[0].value : savedValue, (v) => {
       window.adamBridge?.setTweak(prefKey, v);
@@ -2230,20 +2230,20 @@
       updatePreview();
     });
     const exampleEl = document.createElement("div");
-    exampleEl.style.cssText = FF + "font-size:10.5px;color:rgba(255,255,255,0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;";
+    exampleEl.style.cssText = FF + "font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.32);font-family:ui-monospace,monospace;padding:1px 0;min-height:14px;";
     const customWrap = document.createElement("div");
     customWrap.style.cssText = "display:flex;flex-direction:column;gap:4px;";
     const customInp = document.createElement("input");
     customInp.type = "text";
     customInp.value = isCustom ? savedValue : getValue() || "";
     customInp.placeholder = prefKey.includes("album") ? "{album_artist}/{year} - {album}" : "{track_number:02d} - {title}";
-    customInp.style.cssText = FF + "width:100%;padding:5px 10px;border-radius:7px;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;";
+    customInp.style.cssText = FF + "width:100%;padding:5px 10px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12px;box-sizing:border-box;outline:none;transition:border-color 0.15s;";
     customInp.onfocus = () => {
       customInp.style.borderColor = "rgba(252,60,68,0.45)";
     };
     customInp.onblur = () => {
       const err = _dlValidateTemplate(customInp.value);
-      customInp.style.borderColor = err ? "rgba(255,69,58,0.5)" : customInp.value ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
+      customInp.style.borderColor = err ? "rgba(255,69,58,0.5)" : customInp.value ? "rgba(48,209,88,0.4)" : "rgb(var(--adam-ink,255 255 255) / 0.15)";
     };
     const validMsg = document.createElement("div");
     validMsg.style.cssText = FF + "font-size:10.5px;min-height:14px;";
@@ -2257,7 +2257,7 @@
       } else {
         validMsg.style.color = "#30d158";
         validMsg.textContent = val ? "\u2713 Valid" : "";
-        customInp.style.borderColor = val ? "rgba(48,209,88,0.4)" : "rgba(255,255,255,0.15)";
+        customInp.style.borderColor = val ? "rgba(48,209,88,0.4)" : "rgb(var(--adam-ink,255 255 255) / 0.15)";
         if (persist) window.adamBridge?.setTweak(prefKey, val);
         exampleEl.textContent = val ? _dlRenderTemplate(val) + (suffix || "") : "";
         updatePreview();
@@ -2299,20 +2299,20 @@
 .adam-qdrop-btn {
     display:flex;align-items:center;justify-content:space-between;gap:8px;
     padding:6px 10px 6px 12px;
-    background:rgba(255,255,255,0.10);
-    border:0.5px solid rgba(255,255,255,0.18);
+    background:rgb(var(--adam-ink,255 255 255) / 0.10);
+    border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);
     border-radius:8px;cursor:pointer;
     font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-    font-size:11px;color:rgba(255,255,255,0.88);
+    font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.88);
     transition:background 0.15s;user-select:none;white-space:nowrap;
 }
-.adam-qdrop-btn:hover { background:rgba(255,255,255,0.15); }
-.adam-qdrop-chevron { font-size:8px;color:rgba(255,255,255,0.45);flex-shrink:0; }
+.adam-qdrop-btn:hover { background:rgb(var(--adam-ink,255 255 255) / 0.15); }
+.adam-qdrop-chevron { font-size:8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);flex-shrink:0; }
 .adam-qdrop-menu {
-    background:rgba(32,32,36,0.72);
-    border:0.5px solid rgba(255,255,255,0.14);
+    background:rgb(var(--adam-surface,32 32 36) / 0.72);
+    border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);
     border-radius:10px;
-    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgba(255,255,255,0.06) inset;
+    box-shadow:0 8px 32px rgba(0,0,0,0.6),0 1px 0 rgb(var(--adam-ink,255 255 255) / 0.06) inset;
     backdrop-filter:blur(40px) saturate(2.0);
     -webkit-backdrop-filter:blur(40px) saturate(2.0);
     overflow:hidden;padding:4px 0;
@@ -2321,11 +2321,11 @@
     display:flex;align-items:center;gap:0;
     padding:0;cursor:pointer;
     font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
-    font-size:11px;color:rgba(255,255,255,0.88);
+    font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.88);
     transition:background 0.1s;
     border-radius:0;position:relative;white-space:nowrap;
 }
-.adam-qdrop-item:hover { background:rgba(255,255,255,0.07); }
+.adam-qdrop-item:hover { background:rgb(var(--adam-ink,255 255 255) / 0.07); }
 .adam-qdrop-accent {
     width:3px;align-self:stretch;flex-shrink:0;
     background:transparent;border-radius:0;
@@ -2335,18 +2335,18 @@
 .adam-qdrop-item-label {
     flex:1;padding:8px 16px 8px 10px;
 }
-.adam-qdrop-item.selected .adam-qdrop-item-label { color:#fff;font-weight:500; }
+.adam-qdrop-item.selected .adam-qdrop-item-label { color:rgb(var(--adam-ink,255 255 255));font-weight:500; }
 `;
   var SCROLL_ID = "adam-macscroll-style";
   var SCROLL_CSS = `
 .adam-macscroll { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-.adam-macscroll:hover { scrollbar-color: rgba(255,255,255,0.38) transparent; }
+.adam-macscroll:hover { scrollbar-color: rgb(var(--adam-ink,255 255 255) / 0.38) transparent; }
 .adam-macscroll::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
 .adam-macscroll::-webkit-scrollbar-track { background: transparent; }
 .adam-macscroll::-webkit-scrollbar-corner { background: transparent; }
 .adam-macscroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
-.adam-macscroll:hover::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,0.34); }
-.adam-macscroll::-webkit-scrollbar-thumb:hover, .adam-macscroll::-webkit-scrollbar-thumb:active { background-color: rgba(255,255,255,0.55); }
+.adam-macscroll:hover::-webkit-scrollbar-thumb { background-color: rgb(var(--adam-ink,255 255 255) / 0.34); }
+.adam-macscroll::-webkit-scrollbar-thumb:hover, .adam-macscroll::-webkit-scrollbar-thumb:active { background-color: rgb(var(--adam-ink,255 255 255) / 0.55); }
 `;
   function ensureScrollStyles(doc = document) {
     if (doc.getElementById(SCROLL_ID)) return;
@@ -2398,7 +2398,7 @@
     };
     const addGroup = (text) => {
       const h = doc.createElement("div");
-      h.style.cssText = "padding:8px 16px 4px 13px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,0.38);cursor:default;";
+      h.style.cssText = "padding:8px 16px 4px 13px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:rgb(var(--adam-ink,255 255 255) / 0.38);cursor:default;";
       h.textContent = text;
       menu.appendChild(h);
     };
@@ -2483,7 +2483,7 @@
     }
     function slider(value, onChange, { min = 0, max = 1, step = 0.01, format = (v) => Number(v).toFixed(2) } = {}) {
       const val = document.createElement("span");
-      val.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:52px;text-align:right;";
+      val.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:52px;text-align:right;";
       const sl = document.createElement("input");
       sl.type = "range";
       sl.min = min;
@@ -2510,7 +2510,7 @@
     const color = document.createElement("input");
     color.type = "color";
     color.value = cur.tintColor;
-    color.style.cssText = "width:44px;height:26px;padding:0;border:0.5px solid rgba(255,255,255,0.2);border-radius:6px;background:none;cursor:pointer;";
+    color.style.cssText = "width:44px;height:26px;padding:0;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);border-radius:6px;background:none;cursor:pointer;";
     color.oninput = () => send({ tintColor: color.value });
     const blurSl = slider(cur.blurRadius, (v) => send({ blurRadius: v }), {
       format: (v) => `${(30 * Math.pow(v, 1.25)).toFixed(1)} px`
@@ -2553,12 +2553,12 @@
       { key: "accentActive", label: "Active" }
     ];
     const grid = document.createElement("div");
-    grid.style.cssText = "display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(5,1fr);gap:8px;padding:12px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
     paletteKeys.forEach(({ key, label }) => {
       const cell = document.createElement("div");
       cell.style.cssText = "display:flex;flex-direction:column;align-items:stretch;gap:4px;";
       const swatchWrap = document.createElement("div");
-      swatchWrap.style.cssText = `height:30px;border-radius:6px;background:${pal[key] || "#333"};border:1px solid rgba(255,255,255,0.1);position:relative;overflow:hidden;cursor:pointer;`;
+      swatchWrap.style.cssText = `height:30px;border-radius:6px;background:${pal[key] || "#333"};border:1px solid rgb(var(--adam-ink,255 255 255) / 0.1);position:relative;overflow:hidden;cursor:pointer;`;
       const picker = document.createElement("input");
       picker.type = "color";
       picker.value = _adamCssColorToHex(pal[key] || "#336699");
@@ -2571,7 +2571,7 @@
       };
       swatchWrap.appendChild(picker);
       const lbl = document.createElement("div");
-      lbl.style.cssText = FF + "font-size:10px;color:rgba(255,255,255,0.4);text-align:center;";
+      lbl.style.cssText = FF + "font-size:10px;color:rgb(var(--adam-ink,255 255 255) / 0.4);text-align:center;";
       lbl.textContent = label;
       cell.appendChild(swatchWrap);
       cell.appendChild(lbl);
@@ -2589,7 +2589,7 @@
     };
     container.appendChild(resetBtn);
     const presH = document.createElement("div");
-    presH.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.4);margin:12px 0 6px;";
+    presH.style.cssText = FF + "font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.4);margin:12px 0 6px;";
     presH.textContent = "Presets";
     container.appendChild(presH);
     const presetList = document.createElement("div");
@@ -2598,16 +2598,16 @@
       presetList.innerHTML = "";
       if (!st.thPresets.length) {
         const none = document.createElement("span");
-        none.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.25);";
+        none.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.25);";
         none.textContent = "No saved presets";
         presetList.appendChild(none);
         return;
       }
       st.thPresets.forEach(({ name, builtin }) => {
         const chip = document.createElement("div");
-        chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin ? "rgba(252,60,68,0.18)" : "rgba(255,255,255,0.1)"};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin ? "border:1px solid rgba(252,60,68,0.35);" : ""}`;
+        chip.style.cssText = `display:flex;align-items:center;gap:4px;background:${builtin ? "rgba(252,60,68,0.18)" : "rgb(var(--adam-ink,255 255 255) / 0.1)"};border-radius:20px;padding:3px 8px 3px 12px;cursor:default;${builtin ? "border:1px solid rgba(252,60,68,0.35);" : ""}`;
         const cl = document.createElement("span");
-        cl.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.8);cursor:pointer;";
+        cl.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.8);cursor:pointer;";
         cl.textContent = name;
         cl.onclick = () => {
           const pr = st.thPresets.find((x) => x.name === name);
@@ -2621,7 +2621,7 @@
         if (!builtin) {
           const del = document.createElement("button");
           del.innerHTML = svgClose;
-          del.style.cssText = "border:none;background:transparent;color:rgba(255,255,255,0.35);cursor:pointer;padding:0 0 0 4px;display:inline-flex;align-items:center;";
+          del.style.cssText = "border:none;background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.35);cursor:pointer;padding:0 0 0 4px;display:inline-flex;align-items:center;";
           del.onclick = () => {
             st.thPresets = st.thPresets.filter((x) => x.name !== name);
             window.adamBridge.deleteThemePreset(name);
@@ -2639,7 +2639,7 @@
     const saveNameInput = document.createElement("input");
     saveNameInput.type = "text";
     saveNameInput.placeholder = "Preset name\u2026";
-    saveNameInput.style.cssText = FF + "display:none;padding:4px 8px;border-radius:6px;border:none;font-size:12px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);width:110px;";
+    saveNameInput.style.cssText = FF + "display:none;padding:4px 8px;border-radius:6px;border:none;font-size:12px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);width:110px;";
     const saveBtn = makeBtn("Save preset");
     saveBtn.onclick = () => {
       const showing = saveNameInput.style.display !== "none";
@@ -2706,14 +2706,14 @@
 @keyframes adam-dl-dot{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes adam-dl-skel{0%{opacity:.4}50%{opacity:.8}100%{opacity:.4}}
 .adam-dl-pill{display:inline-flex;align-items:center;padding:2px 7px;border-radius:20px;font-size:10px;font-weight:500;letter-spacing:0.1px;flex-shrink:0}
-.adam-dl-pill-q{background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.38)}
+.adam-dl-pill-q{background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.38)}
 .adam-dl-pill-r{background:rgba(255,214,10,0.13);color:rgba(255,210,80,0.85)}
-.adam-dl-pill-dl{background:rgba(255,255,255,0.10);color:rgba(255,255,255,0.60)}
+.adam-dl-pill-dl{background:rgb(var(--adam-ink,255 255 255) / 0.10);color:rgb(var(--adam-ink,255 255 255) / 0.60)}
 .adam-dl-pill-ok{background:rgba(48,209,88,0.14);color:#30d158}
 .adam-dl-pill-err{background:rgba(255,69,58,0.15);color:#ff453a}
-.adam-dl-pill-x{background:rgba(255,255,255,0.05);color:rgba(255,255,255,0.25)}
-.adam-dl-skel-line{border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
-.adam-dl-art-skel{background:linear-gradient(135deg,rgba(255,255,255,0.08) 0%,rgba(255,255,255,0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
+.adam-dl-pill-x{background:rgb(var(--adam-ink,255 255 255) / 0.05);color:rgb(var(--adam-ink,255 255 255) / 0.25)}
+.adam-dl-skel-line{border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.10);animation:adam-dl-skel 1.4s ease-in-out infinite}
+.adam-dl-art-skel{background:linear-gradient(135deg,rgb(var(--adam-ink,255 255 255) / 0.08) 0%,rgb(var(--adam-ink,255 255 255) / 0.04) 100%);animation:adam-dl-skel 1.4s ease-in-out infinite}`;
     document.head.appendChild(_kfs);
   }
   var _panelEl = null;
@@ -2743,12 +2743,12 @@
       "left:8px",
       "width:320px",
       "max-height:520px",
-      "background:rgba(24,24,26,0.92)",
+      "background:rgb(var(--adam-surface,24 24 26) / 0.92)",
       "backdrop-filter:blur(40px) saturate(1.8)",
       "-webkit-backdrop-filter:blur(40px) saturate(1.8)",
-      "border:0.5px solid rgba(255,255,255,0.12)",
+      "border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12)",
       "border-radius:14px",
-      "box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgba(255,255,255,0.06) inset",
+      "box-shadow:0 16px 48px rgba(0,0,0,0.75),0 1px 0 rgb(var(--adam-ink,255 255 255) / 0.06) inset",
       "z-index:99999",
       "display:flex",
       "flex-direction:column",
@@ -2756,40 +2756,40 @@
       "font-family:-apple-system,SF Pro Text,system-ui,sans-serif"
     ].join(";");
     const hdr = document.createElement("div");
-    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgba(255,255,255,0.09);flex-shrink:0;gap:8px;";
+    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:15px 16px 13px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.09);flex-shrink:0;gap:8px;";
     const titleGroup = document.createElement("div");
     titleGroup.style.cssText = "display:flex;align-items:baseline;gap:8px;flex:1;min-width:0;";
     const title = document.createElement("span");
     title.textContent = "Downloads";
-    title.style.cssText = "color:#fff;font-size:15px;font-weight:600;letter-spacing:-0.3px;";
+    title.style.cssText = "color:rgb(var(--adam-ink,255 255 255));font-size:15px;font-weight:600;letter-spacing:-0.3px;";
     const countBadge = document.createElement("span");
     countBadge.id = "adam-dl-count";
-    countBadge.style.cssText = "font-size:11px;color:rgba(255,255,255,0.30);font-weight:400;display:none;";
+    countBadge.style.cssText = "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.30);font-weight:400;display:none;";
     titleGroup.append(title, countBadge);
     const btnGroup = document.createElement("div");
     btnGroup.style.cssText = "display:flex;align-items:center;gap:6px;flex-shrink:0;";
     const clearBtn = document.createElement("button");
     clearBtn.id = "adam-dl-cleardone";
     clearBtn.textContent = "Clear done";
-    clearBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;";
+    clearBtn.style.cssText = "background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.32);cursor:pointer;font-size:12px;padding:3px 7px;border-radius:5px;transition:color 0.15s,background 0.15s;display:none;";
     clearBtn.onmouseenter = () => {
-      clearBtn.style.color = "rgba(255,255,255,0.75)";
-      clearBtn.style.background = "rgba(255,255,255,0.07)";
+      clearBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.75)";
+      clearBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.07)";
     };
     clearBtn.onmouseleave = () => {
-      clearBtn.style.color = "rgba(255,255,255,0.32)";
+      clearBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.32)";
       clearBtn.style.background = "none";
     };
     clearBtn.onclick = clearDoneJobs;
     const closeBtn = document.createElement("button");
     closeBtn.innerHTML = `<svg viewBox="0 0 14 14" fill="currentColor" width="14" height="14"><path d="M1.4 1.4a1 1 0 0 1 1.414 0L7 5.586l4.186-4.186a1 1 0 1 1 1.414 1.414L8.414 7l4.186 4.186a1 1 0 1 1-1.414 1.414L7 8.414 2.814 12.6A1 1 0 0 1 1.4 11.186L5.586 7 1.4 2.814A1 1 0 0 1 1.4 1.4z"/></svg>`;
-    closeBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;";
+    closeBtn.style.cssText = "background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.40);cursor:pointer;padding:4px;display:flex;align-items:center;border-radius:50%;transition:color 0.15s,background 0.15s;";
     closeBtn.onmouseenter = () => {
       closeBtn.style.color = "#fff";
-      closeBtn.style.background = "rgba(255,255,255,0.10)";
+      closeBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.10)";
     };
     closeBtn.onmouseleave = () => {
-      closeBtn.style.color = "rgba(255,255,255,0.40)";
+      closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.40)";
       closeBtn.style.background = "none";
     };
     closeBtn.onclick = closeDownloadsPanel;
@@ -2834,7 +2834,7 @@
     if (!jobs?.length) {
       list.innerHTML = "";
       const empty = document.createElement("div");
-      empty.style.cssText = "padding:44px 20px;text-align:center;color:rgba(255,255,255,0.28);font-size:12.5px;letter-spacing:-0.1px;";
+      empty.style.cssText = "padding:44px 20px;text-align:center;color:rgb(var(--adam-ink,255 255 255) / 0.28);font-size:12.5px;letter-spacing:-0.1px;";
       empty.textContent = "No downloads yet";
       list.appendChild(empty);
       if (countEl) {
@@ -2909,7 +2909,7 @@
   function buildJobRow(job) {
     const row = document.createElement("div");
     row.dataset.jobId = job.jobId;
-    row.style.cssText = "padding:12px 16px;border-bottom:0.5px solid rgba(255,255,255,0.06);display:flex;gap:13px;align-items:flex-start;";
+    row.style.cssText = "padding:12px 16px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.06);display:flex;gap:13px;align-items:flex-start;";
     const art = document.createElement("div");
     art.className = "adam-dl-art";
     art.style.cssText = "width:48px;height:48px;border-radius:9px;flex-shrink:0;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.5);margin-top:1px;";
@@ -2927,16 +2927,16 @@
     titleRow.style.cssText = "display:flex;align-items:center;gap:6px;";
     const name = document.createElement("span");
     name.className = "adam-dl-name";
-    name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
+    name.style.cssText = "flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
     const cancelBtn = document.createElement("button");
     cancelBtn.className = "adam-dl-cancel";
     cancelBtn.innerHTML = `<svg viewBox="0 0 10 10" width="9" height="9"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
-    cancelBtn.style.cssText = "background:none;border:none;color:rgba(255,255,255,0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;";
+    cancelBtn.style.cssText = "background:none;border:none;color:rgb(var(--adam-ink,255 255 255) / 0.20);cursor:pointer;padding:3px;display:flex;align-items:center;flex-shrink:0;border-radius:4px;transition:color 0.15s;";
     cancelBtn.onmouseenter = () => {
-      cancelBtn.style.color = "rgba(255,255,255,0.65)";
+      cancelBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.65)";
     };
     cancelBtn.onmouseleave = () => {
-      cancelBtn.style.color = "rgba(255,255,255,0.20)";
+      cancelBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.20)";
     };
     cancelBtn.onclick = () => cancelJob(job.jobId);
     titleRow.append(name, cancelBtn);
@@ -2944,7 +2944,7 @@
     metaRow.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:6px;";
     const artist = document.createElement("span");
     artist.className = "adam-dl-artist";
-    artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+    artist.style.cssText = "color:rgb(var(--adam-ink,255 255 255) / 0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
     const pill2 = document.createElement("span");
     pill2.className = "adam-dl-pill adam-dl-pill-q";
     metaRow.append(artist, pill2);
@@ -2952,14 +2952,14 @@
     progRow.className = "adam-dl-prog-row";
     progRow.style.cssText = "display:flex;align-items:center;gap:8px;";
     const bar = document.createElement("div");
-    bar.style.cssText = "flex:1;height:3px;background:rgba(255,255,255,0.08);border-radius:2px;overflow:hidden;";
+    bar.style.cssText = "flex:1;height:3px;background:rgb(var(--adam-ink,255 255 255) / 0.08);border-radius:2px;overflow:hidden;";
     const fill = document.createElement("div");
     fill.className = "adam-dl-fill";
-    fill.style.cssText = "height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgba(255,255,255,0.85);";
+    fill.style.cssText = "height:100%;border-radius:2px;width:0%;transition:width 0.4s ease;background:rgb(var(--adam-ink,255 255 255) / 0.85);";
     bar.appendChild(fill);
     const sizeLabel = document.createElement("span");
     sizeLabel.className = "adam-dl-size";
-    sizeLabel.style.cssText = "font-size:10.5px;color:rgba(255,255,255,0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;";
+    sizeLabel.style.cssText = "font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.28);flex-shrink:0;font-variant-numeric:tabular-nums;min-width:52px;text-align:right;";
     progRow.append(bar, sizeLabel);
     col.append(titleRow, metaRow, progRow);
     row.append(art, col);
@@ -2970,27 +2970,27 @@
     if (name) {
       if (hasTitle) {
         name.textContent = job.title || job.output.split("/").pop();
-        name.style.cssText = "flex:1;color:rgba(255,255,255,0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
+        name.style.cssText = "flex:1;color:rgb(var(--adam-ink,255 255 255) / 0.92);font-size:13px;font-weight:590;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-0.2px;";
       } else {
         name.textContent = "";
-        name.style.cssText = "flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;";
+        name.style.cssText = "flex:1;height:11px;margin:1px 0;border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.10);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:70%;";
       }
     }
     if (artist) {
       if (hasTitle) {
         artist.textContent = job.artistName || "";
-        artist.style.cssText = "color:rgba(255,255,255,0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
+        artist.style.cssText = "color:rgb(var(--adam-ink,255 255 255) / 0.40);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;";
       } else {
         artist.textContent = "";
-        artist.style.cssText = "flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgba(255,255,255,0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;";
+        artist.style.cssText = "flex:1;height:9px;margin:1px 0;border-radius:3px;background:rgb(var(--adam-ink,255 255 255) / 0.07);animation:adam-dl-skel 1.4s ease-in-out infinite;max-width:45%;";
       }
     }
   }
   function _applyJobFill(fill, phase, isActive, isTerminal, job) {
     if (!fill) return;
-    const BG = { done: "#30d158", failed: "#ff453a", cancelled: "rgba(255,255,255,0.10)" };
+    const BG = { done: "#30d158", failed: "#ff453a", cancelled: "rgb(var(--adam-ink,255 255 255) / 0.10)" };
     const pct2 = isTerminal ? 100 : job.percent ?? 0;
-    const bg = BG[phase] || "rgba(255,255,255,0.85)";
+    const bg = BG[phase] || "rgb(var(--adam-ink,255 255 255) / 0.85)";
     if (phase === "downloading") {
       fill.style.cssText = `height:100%;border-radius:2px;width:${pct2}%;transition:width 0.6s ease;background:${bg};animation:none;`;
     } else if (isActive) {
@@ -3033,7 +3033,7 @@
         if (!countdownEl && col) {
           countdownEl = document.createElement("span");
           countdownEl.className = "adam-dl-countdown";
-          countdownEl.style.cssText = "font-size:10px;color:rgba(255,255,255,0.28);margin-top:1px;align-self:flex-start;";
+          countdownEl.style.cssText = "font-size:10px;color:rgb(var(--adam-ink,255 255 255) / 0.28);margin-top:1px;align-self:flex-start;";
           col.appendChild(countdownEl);
         }
         if (countdownEl) {
@@ -3515,7 +3515,7 @@ ${ALL_SVG} { opacity:0 !important; }
   var MINIMAL_LINE = "App version and channel, OS and distro, desktop, CPU, memory, graphics vendor, screen, Electron and Chromium versions, whether lossless is available, and a one-way device id. Leaves out: user id, connection speed, language and install type.";
   var FULL_LINE = "Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.";
   var NEVER_LINE = "Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.";
-  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:1.5px solid rgba(255,255,255,0.45);outline-offset:1px;border-radius:6px}";
+  var FOCUS_CSS = ".adam-tel-focus:focus-visible{outline:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45);outline-offset:1px;border-radius:6px}";
   function ensureFocusStyle() {
     if (document.getElementById("adam-telemetry-style")) return;
     const st = document.createElement("style");
@@ -3529,12 +3529,12 @@ ${ALL_SVG} { opacity:0 !important; }
     if (label) {
       const l = document.createElement("div");
       l.textContent = label;
-      l.style.cssText = FF + "font-size:11px;font-weight:600;color:rgba(255,255,255,0.55);margin-top:8px;";
+      l.style.cssText = FF + "font-size:11px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.55);margin-top:8px;";
       wrap.appendChild(l);
     }
     const pre = document.createElement("pre");
     pre.textContent = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
-    pre.style.cssText = FF + "font-family:ui-monospace,monospace;font-size:10.5px;line-height:1.45;color:rgba(255,255,255,0.7);background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;margin:4px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;";
+    pre.style.cssText = FF + "font-family:ui-monospace,monospace;font-size:10.5px;line-height:1.45;color:rgb(var(--adam-ink,255 255 255) / 0.7);background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;margin:4px 0 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all;";
     wrap.appendChild(pre);
     wrap.pre = pre;
     return wrap;
@@ -3578,11 +3578,11 @@ ${ALL_SVG} { opacity:0 !important; }
     btn.className = "adam-tel-focus";
     btn.textContent = label;
     btn.setAttribute("aria-describedby", captionId);
-    btn.style.cssText = FF + "width:100%;padding:12px 10px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;" + (primary ? "border:0.5px solid #fc3c44;background:#fc3c44;color:#fff;" : "border:1px solid rgba(255,255,255,0.4);background:transparent;color:rgba(255,255,255,0.92);");
+    btn.style.cssText = FF + "width:100%;padding:12px 10px;border-radius:10px;font-size:13.5px;font-weight:600;cursor:pointer;" + (primary ? "border:0.5px solid #fc3c44;background:#fc3c44;color:#fff;" : "border:1px solid rgb(var(--adam-ink,255 255 255) / 0.4);background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.92);");
     const cap = document.createElement("div");
     cap.id = captionId;
     cap.textContent = caption;
-    cap.style.cssText = FF + "font-size:11px;line-height:1.45;color:rgba(255,255,255,0.58);";
+    cap.style.cssText = FF + "font-size:11px;line-height:1.45;color:rgb(var(--adam-ink,255 255 255) / 0.58);";
     col.append(tagRow, btn, cap);
     return { col, btn };
   }
@@ -3603,7 +3603,7 @@ ${ALL_SVG} { opacity:0 !important; }
     card.setAttribute("aria-labelledby", "adam-tel-title");
     card.setAttribute("aria-describedby", "adam-tel-intro");
     card.setAttribute("tabindex", "-1");
-    card.style.cssText = FF + "width:min(540px,92vw);max-height:90vh;overflow:auto;background:#1c1c1e;border:0.5px solid rgba(255,255,255,0.14);border-radius:16px;padding:24px;color:rgba(255,255,255,0.9);box-shadow:0 20px 60px rgba(0,0,0,0.6);outline:none;";
+    card.style.cssText = FF + "width:min(540px,92vw);max-height:90vh;overflow:auto;background:rgb(var(--adam-surface,28 28 30));border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);border-radius:16px;padding:24px;color:rgb(var(--adam-ink,255 255 255) / 0.9);box-shadow:0 20px 60px rgba(0,0,0,0.6);outline:none;";
     const h = document.createElement("div");
     h.id = "adam-tel-title";
     h.textContent = "Help improve Adam?";
@@ -3611,7 +3611,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const intro = document.createElement("div");
     intro.id = "adam-tel-intro";
     intro.textContent = "Share statistics once a day so we can count how many devices use Adam and what hardware to optimise for. They are tied to a one-way device id, not to your name or account. Nothing is sent until you choose: pick one of the two options below, or say no thanks.";
-    intro.style.cssText = "font-size:12.5px;line-height:1.5;color:rgba(255,255,255,0.68);margin-bottom:14px;";
+    intro.style.cssText = "font-size:12.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.68);margin-bottom:14px;";
     const row = document.createElement("div");
     row.style.cssText = "display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;";
     const full = optionColumn({ primary: true, label: "Share full stats", caption: FULL_LINE, captionId: "adam-tel-full-cap", tag: "Recommended" });
@@ -3621,7 +3621,7 @@ ${ALL_SVG} { opacity:0 !important; }
     no.className = "adam-tel-focus";
     no.setAttribute("role", "button");
     no.textContent = "No thanks";
-    no.style.cssText = FF + "display:block;margin:14px auto 0;background:none;border:none;padding:4px 6px;font-size:12px;text-decoration:underline;color:rgba(255,255,255,0.72);cursor:pointer;";
+    no.style.cssText = FF + "display:block;margin:14px auto 0;background:none;border:none;padding:4px 6px;font-size:12px;text-decoration:underline;color:rgb(var(--adam-ink,255 255 255) / 0.72);cursor:pointer;";
     const ps = payloadsOf(info);
     const blocks = { minimal: payloadBlock(ps.minimal, "Minimal"), standard: payloadBlock(ps.standard, "Full") };
     const link = viewDataLink(blocks);
@@ -3631,10 +3631,10 @@ ${ALL_SVG} { opacity:0 !important; }
     linkRow.appendChild(link);
     const never = document.createElement("div");
     never.textContent = NEVER_LINE;
-    never.style.cssText = "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-top:14px;";
+    never.style.cssText = "font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:14px;";
     const foot = document.createElement("div");
     foot.textContent = "You can change this any time in Settings \u2192 Privacy. Turning it off also asks the server to delete what it holds for this device.";
-    foot.style.cssText = "font-size:11px;line-height:1.5;color:rgba(255,255,255,0.42);margin-top:10px;";
+    foot.style.cssText = "font-size:11px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.42);margin-top:10px;";
     const controls = [full.btn, minimal.btn, no];
     const decide = async (choice) => {
       for (const c of controls) c.disabled = true;
@@ -3666,19 +3666,19 @@ ${ALL_SVG} { opacity:0 !important; }
     if (!info?.available) {
       const note = document.createElement("div");
       note.textContent = "Off";
-      note.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.5);";
+      note.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.5);";
       body.appendChild(makeRow("Anonymous usage statistics", note, "This build has no statistics server configured, so nothing is ever sent.", true));
       return wrap;
     }
     const choices = [["off", "Off"], ["minimal", "Minimal"], ["standard", "Full"]];
     let current = info.decision === "granted" ? info.level === "minimal" ? "minimal" : "standard" : "off";
     const seg = document.createElement("div");
-    seg.style.cssText = "display:flex;border:0.5px solid rgba(255,255,255,0.18);border-radius:8px;overflow:hidden;flex-shrink:0;";
+    seg.style.cssText = "display:flex;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);border-radius:8px;overflow:hidden;flex-shrink:0;";
     const segButtons = {};
     const paint = () => {
       for (const [k] of choices) {
         const on = k === current;
-        segButtons[k].style.cssText = FF + "padding:5px 12px;font-size:12px;border:none;cursor:pointer;" + (on ? "background:#fc3c44;color:#fff;font-weight:600;" : "background:rgba(255,255,255,0.06);color:rgba(255,255,255,0.7);");
+        segButtons[k].style.cssText = FF + "padding:5px 12px;font-size:12px;border:none;cursor:pointer;" + (on ? "background:#fc3c44;color:#fff;font-weight:600;" : "background:rgb(var(--adam-ink,255 255 255) / 0.06);color:rgb(var(--adam-ink,255 255 255) / 0.7);");
         segButtons[k].setAttribute("aria-pressed", on ? "true" : "false");
       }
     };
@@ -3742,7 +3742,7 @@ ${ALL_SVG} { opacity:0 !important; }
   function confirmButton(text, danger) {
     const b = document.createElement("button");
     b.textContent = text;
-    b.style.cssText = FF + "padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? "#ff453a;background:#ff453a;color:#fff;" : "rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);");
+    b.style.cssText = FF + "padding:7px 14px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? "#ff453a;background:#ff453a;color:#fff;" : "rgb(var(--adam-ink,255 255 255) / 0.18);background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.88);");
     return b;
   }
   function buildDataSection() {
@@ -3758,9 +3758,9 @@ ${ALL_SVG} { opacity:0 !important; }
     panel.style.cssText = "display:none;padding:4px 0 14px;";
     const intro = document.createElement("div");
     intro.textContent = "This permanently deletes:";
-    intro.style.cssText = FF + "font-size:12.5px;color:rgba(255,255,255,0.85);margin-bottom:6px;";
+    intro.style.cssText = FF + "font-size:12.5px;color:rgb(var(--adam-ink,255 255 255) / 0.85);margin-bottom:6px;";
     const list = document.createElement("ul");
-    list.style.cssText = FF + "margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);";
+    list.style.cssText = FF + "margin:0 0 8px;padding-left:18px;font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);";
     for (const t2 of WHAT_IS_DELETED) {
       const li = document.createElement("li");
       li.textContent = t2;
@@ -3768,7 +3768,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     const stays = document.createElement("div");
     stays.textContent = AFTER + " " + WHAT_STAYS;
-    stays.style.cssText = FF + "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-bottom:12px;";
+    stays.style.cssText = FF + "font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-bottom:12px;";
     const status = document.createElement("div");
     status.setAttribute("role", "status");
     status.style.cssText = FF + "font-size:12px;min-height:16px;color:#ff453a;margin-bottom:8px;";
@@ -3792,7 +3792,7 @@ ${ALL_SVG} { opacity:0 !important; }
     cancel.onclick = close;
     go.onclick = async () => {
       go.disabled = cancel.disabled = true;
-      status.style.color = "rgba(255,255,255,0.7)";
+      status.style.color = "rgb(var(--adam-ink,255 255 255) / 0.7)";
       status.textContent = "Deleting\u2026 Adam will close.";
       let res = null;
       try {
@@ -3879,7 +3879,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = text;
-    b.style.cssText = FF + "padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? `#ff453a;background:#ff453a;color:#fff;` : "rgba(255,255,255,0.18);background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.88);");
+    b.style.cssText = FF + "padding:6px 12px;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;border:0.5px solid " + (danger ? `#ff453a;background:#ff453a;color:#fff;` : "rgb(var(--adam-ink,255 255 255) / 0.18);background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.88);");
     return b;
   }
   function accentPill(text) {
@@ -3901,7 +3901,7 @@ ${ALL_SVG} { opacity:0 !important; }
     i.placeholder = placeholder;
     i.setAttribute("aria-label", label);
     if (type === "password") i.setAttribute("autocomplete", "new-password");
-    i.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgba(255,255,255,0.2);background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.85);font-size:13px;outline:none;accent-color:" + ACCENT2 + ";";
+    i.style.cssText = FF + "width:100%;box-sizing:border-box;padding:8px 10px;margin-top:8px;border-radius:6px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:13px;outline:none;accent-color:" + ACCENT2 + ";";
     return i;
   }
   var rowOf = (...kids) => {
@@ -3974,8 +3974,8 @@ ${ALL_SVG} { opacity:0 !important; }
       box.setAttribute("role", "group");
       box.setAttribute("aria-label", "Confirm the device identity change");
       const target = optionsFor(state).find((o) => o.value === selected);
-      box.appendChild(textBlock(`Switch to ${target?.label ?? ""}?`, "font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;"));
-      box.appendChild(textBlock(TEXT[kind] ?? "", "font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);"));
+      box.appendChild(textBlock(`Switch to ${target?.label ?? ""}?`, "font-size:13px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.9);margin-bottom:6px;"));
+      box.appendChild(textBlock(TEXT[kind] ?? "", "font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);"));
       const cancel = pill("Cancel");
       cancel.onclick = () => {
         panel = null;
@@ -4003,7 +4003,7 @@ ${ALL_SVG} { opacity:0 !important; }
         const erase = pill("Switch without saving", true);
         erase.onclick = () => doApply("", done);
         box.append(name, msg);
-        if (vm.atLimit) box.appendChild(textBlock("You have reached the limit of saved identities. Delete one first, or switch without saving.", "font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;"));
+        if (vm.atLimit) box.appendChild(textBlock("You have reached the limit of saved identities. Delete one first, or switch without saving.", "font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;"));
         box.appendChild(rowOf(cancel, saveFirst, erase));
       } else {
         const go = accentPill("Switch");
@@ -4015,7 +4015,7 @@ ${ALL_SVG} { opacity:0 !important; }
     function savePanel() {
       const box = document.createElement("div");
       box.style.cssText = "padding:4px 0 14px;";
-      box.appendChild(textBlock("Save the current identity so you can switch back to it later.", "font-size:12px;color:rgba(255,255,255,0.7);"));
+      box.appendChild(textBlock("Save the current identity so you can switch back to it later.", "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);"));
       const name = field("text", "Name", "Name for the saved identity");
       name.maxLength = 40;
       const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
@@ -4042,7 +4042,7 @@ ${ALL_SVG} { opacity:0 !important; }
     function exportPanel(p) {
       const box = document.createElement("div");
       box.style.cssText = "padding:4px 0 14px;";
-      box.appendChild(textBlock(`Export ${p.label ?? "the current identity"} as an encrypted zip file.`, "font-size:12px;color:rgba(255,255,255,0.7);"));
+      box.appendChild(textBlock(`Export ${p.label ?? "the current identity"} as an encrypted zip file.`, "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);"));
       const label = p.source === "active" ? field("text", "Name stored in the file", "Name stored in the file") : null;
       if (label) {
         label.value = "My identity";
@@ -4084,14 +4084,14 @@ ${ALL_SVG} { opacity:0 !important; }
           return { exportedAs: res.name };
         }, "Exported. " + TEXT.exportNote);
       };
-      box.append(...[one, two, msg, textBlock(TEXT.exportNote, "font-size:11.5px;line-height:1.5;color:rgba(255,255,255,0.5);margin-top:4px;"), rowOf(cancel, go)]);
+      box.append(...[one, two, msg, textBlock(TEXT.exportNote, "font-size:11.5px;line-height:1.5;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;"), rowOf(cancel, go)]);
       return box;
     }
     function importPanel(p) {
       const box = document.createElement("div");
       box.style.cssText = "padding:4px 0 14px;";
-      box.appendChild(textBlock("Enter the passphrase this identity was exported with.", "font-size:12px;color:rgba(255,255,255,0.7);"));
-      box.appendChild(textBlock(TEXT.importNote, "font-size:11.5px;color:rgba(255,255,255,0.5);margin-top:4px;"));
+      box.appendChild(textBlock("Enter the passphrase this identity was exported with.", "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);"));
+      box.appendChild(textBlock(TEXT.importNote, "font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);margin-top:4px;"));
       const pass = field("password", "Passphrase", "Passphrase");
       const msg = textBlock("", "font-size:12px;min-height:16px;color:#ff453a;margin-top:6px;");
       msg.setAttribute("role", "status");
@@ -4121,8 +4121,8 @@ ${ALL_SVG} { opacity:0 !important; }
       const box = document.createElement("div");
       box.style.cssText = "padding:4px 0 14px;";
       box.setAttribute("role", "alertdialog");
-      box.appendChild(textBlock(`Delete \u201C${p.label}\u201D?`, "font-size:13px;font-weight:600;color:rgba(255,255,255,0.9);margin-bottom:6px;"));
-      box.appendChild(textBlock(TEXT.deleteWarning, "font-size:12px;line-height:1.55;color:rgba(255,255,255,0.7);"));
+      box.appendChild(textBlock(`Delete \u201C${p.label}\u201D?`, "font-size:13px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.9);margin-bottom:6px;"));
+      box.appendChild(textBlock(TEXT.deleteWarning, "font-size:12px;line-height:1.55;color:rgb(var(--adam-ink,255 255 255) / 0.7);"));
       const cancel = pill("Cancel");
       cancel.onclick = () => {
         panel = null;
@@ -4143,7 +4143,7 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!state) {
         body.appendChild(makeRow(
           "Device model",
-          textBlock(failedToLoad ? "Unavailable" : "Loading\u2026", "font-size:13px;color:rgba(255,255,255,0.5);"),
+          textBlock(failedToLoad ? "Unavailable" : "Loading\u2026", "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.5);"),
           "The engine did not answer. Restart Adam and try again.",
           true
         ));
@@ -4165,7 +4165,7 @@ ${ALL_SVG} { opacity:0 !important; }
       };
       const apply = makeBtn("Apply\u2026");
       apply.disabled = !vm.canApply || busy;
-      apply.style.cssText += `background:${vm.canApply && !busy ? ACCENT2 : "rgba(255,255,255,0.12)"};color:${vm.canApply && !busy ? "#fff" : "rgba(255,255,255,0.4)"};` + (vm.canApply && !busy ? "" : "cursor:not-allowed;");
+      apply.style.cssText += `background:${vm.canApply && !busy ? ACCENT2 : "rgb(var(--adam-ink,255 255 255) / 0.12)"};color:${vm.canApply && !busy ? "#fff" : "rgb(var(--adam-ink,255 255 255) / 0.4)"};` + (vm.canApply && !busy ? "" : "cursor:not-allowed;");
       apply.onmouseenter = apply.onmouseleave = null;
       apply.onclick = () => {
         panel = { kind: "apply" };
@@ -4178,13 +4178,13 @@ ${ALL_SVG} { opacity:0 !important; }
       body.appendChild(makeRow("Device model", ctl, vm.reason || TEXT.hint, false));
       if (state.saved.length) {
         const list = document.createElement("div");
-        list.style.cssText = "padding:8px 0 4px;border-bottom:0.5px solid rgba(255,255,255,0.07);";
-        list.appendChild(textBlock("Saved identities", "font-size:11px;font-weight:600;color:rgba(255,255,255,0.4);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;"));
+        list.style.cssText = "padding:8px 0 4px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
+        list.appendChild(textBlock("Saved identities", "font-size:11px;font-weight:600;color:rgb(var(--adam-ink,255 255 255) / 0.4);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:4px;"));
         for (const s of state.saved) {
           const r = document.createElement("div");
           r.style.cssText = "display:flex;align-items:center;gap:8px;padding:5px 0;flex-wrap:wrap;";
-          const name = textBlock(`${s.label}`, "flex:1;min-width:120px;font-size:13px;color:rgba(255,255,255,0.88);");
-          name.appendChild(textBlock(`${describe(s)}${state.active.savedAs === s.id ? " \xB7 in use" : ""}`, "font-size:11px;color:rgba(255,255,255,0.38);"));
+          const name = textBlock(`${s.label}`, "flex:1;min-width:120px;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);");
+          name.appendChild(textBlock(`${describe(s)}${state.active.savedAs === s.id ? " \xB7 in use" : ""}`, "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);"));
           const sw = pill("Switch\u2026");
           sw.disabled = !vm.canSwitchSaved || state.active.savedAs === s.id || busy;
           sw.onclick = () => {
@@ -4245,14 +4245,14 @@ ${ALL_SVG} { opacity:0 !important; }
       };
       for (const b of [save, exp, imp]) if (b.disabled) b.style.opacity = "0.45";
       actions.append(save, exp, imp);
-      if (vm.atLimit) actions.appendChild(textBlock(`Limit of ${state.maxSaved} saved identities reached.`, "font-size:11.5px;color:rgba(255,255,255,0.5);"));
+      if (vm.atLimit) actions.appendChild(textBlock(`Limit of ${state.maxSaved} saved identities reached.`, "font-size:11.5px;color:rgb(var(--adam-ink,255 255 255) / 0.5);"));
       body.appendChild(actions);
       if (panel) {
         const p = panel.kind === "apply" ? applyPanel() : panel.kind === "save" ? savePanel() : panel.kind === "export" ? exportPanel(panel) : panel.kind === "import" ? importPanel(panel) : deletePanel(panel);
         body.appendChild(p);
       }
       if (note) {
-        const n = textBlock(note.text, `font-size:12px;line-height:1.5;padding:0 0 12px;color:${note.error ? "#ff453a" : "rgba(255,255,255,0.6)"};`);
+        const n = textBlock(note.text, `font-size:12px;line-height:1.5;padding:0 0 12px;color:${note.error ? "#ff453a" : "rgb(var(--adam-ink,255 255 255) / 0.6)"};`);
         n.setAttribute("role", "status");
         body.appendChild(n);
       }
@@ -4266,9 +4266,9 @@ ${ALL_SVG} { opacity:0 !important; }
   // src/engine/settings-tabs.js
   var SETTINGS_TABS = [
     { id: "account", label: "Overview", sections: ["account", "engine", "startup", "shortcuts", "discord"] },
-    { id: "audio", label: "Audio", sections: ["audio", "eq", "outputs", "playback"] },
+    { id: "audio", label: "Audio", sections: ["audio", "eq", "outputs", "playback", "cache"] },
     { id: "appearance", label: "Appearance", sections: ["display", "theme"] },
-    { id: "library", label: "Library & Downloads", sections: ["library", "downloads", "cache", "history", "scrobble"] },
+    { id: "library", label: "Library & Downloads", sections: ["library", "downloads", "history", "scrobble"] },
     { id: "links", label: "Links", sections: ["links"] },
     { id: "system", label: "System and Data", sections: ["identity", "privacy", "backup", "data"] }
   ];
@@ -4292,7 +4292,7 @@ ${ALL_SVG} { opacity:0 !important; }
     bar.setAttribute("role", "tablist");
     bar.style.cssText = FF + "position:sticky;top:0;z-index:5;display:flex;justify-content:center;margin:8px -32px 0;padding:10px 32px;pointer-events:none;";
     const group = doc.createElement("div");
-    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;pointer-events:auto;background:rgba(48,48,54,0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.1);scrollbar-width:none;";
+    group.style.cssText = "display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;pointer-events:auto;background:rgb(var(--adam-surface,48 48 54) / 0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);box-shadow:inset 0 0 0 0.5px rgb(var(--adam-ink,255 255 255) / 0.1);scrollbar-width:none;";
     bar.appendChild(group);
     const pane = doc.createElement("div");
     pane.setAttribute("role", "tabpanel");
@@ -4302,7 +4302,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const style = (btn, on) => {
       btn.setAttribute("aria-selected", on ? "true" : "false");
       btn.tabIndex = on ? 0 : -1;
-      btn.style.cssText = FF + "flex-shrink:0;border:0;cursor:pointer;white-space:nowrap;border-radius:7px;padding:5px 13px;font-size:13px;font-weight:500;letter-spacing:-0.1px;line-height:1.25;transition:background .15s,color .15s;" + (on ? "background:#fc3c44;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.35);" : "background:transparent;color:rgba(255,255,255,0.72);");
+      btn.style.cssText = FF + "flex-shrink:0;border:0;cursor:pointer;white-space:nowrap;border-radius:7px;padding:5px 13px;font-size:13px;font-weight:500;letter-spacing:-0.1px;line-height:1.25;transition:background .15s,color .15s;" + (on ? "background:#fc3c44;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.35);" : "background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.72);");
     };
     let current = null;
     const select = (id) => {
@@ -4323,7 +4323,7 @@ ${ALL_SVG} { opacity:0 !important; }
       btn.textContent = p.label;
       style(btn, false);
       btn.onmouseenter = () => {
-        if (p.id !== current) btn.style.background = "rgba(255,255,255,0.1)";
+        if (p.id !== current) btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.1)";
       };
       btn.onmouseleave = () => {
         if (p.id !== current) btn.style.background = "transparent";
@@ -4348,10 +4348,10 @@ ${ALL_SVG} { opacity:0 !important; }
   function buildBackupSection(bridge = window.adamBridge) {
     const { wrap, body } = makeSection("Backup");
     const msg = document.createElement("div");
-    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:8px 0 4px;color:rgba(255,255,255,0.45);";
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:8px 0 4px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
     const say = (t2, bad) => {
       msg.textContent = t2;
-      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+      msg.style.color = bad ? "#ff6b6b" : "rgb(var(--adam-ink,255 255 255) / 0.45)";
     };
     const save = makeBtn("Back up\u2026");
     save.onclick = async () => {
@@ -4484,7 +4484,7 @@ ${ALL_SVG} { opacity:0 !important; }
     i.type = "number";
     i.value = value;
     i.step = step;
-    i.style.cssText = FF + `width:${w}px;padding:4px 6px;border-radius:6px;font-size:12px;box-sizing:border-box;background:rgba(255,255,255,0.07);color:rgba(255,255,255,0.88);border:0.5px solid rgba(255,255,255,0.2);`;
+    i.style.cssText = FF + `width:${w}px;padding:4px 6px;border-radius:6px;font-size:12px;box-sizing:border-box;background:rgb(var(--adam-ink,255 255 255) / 0.07);color:rgb(var(--adam-ink,255 255 255) / 0.88);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.2);`;
     return i;
   }
   function buildEqSection({ ENGINE: ENGINE2, onChange = () => {
@@ -4500,27 +4500,28 @@ ${ALL_SVG} { opacity:0 !important; }
     let edit = { ...EMPTY };
     let deviceName = "";
     const header = document.createElement("div");
-    header.style.cssText = FF + "display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgba(255,255,255,0.55);";
+    header.style.cssText = FF + "display:flex;align-items:center;gap:10px;padding:2px 0 8px;font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.55);";
     const status = document.createElement("div");
-    status.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.7);text-align:right;";
+    status.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.7);text-align:right;";
     const msg = document.createElement("div");
-    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
     const note = (text, bad) => {
       msg.textContent = text;
-      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+      msg.style.color = bad ? "#ff6b6b" : "rgb(var(--adam-ink,255 255 255) / 0.45)";
     };
     const canvas = document.createElement("canvas");
     canvas.width = 1200;
     canvas.height = 260;
     canvas.style.cssText = "width:100%;height:130px;display:block;border-radius:8px;background:rgba(0,0,0,0.25);";
     const caption = document.createElement("div");
-    caption.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);padding:4px 0 10px;line-height:1.5;";
+    caption.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:4px 0 10px;line-height:1.5;";
     function draw() {
       const g = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
       g.clearRect(0, 0, W, H);
       const x = (f) => W * Math.log(f / 20) / Math.log(1e3), y = (db2) => H / 2 - db2 / 12 * (H / 2 - 12);
-      g.strokeStyle = "rgba(255,255,255,0.1)";
-      g.fillStyle = "rgba(255,255,255,0.35)";
+      const ink = getComputedStyle(document.documentElement).getPropertyValue("--adam-ink").trim() || "255 255 255";
+      g.strokeStyle = `rgb(${ink} / 0.1)`;
+      g.fillStyle = `rgb(${ink} / 0.35)`;
       g.font = "20px system-ui";
       g.lineWidth = 1;
       for (const f of [50, 100, 200, 500, 1e3, 2e3, 5e3, 1e4]) {
@@ -4573,7 +4574,7 @@ ${ALL_SVG} { opacity:0 !important; }
     function renderBands() {
       bandsBox.textContent = "";
       const pre = document.createElement("div");
-      pre.style.cssText = "display:flex;align-items:center;gap:8px;" + FF + "font-size:12px;color:rgba(255,255,255,0.6);";
+      pre.style.cssText = "display:flex;align-items:center;gap:8px;" + FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.6);";
       const pi = numInput(edit.preamp ?? 0, "0.1", 70);
       pi.oninput = () => {
         edit.preamp = parseFloat(pi.value) || 0;
@@ -4609,7 +4610,7 @@ ${ALL_SVG} { opacity:0 !important; }
           };
           const l = document.createElement("span");
           l.textContent = unit;
-          l.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);";
+          l.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
           return [inp, l];
         };
         const rm = makeBtn("Remove");
@@ -4672,10 +4673,8 @@ ${ALL_SVG} { opacity:0 !important; }
       renderBands();
       draw();
     }
-    eqEditor.subs.add((why) => {
-      if (wrap.isConnected) {
-        if (why !== "event" || true) load();
-      }
+    eqEditor.subs.add(() => {
+      if (wrap.isConnected) load();
     });
     const top = document.createElement("div");
     top.style.cssText = "display:flex;align-items:center;gap:10px;";
@@ -4763,12 +4762,12 @@ ${ALL_SVG} { opacity:0 !important; }
         note(d.total ? `${d.total} match${d.total === 1 ? "" : "es"}${d.total > d.models.length ? ", showing the first " + d.models.length + " (narrow the search)" : ""}` : "No headphones found.");
         for (const m of d.models) {
           const row = document.createElement("div");
-          row.style.cssText = "display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+          row.style.cssText = "display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
           const lbl = document.createElement("div");
-          lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+          lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);line-height:1.3;";
           lbl.textContent = m.name;
           const sub = document.createElement("div");
-          sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.36);";
+          sub.style.cssText = "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.36);";
           sub.textContent = [m.source, m.rig, m.form].filter(Boolean).join(" \xB7 ");
           lbl.appendChild(sub);
           const ap = makeBtn("Apply");
@@ -4839,10 +4838,10 @@ ${ALL_SVG} { opacity:0 !important; }
     });
     const json = (method, obj) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
     const msg = document.createElement("div");
-    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgba(255,255,255,0.45);";
+    msg.style.cssText = FF + "font-size:11px;min-height:15px;padding:0 0 8px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
     const say = (t2, bad) => {
       msg.textContent = t2;
-      msg.style.color = bad ? "#ff6b6b" : "rgba(255,255,255,0.45)";
+      msg.style.color = bad ? "#ff6b6b" : "rgb(var(--adam-ink,255 255 255) / 0.45)";
     };
     const list = document.createElement("div");
     const sel = makeThemedSelect(document, { compact: true, minWidth: 170 });
@@ -4869,23 +4868,23 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       if (!rows.size) {
         list.textContent = "No audio outputs found.";
-        list.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.4);padding:6px 0;";
+        list.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:6px 0;";
       }
       for (const r of rows.values()) {
         const d = r.dev;
         const row = document.createElement("div");
-        row.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);flex-wrap:wrap;";
+        row.style.cssText = "display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);flex-wrap:wrap;";
         const lbl = document.createElement("div");
-        lbl.style.cssText = FF + "flex:1;min-width:160px;font-size:13px;color:rgba(255,255,255,0.88);line-height:1.3;";
+        lbl.style.cssText = FF + "flex:1;min-width:160px;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.88);line-height:1.3;";
         if (r.here) {
           const dot2 = document.createElement("span");
-          dot2.style.cssText = "display:inline-block;width:9px;height:9px;border-radius:50%;box-sizing:border-box;margin-right:8px;vertical-align:baseline;" + (r.isDefault ? "background:#fc3c44;border:1.5px solid #fc3c44;box-shadow:0 0 0 2px rgba(252,60,68,0.25);" : "border:1.5px solid rgba(255,255,255,0.45);");
+          dot2.style.cssText = "display:inline-block;width:9px;height:9px;border-radius:50%;box-sizing:border-box;margin-right:8px;vertical-align:baseline;" + (r.isDefault ? "background:#fc3c44;border:1.5px solid #fc3c44;box-shadow:0 0 0 2px rgba(252,60,68,0.25);" : "border:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45);");
           dot2.setAttribute("aria-hidden", "true");
           lbl.appendChild(dot2);
         }
         lbl.appendChild(document.createTextNode(d?.alias || r.name));
         const sub = document.createElement("div");
-        sub.style.cssText = "font-size:11px;color:rgba(255,255,255,0.4);";
+        sub.style.cssText = "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
         const preset = d?.settings ? d.preset?.model || "Custom" : "None";
         sub.textContent = `${r.bluetooth ? "Bluetooth" : "Wired"} \xB7 ${preset}${r.here ? "" : " \xB7 not connected"}${r.isDefault ? " \xB7 in use" : ""}`;
         lbl.appendChild(sub);
@@ -4952,7 +4951,7 @@ ${ALL_SVG} { opacity:0 !important; }
     body.appendChild(makeRow("Change EQ with the output", toggle, "When the system output changes, the EQ follows that output\u2019s preset", false));
     body.appendChild(makeRow("Outputs without a preset", sel, "What plays on an output you have not set up", false));
     const note = document.createElement("div");
-    note.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);line-height:1.5;padding:8px 0;";
+    note.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);line-height:1.5;padding:8px 0;";
     note.textContent = "Device presets follow the system default output; per-app routing set in the OS is not detected.";
     body.append(note, msg, list);
     eqEditor.subs.add(() => {
@@ -4981,6 +4980,12 @@ ${ALL_SVG} { opacity:0 !important; }
     }).catch(() => {
     });
     return row;
+  }
+
+  // src/engine/dolby-badge.js
+  function dolbyAtmosLabel(px = 13) {
+    const mark = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12.6 8.9" width="${Math.round(px * 1.1 * 10) / 10}" height="${Math.round(px * 0.78 * 10) / 10}" aria-hidden="true" style="display:block;flex-shrink:0" fill="currentColor"><path d="M0 0h1.3a4.43 4.43 0 0 1 0 8.83H0z"/><path d="M12.58 0h-1.3a4.43 4.43 0 0 0 0 8.83h1.3z"/></svg>`;
+    return `<span role="img" aria-label="Dolby Atmos" style="display:inline-flex;align-items:center;gap:${Math.round(px * 0.28 * 10) / 10}px;font-size:${px}px;line-height:1;letter-spacing:-0.01em;white-space:nowrap;text-transform:none">${mark}<span><span style="font-weight:600">Dolby</span><span style="font-weight:300"> Atmos</span></span></span>`;
   }
 
   // src/engine-playback.js
@@ -5399,12 +5404,12 @@ ${ALL_SVG} { opacity:0 !important; }
     el3.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:99998;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,0.86);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);transition:opacity 0.35s;opacity:0;overflow:hidden;font-family:-apple-system,SF Pro Display,system-ui,sans-serif;box-sizing:border-box;";
     const closeBtn = document.createElement("div");
     closeBtn.innerHTML = _svgCloseLg;
-    closeBtn.style.cssText = "position:absolute;top:20px;right:24px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.45);cursor:pointer;user-select:none;transition:color 0.15s;z-index:1;border-radius:50%;";
+    closeBtn.style.cssText = "position:absolute;top:20px;right:24px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:rgb(var(--adam-ink,255 255 255) / 0.45);cursor:pointer;user-select:none;transition:color 0.15s;z-index:1;border-radius:50%;";
     closeBtn.onmouseenter = () => {
       closeBtn.style.color = "#fff";
     };
     closeBtn.onmouseleave = () => {
-      closeBtn.style.color = "rgba(255,255,255,0.45)";
+      closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.45)";
     };
     closeBtn.onclick = () => _slHide();
     const inner = document.createElement("div");
@@ -5436,7 +5441,7 @@ ${ALL_SVG} { opacity:0 !important; }
         }
         const span = document.createElement("span");
         span.textContent = w.text;
-        span.style.cssText = "display:inline-block;border-radius:4px;padding:0 1px;transition:color 0.12s,transform 0.12s;color:rgba(255,255,255,0.28);will-change:color,transform;";
+        span.style.cssText = "display:inline-block;border-radius:4px;padding:0 1px;transition:color 0.12s,transform 0.12s;color:rgb(var(--adam-ink,255 255 255) / 0.28);will-change:color,transform;";
         lineEl.appendChild(span);
         wordEls.push(span);
       }
@@ -5827,9 +5832,9 @@ ${ALL_SVG} { opacity:0 !important; }
     "input[type=range]::-webkit-slider-runnable-track{",
     "background:linear-gradient(to right,",
     "#fff var(--progress,0%),",
-    "rgba(255,255,255,.26) var(--progress,0%),",
-    "rgba(255,255,255,.26) var(--adam-buffer,var(--progress,0%)),",
-    "rgba(255,255,255,.12) var(--adam-buffer,var(--progress,0%))",
+    "rgb(var(--adam-ink,255 255 255) / .26) var(--progress,0%),",
+    "rgb(var(--adam-ink,255 255 255) / .26) var(--adam-buffer,var(--progress,0%)),",
+    "rgb(var(--adam-ink,255 255 255) / .12) var(--adam-buffer,var(--progress,0%))",
     ")!important}"
   ].join("");
   var _playState = PLAY_STATE.IDLE;
@@ -5928,19 +5933,19 @@ ${ALL_SVG} { opacity:0 !important; }
     const pop = _buildQualityPopup();
     let title = "", detail = "";
     if (spatialAudio === "binaural-lossless") {
-      title = "Spatial Audio";
-      detail = "Dolby Atmos \xB7 Lossless Binaural";
+      title = "Dolby Atmos";
+      detail = "Spatial Audio \xB7 Lossless Binaural";
     } else if (spatialAudio === "binaural") {
-      title = "Spatial Audio";
-      detail = "Dolby Atmos \xB7 Binaural";
+      title = "Dolby Atmos";
+      detail = "Spatial Audio \xB7 Binaural";
     } else if (codec === "alac") {
       const hiRes = sampleRate > 48e3;
       const khz = sampleRate ? `${(sampleRate / 1e3).toFixed(sampleRate % 1e3 ? 1 : 0)} kHz` : "";
       const bits = bitDepth && bitDepth > 16 ? `${bitDepth}-bit ` : "";
-      title = hiRes ? "Lossless" : "Lossless";
+      title = hiRes ? "Hi-Res Lossless" : "Lossless";
       detail = `${bits}${khz} ALAC`.trim();
     }
-    pop.innerHTML = `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:#fff;margin-bottom:1px">${title}</div><div style="font-size:12px;font-weight:400;color:rgba(255,255,255,0.55)">${detail}</div>`;
+    pop.innerHTML = `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:rgb(var(--adam-ink,255 255 255));margin-bottom:1px">${title}</div><div style="font-size:12px;font-weight:400;color:rgb(var(--adam-ink,255 255 255) / 0.55)">${detail}</div>`;
     pop.style.display = "block";
     const r = anchorEl.getBoundingClientRect();
     const pw = pop.offsetWidth || 130;
@@ -5963,15 +5968,12 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     _qualityBadgeInfo = { codec, sampleRate, bitDepth, spatialAudio };
     let badge = _qualityBadgeEl || document.getElementById("adam-quality-badge");
-    let color, isHiRes = false, isSpatial = false, label = "";
+    let color, isSpatial = false;
     if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural") {
-      color = "#bf5af2";
-      label = "SPATIAL AUDIO";
+      color = "rgb(var(--adam-ink,255 255 255) / 0.82)";
       isSpatial = true;
     } else if (codec === "alac") {
-      isHiRes = sampleRate > 48e3;
       color = "#30d158";
-      label = isHiRes ? "HI-RES" : "";
     } else {
       if (badge) badge.style.display = "none";
       document.getElementById("adam-quality-popup")?.style && (document.getElementById("adam-quality-popup").style.display = "none");
@@ -6020,7 +6022,7 @@ ${ALL_SVG} { opacity:0 !important; }
     badge.style.color = color;
     badge.style.border = "none";
     if (isSpatial) {
-      badge.innerHTML = `<span>${label}</span>`;
+      badge.innerHTML = dolbyAtmosLabel(11);
     } else {
       badge.innerHTML = _losslessSVG;
     }
@@ -6034,7 +6036,7 @@ ${ALL_SVG} { opacity:0 !important; }
     function _npContent() {
       const { codec, sampleRate, spatialAudio } = _qualityBadgeInfo;
       if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural")
-        return { show: true, label: "Spatial Audio", icon: false };
+        return { show: true, label: "Dolby Atmos", icon: false, dolby: true };
       if (codec === "alac") {
         const hi = sampleRate > 48e3;
         return { show: true, label: hi ? "Hi-Res Lossless" : "Lossless", icon: true };
@@ -6052,16 +6054,16 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     function _syncBadge() {
       if (!_npBadge) return;
-      const { show, label, icon } = _npContent();
+      const { show, label, icon, dolby } = _npContent();
       if (!show) {
         _npBadge.style.display = "none";
         _npBadgeLast = "";
         return;
       }
-      const key = (icon ? "1" : "0") + label;
+      const key = (icon ? "1" : "0") + (dolby ? "d" : "") + label;
       const changed = key !== _npBadgeLast;
       if (changed) {
-        _npBadge.innerHTML = (icon ? _losslessSVG : "") + `<span>${label}</span>`;
+        _npBadge.innerHTML = dolby ? dolbyAtmosLabel(12) : (icon ? _losslessSVG : "") + `<span>${label}</span>`;
         _npBadgeLast = key;
       }
       _npBadge.style.display = "inline-flex";
@@ -6077,7 +6079,7 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!sr) return;
       _npBadge = document.createElement("div");
       _npBadge.id = "adam-np-badge";
-      _npBadge.style.cssText = "display:none;align-items:center;gap:5px;padding:3.5px 7px;border-radius:5px;font-size:11px;font-weight:500;letter-spacing:0em;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;color:rgba(255,255,255,0.65);background:rgba(255,255,255,0.08);transition:opacity 0.12s;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;";
+      _npBadge.style.cssText = "display:none;align-items:center;gap:5px;padding:3.5px 7px;border-radius:5px;font-size:11px;font-weight:500;letter-spacing:0em;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.65);background:rgb(var(--adam-ink,255 255 255) / 0.08);transition:opacity 0.12s;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;";
       _npBadge.addEventListener("click", (e) => {
         e.stopPropagation();
         const pop = document.getElementById("adam-quality-popup");
@@ -6557,7 +6559,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const _subDiv = document.createElement("div");
     _subDiv.style.cssText = "position:absolute;bottom:10%;left:5%;right:5%;text-align:center;z-index:20;pointer-events:none;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;transition:bottom 0.25s ease;";
     mvContainer.appendChild(_subDiv);
-    const _spinSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="3"/><circle cx="22" cy="22" r="19" fill="none" stroke="white" stroke-width="3" stroke-dasharray="24 96" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 22 22" to="360 22 22" dur=".75s" repeatCount="indefinite"/></circle></svg>';
+    const _spinSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="none" stroke="rgb(var(--adam-ink,255 255 255) / .2)" stroke-width="3"/><circle cx="22" cy="22" r="19" fill="none" stroke="white" stroke-width="3" stroke-dasharray="24 96" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 22 22" to="360 22 22" dur=".75s" repeatCount="indefinite"/></circle></svg>';
     const _bufSpinner = document.createElement("img");
     _bufSpinner.src = "data:image/svg+xml," + encodeURIComponent(_spinSvg);
     _bufSpinner.style.cssText = "position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:44px;height:44px;pointer-events:none;z-index:3;display:none";
@@ -6795,7 +6797,7 @@ ${ALL_SVG} { opacity:0 !important; }
     Object.assign(_qualityBtn.style, {
       background: "none",
       border: "none",
-      color: "rgba(255,255,255,0.9)",
+      color: "rgb(var(--adam-ink,255 255 255) / 0.9)",
       fontSize: "11px",
       fontWeight: "510",
       letterSpacing: "0.02em",
@@ -6814,7 +6816,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _qualityBtn.innerHTML = _tvIcon;
     _qualityBtn.appendChild(_qualitySpanEl);
     _qualityBtn.addEventListener("mouseenter", () => {
-      _qualityBtn.style.background = "rgba(255,255,255,0.1)";
+      _qualityBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.1)";
     });
     _qualityBtn.addEventListener("mouseleave", () => {
       _qualityBtn.style.background = "none";
@@ -6836,7 +6838,7 @@ ${ALL_SVG} { opacity:0 !important; }
         if (v) return v;
       } catch (_) {
       }
-      return "rgba(255,255,255,0.16)";
+      return "rgb(var(--adam-ink,255 255 255) / 0.16)";
     };
     const _qualityMenu = document.createElement("div");
     Object.assign(_qualityMenu.style, {
@@ -6845,10 +6847,10 @@ ${ALL_SVG} { opacity:0 !important; }
       width: "150px",
       // Matches the search-suggestions dropdown (vision-glass.js) so the two
       // popovers read as the same material.
-      background: "rgba(14,14,18,0.55)",
+      background: "rgb(var(--adam-surface,14 14 18) / 0.55)",
       backdropFilter: "blur(32px) saturate(1.8) brightness(0.92)",
       WebkitBackdropFilter: "blur(32px) saturate(1.8) brightness(0.92)",
-      border: "0.5px solid rgba(255,255,255,0.10)",
+      border: "0.5px solid rgb(var(--adam-ink,255 255 255) / 0.10)",
       borderRadius: "12px",
       padding: "5px 0",
       display: "none",
@@ -6881,7 +6883,7 @@ ${ALL_SVG} { opacity:0 !important; }
       Object.assign(opt.style, {
         background: "none",
         border: "none",
-        color: "rgba(255,255,255,0.92)",
+        color: "rgb(var(--adam-ink,255 255 255) / 0.92)",
         padding: "0 14px 0 10px",
         height: "28px",
         textAlign: "left",
@@ -6896,7 +6898,7 @@ ${ALL_SVG} { opacity:0 !important; }
         transition: "background 0.08s"
       });
       const checkEl = document.createElement("span");
-      checkEl.style.cssText = `width:22px;display:flex;align-items:center;flex-shrink:0;color:rgba(255,255,255,0.92)`;
+      checkEl.style.cssText = `width:22px;display:flex;align-items:center;flex-shrink:0;color:rgb(var(--adam-ink,255 255 255) / 0.92)`;
       checkEl.innerHTML = height === _mvMaxHeight ? _checkSVG : "";
       const labelEl = document.createElement("span");
       labelEl.textContent = label;
@@ -6908,7 +6910,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
       opt.addEventListener("mouseleave", () => {
         opt.style.background = "none";
-        opt.style.color = "rgba(255,255,255,0.92)";
+        opt.style.color = "rgb(var(--adam-ink,255 255 255) / 0.92)";
       });
       opt.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -7087,7 +7089,7 @@ ${ALL_SVG} { opacity:0 !important; }
     Object.assign(_mvPlayBtn.style, {
       background: "none",
       border: "none",
-      color: "rgba(255,255,255,0.95)",
+      color: "rgb(var(--adam-ink,255 255 255) / 0.95)",
       cursor: "pointer",
       padding: "0",
       width: "40px",
@@ -7100,7 +7102,7 @@ ${ALL_SVG} { opacity:0 !important; }
       transition: "background 0.15s"
     });
     _mvPlayBtn.addEventListener("mouseenter", () => {
-      _mvPlayBtn.style.background = "rgba(255,255,255,0.15)";
+      _mvPlayBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.15)";
     });
     _mvPlayBtn.addEventListener("mouseleave", () => {
       _mvPlayBtn.style.background = "none";
@@ -9717,7 +9719,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const chip = document.createElement("div");
     chip.id = "adam-resume-chip";
     if (keep) chip.dataset.keep = "1";
-    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgba(48,48,52,0.5);border:0.5px solid rgba(255,255,255,0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgba(255,255,255,0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
+    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
     if (saved.artworkUrl) {
       const art = document.createElement("img");
       art.src = saved.artworkUrl;
@@ -9729,11 +9731,11 @@ ${ALL_SVG} { opacity:0 !important; }
     const pos = `${Math.floor(saved.positionSec / 60)}:${String(saved.positionSec % 60).padStart(2, "0")}`;
     const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
     const label = queueLen > 1 ? `Resume from ${pos} \xB7 ${queueLen} tracks` : `Resume from ${pos}`;
-    txt.innerHTML = `<div style="font-size:11px;color:rgba(255,255,255,0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:#fff;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgba(255,255,255,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
+    txt.innerHTML = `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
     chip.appendChild(txt);
     const playBtn = document.createElement("button");
     playBtn.innerHTML = _svgPlaySm;
-    const _playBg = "rgba(255,255,255,0.16)", _playBgHover = "rgba(255,255,255,0.26)";
+    const _playBg = "rgb(var(--adam-ink,255 255 255) / 0.16)", _playBgHover = "rgb(var(--adam-ink,255 255 255) / 0.26)";
     playBtn.style.cssText = `width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
     playBtn.onmouseenter = () => {
       playBtn.style.background = _playBgHover;
@@ -9744,7 +9746,7 @@ ${ALL_SVG} { opacity:0 !important; }
     playBtn.setAttribute("aria-label", "Resume playback");
     const dismiss = document.createElement("button");
     dismiss.innerHTML = _svgClose;
-    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.6);display:flex;align-items:center;justify-content:center;";
+    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;";
     dismiss.setAttribute("aria-label", "Dismiss");
     const onPlayback = () => {
       if (mk.isPlaying) close();
@@ -10441,7 +10443,7 @@ ${ALL_SVG} { opacity:0 !important; }
     if (!el3) {
       el3 = document.createElement("div");
       el3.id = "adam-toast";
-      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgba(30,30,32,0.92);border:0.5px solid rgba(255,255,255,0.14);color:#fff;font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
+      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
       document.body.appendChild(el3);
     }
     el3.textContent = text;
@@ -12495,6 +12497,25 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     watchDomSettled(sync);
   })();
+  (function trackNavWidth() {
+    let nav = null, ro = null;
+    const apply = () => {
+      if (nav) document.documentElement.style.setProperty("--adam-nav-w", nav.getBoundingClientRect().width + "px");
+    };
+    const find = () => {
+      const n = document.querySelector("nav.navigation");
+      if (n === nav) return;
+      nav = n;
+      ro?.disconnect();
+      if (nav) {
+        ro = new ResizeObserver(apply);
+        ro.observe(nav);
+        apply();
+      }
+    };
+    find();
+    new MutationObserver(find).observe(document.documentElement, { childList: true, subtree: true });
+  })();
   (function initArtTheme() {
     const BODY_VARS = [
       "--adam-nav-bg",
@@ -12596,9 +12617,9 @@ ${ALL_SVG} { opacity:0 !important; }
         /* Light text on nav sidebar, side panel and context menus */
         body[data-adam-art-theme] nav.navigation,
         body[data-adam-art-theme] .side-panel,
-        body[data-adam-art-theme] .contextual-menu { color: rgba(255,255,255,0.85) !important; }
-        body[data-adam-art-theme] .navigation-items__header { color: rgba(255,255,255,0.5) !important; }
-        body[data-adam-art-theme] .search-input__text-field { color: rgba(255,255,255,0.85) !important; }
+        body[data-adam-art-theme] .contextual-menu { color: rgb(var(--adam-ink,255 255 255) / 0.85) !important; }
+        body[data-adam-art-theme] .navigation-items__header { color: rgb(var(--adam-ink,255 255 255) / 0.5) !important; }
+        body[data-adam-art-theme] .search-input__text-field { color: rgb(var(--adam-ink,255 255 255) / 0.85) !important; }
 
         /* \u2500\u2500 tracklist rows \u2500\u2500 */
         body[data-adam-art-theme] .songs-list-row { border-color: var(--adam-nav-border) !important; }
@@ -12900,7 +12921,7 @@ ${ALL_SVG} { opacity:0 !important; }
         const text = document.createElement("div");
         text.style.cssText = "flex:1;";
         const main = document.createElement("div");
-        main.style.cssText = FF + "font-size:13px;color:rgba(255,255,255,0.85);";
+        main.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
         main.textContent = isSignedIn ? "Signed in" : "Not signed in";
         if (isSignedIn) {
           window.adamBridge?.drmSavedEmail?.().then((e) => {
@@ -12911,7 +12932,7 @@ ${ALL_SVG} { opacity:0 !important; }
         text.appendChild(main);
         if (!isSignedIn) {
           const sub = document.createElement("div");
-          sub.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.38);margin-top:2px;";
+          sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
           if (!managerOk) {
             sub.textContent = "DRM engine not ready. Check engine logs.";
           } else if (!processOk) {
@@ -12923,7 +12944,7 @@ ${ALL_SVG} { opacity:0 !important; }
         }
         if (isSignedIn) {
           const sub = document.createElement("div");
-          sub.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.38);margin-top:2px;";
+          sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
           sub.textContent = "Signing out removes your account from this computer. Signing in again here normally needs no code.";
           text.appendChild(sub);
         }
@@ -12935,7 +12956,7 @@ ${ALL_SVG} { opacity:0 !important; }
         const forgetRow = document.createElement("div");
         forgetRow.style.cssText = "display:flex;align-items:center;gap:10px;padding:0 0 11px 18px;";
         const forgetText = document.createElement("div");
-        forgetText.style.cssText = FF + "flex:1;font-size:11px;color:rgba(255,255,255,0.38);";
+        forgetText.style.cssText = FF + "flex:1;font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);";
         forgetText.textContent = "Forget this device: Apple will treat this computer as new.";
         const forget = makeBtn("Forget This Device\u2026");
         forget.style.fontSize = "12px";
@@ -12956,7 +12977,7 @@ ${ALL_SVG} { opacity:0 !important; }
         body.appendChild(forgetRow);
         if (_accountNote) {
           const note = document.createElement("div");
-          note.style.cssText = FF + "font-size:11px;padding:0 0 11px 18px;color:" + (_accountNote.error ? "#ff6961" : "rgba(255,255,255,0.45)") + ";";
+          note.style.cssText = FF + "font-size:11px;padding:0 0 11px 18px;color:" + (_accountNote.error ? "#ff6961" : "rgb(var(--adam-ink,255 255 255) / 0.45)") + ";";
           note.textContent = _accountNote.text;
           body.appendChild(note);
           _accountNote = null;
@@ -12994,17 +13015,17 @@ ${ALL_SVG} { opacity:0 !important; }
                 position:fixed; inset:0; margin:auto;
                 width:clamp(min(660px,calc(100vw - 48px)),52vw,1040px);
                 max-height:clamp(min(760px,90vh),86vh,1240px); overflow-y:auto;
-                border:0.5px solid rgba(255,255,255,0.14); border-radius:16px;
-                background:rgba(18,18,20,0.78);
+                border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14); border-radius:16px;
+                background:rgb(var(--adam-surface,18 18 20) / 0.78);
                 backdrop-filter:blur(48px) saturate(1.9);
                 -webkit-backdrop-filter:blur(48px) saturate(1.9);
-                box-shadow:0 32px 80px rgba(0,0,0,0.8),0 0 0 0.5px rgba(255,255,255,0.07);
-                padding:0 32px 32px; color:rgba(255,255,255,0.9);
+                box-shadow:0 32px 80px rgba(0,0,0,0.8),0 0 0 0.5px rgb(var(--adam-ink,255 255 255) / 0.07);
+                padding:0 32px 32px; color:rgb(var(--adam-ink,255 255 255) / 0.9);
                 font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45) !important;
                 outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
@@ -13020,13 +13041,13 @@ ${ALL_SVG} { opacity:0 !important; }
                 -webkit-backdrop-filter:blur(20px) saturate(1.4);
             }
             #adam-settings-dialog::-webkit-scrollbar { width:4px; }
-            #adam-settings-dialog::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.18);border-radius:2px; }
+            #adam-settings-dialog::-webkit-scrollbar-thumb { background:rgb(var(--adam-ink,255 255 255) / 0.18);border-radius:2px; }
             @keyframes _adam-pop-in  { from{opacity:0;transform:scale(0.94) translateY(10px)} to{opacity:1;transform:scale(1) translateY(0)} }
             @keyframes _adam-pop-out { from{opacity:1;transform:scale(1) translateY(0)}       to{opacity:0;transform:scale(0.96) translateY(5px)} }
             @keyframes _adam-bd-in   { from{opacity:0} to{opacity:1} }
             @keyframes _adam-bd-out  { from{opacity:1} to{opacity:0} }
             @keyframes _adam-spin    { to{transform:rotate(360deg)} }
-            ._adam-spinner { display:inline-block;width:10px;height:10px;border:1.5px solid rgba(255,255,255,0.18);border-top-color:rgba(255,255,255,0.6);border-radius:50%;animation:_adam-spin .7s linear infinite;flex-shrink:0; }
+            ._adam-spinner { display:inline-block;width:10px;height:10px;border:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);border-top-color:rgb(var(--adam-ink,255 255 255) / 0.6);border-radius:50%;animation:_adam-spin .7s linear infinite;flex-shrink:0; }
             #adam-settings-dialog.adam-opening { animation:_adam-pop-in  .32s cubic-bezier(.34,1.4,.64,1) forwards; }
             #adam-settings-dialog.adam-closing { animation:_adam-pop-out .2s  cubic-bezier(.32,0,.67,0) forwards; }
             #adam-settings-dialog.adam-opening::backdrop { animation:_adam-bd-in  .28s ease forwards; }
@@ -13175,7 +13196,7 @@ ${ALL_SVG} { opacity:0 !important; }
         stBody.appendChild(makeRow(row.label, v, row.subtitle, isLast));
       });
       const refreshRow = document.createElement("div");
-      refreshRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgba(255,255,255,0.07);margin-top:2px;";
+      refreshRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);margin-top:2px;";
       const refreshBtn = makeBtn("Refresh");
       refreshBtn.onclick = () => openSettings();
       refreshRow.appendChild(refreshBtn);
@@ -13205,19 +13226,19 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     function _buildDisplaySection(prefs) {
       const { wrap, body: dBody } = makeSection("Display");
-      const RST = FF + "border:none;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;";
+      const RST = FF + "border:none;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;";
       function makeResetBtn(label, onClick) {
         const b = document.createElement("button");
         b.title = `Reset ${label}`;
         b.innerHTML = _svgReset;
         b.style.cssText = RST;
-        b.onmouseenter = () => b.style.color = "rgba(255,255,255,0.8)";
-        b.onmouseleave = () => b.style.color = "rgba(255,255,255,0.45)";
+        b.onmouseenter = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.8)";
+        b.onmouseleave = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.45)";
         b.onclick = onClick;
         return b;
       }
       const blurVal = document.createElement("span");
-      blurVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;";
+      blurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
       blurVal.textContent = `${cleanBlur(prefs.glassBlur)}px`;
       const blurSl = document.createElement("input");
       blurSl.type = "range";
@@ -13239,9 +13260,9 @@ ${ALL_SVG} { opacity:0 !important; }
         blurVal.textContent = `${GLASS.blur.def}px`;
         window.adamBridge.setGlassBlur(GLASS.blur.def);
       }));
-      dBody.appendChild(makeRow("Glass blur", blurR, "Sidebar and UI element blur intensity", false));
+      dBody.appendChild(makeRow("Glass blur", blurR, "Blur of the artwork that scrolls under the sidebar", false));
       const bgBlurVal = document.createElement("span");
-      bgBlurVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;";
+      bgBlurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
       bgBlurVal.textContent = `${prefs.bgBlur ?? 18}px`;
       const bgBlurSl = document.createElement("input");
       bgBlurSl.type = "range";
@@ -13263,9 +13284,14 @@ ${ALL_SVG} { opacity:0 !important; }
         bgBlurVal.textContent = "18px";
         window.adamBridge.setBgBlur(18);
       }));
-      if (window.adamBridge.platform !== "win32") dBody.appendChild(makeRow("Background blur", bgBlurR, "Wallpaper blur (requires a wallpaper to be set)", false));
+      const bgBlurRow = makeRow("Background blur", bgBlurR, "Wallpaper blur (requires a wallpaper to be set)", false);
+      if (window.adamBridge.platform !== "win32") dBody.appendChild(bgBlurRow);
+      window.adamBridge.getThemeInfo().then((info) => {
+        if (info?.compositorBlur) bgBlurRow.remove();
+      }).catch(() => {
+      });
       const navOpVal = document.createElement("span");
-      navOpVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;";
+      navOpVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
       const navOpSl = document.createElement("input");
       navOpSl.type = "range";
       navOpSl.step = 0.01;
@@ -13314,7 +13340,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
       dBody.appendChild(navOpRow);
       const zoomVal = document.createElement("span");
-      zoomVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;";
+      zoomVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
       zoomVal.textContent = `${Math.round((prefs.zoomFactor ?? 1) * 100)}%`;
       const zoomSl = document.createElement("input");
       zoomSl.type = "range";
@@ -13372,7 +13398,7 @@ ${ALL_SVG} { opacity:0 !important; }
       function renderCustomCss(container) {
         container.innerHTML = "";
         const pathDiv = document.createElement("div");
-        pathDiv.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);padding:10px 0;word-break:break-all;min-height:32px;";
+        pathDiv.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:10px 0;word-break:break-all;min-height:32px;";
         pathDiv.textContent = thInfo.customCssPath || "No file selected";
         container.appendChild(pathDiv);
         const btnsRow = document.createElement("div");
@@ -13392,7 +13418,7 @@ ${ALL_SVG} { opacity:0 !important; }
           thInfo.customCssPath = null;
         };
         const hint = document.createElement("div");
-        hint.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.28);padding-top:4px;";
+        hint.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.28);padding-top:4px;";
         hint.textContent = "See adam-custom.example.css in the project root for the template.";
         btnsRow.appendChild(browseBtn);
         btnsRow.appendChild(clearBtn);
@@ -13406,7 +13432,7 @@ ${ALL_SVG} { opacity:0 !important; }
           _adamRenderAcrylicControls(thContentArea, thInfo.acrylic);
         } else if (mode === "blur") {
           const info = document.createElement("div");
-          info.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.4);padding:12px 0;";
+          info.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:12px 0;";
           info.textContent = "Your wallpaper is blurred and shown behind the app. Adjust intensity with the Background blur slider above.";
           thContentArea.appendChild(info);
         } else if (mode === "accent") {
@@ -13417,9 +13443,9 @@ ${ALL_SVG} { opacity:0 !important; }
         }
       }
       const modeRow = document.createElement("div");
-      modeRow.style.cssText = "padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+      modeRow.style.cssText = "padding:12px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
       const modeSeg = document.createElement("div");
-      modeSeg.style.cssText = "display:flex;background:rgba(255,255,255,0.06);border-radius:8px;padding:2px;gap:2px;";
+      modeSeg.style.cssText = "display:flex;background:rgb(var(--adam-ink,255 255 255) / 0.06);border-radius:8px;padding:2px;gap:2px;";
       const thModes = [
         { label: "Blur", value: "blur", disabled: false, tip: "" },
         { label: "Accent", value: "accent", disabled: false, tip: "" },
@@ -13431,14 +13457,14 @@ ${ALL_SVG} { opacity:0 !important; }
         btn.disabled = disabled;
         if (tip) btn.title = tip;
         const isActive = value === st.curMode;
-        btn.style.cssText = `flex:1;padding:5px 0;border:none;border-radius:6px;${FF}font-size:12px;cursor:${disabled ? "not-allowed" : "pointer"};transition:background .15s,color .15s;` + (isActive ? "background:rgba(255,255,255,0.18);color:rgba(255,255,255,0.88);font-weight:500;" : "background:transparent;color:rgba(255,255,255,0.38);") + (disabled ? "opacity:0.3;" : "");
+        btn.style.cssText = `flex:1;padding:5px 0;border:none;border-radius:6px;${FF}font-size:12px;cursor:${disabled ? "not-allowed" : "pointer"};transition:background .15s,color .15s;` + (isActive ? "background:rgb(var(--adam-ink,255 255 255) / 0.18);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-weight:500;" : "background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.38);") + (disabled ? "opacity:0.3;" : "");
         btn.onclick = () => {
           if (disabled) return;
           st.curMode = value;
           modeSeg.querySelectorAll("button").forEach((b, i) => {
             const a = thModes[i].value === st.curMode;
-            b.style.background = a ? "rgba(255,255,255,0.18)" : "transparent";
-            b.style.color = a ? "rgba(255,255,255,0.88)" : "rgba(255,255,255,0.38)";
+            b.style.background = a ? "rgb(var(--adam-ink,255 255 255) / 0.18)" : "transparent";
+            b.style.color = a ? "rgb(var(--adam-ink,255 255 255) / 0.88)" : "rgb(var(--adam-ink,255 255 255) / 0.38)";
             b.style.fontWeight = a ? "500" : "";
           });
           document.body.setAttribute("data-adam-mode", value);
@@ -13453,7 +13479,22 @@ ${ALL_SVG} { opacity:0 !important; }
         window.adamBridge.setTweak("artTheme", v);
         window.dispatchEvent(new CustomEvent("adam:art-theme", { detail: v }));
       });
+      const appearanceSel = makeThemedSelect(document, { compact: true, minWidth: 120 });
+      for (const [v, l] of [["dark", "Dark"], ["light", "Light"], ["system", "Match system"]]) appearanceSel.addOption(v, l);
+      appearanceSel.value = thInfo.themeAppearance || "dark";
+      appearanceSel.onchange = () => window.adamBridge.setThemeAppearance(appearanceSel.value);
+      thBody.appendChild(makeRow("Appearance", appearanceSel.el || appearanceSel.wrap || appearanceSel, "Light, dark, or follow the system", false));
       thBody.appendChild(makeRow("Album art theming", artToggle, "Colour album and playlist pages with a palette from their artwork", false));
+      const miniArtToggle = _adamIOSToggle(
+        prefs.miniArtTheme !== false,
+        (v) => window.adamBridge.setTweak("miniArtTheme", v)
+      );
+      thBody.appendChild(makeRow(
+        "Mini player album art theming",
+        miniArtToggle,
+        "Tint the mini player with the colours of the current album art",
+        false
+      ));
       thBody.appendChild(modeRow);
       thBody.appendChild(thContentArea);
       renderThemeContent(st.curMode);
@@ -13564,25 +13605,25 @@ ${ALL_SVG} { opacity:0 !important; }
         const limitMB = Math.round((persist?.limitBytes ?? 500 * 1024 * 1024) / (1024 * 1024));
         const ttlDays = persist?.ttlDays ?? 5;
         const songsSubhead = document.createElement("div");
-        songsSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:12px 0 4px;text-transform:uppercase;";
+        songsSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:12px 0 4px;text-transform:uppercase;";
         songsSubhead.textContent = "Songs";
         cBody.appendChild(songsSubhead);
         const pct2 = limitMB > 0 ? Math.min(100, Math.round(usedMB / limitMB * 100)) : 0;
         const barWrap = document.createElement("div");
         barWrap.style.cssText = "flex:1;";
         const barBg = document.createElement("div");
-        barBg.style.cssText = "height:4px;background:rgba(255,255,255,0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
+        barBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
         const barFill = document.createElement("div");
         barFill.style.cssText = `height:100%;width:${pct2}%;background:#fc3c44;border-radius:2px;`;
         barBg.appendChild(barFill);
         const barLabel = document.createElement("div");
-        barLabel.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);";
+        barLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
         barLabel.textContent = `${usedMB} MB / ${limitMB} MB`;
         barWrap.appendChild(barBg);
         barWrap.appendChild(barLabel);
         cBody.appendChild(makeRow("Song cache used", barWrap, "Frequently played songs cached to disk", false));
         const szVal = document.createElement("span");
-        szVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
+        szVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
         szVal.textContent = `${limitMB} MB`;
         const szSl = document.createElement("input");
         szSl.type = "range";
@@ -13616,7 +13657,7 @@ ${ALL_SVG} { opacity:0 !important; }
         ttlInp.min = 1;
         ttlInp.max = 365;
         ttlInp.value = ttlDays;
-        ttlInp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);text-align:center;";
+        ttlInp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;";
         ttlInp.onchange = () => {
           const v = Math.max(1, +ttlInp.value || 5);
           ttlInp.value = v;
@@ -13628,7 +13669,7 @@ ${ALL_SVG} { opacity:0 !important; }
         ttlWrap.style.cssText = "display:flex;align-items:center;gap:6px;";
         ttlWrap.appendChild(ttlInp);
         const ttlUnit = document.createElement("span");
-        ttlUnit.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);";
+        ttlUnit.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);";
         ttlUnit.textContent = "days";
         ttlWrap.appendChild(ttlUnit);
         const ttlResetBtn = _adamMiniBtn(() => {
@@ -13657,7 +13698,7 @@ ${ALL_SVG} { opacity:0 !important; }
         cBody.appendChild(clearRow);
       }
       const mvSubhead = document.createElement("div");
-      mvSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgba(255,255,255,0.1);margin-top:2px;";
+      mvSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.1);margin-top:2px;";
       mvSubhead.textContent = "Music Video";
       cBody.appendChild(mvSubhead);
       const mvEnabled = mvCacheInfo?.enabled ?? true;
@@ -13670,12 +13711,12 @@ ${ALL_SVG} { opacity:0 !important; }
       const mvBarWrap = document.createElement("div");
       mvBarWrap.style.cssText = "flex:1;";
       const mvBarBg = document.createElement("div");
-      mvBarBg.style.cssText = "height:4px;background:rgba(255,255,255,0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
+      mvBarBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
       const mvBarFill = document.createElement("div");
       mvBarFill.style.cssText = `height:100%;width:${mvPct}%;background:#fc3c44;border-radius:2px;`;
       mvBarBg.appendChild(mvBarFill);
       const mvBarLabel = document.createElement("div");
-      mvBarLabel.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);";
+      mvBarLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
       const mvQuality = mvCacheInfo?.quality;
       mvBarLabel.textContent = mvQuality ? `${mvUsedMB} MB / ${mvMaxMBLabel} MB \xB7 ${mvQuality}` : `${mvUsedMB} MB / ${mvMaxMBLabel} MB`;
       mvBarWrap.appendChild(mvBarBg);
@@ -13693,7 +13734,7 @@ ${ALL_SVG} { opacity:0 !important; }
       cBody.appendChild(makeRow("Cache MV segments", mvToggle, "Stores downloaded video segments so replays start instantly", false));
       const mvMaxMB = Math.round(mvMaxGB * 1024);
       const mvCapVal = document.createElement("span");
-      mvCapVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
+      mvCapVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
       mvCapVal.textContent = `${mvMaxMB} MB`;
       const mvCapSl = document.createElement("input");
       mvCapSl.type = "range";
@@ -13742,12 +13783,12 @@ ${ALL_SVG} { opacity:0 !important; }
         inp.type = "text";
         inp.value = prefs[prefKey] || defaultVal;
         inp.maxLength = 8;
-        inp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
+        inp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
         inp.onfocus = () => {
           inp.style.borderColor = "rgba(252,60,68,0.5)";
         };
         inp.onblur = () => {
-          inp.style.borderColor = "rgba(255,255,255,0.15)";
+          inp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.15)";
         };
         inp.oninput = () => window.adamBridge?.setTweak(prefKey, inp.value);
         return inp;
@@ -13765,9 +13806,9 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       function makeDependentRow(label, control) {
         const w = document.createElement("div");
-        w.style.cssText = "display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgba(255,255,255,0.07);";
+        w.style.cssText = "display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
         const lbl = document.createElement("div");
-        lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgba(255,255,255,0.45);";
+        lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
         lbl.textContent = label;
         if (control.style) control.style.marginLeft = "auto";
         w.append(lbl, control);
@@ -13841,7 +13882,7 @@ ${ALL_SVG} { opacity:0 !important; }
         false
       ));
       const previewWrap = document.createElement("div");
-      previewWrap.style.cssText = FF + "font-size:10.5px;color:rgba(255,255,255,0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;";
+      previewWrap.style.cssText = FF + "font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;";
       previewEl = previewWrap;
       dlBody.appendChild(previewWrap);
       updatePreview();
@@ -13887,7 +13928,7 @@ ${ALL_SVG} { opacity:0 !important; }
       ffmpegIndCtrl.style.cssText = "display:flex;align-items:center;gap:6px;";
       const ffmpegDot = document.createElement("span");
       const ffmpegLabel = document.createElement("span");
-      ffmpegLabel.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.7);";
+      ffmpegLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);";
       ffmpegIndCtrl.append(ffmpegDot, ffmpegLabel);
       const ffmpegRow = makeRow("FFmpeg", ffmpegIndCtrl, "Checking\u2026", false);
       dlBody.appendChild(ffmpegRow);
@@ -13922,12 +13963,12 @@ ${ALL_SVG} { opacity:0 !important; }
       ffmpegPathInp.type = "text";
       ffmpegPathInp.placeholder = "Default (from PATH)";
       ffmpegPathInp.value = prefs["ffmpeg-path"] || "";
-      ffmpegPathInp.style.cssText = FF + "flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.14);color:rgba(255,255,255,0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
+      ffmpegPathInp.style.cssText = FF + "flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.07);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
       ffmpegPathInp.onfocus = () => {
         ffmpegPathInp.style.borderColor = "rgba(252,60,68,0.5)";
       };
       ffmpegPathInp.onblur = () => {
-        ffmpegPathInp.style.borderColor = "rgba(255,255,255,0.14)";
+        ffmpegPathInp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.14)";
         const v = ffmpegPathInp.value.trim();
         window.adamBridge?.setTweak("ffmpeg-path", v);
         recheckFfmpeg(v);
@@ -14029,7 +14070,7 @@ ${ALL_SVG} { opacity:0 !important; }
       const xfModeInit = _xfModes.includes(prefs?.["crossfade-mode"]) ? prefs["crossfade-mode"] : (Number(prefs?.["crossfade-sec"]) || 0) > 0 ? "manual" : "off";
       const xfManualInit = Math.min(12, Math.max(1, Number(prefs?.["crossfade-sec"]) || 6));
       const xfVal = document.createElement("span");
-      xfVal.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;";
+      xfVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
       xfVal.textContent = `${xfManualInit}s`;
       const xfSl = document.createElement("input");
       xfSl.type = "range";
@@ -14118,7 +14159,7 @@ ${ALL_SVG} { opacity:0 !important; }
     function _buildLinksSection() {
       const { wrap, body } = makeSection("Links");
       const intro = document.createElement("div");
-      intro.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 10px;";
+      intro.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
       intro.textContent = `Choose which links open in Adam. adam:// links always work. Turning a scheme on makes Adam the app your system uses for it, replacing Apple's Music app or another player for those links. Plain https://music.apple.com links open in your browser; turn on music:// and use the "Open in Music" button on the website to send them here.`;
       body.appendChild(intro);
       const rows = document.createElement("div");
@@ -14131,7 +14172,7 @@ ${ALL_SVG} { opacity:0 !important; }
             group = s.group;
             const h = document.createElement("div");
             h.textContent = s.groupTitle;
-            h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgba(255,255,255,0.5);padding:12px 0 2px;";
+            h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:12px 0 2px;";
             rows.appendChild(h);
           }
           const toggle = _adamIOSToggle(s.enabled, async (v) => {
@@ -14152,12 +14193,12 @@ ${ALL_SVG} { opacity:0 !important; }
     function _buildStartupSection() {
       const { wrap, body } = makeSection("Startup");
       const note = document.createElement("div");
-      note.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 8px;display:none;";
+      note.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 8px;display:none;";
       body.appendChild(note);
       const rows = document.createElement("div");
       body.appendChild(rows);
       const info = document.createElement("div");
-      info.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;";
+      info.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;";
       body.appendChild(info);
       const render = (st) => {
         rows.textContent = "";
@@ -14242,7 +14283,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     function _scrobbleNote(html) {
       const n = document.createElement("div");
-      n.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 10px;";
+      n.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
       n.innerHTML = html;
       n.querySelectorAll("a").forEach((a) => {
         a.style.cssText = "color:#fc3c44;text-decoration:none;";
@@ -14303,11 +14344,11 @@ ${ALL_SVG} { opacity:0 !important; }
       body.appendChild(_scrobbleSubhead("ListenBrainz"));
       const lb = await window.adamBridge?.lbStatus().catch(() => null) ?? {};
       const lbCard = document.createElement("div");
-      lbCard.style.cssText = FF + "display:flex;flex-direction:column;margin:4px 0 8px;border-radius:8px;border:0.5px solid rgba(255,255,255,0.12);overflow:hidden;";
+      lbCard.style.cssText = FF + "display:flex;flex-direction:column;margin:4px 0 8px;border-radius:8px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);overflow:hidden;";
       const lbInner = document.createElement("div");
-      lbInner.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgba(255,255,255,0.04);";
+      lbInner.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgb(var(--adam-ink,255 255 255) / 0.04);";
       const lbLabel = document.createElement("span");
-      lbLabel.style.cssText = FF + "font-size:12px;color:rgba(255,255,255,0.5);flex:0 0 auto;margin-right:10px;";
+      lbLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);flex:0 0 auto;margin-right:10px;";
       lbLabel.textContent = "Account";
       const lbRight = document.createElement("div");
       lbRight.style.cssText = "display:flex;align-items:center;gap:8px;flex:1;";
@@ -14331,7 +14372,7 @@ ${ALL_SVG} { opacity:0 !important; }
       const lbRenderInput = () => {
         lbRight.innerHTML = "";
         const lbTokenInput = makeInput("password", "User token");
-        lbTokenInput.style.cssText = FF + "flex:1;background:transparent;border:none;outline:none;padding:4px 0;font-size:13px;color:rgba(255,255,255,0.85);";
+        lbTokenInput.style.cssText = FF + "flex:1;background:transparent;border:none;outline:none;padding:4px 0;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
         lbTokenInput.style.removeProperty("width");
         const lbConnBtn = makeBtn("Connect");
         lbConnBtn.onclick = async () => {
@@ -14359,7 +14400,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     function _scrobbleSubhead(text) {
       const h = document.createElement("div");
-      h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;";
+      h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;";
       h.textContent = text;
       return h;
     }
@@ -14393,14 +14434,14 @@ ${ALL_SVG} { opacity:0 !important; }
       const libAt = libStatus.syncedAt ? new Date(libStatus.syncedAt) : null;
       const libAtStr = libAt && libAt.getFullYear() > 2e3 ? libAt.toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" }) : "Never";
       const libStatEl = document.createElement("span");
-      libStatEl.style.cssText = FF + "color:rgba(255,255,255,0.45);font-size:11px;";
+      libStatEl.style.cssText = FF + "color:rgb(var(--adam-ink,255 255 255) / 0.45);font-size:11px;";
       libStatEl.textContent = libSongs > 0 ? `${libSongs} songs \xB7 ${libPl} playlists \xB7 synced ${libAtStr}` : "Not synced";
       libBody.appendChild(makeRow("Local library cache", libStatEl, "Syncs your songs and playlists for instant queue-building", false));
       const libSyncRow = document.createElement("div");
-      libSyncRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgba(255,255,255,0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+      libSyncRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
       const libSyncBtn = makeBtn("Sync Now");
       const libSyncMsg = document.createElement("span");
-      libSyncMsg.style.cssText = FF + "font-size:11px;color:rgba(255,255,255,0.4);flex:1;";
+      libSyncMsg.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);flex:1;";
       libSyncBtn.onclick = async () => {
         libSyncBtn.disabled = true;
         libSyncBtn.textContent = "Syncing\u2026";
@@ -14450,14 +14491,14 @@ ${ALL_SVG} { opacity:0 !important; }
       const closeBtn = document.createElement("button");
       closeBtn.id = "adam-settings-close";
       closeBtn.textContent = "\u2715";
-      closeBtn.style.cssText = FF + "background:rgba(30,30,32,0.85);border:0.5px solid rgba(255,255,255,0.13);border-radius:50%;width:26px;height:26px;cursor:pointer;color:rgba(255,255,255,0.6);font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;";
+      closeBtn.style.cssText = FF + "background:rgb(var(--adam-surface,30 30 32) / 0.85);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.13);border-radius:50%;width:26px;height:26px;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.6);font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;";
       closeBtn.onmouseenter = () => {
-        closeBtn.style.background = "rgba(255,255,255,0.14)";
+        closeBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.14)";
         closeBtn.style.color = "#fff";
       };
       closeBtn.onmouseleave = () => {
         closeBtn.style.background = "rgba(30,30,32,0.85)";
-        closeBtn.style.color = "rgba(255,255,255,0.6)";
+        closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.6)";
       };
       closeBtn.onclick = closeSettings;
       dlg.appendChild(closeBtn);
@@ -14465,7 +14506,7 @@ ${ALL_SVG} { opacity:0 !important; }
       titleBar.style.cssText = "display:flex;align-items:center;gap:10px;padding:4px 0 4px;margin-top:-26px;";
       const title = document.createElement("h1");
       title.textContent = "Adam Settings";
-      title.style.cssText = FF + "font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgba(255,255,255,0.95);";
+      title.style.cssText = FF + "font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgb(var(--adam-ink,255 255 255) / 0.95);";
       const savedBadge = document.createElement("span");
       savedBadge.style.cssText = FF + "font-size:10px;color:#30d158;opacity:0;transition:opacity 0.3s;flex-shrink:0;";
       savedBadge.textContent = "\u2713 Saved";
@@ -14643,8 +14684,8 @@ ${ALL_SVG} { opacity:0 !important; }
         `height:${sz}`,
         "border-radius:50%",
         "border:none",
-        "background:rgba(255,255,255,0.10)",
-        "color:rgba(255,255,255,0.55)",
+        "background:rgb(var(--adam-ink,255 255 255) / 0.10)",
+        "color:rgb(var(--adam-ink,255 255 255) / 0.55)",
         "cursor:pointer",
         "display:flex",
         "align-items:center",
@@ -14656,12 +14697,12 @@ ${ALL_SVG} { opacity:0 !important; }
         "z-index:200"
       ].join(";");
       btn.onmouseenter = () => {
-        btn.style.background = "rgba(255,255,255,0.20)";
-        btn.style.color = "rgba(255,255,255,0.9)";
+        btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.20)";
+        btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.9)";
       };
       btn.onmouseleave = () => {
-        btn.style.background = "rgba(255,255,255,0.10)";
-        btn.style.color = "rgba(255,255,255,0.55)";
+        btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.10)";
+        btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.55)";
       };
     }
     function _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn) {
