@@ -1,0 +1,538 @@
+//! The desktop screens of the community "Apple Music Redesign" Figma file (Home frame, 1280x784): a floating
+//! glass sidebar that collapses, a back/forward pill, the five-button menu pill, shelves of 160 px covers and a
+//! glass player pill. Sizes, colours and type come from the file's design context; data is the same pages the
+//! classic layout draws.
+
+use bad_apple_ampapi::pages::{Item, Section, SectionKind};
+use gpui::{
+    Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb, rgba, svg,
+};
+use std::time::Duration;
+
+use super::{App, State, art, loading, opens, song_row};
+use crate::load::{Loaded, Source};
+
+const WINDOW: u32 = 0x171717;
+
+fn white(a: f32) -> Rgba {
+    let mut c = rgba(0xffffffff);
+    c.a = a;
+    c
+}
+
+/// A glass surface: translucent grey, a hairline edge, a soft drop shadow.
+fn glass(radius: f32) -> Div {
+    div()
+        .rounded(px(radius))
+        .bg(rgba(0x30303099))
+        .border_1()
+        .border_color(rgba(0xffffff1a))
+        .shadow_md()
+}
+
+fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
+    svg()
+        .path(format!("icons/{name}.svg"))
+        .size(px(size))
+        .flex_none()
+        .text_color(colour)
+}
+
+/// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
+fn tile(loaded: &Loaded, item: &Item) -> Div {
+    let cover = div()
+        .relative()
+        .size(px(160.))
+        .flex_none()
+        .rounded(px(8.))
+        .overflow_hidden()
+        .bg(rgb(0x1d1d1f));
+    let cover = match art(loaded, item, false) {
+        Some(path) => cover.child(img(path).size(px(160.)).object_fit(ObjectFit::Cover)),
+        None => cover,
+    };
+    let cover = if item.play.is_some() {
+        cover.child(
+            div()
+                .absolute()
+                .left(px(8.))
+                .bottom(px(8.))
+                .size(px(30.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x000000a6))
+                .opacity(0.)
+                .group_hover("cover", |s| s.opacity(1.))
+                .child(icon("play", 14., rgb(0xffffff))),
+        )
+    } else {
+        cover
+    };
+    let mut words = div()
+        .flex()
+        .flex_col()
+        .w(px(160.))
+        .text_size(px(12.))
+        .line_height(px(16.));
+    words = words.child(
+        div()
+            .text_color(rgba(0xffffffe6))
+            .font_weight(FontWeight::MEDIUM)
+            .truncate()
+            .child(item.name.clone()),
+    );
+    if let Some(sub) = &item.subtitle {
+        words = words.child(
+            div()
+                .text_color(white(0.5))
+                .font_weight(FontWeight::MEDIUM)
+                .child(sub.clone()),
+        );
+    }
+    div()
+        .group("cover")
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(7.))
+        .child(cover)
+        .child(words)
+}
+
+fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
+    let mut block = div().flex().flex_col().gap(px(14.)).w_full();
+    if let Some(title) = &s.title {
+        let mut head = div().flex().items_center().gap(px(4.)).child(
+            div()
+                .text_size(px(18.))
+                .font_weight(FontWeight::BOLD)
+                .font_family("SF Pro")
+                .text_color(rgb(0xffffff))
+                .child(title.clone()),
+        );
+        if s.has_more {
+            head = head.child(icon("chev", 14., white(0.5)));
+        }
+        block = block.child(head);
+    }
+    match s.kind {
+        SectionKind::List => {
+            let mut col = div().flex().flex_col();
+            for (n, i) in s.items.iter().take(25).enumerate() {
+                col = col.child(song_row(loaded, n, i));
+            }
+            block.child(col)
+        }
+        SectionKind::Banner | SectionKind::Links => block,
+        _ => {
+            let mut row = div()
+                .id(("shelf", index))
+                .flex()
+                .flex_row()
+                .gap(px(26.))
+                .overflow_x_scroll()
+                .pr(px(36.));
+            for (n, i) in s.items.iter().take(30).enumerate() {
+                let t = tile(loaded, i);
+                row = row.child(match opens(i) {
+                    Some(target) => t
+                        .id(("tile", index * 1000 + n))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                        .into_any_element(),
+                    None => t.into_any_element(),
+                });
+            }
+            let _ = &app;
+            block.child(row)
+        }
+    }
+}
+
+impl App {
+    fn side_item(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        glyph: &'static str,
+        label: impl Into<SharedString>,
+        active: bool,
+        target: Source,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .w_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(12.))
+            .py(px(10.))
+            .rounded(px(30.))
+            .cursor_pointer()
+            .bg(if active { rgba(0x7676801f) } else { rgba(0x00000000) })
+            .hover(|s| s.bg(rgba(0x76768024)))
+            .child(div().w(px(22.)).flex().justify_center().child(icon(
+                glyph,
+                15.,
+                if active { rgba(0xffffffe6) } else { white(0.6) },
+            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(16.))
+                    .text_size(px(13.))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if active { rgba(0xffffffe6) } else { white(0.6) })
+                    .truncate()
+                    .child(label.into()),
+            )
+            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+    }
+
+    fn side_header(label: &'static str) -> Div {
+        div()
+            .w_full()
+            .flex()
+            .items_center()
+            .pl(px(10.))
+            .pr(px(4.))
+            .pt(px(17.))
+            .pb(px(8.))
+            .text_size(px(11.))
+            .line_height(px(14.))
+            .text_color(white(0.5))
+            .child(div().flex_1().font_weight(FontWeight::BOLD).child(label))
+            .child(div().font_weight(FontWeight::MEDIUM).child("Edit"))
+            .child(
+                div()
+                    .w(px(24.))
+                    .flex()
+                    .justify_center()
+                    .child(icon("chevdown", 11., white(0.25))),
+            )
+    }
+
+    /// The floating glass sidebar (197 wide, 18 radius) that the panel button folds away.
+    fn glass_sidebar(&self, cx: &mut Context<Self>) -> Div {
+        let s = &self.source;
+        let mut list = div()
+            .id("fig-nav")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .px(px(8.))
+            .py(px(10.))
+            .pt(px(40.))
+            .child(self.side_item(
+                "f-search",
+                "search",
+                "Search",
+                matches!(s, Source::Landing | Source::Search(_)),
+                Source::Landing,
+                cx,
+            ))
+            .child(self.side_item("f-home", "home", "Home", *s == Source::Home, Source::Home, cx))
+            .child(self.side_item(
+                "f-new",
+                "new",
+                "New",
+                matches!(s, Source::New | Source::Genres | Source::Genre(_)),
+                Source::New,
+                cx,
+            ))
+            .child(self.side_item("f-radio", "airplay", "Radio", false, Source::Charts, cx));
+        if self.signed_in {
+            list = list.child(Self::side_header("Library"));
+            for (i, (kind, glyph, label)) in [
+                ("recent", "pin", "Pins"),
+                ("recent", "recent", "Recently Added"),
+                ("songs", "songs", "Songs"),
+                ("artists", "artists", "Artists"),
+                ("albums", "albums", "Albums"),
+                ("music-videos", "videos", "Videos"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                list = list.child(self.side_item(
+                    ("f-lib", i),
+                    glyph,
+                    label,
+                    i > 0 && *s == Source::Library(kind),
+                    Source::Library(kind),
+                    cx,
+                ));
+            }
+            list = list.child(Self::side_header("Playlists")).child(self.side_item(
+                "f-allpl",
+                "playlist",
+                "All Playlists",
+                *s == Source::Library("playlists"),
+                Source::Library("playlists"),
+                cx,
+            ));
+            for (i, (id, name)) in self.playlists.iter().enumerate() {
+                let active = matches!(s, Source::Playlist(p, _) if p == id);
+                list = list.child(self.side_item(
+                    ("f-pl", i),
+                    "playlist",
+                    name.clone(),
+                    active,
+                    Source::Playlist(id.clone(), name.clone()),
+                    cx,
+                ));
+            }
+        }
+        glass(18.).w(px(197.)).h_full().child(list)
+    }
+
+    fn pill_button(
+        &self,
+        id: &'static str,
+        glyph: &'static str,
+        active: bool,
+        target: Source,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .w(px(60.))
+            .h(px(37.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .bg(if active { rgba(0x7676801f) } else { rgba(0x00000000) })
+            .hover(|s| s.bg(rgba(0x76768024)))
+            .child(icon(glyph, 16., if active { rgba(0xffffffe6) } else { white(0.5) }))
+            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+    }
+
+    fn top_bar(&self, cx: &mut Context<Self>) -> Div {
+        let s = &self.source;
+        let toggle = div()
+            .id("fig-toggle")
+            .size(px(32.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgba(0xffffff14)))
+            .child(icon("panel", 18., white(0.6)))
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.sidebar_open = !app.sidebar_open;
+                cx.notify();
+            }));
+        let nav = glass(40.)
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id("fig-back")
+                    .cursor_pointer()
+                    .child(icon(
+                        "left",
+                        13.,
+                        if self.trail.is_empty() { white(0.25) } else { white(0.6) },
+                    ))
+                    .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
+            )
+            .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
+            .child(icon("right", 13., white(0.25)));
+        let menu = glass(40.)
+            .h(px(46.))
+            .p(px(4.))
+            .flex()
+            .items_center()
+            .child(self.pill_button("m-home", "home", *s == Source::Home, Source::Home, cx))
+            .child(self.pill_button("m-hot", "flame", *s == Source::Charts, Source::Charts, cx))
+            .child(self.pill_button("m-for", "sparkle", *s == Source::History, Source::History, cx))
+            .child(self.pill_button(
+                "m-lib",
+                "new",
+                matches!(s, Source::Library(_)),
+                Source::Library("albums"),
+                cx,
+            ))
+            .child(self.pill_button(
+                "m-search",
+                "search",
+                matches!(s, Source::Landing | Source::Search(_)),
+                Source::Landing,
+                cx,
+            ));
+        div()
+            .relative()
+            .h(px(62.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(14.))
+            .gap(px(12.))
+            .child(toggle)
+            .child(nav)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(8.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(menu),
+            )
+    }
+
+    /// The glass player pill at the bottom: cover, title, progress, transport, extras.
+    fn glass_player(&self) -> Div {
+        let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
+        let transport = div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .child(btn("shuffle", 15.))
+            .child(btn("prev", 16.))
+            .child(btn("play", 20.))
+            .child(btn("next", 16.))
+            .child(btn("repeat", 15.));
+        let track = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .child(div().size(px(24.)).flex_none().rounded(px(4.)).bg(rgba(0xffffff1f)))
+            .child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgba(0xffffffe6))
+                            .child("Not playing"),
+                    )
+                    .child(div().h(px(3.)).rounded_full().bg(white(0.2))),
+            );
+        let extras = div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .child(icon("dots", 14., white(0.6)))
+            .child(icon("star", 15., white(0.6)))
+            .child(icon("airplay", 15., white(0.6)))
+            .child(icon("volume", 15., white(0.6)))
+            .child(icon("lyrics", 15., white(0.6)))
+            .child(icon("queue", 15., white(0.6)));
+        div()
+            .absolute()
+            .bottom(px(10.))
+            .left_0()
+            .right_0()
+            .flex()
+            .justify_center()
+            .child(
+                glass(30.)
+                    .w(px(592.))
+                    .h(px(48.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .gap(px(18.))
+                    .child(track)
+                    .child(transport)
+                    .child(extras),
+            )
+    }
+
+    pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let mut page = div()
+            .id("fig-page")
+            .flex()
+            .flex_col()
+            .size_full()
+            .overflow_y_scroll()
+            .px(px(36.))
+            .pb(px(90.));
+        match &self.state {
+            State::Loading => page = page.child(loading()),
+            State::Failed(e) => page = page.child(div().pt(px(24.)).text_color(rgb(0xfc3c44)).child(e.clone())),
+            State::Ready(l) => {
+                let l = l.clone();
+                let searching = matches!(
+                    self.source,
+                    Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
+                );
+                let mut content = div().flex().flex_col().gap(px(26.));
+                if searching {
+                    content = content.child(self.search_bar(window, cx));
+                    content = content.children(
+                        matches!(self.source, Source::Landing)
+                            .then(|| self.recent_block(cx))
+                            .flatten(),
+                    );
+                } else if !matches!(self.source, Source::Home) {
+                    content = content.child(
+                        div()
+                            .text_size(px(28.))
+                            .font_weight(FontWeight::BOLD)
+                            .font_family("SF Pro")
+                            .text_color(rgb(0xffffff))
+                            .child(l.page.title.clone()),
+                    );
+                }
+                for (i, s) in l.page.sections.iter().enumerate() {
+                    content = content.child(shelf(self, &l, i, s, cx));
+                }
+                page = page.child(content.with_animation(
+                    ("fig-fade", self.generation),
+                    Animation::new(Duration::from_millis(260)),
+                    |el, v| el.opacity(v),
+                ));
+            }
+        }
+        let main = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(self.top_bar(cx))
+            .child(div().flex_1().min_h_0().child(page))
+            .child(self.glass_player());
+        let mut root = div()
+            .flex()
+            .flex_row()
+            .size_full()
+            .bg(rgb(WINDOW))
+            .font_family("SF Pro")
+            .text_size(px(13.))
+            .text_color(rgb(0xffffff));
+        if self.sidebar_open {
+            root = root.child(
+                div()
+                    .h_full()
+                    .flex_none()
+                    .p(px(8.))
+                    .pr(px(0.))
+                    .child(self.glass_sidebar(cx)),
+            );
+        }
+        root.child(main)
+    }
+}

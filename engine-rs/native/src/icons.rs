@@ -66,6 +66,21 @@ fn source(name: &str) -> Option<String> {
         "mini" => icon(
             r#"<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><rect x="12" y="11" width="6.5" height="5" rx="1"/>"#,
         ),
+        "flame" => icon(
+            r#"<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 .3 1.2 1 1.8 1.8 2C11 8.5 11 5.5 12 3z"/>"#,
+        ),
+        "sparkle" => icon(
+            r#"<path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z"/><path d="M18.5 17v3M17 18.5h3"/>"#,
+        ),
+        "panel" => icon(r#"<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.5 5v14"/>"#),
+        "dots" => solid(
+            r#"<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>"#,
+        ),
+        "airplay" => icon(
+            r#"<path d="M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/><path d="M12 14l4.5 6h-9z"/>"#,
+        ),
+        "pin" => icon(r#"<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>"#),
+        "chevdown" => icon(r#"<path d="M6 9.5l6 6 6-6"/>"#),
         _ => return None,
     })
 }

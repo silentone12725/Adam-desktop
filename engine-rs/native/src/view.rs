@@ -11,6 +11,8 @@ use gpui::{
     Window, div, img, pulsating_between, px, rgb, rgba, svg,
 };
 
+mod figma;
+
 use crate::load::{self, Loaded, Source};
 
 const BLACK: u32 = 0x000000;
@@ -47,6 +49,9 @@ pub struct App {
     /// Search the user's library rather than the catalog.
     library_scope: bool,
     recent: Vec<Recent>,
+    /// Draw the Figma redesign (default) rather than the web-player layout (`--classic`).
+    redesign: bool,
+    sidebar_open: bool,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -82,6 +87,8 @@ impl App {
             generation: 0,
             library_scope: false,
             recent: Vec::new(),
+            redesign: !std::env::args().any(|a| a == "--classic"),
+            sidebar_open: true,
         };
         app.fetch(source, cx);
         if signed_in {
@@ -983,6 +990,9 @@ fn loading() -> impl IntoElement {
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.redesign {
+            return self.render_figma(window, cx).into_any_element();
+        }
         let searching = matches!(
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
@@ -1064,5 +1074,6 @@ impl Render for App {
                     .child(page)
                     .child(self.player_bar()),
             )
+            .into_any_element()
     }
 }
