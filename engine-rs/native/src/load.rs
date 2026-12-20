@@ -32,6 +32,8 @@ pub enum Source {
     /// One of the user's library lists: `recent`, `albums`, `artists`, `songs`, `playlists`, `music-videos`.
     Library(&'static str),
     History,
+    /// One of the user's library playlists: its id and name.
+    Playlist(String, String),
 }
 
 impl Source {
@@ -54,30 +56,11 @@ impl Source {
         }
     }
 
-    /// The main tabs: label, what it opens, and whether it needs a signed-in user.
-    pub fn tabs() -> [(&'static str, Source, bool); 7] {
-        [
-            ("Home", Source::Home, true),
-            ("New", Source::New, false),
-            ("Charts", Source::Charts, false),
-            ("Genres", Source::Genres, false),
-            ("Browse", Source::Landing, false),
-            ("Library", Source::Library("recent"), true),
-            ("History", Source::History, true),
-        ]
-    }
-
-    /// Whether `self` belongs under the main tab `tab`.
-    pub fn is_under(&self, tab: &Source) -> bool {
-        match (self, tab) {
-            (Source::Library(_), Source::Library(_)) => true,
-            (Source::Genre(_), Source::Genres) => true,
-            (a, b) => a == b,
-        }
-    }
-
     pub fn needs_user(&self) -> bool {
-        matches!(self, Source::Home | Source::Library(_) | Source::History)
+        matches!(
+            self,
+            Source::Home | Source::Library(_) | Source::History | Source::Playlist(..)
+        )
     }
 }
 
@@ -280,6 +263,30 @@ pub fn load(source: &Source) -> Result<Loaded> {
                 )?,
             )
         }
+        Source::Playlist(id, name) => {
+            anyhow::ensure!(
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+                "bad playlist id"
+            );
+            pages::list_page(
+                "library.playlist",
+                name,
+                SectionKind::List,
+                &get(
+                    &format!("/v1/me/library/playlists/{id}/tracks"),
+                    &[
+                        ("platform", "web"),
+                        ("l", LANG),
+                        ("limit", "100"),
+                        ("include", "catalog"),
+                    ],
+                    true,
+                )?,
+            )
+        }
         Source::History => {
             let q = [("l", LANG), ("limit", "10"), ("platform", "web")];
             let mut sections = Vec::new();
@@ -359,4 +366,45 @@ fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Pa
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(tmp, file)?;
     Ok(())
+}
+
+/// The names of the user's library playlists (id, name), for the sidebar. Empty when signed out or on any failure.
+pub fn playlists() -> Vec<(String, String)> {
+    let Some(user) = session() else { return Vec::new() };
+    let api = Api::default();
+    let ctx = Context::background();
+    let Ok(body) = api.get_raw(
+        &ctx,
+        "/v1/me/library/playlists",
+        &[("limit", "100"), ("l", LANG), ("platform", "web")],
+        "",
+        &user.token,
+    ) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+        return Vec::new();
+    };
+    v["data"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| {
+                    Some((
+                        p["id"].as_str()?.to_owned(),
+                        p["attributes"]["name"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The name shown for the account chip.
+pub fn account_name() -> String {
+    let user = std::env::var("USER").unwrap_or_default();
+    let mut c = user.chars();
+    c.next()
+        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+        .unwrap_or_else(|| "Account".into())
 }

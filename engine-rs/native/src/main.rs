@@ -3,6 +3,7 @@
 //! `adam-native [new|charts|genres|landing|search <term>]`. The public pages need no sign-in; they are fetched in
 //! process with Apple's web developer token, exactly as the engine's `/api/v1/pages/*` routes do.
 
+mod icons;
 mod load;
 mod view;
 
@@ -18,8 +19,8 @@ fn main() {
         .init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start = load::Source::from_args(&args);
-    application().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(1180.), px(780.)), cx);
+    application().with_assets(icons::Assets).run(move |cx: &mut App| {
+        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
