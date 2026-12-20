@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::{Context as _, Result};
 use bad_apple_ampapi::Api;
 use bad_apple_ampapi::pages::{self, Page, SectionKind};
 use bad_apple_core::context::Context;
 use bad_apple_http::{Client, HttpGet};
-use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 const SF: &str = "us";
@@ -725,7 +725,19 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
     std::fs::create_dir_all(&dir).ok()?;
     let out = dir.join("%03d.jpg");
     let status = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "quiet", "-err_detect", "ignore_err", "-t", "26", "-i", url, "-an", "-vf"])
+        .args([
+            "-y",
+            "-loglevel",
+            "quiet",
+            "-err_detect",
+            "ignore_err",
+            "-t",
+            "26",
+            "-i",
+            url,
+            "-an",
+            "-vf",
+        ])
         .arg(if square {
             "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320"
         } else {
