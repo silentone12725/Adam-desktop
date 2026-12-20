@@ -176,9 +176,12 @@ fn tile_sized(
                             .truncate()
                             .child(item.name.clone()),
                     )
-                    .children(item.description.clone().or(item.subtitle.clone()).map(|t| {
-                        div().h(px(16.)).overflow_hidden().text_color(white(0.7)).child(t)
-                    })),
+                    .children(
+                        item.description
+                            .clone()
+                            .or(item.subtitle.clone())
+                            .map(|t| div().h(px(16.)).overflow_hidden().text_color(white(0.7)).child(t)),
+                    ),
             )
             .child(
                 div()
@@ -191,7 +194,12 @@ fn tile_sized(
                     .bg(rgba(0x00000099))
                     .child(icon("play", 14., rgb(0xffffff))),
             );
-        return div().group("cover").flex().flex_col().flex_none().child(cover.child(chin));
+        return div()
+            .group("cover")
+            .flex()
+            .flex_col()
+            .flex_none()
+            .child(cover.child(chin));
     }
     div()
         .group("cover")

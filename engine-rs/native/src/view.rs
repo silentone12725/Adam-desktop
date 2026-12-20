@@ -946,6 +946,13 @@ fn opens(item: &Item) -> Option<Source> {
         "albums" => Some(Source::Album(item.id.clone())),
         "library-albums" => item.catalog_id.clone().map(Source::Album),
         "artists" => Some(Source::Artist(item.id.clone())),
+        "library-artists" => item.catalog_id.clone().map(Source::Artist),
+        // A song opens the album it is on.
+        "songs" | "library-songs" => item.catalog_id.clone().map(Source::Album),
+        // Stations have no page of their own here: open what the name finds.
+        "stations" | "apple-curators" | "curators" | "music-videos" | "library-music-videos" => {
+            Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
+        }
         // A hero card on the New page links to the page of what it features.
         "editorial-elements" => {
             let url = item.url.as_deref()?;
