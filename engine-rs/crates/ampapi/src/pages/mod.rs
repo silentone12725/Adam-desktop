@@ -358,11 +358,14 @@ fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, out:
     if depth > MAX_NEST {
         return;
     }
-    for entry in arr(rec, &["relationships", "contents", "data"]) {
-        let entry = res.resolve(entry).unwrap_or(entry);
+    for raw in arr(rec, &["relationships", "contents", "data"]) {
+        let entry = res.resolve(raw).unwrap_or(raw);
         if entry.get("type").and_then(Value::as_str) == Some("personal-recommendation") {
             recommendation_items(entry, res, depth + 1, out);
-        } else if let Some(i) = item(entry) {
+        } else if let Some(mut i) = item(entry) {
+            // "Made for You", "We Recommend", "New Release": the line over a Top Picks card.
+            i.badge = owned(raw, &["meta", "reason", "stringForDisplay"])
+                .or_else(|| owned(entry, &["meta", "reason", "stringForDisplay"]));
             out.push(i);
         }
     }

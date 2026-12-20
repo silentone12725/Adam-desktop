@@ -134,6 +134,65 @@ fn tile_sized(
                 .child(sub.clone()),
         );
     }
+    if tall {
+        // A Top Picks card: the words sit in a dark chin over the picture's foot, with a play button.
+        let chin = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .px(px(12.))
+            .pb(px(12.))
+            .pt(px(44.))
+            .flex()
+            .items_end()
+            .gap(px(8.))
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(rgba(0x00000000), 0.),
+                linear_color_stop(rgba(0x000000b8), 1.),
+            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .children(item.badge.clone().map(|b| {
+                        div()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(white(0.7))
+                            .child(b.to_uppercase())
+                    }))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .line_height(px(19.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(white(0.95))
+                            .truncate()
+                            .child(item.name.clone()),
+                    )
+                    .children(item.description.clone().or(item.subtitle.clone()).map(|t| {
+                        div().h(px(16.)).overflow_hidden().text_color(white(0.7)).child(t)
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(30.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgba(0x00000099))
+                    .child(icon("play", 14., rgb(0xffffff))),
+            );
+        return div().group("cover").flex().flex_col().flex_none().child(cover.child(chin));
+    }
     div()
         .group("cover")
         .flex()
