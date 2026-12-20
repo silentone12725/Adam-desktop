@@ -8,6 +8,7 @@ use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb, rgba, svg,
 };
+use gpui::{ClipboardItem, MouseButton};
 use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
 
@@ -820,7 +821,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                             let at = app.frame % f.len();
                             (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                         });
-                        let t = tile_sized(loaded, i, 240., 320., true, frame);
+                        let t = menu_on(tile_sized(loaded, i, 240., 320., true, frame), i, cx);
                         row = row.child(match opens(i) {
                             Some(target) => t
                                 .id(("tall", index * 1000 + n))
@@ -873,7 +874,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = tile_w(loaded, i, frame, cw);
+                let t = menu_on(tile_w(loaded, i, frame, cw), i, cx);
                 grid = grid.child(match opens(i) {
                     Some(target) => t
                         .id(("gtile", index * 1000 + n))
@@ -912,7 +913,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = tile(loaded, i, frame);
+                let t = menu_on(tile(loaded, i, frame), i, cx);
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("tile", index * 1000 + n))
@@ -1450,7 +1451,7 @@ impl App {
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
                         for (n, i) in t.items.iter().enumerate() {
-                            list = list.child(table_row(&l, i, n % 2 == 0, cols));
+                            list = list.child(menu_on(table_row(&l, i, n % 2 == 0, cols), i, cx));
                         }
                     }
                     page = page.child(list.with_animation(
@@ -1545,7 +1546,231 @@ impl App {
                     .child(self.glass_sidebar(cx)),
             );
         }
-        root.child(main)
+        let root = root.relative().child(main);
+        match self.menu_layer(cx) {
+            Some(m) => root.child(m),
+            None => root,
+        }
+    }
+}
+
+/// Right-click opens the context menu for `item` at the pointer.
+fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> T {
+    let item = item.clone();
+    el.on_mouse_down(
+        MouseButton::Right,
+        cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
+            app.menu = Some((e.position, item.clone()));
+            app.menu_sub = false;
+            cx.notify();
+        }),
+    )
+}
+
+impl App {
+    /// The nested "Add to Playlist" menu: New Playlist, Recents (3), then every playlist.
+    fn playlist_menu(&self, flip: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut m = div()
+            .id("menu-sub")
+            .absolute()
+            .top(px(-6.))
+            .w(px(224.))
+            .max_h(px(350.))
+            .overflow_y_scroll()
+            .p(px(5.))
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .bg(rgba(0x242426f8))
+            .border_1()
+            .border_color(rgba(0xffffff26))
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(rgba(0xffffffee));
+        m = if flip { m.right(px(228.)) } else { m.left(px(228.)) };
+        let entry = |label: String, n: usize, glyph: Option<&'static str>, cx: &mut Context<Self>| {
+            let mut r = div()
+                .id(("pl", n))
+                .h(px(26.))
+                .px(px(10.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0xfc3c44)).text_color(rgb(0xffffff)))
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.menu = None;
+                    app.menu_sub = false;
+                    cx.notify();
+                }))
+                .child(div().truncate().child(label));
+            if let Some(g) = glyph {
+                r = r.child(icon(g, 14., white(0.85)));
+            }
+            r
+        };
+        let head = |t: &'static str| {
+            div()
+                .px(px(10.))
+                .pt(px(6.))
+                .pb(px(2.))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(white(0.5))
+                .child(t)
+        };
+        let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
+        m = m
+            .child(head("Add to Playlist"))
+            .child(entry("New Playlist".into(), 0, Some("plus"), cx))
+            .child(rule());
+        if !self.playlists.is_empty() {
+            m = m.child(head("Recents"));
+            for (i, (_, name)) in self.playlists.iter().take(3).enumerate() {
+                m = m.child(entry(name.clone(), 1 + i, None, cx));
+            }
+            m = m.child(rule()).child(head("All playlists"));
+            for (i, (_, name)) in self.playlists.iter().enumerate() {
+                m = m.child(entry(name.clone(), 10 + i, None, cx));
+            }
+        }
+        m
+    }
+
+    /// The open context menu (macOS look, the web player's entries), over a click-away layer.
+    fn menu_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let (at, item) = self.menu.clone()?;
+        let x = f32::from(at.x).min(self.view_w - 236.).max(4.);
+        let mut list = div()
+            .absolute()
+            .left(px(x))
+            .top(at.y)
+            .w(px(224.))
+            .p(px(5.))
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .bg(rgba(0x242426f0))
+            .border_1()
+            .border_color(rgba(0xffffff26))
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(rgba(0xffffffee));
+        let row = |label: &'static str, glyph: Option<&'static str>, n: usize| {
+            let mut r = div()
+                .id(("menu", n))
+                .h(px(26.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0xfc3c44)).text_color(rgb(0xffffff)))
+                .child(label);
+            if let Some(g) = glyph {
+                r = r.child(icon(g, 14., white(0.85)));
+            }
+            r
+        };
+        let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
+        let open = opens(&item);
+        let library = item.id.starts_with("l.") || item.id.starts_with("i.") || item.id.starts_with("p.");
+        if let Some(target) = open {
+            list = list.child(row("Open", None, 0).on_click(cx.listener(move |app, _, _, cx| {
+                app.menu = None;
+                app.open(target.clone(), cx);
+            })));
+            list = list.child(rule());
+        }
+        // Entries that need the player or the library API close the menu for now.
+        let idle = |label: &'static str, glyph: Option<&'static str>, n: usize, cx: &mut Context<Self>| {
+            row(label, glyph, n)
+                .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                    if *on && app.menu_sub {
+                        app.menu_sub = false;
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.menu = None;
+                    cx.notify();
+                }))
+        };
+        let kind = if item.kind.contains("album") {
+            "Album"
+        } else if item.kind.contains("playlist") {
+            "Playlist"
+        } else {
+            ""
+        };
+        if library && !kind.is_empty() {
+            list = list.child(idle(
+                if kind == "Album" { "Pin Album" } else { "Pin Playlist" },
+                None,
+                10,
+                cx,
+            ));
+            list = list.child(idle("Delete from Library", None, 11, cx));
+            list = list.child(rule());
+        }
+        let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
+        if addable {
+            let flip = x + 224. * 2. + 8. > self.view_w;
+            let mut add = row("Add to Playlist", Some("right"), 12)
+                .relative()
+                .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                    if *on && !app.menu_sub {
+                        app.menu_sub = true;
+                        cx.notify();
+                    }
+                }))
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.menu_sub = !app.menu_sub;
+                    cx.notify();
+                }));
+            if self.menu_sub {
+                add = add.child(self.playlist_menu(flip, cx));
+            }
+            list = list.child(add).child(rule());
+        }
+        list = list.child(idle("Play Next", None, 13, cx));
+        list = list.child(idle("Play Last", None, 14, cx));
+        list = list.child(rule());
+        list = list.child(idle("Favourite", Some("star"), 15, cx));
+        list = list.child(idle("Suggest Less", None, 16, cx));
+        list = list.child(rule());
+        if let Some(u) = item.url.clone() {
+            list = list.child(row("Copy Link", None, 1).on_click(cx.listener(move |app, _, _, cx| {
+                app.menu = None;
+                cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
+                cx.notify();
+            })));
+        }
+        list = list.child(idle("Download", Some("download"), 17, cx));
+        Some(
+            div()
+                .id("menu-away")
+                .absolute()
+                .size_full()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|app, _, _, cx| {
+                        app.menu = None;
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|app, _, _, cx| {
+                        app.menu = None;
+                        cx.notify();
+                    }),
+                )
+                .child(list),
+        )
     }
 }
 
@@ -1669,7 +1894,7 @@ impl App {
                 let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                 list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
-                    list = list.child(table_row(l, i, n % 2 == 0, cols));
+                    list = list.child(menu_on(table_row(l, i, n % 2 == 0, cols), i, cx));
                 }
             } else {
                 for (n, i) in t.items.iter().enumerate() {

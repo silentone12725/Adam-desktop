@@ -67,6 +67,10 @@ pub struct App {
     live: bool,
     /// Counts keystrokes, so only the last one of a burst searches.
     typing: usize,
+    /// The context menu: where it was opened and for which item.
+    menu: Option<(gpui::Point<gpui::Pixels>, Item)>,
+    /// The "Add to Playlist" submenu is open.
+    menu_sub: bool,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -113,6 +117,8 @@ impl App {
             pages: Vec::new(),
             live: false,
             typing: 0,
+            menu: None,
+            menu_sub: false,
         };
         app.fetch(source, cx);
         if signed_in {
