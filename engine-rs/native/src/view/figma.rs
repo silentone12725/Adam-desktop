@@ -534,18 +534,42 @@ fn top_song(loaded: &Loaded, item: &Item) -> Div {
         .child(icon("dots", 14., white(0.6)))
 }
 
-/// A hero card of the New page: small caps badge, the headline, then the wide picture.
+/// A hero card of the New page: the badge in small caps, the title, the byline, then the wide picture with the
+/// editorial blurb over its foot.
 fn hero_card(loaded: &Loaded, item: &Item) -> Div {
-    let pic = div()
+    let mut pic = div()
+        .relative()
         .w(px(475.))
         .h(px(273.))
         .rounded(px(10.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    let pic = match art(loaded, item, item.kind != "editorial-elements") {
-        Some(p) => pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover)),
-        None => pic,
-    };
+    if let Some(p) = art(loaded, item, item.kind != "editorial-elements") {
+        pic = pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover));
+    }
+    if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
+        pic = pic.child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .px(px(14.))
+                .pb(px(12.))
+                .pt(px(30.))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(0x00000000), 0.),
+                    linear_color_stop(rgba(0x000000b3), 1.),
+                ))
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .text_color(rgba(0xffffffe6))
+                .max_h(px(70.))
+                .overflow_hidden()
+                .child(text.clone()),
+        );
+    }
     div()
         .w(px(475.))
         .flex_none()
@@ -554,19 +578,34 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
         .gap(px(6.))
         .child(
             div()
-                .text_size(px(11.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(white(0.5))
-                .child(item.subtitle.clone().unwrap_or_default().to_uppercase()),
-        )
-        .child(
-            div()
-                .h(px(36.))
+                .h(px(66.))
                 .overflow_hidden()
-                .text_size(px(15.))
-                .line_height(px(18.))
-                .text_color(rgba(0xffffffe6))
-                .child(item.name.clone()),
+                .flex()
+                .flex_col()
+                .justify_end()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(white(0.5))
+                        .child(item.badge.clone().unwrap_or_default().to_uppercase()),
+                )
+                .child(
+                    div()
+                        .text_size(px(15.))
+                        .line_height(px(19.))
+                        .text_color(rgba(0xffffffe6))
+                        .truncate()
+                        .child(item.name.clone()),
+                )
+                .children(item.subtitle.clone().map(|t| {
+                    div()
+                        .text_size(px(15.))
+                        .line_height(px(19.))
+                        .text_color(white(0.5))
+                        .truncate()
+                        .child(t)
+                })),
         )
         .child(pic)
 }

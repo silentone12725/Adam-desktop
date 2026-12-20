@@ -439,16 +439,31 @@ pub fn load(source: &Source) -> Result<Loaded> {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
                 "bad playlist id"
             );
-            let q = [
-                ("platform", "web"),
-                ("l", LANG),
-                ("limit", "100"),
-                ("include", "catalog"),
-            ];
-            pages::playlist_page(
-                &get(&format!("/v1/me/library/playlists/{id}"), &[("l", LANG)], true)?,
-                &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
-            )
+            if id.starts_with("pl.") {
+                // Apple's own (catalog) playlist: one answer holds the playlist and its tracks.
+                let body = get(
+                    &format!("/v1/catalog/{sf}/playlists/{id}"),
+                    &[
+                        ("include", "tracks"),
+                        ("l", LANG),
+                        ("extend", "plainEditorialNotes,editorialArtwork"),
+                    ],
+                    false,
+                )?;
+                let tracks = body["data"][0]["relationships"]["tracks"].clone();
+                pages::playlist_page(&body, &tracks)
+            } else {
+                let q = [
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("limit", "100"),
+                    ("include", "catalog"),
+                ];
+                pages::playlist_page(
+                    &get(&format!("/v1/me/library/playlists/{id}"), &[("l", LANG)], true)?,
+                    &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
+                )
+            }
         }
         Source::History => {
             let q = [("l", LANG), ("limit", "10"), ("platform", "web")];

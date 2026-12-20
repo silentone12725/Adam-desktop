@@ -32,6 +32,12 @@ pub struct Item {
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub artwork: Option<Artwork>,
+    /// The small caps line above a card on the New page ("NEW ALBUM", "UPDATED PLAYLIST").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    /// A short editorial description, when Apple sends one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// The portrait picture Apple draws on "Top Picks" style shelves (the still of the animated tall card).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tall_artwork: Option<Artwork>,
@@ -199,7 +205,8 @@ fn artwork(v: &Value) -> Option<Artwork> {
 }
 
 /// The wide pictures Apple attaches to editorial items, best first.
-const HERO_ART: [&str; 5] = [
+const HERO_ART: [&str; 6] = [
+    "subscriptionHero",
     "superHeroWide",
     "bannerUber",
     "storeFlowcase",
@@ -261,7 +268,12 @@ fn item(res: &Value) -> Option<Item> {
     let motion = ["motionTallVideo3x4", "motionDetailTall"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
+    let description = owned(attrs, &["plainEditorialNotes", "short"])
+        .or_else(|| owned(attrs, &["editorialNotes", "short"]))
+        .map(|t| strip_tags(&t));
     Some(Item {
+        badge: None,
+        description,
         motion,
         tall_artwork,
         album: owned(attrs, &["albumName"]),
@@ -446,7 +458,7 @@ fn hero_card(el: &Value) -> Option<Item> {
         id: str_at(el, &["id"])?.to_owned(),
         kind: "editorial-elements".to_owned(),
         name,
-        subtitle: owned(attrs, &["designBadge"]),
+        badge: owned(attrs, &["designBadge"]),
         artwork: Some(art),
         url: owned(attrs, &["link", "url"]),
         ..Item::default()
@@ -473,7 +485,11 @@ pub fn browse_page(title: &str, body: &Value) -> Page {
             if let Some(card) = hero_card(child) {
                 items.push(card);
             } else {
-                items.extend(items_of(arr(child, &["relationships", "contents", "data"]), &res));
+                let badge = owned(child, &["attributes", "designBadge"]);
+                for mut it in items_of(arr(child, &["relationships", "contents", "data"]), &res) {
+                    it.badge = badge.clone();
+                    items.push(it);
+                }
             }
         }
         if items.is_empty() {

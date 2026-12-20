@@ -942,7 +942,9 @@ fn opens(item: &Item) -> Option<Source> {
     match item.kind.as_str() {
         "genres" => Some(Source::Genre(item.id.clone())),
         "library-playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
+        "playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "albums" => Some(Source::Album(item.id.clone())),
+        "library-albums" => item.catalog_id.clone().map(Source::Album),
         "artists" => Some(Source::Artist(item.id.clone())),
         _ => None,
     }
