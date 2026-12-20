@@ -81,6 +81,12 @@ fn source(name: &str) -> Option<String> {
         ),
         "pin" => icon(r#"<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>"#),
         "chevdown" => icon(r#"<path d="M6 9.5l6 6 6-6"/>"#),
+        "sort" => icon(r#"<path d="M8 19V5M4.5 8.5L8 5l3.5 3.5M16 5v14M12.5 15.5L16 19l3.5-3.5"/>"#),
+        "filter" => icon(r#"<path d="M4 8h16M7 12h10M10 16h4"/>"#),
+        "list" => icon(
+            r#"<circle cx="5" cy="7" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><path d="M9 7h11M9 12h11M9 17h11"/>"#,
+        ),
+        "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
         _ => return None,
     })
 }

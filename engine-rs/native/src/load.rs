@@ -53,6 +53,7 @@ impl Source {
             Some("landing") => Source::Landing,
             Some("history") => Source::History,
             Some("library-home") => Source::LibraryHome,
+            Some("playlist") => Source::Playlist(args.get(1).cloned().unwrap_or_default(), String::new()),
             Some("album") => Source::Album(args.get(1).cloned().unwrap_or_default()),
             Some("artist") => Source::Artist(args.get(1).cloned().unwrap_or_default()),
             Some("library") => Source::Library(
@@ -351,7 +352,7 @@ pub fn load(source: &Source) -> Result<Loaded> {
                 )?,
             )
         }
-        Source::Playlist(id, name) => {
+        Source::Playlist(id, _) => {
             anyhow::ensure!(
                 !id.is_empty()
                     && id
@@ -359,20 +360,15 @@ pub fn load(source: &Source) -> Result<Loaded> {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
                 "bad playlist id"
             );
-            pages::list_page(
-                "library.playlist",
-                name,
-                SectionKind::List,
-                &get(
-                    &format!("/v1/me/library/playlists/{id}/tracks"),
-                    &[
-                        ("platform", "web"),
-                        ("l", LANG),
-                        ("limit", "100"),
-                        ("include", "catalog"),
-                    ],
-                    true,
-                )?,
+            let q = [
+                ("platform", "web"),
+                ("l", LANG),
+                ("limit", "100"),
+                ("include", "catalog"),
+            ];
+            pages::playlist_page(
+                &get(&format!("/v1/me/library/playlists/{id}"), &[("l", LANG)], true)?,
+                &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
             )
         }
         Source::History => {

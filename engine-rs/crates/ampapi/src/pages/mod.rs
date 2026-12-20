@@ -49,6 +49,13 @@ pub struct Item {
     /// This engine's route for the item's own page (albums, playlists and artists).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// For a song: its album, first genre (other than "Music") and release year, for table views.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub album: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genre: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -226,7 +233,18 @@ fn item(res: &Value) -> Option<Item> {
             .unwrap_or(&id),
     )
     .filter(|_| !kind.starts_with("library-"));
+    let genre = arr(attrs, &["genreNames"])
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|g| *g != "Music")
+        .map(str::to_owned);
+    let year = owned(attrs, &["releaseDate"])
+        .map(|r| r.chars().take(4).collect::<String>())
+        .filter(|y| !y.is_empty());
     Some(Item {
+        album: owned(attrs, &["albumName"]),
+        genre,
+        year,
         explicit: str_at(attrs, &["contentRating"]) == Some("explicit"),
         duration_ms: attrs.get("durationInMillis").and_then(Value::as_i64),
         play: attrs.get("playParams").cloned(),
@@ -620,6 +638,44 @@ pub fn album_page(body: &Value) -> Page {
         sections.push(section("tracks", SectionKind::List, None, tracks));
     }
     Page::new("album", &name, sections)
+}
+
+/// A playlist's page: a `head` section (the playlist; its facts in `subtitle`, its description in `display`) and its
+/// `tracks`. `head` is `/v1/me/library/playlists/{id}`, `tracks` its `/tracks`.
+pub fn playlist_page(head: &Value, tracks: &Value) -> Page {
+    let d = &head["data"][0];
+    let attrs = &d["attributes"];
+    let items = items_of(arr(tracks, &["data"]), &Resources::of(tracks));
+    let minutes = items.iter().filter_map(|t| t.duration_ms).sum::<i64>() / 60_000;
+    let name = owned(attrs, &["name"]).unwrap_or_default();
+    let mut facts: Vec<String> = Vec::new();
+    if let Some(when) = owned(attrs, &["lastModifiedDate"]).or_else(|| owned(attrs, &["dateAdded"])) {
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let month = when
+            .get(5..7)
+            .and_then(|m| m.parse::<usize>().ok())
+            .filter(|m| (1..=12).contains(m));
+        if let (Some(m), Some(y)) = (month, when.get(..4)) {
+            facts.push(format!("Last Updated {} {}", MONTHS[m - 1], y));
+        }
+    }
+    facts.push(format!("{} Songs, {} minutes", items.len(), minutes));
+    let mut sections = Vec::new();
+    if let Some(mut h) = item(d) {
+        if h.name.is_empty() {
+            h.name = name.clone();
+        }
+        let mut sec = section("head", SectionKind::Banner, None, vec![h]);
+        sec.subtitle = Some(facts.join(" \u{2022} "));
+        sec.display = owned(attrs, &["description", "standard"]);
+        sections.push(sec);
+    }
+    if !items.is_empty() {
+        sections.push(section("tracks", SectionKind::List, None, items));
+    }
+    Page::new("playlist", &name, sections)
 }
 
 /// The text of an editorial note without its HTML tags.

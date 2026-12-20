@@ -281,6 +281,102 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
         ))
 }
 
+const COLS: [(&str, f32); 5] = [
+    ("Time", 62.),
+    ("Artist name", 140.),
+    ("Album name", 192.),
+    ("Genre", 139.),
+    ("Year", 70.),
+];
+
+/// The header of the song table: Song Name, Time, Artist name, Album name, Genre, Year.
+fn table_head() -> Div {
+    let mut row = div()
+        .h(px(52.))
+        .w_full()
+        .flex()
+        .items_center()
+        .px(px(4.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(white(0.6))
+        .child(div().w(px(290.)).flex_none().pl(px(44.)).child("Song Name"));
+    for (name, w) in COLS {
+        row = row.child(div().w(px(w)).flex_none().child(name));
+    }
+    row
+}
+
+/// A song as a table row: cover and title, time, artist, album, genre, year, then download / star / dots.
+fn table_row(loaded: &Loaded, item: &Item, shaded: bool) -> Div {
+    let thumb = div()
+        .size(px(34.))
+        .flex_none()
+        .rounded(px(4.))
+        .overflow_hidden()
+        .bg(rgb(0x2a2a2c));
+    let thumb = match art(loaded, item, false) {
+        Some(p) => thumb.child(img(p).size(px(34.)).object_fit(ObjectFit::Cover)),
+        None => thumb,
+    };
+    let cell = |w: f32, t: String| {
+        div()
+            .w(px(w))
+            .flex_none()
+            .pr(px(8.))
+            .text_size(px(11.))
+            .line_height(px(14.))
+            .text_color(white(0.6))
+            .truncate()
+            .child(t)
+    };
+    div()
+        .h(px(62.))
+        .w_full()
+        .px(px(4.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .bg(if shaded { rgb(0x232020) } else { rgba(0x00000000) })
+        .hover(|s| s.bg(rgb(0x2a2626)))
+        .child(
+            div()
+                .w(px(290.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .child(thumb)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pr(px(8.))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgba(0xffffffe6))
+                        .truncate()
+                        .child(item.name.clone()),
+                ),
+        )
+        .child(cell(62., item.duration_ms.map(clock).unwrap_or_default()))
+        .child(cell(140., item.subtitle.clone().unwrap_or_default()))
+        .child(cell(192., item.album.clone().unwrap_or_default()))
+        .child(cell(139., item.genre.clone().unwrap_or_default()))
+        .child(cell(70., item.year.clone().unwrap_or_default()))
+        .child(div().flex_1())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(14.))
+                .pr(px(10.))
+                .child(icon("download", 15., white(0.6)))
+                .child(icon("star", 17., white(0.6)))
+                .child(icon("dots", 15., white(0.6))),
+        )
+}
+
 /// A numbered track row: number, title, time, then download / star / dots.
 fn track_row(n: usize, item: &Item) -> Div {
     div()
@@ -705,6 +801,49 @@ impl App {
             )
     }
 
+    /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
+    fn songs_top(&self, cx: &mut Context<Self>) -> Div {
+        let nav = glass(40.)
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id("fsg-back")
+                    .cursor_pointer()
+                    .child(icon(
+                        "left",
+                        13.,
+                        if self.trail.is_empty() { white(0.25) } else { white(0.6) },
+                    ))
+                    .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
+            )
+            .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
+            .child(icon("right", 13., white(0.25)));
+        div()
+            .h(px(62.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(14.))
+            .gap(px(12.))
+            .child(nav)
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgba(0xffffffe6))
+                    .child("Songs"),
+            )
+            .child(div().flex_1())
+            .child(action_pill(&[("sort", None), ("filter", None)]))
+            .child(action_pill(&[("list", None), ("rows", None)]))
+            .child(search_pill("Search Songs"))
+            .child(div().w(px(22.)))
+    }
+
     /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
     fn search_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let focused = self.focus.is_focused(window);
@@ -882,13 +1021,27 @@ impl App {
                     self.source,
                     Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
                 );
-                if matches!(self.source, Source::Album(_) | Source::Artist(_)) {
-                    let body = if matches!(self.source, Source::Album(_)) {
-                        self.album_body(&l, cx)
+                if matches!(self.source, Source::Album(_) | Source::Artist(_) | Source::Playlist(..)) {
+                    let body = if matches!(self.source, Source::Album(_) | Source::Playlist(..)) {
+                        self.album_body(&l, cx, matches!(self.source, Source::Playlist(..)))
                     } else {
                         self.artist_body(&l, cx)
                     };
                     page = page.child(body.with_animation(
+                        ("fig-fade", self.generation),
+                        Animation::new(Duration::from_millis(260)),
+                        |el, v| el.opacity(v),
+                    ));
+                    return self.finish_figma(page, window, cx);
+                }
+                if matches!(self.source, Source::Library("songs")) {
+                    let mut list = div().flex().flex_col().w_full().pr(px(36.)).child(table_head());
+                    if let Some(t) = l.page.sections.first() {
+                        for (n, i) in t.items.iter().enumerate() {
+                            list = list.child(table_row(&l, i, n % 2 == 0));
+                        }
+                    }
+                    page = page.child(list.with_animation(
                         ("fig-fade", self.generation),
                         Animation::new(Duration::from_millis(260)),
                         |el, v| el.opacity(v),
@@ -932,6 +1085,8 @@ impl App {
         );
         let top = if searching {
             self.search_top(window, cx)
+        } else if matches!(self.source, Source::Library("songs")) {
+            self.songs_top(cx)
         } else {
             self.top_bar(cx)
         };
@@ -968,7 +1123,7 @@ impl App {
 }
 
 impl App {
-    fn album_body(&self, l: &Loaded, cx: &mut Context<Self>) -> Div {
+    fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
         let _ = cx;
         let head = l.page.sections.iter().find(|s| s.id == "head");
         let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
@@ -999,6 +1154,14 @@ impl App {
                 )
                 .child(
                     div()
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(white(0.6))
+                        .child(h.subtitle.clone().unwrap_or_default()),
+                );
+            if !playlist {
+                text = text.child(
+                    div()
                         .flex()
                         .items_center()
                         .gap(px(4.))
@@ -1007,14 +1170,8 @@ impl App {
                         .text_color(rgb(0xf0b987))
                         .child(it.subtitle.clone().unwrap_or_default())
                         .child(icon("chev", 14., rgb(0xf0b987))),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(white(0.6))
-                        .child(h.subtitle.clone().unwrap_or_default()),
                 );
+            }
             if let Some(n) = &h.display {
                 text = text.child(
                     div()
@@ -1048,12 +1205,27 @@ impl App {
                             ("dots", None),
                         ])),
                 )
-                .child(search_pill("Search Album")),
+                .child(if playlist {
+                    div()
+                        .flex()
+                        .gap(px(8.))
+                        .child(action_pill(&[("sort", None), ("filter", None)]))
+                        .child(search_pill("Search Playlist"))
+                } else {
+                    div().child(search_pill("Search Album"))
+                }),
         );
         if let Some(t) = tracks {
             let mut list = div().relative().flex().flex_col().w_full().pr(px(36.));
-            for (n, i) in t.items.iter().enumerate() {
-                list = list.child(track_row(n, i));
+            if playlist {
+                list = list.child(table_head());
+                for (n, i) in t.items.iter().enumerate() {
+                    list = list.child(table_row(l, i, n % 2 == 0));
+                }
+            } else {
+                for (n, i) in t.items.iter().enumerate() {
+                    list = list.child(track_row(n, i));
+                }
             }
             col = col.child(list);
         }
