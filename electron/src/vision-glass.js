@@ -75,8 +75,9 @@ sheet.replaceSync(`
   }
 
   /* The favourite star is Apple's system yellow; it follows the theme accent instead (Apple Music pink in the default preset). */
-  .favorite-icon__star-fill,
-  .favorite-icon path { fill: var(--keyAccentColor, #fc3c44) !important; }
+  /* Not the circular button in the lyrics view's controls: there Apple's own colours (white star, neutral disc) stay. */
+  .favorite-icon__star-fill:not([data-testid="lyrics-controls"] *),
+  .favorite-icon path:not([data-testid="lyrics-controls"] *) { fill: var(--keyAccentColor, #fc3c44) !important; }
 
   /* Small controls move with every shelf: a translucent fill avoids repeated backdrop passes. */
   .scrollable-page .more-button,
