@@ -603,16 +603,17 @@ fn top_song(loaded: &Loaded, item: &Item) -> Div {
 
 /// A hero card of the New page: the badge in small caps, the title, the byline, then the wide picture with the
 /// editorial blurb over its foot.
-fn hero_card(loaded: &Loaded, item: &Item) -> Div {
+fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
+    let h = (w / 1.7435).round();
     let mut pic = div()
         .relative()
-        .w(px(475.))
-        .h(px(273.))
+        .w(px(w))
+        .h(px(h))
         .rounded(px(10.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
     if let Some(p) = art(loaded, item, true) {
-        pic = pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover));
+        pic = pic.child(img(p).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
     }
     if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
         pic = pic.child(
@@ -652,7 +653,7 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
         );
     }
     div()
-        .w(px(475.))
+        .w(px(w))
         .flex_none()
         .flex()
         .flex_col()
@@ -779,6 +780,8 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         SectionKind::Hero => {
             let mut row = div().flex().flex_row().gap(px(20.)).pr(px(36.));
+            // Two cards fill the page's width, as on the web (never wider than the design's 475).
+            let hw = ((((app.view_w - 320.).max(300.)) - 20.) / 2.).clamp(260., 475.).floor();
             match s.display.as_deref() {
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
@@ -801,19 +804,27 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 // Home's single wide feature.
                 Some("MusicSuperHeroShelf") => {
                     for i in s.items.iter().take(1) {
-                        row = row.child(hero_card(loaded, i));
+                        row = row.child(hero_card(loaded, i, hw));
                     }
                 }
                 _ => {
-                    for i in s.items.iter() {
-                        row = row.child(hero_card(loaded, i));
+                    for (n, i) in s.items.iter().enumerate() {
+                        let c = hero_card(loaded, i, hw);
+                        row = row.child(match opens(i) {
+                            Some(target) => c
+                                .id(("hero", index * 1000 + n))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                                .into_any_element(),
+                            None => c.into_any_element(),
+                        });
                     }
                 }
             }
             let w = if s.display.as_deref() == Some("MusicNotesHeroShelf") {
                 240.
             } else {
-                475.
+                hw
             };
             block.child(hrow(app, format!("hero{index}"), s.items.len(), w, 20., row, cx))
         }
