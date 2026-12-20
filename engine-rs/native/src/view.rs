@@ -71,6 +71,33 @@ pub struct App {
     menu: Option<(gpui::Point<gpui::Pixels>, Item)>,
     /// The "Add to Playlist" submenu is open.
     menu_sub: bool,
+    /// The track the engine is playing, if any.
+    now: Option<Now>,
+    /// Bumped for every track started, so an old poll loop stops.
+    play_gen: usize,
+}
+
+/// What the player bar shows.
+#[derive(Clone)]
+struct Now {
+    name: String,
+    subtitle: String,
+    art: Option<std::path::PathBuf>,
+    playing: bool,
+    pos_ms: i64,
+    len_ms: i64,
+    /// Waiting for the engine to open the track (the first one also starts the engine).
+    loading: bool,
+    error: Option<String>,
+}
+
+/// The catalog song id to play for `item`: its own, or for an album or playlist the first track's.
+fn song_id(item: &Item) -> Option<String> {
+    let from_play = |k: &str| item.play.as_ref()?.get(k)?.as_str().map(str::to_owned);
+    from_play("catalogId")
+        .or_else(|| item.catalog_id.clone())
+        .or_else(|| from_play("id"))
+        .filter(|id| id.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -119,6 +146,8 @@ impl App {
             typing: 0,
             menu: None,
             menu_sub: false,
+            now: None,
+            play_gen: 0,
         };
         app.fetch(source, cx);
         if signed_in {
@@ -620,6 +649,120 @@ impl App {
 
     /// Searches as the user types: a short pause after the last key, then the results replace the page
     /// (and an emptied box returns to the categories). Nothing is added to the search history until Enter.
+    /// Plays `item` (a song, or the first track of an album or playlist) through the engine.
+    fn play_item(&mut self, item: &Item, cx: &mut Context<Self>) {
+        self.play_gen += 1;
+        let gen_id = self.play_gen;
+        let art = match &self.state {
+            State::Ready(l) => art(l, item, false),
+            _ => None,
+        };
+        self.now = Some(Now {
+            name: item.name.clone(),
+            subtitle: item.subtitle.clone().unwrap_or_default(),
+            art,
+            playing: false,
+            pos_ms: 0,
+            len_ms: item.duration_ms.unwrap_or(0),
+            loading: true,
+            error: None,
+        });
+        cx.notify();
+        let item = item.clone();
+        let target = opens(&item);
+        cx.spawn(async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut id = song_id(&item).filter(|_| item.kind.contains("song"));
+                    if id.is_none() {
+                        // An album or playlist: its first track.
+                        let page = load::load(&target?, 1).ok()?;
+                        let first = page
+                            .page
+                            .sections
+                            .iter()
+                            .find(|s| s.id == "tracks")?
+                            .items
+                            .first()?
+                            .clone();
+                        id = song_id(&first);
+                    }
+                    let id = id.ok_or("this item has nothing to play").ok()?;
+                    let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
+                    Some(crate::engine::start(&id, &load::storefront(), &dev, &user).map_err(|e| e.to_string()))
+                })
+                .await;
+            let ok = this
+                .update(cx, |app, cx| {
+                    if app.play_gen != gen_id {
+                        return false;
+                    }
+                    if let Some(n) = app.now.as_mut() {
+                        n.loading = false;
+                        match &started {
+                            Some(Ok(())) => n.playing = true,
+                            Some(Err(e)) => n.error = Some(e.clone()),
+                            None => n.error = Some("nothing to play here".into()),
+                        }
+                    }
+                    cx.notify();
+                    matches!(started, Some(Ok(())))
+                })
+                .unwrap_or(false);
+            if !ok {
+                return;
+            }
+            loop {
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                let clock = cx.background_executor().spawn(async { crate::engine::clock() }).await;
+                let alive = this
+                    .update(cx, |app, cx| {
+                        if app.play_gen != gen_id {
+                            return false;
+                        }
+                        if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
+                            n.pos_ms = c.pos_ms;
+                            if c.len_ms > 0 {
+                                n.len_ms = c.len_ms;
+                            }
+                            n.playing = c.playing;
+                            if c.ended {
+                                n.playing = false;
+                            }
+                            cx.notify();
+                        }
+                        true
+                    })
+                    .unwrap_or(false);
+                if !alive {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Pause or resume the current track.
+    fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self.now.as_mut() else { return };
+        if n.loading {
+            return;
+        }
+        n.playing = !n.playing;
+        let playing = n.playing;
+        cx.notify();
+        cx.background_executor()
+            .spawn(async move {
+                if playing {
+                    crate::engine::resume();
+                } else {
+                    crate::engine::pause();
+                }
+            })
+            .detach();
+    }
+
     fn live_search(&mut self, cx: &mut Context<Self>) {
         self.typing += 1;
         let tick = self.typing;

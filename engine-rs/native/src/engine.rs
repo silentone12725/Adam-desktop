@@ -1,0 +1,132 @@
+//! The playback side: the Go engine plays the track (ALAC through its own libvlc) and this client drives it over
+//! the loopback API, exactly as the Electron player does (`POST /playback`, then `POST /vlc/load`).
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, anyhow, bail};
+use serde_json::{Value, json};
+
+const BASE: &str = "https://127.0.0.1:20025";
+
+/// One request to the engine; the certificate is self-signed for the loopback, so it is not checked.
+fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
+    let mut c = Command::new("curl");
+    c.args(["-sk", "-m", "30", "-X", method, "-w", "\n%{http_code}"]);
+    if let Some(b) = body {
+        c.args(["-H", "Content-Type: application/json", "--data", &b.to_string()]);
+    }
+    c.arg(format!("{BASE}{path}"));
+    let out = c.stderr(Stdio::null()).output()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, "0"));
+    if !code.starts_with('2') {
+        bail!("engine {path}: HTTP {code} {}", body.trim());
+    }
+    Ok(body.to_owned())
+}
+
+fn up() -> bool {
+    call("GET", "/api/v1/status", None).is_ok()
+}
+
+/// The engine binary of a checkout (`electron/dist/resources/engine`), or `$ADAM_ENGINE`.
+fn binary() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ADAM_ENGINE") {
+        return Some(PathBuf::from(p));
+    }
+    let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
+    starts
+        .into_iter()
+        .flatten()
+        .flat_map(|s| {
+            s.ancestors()
+                .map(|a| a.join("electron/dist/resources/engine"))
+                .collect::<Vec<_>>()
+        })
+        .find(|p| p.is_file())
+}
+
+/// Makes sure an engine answers on the loopback port, starting the checkout's one when none does.
+pub fn ensure() -> Result<()> {
+    if up() {
+        return Ok(());
+    }
+    let bin = binary().ok_or_else(|| anyhow!("no engine is running and none was found (set ADAM_ENGINE)"))?;
+    let child = Command::new(&bin)
+        .args(["--api", "20025"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .env("ADAM_EXIT_ON_STDIN_EOF", "1")
+        .spawn()?;
+    // The engine stops itself when its stdin closes, i.e. when this client exits.
+    std::mem::forget(child);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(90) {
+        if up() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    bail!("the engine did not start")
+}
+
+/// Opens `asset_id` (a catalog song id) for lossless playback and starts it.
+pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
+    ensure()?;
+    let body = json!({
+        "assetId": asset_id,
+        "storefront": storefront,
+        "token": token,
+        "mediaUserToken": user_token,
+        "capabilities": { "lossless": true, "hiRes": false, "video": false, "atmos": false },
+    });
+    let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
+    let id = session["sessionId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("no session id"))?
+        .to_owned();
+    call(
+        "POST",
+        "/api/v1/vlc/load",
+        Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
+    )?;
+    Ok(())
+}
+
+pub fn pause() {
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+}
+
+pub fn resume() {
+    let _ = call("POST", "/api/v1/vlc/resume", None);
+}
+
+pub fn stop() {
+    let _ = call("POST", "/api/v1/vlc/stop", None);
+}
+
+pub fn seek(pos_ms: i64) {
+    let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms })));
+}
+
+/// Where the player is: position and length in ms, and whether it is playing.
+pub struct Clock {
+    pub pos_ms: i64,
+    pub len_ms: i64,
+    pub playing: bool,
+    pub ended: bool,
+}
+
+pub fn clock() -> Option<Clock> {
+    let v: Value = serde_json::from_str(&call("GET", "/api/v1/vlc/time", None).ok()?).ok()?;
+    let state = v["state"].as_str().unwrap_or("");
+    Some(Clock {
+        pos_ms: v["posMs"].as_i64().unwrap_or(0),
+        len_ms: v["lengthMs"].as_i64().unwrap_or(0),
+        playing: state == "playing" || state == "buffering" || state == "opening",
+        ended: state == "ended" || state == "stopped",
+    })
+}

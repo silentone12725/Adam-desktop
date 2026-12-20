@@ -754,3 +754,17 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
     let frames = list(&dir);
     (status.success() && frames.len() >= 10).then_some(frames)
 }
+
+/// The country code of the listener's storefront, for the engine's playback requests.
+pub fn storefront() -> String {
+    session()
+        .map(|s| country(&s.storefront).to_owned())
+        .unwrap_or_else(|| SF.to_owned())
+}
+
+/// The developer token and the Music-User-Token, for the engine's playback requests.
+pub fn tokens() -> Option<(String, String)> {
+    let user = session()?;
+    let dev = dev_token(&Api::default(), &Context::background());
+    (!dev.is_empty()).then_some((dev, user.token))
+}

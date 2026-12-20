@@ -3,6 +3,7 @@
 //! `adam-native [new|charts|genres|landing|search <term>]`. The public pages need no sign-in; they are fetched in
 //! process with Apple's web developer token, exactly as the engine's `/api/v1/pages/*` routes do.
 
+mod engine;
 mod icons;
 mod load;
 mod view;
