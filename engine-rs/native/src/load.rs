@@ -725,7 +725,7 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
     std::fs::create_dir_all(&dir).ok()?;
     let out = dir.join("%03d.jpg");
     let status = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-t", "26", "-i", url, "-an", "-vf"])
+        .args(["-y", "-loglevel", "quiet", "-err_detect", "ignore_err", "-t", "26", "-i", url, "-an", "-vf"])
         .arg(if square {
             "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320"
         } else {
@@ -734,6 +734,9 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
         .args(["-q:v", "6"])
         .arg(&out)
         .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        // Apple's loops have a few damaged packets at segment joins; ffmpeg skips them and says so on stderr.
+        .stderr(std::process::Stdio::null())
         .status()
         .ok()?;
     let frames = list(&dir);
