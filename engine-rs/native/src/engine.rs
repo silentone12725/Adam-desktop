@@ -76,6 +76,8 @@ pub fn ensure() -> Result<()> {
 /// Opens `asset_id` (a catalog song id) for lossless playback and starts it.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
+    // Silence the old track while the new one opens, so the two never overlap or click at the switch.
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 0 })));
     let body = json!({
         "assetId": asset_id,
         "storefront": storefront,
@@ -93,7 +95,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         "/api/v1/vlc/load",
         Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
     )?;
-    // The player keeps the last level it was given (a muted test run included): every track opens at full volume.
+    // Back up to full volume once the new track is loaded (the player keeps the last level it was given).
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
     Ok(())
 }
