@@ -86,6 +86,15 @@ fn source(name: &str) -> Option<String> {
         "list" => icon(
             r#"<circle cx="5" cy="7" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="17" r="1"/><path d="M9 7h11M9 12h11M9 17h11"/>"#,
         ),
+        "open" => icon(r#"<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>"#),
+        "trash" => icon(r#"<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/>"#),
+        "addpl" => icon(r#"<path d="M4 7h10M4 12h7M4 17h7M17 12v7M13.5 15.5h7"/>"#),
+        "nextq" => icon(r#"<path d="M4 6h10M4 11h7M4 16h16M4 20h16M16 8l4 3-4 3z"/>"#),
+        "lastq" => icon(r#"<path d="M4 6h16M4 11h10M4 16h7M4 20h16M16 14l4 3-4 3z"/>"#),
+        "thumbdown" => icon(r#"<path d="M9 14V5H5v9zM9 14l3 5a2 2 0 0 0 2-2v-3h5l-1-8H9"/>"#),
+        "link" => icon(
+            r#"<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>"#,
+        ),
         "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
         _ => return None,
