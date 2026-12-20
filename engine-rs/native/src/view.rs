@@ -946,6 +946,18 @@ fn opens(item: &Item) -> Option<Source> {
         "albums" => Some(Source::Album(item.id.clone())),
         "library-albums" => item.catalog_id.clone().map(Source::Album),
         "artists" => Some(Source::Artist(item.id.clone())),
+        // A hero card on the New page links to the page of what it features.
+        "editorial-elements" => {
+            let url = item.url.as_deref()?;
+            let id = url.rsplit('/').next()?.split('?').next()?.to_owned();
+            if url.contains("/playlist/") && id.starts_with("pl.") {
+                Some(Source::Playlist(id, item.name.clone()))
+            } else if url.contains("/album/") && id.bytes().all(|b| b.is_ascii_digit()) {
+                Some(Source::Album(id))
+            } else {
+                None
+            }
+        }
         _ => None,
     }
 }

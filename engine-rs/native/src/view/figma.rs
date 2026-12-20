@@ -567,7 +567,21 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
                 .text_color(rgba(0xffffffe6))
                 .max_h(px(70.))
                 .overflow_hidden()
-                .child(text.clone()),
+                .flex()
+                .items_end()
+                .gap(px(10.))
+                .child(div().flex_1().child(text.clone()))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(28.))
+                        .rounded_full()
+                        .bg(rgba(0x000000a0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(svg().path("icons/play.svg").size(px(14.)).text_color(white(0.95))),
+                ),
         );
     }
     div()
