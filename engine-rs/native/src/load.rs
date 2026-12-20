@@ -92,10 +92,16 @@ struct Session {
 }
 
 fn session() -> Option<Session> {
-    let dirs = [
+    let mut dirs = vec![
         std::env::var_os("ADAM_DRM_FILES").map(PathBuf::from),
         std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/adam/drm/files")),
     ];
+    // A checkout keeps its development session in `<repo>/drm/files`: look from the binary and the working
+    // directory upward, so `cargo run` finds it without setting anything.
+    let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
+    for start in starts.into_iter().flatten() {
+        dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files"))));
+    }
     let dir = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file())?;
     let read = |n: &str| {
         std::fs::read_to_string(dir.join(n))
