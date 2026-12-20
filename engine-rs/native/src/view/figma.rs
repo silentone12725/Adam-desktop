@@ -828,6 +828,32 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             };
             block.child(hrow(app, format!("hero{index}"), s.items.len(), w, 20., row, cx))
         }
+        // Grids (library lists, genres, search groups) are a matrix of covers that wraps, never a sideways row.
+        SectionKind::Grid if !library => {
+            let mut grid = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap_x(px(20.))
+                .gap_y(px(24.))
+                .pr(px(36.));
+            for (n, i) in s.items.iter().take(100).enumerate() {
+                let frame = app.motion.get(&format!("sq:{}", i.id)).map(|f| {
+                    let at = app.frame % f.len();
+                    (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
+                });
+                let t = tile(loaded, i, frame);
+                grid = grid.child(match opens(i) {
+                    Some(target) => t
+                        .id(("gtile", index * 1000 + n))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                        .into_any_element(),
+                    None => t.into_any_element(),
+                });
+            }
+            block.child(grid)
+        }
         _ if !library && s.items.iter().take(4).all(|i| i.kind == "songs") => {
             // Songs as columns of two rows, scrolling sideways, as the web player lays out "Best New Songs".
             let mut row = div().flex().flex_row().gap(px(24.)).pr(px(36.));
