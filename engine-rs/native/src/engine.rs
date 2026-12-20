@@ -93,6 +93,8 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         "/api/v1/vlc/load",
         Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
     )?;
+    // The player keeps the last level it was given (a muted test run included): every track opens at full volume.
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
     Ok(())
 }
 
