@@ -1,0 +1,362 @@
+//! Fetching a page and its pictures, off the UI thread.
+
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use bad_apple_ampapi::Api;
+use bad_apple_ampapi::pages::{self, Page, SectionKind};
+use bad_apple_core::context::Context;
+use bad_apple_http::{Client, HttpGet};
+use serde_json::Value;
+
+const SF: &str = "us";
+const LANG: &str = "en-US";
+/// The size a card's picture is fetched at (the display size is 160 px, so this is sharp at 2x).
+const ART: &str = "320x320";
+
+/// What to show.
+#[derive(Clone, PartialEq)]
+pub enum Source {
+    Home,
+    New,
+    Charts,
+    /// The charts of one genre.
+    Genre(String),
+    Genres,
+    Landing,
+    Search(String),
+    /// One of the user's library lists: `recent`, `albums`, `artists`, `songs`, `playlists`, `music-videos`.
+    Library(&'static str),
+    History,
+}
+
+impl Source {
+    pub fn from_args(args: &[String]) -> Source {
+        match args.first().map(String::as_str) {
+            Some("home") => Source::Home,
+            Some("charts") => Source::Charts,
+            Some("genres") => Source::Genres,
+            Some("landing") => Source::Landing,
+            Some("history") => Source::History,
+            Some("library") => Source::Library(
+                LIBRARY
+                    .iter()
+                    .map(|l| l.0)
+                    .find(|k| Some(*k) == args.get(1).map(String::as_str))
+                    .unwrap_or("recent"),
+            ),
+            Some("search") => Source::Search(args[1..].join(" ")),
+            _ => Source::New,
+        }
+    }
+
+    /// The main tabs: label, what it opens, and whether it needs a signed-in user.
+    pub fn tabs() -> [(&'static str, Source, bool); 7] {
+        [
+            ("Home", Source::Home, true),
+            ("New", Source::New, false),
+            ("Charts", Source::Charts, false),
+            ("Genres", Source::Genres, false),
+            ("Browse", Source::Landing, false),
+            ("Library", Source::Library("recent"), true),
+            ("History", Source::History, true),
+        ]
+    }
+
+    /// Whether `self` belongs under the main tab `tab`.
+    pub fn is_under(&self, tab: &Source) -> bool {
+        match (self, tab) {
+            (Source::Library(_), Source::Library(_)) => true,
+            (Source::Genre(_), Source::Genres) => true,
+            (a, b) => a == b,
+        }
+    }
+
+    pub fn needs_user(&self) -> bool {
+        matches!(self, Source::Home | Source::Library(_) | Source::History)
+    }
+}
+
+/// The library lists: path name, label, how they are laid out.
+pub const LIBRARY: [(&str, &str); 6] = [
+    ("recent", "Recently Added"),
+    ("albums", "Albums"),
+    ("artists", "Artists"),
+    ("songs", "Songs"),
+    ("playlists", "Playlists"),
+    ("music-videos", "Videos"),
+];
+
+/// The listener's session: the Music-User-Token and storefront the engine keeps in its `drm/files` folder.
+struct Session {
+    token: String,
+    storefront: String,
+}
+
+fn session() -> Option<Session> {
+    let dirs = [
+        std::env::var_os("ADAM_DRM_FILES").map(PathBuf::from),
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/adam/drm/files")),
+    ];
+    let dir = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file())?;
+    let read = |n: &str| {
+        std::fs::read_to_string(dir.join(n))
+            .map(|s| s.trim().to_owned())
+            .unwrap_or_default()
+    };
+    let token = read("MUSIC_TOKEN");
+    (!token.is_empty()).then(|| Session {
+        token,
+        storefront: read("STOREFRONT_ID"),
+    })
+}
+
+/// Whether there is a signed-in session on this machine.
+pub fn signed_in() -> bool {
+    session().is_some()
+}
+
+/// The first number of a storefront id such as `143441-1,29` is not a country; the engine maps it. Only a plain
+/// two-letter id is used here.
+fn country(sf: &str) -> &str {
+    if sf.len() == 2 && sf.bytes().all(|b| b.is_ascii_alphabetic()) {
+        sf
+    } else {
+        SF
+    }
+}
+
+pub struct Loaded {
+    pub page: Page,
+    pub art: HashMap<String, PathBuf>,
+}
+
+pub fn load(source: &Source) -> Result<Loaded> {
+    let api = Api::default();
+    let ctx = Context::background();
+    let user = session();
+    if source.needs_user() && user.is_none() {
+        anyhow::bail!("Not signed in: no Apple Music session was found in ~/.config/adam/drm/files");
+    }
+    let (mut_, sf) = match &user {
+        Some(u) => (u.token.as_str(), country(&u.storefront).to_owned()),
+        None => ("", SF.to_owned()),
+    };
+    let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
+        let body = api.get_raw(&ctx, path, query, "", if with_user { mut_ } else { "" })?;
+        serde_json::from_slice(&body).context("Apple's answer was not JSON")
+    };
+    let page = match source {
+        Source::Home => pages::recommendations_page(
+            "home",
+            "Home",
+            &get(
+                "/v1/me/recommendations",
+                &[
+                    ("name", "listen-now"),
+                    ("platform", "web"),
+                    ("format[resources]", "map"),
+                    ("timezone", "+00:00"),
+                    (
+                        "types",
+                        "albums,artists,library-albums,library-playlists,music-videos,playlists,songs,stations",
+                    ),
+                    ("l", LANG),
+                    ("limit", "30"),
+                    ("with", "library"),
+                    ("include[personal-recommendation]", "primary-content"),
+                    ("include[albums]", "artists"),
+                    ("include[library-playlists]", "catalog"),
+                    ("include[stations]", "radio-show"),
+                    (
+                        "extend",
+                        "plainEditorialNotes,plainEditorialCard,editorialVideo,editorialArtwork",
+                    ),
+                    ("displayFilter[kind]", HOME_KINDS),
+                ],
+                true,
+            )?,
+        ),
+        Source::New => pages::browse_page(
+            "New",
+            &get(
+                &format!("/v1/editorial/{sf}/groupings"),
+                &[
+                    ("name", "music"),
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("tabs", if user.is_some() { "subscriber" } else { "nonsubscriber" }),
+                    ("extend", "editorialArtwork,plainEditorialNotes"),
+                ],
+                user.is_some(),
+            )?,
+        ),
+        Source::Charts | Source::Genre(_) => {
+            let mut q = vec![
+                ("types", "songs,albums,playlists,music-videos"),
+                ("l", LANG),
+                ("limit", "25"),
+                ("include[songs]", "albums,artists"),
+            ];
+            if let Source::Genre(id) = source {
+                q.push(("genre", id));
+            }
+            pages::charts_page("Charts", &get(&format!("/v1/catalog/{sf}/charts"), &q, false)?)
+        }
+        Source::Genres => pages::genres_page(
+            "Genres",
+            &get(&format!("/v1/catalog/{sf}/genres"), &[("l", LANG)], false)?,
+        ),
+        Source::Landing => pages::recommendations_page(
+            "search.landing",
+            "Browse",
+            &get(
+                &format!("/v1/recommendations/{sf}"),
+                &[
+                    ("name", "search-landing"),
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("types", "editorial-items,activities,apple-curators"),
+                ],
+                false,
+            )?,
+        ),
+        Source::Search(term) => pages::search_page(
+            "search.results",
+            term,
+            &get(
+                &format!("/v1/catalog/{sf}/search"),
+                &[
+                    ("term", term),
+                    ("types", "songs,albums,artists,playlists,music-videos"),
+                    ("l", LANG),
+                    ("limit", "21"),
+                ],
+                false,
+            )?,
+        ),
+        Source::Library("recent") => pages::list_page(
+            "library.recent",
+            "Recently Added",
+            SectionKind::Grid,
+            &get(
+                "/v1/me/library/recently-added",
+                &[
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("limit", "25"),
+                    ("includeOnly", "catalog,artists"),
+                    ("include[library-albums]", "artists"),
+                    ("include[library-artists]", "catalog"),
+                ],
+                true,
+            )?,
+        ),
+        Source::Library(kind) => {
+            let shape = if *kind == "songs" {
+                SectionKind::List
+            } else {
+                SectionKind::Grid
+            };
+            let title = LIBRARY.iter().find(|l| l.0 == *kind).map_or("Library", |l| l.1);
+            pages::list_page(
+                &format!("library.{kind}"),
+                title,
+                shape,
+                &get(
+                    &format!("/v1/me/library/{kind}"),
+                    &[
+                        ("platform", "web"),
+                        ("l", LANG),
+                        ("limit", "50"),
+                        ("include", "catalog"),
+                        ("meta", "sorts"),
+                    ],
+                    true,
+                )?,
+            )
+        }
+        Source::History => {
+            let q = [("l", LANG), ("limit", "10"), ("platform", "web")];
+            let mut sections = Vec::new();
+            for (id, title, path) in [
+                ("heavy-rotation", "Heavy Rotation", "/v1/me/history/heavy-rotation"),
+                ("recently-played", "Recently Played", "/v1/me/recent/played"),
+            ] {
+                sections.extend(pages::history_section(id, title, &get(path, &q, true)?));
+            }
+            pages::stack_page("history", "History", sections)
+        }
+    };
+    let art = fetch_art(&page);
+    Ok(Loaded { page, art })
+}
+
+const HOME_KINDS: &str = "MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
+
+fn cache_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("adam-native").join("art")
+}
+
+/// The URL of a picture at the size cards use.
+fn art_url(template: &str) -> String {
+    template.replace("{w}x{h}", ART).replace("{f}", "jpg")
+}
+
+/// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
+fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
+    let dir = cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let mut wanted: Vec<String> = Vec::new();
+    for s in &page.sections {
+        for i in s.items.iter().take(24) {
+            for a in [i.artwork.as_ref(), i.hero_artwork.as_ref()].into_iter().flatten() {
+                if !wanted.contains(&a.url) {
+                    wanted.push(a.url.clone());
+                }
+            }
+        }
+    }
+    let client: Arc<dyn HttpGet> = Arc::new(Client::new(Duration::from_secs(20)));
+    let out = std::sync::Mutex::new(HashMap::new());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                let ctx = Context::background();
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(template) = wanted.get(i) else { return };
+                    let mut h = DefaultHasher::new();
+                    template.hash(&mut h);
+                    let file = dir.join(format!("{:016x}.jpg", h.finish()));
+                    if !file.exists() && download(&*client, &ctx, &art_url(template), &file).is_err() {
+                        continue;
+                    }
+                    out.lock().expect("lock").insert(template.clone(), file);
+                }
+            });
+        }
+    });
+    out.into_inner().expect("lock")
+}
+
+fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Path) -> Result<()> {
+    use std::io::Read;
+    let resp = client.get(ctx, url, &[("User-Agent", bad_apple_ampapi::USER_AGENT)])?;
+    anyhow::ensure!(resp.status == 200, "status {}", resp.status);
+    let mut bytes = Vec::new();
+    resp.body.take(8 << 20).read_to_end(&mut bytes)?;
+    let tmp = file.with_extension("part");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, file)?;
+    Ok(())
+}

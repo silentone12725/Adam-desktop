@@ -1,0 +1,29 @@
+# The native client. Its own workspace: GPUI pulls in a large dependency tree that the engine's workspace (and its tests)
+# should not build.
+[workspace]
+
+[package]
+name = "bad-apple-native"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# The program keeps the name users know.
+[[bin]]
+name = "adam-native"
+path = "src/main.rs"
+
+[dependencies]
+bad-apple-ampapi = { path = "../crates/ampapi" }
+bad-apple-core = { path = "../crates/core" }
+bad-apple-http = { path = "../crates/http" }
+anyhow = "1.0"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+log = "0.4"
+serde_json = "1.0"
+
+[profile.dev.package."*"]
+opt-level = 2
