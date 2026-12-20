@@ -601,7 +601,7 @@ pub fn account_name() -> String {
         .unwrap_or_else(|| "Account".into())
 }
 
-/// Frames of an animated portrait card: the first seconds of Apple's loop, cut by ffmpeg into small pictures and
+/// Frames of an animated portrait card: Apple's whole loop (up to 26 s, which they are made to repeat), cut by ffmpeg into small pictures and
 /// cached on disk. `None` when ffmpeg is missing or the loop cannot be fetched (the card then stays a still).
 pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
     // Only Apple's video host is handed to ffmpeg.
@@ -609,7 +609,7 @@ pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
         return None;
     }
     let mut h = DefaultHasher::new();
-    url.hash(&mut h);
+    (url, "full-loop").hash(&mut h);
     let dir = cache_dir().join("motion").join(format!("{:016x}", h.finish()));
     let list = |dir: &std::path::Path| -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -630,9 +630,9 @@ pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
     std::fs::create_dir_all(&dir).ok()?;
     let out = dir.join("%03d.jpg");
     let status = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-t", "6", "-i", url, "-an", "-vf"])
-        .arg("fps=10,scale=360:480:force_original_aspect_ratio=increase,crop=360:480")
-        .args(["-q:v", "5"])
+        .args(["-y", "-loglevel", "error", "-t", "26", "-i", url, "-an", "-vf"])
+        .arg("fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400")
+        .args(["-q:v", "6"])
         .arg(&out)
         .stdin(std::process::Stdio::null())
         .status()

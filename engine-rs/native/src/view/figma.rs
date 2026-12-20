@@ -51,7 +51,14 @@ fn tile(loaded: &Loaded, item: &Item) -> Div {
 }
 
 /// A cover of the given size; `tall` uses the portrait picture Apple sends for "Top Picks" cards.
-fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool, frame: Option<std::path::PathBuf>) -> Div {
+fn tile_sized(
+    loaded: &Loaded,
+    item: &Item,
+    w: f32,
+    h: f32,
+    tall: bool,
+    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
+) -> Div {
     let cover = div()
         .relative()
         .w(px(w))
@@ -60,6 +67,12 @@ fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool, frame: O
         .rounded(px(8.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
+    // The next frames are drawn as a barely visible pixel so they are already decoded when their turn comes;
+    // loading each one on demand made the card flash.
+    let (frame, ahead) = match frame {
+        Some((f, a)) => (Some(f), a),
+        None => (None, Vec::new()),
+    };
     let picture = if let Some(f) = frame {
         Some(f)
     } else if tall {
@@ -75,6 +88,17 @@ fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool, frame: O
         Some(path) => cover.child(img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)),
         None => cover,
     };
+    let cover = ahead.into_iter().fold(cover, |c, p| {
+        c.child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size(px(1.))
+                .opacity(0.01)
+                .child(img(p).size(px(1.))),
+        )
+    });
     let cover = if item.play.is_some() {
         cover.child(
             div()
@@ -639,7 +663,10 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
                     for (n, i) in s.items.iter().enumerate() {
-                        let frame = app.motion.get(&i.id).and_then(|f| f.get(app.frame % f.len())).cloned();
+                        let frame = app.motion.get(&i.id).map(|f| {
+                            let at = app.frame % f.len();
+                            (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
+                        });
                         let t = tile_sized(loaded, i, 240., 320., true, frame);
                         row = row.child(match opens(i) {
                             Some(target) => t
