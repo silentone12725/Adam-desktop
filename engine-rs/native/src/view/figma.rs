@@ -493,6 +493,43 @@ fn top_song(loaded: &Loaded, item: &Item) -> Div {
         .child(icon("dots", 14., white(0.6)))
 }
 
+/// A hero card of the New page: small caps badge, the headline, then the wide picture.
+fn hero_card(loaded: &Loaded, item: &Item) -> Div {
+    let pic = div()
+        .w(px(475.))
+        .h(px(273.))
+        .rounded(px(10.))
+        .overflow_hidden()
+        .bg(rgb(0x1d1d1f));
+    let pic = match art(loaded, item, false) {
+        Some(p) => pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover)),
+        None => pic,
+    };
+    div()
+        .w(px(475.))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .child(
+            div()
+                .text_size(px(11.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(white(0.5))
+                .child(item.subtitle.clone().unwrap_or_default().to_uppercase()),
+        )
+        .child(
+            div()
+                .h(px(36.))
+                .overflow_hidden()
+                .text_size(px(15.))
+                .line_height(px(18.))
+                .text_color(rgba(0xffffffe6))
+                .child(item.name.clone()),
+        )
+        .child(pic)
+}
+
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
     let library = matches!(app.source, Source::LibraryHome);
     let mut block = div().flex().flex_col().gap(px(14.)).w_full();
@@ -549,6 +586,39 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                         .into_any_element(),
                     None => t.into_any_element(),
                 });
+            }
+            block.child(row)
+        }
+        SectionKind::Hero => {
+            let mut row = div()
+                .id(("hero", index))
+                .flex()
+                .flex_row()
+                .gap(px(20.))
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis()
+                .pr(px(36.));
+            for i in s.items.iter() {
+                row = row.child(hero_card(loaded, i));
+            }
+            block.child(row)
+        }
+        _ if !library && s.items.iter().take(4).all(|i| i.kind == "songs") => {
+            // Songs as columns of two rows, scrolling sideways, as the web player lays out "Best New Songs".
+            let mut row = div()
+                .id(("songs", index))
+                .flex()
+                .flex_row()
+                .gap(px(24.))
+                .overflow_x_scroll()
+                .restrict_scroll_to_axis()
+                .pr(px(36.));
+            for pair in s.items.chunks(2).take(10) {
+                let mut colm = div().w(px(330.)).flex_none().flex().flex_col();
+                for i in pair {
+                    colm = colm.child(div().border_b_1().border_color(white(0.08)).child(top_song(loaded, i)));
+                }
+                row = row.child(colm);
             }
             block.child(row)
         }

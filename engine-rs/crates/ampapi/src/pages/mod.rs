@@ -412,6 +412,25 @@ fn editorial_kind(code: &str) -> Option<SectionKind> {
     })
 }
 
+/// A hero element of the New page (`designBadge` over `designTag`, with its own wide picture).
+fn hero_card(el: &Value) -> Option<Item> {
+    let attrs = el.get("attributes")?;
+    let name = owned(attrs, &["designTag"])?;
+    let art = attrs
+        .get("artwork")
+        .and_then(artwork)
+        .or_else(|| attrs.get("editorialArtwork")?.get("subscriptionHero").and_then(artwork))?;
+    Some(Item {
+        id: str_at(el, &["id"])?.to_owned(),
+        kind: "editorial-elements".to_owned(),
+        name,
+        subtitle: owned(attrs, &["designBadge"]),
+        artwork: Some(art),
+        url: owned(attrs, &["link", "url"]),
+        ..Item::default()
+    })
+}
+
 /// `/v1/editorial/{storefront}/groupings?name=music`: the grouping holds a tab, the tab holds sections, each section
 /// holds its contents directly or through one more level of elements (the hero list).
 pub fn browse_page(title: &str, body: &Value) -> Page {
@@ -428,7 +447,12 @@ pub fn browse_page(title: &str, body: &Value) -> Page {
         let Some(sk) = editorial_kind(code) else { continue };
         let mut items = items_of(arr(el, &["relationships", "contents", "data"]), &res);
         for child in arr(el, &["relationships", "children", "data"]) {
-            items.extend(items_of(arr(child, &["relationships", "contents", "data"]), &res));
+            // A hero card is the element itself: its badge, its line and its wide picture.
+            if let Some(card) = hero_card(child) {
+                items.push(card);
+            } else {
+                items.extend(items_of(arr(child, &["relationships", "contents", "data"]), &res));
+            }
         }
         if items.is_empty() {
             continue;

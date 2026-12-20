@@ -121,14 +121,62 @@ pub fn signed_in() -> bool {
     session().is_some()
 }
 
-/// The first number of a storefront id such as `143441-1,29` is not a country; the engine maps it. Only a plain
-/// two-letter id is used here.
+/// Apple's numeric storefront ids (the first number of `143467-2,31`) and their country codes.
+const STOREFRONTS: [(&str, &str); 44] = [
+    ("143441", "us"),
+    ("143442", "fr"),
+    ("143443", "de"),
+    ("143444", "gb"),
+    ("143445", "at"),
+    ("143446", "be"),
+    ("143447", "fi"),
+    ("143448", "gr"),
+    ("143449", "ie"),
+    ("143450", "it"),
+    ("143451", "lu"),
+    ("143452", "nl"),
+    ("143453", "pt"),
+    ("143454", "es"),
+    ("143455", "ca"),
+    ("143456", "se"),
+    ("143457", "no"),
+    ("143458", "dk"),
+    ("143459", "ch"),
+    ("143460", "au"),
+    ("143461", "nz"),
+    ("143462", "jp"),
+    ("143463", "hk"),
+    ("143464", "sg"),
+    ("143465", "cn"),
+    ("143466", "kr"),
+    ("143467", "in"),
+    ("143468", "mx"),
+    ("143469", "ru"),
+    ("143470", "tw"),
+    ("143471", "vn"),
+    ("143472", "za"),
+    ("143473", "my"),
+    ("143474", "ph"),
+    ("143475", "th"),
+    ("143476", "id"),
+    ("143477", "pk"),
+    ("143478", "pl"),
+    ("143479", "sa"),
+    ("143480", "tr"),
+    ("143481", "ae"),
+    ("143482", "hu"),
+    ("143503", "br"),
+    ("143501", "co"),
+];
+
+/// The country code of a storefront id: a plain two-letter id is used as it is, a numeric one (`143467-2,31`) is
+/// looked up. Anything else falls back to the default storefront.
 fn country(sf: &str) -> &str {
     if sf.len() == 2 && sf.bytes().all(|b| b.is_ascii_alphabetic()) {
-        sf
-    } else {
-        SF
+        return sf;
     }
+    let num = sf.split('-').next().unwrap_or("");
+    STOREFRONTS.iter().find(|(n, _)| *n == num).map_or(SF, |(_, c)| c)
 }
 
 pub struct Loaded {
@@ -430,20 +478,25 @@ fn cache_dir() -> PathBuf {
 }
 
 /// The URL of a picture at the size cards use.
-fn art_url(template: &str) -> String {
-    template.replace("{w}x{h}", ART).replace("{f}", "jpg")
+fn art_url(template: &str, wide: bool) -> String {
+    template
+        .replace("{w}x{h}", if wide { WIDE_ART } else { ART })
+        .replace("{f}", "jpg")
 }
+
+/// Hero pictures are fetched wide so they are not cropped square.
+const WIDE_ART: &str = "950x546";
 
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
 fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let mut wanted: Vec<String> = Vec::new();
+    let mut wanted: Vec<(String, bool)> = Vec::new();
     for s in &page.sections {
         for i in s.items.iter().take(24) {
             for a in [i.artwork.as_ref(), i.hero_artwork.as_ref()].into_iter().flatten() {
-                if !wanted.contains(&a.url) {
-                    wanted.push(a.url.clone());
+                if !wanted.iter().any(|(u, _)| *u == a.url) {
+                    wanted.push((a.url.clone(), a.width as f64 > a.height as f64 * 1.3));
                 }
             }
         }
@@ -452,16 +505,16 @@ fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
     let out = std::sync::Mutex::new(HashMap::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for _ in 0..8 {
+        for _ in 0..16 {
             s.spawn(|| {
                 let ctx = Context::background();
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(template) = wanted.get(i) else { return };
+                    let Some((template, wide)) = wanted.get(i) else { return };
                     let mut h = DefaultHasher::new();
-                    template.hash(&mut h);
+                    (template, wide).hash(&mut h);
                     let file = dir.join(format!("{:016x}.jpg", h.finish()));
-                    if !file.exists() && download(&*client, &ctx, &art_url(template), &file).is_err() {
+                    if !file.exists() && download(&*client, &ctx, &art_url(template, *wide), &file).is_err() {
                         continue;
                     }
                     out.lock().expect("lock").insert(template.clone(), file);
