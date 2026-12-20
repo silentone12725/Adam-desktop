@@ -34,6 +34,8 @@ pub enum Source {
     /// One of the user's library lists: `recent`, `albums`, `artists`, `songs`, `playlists`, `music-videos`.
     Library(&'static str),
     History,
+    /// The Library overview: several lists on one page.
+    LibraryHome,
     /// One of the user's library playlists: its id and name.
     Playlist(String, String),
 }
@@ -46,6 +48,7 @@ impl Source {
             Some("genres") => Source::Genres,
             Some("landing") => Source::Landing,
             Some("history") => Source::History,
+            Some("library-home") => Source::LibraryHome,
             Some("library") => Source::Library(
                 LIBRARY
                     .iter()
@@ -61,7 +64,7 @@ impl Source {
     pub fn needs_user(&self) -> bool {
         matches!(
             self,
-            Source::Home | Source::Library(_) | Source::History | Source::Playlist(..)
+            Source::Home | Source::LibraryHome | Source::Library(_) | Source::History | Source::Playlist(..)
         )
     }
 }
@@ -258,6 +261,34 @@ pub fn load(source: &Source) -> Result<Loaded> {
                 true,
             )?,
         ),
+        Source::LibraryHome => {
+            let mut sections = Vec::new();
+            for (kind, title, shape) in [
+                ("recently-added", "Recently Added", SectionKind::Grid),
+                ("playlists", "Playlists", SectionKind::Grid),
+                ("songs", "Songs", SectionKind::List),
+                ("albums", "Albums", SectionKind::Grid),
+                ("artists", "Artists", SectionKind::Grid),
+            ] {
+                let q: &[(&str, &str)] = &[
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("limit", "12"),
+                    ("include", "catalog"),
+                ];
+                let page = pages::list_page(
+                    &format!("library.{kind}"),
+                    title,
+                    shape,
+                    &get(&format!("/v1/me/library/{kind}"), q, true)?,
+                );
+                for mut sec in page.sections {
+                    sec.title = Some(title.to_owned());
+                    sections.push(sec);
+                }
+            }
+            pages::stack_page("library", "Library", sections)
+        }
         Source::Library(kind) => {
             let shape = if *kind == "songs" {
                 SectionKind::List

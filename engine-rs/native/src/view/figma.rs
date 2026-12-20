@@ -102,9 +102,133 @@ fn tile(loaded: &Loaded, item: &Item) -> Div {
         .child(words)
 }
 
+/// A browse tile: the category's colour with its picture faded in, 160 square, 10 px corners, a 14 px label below.
+fn genre_tile(loaded: &Loaded, item: &Item) -> Div {
+    let colour = item
+        .artwork
+        .as_ref()
+        .and_then(|a| a.bg_color.as_deref())
+        .and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
+        .unwrap_or(0x3a3a3c);
+    let mut cover = div()
+        .size(px(160.))
+        .flex_none()
+        .rounded(px(10.))
+        .overflow_hidden()
+        .bg(rgb(colour));
+    if let Some(path) = art(loaded, item, false) {
+        cover = cover.child(img(path).size(px(160.)).object_fit(ObjectFit::Cover).opacity(0.55));
+    }
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(7.))
+        .w(px(160.))
+        .child(cover)
+        .child(
+            div()
+                .text_size(px(14.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(0xffffffb3))
+                .truncate()
+                .child(item.name.clone()),
+        )
+}
+
+/// Library: a hairline above each shelf and a round fold button at its right.
+fn library_head(title: &str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .pr(px(36.))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_size(px(18.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(0xffffffe6))
+                .child(title.to_owned())
+                .child(icon("chev", 14., white(0.5))),
+        )
+        .child(
+            div()
+                .size(px(22.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0xffffff14))
+                .child(icon("chevdown", 11., white(0.6))),
+        )
+}
+
+/// A song as two-column library rows: cover, title, artist, time, star, dots.
+fn library_song(loaded: &Loaded, item: &Item) -> Div {
+    let thumb = div()
+        .size(px(30.))
+        .flex_none()
+        .rounded(px(4.))
+        .overflow_hidden()
+        .bg(rgb(0x2a2a2c));
+    let thumb = match art(loaded, item, false) {
+        Some(p) => thumb.child(img(p).size(px(30.)).object_fit(ObjectFit::Cover)),
+        None => thumb,
+    };
+    div()
+        .w(px(497.))
+        .h(px(36.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .rounded(px(6.))
+        .hover(|s| s.bg(rgba(0xffffff0d)))
+        .child(thumb)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .text_size(px(11.))
+                .line_height(px(14.))
+                .child(
+                    div()
+                        .text_color(rgba(0xffffffe6))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .child(item.name.clone()),
+                )
+                .child(
+                    div()
+                        .text_color(white(0.5))
+                        .truncate()
+                        .child(item.subtitle.clone().unwrap_or_default()),
+                ),
+        )
+        .child(
+            div()
+                .text_size(px(11.))
+                .text_color(white(0.5))
+                .child(item.duration_ms.map(super::clock).unwrap_or_default()),
+        )
+        .child(icon("star", 14., white(0.6)))
+        .child(icon("dots", 14., white(0.6)))
+}
+
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
+    let library = matches!(app.source, Source::LibraryHome);
     let mut block = div().flex().flex_col().gap(px(14.)).w_full();
-    if let Some(title) = &s.title {
+    if library {
+        block = block.pt(px(14.)).border_t_1().border_color(white(0.1));
+        if let Some(title) = &s.title {
+            block = block.child(library_head(title));
+        }
+    } else if let Some(title) = &s.title {
         let mut head = div().flex().items_center().gap(px(4.)).child(
             div()
                 .text_size(px(18.))
@@ -120,6 +244,13 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
     }
     match s.kind {
         SectionKind::List => {
+            if library {
+                let mut grid = div().flex().flex_row().flex_wrap().gap(px(8.));
+                for i in s.items.iter().take(6) {
+                    grid = grid.child(library_song(loaded, i));
+                }
+                return block.child(grid);
+            }
             let mut col = div().flex().flex_col();
             for (n, i) in s.items.iter().take(25).enumerate() {
                 col = col.child(song_row(loaded, n, i));
@@ -127,6 +258,27 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             block.child(col)
         }
         SectionKind::Banner | SectionKind::Links => block,
+        SectionKind::Bricks => {
+            let mut row = div()
+                .id(("genres", index))
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(16.))
+                .pr(px(36.));
+            for (n, i) in s.items.iter().enumerate() {
+                let t = genre_tile(loaded, i);
+                row = row.child(match opens(i) {
+                    Some(target) => t
+                        .id(("gt", index * 1000 + n))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                        .into_any_element(),
+                    None => t.into_any_element(),
+                });
+            }
+            block.child(row)
+        }
         _ => {
             let mut row = div()
                 .id(("shelf", index))
@@ -135,7 +287,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 .gap(px(26.))
                 .overflow_x_scroll()
                 .pr(px(36.));
-            for (n, i) in s.items.iter().take(30).enumerate() {
+            for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
                 let t = tile(loaded, i);
                 row = row.child(match opens(i) {
                     Some(target) => t
@@ -146,7 +298,6 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     None => t.into_any_element(),
                 });
             }
-            let _ = &app;
             block.child(row)
         }
     }
@@ -394,6 +545,100 @@ impl App {
             )
     }
 
+    /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
+    fn search_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let focused = self.focus.is_focused(window);
+        let shown: SharedString = if focused {
+            format!("{}|", self.query).into()
+        } else if self.query.is_empty() {
+            "Search...".into()
+        } else {
+            self.query.clone().into()
+        };
+        let pill = glass(40.)
+            .id("fig-search")
+            .track_focus(&self.focus)
+            .w(px(308.))
+            .h(px(42.))
+            .px(px(14.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_text()
+            .child(icon("search", 15., rgba(0xffffffcc)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(14.))
+                    .text_color(if self.query.is_empty() && !focused {
+                        white(0.5)
+                    } else {
+                        rgba(0xffffffe6)
+                    })
+                    .truncate()
+                    .child(shown),
+            )
+            .on_click(cx.listener(|app, _, window, cx| {
+                window.focus(&app.focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                let k = &ev.keystroke;
+                match k.key.as_str() {
+                    "enter" => app.submit(cx),
+                    "backspace" => {
+                        app.query.pop();
+                    }
+                    "escape" => app.query.clear(),
+                    _ if !k.modifiers.control && !k.modifiers.platform => {
+                        if let Some(c) = &k.key_char {
+                            app.query.push_str(c);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            }));
+        let nav = glass(40.)
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .child(
+                div()
+                    .id("fs-back")
+                    .cursor_pointer()
+                    .child(icon(
+                        "left",
+                        13.,
+                        if self.trail.is_empty() { white(0.25) } else { white(0.6) },
+                    ))
+                    .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
+            )
+            .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
+            .child(icon("right", 13., white(0.25)));
+        div()
+            .relative()
+            .h(px(62.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(14.))
+            .child(nav)
+            .child(
+                div()
+                    .absolute()
+                    .top(px(10.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(pill),
+            )
+    }
+
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
     fn glass_player(&self) -> Div {
         let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
@@ -477,15 +722,14 @@ impl App {
                     self.source,
                     Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
                 );
-                let mut content = div().flex().flex_col().gap(px(26.));
+                let mut content = div().flex().flex_col().gap(px(if searching { 40. } else { 26. }));
                 if searching {
-                    content = content.child(self.search_bar(window, cx));
                     content = content.children(
                         matches!(self.source, Source::Landing)
                             .then(|| self.recent_block(cx))
                             .flatten(),
                     );
-                } else if !matches!(self.source, Source::Home) {
+                } else if !matches!(self.source, Source::Home | Source::LibraryHome) {
                     content = content.child(
                         div()
                             .text_size(px(28.))
@@ -505,6 +749,15 @@ impl App {
                 ));
             }
         }
+        let searching = matches!(
+            self.source,
+            Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
+        );
+        let top = if searching {
+            self.search_top(window, cx)
+        } else {
+            self.top_bar(cx)
+        };
         let main = div()
             .relative()
             .flex_1()
@@ -512,7 +765,7 @@ impl App {
             .h_full()
             .flex()
             .flex_col()
-            .child(self.top_bar(cx))
+            .child(top)
             .child(div().flex_1().min_h_0().child(page))
             .child(self.glass_player());
         let mut root = div()
