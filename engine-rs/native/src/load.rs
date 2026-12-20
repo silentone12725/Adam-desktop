@@ -362,7 +362,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("platform", "web"),
                     ("l", LANG),
-                    ("limit", "25"),
+                    ("limit", "50"),
                     ("includeOnly", "catalog,artists"),
                     ("include[library-albums]", "artists"),
                     ("include[library-artists]", "catalog"),
@@ -591,7 +591,7 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
         }
     };
     for s in page.sections.iter().skip(start).take(count) {
-        for i in s.items.iter().take(24) {
+        for i in s.items.iter().take(60) {
             let own = match i.kind.as_str() {
                 "music-videos" | "uploaded-videos" => LANDSCAPE,
                 "editorial-elements" => FEATURE,
