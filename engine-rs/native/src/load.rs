@@ -362,7 +362,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("platform", "web"),
                     ("l", LANG),
-                    ("limit", "50"),
+                    ("limit", "25"),
                     ("includeOnly", "catalog,artists"),
                     ("include[library-albums]", "artists"),
                     ("include[library-artists]", "catalog"),
