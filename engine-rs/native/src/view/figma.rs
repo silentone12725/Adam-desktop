@@ -1587,7 +1587,7 @@ impl App {
             .shadow_lg()
             .text_size(px(13.))
             .text_color(rgba(0xffffffee));
-        m = if flip { m.right(px(228.)) } else { m.left(px(228.)) };
+        m = if flip { m.right(px(220.)) } else { m.left(px(220.)) };
         let entry = |label: String, n: usize, glyph: Option<&'static str>, cx: &mut Context<Self>| {
             let mut r = div()
                 .id(("pl", n))
@@ -1677,7 +1677,11 @@ impl App {
         };
         let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
         let open = opens(&item);
-        let library = item.id.starts_with("l.") || item.id.starts_with("i.") || item.id.starts_with("p.");
+        let library = item.id.starts_with("l.")
+            || item.id.starts_with("i.")
+            || item.id.starts_with("p.")
+            || item.kind.starts_with("library")
+            || matches!(self.source, Source::Library(_) | Source::LibraryHome);
         if let Some(target) = open {
             list = list.child(row("Open", Some("open"), 0).on_click(cx.listener(move |app, _, _, cx| {
                 app.menu = None;
@@ -1706,19 +1710,21 @@ impl App {
         } else {
             ""
         };
-        if library && !kind.is_empty() {
-            list = list.child(idle(
-                if kind == "Album" { "Pin Album" } else { "Pin Playlist" },
-                Some("pin"),
-                10,
-                cx,
-            ));
+        if library {
+            if !kind.is_empty() {
+                list = list.child(idle(
+                    if kind == "Album" { "Pin Album" } else { "Pin Playlist" },
+                    Some("pin"),
+                    10,
+                    cx,
+                ));
+            }
             list = list.child(idle("Delete from Library", Some("trash"), 11, cx));
             list = list.child(rule());
         }
         let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
         if addable {
-            let flip = x + 224. * 2. + 8. > self.view_w;
+            let flip = x + 224. * 2. > self.view_w;
             let mut add = row("Add to Playlist", Some("addpl"), 12)
                 .relative()
                 .on_hover(cx.listener(|app, on: &bool, _, cx| {
@@ -1742,7 +1748,17 @@ impl App {
         list = list.child(idle("Favourite", Some("star"), 15, cx));
         list = list.child(idle("Suggest Less", Some("thumbdown"), 16, cx));
         list = list.child(rule());
-        if let Some(u) = item.url.clone() {
+        let link = item.url.clone().or_else(|| {
+            let id = item
+                .catalog_id
+                .as_deref()
+                .filter(|c| c.chars().all(|ch| ch.is_ascii_digit()))?;
+            let k = ["song", "album", "playlist", "music-video", "artist"]
+                .iter()
+                .find(|k| item.kind.contains(*k))?;
+            Some(format!("https://music.apple.com/{k}/{id}"))
+        });
+        if let Some(u) = link {
             list = list.child(
                 row("Copy Link", Some("link"), 1).on_click(cx.listener(move |app, _, _, cx| {
                     app.menu = None;
