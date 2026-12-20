@@ -1463,6 +1463,8 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
 
         _npBadge = document.createElement('div');
         _npBadge.id = 'adam-np-badge';
+        // A new element is empty; a stale key from the old one would make _syncBadge skip writing its content.
+        _npBadgeLast = '';
         _npBadge.style.cssText =
             'display:none;align-items:center;gap:5px;' +
             'padding:3.5px 7px;border-radius:5px;' +
