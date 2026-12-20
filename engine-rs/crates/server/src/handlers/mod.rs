@@ -20,6 +20,7 @@ pub mod metadata;
 #[cfg(test)]
 mod misc_tests;
 pub mod mvprefs;
+pub mod pages;
 pub mod playback;
 #[cfg(test)]
 mod route_tests;
@@ -72,12 +73,23 @@ pub fn go_num(v: f64) -> serde_json::Value {
 }
 
 /// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
-/// never sends them to the Go engine. The direct audio output.
+/// never sends them to the Go engine. The direct audio output and the pages for a native client.
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 3] = [
+pub(crate) const RUST_ONLY_ROUTES: [&str; 14] = [
     "GET /api/v1/audio/output",
     "PUT /api/v1/audio/output",
     "POST /api/v1/audio/local",
+    "GET /api/v1/pages/home",
+    "GET /api/v1/pages/recommendation/{id}",
+    "GET /api/v1/pages/new",
+    "GET /api/v1/pages/charts",
+    "GET /api/v1/pages/genres",
+    "GET /api/v1/pages/search/landing",
+    "GET /api/v1/pages/search/suggestions",
+    "GET /api/v1/pages/search",
+    "GET /api/v1/pages/library",
+    "GET /api/v1/pages/library/{kind}",
+    "GET /api/v1/pages/history",
 ];
 
 /// Routes the differential-harness contract (`contract/routes.json`) has no sample request for yet (both engines serve them).
@@ -132,6 +144,7 @@ pub fn register_all(
     vlc::register(e, mux);
     audio_output::register(e, mux);
     local_audio::register(e, mux);
+    pages::register(e, mux);
     eq::register(e, mux);
     debug::register(mux);
 }

@@ -5,6 +5,7 @@
 //! accepts other letter cases), a lone UTF-16 surrogate or invalid UTF-8 in a JSON string is an error (Go
 //! writes U+FFFD), and a duplicate key keeps the last value only through serde's rules.
 
+pub mod pages;
 mod status;
 mod types;
 
@@ -509,6 +510,44 @@ impl Api {
         }
         out.data = Some(all);
         Ok(out)
+    }
+
+    /// A GET of an amp-api path with the given query, returned as Apple sent it. `user_token` is sent when it is not
+    /// empty (the `/v1/me/...` paths need it; the public catalog paths do not).
+    pub fn get_raw(
+        &self,
+        ctx: &Context,
+        path: &str,
+        query: &[(&str, &str)],
+        token: &str,
+        user_token: &str,
+    ) -> Result<Vec<u8>> {
+        let token = self.token_or_fetch(ctx, token)?;
+        let mut q = Values::new();
+        for (k, v) in query {
+            q.add(k, v);
+        }
+        let mut url = format!("{}{}", self.amp_base_url, path);
+        if !q.encode().is_empty() {
+            url.push('?');
+            url.push_str(&q.encode());
+        }
+        let auth = bearer(&token);
+        let mut headers = vec![
+            ("Authorization", auth.as_str()),
+            ("User-Agent", USER_AGENT),
+            ("Origin", WEB),
+        ];
+        if !user_token.is_empty() {
+            headers.push(("Music-User-Token", user_token));
+        }
+        let resp = self.http.get(ctx, &url, &headers)?;
+        let status = resp.status;
+        let body = read_limited(resp.body, 8 << 20)?;
+        if status != 200 {
+            return Err(StatusError { status, body }.into());
+        }
+        Ok(body)
     }
 
     /// `GetRecommendations`: a personalised feed, returned as Apple sent it. Needs the listener's token.

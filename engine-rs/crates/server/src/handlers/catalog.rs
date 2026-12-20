@@ -97,11 +97,11 @@ fn artist(e: &Engine, r: &Request) -> Response {
     }
 }
 
-static TYPES_FILTER_RE: LazyLock<Regex> =
+pub(super) static TYPES_FILTER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z-]{1,32}(,[a-z-]{1,32}){0,9}$").expect("static regex"));
 
 /// `strconv.Atoi`: an optional sign and digits only.
-fn atoi(s: &str) -> Option<i64> {
+pub(super) fn atoi(s: &str) -> Option<i64> {
     let digits = s.strip_prefix(['+', '-']).unwrap_or(s);
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

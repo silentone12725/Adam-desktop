@@ -1,0 +1,589 @@
+//! Pages for a native client, assembled from Apple's responses the way the web player assembles its own: Home
+//! (Listen Now, `/v1/me/recommendations`), New (the `music` editorial grouping), Search (results, suggestions and the
+//! landing page, which is a list of recommendation shelves too), the charts, and the user's library and history.
+//!
+//! Everything here is a pure function from Apple's JSON to a [`Page`], so it is tested against recorded responses. The
+//! shelf kinds are the ones the web player draws: `display.kind` of a personal recommendation, and the numeric
+//! `editorialElementKind` of the editorial tree. A kind this module does not know is left out, as the web player does.
+
+use serde::Serialize;
+use serde_json::Value;
+
+/// A picture: Apple's URL holds `{w}` and `{h}` for the size wanted.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Artwork {
+    pub url: String,
+    pub width: i64,
+    pub height: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bg_color: Option<String>,
+}
+
+/// One thing in a section: an album, song, playlist, artist, station, video, curator or editorial item.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    pub id: String,
+    /// Apple's resource type: `albums`, `songs`, `playlists`, `library-albums`, ...
+    pub kind: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<Artwork>,
+    /// The wide picture of a hero banner, when Apple sends one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hero_artwork: Option<Artwork>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    pub explicit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<i64>,
+    /// What to play: Apple's `playParams`, as sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play: Option<Value>,
+    /// For a library item, the id of its catalog counterpart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog_id: Option<String>,
+    /// This engine's route for the item's own page (albums, playlists and artists).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SectionKind {
+    /// A banner: a big picture and a headline.
+    Hero,
+    /// A row to scroll sideways.
+    Shelf,
+    /// The same items laid out as a grid.
+    Grid,
+    /// Large named tiles (categories, genres).
+    Bricks,
+    /// A numbered or plain list (songs, charts).
+    List,
+    /// Text links.
+    Links,
+    /// An upsell or announcement.
+    Banner,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub id: String,
+    pub kind: SectionKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// What Apple calls the shelf (`MusicCoverShelf`, editorial kind `326`, ...), for a client that wants to tell more apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+    /// What the shelf is about, when Apple says (`recently-played`, `music-recommendations`, ...).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    pub items: Vec<Item>,
+    /// Whether the full contents are a request of their own (`see all`).
+    pub has_more: bool,
+    /// Where the next page of this section starts, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page {
+    pub kind: String,
+    pub title: String,
+    pub sections: Vec<Section>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_offset: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<i64>,
+}
+
+impl Page {
+    fn new(kind: &str, title: &str, sections: Vec<Section>) -> Page {
+        Page {
+            kind: kind.to_owned(),
+            title: title.to_owned(),
+            sections,
+            next_offset: None,
+            total: None,
+        }
+    }
+}
+
+/// The text suggestions and the best matches for a term being typed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestions {
+    pub terms: Vec<SuggestedTerm>,
+    pub top: Vec<Item>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestedTerm {
+    pub term: String,
+    pub display: String,
+}
+
+// ── reading Apple's JSON ────────────────────────────────────────────────────
+
+fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
+    let mut cur = v;
+    for p in path {
+        cur = cur.get(*p)?;
+    }
+    cur.as_str().filter(|s| !s.is_empty())
+}
+
+fn owned(v: &Value, path: &[&str]) -> Option<String> {
+    str_at(v, path).map(str::to_owned)
+}
+
+fn arr<'a>(v: &'a Value, path: &[&str]) -> &'a [Value] {
+    let mut cur = v;
+    for p in path {
+        match cur.get(*p) {
+            Some(n) => cur = n,
+            None => return &[],
+        }
+    }
+    cur.as_array().map_or(&[], Vec::as_slice)
+}
+
+/// The resource map of a response (`resources`: type, then id), which is absent when the contents come inline.
+struct Resources<'a>(Option<&'a Value>);
+
+impl<'a> Resources<'a> {
+    fn of(body: &'a Value) -> Resources<'a> {
+        Resources(body.get("resources"))
+    }
+
+    /// An identifier `{id, type}` resolved to the resource, or an object that already carries its attributes.
+    fn resolve(&self, v: &'a Value) -> Option<&'a Value> {
+        if v.get("attributes").is_some() {
+            return Some(v);
+        }
+        let (ty, id) = (v.get("type")?.as_str()?, v.get("id")?.as_str()?);
+        self.0?.get(ty)?.get(id)
+    }
+}
+
+fn artwork(v: &Value) -> Option<Artwork> {
+    let url = v.get("url")?.as_str().filter(|u| !u.is_empty())?;
+    Some(Artwork {
+        url: url.to_owned(),
+        width: v.get("width").and_then(Value::as_i64).unwrap_or(0),
+        height: v.get("height").and_then(Value::as_i64).unwrap_or(0),
+        bg_color: owned(v, &["bgColor"]),
+    })
+}
+
+/// The wide pictures Apple attaches to editorial items, best first.
+const HERO_ART: [&str; 4] = ["bannerUber", "storeFlowcase", "staticDetailTall", "backgroundStatic1x1"];
+
+fn detail_route(kind: &str, id: &str) -> Option<String> {
+    match kind {
+        "albums" | "playlists" | "artists" => Some(format!("/api/v1/catalog/{kind}/{id}")),
+        "genres" => Some(format!("/api/v1/pages/charts?genre={id}")),
+        _ => None,
+    }
+}
+
+/// An item from a resource. `None` when it has no name: nothing to show.
+fn item(res: &Value) -> Option<Item> {
+    let attrs = res.get("attributes")?;
+    let kind = res.get("type")?.as_str()?.to_owned();
+    let id = res.get("id")?.as_str()?.to_owned();
+    let name = owned(attrs, &["name"])
+        .or_else(|| owned(attrs, &["title", "stringForDisplay"]))
+        .or_else(|| owned(attrs, &["designTag"]))?;
+    let subtitle = owned(attrs, &["artistName"])
+        .or_else(|| owned(attrs, &["curatorName"]))
+        .or_else(|| owned(attrs, &["plainEditorialNotes", "short"]))
+        .or_else(|| owned(attrs, &["description", "short"]));
+    let hero_artwork = HERO_ART
+        .iter()
+        .find_map(|k| attrs.get("editorialArtwork").and_then(|e| e.get(*k)).and_then(artwork));
+    let catalog_id = res
+        .get("relationships")
+        .and_then(|r| r.get("catalog"))
+        .and_then(|c| c.get("data"))
+        .and_then(|d| d.get(0))
+        .and_then(|c| owned(c, &["id"]))
+        .or_else(|| owned(attrs, &["playParams", "catalogId"]));
+    let detail = detail_route(
+        &kind,
+        catalog_id
+            .as_deref()
+            .filter(|_| kind.starts_with("library-"))
+            .unwrap_or(&id),
+    )
+    .filter(|_| !kind.starts_with("library-"));
+    Some(Item {
+        explicit: str_at(attrs, &["contentRating"]) == Some("explicit"),
+        duration_ms: attrs.get("durationInMillis").and_then(Value::as_i64),
+        play: attrs.get("playParams").cloned(),
+        url: owned(attrs, &["url"]),
+        artwork: attrs.get("artwork").and_then(artwork),
+        hero_artwork,
+        subtitle,
+        catalog_id,
+        detail,
+        id,
+        kind,
+        name,
+    })
+}
+
+fn items_of<'a>(ids: &'a [Value], res: &Resources<'a>) -> Vec<Item> {
+    ids.iter().filter_map(|i| res.resolve(i)).filter_map(item).collect()
+}
+
+/// The `offset` of an Apple "next" link.
+pub fn offset_of_next(next: &str) -> Option<i64> {
+    let q = next.split_once('?')?.1;
+    q.split('&')
+        .find_map(|kv| kv.strip_prefix("offset="))
+        .and_then(|v| v.parse().ok())
+}
+
+fn section(id: &str, kind: SectionKind, title: Option<String>, items: Vec<Item>) -> Section {
+    Section {
+        id: id.to_owned(),
+        kind,
+        title,
+        subtitle: None,
+        display: None,
+        role: None,
+        items,
+        has_more: false,
+        next_offset: None,
+    }
+}
+
+// ── Home (Listen Now) and the search landing ────────────────────────────────
+
+/// The shelf a recommendation is drawn as, or `None` for a kind this client does not draw (the web player drops it too).
+fn recommendation_kind(display: &str) -> Option<SectionKind> {
+    Some(match display {
+        "MusicSuperHeroShelf" | "MusicNotesHeroShelf" => SectionKind::Hero,
+        "MusicCoverShelf" | "MusicCardShelf" | "MusicCircleCoverShelf" => SectionKind::Shelf,
+        "MusicCoverGrid" | "MusicHorizontalLockupGrid" | "MusicCircleCoverGrid" => SectionKind::Grid,
+        "MusicNamedBrickShelf" => SectionKind::Bricks,
+        _ => return None,
+    })
+}
+
+/// How deep a recommendation may nest recommendations (Apple groups them: "Because you listened to ...").
+const MAX_NEST: u8 = 4;
+
+/// A recommendation's title: its own, else the lead-in plus the name of its primary content, else its reason.
+fn recommendation_title(rec: &Value) -> Option<String> {
+    owned(rec, &["attributes", "title", "stringForDisplay"])
+        .or_else(|| {
+            let prefix = owned(rec, &["attributes", "titleWithoutName", "stringForDisplay"])?;
+            let name = rec
+                .pointer("/relationships/primary-content/data/0/attributes/name")
+                .and_then(Value::as_str)
+                .filter(|n| !n.is_empty());
+            Some(match name {
+                Some(n) if !prefix.to_lowercase().contains(&n.to_lowercase()) => format!("{prefix} {n}"),
+                _ => prefix,
+            })
+        })
+        .or_else(|| owned(rec, &["attributes", "reason", "stringForDisplay"]))
+}
+
+/// What a recommendation holds, with the recommendations nested in it (in `contents` or `recommendations`) flattened in.
+fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, out: &mut Vec<Item>) {
+    if depth > MAX_NEST {
+        return;
+    }
+    for entry in arr(rec, &["relationships", "contents", "data"]) {
+        let entry = res.resolve(entry).unwrap_or(entry);
+        if entry.get("type").and_then(Value::as_str) == Some("personal-recommendation") {
+            recommendation_items(entry, res, depth + 1, out);
+        } else if let Some(i) = item(entry) {
+            out.push(i);
+        }
+    }
+    for child in arr(rec, &["relationships", "recommendations", "data"]) {
+        let child = res.resolve(child).unwrap_or(child);
+        recommendation_items(child, res, depth + 1, out);
+    }
+}
+
+fn dedupe(items: &mut Vec<Item>) {
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|i| seen.insert((i.kind.clone(), i.id.clone())));
+}
+
+/// `/v1/me/recommendations` (Home) and `/v1/recommendations/{storefront}` (the search landing): `data` lists
+/// personal recommendations and marketing items; the contents of each come inline or from `resources`. A recommendation
+/// that only groups others shows what they hold, as the web player does.
+pub fn recommendations_page(kind: &str, title: &str, body: &Value) -> Page {
+    let res = Resources::of(body);
+    let mut sections: Vec<Section> = Vec::new();
+    for rec in body
+        .get("data")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+    {
+        let Some(rec) = res.resolve(rec) else { continue };
+        let id = str_at(rec, &["id"]).unwrap_or_default();
+        if sections.iter().any(|s| s.id == id) {
+            continue;
+        }
+        match str_at(rec, &["type"]) {
+            Some("personal-recommendation") => {
+                let display = str_at(rec, &["attributes", "display", "kind"]).unwrap_or_default();
+                let Some(sk) = recommendation_kind(display) else {
+                    continue;
+                };
+                let mut items = Vec::new();
+                recommendation_items(rec, &res, 0, &mut items);
+                dedupe(&mut items);
+                if items.is_empty() {
+                    continue;
+                }
+                let mut s = section(id, sk, recommendation_title(rec), items);
+                s.display = Some(display.to_owned());
+                s.role = owned(rec, &["attributes", "kind"]);
+                s.has_more = rec["attributes"]["hasSeeAll"].as_bool().unwrap_or(false);
+                sections.push(s);
+            }
+            Some("marketing-items") => {
+                if let Some(title) = owned(rec, &["attributes", "title"]) {
+                    let mut s = section(id, SectionKind::Banner, Some(title), Vec::new());
+                    s.subtitle = owned(rec, &["attributes", "subtitle"]);
+                    sections.push(s);
+                }
+            }
+            _ => {}
+        }
+    }
+    Page::new(kind, title, sections)
+}
+
+/// The full contents of one recommendation (`/v1/me/recommendations/{id}/view/see-all`), as one grid.
+pub fn see_all_page(body: &Value) -> Page {
+    let mut page = recommendations_page("home.seeAll", "", body);
+    if let Some(first) = page.sections.first() {
+        page.title = first.title.clone().unwrap_or_default();
+    }
+    page
+}
+
+// ── New (the `music` editorial grouping) ────────────────────────────────────
+
+/// The editorial element kinds the web player draws, as shelves of what they hold.
+fn editorial_kind(code: &str) -> Option<SectionKind> {
+    Some(match code {
+        "316" | "317" | "320" | "383" => SectionKind::Hero,
+        "326" | "327" | "345" | "385" | "387" | "488" => SectionKind::Shelf,
+        "386" | "394" => SectionKind::Bricks,
+        "391" => SectionKind::Links,
+        _ => return None,
+    })
+}
+
+/// `/v1/editorial/{storefront}/groupings?name=music`: the grouping holds a tab, the tab holds sections, each section
+/// holds its contents directly or through one more level of elements (the hero list).
+pub fn browse_page(title: &str, body: &Value) -> Page {
+    let res = Resources::of(body);
+    let tab = body["data"]
+        .get(0)
+        .and_then(|g| g["relationships"]["tabs"]["data"].get(0))
+        .unwrap_or(&Value::Null);
+    let mut sections = Vec::new();
+    for el in arr(tab, &["relationships", "children", "data"]) {
+        let Some(code) = str_at(el, &["attributes", "editorialElementKind"]) else {
+            continue;
+        };
+        let Some(sk) = editorial_kind(code) else { continue };
+        let mut items = items_of(arr(el, &["relationships", "contents", "data"]), &res);
+        for child in arr(el, &["relationships", "children", "data"]) {
+            items.extend(items_of(arr(child, &["relationships", "contents", "data"]), &res));
+        }
+        if items.is_empty() {
+            continue;
+        }
+        let mut s = section(
+            str_at(el, &["id"]).unwrap_or_default(),
+            sk,
+            owned(el, &["attributes", "name"]),
+            items,
+        );
+        s.display = Some(code.to_owned());
+        sections.push(s);
+    }
+    Page::new("new", title, sections)
+}
+
+// ── Charts ──────────────────────────────────────────────────────────────────
+
+/// `/v1/catalog/{storefront}/charts`: one list per chart, in the order of the types asked for.
+pub fn charts_page(title: &str, body: &Value) -> Page {
+    let mut sections = Vec::new();
+    for ty in ["songs", "albums", "playlists", "music-videos"] {
+        for chart in arr(body, &["results", ty]) {
+            let items: Vec<Item> = arr(chart, &["data"]).iter().filter_map(item).collect();
+            if items.is_empty() {
+                continue;
+            }
+            let id = format!("{ty}:{}", str_at(chart, &["chart"]).unwrap_or("chart"));
+            let kind = if ty == "songs" {
+                SectionKind::List
+            } else {
+                SectionKind::Shelf
+            };
+            let mut s = section(&id, kind, owned(chart, &["name"]), items);
+            s.role = owned(chart, &["chart"]);
+            s.next_offset = chart["next"].as_str().and_then(offset_of_next);
+            sections.push(s);
+        }
+    }
+    Page::new("charts", title, sections)
+}
+
+/// `/v1/catalog/{storefront}/genres`: the category tiles, the children of Apple's "Music" genre (id 34) when it
+/// lists them, otherwise every genre that has no parent.
+pub fn genres_page(title: &str, body: &Value) -> Page {
+    let all = arr(body, &["data"]);
+    let parent = |g: &Value| owned(g, &["attributes", "parentId"]);
+    let kids: Vec<&Value> = all.iter().filter(|g| parent(g).as_deref() == Some("34")).collect();
+    let chosen: Vec<&Value> = if kids.is_empty() {
+        all.iter()
+            .filter(|g| parent(g).is_none() && str_at(g, &["id"]) != Some("34"))
+            .collect()
+    } else {
+        kids
+    };
+    let items: Vec<Item> = chosen.into_iter().filter_map(item).collect();
+    let mut sections = Vec::new();
+    if !items.is_empty() {
+        sections.push(section("genres", SectionKind::Bricks, None, items));
+    }
+    Page::new("genres", title, sections)
+}
+
+// ── Search ──────────────────────────────────────────────────────────────────
+
+fn search_title(ty: &str) -> &str {
+    match ty {
+        "top" => "Top Results",
+        "songs" => "Songs",
+        "albums" => "Albums",
+        "artists" => "Artists",
+        "playlists" => "Playlists",
+        "music-videos" => "Music Videos",
+        "stations" => "Stations",
+        "apple-curators" | "curators" => "Curators",
+        "record-labels" => "Record Labels",
+        "library-songs" => "Songs",
+        "library-albums" => "Albums",
+        "library-artists" => "Artists",
+        "library-playlists" => "Playlists",
+        "library-music-videos" => "Music Videos",
+        _ => ty,
+    }
+}
+
+/// `/v1/catalog/{storefront}/search` and `/v1/me/library/search`: a section per resource type, in the order Apple
+/// reports (`meta.results.order`), then any type it did not list.
+pub fn search_page(kind: &str, term: &str, body: &Value) -> Page {
+    let results = body.get("results").and_then(Value::as_object);
+    let mut order: Vec<String> = arr(body, &["meta", "results", "order"])
+        .iter()
+        .filter_map(|v| v.as_str().map(str::to_owned))
+        .collect();
+    if let Some(r) = results {
+        for k in r.keys() {
+            if !order.contains(k) {
+                order.push(k.clone());
+            }
+        }
+    }
+    let mut sections = Vec::new();
+    for ty in order {
+        let Some(group) = results.and_then(|r| r.get(&ty)) else {
+            continue;
+        };
+        let items: Vec<Item> = arr(group, &["data"]).iter().filter_map(item).collect();
+        if items.is_empty() {
+            continue;
+        }
+        let k = if ty.ends_with("songs") {
+            SectionKind::List
+        } else {
+            SectionKind::Shelf
+        };
+        let mut s = section(&ty, k, Some(search_title(&ty).to_owned()), items);
+        s.next_offset = group["next"].as_str().and_then(offset_of_next);
+        sections.push(s);
+    }
+    Page::new(kind, term, sections)
+}
+
+/// `/v1/catalog/{storefront}/search/suggestions`.
+pub fn suggestions(body: &Value) -> Suggestions {
+    let mut out = Suggestions::default();
+    for s in arr(body, &["results", "suggestions"]) {
+        match str_at(s, &["kind"]) {
+            Some("terms") => {
+                if let Some(term) = owned(s, &["searchTerm"]).filter(|t| !out.terms.iter().any(|h| &h.term == t)) {
+                    out.terms.push(SuggestedTerm {
+                        display: owned(s, &["displayTerm"]).unwrap_or_else(|| term.clone()),
+                        term,
+                    });
+                }
+            }
+            Some("topResults") => {
+                if let Some(hit) = s.get("content").and_then(item)
+                    && !out.top.iter().any(|h| h.id == hit.id && h.kind == hit.kind)
+                {
+                    out.top.push(hit);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ── The user's library and history ──────────────────────────────────────────
+
+/// A flat list of library or history resources as one page.
+pub fn list_page(kind: &str, title: &str, section_kind: SectionKind, body: &Value) -> Page {
+    let res = Resources::of(body);
+    let items = items_of(arr(body, &["data"]), &res);
+    let mut page = Page::new(kind, title, Vec::new());
+    page.next_offset = body["next"].as_str().and_then(offset_of_next);
+    page.total = body["meta"]["total"].as_i64();
+    if !items.is_empty() {
+        page.sections.push(section(kind, section_kind, None, items));
+    }
+    page
+}
+
+/// One titled shelf from a history feed (`heavy-rotation`, `recent/played`), for a page that stacks several.
+pub fn history_section(id: &str, title: &str, body: &Value) -> Option<Section> {
+    let res = Resources::of(body);
+    let items = items_of(arr(body, &["data"]), &res);
+    (!items.is_empty()).then(|| section(id, SectionKind::Shelf, Some(title.to_owned()), items))
+}
+
+/// The page a library overview stacks: each shelf that has something in it.
+pub fn stack_page(kind: &str, title: &str, sections: Vec<Section>) -> Page {
+    Page::new(kind, title, sections)
+}
+
+#[cfg(test)]
+mod tests;
