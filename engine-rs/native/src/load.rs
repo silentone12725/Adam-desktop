@@ -16,7 +16,6 @@ use serde_json::Value;
 const SF: &str = "us";
 const LANG: &str = "en-US";
 /// The size a card's picture is fetched at (the display size is 160 px, so this is sharp at 2x).
-const ART: &str = "320x320";
 
 /// What to show.
 #[derive(Clone, PartialEq)]
@@ -477,27 +476,50 @@ fn cache_dir() -> PathBuf {
     base.join("adam-native").join("art")
 }
 
-/// The URL of a picture at the size cards use.
-fn art_url(template: &str, wide: bool) -> String {
-    template
-        .replace("{w}x{h}", if wide { WIDE_ART } else { ART })
-        .replace("{f}", "jpg")
+/// Picture sizes by how the page draws them (the URL's `{w}x{h}` crops to that shape).
+const SQUARE: &str = "320x320";
+const LANDSCAPE: &str = "480x270";
+const FEATURE: &str = "950x546";
+const PORTRAIT: &str = "480x640";
+
+fn art_url(template: &str, size: &str) -> String {
+    template.replace("{w}x{h}", size).replace("{f}", "jpg")
 }
 
-/// Hero pictures are fetched wide so they are not cropped square.
-const WIDE_ART: &str = "950x546";
-
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
+/// Each is fetched in the shape its card is drawn in: landscape for videos, wide for feature cards, portrait for
+/// "Top Picks" cards, square for everything else.
 fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let mut wanted: Vec<(String, bool)> = Vec::new();
+    let mut wanted: Vec<(String, &'static str)> = Vec::new();
+    let mut want = |url: &str, size: &'static str| {
+        if !wanted.iter().any(|(u, _)| u == url) {
+            wanted.push((url.to_owned(), size));
+        }
+    };
     for s in &page.sections {
         for i in s.items.iter().take(24) {
-            for a in [i.artwork.as_ref(), i.hero_artwork.as_ref()].into_iter().flatten() {
-                if !wanted.iter().any(|(u, _)| *u == a.url) {
-                    wanted.push((a.url.clone(), a.width as f64 > a.height as f64 * 1.3));
+            let own = match i.kind.as_str() {
+                "music-videos" | "uploaded-videos" => LANDSCAPE,
+                "editorial-elements" => FEATURE,
+                _ => SQUARE,
+            };
+            if let Some(a) = &i.artwork {
+                want(&a.url, own);
+            }
+            match s.display.as_deref() {
+                Some("MusicNotesHeroShelf") => {
+                    if let Some(a) = &i.tall_artwork {
+                        want(&a.url, PORTRAIT);
+                    }
                 }
+                Some("MusicSuperHeroShelf") | Some("316") => {
+                    if let Some(a) = &i.hero_artwork {
+                        want(&a.url, FEATURE);
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -510,11 +532,11 @@ fn fetch_art(page: &Page) -> HashMap<String, PathBuf> {
                 let ctx = Context::background();
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some((template, wide)) = wanted.get(i) else { return };
+                    let Some((template, size)) = wanted.get(i) else { return };
                     let mut h = DefaultHasher::new();
-                    (template, wide).hash(&mut h);
+                    (template, size).hash(&mut h);
                     let file = dir.join(format!("{:016x}.jpg", h.finish()));
-                    if !file.exists() && download(&*client, &ctx, &art_url(template, *wide), &file).is_err() {
+                    if !file.exists() && download(&*client, &ctx, &art_url(template, size), &file).is_err() {
                         continue;
                     }
                     out.lock().expect("lock").insert(template.clone(), file);

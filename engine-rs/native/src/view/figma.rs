@@ -41,16 +41,36 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 }
 
 /// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
+/// Videos are drawn landscape (16:9), the rest square.
 fn tile(loaded: &Loaded, item: &Item) -> Div {
+    if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
+        tile_sized(loaded, item, 240., 135., false)
+    } else {
+        tile_sized(loaded, item, 160., 160., false)
+    }
+}
+
+/// A cover of the given size; `tall` uses the portrait picture Apple sends for "Top Picks" cards.
+fn tile_sized(loaded: &Loaded, item: &Item, w: f32, h: f32, tall: bool) -> Div {
     let cover = div()
         .relative()
-        .size(px(160.))
+        .w(px(w))
+        .h(px(h))
         .flex_none()
         .rounded(px(8.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    let cover = match art(loaded, item, false) {
-        Some(path) => cover.child(img(path).size(px(160.)).object_fit(ObjectFit::Cover)),
+    let picture = if tall {
+        item.tall_artwork
+            .as_ref()
+            .or(item.artwork.as_ref())
+            .and_then(|a| loaded.art.get(&a.url))
+            .cloned()
+    } else {
+        art(loaded, item, false)
+    };
+    let cover = match picture {
+        Some(path) => cover.child(img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)),
         None => cover,
     };
     let cover = if item.play.is_some() {
@@ -72,12 +92,7 @@ fn tile(loaded: &Loaded, item: &Item) -> Div {
     } else {
         cover
     };
-    let mut words = div()
-        .flex()
-        .flex_col()
-        .w(px(160.))
-        .text_size(px(12.))
-        .line_height(px(16.));
+    let mut words = div().flex().flex_col().w(px(w)).text_size(px(12.)).line_height(px(16.));
     words = words.child(
         div()
             .text_color(rgba(0xffffffe6))
@@ -501,7 +516,7 @@ fn hero_card(loaded: &Loaded, item: &Item) -> Div {
         .rounded(px(10.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    let pic = match art(loaded, item, false) {
+    let pic = match art(loaded, item, item.kind != "editorial-elements") {
         Some(p) => pic.child(img(p).w(px(475.)).h(px(273.)).object_fit(ObjectFit::Cover)),
         None => pic,
     };
@@ -598,8 +613,32 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 .overflow_x_scroll()
                 .restrict_scroll_to_axis()
                 .pr(px(36.));
-            for i in s.items.iter() {
-                row = row.child(hero_card(loaded, i));
+            match s.display.as_deref() {
+                // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
+                Some("MusicNotesHeroShelf") => {
+                    for (n, i) in s.items.iter().enumerate() {
+                        let t = tile_sized(loaded, i, 240., 320., true);
+                        row = row.child(match opens(i) {
+                            Some(target) => t
+                                .id(("tall", index * 1000 + n))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                                .into_any_element(),
+                            None => t.into_any_element(),
+                        });
+                    }
+                }
+                // Home's single wide feature.
+                Some("MusicSuperHeroShelf") => {
+                    for i in s.items.iter().take(1) {
+                        row = row.child(hero_card(loaded, i));
+                    }
+                }
+                _ => {
+                    for i in s.items.iter() {
+                        row = row.child(hero_card(loaded, i));
+                    }
+                }
             }
             block.child(row)
         }
