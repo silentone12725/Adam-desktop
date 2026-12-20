@@ -750,10 +750,10 @@ impl App {
         .detach();
     }
 
-    /// Adds the wheel's push to the glide and keeps it running: it fades by a twelfth a frame, so a flick coasts
+    /// Adds the wheel's push to the glide and keeps it running: it fades by a twentieth a frame, so a flick coasts
     /// about a second and a single notch only a little.
     fn glide(&mut self, push: f32, cx: &mut Context<Self>) {
-        self.scroll_vel = (self.scroll_vel + push * 0.1).clamp(-22., 22.);
+        self.scroll_vel = (self.scroll_vel + push * 0.13).clamp(-30., 30.);
         if self.gliding {
             return;
         }
@@ -763,7 +763,7 @@ impl App {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
                 let go = this
                     .update(cx, |app, cx| {
-                        app.scroll_vel *= 0.92;
+                        app.scroll_vel *= 0.95;
                         if app.scroll_vel.abs() < 0.4 {
                             app.scroll_vel = 0.;
                             app.gliding = false;
