@@ -29,7 +29,7 @@ import { createStartupManager } from './startup.mjs';
 import { detectTrayHost, trayAdvice, parseOsRelease } from './tray.mjs';
 import { purgeTargets, purgeUserData } from './purge.mjs';
 import { resolveThemeMode } from './theme-mode.mjs';
-import { defaultPalette, migrateThemePrefs, sanitizePalette, isSafeColor } from './theme-presets.mjs';
+import { defaultPalette, migrateThemePrefs, sanitizePalette, isSafeColor, resolveAppearance, paletteForAppearance, APPEARANCE_BASE } from './theme-presets.mjs';
 import { writeFileAtomicSync, writeFileAtomic } from './atomic-write.mjs';
 import { ensurePrivateDir, isWithin } from './private-fs.mjs';
 import { parseByteRange } from './range.mjs';
@@ -261,6 +261,7 @@ const _devWindowIcon = IS_WIN && !app.isPackaged ? { icon: path.join(__dirname, 
 if (_acrylicBackend) nativeTheme.on('updated', () => {
     if (_acrylicSettings().theme === 'system') _applyAcrylic();
 });
+nativeTheme.on('updated', () => { if (loadPrefs().themeAppearance === 'system') applyThemeMode(); });
 let winIntegration = null; // Windows only: SMTC, taskbar buttons, jump list, login item
 let _startHidden = process.argv.includes('--hidden'); // cleared once the window is shown on purpose (tray, second launch, link)
 let isQuitting = false;
@@ -718,7 +719,10 @@ let _blurWallpaper = '';
 // slider sets how far the image is reduced.
 function _blurDataUrl(img, refWidth) {
     if (!img || img.isEmpty()) return null;
-    const blurPx = Math.max(1, parseFloat(loadPrefs().bgBlur) || 18);
+    // Hyprland's own blur is not adjustable from here (the Background blur slider is hidden there), so the
+    // image stays sharp and the sidebar's Glass blur does the softening. 0 is a real slider value, not "unset".
+    const saved = parseFloat(loadPrefs().bgBlur);
+    const blurPx = _isHyprland ? 1 : Math.max(1, Number.isFinite(saved) ? saved : 18);
     const width = Math.max(48, Math.min(960, Math.round(refWidth / (blurPx * 1.2))));
     return 'data:image/jpeg;base64,' + img.resize({ width, quality: 'good' }).toJPEG(80).toString('base64');
 }
@@ -752,6 +756,11 @@ async function _applyPlatformWallpaperBlur(bwin) {
 }
 
 function _hyprlandWallpaperPath() {
+    // Caelestia keeps the current wallpaper's path in its state directory.
+    try {
+        const p = readFileSync(path.join(os.homedir(), '.local', 'state', 'caelestia', 'wallpaper', 'path.txt'), 'utf8').trim();
+        if (p && existsSync(p)) return p;
+    } catch {}
     try {
         const conf = path.join(os.homedir(), '.config', 'hypr', 'hyprpaper.conf');
         for (const line of readFileSync(conf, 'utf8').split('\n')) {
@@ -760,24 +769,26 @@ function _hyprlandWallpaperPath() {
         }
     } catch {}
     try {
-        const cacheDir = path.join(os.homedir(), '.cache', 'swww');
-        if (existsSync(cacheDir)) {
-            for (const f of readdirSync(cacheDir)) {
-                const fp = path.join(cacheDir, f);
-                if (statSync(fp).isFile()) {
-                    const content = readFileSync(fp, 'utf8').trim().split('\0')[0];
-                    if (content && existsSync(content)) return content;
-                }
+        for (const name of ['awww', 'swww']) {
+            const root = path.join(os.homedir(), '.cache', name);
+            if (!existsSync(root)) continue;
+            const dirs = [root, ...readdirSync(root).map(d => path.join(root, d))].filter(d => statSync(d).isDirectory());
+            for (const dir of dirs) for (const f of readdirSync(dir)) {
+                const fp = path.join(dir, f);
+                if (!statSync(fp).isFile()) continue;
+                // The file holds the resize/filter words and the image path, NUL- or newline-separated.
+                const hit = readFileSync(fp, 'utf8').split(/[\0\n]/).map(x => x.trim()).find(x => x.startsWith('/') && existsSync(x));
+                if (hit) return hit;
             }
         }
     } catch {}
     return null;
 }
 
+// Hyprland blurs what is behind the window itself, so no wallpaper is drawn; the page only needs to know,
+// so the sidebar can be see-through (see :root[data-adam-compositor-blur] in engine-playback.js).
 function _applyHyprlandWallpaperBlur(bwin) {
-    const wp = _hyprlandWallpaperPath();
-    if (!wp) { console.warn('[Adam] Hyprland wallpaper blur: no wallpaper found'); return; }
-    _injectWallpaperFile(bwin, wp, 'Hyprland');
+    bwin.webContents.executeJavaScript(`document.documentElement.setAttribute('data-adam-compositor-blur','')`).catch(() => {});
 }
 
 function _withAlpha(color, alpha) {
@@ -796,7 +807,8 @@ function _withAlpha(color, alpha) {
 }
 
 // Apple's web player tints its sidebar icons and controls from these tokens (--keyAccentColor is the
-// current cyan-blue #5ac8f5, --systemBlue the older #0a84ff).
+// current cyan-blue #5ac8f5, --systemBlue the older #0a84ff). Apple also sets --keyAccentColor on .app-container.is-dark-theme,
+// which beats a :root rule for everything inside it, so the tint covers those elements as well.
 const SYSTEM_BLUE_VARS = ['--keyAccentColor', '--systemCyan', '--systemBlue', '--systemBlue-vibrant', '--systemBlue-default_IC', '--systemBlue-vibrant_IC',
     '--systemBlue-rollover', '--systemBlue-pressed', '--systemBlue-deepPressed', '--keyColor-focus-color'];
 
@@ -805,14 +817,49 @@ const SYSTEM_BLUE_VARS = ['--keyAccentColor', '--systemCyan', '--systemBlue', '-
 const _tintScript = (tint) => `(function(){
         let st = document.getElementById('_adamTint');
         if (!st) { st = document.createElement('style'); st.id = '_adamTint'; (document.head || document.documentElement).appendChild(st); }
-        st.textContent = ':root{' + ${JSON.stringify(SYSTEM_BLUE_VARS)}.map(n => n + ':${tint} !important').join(';') + '}';
+        st.textContent = ':root,.app-container,.app-container.is-dark-theme,.app-container.is-light-theme{' + ${JSON.stringify(SYSTEM_BLUE_VARS)}.map(n => n + ':${tint} !important').join(';') + '}';
     })();`;
+
+// Light appearance: the colours Adam's own panels, badges and controls draw with. Dark is the fallback written into each
+// style (var(--adam-ink, 255 255 255)), so these are only defined while the appearance is light.
+// Album and playlist pages keep Apple's dark, art-coloured look, so Adam's own parts on them stay dark too.
+const _LIGHT_VARS_CSS = ':root[data-adam-appearance="light"]:not(:has(.app-container.has-theme-override)){--adam-ink:28 28 30;--adam-surface:246 246 248;--adam-blur-veil:0.5;color-scheme:light}' +
+    // ...and so does the sidebar: a light sidebar beside a dark page looked wrong, so the shell goes dark with the page.
+    ':root[data-adam-appearance="light"]:has(.app-container.has-theme-override){--adam-nav-bg:var(--adam-nav-bg-dark,rgba(48,48,48,0.72)) !important;--adam-nav-border:#3b3b3b !important;' +
+    '--adam-nav-text:initial !important;--adam-nav-text-sec:initial !important;--adam-accent-active:hsla(358,87%,60%,0.28) !important}' +
+    ':root[data-adam-appearance="light"]:has(.app-container.has-theme-override) .navigation a:has(> svg){color:rgba(255,255,255,0.92) !important}';
+
+// The appearance in use for a palette (the saved choice, the system, or the palette), with the native theme set to match.
+// The choice 'system' leaves the native theme on the system so Apple's own page follows it too.
+function _resolveAppearance(palette) {
+    const pref = loadPrefs().themeAppearance;
+    if (pref === 'system') nativeTheme.themeSource = 'system';
+    const appearance = resolveAppearance(pref, nativeTheme.shouldUseDarkColors, palette);
+    if (pref !== 'system') nativeTheme.themeSource = appearance;
+    return appearance;
+}
+
+// Marks the page (and the mini player) with the appearance and installs the light variables.
+function _appearanceScript(appearance) {
+    return `(function(){
+        document.documentElement.setAttribute('data-adam-appearance', ${JSON.stringify(appearance)});
+        let st = document.getElementById('_adamAppearance');
+        if (!st) { st = document.createElement('style'); st.id = '_adamAppearance'; (document.head || document.documentElement).appendChild(st); }
+        st.textContent = ${JSON.stringify(_LIGHT_VARS_CSS)};
+    })();`;
+}
+
+function _applyAppearance(appearance) {
+    win?.webContents.executeJavaScript(_appearanceScript(appearance)).catch(() => {});
+}
 
 function _applyThemeVars(palette) {
     if (!win || !palette) return;
-    const p = sanitizePalette(palette) ?? defaultPalette(); // a poisoned saved palette must not break startup
-    const isLight = p.appearance === 'light';
-    nativeTheme.themeSource = isLight ? 'light' : 'dark';
+    const clean = sanitizePalette(palette) ?? defaultPalette(); // a poisoned saved palette must not break startup
+    const appearance = _resolveAppearance(clean);
+    const p = paletteForAppearance(clean, appearance);
+    const isLight = appearance === 'light';
+    _applyAppearance(appearance);
     const bg = JSON.stringify(p.bgColor || (isLight ? 'hsl(0,0%,96%)' : 'hsl(0,0%,10%)'));
     const navText = JSON.stringify(isLight ? 'rgba(0,0,0,0.85)' : '');
     const navTextSec = JSON.stringify(isLight ? 'rgba(0,0,0,0.5)' : '');
@@ -820,7 +867,7 @@ function _applyThemeVars(palette) {
     const dflt = defaultPalette();
     const tint = p.tint || (p.accent === dflt.accent ? dflt.tint : p.accent) || '';
     const prefs = loadPrefs();
-    const navAlpha = prefs.themeNavBgAlpha ?? 0.72;
+    const navAlpha = prefs.themeNavBgAlpha ?? 0.6;
     const navBg = JSON.stringify(_withAlpha(p.navBg || '', navAlpha) || p.navBg || '');
     win.webContents.executeJavaScript(`(function(){
         const r = document.documentElement;
@@ -833,6 +880,7 @@ function _applyThemeVars(palette) {
             else r.style.setProperty(name, val);
         };
         setVar('--adam-nav-bg', ${navBg});
+        setVar('--adam-nav-bg-dark', ${JSON.stringify(_withAlpha(APPEARANCE_BASE.dark.navBg, navAlpha))}); // the sidebar on dark pages in light mode keeps the opacity setting
         setVar('--adam-nav-border', ${JSON.stringify(p.navBorder || '')});
         setVar('--adam-accent', ${JSON.stringify(p.accent || '')});
         setVar('--adam-accent-active', ${JSON.stringify(p.accentActive || '')});
@@ -853,7 +901,10 @@ function _applyThemeVars(palette) {
 
 function _clearThemeVars() {
     if (!win) return;
-    nativeTheme.themeSource = _acrylicBackend ? _acrylicSettings().theme : 'system';
+    // Without a palette (the blur theme) a saved appearance choice still applies; with none, the system decides.
+    const pref = loadPrefs().themeAppearance;
+    if (pref === 'light' || pref === 'dark' || pref === 'system') _applyAppearance(_resolveAppearance(null));
+    else { nativeTheme.themeSource = _acrylicBackend ? _acrylicSettings().theme : 'system'; _applyAppearance(nativeTheme.shouldUseDarkColors ? 'dark' : 'light'); }
     win.webContents.executeJavaScript(`(function(){
         const r = document.documentElement;
         ['--adam-nav-bg','--adam-nav-border','--adam-accent','--adam-accent-active','--adam-nav-text','--adam-nav-text-sec','--adam-bg-color']
@@ -1479,13 +1530,13 @@ function createWindow() {
         /* ── Bubble-tip cards (incl. "Find Concerts Nearby" card) ───────── */
         /* Static page elements: backdrop-filter is safe here (no popup jank) */
         div.bubble-tip {
-            background: rgba(0, 0, 0, 0.45) !important;
+            background: rgb(var(--adam-surface,0 0 0) / 0.45) !important;
             backdrop-filter: blur(32px) !important;
             -webkit-backdrop-filter: blur(32px) !important;
             border-radius: 14px !important;
-            border: 0.5px solid rgba(255, 255, 255, 0.15) !important;
-            box-shadow: 0 4px 24px rgba(0,0,0,0.3), 0 1px 4px rgba(0,0,0,0.2) !important;
-            color: rgba(255, 255, 255, 0.9) !important;
+            border: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15) !important;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.18), 0 1px 4px rgba(0,0,0,0.12) !important;
+            color: rgb(var(--adam-ink,255 255 255) / 0.9) !important;
             font-family: -apple-system, "SF Pro Text", system-ui, sans-serif !important;
             overflow: hidden !important;
         }
@@ -1494,25 +1545,25 @@ function createWindow() {
         h2.bubble-tip-lockup__title {
             font-size: 13px !important;
             font-weight: 600 !important;
-            color: rgba(255, 255, 255, 0.95) !important;
+            color: rgb(var(--adam-ink,255 255 255) / 0.95) !important;
             margin: 0 0 2px !important;
         }
         p.bubble-tip-lockup__subtitle {
             font-size: 11px !important;
-            color: rgba(255, 255, 255, 0.55) !important;
+            color: rgb(var(--adam-ink,255 255 255) / 0.55) !important;
             margin: 0 !important;
         }
         button.bubble-tip__close {
-            background: rgba(255, 255, 255, 0.14) !important;
+            background: rgb(var(--adam-ink,255 255 255) / 0.14) !important;
             border: none !important;
             border-radius: 50% !important;
             width: 20px !important; height: 20px !important;
-            color: rgba(255, 255, 255, 0.7) !important;
+            color: rgb(var(--adam-ink,255 255 255) / 0.7) !important;
             cursor: pointer !important;
         }
         button.bubble-tip__close:hover {
-            background: rgba(255, 255, 255, 0.25) !important;
-            color: rgba(255, 255, 255, 0.95) !important;
+            background: rgb(var(--adam-ink,255 255 255) / 0.25) !important;
+            color: rgb(var(--adam-ink,255 255 255) / 0.95) !important;
         }
         /* Action area (e.g. "Set Location" button row) */
         div.bubble-tip_action { background: transparent !important; }
@@ -1522,10 +1573,10 @@ function createWindow() {
         .web-footer,
         .page-footer,
         [class*="web-footer"] {
-            background: rgba(255, 255, 255, 0.05) !important;
+            background: rgb(var(--adam-ink,255 255 255) / 0.05) !important;
             backdrop-filter: blur(20px) !important;
             -webkit-backdrop-filter: blur(20px) !important;
-            border-top: 0.5px solid rgba(255, 255, 255, 0.08) !important;
+            border-top: 0.5px solid rgb(var(--adam-ink,255 255 255) / 0.08) !important;
         }
     `;
 
@@ -1724,6 +1775,7 @@ function setZoom(factor) {
 
 function applyTweak(key, value) {
     const p = loadPrefs(); p[key] = value; savePrefs(p);
+    if (key === 'miniArtTheme') sendMiniState({ artTheme: value !== false });
     const css = buildTweakCSS(loadPrefs());
     win?.webContents.executeJavaScript(`
         (function() {
@@ -1896,7 +1948,7 @@ function applyPersistedViewSettings() {
     const zoom = cleanZoom(p.zoomFactor); // an earlier version saved whatever the page sent
     if (zoom !== null && zoom !== 1.0)
         win?.webContents.setZoomFactor(zoom);
-    applyGlassEffect(p.glassBlur ?? 20, p.glassOpacity ?? 0.07);
+    applyGlassEffect(p.glassBlur ?? 16, p.glassOpacity ?? 0.07);
     if (p.bgBlur != null)
         win?.webContents.executeJavaScript(
             `document.documentElement.style.setProperty('--adam-bg-blur','${cleanBgBlur(p.bgBlur) ?? 18}px')`
@@ -2019,7 +2071,7 @@ registerThemeIpc({
     loadPrefs, savePrefs, getWin: () => win,
     getDesktop: () => _desktop, getIsHyprland: () => _isHyprland,
     getAcrylicBackend: () => _acrylicBackend, acrylicSettings: _acrylicSettings,
-    applyThemeVars: _applyThemeVars, clearThemeVars: _clearThemeVars,
+    applyThemeVars: _applyThemeVars, clearThemeVars: _clearThemeVars, applyThemeMode,
     injectCustomCss: _injectCustomCss, clearCustomCss: _clearCustomCss, injectCustomFallbackBg: _injectCustomFallbackBg,
     applyNavAlpha: _applyNavAlpha, str: _str, safeName: _safeName, paletteEntryOk: _paletteEntryOk,
 });
@@ -2363,7 +2415,7 @@ function createMiniPlayer() {
         // Hide the main window (Apple's MiniPlayer replaces it) and ask the
         // renderer to push a full now-playing snapshot to the mini.
         if (win && !win.isDestroyed()) win.hide();
-        sendMiniState({ metadata: _lastMprisMetadata, status: _lastMprisStatus, position: _lastMprisPosition });
+        sendMiniState({ metadata: _lastMprisMetadata, status: _lastMprisStatus, position: _lastMprisPosition, artTheme: loadPrefs().miniArtTheme !== false });
         try { win?.webContents.send('miniplayer:sync'); } catch (_) {}
     });
     const thisMini = miniWin;

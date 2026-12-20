@@ -7,10 +7,10 @@ export function _buildQualityPopup() {
         pop.id = 'adam-quality-popup';
         Object.assign(pop.style, {
             position: 'fixed', zIndex: '1000002',
-            background: 'rgba(30,30,32,0.92)',
+            background: 'rgb(var(--adam-surface,30 30 32) / 0.92)',
             backdropFilter: 'blur(60px) saturate(200%)',
             WebkitBackdropFilter: 'blur(60px) saturate(200%)',
-            border: '0.5px solid rgba(255,255,255,0.11)',
+            border: '0.5px solid rgb(var(--adam-ink,255 255 255) / 0.11)',
             borderRadius: '12px',
             padding: '9px 13px 10px',
             color: '#fff',

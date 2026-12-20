@@ -26,7 +26,7 @@ function setup(extra = {}) {
         loadPrefs: () => prefs, savePrefs: (p) => { prefs = p; calls.push(['save']); },
         getWin: () => ({}), getDesktop: () => 'GNOME', getIsHyprland: () => false,
         getAcrylicBackend: () => acrylic, acrylicSettings: () => ({ material: 'acrylic' }),
-        applyThemeVars: rec('applyThemeVars'), clearThemeVars: rec('clearThemeVars'),
+        applyThemeVars: rec('applyThemeVars'), clearThemeVars: rec('clearThemeVars'), applyThemeMode: rec('applyThemeMode'),
         injectCustomCss: async (p) => { calls.push(['injectCustomCss', p]); },
         clearCustomCss: async () => { calls.push(['clearCustomCss']); },
         injectCustomFallbackBg: rec('fallbackBg'), applyNavAlpha: rec('applyNavAlpha'),
@@ -43,7 +43,7 @@ beforeEach(() => {
 test('every theme channel is registered', () => {
     assert.deepEqual(fake.ipc.channels().filter((c) => c.startsWith('theme:')), [
         'theme:apply-preset', 'theme:delete-preset', 'theme:export-preset', 'theme:get-info', 'theme:import-css',
-        'theme:import-preset', 'theme:reset-palette', 'theme:save-preset', 'theme:set-mode', 'theme:set-palette',
+        'theme:import-preset', 'theme:reset-palette', 'theme:save-preset', 'theme:set-appearance', 'theme:set-mode', 'theme:set-palette',
     ]);
 });
 
@@ -248,3 +248,13 @@ test('theme:import-preset refuses a new name once 100 presets are saved', async 
     assert.equal(prefs.themePresets.length, 100);
     rmSync(dir, { recursive: true, force: true });
 });
+
+test('theme:set-appearance stores light, dark or system and re-applies the theme; anything else is ignored', () => {
+    for (const bad of ['', 'LIGHT', 'auto', null, undefined, 3, {}]) fake.ipc.call('theme:set-appearance', bad);
+    assert.equal(prefs.themeAppearance, undefined);
+    assert.deepEqual(calls, []);
+    fake.ipc.call('theme:set-appearance', 'light');
+    assert.equal(prefs.themeAppearance, 'light');
+    assert.deepEqual(calls.map(c => c[0]), ['save', 'applyThemeMode']);
+});
+

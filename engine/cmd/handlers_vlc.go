@@ -324,8 +324,8 @@ func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error)
 				f.Close()
 				return nil, err
 			}
-			if !cachedALACPlayable(f, fi, assetID, codec) {
-				// Noise decrypts "fine" and plays as silence; drop it so the loop downloads it again.
+			if !cachedALACPlayable(f, fi, assetID, codec) || !cachedAtmosPlayable(f, fi, assetID, codec) {
+				// Noise decrypts "fine" and plays as silence, and a bad Atmos render ends at once; drop it so the loop makes it again.
 				f.Close()
 				s.diskCache.Remove(assetID, codec)
 				continue

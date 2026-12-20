@@ -7,7 +7,7 @@ test('every section sits on exactly one tab and unknown keys fall to System', ()
     assert.equal(new Set(all).size, all.length, 'no section on two tabs');
     assert.equal(tabForSection('theme'), 'appearance');
     assert.equal(tabForSection('eq'), 'audio');
-    assert.equal(tabForSection('cache'), 'library');
+    assert.equal(tabForSection('cache'), 'audio');
     assert.equal(tabForSection('brand-new-section'), 'system');
 });
 

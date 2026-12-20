@@ -6,9 +6,9 @@ import { FF } from './settings-ui-primitives.js';
 
 export const SETTINGS_TABS = [
     { id: 'account', label: 'Overview', sections: ['account', 'engine', 'startup', 'shortcuts', 'discord'] },
-    { id: 'audio', label: 'Audio', sections: ['audio', 'eq', 'outputs', 'playback'] },
+    { id: 'audio', label: 'Audio', sections: ['audio', 'eq', 'outputs', 'playback', 'cache'] },
     { id: 'appearance', label: 'Appearance', sections: ['display', 'theme'] },
-    { id: 'library', label: 'Library & Downloads', sections: ['library', 'downloads', 'cache', 'history', 'scrobble'] },
+    { id: 'library', label: 'Library & Downloads', sections: ['library', 'downloads', 'history', 'scrobble'] },
     { id: 'links', label: 'Links', sections: ['links'] },
     { id: 'system', label: 'System and Data', sections: ['identity', 'privacy', 'backup', 'data'] },
 ];
@@ -49,8 +49,8 @@ export function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
         'padding:10px 32px;pointer-events:none;';
     const group = doc.createElement('div');
     group.style.cssText = 'display:inline-flex;gap:2px;padding:2px;border-radius:9px;max-width:100%;overflow-x:auto;' +
-        'pointer-events:auto;background:rgba(48,48,54,0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);' +
-        'box-shadow:inset 0 0 0 0.5px rgba(255,255,255,0.1);scrollbar-width:none;';
+        'pointer-events:auto;background:rgb(var(--adam-surface,48 48 54) / 0.6);backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6);' +
+        'box-shadow:inset 0 0 0 0.5px rgb(var(--adam-ink,255 255 255) / 0.1);scrollbar-width:none;';
     bar.appendChild(group);
     const pane = doc.createElement('div');
     pane.setAttribute('role', 'tabpanel');
@@ -65,7 +65,7 @@ export function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
             'padding:5px 13px;font-size:13px;font-weight:500;letter-spacing:-0.1px;line-height:1.25;' +
             'transition:background .15s,color .15s;' +
             (on ? 'background:#fc3c44;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,0.35);'
-                : 'background:transparent;color:rgba(255,255,255,0.72);');
+                : 'background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.72);');
     };
     let current = null;
     const select = id => {
@@ -85,7 +85,7 @@ export function mountTabs(doc, host, pages, { initial, onSelect } = {}) {
         btn.setAttribute('role', 'tab');
         btn.textContent = p.label;
         style(btn, false);
-        btn.onmouseenter = () => { if (p.id !== current) btn.style.background = 'rgba(255,255,255,0.1)'; };
+        btn.onmouseenter = () => { if (p.id !== current) btn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.1)'; };
         btn.onmouseleave = () => { if (p.id !== current) btn.style.background = 'transparent'; };
         btn.onclick = () => select(p.id);
         btn.onkeydown = e => {

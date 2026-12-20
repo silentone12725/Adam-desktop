@@ -62,8 +62,9 @@ import { buildDataSection } from './engine/settings-data.js';
 import { buildIdentitySection, fetchDeviceLabel } from './engine/identity-settings.js';
 import { arrangeSections, mountTabs } from './engine/settings-tabs.js';
 import { buildBackupSection } from './engine/backup-settings.js';
-import { ensureDropdownStyles } from './engine/themed-select.js';
+import { ensureDropdownStyles, makeThemedSelect } from './engine/themed-select.js';
 import { buildEqSection, buildDevicesSection, buildLayoutRow, registerEqEvents } from './engine/eq-settings.js';
+import { dolbyAtmosLabel } from './engine/dolby-badge.js';
 
 // Updated by renderer-sent status changes; the authoritative VLC poll can
 // repair a missed MusicKit state event once real audio playback is observed.
@@ -579,9 +580,9 @@ function _slBuildOverlay() {
     el.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:99998;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,0.86);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);transition:opacity 0.35s;opacity:0;overflow:hidden;font-family:-apple-system,SF Pro Display,system-ui,sans-serif;box-sizing:border-box;';
     const closeBtn = document.createElement('div');
     closeBtn.innerHTML = _svgCloseLg;
-    closeBtn.style.cssText = 'position:absolute;top:20px;right:24px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,0.45);cursor:pointer;user-select:none;transition:color 0.15s;z-index:1;border-radius:50%;';
+    closeBtn.style.cssText = 'position:absolute;top:20px;right:24px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:rgb(var(--adam-ink,255 255 255) / 0.45);cursor:pointer;user-select:none;transition:color 0.15s;z-index:1;border-radius:50%;';
     closeBtn.onmouseenter = () => { closeBtn.style.color = '#fff'; };
-    closeBtn.onmouseleave = () => { closeBtn.style.color = 'rgba(255,255,255,0.45)'; };
+    closeBtn.onmouseleave = () => { closeBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.45)'; };
     closeBtn.onclick = () => _slHide();
     const inner = document.createElement('div');
     inner.id = 'adam-sl-inner';
@@ -605,7 +606,7 @@ function _slRenderLines(lines) {
             if (w.ws) { const sp = document.createElement('span'); sp.style.cssText = 'display:inline-block;min-width:5px;'; lineEl.appendChild(sp); wordEls.push(null); continue; }
             const span = document.createElement('span');
             span.textContent = w.text;
-            span.style.cssText = 'display:inline-block;border-radius:4px;padding:0 1px;transition:color 0.12s,transform 0.12s;color:rgba(255,255,255,0.28);will-change:color,transform;';
+            span.style.cssText = 'display:inline-block;border-radius:4px;padding:0 1px;transition:color 0.12s,transform 0.12s;color:rgb(var(--adam-ink,255 255 255) / 0.28);will-change:color,transform;';
             lineEl.appendChild(span);
             wordEls.push(span);
         }
@@ -1133,9 +1134,9 @@ const _BUF_BAR_CSS = [
     'input[type=range]::-webkit-slider-runnable-track{',
     'background:linear-gradient(to right,',
     '#fff var(--progress,0%),',
-    'rgba(255,255,255,.26) var(--progress,0%),',
-    'rgba(255,255,255,.26) var(--adam-buffer,var(--progress,0%)),',
-    'rgba(255,255,255,.12) var(--adam-buffer,var(--progress,0%))',
+    'rgb(var(--adam-ink,255 255 255) / .26) var(--progress,0%),',
+    'rgb(var(--adam-ink,255 255 255) / .26) var(--adam-buffer,var(--progress,0%)),',
+    'rgb(var(--adam-ink,255 255 255) / .12) var(--adam-buffer,var(--progress,0%))',
     ')!important}',
 ].join('');
 
@@ -1277,22 +1278,22 @@ function _showQualityPopup(anchorEl) {
     // macOS Music app tooltip style: title + single detail line
     let title = '', detail = '';
     if (spatialAudio === 'binaural-lossless') {
-        title  = 'Spatial Audio';
-        detail = 'Dolby Atmos · Lossless Binaural';
+        title  = 'Dolby Atmos';
+        detail = 'Spatial Audio · Lossless Binaural';
     } else if (spatialAudio === 'binaural') {
-        title  = 'Spatial Audio';
-        detail = 'Dolby Atmos · Binaural';
+        title  = 'Dolby Atmos';
+        detail = 'Spatial Audio · Binaural';
     } else if (codec === 'alac') {
         const hiRes = sampleRate > 48000;
         const khz   = sampleRate ? `${(sampleRate / 1000).toFixed(sampleRate % 1000 ? 1 : 0)} kHz` : '';
         const bits  = bitDepth && bitDepth > 16 ? `${bitDepth}-bit ` : '';
-        title  = hiRes ? 'Lossless' : 'Lossless';
+        title  = hiRes ? 'Hi-Res Lossless' : 'Lossless';
         detail = `${bits}${khz} ALAC`.trim();
     }
 
     pop.innerHTML =
-        `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:#fff;margin-bottom:1px">${title}</div>` +
-        `<div style="font-size:12px;font-weight:400;color:rgba(255,255,255,0.55)">${detail}</div>`;
+        `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:rgb(var(--adam-ink,255 255 255));margin-bottom:1px">${title}</div>` +
+        `<div style="font-size:12px;font-weight:400;color:rgb(var(--adam-ink,255 255 255) / 0.55)">${detail}</div>`;
 
     pop.style.display = 'block';
     const r = anchorEl.getBoundingClientRect();
@@ -1327,15 +1328,12 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
     // badge and another document click listener; the element is kept so the re-slot below can find it.
     let badge = _qualityBadgeEl || document.getElementById('adam-quality-badge');
 
-    let color, isHiRes = false, isSpatial = false, label = '';
+    let color, isSpatial = false;
     if (spatialAudio === 'binaural-lossless' || spatialAudio === 'binaural') {
-        color    = '#bf5af2';
-        label    = 'SPATIAL AUDIO';
+        color    = 'rgb(var(--adam-ink,255 255 255) / 0.82)';
         isSpatial = true;
     } else if (codec === 'alac') {
-        isHiRes  = sampleRate > 48000; // Apple: 48 kHz/24-bit is Lossless, Hi-Res is above 48 kHz
         color    = '#30d158';
-        label    = isHiRes ? 'HI-RES' : '';
     } else {
         if (badge) badge.style.display = 'none';
         document.getElementById('adam-quality-popup')?.style && (document.getElementById('adam-quality-popup').style.display = 'none');
@@ -1400,7 +1398,7 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
     badge.style.border = 'none';
 
     if (isSpatial) {
-        badge.innerHTML = `<span>${label}</span>`;
+        badge.innerHTML = dolbyAtmosLabel(11);
     } else {
         badge.innerHTML = _losslessSVG;
     }
@@ -1421,7 +1419,7 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
     function _npContent() {
         const { codec, sampleRate, spatialAudio } = _qualityBadgeInfo;
         if (spatialAudio === 'binaural-lossless' || spatialAudio === 'binaural')
-            return { show: true, label: 'Spatial Audio', icon: false };
+            return { show: true, label: 'Dolby Atmos', icon: false, dolby: true };
         if (codec === 'alac') {
             const hi = sampleRate > 48000;
             return { show: true, label: hi ? 'Hi-Res Lossless' : 'Lossless', icon: true };
@@ -1441,12 +1439,12 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
 
     function _syncBadge() {
         if (!_npBadge) return;
-        const { show, label, icon } = _npContent();
+        const { show, label, icon, dolby } = _npContent();
         if (!show) { _npBadge.style.display = 'none'; _npBadgeLast = ''; return; }
-        const key = (icon ? '1' : '0') + label;
+        const key = (icon ? '1' : '0') + (dolby ? 'd' : '') + label;
         const changed = key !== _npBadgeLast;
         if (changed) {
-            _npBadge.innerHTML = (icon ? _losslessSVG : '') + `<span>${label}</span>`;
+            _npBadge.innerHTML = dolby ? dolbyAtmosLabel(12) : (icon ? _losslessSVG : '') + `<span>${label}</span>`;
             _npBadgeLast = key;
         }
         _npBadge.style.display = 'inline-flex';
@@ -1470,8 +1468,8 @@ function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
             'padding:3.5px 7px;border-radius:5px;' +
             'font-size:11px;font-weight:500;letter-spacing:0em;' +
             'line-height:1;white-space:nowrap;user-select:none;cursor:pointer;' +
-            'color:rgba(255,255,255,0.65);' +
-            'background:rgba(255,255,255,0.08);' +
+            'color:rgb(var(--adam-ink,255 255 255) / 0.65);' +
+            'background:rgb(var(--adam-ink,255 255 255) / 0.08);' +
             'transition:opacity 0.12s;' +
             'position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;';
         _npBadge.addEventListener('click', (e) => {
@@ -1993,7 +1991,7 @@ async function startMVPipeline() {
     // SVG spinner via <img> — SMIL animateTransform runs natively in Chromium and
     // cannot be suppressed by CSS animation:none rules on the page.
     const _spinSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44">'
-        + '<circle cx="22" cy="22" r="19" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="3"/>'
+        + '<circle cx="22" cy="22" r="19" fill="none" stroke="rgb(var(--adam-ink,255 255 255) / .2)" stroke-width="3"/>'
         + '<circle cx="22" cy="22" r="19" fill="none" stroke="white" stroke-width="3"'
         + ' stroke-dasharray="24 96" stroke-linecap="round">'
         + '<animateTransform attributeName="transform" type="rotate"'
@@ -2302,7 +2300,7 @@ async function startMVPipeline() {
     const _qualityBtn = document.createElement('button');
     _qualityBtn.setAttribute('tabindex', '0');
     Object.assign(_qualityBtn.style, {
-        background: 'none', border: 'none', color: 'rgba(255,255,255,0.9)',
+        background: 'none', border: 'none', color: 'rgb(var(--adam-ink,255 255 255) / 0.9)',
         fontSize: '11px', fontWeight: '510', letterSpacing: '0.02em',
         fontFamily: _sfFont,
         cursor: 'pointer', padding: '5px 8px', borderRadius: '8px',
@@ -2313,7 +2311,7 @@ async function startMVPipeline() {
     _qualitySpanEl.textContent = _qualityLabel();
     _qualityBtn.innerHTML = _tvIcon;
     _qualityBtn.appendChild(_qualitySpanEl);
-    _qualityBtn.addEventListener('mouseenter', () => { _qualityBtn.style.background = 'rgba(255,255,255,0.1)'; });
+    _qualityBtn.addEventListener('mouseenter', () => { _qualityBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.1)'; });
     _qualityBtn.addEventListener('mouseleave', () => { _qualityBtn.style.background = 'none'; });
 
     // Declared here, before the quality button below falls back to it: a const read ahead of its declaration throws, which
@@ -2348,7 +2346,7 @@ async function startMVPipeline() {
                 .getPropertyValue('--adam-accent-active').trim();
             if (v) return v;
         } catch (_) {}
-        return 'rgba(255,255,255,0.16)';
+        return 'rgb(var(--adam-ink,255 255 255) / 0.16)';
     };
 
     const _qualityMenu = document.createElement('div');
@@ -2357,10 +2355,10 @@ async function startMVPipeline() {
         width: '150px',
         // Matches the search-suggestions dropdown (vision-glass.js) so the two
         // popovers read as the same material.
-        background: 'rgba(14,14,18,0.55)',
+        background: 'rgb(var(--adam-surface,14 14 18) / 0.55)',
         backdropFilter: 'blur(32px) saturate(1.8) brightness(0.92)',
         WebkitBackdropFilter: 'blur(32px) saturate(1.8) brightness(0.92)',
-        border: '0.5px solid rgba(255,255,255,0.10)',
+        border: '0.5px solid rgb(var(--adam-ink,255 255 255) / 0.10)',
         borderRadius: '12px',
         padding: '5px 0',
         display: 'none', flexDirection: 'column',
@@ -2398,7 +2396,7 @@ async function startMVPipeline() {
         const opt = document.createElement('button');
         Object.assign(opt.style, {
             background: 'none', border: 'none',
-            color: 'rgba(255,255,255,0.92)',
+            color: 'rgb(var(--adam-ink,255 255 255) / 0.92)',
             padding: '0 14px 0 10px',
             height: '28px',
             textAlign: 'left', fontSize: '13px', fontWeight: '400',
@@ -2410,7 +2408,7 @@ async function startMVPipeline() {
 
         // Left gutter: 22px — checkmark sits here for selected item
         const checkEl = document.createElement('span');
-        checkEl.style.cssText = `width:22px;display:flex;align-items:center;flex-shrink:0;color:rgba(255,255,255,0.92)`;
+        checkEl.style.cssText = `width:22px;display:flex;align-items:center;flex-shrink:0;color:rgb(var(--adam-ink,255 255 255) / 0.92)`;
         checkEl.innerHTML = height === _mvMaxHeight ? _checkSVG : '';
 
         const labelEl = document.createElement('span');
@@ -2427,7 +2425,7 @@ async function startMVPipeline() {
         });
         opt.addEventListener('mouseleave', () => {
             opt.style.background = 'none';
-            opt.style.color = 'rgba(255,255,255,0.92)';
+            opt.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.92)';
         });
         opt.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -2614,14 +2612,14 @@ async function startMVPipeline() {
 
     const _mvPlayBtn = document.createElement('button');
     Object.assign(_mvPlayBtn.style, {
-        background: 'none', border: 'none', color: 'rgba(255,255,255,0.95)',
+        background: 'none', border: 'none', color: 'rgb(var(--adam-ink,255 255 255) / 0.95)',
         cursor: 'pointer', padding: '0',
         width: '40px', height: '40px',
         borderRadius: '50%', flexShrink: '0',
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         transition: 'background 0.15s',
     });
-    _mvPlayBtn.addEventListener('mouseenter', () => { _mvPlayBtn.style.background = 'rgba(255,255,255,0.15)'; });
+    _mvPlayBtn.addEventListener('mouseenter', () => { _mvPlayBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.15)'; });
     _mvPlayBtn.addEventListener('mouseleave', () => { _mvPlayBtn.style.background = 'none'; });
     _mvPlayBtn.addEventListener('click', (e) => { e.stopImmediatePropagation(); togglePlayPause(); _showControls(); }, true);
 
@@ -5402,9 +5400,9 @@ function _resumeShowChip(mk, saved, keep = false) {
     chip.style.cssText = 'position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;' +
         // Apple-style material: translucent, so the blur (the same one the rest of the glass UI uses,
         // including its Settings value) shows what is behind; a hairline and a top highlight define the edge.
-        'max-width:360px;padding:12px 14px;border-radius:16px;background:rgba(48,48,52,0.5);' +
-        'border:0.5px solid rgba(255,255,255,0.16);' +
-        'box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgba(255,255,255,0.18);' +
+        'max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);' +
+        'border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);' +
+        'box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);' +
         'backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);' +
         '-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);' +
         'transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;' + FF;
@@ -5420,14 +5418,14 @@ function _resumeShowChip(mk, saved, keep = false) {
     const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
     const label = queueLen > 1 ? `Resume from ${pos} · ${queueLen} tracks` : `Resume from ${pos}`;
     txt.innerHTML =
-        `<div style="font-size:11px;color:rgba(255,255,255,0.45);margin-bottom:2px;">${label}</div>` +
-        `<div style="font-size:13px;color:#fff;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div>` +
-        `<div style="font-size:11px;color:rgba(255,255,255,0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
+        `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div>` +
+        `<div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div>` +
+        `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
     chip.appendChild(txt);
     const playBtn = document.createElement('button');
     playBtn.innerHTML = _svgPlaySm;
     // A neutral glass button, not the brand red: the chip should not outshine what is being played.
-    const _playBg = 'rgba(255,255,255,0.16)', _playBgHover = 'rgba(255,255,255,0.26)';
+    const _playBg = 'rgb(var(--adam-ink,255 255 255) / 0.16)', _playBgHover = 'rgb(var(--adam-ink,255 255 255) / 0.26)';
     playBtn.style.cssText = 'width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;' +
         `background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
     playBtn.onmouseenter = () => { playBtn.style.background = _playBgHover; };
@@ -5436,7 +5434,7 @@ function _resumeShowChip(mk, saved, keep = false) {
     const dismiss = document.createElement('button');
     dismiss.innerHTML = _svgClose;
     dismiss.style.cssText = 'width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;' +
-        'background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.6);display:flex;align-items:center;justify-content:center;';
+        'background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;';
     dismiss.setAttribute('aria-label', 'Dismiss');
     const onPlayback = () => { if (mk.isPlaying) close(); };
     const close = () => {
@@ -6109,8 +6107,8 @@ function _adamToast(text) {
         el = document.createElement('div');
         el.id = 'adam-toast';
         el.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);' +
-            'z-index:99999;padding:9px 18px;border-radius:20px;background:rgba(30,30,32,0.92);' +
-            'border:0.5px solid rgba(255,255,255,0.14);color:#fff;font-size:13px;font-weight:500;' +
+            'z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);' +
+            'border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;' +
             'font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;' +
             'box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);' +
             '-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;';
@@ -8609,6 +8607,20 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
 // Theme vars are set on <body>, which beats main.mjs's values on <html> for all
 // descendants; removing them restores the user's accent theme untouched.
 // Toggle: Adam Settings → Theme → "Album art theming" (pref artTheme, default on).
+// Keep --adam-nav-w on <html> equal to the sidebar's width (the accent theme clips the wallpaper to it).
+(function trackNavWidth() {
+    let nav = null, ro = null;
+    const apply = () => { if (nav) document.documentElement.style.setProperty('--adam-nav-w', nav.getBoundingClientRect().width + 'px'); };
+    const find = () => {
+        const n = document.querySelector('nav.navigation');
+        if (n === nav) return;
+        nav = n; ro?.disconnect();
+        if (nav) { ro = new ResizeObserver(apply); ro.observe(nav); apply(); }
+    };
+    find();
+    new MutationObserver(find).observe(document.documentElement, { childList: true, subtree: true });
+})();
+
 (function initArtTheme() {
     const BODY_VARS = ['--adam-nav-bg', '--adam-nav-border', '--adam-accent', '--adam-accent-active', '--keyColor',
         '--adam-art-page-bg', '--adam-art-glow-a', '--adam-art-glow-b', '--adam-art-raised', '--adam-art-on-accent',
@@ -8701,9 +8713,9 @@ setup().catch(e => console.error('[Adam Engine] setup:', e));
         /* Light text on nav sidebar, side panel and context menus */
         body[data-adam-art-theme] nav.navigation,
         body[data-adam-art-theme] .side-panel,
-        body[data-adam-art-theme] .contextual-menu { color: rgba(255,255,255,0.85) !important; }
-        body[data-adam-art-theme] .navigation-items__header { color: rgba(255,255,255,0.5) !important; }
-        body[data-adam-art-theme] .search-input__text-field { color: rgba(255,255,255,0.85) !important; }
+        body[data-adam-art-theme] .contextual-menu { color: rgb(var(--adam-ink,255 255 255) / 0.85) !important; }
+        body[data-adam-art-theme] .navigation-items__header { color: rgb(var(--adam-ink,255 255 255) / 0.5) !important; }
+        body[data-adam-art-theme] .search-input__text-field { color: rgb(var(--adam-ink,255 255 255) / 0.85) !important; }
 
         /* ── tracklist rows ── */
         body[data-adam-art-theme] .songs-list-row { border-color: var(--adam-nav-border) !important; }
@@ -9017,7 +9029,7 @@ window.adamGetQueueInfo = function () {
             const text = document.createElement('div');
             text.style.cssText = 'flex:1;';
             const main = document.createElement('div');
-            main.style.cssText = FF + 'font-size:13px;color:rgba(255,255,255,0.85);';
+            main.style.cssText = FF + 'font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);';
             main.textContent = isSignedIn ? 'Signed in' : 'Not signed in';
             if (isSignedIn) {
                 // Which account: the email saved when Apple accepted the sign-in.
@@ -9026,7 +9038,7 @@ window.adamGetQueueInfo = function () {
             text.appendChild(main);
             if (!isSignedIn) {
                 const sub = document.createElement('div');
-                sub.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.38);margin-top:2px;';
+                sub.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;';
                 if (!managerOk) {
                     sub.textContent = 'DRM engine not ready. Check engine logs.';
                 } else if (!processOk) {
@@ -9038,7 +9050,7 @@ window.adamGetQueueInfo = function () {
             }
             if (isSignedIn) {
                 const sub = document.createElement('div');
-                sub.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.38);margin-top:2px;';
+                sub.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;';
                 sub.textContent = 'Signing out removes your account from this computer. Signing in again here normally needs no code.';
                 text.appendChild(sub);
             }
@@ -9054,7 +9066,7 @@ window.adamGetQueueInfo = function () {
             const forgetRow = document.createElement('div');
             forgetRow.style.cssText = 'display:flex;align-items:center;gap:10px;padding:0 0 11px 18px;';
             const forgetText = document.createElement('div');
-            forgetText.style.cssText = FF + 'flex:1;font-size:11px;color:rgba(255,255,255,0.38);';
+            forgetText.style.cssText = FF + 'flex:1;font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);';
             forgetText.textContent = 'Forget this device: Apple will treat this computer as new.';
             const forget = makeBtn('Forget This Device…');
             forget.style.fontSize = '12px';
@@ -9077,7 +9089,7 @@ window.adamGetQueueInfo = function () {
             if (_accountNote) {
                 const note = document.createElement('div');
                 note.style.cssText = FF + 'font-size:11px;padding:0 0 11px 18px;color:' +
-                    (_accountNote.error ? '#ff6961' : 'rgba(255,255,255,0.45)') + ';';
+                    (_accountNote.error ? '#ff6961' : 'rgb(var(--adam-ink,255 255 255) / 0.45)') + ';';
                 note.textContent = _accountNote.text;
                 body.appendChild(note);
                 _accountNote = null;
@@ -9117,17 +9129,17 @@ window.adamGetQueueInfo = function () {
                 position:fixed; inset:0; margin:auto;
                 width:clamp(min(660px,calc(100vw - 48px)),52vw,1040px);
                 max-height:clamp(min(760px,90vh),86vh,1240px); overflow-y:auto;
-                border:0.5px solid rgba(255,255,255,0.14); border-radius:16px;
-                background:rgba(18,18,20,0.78);
+                border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14); border-radius:16px;
+                background:rgb(var(--adam-surface,18 18 20) / 0.78);
                 backdrop-filter:blur(48px) saturate(1.9);
                 -webkit-backdrop-filter:blur(48px) saturate(1.9);
-                box-shadow:0 32px 80px rgba(0,0,0,0.8),0 0 0 0.5px rgba(255,255,255,0.07);
-                padding:0 32px 32px; color:rgba(255,255,255,0.9);
+                box-shadow:0 32px 80px rgba(0,0,0,0.8),0 0 0 0.5px rgb(var(--adam-ink,255 255 255) / 0.07);
+                padding:0 32px 32px; color:rgb(var(--adam-ink,255 255 255) / 0.9);
                 font-family:-apple-system,SF Pro Text,system-ui,sans-serif;
                 --adam-settings-accent:#fc3c44;
             }
             #adam-settings-dialog :where(input,button,select,textarea):focus-visible {
-                outline:1.5px solid rgba(255,255,255,0.45) !important;
+                outline:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.45) !important;
                 outline-offset:1px;
             }
             #adam-settings-dialog :where(input[type="range"],input[type="checkbox"],input[type="radio"]) {
@@ -9143,13 +9155,13 @@ window.adamGetQueueInfo = function () {
                 -webkit-backdrop-filter:blur(20px) saturate(1.4);
             }
             #adam-settings-dialog::-webkit-scrollbar { width:4px; }
-            #adam-settings-dialog::-webkit-scrollbar-thumb { background:rgba(255,255,255,0.18);border-radius:2px; }
+            #adam-settings-dialog::-webkit-scrollbar-thumb { background:rgb(var(--adam-ink,255 255 255) / 0.18);border-radius:2px; }
             @keyframes _adam-pop-in  { from{opacity:0;transform:scale(0.94) translateY(10px)} to{opacity:1;transform:scale(1) translateY(0)} }
             @keyframes _adam-pop-out { from{opacity:1;transform:scale(1) translateY(0)}       to{opacity:0;transform:scale(0.96) translateY(5px)} }
             @keyframes _adam-bd-in   { from{opacity:0} to{opacity:1} }
             @keyframes _adam-bd-out  { from{opacity:1} to{opacity:0} }
             @keyframes _adam-spin    { to{transform:rotate(360deg)} }
-            ._adam-spinner { display:inline-block;width:10px;height:10px;border:1.5px solid rgba(255,255,255,0.18);border-top-color:rgba(255,255,255,0.6);border-radius:50%;animation:_adam-spin .7s linear infinite;flex-shrink:0; }
+            ._adam-spinner { display:inline-block;width:10px;height:10px;border:1.5px solid rgb(var(--adam-ink,255 255 255) / 0.18);border-top-color:rgb(var(--adam-ink,255 255 255) / 0.6);border-radius:50%;animation:_adam-spin .7s linear infinite;flex-shrink:0; }
             #adam-settings-dialog.adam-opening { animation:_adam-pop-in  .32s cubic-bezier(.34,1.4,.64,1) forwards; }
             #adam-settings-dialog.adam-closing { animation:_adam-pop-out .2s  cubic-bezier(.32,0,.67,0) forwards; }
             #adam-settings-dialog.adam-opening::backdrop { animation:_adam-bd-in  .28s ease forwards; }
@@ -9300,7 +9312,7 @@ window.adamGetQueueInfo = function () {
             stBody.appendChild(makeRow(row.label, v, row.subtitle, isLast));
         });
         const refreshRow = document.createElement('div');
-        refreshRow.style.cssText = 'padding:10px 0;border-top:0.5px solid rgba(255,255,255,0.07);margin-top:2px;';
+        refreshRow.style.cssText = 'padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);margin-top:2px;';
         const refreshBtn = makeBtn('Refresh');
         refreshBtn.onclick = () => openSettings();
         refreshRow.appendChild(refreshBtn);
@@ -9325,15 +9337,15 @@ window.adamGetQueueInfo = function () {
 
     function _buildDisplaySection(prefs) {
         const { wrap, body: dBody } = makeSection('Display');
-        const RST = FF+'border:none;background:rgba(255,255,255,0.08);color:rgba(255,255,255,0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;';
+        const RST = FF+'border:none;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;';
         function makeResetBtn(label, onClick) {
             const b = document.createElement('button'); b.title = `Reset ${label}`; b.innerHTML = _svgReset; b.style.cssText = RST;
-            b.onmouseenter = () => b.style.color = 'rgba(255,255,255,0.8)';
-            b.onmouseleave = () => b.style.color = 'rgba(255,255,255,0.45)';
+            b.onmouseenter = () => b.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.8)';
+            b.onmouseleave = () => b.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.45)';
             b.onclick = onClick; return b;
         }
         const blurVal = document.createElement('span');
-        blurVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;';
+        blurVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;';
         blurVal.textContent = `${cleanBlur(prefs.glassBlur)}px`;
         const blurSl = document.createElement('input');
         blurSl.type = 'range'; blurSl.min = GLASS.blur.min; blurSl.max = GLASS.blur.max; blurSl.step = 4; blurSl.value = cleanBlur(prefs.glassBlur);
@@ -9343,9 +9355,9 @@ window.adamGetQueueInfo = function () {
         blurR.style.cssText = 'display:flex;align-items:center;flex:1;';
         blurR.appendChild(blurSl); blurR.appendChild(blurVal);
         blurR.appendChild(makeResetBtn('glass blur', () => { blurSl.value = GLASS.blur.def; blurVal.textContent = `${GLASS.blur.def}px`; window.adamBridge.setGlassBlur(GLASS.blur.def); }));
-        dBody.appendChild(makeRow('Glass blur', blurR, 'Sidebar and UI element blur intensity', false));
+        dBody.appendChild(makeRow('Glass blur', blurR, 'Blur of the artwork that scrolls under the sidebar', false));
         const bgBlurVal = document.createElement('span');
-        bgBlurVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;';
+        bgBlurVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;';
         bgBlurVal.textContent = `${prefs.bgBlur ?? 18}px`;
         const bgBlurSl = document.createElement('input');
         bgBlurSl.type = 'range'; bgBlurSl.min = 0; bgBlurSl.max = 60; bgBlurSl.step = 2; bgBlurSl.value = prefs.bgBlur ?? 18;
@@ -9356,12 +9368,16 @@ window.adamGetQueueInfo = function () {
         bgBlurR.appendChild(bgBlurSl); bgBlurR.appendChild(bgBlurVal);
         bgBlurR.appendChild(makeResetBtn('background blur', () => { bgBlurSl.value = 18; bgBlurVal.textContent = '18px'; window.adamBridge.setBgBlur(18); }));
         // Windows blurs with the acrylic window (Theme settings), not a wallpaper image.
-        if (window.adamBridge.platform !== 'win32') dBody.appendChild(makeRow('Background blur', bgBlurR, 'Wallpaper blur (requires a wallpaper to be set)', false));
+        // Windows blurs with the acrylic window (Theme settings); Hyprland blurs in the compositor, which this app
+        // cannot adjust. In both the row would do nothing, so it is not shown.
+        const bgBlurRow = makeRow('Background blur', bgBlurR, 'Wallpaper blur (requires a wallpaper to be set)', false);
+        if (window.adamBridge.platform !== 'win32') dBody.appendChild(bgBlurRow);
+        window.adamBridge.getThemeInfo().then(info => { if (info?.compositorBlur) bgBlurRow.remove(); }).catch(() => {});
         // Sidebar opacity edits a different stored value in each theme (engine/sidebar-glass.js): the accent
         // theme's sidebar colour, or the blur theme's veil. The slider follows the theme, so its range, value,
         // default and hint change with it; main.mjs applies the same rule when the value arrives.
         const navOpVal = document.createElement('span');
-        navOpVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;';
+        navOpVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;';
         const navOpSl = document.createElement('input');
         navOpSl.type = 'range'; navOpSl.step = 0.01;
         navOpSl.style.cssText = 'flex:1;accent-color:#fc3c44;margin:0 10px;';
@@ -9398,7 +9414,7 @@ window.adamGetQueueInfo = function () {
         window.adamBridge.getThemeInfo().then(info => { if (info?.themeMode) { navMode = info.themeMode; showNavOpacity(); } }).catch(() => {});
         dBody.appendChild(navOpRow);
         const zoomVal = document.createElement('span');
-        zoomVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;';
+        zoomVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;';
         zoomVal.textContent = `${Math.round((prefs.zoomFactor ?? 1) * 100)}%`;
         const zoomSl = document.createElement('input');
         zoomSl.type = 'range'; zoomSl.min = 75; zoomSl.max = 150; zoomSl.step = 25; zoomSl.value = Math.round((prefs.zoomFactor ?? 1) * 100);
@@ -9437,7 +9453,7 @@ window.adamGetQueueInfo = function () {
         function renderCustomCss(container) {
             container.innerHTML = '';
             const pathDiv = document.createElement('div');
-            pathDiv.style.cssText = FF+'font-size:12px;color:rgba(255,255,255,0.5);padding:10px 0;word-break:break-all;min-height:32px;';
+            pathDiv.style.cssText = FF+'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:10px 0;word-break:break-all;min-height:32px;';
             pathDiv.textContent = thInfo.customCssPath || 'No file selected';
             container.appendChild(pathDiv);
             const btnsRow = document.createElement('div');
@@ -9454,7 +9470,7 @@ window.adamGetQueueInfo = function () {
                 thInfo.customCssPath = null;
             };
             const hint = document.createElement('div');
-            hint.style.cssText = FF+'font-size:11px;color:rgba(255,255,255,0.28);padding-top:4px;';
+            hint.style.cssText = FF+'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.28);padding-top:4px;';
             hint.textContent = 'See adam-custom.example.css in the project root for the template.';
             btnsRow.appendChild(browseBtn); btnsRow.appendChild(clearBtn);
             container.appendChild(btnsRow);
@@ -9467,7 +9483,7 @@ window.adamGetQueueInfo = function () {
                 _adamRenderAcrylicControls(thContentArea, thInfo.acrylic);
             } else if (mode === 'blur') {
                 const info = document.createElement('div');
-                info.style.cssText = FF+'font-size:12px;color:rgba(255,255,255,0.4);padding:12px 0;';
+                info.style.cssText = FF+'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:12px 0;';
                 info.textContent = 'Your wallpaper is blurred and shown behind the app. Adjust intensity with the Background blur slider above.';
                 thContentArea.appendChild(info);
                         } else if (mode === 'accent') {
@@ -9478,9 +9494,9 @@ window.adamGetQueueInfo = function () {
             }
         }
         const modeRow = document.createElement('div');
-        modeRow.style.cssText = 'padding:12px 0;border-bottom:0.5px solid rgba(255,255,255,0.07);';
+        modeRow.style.cssText = 'padding:12px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);';
         const modeSeg = document.createElement('div');
-        modeSeg.style.cssText = 'display:flex;background:rgba(255,255,255,0.06);border-radius:8px;padding:2px;gap:2px;';
+        modeSeg.style.cssText = 'display:flex;background:rgb(var(--adam-ink,255 255 255) / 0.06);border-radius:8px;padding:2px;gap:2px;';
         const thModes = [
             { label: 'Blur', value: 'blur', disabled: false, tip: '' },
             { label: 'Accent', value: 'accent', disabled: false, tip: '' },
@@ -9494,15 +9510,15 @@ window.adamGetQueueInfo = function () {
             const isActive = value === st.curMode;
             btn.style.cssText = `flex:1;padding:5px 0;border:none;border-radius:6px;${FF}font-size:12px;` +
                 `cursor:${disabled?'not-allowed':'pointer'};transition:background .15s,color .15s;` +
-                (isActive ? 'background:rgba(255,255,255,0.18);color:rgba(255,255,255,0.88);font-weight:500;' : 'background:transparent;color:rgba(255,255,255,0.38);') +
+                (isActive ? 'background:rgb(var(--adam-ink,255 255 255) / 0.18);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-weight:500;' : 'background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.38);') +
                 (disabled ? 'opacity:0.3;' : '');
             btn.onclick = () => {
                 if (disabled) return;
                 st.curMode = value;
                 modeSeg.querySelectorAll('button').forEach((b, i) => {
                     const a = thModes[i].value === st.curMode;
-                    b.style.background = a ? 'rgba(255,255,255,0.18)' : 'transparent';
-                    b.style.color = a ? 'rgba(255,255,255,0.88)' : 'rgba(255,255,255,0.38)';
+                    b.style.background = a ? 'rgb(var(--adam-ink,255 255 255) / 0.18)' : 'transparent';
+                    b.style.color = a ? 'rgb(var(--adam-ink,255 255 255) / 0.88)' : 'rgb(var(--adam-ink,255 255 255) / 0.38)';
                     b.style.fontWeight = a ? '500' : '';
                 });
                 // Each mode is fully isolated: set data-adam-mode first so the CSS isolation
@@ -9519,7 +9535,17 @@ window.adamGetQueueInfo = function () {
             window.adamBridge.setTweak('artTheme', v);
             window.dispatchEvent(new CustomEvent('adam:art-theme', { detail: v }));
         });
+        // Light or dark: the system's setting, or fixed. The built-in colours follow it; the accent stays the theme's own.
+        const appearanceSel = makeThemedSelect(document, { compact: true, minWidth: 120 });
+        for (const [v, l] of [['dark', 'Dark'], ['light', 'Light'], ['system', 'Match system']]) appearanceSel.addOption(v, l);
+        appearanceSel.value = thInfo.themeAppearance || 'dark';
+        appearanceSel.onchange = () => window.adamBridge.setThemeAppearance(appearanceSel.value);
+        thBody.appendChild(makeRow('Appearance', appearanceSel.el || appearanceSel.wrap || appearanceSel, 'Light, dark, or follow the system', false));
         thBody.appendChild(makeRow('Album art theming', artToggle, 'Colour album and playlist pages with a palette from their artwork', false));
+        const miniArtToggle = _adamIOSToggle(prefs.miniArtTheme !== false,
+            v => window.adamBridge.setTweak('miniArtTheme', v));
+        thBody.appendChild(makeRow('Mini player album art theming', miniArtToggle,
+            'Tint the mini player with the colours of the current album art', false));
         thBody.appendChild(modeRow);
         thBody.appendChild(thContentArea);
         renderThemeContent(st.curMode);
@@ -9638,24 +9664,24 @@ window.adamGetQueueInfo = function () {
             const limitMB  = Math.round((persist?.limitBytes ?? 500 * 1024 * 1024) / (1024 * 1024));
             const ttlDays  = persist?.ttlDays ?? 5;
             const songsSubhead = document.createElement('div');
-            songsSubhead.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:12px 0 4px;text-transform:uppercase;';
+            songsSubhead.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:12px 0 4px;text-transform:uppercase;';
             songsSubhead.textContent = 'Songs';
             cBody.appendChild(songsSubhead);
             const pct = limitMB > 0 ? Math.min(100, Math.round(usedMB / limitMB * 100)) : 0;
             const barWrap = document.createElement('div');
             barWrap.style.cssText = 'flex:1;';
             const barBg = document.createElement('div');
-            barBg.style.cssText = 'height:4px;background:rgba(255,255,255,0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;';
+            barBg.style.cssText = 'height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;';
             const barFill = document.createElement('div');
             barFill.style.cssText = `height:100%;width:${pct}%;background:#fc3c44;border-radius:2px;`;
             barBg.appendChild(barFill);
             const barLabel = document.createElement('div');
-            barLabel.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);';
+            barLabel.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);';
             barLabel.textContent = `${usedMB} MB / ${limitMB} MB`;
             barWrap.appendChild(barBg); barWrap.appendChild(barLabel);
             cBody.appendChild(makeRow('Song cache used', barWrap, 'Frequently played songs cached to disk', false));
             const szVal = document.createElement('span');
-            szVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;';
+            szVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;';
             szVal.textContent = `${limitMB} MB`;
             const szSl = document.createElement('input');
             szSl.type = 'range'; szSl.min = 100; szSl.max = 10000; szSl.step = 100; szSl.value = limitMB;
@@ -9677,7 +9703,7 @@ window.adamGetQueueInfo = function () {
             cBody.appendChild(makeRow('Cache size limit', szRow, null, false));
             const ttlInp = document.createElement('input');
             ttlInp.type = 'number'; ttlInp.min = 1; ttlInp.max = 365; ttlInp.value = ttlDays;
-            ttlInp.style.cssText = FF + 'width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgba(255,255,255,0.12);color:rgba(255,255,255,0.85);text-align:center;';
+            ttlInp.style.cssText = FF + 'width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;';
             ttlInp.onchange = () => {
                 const v = Math.max(1, +ttlInp.value || 5);
                 ttlInp.value = v;
@@ -9688,7 +9714,7 @@ window.adamGetQueueInfo = function () {
             ttlWrap.style.cssText = 'display:flex;align-items:center;gap:6px;';
             ttlWrap.appendChild(ttlInp);
             const ttlUnit = document.createElement('span');
-            ttlUnit.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);';
+            ttlUnit.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);';
             ttlUnit.textContent = 'days';
             ttlWrap.appendChild(ttlUnit);
             const ttlResetBtn = _adamMiniBtn(() => {
@@ -9716,7 +9742,7 @@ window.adamGetQueueInfo = function () {
 
         // ── MV cache — inlined inside Playback Cache card ──────────────────────
         const mvSubhead = document.createElement('div');
-        mvSubhead.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgba(255,255,255,0.1);margin-top:2px;';
+        mvSubhead.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.1);margin-top:2px;';
         mvSubhead.textContent = 'Music Video';
         cBody.appendChild(mvSubhead);
 
@@ -9732,12 +9758,12 @@ window.adamGetQueueInfo = function () {
         const mvBarWrap = document.createElement('div');
         mvBarWrap.style.cssText = 'flex:1;';
         const mvBarBg = document.createElement('div');
-        mvBarBg.style.cssText = 'height:4px;background:rgba(255,255,255,0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;';
+        mvBarBg.style.cssText = 'height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;';
         const mvBarFill = document.createElement('div');
         mvBarFill.style.cssText = `height:100%;width:${mvPct}%;background:#fc3c44;border-radius:2px;`;
         mvBarBg.appendChild(mvBarFill);
         const mvBarLabel = document.createElement('div');
-        mvBarLabel.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);';
+        mvBarLabel.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);';
         const mvQuality = mvCacheInfo?.quality;
         mvBarLabel.textContent = mvQuality
             ? `${mvUsedMB} MB / ${mvMaxMBLabel} MB · ${mvQuality}`
@@ -9757,7 +9783,7 @@ window.adamGetQueueInfo = function () {
 
         const mvMaxMB = Math.round(mvMaxGB * 1024);
         const mvCapVal = document.createElement('span');
-        mvCapVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;';
+        mvCapVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;';
         mvCapVal.textContent = `${mvMaxMB} MB`;
         const mvCapSl = document.createElement('input');
         mvCapSl.type = 'range'; mvCapSl.min = 512; mvCapSl.max = 20480; mvCapSl.step = 512;
@@ -9798,9 +9824,9 @@ window.adamGetQueueInfo = function () {
         function makeMarkerInput(prefKey, defaultVal) {
             const inp = document.createElement('input');
             inp.type = 'text'; inp.value = prefs[prefKey] || defaultVal; inp.maxLength = 8;
-            inp.style.cssText = FF + 'width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgba(255,255,255,0.08);border:0.5px solid rgba(255,255,255,0.15);color:rgba(255,255,255,0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;';
+            inp.style.cssText = FF + 'width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;';
             inp.onfocus = () => { inp.style.borderColor = 'rgba(252,60,68,0.5)'; };
-            inp.onblur  = () => { inp.style.borderColor = 'rgba(255,255,255,0.15)'; };
+            inp.onblur  = () => { inp.style.borderColor = 'rgb(var(--adam-ink,255 255 255) / 0.15)'; };
             inp.oninput = () => window.adamBridge?.setTweak(prefKey, inp.value);
             return inp;
         }
@@ -9812,8 +9838,8 @@ window.adamGetQueueInfo = function () {
         }
         function makeDependentRow(label, control) {
             const w = document.createElement('div');
-            w.style.cssText = 'display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgba(255,255,255,0.07);';
-            const lbl = document.createElement('div'); lbl.style.cssText = FF + 'flex:1;font-size:13px;color:rgba(255,255,255,0.45);'; lbl.textContent = label;
+            w.style.cssText = 'display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);';
+            const lbl = document.createElement('div'); lbl.style.cssText = FF + 'flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.45);'; lbl.textContent = label;
             if (control.style) control.style.marginLeft = 'auto';
             w.append(lbl, control); return w;
         }
@@ -9870,7 +9896,7 @@ window.adamGetQueueInfo = function () {
             makeTemplateRow('Album folder', ALBUM_PRESETS, prefs['dl-dirname-album'] || ALBUM_PRESETS[0].value, 'dl-dirname-album', '/'),
             null, false));
         const previewWrap = document.createElement('div');
-        previewWrap.style.cssText = FF + 'font-size:10.5px;color:rgba(255,255,255,0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;';
+        previewWrap.style.cssText = FF + 'font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;';
         previewEl = previewWrap;
         dlBody.appendChild(previewWrap);
         updatePreview();
@@ -9923,7 +9949,7 @@ window.adamGetQueueInfo = function () {
         ffmpegIndCtrl.style.cssText = 'display:flex;align-items:center;gap:6px;';
         const ffmpegDot = document.createElement('span');
         const ffmpegLabel = document.createElement('span');
-        ffmpegLabel.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.7);';
+        ffmpegLabel.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);';
         ffmpegIndCtrl.append(ffmpegDot, ffmpegLabel);
         const ffmpegRow = makeRow('FFmpeg', ffmpegIndCtrl, 'Checking…', false);
         dlBody.appendChild(ffmpegRow);
@@ -9965,9 +9991,9 @@ window.adamGetQueueInfo = function () {
         ffmpegPathInp.type = 'text';
         ffmpegPathInp.placeholder = 'Default (from PATH)';
         ffmpegPathInp.value = prefs['ffmpeg-path'] || '';
-        ffmpegPathInp.style.cssText = FF + 'flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgba(255,255,255,0.07);border:0.5px solid rgba(255,255,255,0.14);color:rgba(255,255,255,0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;';
+        ffmpegPathInp.style.cssText = FF + 'flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.07);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;';
         ffmpegPathInp.onfocus = () => { ffmpegPathInp.style.borderColor = 'rgba(252,60,68,0.5)'; };
-        ffmpegPathInp.onblur  = () => { ffmpegPathInp.style.borderColor = 'rgba(255,255,255,0.14)'; const v = ffmpegPathInp.value.trim(); window.adamBridge?.setTweak('ffmpeg-path', v); recheckFfmpeg(v); };
+        ffmpegPathInp.onblur  = () => { ffmpegPathInp.style.borderColor = 'rgb(var(--adam-ink,255 255 255) / 0.14)'; const v = ffmpegPathInp.value.trim(); window.adamBridge?.setTweak('ffmpeg-path', v); recheckFfmpeg(v); };
         const ffmpegPathRow = document.createElement('div');
         ffmpegPathRow.style.cssText = 'display:flex;align-items:center;gap:6px;flex:1;';
         ffmpegPathRow.appendChild(ffmpegPathInp);
@@ -10067,7 +10093,7 @@ window.adamGetQueueInfo = function () {
 
         // Manual seconds slider (its own row; shown only in Manual mode).
         const xfVal = document.createElement('span');
-        xfVal.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);width:38px;text-align:right;';
+        xfVal.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;';
         xfVal.textContent = `${xfManualInit}s`;
         const xfSl = document.createElement('input');
         xfSl.type = 'range'; xfSl.min = 1; xfSl.max = 12; xfSl.step = 1; xfSl.value = xfManualInit;
@@ -10140,7 +10166,7 @@ window.adamGetQueueInfo = function () {
     function _buildLinksSection() {
         const { wrap, body } = makeSection('Links');
         const intro = document.createElement('div');
-        intro.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 10px;';
+        intro.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;';
         intro.textContent = 'Choose which links open in Adam. adam:// links always work. Turning a scheme on makes Adam the app your system uses for it, replacing Apple\'s Music app or another player for those links. Plain https://music.apple.com links open in your browser; turn on music:// and use the "Open in Music" button on the website to send them here.';
         body.appendChild(intro);
         const rows = document.createElement('div');
@@ -10153,7 +10179,7 @@ window.adamGetQueueInfo = function () {
                     group = s.group;
                     const h = document.createElement('div');
                     h.textContent = s.groupTitle;
-                    h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgba(255,255,255,0.5);padding:12px 0 2px;';
+                    h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:12px 0 2px;';
                     rows.appendChild(h);
                 }
                 const toggle = _adamIOSToggle(s.enabled, async (v) => {
@@ -10173,13 +10199,13 @@ window.adamGetQueueInfo = function () {
     function _buildStartupSection() {
         const { wrap, body } = makeSection('Startup');
         const note = document.createElement('div');
-        note.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 8px;display:none;';
+        note.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 8px;display:none;';
         body.appendChild(note);
         const rows = document.createElement('div');
         body.appendChild(rows);
         // How Adam starts in this session, and what to install when there is no tray (selectable, to copy the command).
         const info = document.createElement('div');
-        info.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;';
+        info.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;';
         body.appendChild(info);
         const render = (st) => {
             rows.textContent = '';
@@ -10253,7 +10279,7 @@ window.adamGetQueueInfo = function () {
     // Small helper: a labelled note line linking to a setup page (opens externally).
     function _scrobbleNote(html) {
         const n = document.createElement('div');
-        n.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.42);line-height:1.5;padding:2px 0 10px;';
+        n.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;';
         n.innerHTML = html;
         n.querySelectorAll('a').forEach(a => {
             a.style.cssText = 'color:#fc3c44;text-decoration:none;';
@@ -10308,12 +10334,12 @@ window.adamGetQueueInfo = function () {
         const lbCard = document.createElement('div');
         lbCard.style.cssText = FF +
             'display:flex;flex-direction:column;margin:4px 0 8px;' +
-            'border-radius:8px;border:0.5px solid rgba(255,255,255,0.12);overflow:hidden;';
+            'border-radius:8px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);overflow:hidden;';
         const lbInner = document.createElement('div');
         lbInner.style.cssText = 'display:flex;align-items:center;justify-content:space-between;' +
-            'padding:8px 12px;background:rgba(255,255,255,0.04);';
+            'padding:8px 12px;background:rgb(var(--adam-ink,255 255 255) / 0.04);';
         const lbLabel = document.createElement('span');
-        lbLabel.style.cssText = FF + 'font-size:12px;color:rgba(255,255,255,0.5);flex:0 0 auto;margin-right:10px;';
+        lbLabel.style.cssText = FF + 'font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);flex:0 0 auto;margin-right:10px;';
         lbLabel.textContent = 'Account';
         const lbRight = document.createElement('div');
         lbRight.style.cssText = 'display:flex;align-items:center;gap:8px;flex:1;';
@@ -10336,7 +10362,7 @@ window.adamGetQueueInfo = function () {
             const lbTokenInput = makeInput('password', 'User token');
             lbTokenInput.style.cssText = FF +
                 'flex:1;background:transparent;border:none;outline:none;padding:4px 0;' +
-                'font-size:13px;color:rgba(255,255,255,0.85);';
+                'font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);';
             lbTokenInput.style.removeProperty('width');
             const lbConnBtn = makeBtn('Connect');
             lbConnBtn.onclick = async () => {
@@ -10359,7 +10385,7 @@ window.adamGetQueueInfo = function () {
     // Subheading divider inside a section body.
     function _scrobbleSubhead(text) {
         const h = document.createElement('div');
-        h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgba(255,255,255,0.35);' +
+        h.style.cssText = FF + 'font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);' +
             'padding:14px 0 4px;text-transform:uppercase;';
         h.textContent = text;
         return h;
@@ -10394,14 +10420,14 @@ window.adamGetQueueInfo = function () {
             ? libAt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
             : 'Never';
         const libStatEl = document.createElement('span');
-        libStatEl.style.cssText = FF + 'color:rgba(255,255,255,0.45);font-size:11px;';
+        libStatEl.style.cssText = FF + 'color:rgb(var(--adam-ink,255 255 255) / 0.45);font-size:11px;';
         libStatEl.textContent = libSongs > 0 ? `${libSongs} songs · ${libPl} playlists · synced ${libAtStr}` : 'Not synced';
         libBody.appendChild(makeRow('Local library cache', libStatEl, 'Syncs your songs and playlists for instant queue-building', false));
         const libSyncRow = document.createElement('div');
-        libSyncRow.style.cssText = 'padding:10px 0;border-top:0.5px solid rgba(255,255,255,0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
+        libSyncRow.style.cssText = 'padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;';
         const libSyncBtn = makeBtn('Sync Now');
         const libSyncMsg = document.createElement('span');
-        libSyncMsg.style.cssText = FF + 'font-size:11px;color:rgba(255,255,255,0.4);flex:1;';
+        libSyncMsg.style.cssText = FF + 'font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);flex:1;';
         libSyncBtn.onclick = async () => {
             libSyncBtn.disabled = true;
             libSyncBtn.textContent = 'Syncing…';
@@ -10466,12 +10492,12 @@ window.adamGetQueueInfo = function () {
         closeBtn.id = 'adam-settings-close';
         closeBtn.textContent = '✕';
         closeBtn.style.cssText = FF +
-            'background:rgba(30,30,32,0.85);border:0.5px solid rgba(255,255,255,0.13);border-radius:50%;' +
-            'width:26px;height:26px;cursor:pointer;color:rgba(255,255,255,0.6);font-size:12px;' +
+            'background:rgb(var(--adam-surface,30 30 32) / 0.85);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.13);border-radius:50%;' +
+            'width:26px;height:26px;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.6);font-size:12px;' +
             'display:flex;align-items:center;justify-content:center;margin-top:16px;' +
             'backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;';
-        closeBtn.onmouseenter = () => { closeBtn.style.background = 'rgba(255,255,255,0.14)'; closeBtn.style.color = '#fff'; };
-        closeBtn.onmouseleave = () => { closeBtn.style.background = 'rgba(30,30,32,0.85)'; closeBtn.style.color = 'rgba(255,255,255,0.6)'; };
+        closeBtn.onmouseenter = () => { closeBtn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.14)'; closeBtn.style.color = '#fff'; };
+        closeBtn.onmouseleave = () => { closeBtn.style.background = 'rgba(30,30,32,0.85)'; closeBtn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.6)'; };
         closeBtn.onclick = closeSettings;
         dlg.appendChild(closeBtn);
 
@@ -10479,7 +10505,7 @@ window.adamGetQueueInfo = function () {
         titleBar.style.cssText = 'display:flex;align-items:center;gap:10px;padding:4px 0 4px;margin-top:-26px;';
         const title = document.createElement('h1');
         title.textContent = 'Adam Settings';
-        title.style.cssText = FF + 'font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgba(255,255,255,0.95);';
+        title.style.cssText = FF + 'font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgb(var(--adam-ink,255 255 255) / 0.95);';
         const savedBadge = document.createElement('span');
         savedBadge.style.cssText = FF + 'font-size:10px;color:#30d158;opacity:0;transition:opacity 0.3s;flex-shrink:0;';
         savedBadge.textContent = '✓ Saved';
@@ -10675,8 +10701,8 @@ window.adamGetQueueInfo = function () {
             `height:${sz}`,
             'border-radius:50%',
             'border:none',
-            'background:rgba(255,255,255,0.10)',
-            'color:rgba(255,255,255,0.55)',
+            'background:rgb(var(--adam-ink,255 255 255) / 0.10)',
+            'color:rgb(var(--adam-ink,255 255 255) / 0.55)',
             'cursor:pointer',
             'display:flex',
             'align-items:center',
@@ -10687,8 +10713,8 @@ window.adamGetQueueInfo = function () {
             'box-sizing:border-box',
             'z-index:200',
         ].join(';');
-        btn.onmouseenter = () => { btn.style.background = 'rgba(255,255,255,0.20)'; btn.style.color = 'rgba(255,255,255,0.9)'; };
-        btn.onmouseleave = () => { btn.style.background = 'rgba(255,255,255,0.10)'; btn.style.color = 'rgba(255,255,255,0.55)'; };
+        btn.onmouseenter = () => { btn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.20)'; btn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.9)'; };
+        btn.onmouseleave = () => { btn.style.background = 'rgb(var(--adam-ink,255 255 255) / 0.10)'; btn.style.color = 'rgb(var(--adam-ink,255 255 255) / 0.55)'; };
     }
 
     function _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn) {
