@@ -77,7 +77,7 @@ pub fn ensure() -> Result<()> {
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 0 })));
+    let _ = call("POST", "/api/v1/vlc/pause", None);
     let body = json!({
         "assetId": asset_id,
         "storefront": storefront,
@@ -96,7 +96,11 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
     )?;
     // Back up to full volume once the new track is loaded (the player keeps the last level it was given).
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    // The engine applies the level it last held once the media is up, so it is set again a moment later.
+    for wait in [0, 800] {
+        std::thread::sleep(Duration::from_millis(wait));
+        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    }
     Ok(())
 }
 
