@@ -8,7 +8,7 @@ use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb, rgba, svg,
 };
-use gpui::{ClipboardItem, MouseButton};
+use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
 
@@ -43,18 +43,29 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 
 /// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
 /// Videos are drawn landscape (16:9), the rest square.
-fn tile(loaded: &Loaded, item: &Item, frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>) -> Div {
-    tile_w(loaded, item, frame, 0.)
+fn tile(
+    loaded: &Loaded,
+    item: &Item,
+    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
+    cx: &mut Context<App>,
+) -> Div {
+    tile_w(loaded, item, frame, 0., cx)
 }
 
 /// A cover `w` wide (0 = the shelf default: 160, videos 240).
-fn tile_w(loaded: &Loaded, item: &Item, frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>, w: f32) -> Div {
+fn tile_w(
+    loaded: &Loaded,
+    item: &Item,
+    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
+    w: f32,
+    cx: &mut Context<App>,
+) -> Div {
     if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
         let w = if w > 0. { w } else { 240. };
-        tile_sized(loaded, item, w, (w * 9. / 16.).round(), false, None)
+        tile_sized(loaded, item, w, (w * 9. / 16.).round(), false, None, cx)
     } else {
         let w = if w > 0. { w } else { 160. };
-        tile_sized(loaded, item, w, w, false, frame)
+        tile_sized(loaded, item, w, w, false, frame, cx)
     }
 }
 
@@ -66,6 +77,7 @@ fn tile_sized(
     h: f32,
     tall: bool,
     frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
+    cx: &mut Context<App>,
 ) -> Div {
     let cover = div()
         .relative()
@@ -110,6 +122,12 @@ fn tile_sized(
     let cover = if item.play.is_some() && !tall {
         cover.child(
             div()
+                .id(("play", {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    item.id.hash(&mut h);
+                    h.finish() as usize
+                }))
                 .absolute()
                 .left(px(8.))
                 .bottom(px(8.))
@@ -121,6 +139,14 @@ fn tile_sized(
                 .bg(rgba(0x000000a6))
                 .opacity(0.)
                 .group_hover("cover", |s| s.opacity(1.))
+                .cursor_pointer()
+                .on_click({
+                    let it = item.clone();
+                    cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.play_item(&it, cx);
+                    })
+                })
                 .child(icon("play", 14., rgb(0xffffff))),
         )
     } else {
@@ -193,6 +219,12 @@ fn tile_sized(
             )
             .child(
                 div()
+                    .id(("play", {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        item.id.hash(&mut h);
+                        h.finish() as usize
+                    }))
                     .flex_none()
                     .size(px(30.))
                     .rounded_full()
@@ -200,6 +232,15 @@ fn tile_sized(
                     .items_center()
                     .justify_center()
                     .bg(rgba(0x00000099))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgba(0x000000d0)))
+                    .on_click({
+                        let it = item.clone();
+                        cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            app.play_item(&it, cx);
+                        })
+                    })
                     .child(icon("play", 14., rgb(0xffffff))),
             );
         return div()
@@ -821,7 +862,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                             let at = app.frame % f.len();
                             (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                         });
-                        let t = menu_on(tile_sized(loaded, i, 240., 320., true, frame), i, cx);
+                        let t = menu_on(tile_sized(loaded, i, 240., 320., true, frame, cx), i, cx);
                         row = row.child(match opens(i) {
                             Some(target) => t
                                 .id(("tall", index * 1000 + n))
@@ -874,7 +915,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = menu_on(tile_w(loaded, i, frame, cw), i, cx);
+                let t = menu_on(tile_w(loaded, i, frame, cw, cx), i, cx);
                 grid = grid.child(match opens(i) {
                     Some(target) => t
                         .id(("gtile", index * 1000 + n))
@@ -913,7 +954,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = menu_on(tile(loaded, i, frame), i, cx);
+                let t = menu_on(tile(loaded, i, frame, cx), i, cx);
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("tile", index * 1000 + n))
@@ -1350,27 +1391,63 @@ impl App {
     }
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
-    fn glass_player(&self, main_w: f32) -> Div {
+    fn glass_player(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
         let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
+        let playing = self.now.as_ref().is_some_and(|n| n.playing);
         let transport = div()
             .flex()
             .items_center()
             .gap(px(14.))
             .child(btn("shuffle", 15.))
             .child(btn("prev", 16.))
-            .child(btn("play", 20.))
+            .child(
+                div()
+                    .id("transport-play")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|app, _, _, cx| app.toggle_play(cx)))
+                    .child(btn(if playing { "pause" } else { "play" }, 20.)),
+            )
             .child(btn("next", 16.))
             .child(btn("repeat", 15.));
+        let (title, sub, thumb, progress) = match &self.now {
+            Some(n) => {
+                let sub = if let Some(e) = &n.error {
+                    e.clone()
+                } else if n.loading {
+                    "Loading…".to_owned()
+                } else {
+                    n.subtitle.clone()
+                };
+                let frac = if n.len_ms > 0 {
+                    (n.pos_ms as f32 / n.len_ms as f32).clamp(0., 1.)
+                } else {
+                    0.
+                };
+                (n.name.clone(), sub, n.art.clone(), frac)
+            }
+            None => ("Not playing".to_owned(), String::new(), None, 0.),
+        };
+        let cover = div()
+            .size(px(24.))
+            .flex_none()
+            .rounded(px(4.))
+            .overflow_hidden()
+            .bg(rgba(0xffffff1f));
+        let cover = match thumb {
+            Some(p) => cover.child(img(p).size(px(24.)).object_fit(ObjectFit::Cover)),
+            None => cover,
+        };
         let track = div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(div().size(px(24.)).flex_none().rounded(px(4.)).bg(rgba(0xffffff1f)))
+            .child(cover)
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
@@ -1379,9 +1456,20 @@ impl App {
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgba(0xffffffe6))
-                            .child("Not playing"),
+                            .truncate()
+                            .child(if sub.is_empty() {
+                                title
+                            } else {
+                                format!("{title} · {sub}")
+                            }),
                     )
-                    .child(div().h(px(3.)).rounded_full().bg(white(0.2))),
+                    .child(
+                        div()
+                            .h(px(3.))
+                            .rounded_full()
+                            .bg(white(0.2))
+                            .child(div().h_full().w(relative(progress)).rounded_full().bg(white(0.85))),
+                    ),
             );
         let extras = div()
             .flex()
@@ -1402,6 +1490,7 @@ impl App {
             .justify_center()
             .child(
                 glass(30.)
+                    .occlude()
                     .w(px(592.0_f32.min((main_w - 28.).max(240.))))
                     .h(px(48.))
                     .px(px(14.))
@@ -1451,7 +1540,7 @@ impl App {
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
                         for (n, i) in t.items.iter().enumerate() {
-                            list = list.child(menu_on(table_row(&l, i, n % 2 == 0, cols), i, cx));
+                            list = list.child(play_on(menu_on(table_row(&l, i, n % 2 == 0, cols), i, cx), i, n, cx));
                         }
                     }
                     page = page.child(list.with_animation(
@@ -1527,7 +1616,7 @@ impl App {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
-            .child(self.glass_player(main_w));
+            .child(self.glass_player(main_w, cx));
         let mut root = div()
             .flex()
             .flex_row()
@@ -1552,6 +1641,14 @@ impl App {
             None => root,
         }
     }
+}
+
+/// A click on a song row plays it.
+fn play_on(el: Div, item: &Item, n: usize, cx: &mut Context<App>) -> Stateful<Div> {
+    let item = item.clone();
+    el.id(("song-row", n))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| app.play_item(&item, cx)))
 }
 
 /// Right-click opens the context menu for `item` at the pointer.
@@ -1682,6 +1779,15 @@ impl App {
             || item.id.starts_with("p.")
             || item.kind.starts_with("library")
             || matches!(self.source, Source::Library(_) | Source::LibraryHome);
+        {
+            let it = item.clone();
+            list = list.child(
+                row("Play", Some("play"), 20).on_click(cx.listener(move |app, _, _, cx| {
+                    app.menu = None;
+                    app.play_item(&it, cx);
+                })),
+            );
+        }
         if let Some(target) = open {
             list = list.child(row("Open", Some("open"), 0).on_click(cx.listener(move |app, _, _, cx| {
                 app.menu = None;
@@ -1796,7 +1902,6 @@ impl App {
 
 impl App {
     fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
-        let _ = cx;
         let head = l.page.sections.iter().find(|s| s.id == "head");
         let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
         let mut col = div().relative().flex().flex_col().gap(px(24.)).w_full().pt(px(10.));
@@ -1889,7 +1994,17 @@ impl App {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(action_pill(&[("play", Some("Play")), ("shuffle", None)]))
+                        .child({
+                            let it = head.and_then(|h| h.items.first().cloned());
+                            action_pill(&[("play", Some("Play")), ("shuffle", None)])
+                                .id("album-play")
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |app, _, _, cx| {
+                                    if let Some(it) = &it {
+                                        app.play_item(it, cx);
+                                    }
+                                }))
+                        })
                         .child(action_pill(&[
                             ("star", None),
                             ("pin", None),
@@ -1914,7 +2029,12 @@ impl App {
                 let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                 list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
-                    list = list.child(menu_on(table_row(l, i, n % 2 == 0, cols), i, cx));
+                    list = list.child(play_on(
+                        menu_on(table_row(l, i, n % 2 == 0, cols), i, cx),
+                        i,
+                        n + 5000,
+                        cx,
+                    ));
                 }
             } else {
                 for (n, i) in t.items.iter().enumerate() {
@@ -1998,7 +2118,7 @@ impl App {
             if let Some(sec) = section(id) {
                 let mut row = div().flex().gap(px(16.));
                 for i in sec.items.iter().take(2) {
-                    row = row.child(tile(l, i, None));
+                    row = row.child(tile(l, i, None, cx));
                 }
                 side = side.child(
                     div()
@@ -2032,7 +2152,7 @@ impl App {
                 );
                 let mut row = div().flex().flex_row().gap(px(26.));
                 for (k, i) in sec.items.iter().take(20).enumerate() {
-                    let t = tile(l, i, None);
+                    let t = tile(l, i, None, cx);
                     row = row.child(match opens(i) {
                         Some(target) => t
                             .id(("art-tile", n * 100 + k))
