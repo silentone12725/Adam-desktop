@@ -287,7 +287,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("platform", "web"),
                     ("l", LANG),
                     ("tabs", if user.is_some() { "subscriber" } else { "nonsubscriber" }),
-                    ("extend", "editorialArtwork,plainEditorialNotes"),
+                    ("extend", "editorialArtwork,editorialVideo,plainEditorialNotes"),
                 ],
                 user.is_some(),
             )?,
@@ -463,7 +463,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &[
                         ("include", "tracks"),
                         ("l", LANG),
-                        ("extend", "plainEditorialNotes,editorialArtwork"),
+                        ("extend", "plainEditorialNotes,editorialArtwork,editorialVideo"),
                     ],
                     false,
                 )?;
@@ -698,13 +698,13 @@ pub fn account_name() -> String {
 
 /// Frames of an animated portrait card: Apple's whole loop (up to 26 s, which they are made to repeat), cut by ffmpeg into small pictures and
 /// cached on disk. `None` when ffmpeg is missing or the loop cannot be fetched (the card then stays a still).
-pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
+pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
     // Only Apple's video host is handed to ffmpeg.
     if !url.starts_with("https://mvod.itunes.apple.com/") {
         return None;
     }
     let mut h = DefaultHasher::new();
-    (url, "full-loop").hash(&mut h);
+    (url, if square { "square" } else { "full-loop" }).hash(&mut h);
     let dir = cache_dir().join("motion").join(format!("{:016x}", h.finish()));
     let list = |dir: &std::path::Path| -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -726,7 +726,11 @@ pub fn motion_frames(url: &str) -> Option<Vec<PathBuf>> {
     let out = dir.join("%03d.jpg");
     let status = std::process::Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-t", "26", "-i", url, "-an", "-vf"])
-        .arg("fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400")
+        .arg(if square {
+            "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320"
+        } else {
+            "fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400"
+        })
         .args(["-q:v", "6"])
         .arg(&out)
         .stdin(std::process::Stdio::null())
