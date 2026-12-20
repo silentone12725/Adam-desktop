@@ -2,12 +2,13 @@
 //! Sizes, colours and spacing are read from the running web app (see `SHELL.md`).
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bad_apple_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
-    Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent, ObjectFit, ParentElement,
-    Render, Rgba, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb,
-    rgba, svg,
+    Animation, AnimationExt, Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
+    ObjectFit, ParentElement, Render, Rgba, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage,
+    Window, div, img, pulsating_between, px, rgb, rgba, svg,
 };
 
 use crate::load::{self, Loaded, Source};
@@ -19,7 +20,9 @@ const ACTIVE: u32 = 0x552325;
 const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
 const PANEL: u32 = 0x1d1d1f;
-const FONT: &str = "SF Pro";
+/// SF Pro Text for running text, SF Pro Display from 20 px up (Apple's own split).
+const FONT: &str = "SF Pro Text";
+const FONT_DISPLAY: &str = "SF Pro Display";
 
 fn text() -> Rgba {
     rgba(0xffffffeb)
@@ -39,6 +42,20 @@ pub struct App {
     account: String,
     query: String,
     focus: FocusHandle,
+    /// Bumped on every finished load, so a page fades in again.
+    generation: usize,
+    /// Search the user's library rather than the catalog.
+    library_scope: bool,
+    recent: Vec<Recent>,
+}
+
+/// A search that was opened, kept for "Recently Searched".
+#[derive(Clone)]
+struct Recent {
+    term: String,
+    name: String,
+    subtitle: String,
+    art: Option<std::path::PathBuf>,
 }
 
 enum State {
@@ -62,6 +79,9 @@ impl App {
                 _ => String::new(),
             },
             focus: cx.focus_handle(),
+            generation: 0,
+            library_scope: false,
+            recent: Vec::new(),
         };
         app.fetch(source, cx);
         if signed_in {
@@ -103,13 +123,37 @@ impl App {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.state = match result {
-                    Ok(l) => State::Ready(l),
+                    Ok(l) => {
+                        app.remember(&l);
+                        State::Ready(l)
+                    }
                     Err(e) => State::Failed(e.into()),
                 };
+                app.generation += 1;
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// After a catalog search: keeps its best result for "Recently Searched".
+    fn remember(&mut self, l: &Loaded) {
+        let Source::Search(term) = &self.source else { return };
+        let Some(top) = l.page.sections.first().and_then(|s| s.items.first()) else {
+            return;
+        };
+        let art = top.artwork.as_ref().and_then(|a| l.art.get(&a.url)).cloned();
+        self.recent.retain(|r| r.term != *term);
+        self.recent.insert(
+            0,
+            Recent {
+                term: term.clone(),
+                name: top.name.clone(),
+                subtitle: top.subtitle.clone().unwrap_or_default(),
+                art,
+            },
+        );
+        self.recent.truncate(5);
     }
 
     // ── sidebar ─────────────────────────────────────────────────────────────
@@ -330,6 +374,7 @@ impl App {
 
     // ── page ────────────────────────────────────────────────────────────────
 
+    /// The pill at the top of the Search page: click, type, Enter.
     fn search_box(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
         let shown: SharedString = if focused {
@@ -342,23 +387,43 @@ impl App {
         div()
             .id("search")
             .track_focus(&self.focus)
-            .w(px(420.))
-            .h(px(36.))
-            .px(px(12.))
+            .w(px(676.))
+            .max_w_full()
+            .h(px(40.))
+            .pl(px(12.))
+            .pr(px(16.))
             .flex()
             .items_center()
-            .rounded(px(10.))
-            .bg(rgb(PANEL))
+            .gap(px(8.))
+            .rounded_full()
+            .bg(rgba(0xffffff1c))
             .border_1()
-            .border_color(rgb(if focused { ACCENT } else { PANEL }))
-            .text_size(px(15.))
-            .text_color(if self.query.is_empty() && !focused {
-                muted()
-            } else {
-                text()
-            })
-            .truncate()
-            .child(shown)
+            .border_color(if focused { rgb(ACCENT).into() } else { rgba(0xffffff4d) })
+            .child(
+                svg()
+                    .path("icons/search.svg")
+                    .size(px(16.))
+                    .flex_none()
+                    .text_color(muted()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(13.))
+                    .font_weight(if self.query.is_empty() && !focused {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::NORMAL
+                    })
+                    .text_color(if self.query.is_empty() && !focused {
+                        muted()
+                    } else {
+                        rgb(0xf5f5f7).into()
+                    })
+                    .truncate()
+                    .child(shown),
+            )
             .on_click(cx.listener(|app, _, window, cx| {
                 window.focus(&app.focus, cx);
                 cx.notify();
@@ -366,12 +431,7 @@ impl App {
             .on_key_down(cx.listener(|app, ev: &KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
                 match k.key.as_str() {
-                    "enter" => {
-                        let term = app.query.trim().to_owned();
-                        if !term.is_empty() {
-                            app.open(Source::Search(term), cx);
-                        }
-                    }
+                    "enter" => app.submit(cx),
                     "backspace" => {
                         app.query.pop();
                     }
@@ -385,6 +445,160 @@ impl App {
                 }
                 cx.notify();
             }))
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        let term = self.query.trim().to_owned();
+        if term.is_empty() {
+            return;
+        }
+        let source = if self.library_scope && self.signed_in {
+            Source::LibrarySearch(term)
+        } else {
+            Source::Search(term)
+        };
+        self.open(source, cx);
+    }
+
+    /// "Apple Music | Your Library".
+    fn scope_toggle(&self, cx: &mut Context<Self>) -> Div {
+        let part = |id: &'static str, label: &'static str, on: bool, library: bool, cx: &mut Context<Self>| {
+            div()
+                .id(id)
+                .px(px(10.))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(px(13.))
+                .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                .text_color(if on { text() } else { rgba(0xffffff73) })
+                .bg(if on { rgba(0xffffff33) } else { rgba(0x00000000) })
+                .child(label)
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.library_scope = library;
+                    app.submit(cx);
+                    cx.notify();
+                }))
+        };
+        let mut row = div()
+            .flex()
+            .items_center()
+            .p(px(3.))
+            .rounded_full()
+            .bg(rgba(0xffffff1c))
+            .border_1()
+            .border_color(rgba(0xffffff26))
+            .child(part("scope-cat", "Apple Music", !self.library_scope, false, cx));
+        if self.signed_in {
+            row = row.child(part("scope-lib", "Your Library", self.library_scope, true, cx));
+        }
+        row
+    }
+
+    /// The Search page's top bar: the pill centred, the scope toggle at the right.
+    fn search_bar(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        div()
+            .relative()
+            .h(px(64.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .px(px(40.))
+            .child(self.search_box(window, cx))
+            .child(
+                div()
+                    .absolute()
+                    .right(px(36.))
+                    .top(px(14.))
+                    .child(self.scope_toggle(cx)),
+            )
+    }
+
+    /// "Recently Searched": up to five cards of what was last opened.
+    fn recent_block(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if self.recent.is_empty() {
+            return None;
+        }
+        let head = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .pr(px(54.))
+            .child(shelf_title("Recently Searched", false))
+            .child(
+                div()
+                    .id("clear-recent")
+                    .cursor_pointer()
+                    .text_size(px(15.))
+                    .text_color(rgb(0xff453a))
+                    .child("Clear")
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.recent.clear();
+                        cx.notify();
+                    })),
+            );
+        let mut row = div().flex().flex_row().flex_wrap().gap(px(20.)).mt(px(13.));
+        for (i, r) in self.recent.iter().enumerate() {
+            let term = r.term.clone();
+            let thumb = div()
+                .size(px(42.))
+                .flex_none()
+                .rounded(px(4.))
+                .overflow_hidden()
+                .bg(rgb(PANEL));
+            let thumb = match &r.art {
+                Some(p) => thumb.child(img(p.clone()).size(px(42.)).object_fit(ObjectFit::Cover)),
+                None => thumb,
+            };
+            row = row.child(
+                div()
+                    .id(("recent", i))
+                    .w(px(274.))
+                    .h(px(70.))
+                    .px(px(14.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(rgba(0xffffff26))
+                    .bg(rgba(0xffffff0a))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgba(0xffffff14)))
+                    .child(thumb)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_size(px(15.))
+                                    .line_height(px(19.))
+                                    .text_color(text())
+                                    .truncate()
+                                    .child(r.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .line_height(px(15.))
+                                    .text_color(muted())
+                                    .truncate()
+                                    .child(r.subtitle.clone()),
+                            ),
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.query = term.clone();
+                        app.library_scope = false;
+                        app.open(Source::Search(term.clone()), cx);
+                    })),
+            );
+        }
+        Some(div().flex().flex_col().pl(px(40.)).mb(px(34.)).child(head).child(row))
     }
 
     fn player_bar(&self) -> Div {
@@ -469,6 +683,23 @@ fn picture(loaded: &Loaded, item: &Item, w: f32, h: f32, hero: bool, radius: f32
     }
 }
 
+/// A play button that appears over a tile while the pointer is on it.
+fn play_badge() -> Div {
+    div()
+        .absolute()
+        .left(px(10.))
+        .bottom(px(10.))
+        .size(px(32.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x000000a6))
+        .opacity(0.)
+        .group_hover("tile", |s| s.opacity(1.))
+        .child(svg().path("icons/play.svg").size(px(16.)).text_color(rgb(0xffffff)))
+}
+
 /// The 228 px lockup of the web player: square art, a title, a subtitle.
 fn lockup(loaded: &Loaded, item: &Item) -> Div {
     let mut t = div().flex().flex_col().w(px(228.)).mt(px(3.));
@@ -490,12 +721,54 @@ fn lockup(loaded: &Loaded, item: &Item) -> Div {
                 .child(sub.clone()),
         );
     }
-    div()
-        .flex()
-        .flex_col()
+    let mut art = div().relative().child(picture(loaded, item, 228., 228., false, 7.));
+    if item.play.is_some() {
+        art = art.child(play_badge());
+    }
+    div().group("tile").flex().flex_col().flex_none().child(art).child(t)
+}
+
+/// A browse category: a flat colour with its picture faded into it, the name at the bottom left.
+fn brick(loaded: &Loaded, item: &Item) -> Div {
+    let colour = item
+        .artwork
+        .as_ref()
+        .and_then(|a| a.bg_color.as_deref())
+        .and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
+        .unwrap_or(0x3a3a3c);
+    let mut tile = div()
+        .group("tile")
+        .relative()
         .flex_none()
-        .child(picture(loaded, item, 228., 228., false, 7.))
-        .child(t)
+        .w(px(274.))
+        .h(px(155.))
+        .rounded(px(10.))
+        .overflow_hidden()
+        .bg(rgb(colour));
+    if let Some(path) = art(loaded, item, false) {
+        tile = tile.child(
+            img(path)
+                .absolute()
+                .top_0()
+                .left_0()
+                .w(px(274.))
+                .h(px(155.))
+                .object_fit(ObjectFit::Cover)
+                .opacity(0.3),
+        );
+    }
+    tile.child(
+        div()
+            .absolute()
+            .left(px(12.))
+            .bottom(px(9.))
+            .text_size(px(15.))
+            .line_height(px(20.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(0xffffff))
+            .child(item.name.clone()),
+    )
+    .hover(|s| s.opacity(0.9))
 }
 
 /// The 277x370 "power swoosh" tile: tall art with its text over the bottom.
@@ -642,6 +915,21 @@ fn section(loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) ->
             }
             block.child(col)
         }
+        SectionKind::Bricks => {
+            let mut grid = div().flex().flex_row().flex_wrap().gap(px(20.)).mt(gap).pr(px(40.));
+            for (n, i) in items.enumerate() {
+                let tile = brick(loaded, i);
+                grid = grid.child(match opens(i) {
+                    Some(target) => tile
+                        .id(("brick", index * 1000 + n))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+                        .into_any_element(),
+                    None => tile.into_any_element(),
+                });
+            }
+            block.child(grid)
+        }
         kind => {
             let mut row = div()
                 .id(("row", index))
@@ -672,15 +960,33 @@ fn section(loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) ->
 
 fn page_title(source: &Source, page_title: &str) -> String {
     match source {
-        Source::Landing | Source::Search(_) => "Search".into(),
-        _ if !page_title.is_empty() => page_title.to_owned(),
-        _ => String::new(),
+        Source::Search(_) | Source::LibrarySearch(_) | Source::Landing => String::new(),
+        _ => page_title.to_owned(),
     }
+}
+
+/// A short pulse while a page loads.
+fn loading() -> impl IntoElement {
+    div()
+        .pl(px(40.))
+        .pt(px(32.))
+        .text_color(muted())
+        .child("Loading…")
+        .with_animation(
+            "loading",
+            Animation::new(Duration::from_millis(900))
+                .repeat()
+                .with_easing(pulsating_between(0.35, 1.0)),
+            |el, v| el.opacity(v),
+        )
 }
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let searching = matches!(self.source, Source::Landing | Source::Search(_));
+        let searching = matches!(
+            self.source,
+            Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
+        );
         let mut page = div()
             .id("page")
             .flex()
@@ -689,50 +995,52 @@ impl Render for App {
             .overflow_y_scroll()
             .pb(px(100.));
         match &self.state {
-            State::Loading => page = page.child(div().pl(px(40.)).pt(px(32.)).text_color(muted()).child("Loading…")),
+            State::Loading => page = page.child(loading()),
             State::Failed(e) => {
                 page = page.child(div().pl(px(40.)).pt(px(32.)).text_color(rgb(ACCENT)).child(e.clone()))
             }
             State::Ready(l) => {
-                page = page.child(
-                    div()
-                        .pl(px(40.))
-                        .pt(px(32.))
-                        .mb(px(40.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(12.))
-                        .child(
-                            div()
-                                .text_size(px(34.))
-                                .line_height(px(40.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(text())
-                                .child(page_title(&self.source, &l.page.title)),
-                        ),
-                );
+                let title = page_title(&self.source, &l.page.title);
+                let mut content = div().flex().flex_col();
+                if !title.is_empty() {
+                    content = content.child(
+                        div()
+                            .pl(px(40.))
+                            .pt(px(32.))
+                            .mb(px(40.))
+                            .text_size(px(34.))
+                            .line_height(px(40.))
+                            .font_family(FONT_DISPLAY)
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(text())
+                            .child(title),
+                    );
+                } else {
+                    content = content.child(div().h(px(12.)));
+                }
+                if matches!(self.source, Source::Landing) {
+                    content = content.children(self.recent_block(cx));
+                }
                 if l.page.sections.is_empty() {
-                    page = page.child(div().pl(px(40.)).text_color(muted()).child("Nothing here."));
+                    content = content.child(div().pl(px(40.)).text_color(muted()).child("Nothing here."));
                 }
                 for (i, s) in l.page.sections.iter().enumerate() {
-                    page = page.child(section(l, i, s, cx));
+                    content = content.child(section(l, i, s, cx));
                 }
+                // A new page fades in.
+                page = page.child(content.with_animation(
+                    ("fade", self.generation),
+                    Animation::new(Duration::from_millis(260)),
+                    |el, v| el.opacity(v),
+                ));
             }
         }
-        // The search page keeps its box at the top whatever is loading.
         let page = if searching {
             div()
                 .flex()
                 .flex_col()
                 .size_full()
-                .child(
-                    div()
-                        .pl(px(40.))
-                        .pt(px(14.))
-                        .pb(px(6.))
-                        .flex_none()
-                        .child(self.search_box(window, cx)),
-                )
+                .child(self.search_bar(window, cx))
                 .child(div().flex_1().min_h_0().child(page))
                 .into_any_element()
         } else {

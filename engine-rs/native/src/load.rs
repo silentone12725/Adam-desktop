@@ -29,6 +29,8 @@ pub enum Source {
     Genres,
     Landing,
     Search(String),
+    /// A search of the user's own library.
+    LibrarySearch(String),
     /// One of the user's library lists: `recent`, `albums`, `artists`, `songs`, `playlists`, `music-videos`.
     Library(&'static str),
     History,
@@ -220,6 +222,23 @@ pub fn load(source: &Source) -> Result<Loaded> {
                     ("limit", "21"),
                 ],
                 false,
+            )?,
+        ),
+        Source::LibrarySearch(term) => pages::search_page(
+            "search.library",
+            term,
+            &get(
+                "/v1/me/library/search",
+                &[
+                    ("term", term),
+                    (
+                        "types",
+                        "library-songs,library-albums,library-artists,library-playlists,library-music-videos",
+                    ),
+                    ("l", LANG),
+                    ("limit", "21"),
+                ],
+                true,
             )?,
         ),
         Source::Library("recent") => pages::list_page(
