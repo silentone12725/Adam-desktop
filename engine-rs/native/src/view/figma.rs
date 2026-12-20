@@ -43,10 +43,17 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 /// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
 /// Videos are drawn landscape (16:9), the rest square.
 fn tile(loaded: &Loaded, item: &Item, frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>) -> Div {
+    tile_w(loaded, item, frame, 0.)
+}
+
+/// A cover `w` wide (0 = the shelf default: 160, videos 240).
+fn tile_w(loaded: &Loaded, item: &Item, frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>, w: f32) -> Div {
     if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
-        tile_sized(loaded, item, 240., 135., false, None)
+        let w = if w > 0. { w } else { 240. };
+        tile_sized(loaded, item, w, (w * 9. / 16.).round(), false, None)
     } else {
-        tile_sized(loaded, item, 160., 160., false, frame)
+        let w = if w > 0. { w } else { 160. };
+        tile_sized(loaded, item, w, w, false, frame)
     }
 }
 
@@ -830,19 +837,20 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         // Grids (library lists, genres, search groups) are a matrix of covers that wraps, never a sideways row.
         SectionKind::Grid if !library => {
-            let mut grid = div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap_x(px(20.))
-                .gap_y(px(24.))
-                .pr(px(36.));
+            // Columns of at least 160 px that share the whole width of the page.
+            let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+            let avail = app.view_w - if side { 213. } else { 0. } - 72.;
+            let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
+            let least = if video { 240. } else { 160. };
+            let cols = ((avail + 20.) / (least + 20.)).floor().max(1.);
+            let cw = ((avail - 20. * (cols - 1.)) / cols).floor();
+            let mut grid = div().flex().flex_row().flex_wrap().gap_x(px(20.)).gap_y(px(24.));
             for (n, i) in s.items.iter().take(100).enumerate() {
                 let frame = app.motion.get(&format!("sq:{}", i.id)).map(|f| {
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = tile(loaded, i, frame);
+                let t = tile_w(loaded, i, frame, cw);
                 grid = grid.child(match opens(i) {
                     Some(target) => t
                         .id(("gtile", index * 1000 + n))
