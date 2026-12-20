@@ -4,7 +4,7 @@ import { ipcMain, app, screen } from 'electron/main';
 import os from 'os';
 import { readFileSync } from 'fs';
 import { execFileSync } from 'child_process';
-import { createTelemetry, readMachineId, ramBucket, detectWm, configSummary } from './telemetry.mjs';
+import { createTelemetry, readMachineId, ramBucket, detectWm, windowsVersion, gpuSummary, configSummary } from './telemetry.mjs';
 import { installKind } from './diagnostics.mjs';
 
 // The collector's base URL (the Worker in telemetry-worker/). Empty until it is deployed: with no
@@ -14,6 +14,7 @@ const TELEMETRY_URL = 'https://adam-telemetry.technicalguy0725.workers.dev';
 const GPU_VENDORS = { 0x10de: 'NVIDIA', 0x1002: 'AMD', 0x8086: 'Intel', 0x106b: 'Apple', 0x1414: 'Microsoft' };
 
 function osDistro() {
+    if (process.platform === 'win32') return windowsVersion(os.release());
     if (process.platform !== 'linux') return undefined;
     try {
         const kv = Object.fromEntries(readFileSync('/etc/os-release', 'utf8').split('\n')
@@ -47,7 +48,8 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
         const cpus = os.cpus();
         const displays = screen.getAllDisplays();
         const primary = screen.getPrimaryDisplay();
-        const caps = (await engineRequest('GET', '/api/v1/diagnostics'))?.json?.capabilities;
+        const diag = (await engineRequest('GET', '/api/v1/diagnostics'))?.json;
+        const caps = diag?.capabilities;
         const sessionType = process.env.XDG_SESSION_TYPE;
         return {
             app: {
@@ -56,12 +58,17 @@ export function registerTelemetryIpc({ loadPrefs, savePrefs, buildInfo, engineRe
             },
             os: {
                 platform: process.platform, release: os.release(), arch: process.arch, distro: osDistro(),
-                desktop: process.env.XDG_CURRENT_DESKTOP, wm: detectWm(process.env, process.platform),
-                sessionType: ['x11', 'wayland', 'tty'].includes(sessionType) ? sessionType : (process.env.WAYLAND_DISPLAY ? 'wayland' : 'unspecified'),
+                // Windows has no XDG variables: its shell is Explorer, its compositor the Desktop Window Manager.
+                desktop: process.platform === 'win32' ? 'Explorer' : process.env.XDG_CURRENT_DESKTOP,
+                wm: detectWm(process.env, process.platform) ?? (process.platform === 'win32' ? 'DWM' : undefined),
+                // Windows has no X11/Wayland; its display server is reported as "windows" (other non-Linux systems send none).
+                sessionType: process.platform === 'win32' ? 'windows' : process.platform !== 'linux' ? undefined
+                    : ['x11', 'wayland', 'tty'].includes(sessionType) ? sessionType : (process.env.WAYLAND_DISPLAY ? 'wayland' : 'unspecified'),
             },
             cpu: { model: cpus[0]?.model?.replace(/\s+/g, ' ').trim(), cores: cpus.length },
             memory: { ramGB: ramBucket(os.totalmem()) },
-            gpu: { vendor: await gpuVendor() },
+            // The engine reads the adapters from the OS (Electron sees only the one Chromium picked, none in software mode).
+            gpu: gpuSummary(diag?.hardware?.gpus) ?? { vendor: await gpuVendor() },
             display: { count: displays.length, width: primary.size.width, height: primary.size.height, scale: primary.scaleFactor },
             runtime: { electron: process.versions.electron, chromium: process.versions.chrome },
             engine: { mode: !caps ? 'unavailable' : caps.lossless ? 'lossless' : 'aac' },
