@@ -1664,6 +1664,8 @@ impl App {
             .flex()
             .flex_row()
             .size_full()
+            .rounded(px(R_SHEET))
+            .overflow_hidden()
             .bg(rgb(WINDOW))
             .font_family("SF Pro")
             .text_size(px(13.))
