@@ -65,7 +65,7 @@ impl Source {
                     .unwrap_or("recent"),
             ),
             Some("search") => Source::Search(args[1..].join(" ")),
-            _ => Source::New,
+            _ => Source::Home,
         }
     }
 
