@@ -812,6 +812,50 @@ impl App {
         self.start_track(&item, cx);
     }
 
+    /// Play Next / Play Last: puts the song, or the songs of an album or playlist, into the queue.
+    pub(super) fn enqueue(&mut self, item: &Item, next: bool, cx: &mut Context<Self>) {
+        let item = item.clone();
+        let target = opens(&item);
+        cx.spawn(async move |this, cx| {
+            let songs: Vec<Item> = cx
+                .background_executor()
+                .spawn(async move {
+                    if item.kind.contains("song") {
+                        return vec![item];
+                    }
+                    let Some(t) = target else { return Vec::new() };
+                    load::load(&t, 1)
+                        .ok()
+                        .and_then(|p| p.page.sections.into_iter().find(|s| s.id == "tracks"))
+                        .map(|s| s.items.into_iter().filter(|i| i.kind.contains("song")).collect())
+                        .unwrap_or_default()
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if songs.is_empty() {
+                    app.show_toast("Nothing to add".into(), cx);
+                    return;
+                }
+                if app.now.is_none() || app.queue.is_empty() {
+                    app.queue = songs.clone();
+                    app.queue_pos = 0;
+                    let first = songs[0].clone();
+                    app.start_track(&first, cx);
+                    return;
+                }
+                let at = if next { app.queue_pos + 1 } else { app.queue.len() };
+                let n = songs.len();
+                for (k, s) in songs.into_iter().enumerate() {
+                    app.queue.insert(at + k, s);
+                }
+                let what = if n == 1 { "Song".to_owned() } else { format!("{n} songs") };
+                app.show_toast(format!("{what} added {}", if next { "to play next" } else { "to Up next" }), cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Previous: restart the song when it is more than 3 s in, otherwise go back one.
     pub(super) fn previous(&mut self, cx: &mut Context<Self>) {
         if self.now.as_ref().is_some_and(|n| n.pos_ms > 3000) {
