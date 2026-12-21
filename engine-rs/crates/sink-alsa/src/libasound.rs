@@ -27,6 +27,7 @@ struct Fns {
     set_buffer_time_near: unsafe extern "C" fn(Handle, Handle, *mut c_uint, *mut c_int) -> c_int,
     set_period_time_near: unsafe extern "C" fn(Handle, Handle, *mut c_uint, *mut c_int) -> c_int,
     hw_params: unsafe extern "C" fn(Handle, Handle) -> c_int,
+    get_sbits: unsafe extern "C" fn(Handle) -> c_int,
     get_rate: unsafe extern "C" fn(Handle, *mut c_uint, *mut c_int) -> c_int,
     get_format: unsafe extern "C" fn(Handle, *mut c_int) -> c_int,
     get_channels: unsafe extern "C" fn(Handle, *mut c_uint) -> c_int,
@@ -77,6 +78,7 @@ impl LibAsound {
             set_buffer_time_near: sym!(b"snd_pcm_hw_params_set_buffer_time_near\0"),
             set_period_time_near: sym!(b"snd_pcm_hw_params_set_period_time_near\0"),
             hw_params: sym!(b"snd_pcm_hw_params\0"),
+            get_sbits: sym!(b"snd_pcm_hw_params_get_sbits\0"),
             get_rate: sym!(b"snd_pcm_hw_params_get_rate\0"),
             get_format: sym!(b"snd_pcm_hw_params_get_format\0"),
             get_channels: sym!(b"snd_pcm_hw_params_get_channels\0"),
@@ -144,6 +146,7 @@ impl AlsaOpener {
                 check((f.get_period_size)(hw, &mut period, &mut dir))?;
                 Ok(Granted {
                     rate,
+                    significant_bits: u8::try_from((f.get_sbits)(hw)).ok().filter(|&bits| bits > 0),
                     channels: u16::try_from(channels).unwrap_or(u16::MAX),
                     // A format outside the four asked for cannot be the one granted: say so as unsupported.
                     format: AlsaFormat::from_code(format).ok_or(-crate::pcm::EINVAL)?,
