@@ -2614,21 +2614,19 @@ impl App {
             .text_size(px(13.))
             .text_color(tok(LABEL));
         let row = |label: &'static str, glyph: Option<&'static str>, n: usize| {
-            let mut r = div()
+            // macOS style: the symbol leads the label in its own column.
+            div()
                 .id(("menu", n))
                 .h(px(26.))
-                .px(px(10.))
+                .px(px(8.))
                 .flex()
                 .items_center()
-                .justify_between()
+                .gap(px(8.))
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
                 .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
-                .child(label);
-            if let Some(g) = glyph {
-                r = r.child(icon(g, 14., white(0.85)));
-            }
-            r
+                .child(div().w(px(16.)).flex().justify_center().children(glyph.map(|g| icon(g, 13., white(0.85)))))
+                .child(label)
         };
         let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
         let open = opens(&item);
