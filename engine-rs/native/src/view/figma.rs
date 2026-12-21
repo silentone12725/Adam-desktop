@@ -121,7 +121,12 @@ fn tile_sized(
                 pic.rounded(px(8.))
             })
         }
-        None => cover,
+        // No picture (Apple sends none, or its link is dead): the grey tile with a note, as the web player draws it.
+        None => cover.flex().items_center().justify_center().child(icon(
+            if item.kind.ends_with("artists") { "artists" } else { "songs" },
+            (w.min(h) * 0.3).round(),
+            white(0.18),
+        )),
     };
     let cover = ahead.into_iter().fold(cover, |c, p| {
         c.child(
