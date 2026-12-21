@@ -1,6 +1,7 @@
 //! The window, laid out like the web player: a 260 px sidebar, the page, and the floating player bar.
 //! Sizes, colours and spacing are read from the running web app (see `SHELL.md`).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use gpui::{
 };
 
 mod figma;
+mod local_audio;
 
 use crate::load::{self, Loaded, Source};
 
@@ -67,6 +69,8 @@ pub struct App {
     live: bool,
     /// Counts keystrokes, so only the last one of a burst searches.
     typing: usize,
+    local_only: bool,
+    local_audio: local_audio::LocalAudio,
 }
 
 /// A search that was opened, kept for "Recently Searched".
@@ -85,15 +89,19 @@ enum State {
 }
 
 impl App {
-    pub fn new(source: Source, cx: &mut Context<Self>) -> App {
-        let signed_in = load::signed_in();
+    pub fn new(source: Source, local_only: bool, local_file: Option<PathBuf>, cx: &mut Context<Self>) -> App {
+        let signed_in = !local_only && load::signed_in();
         let mut app = App {
             source: source.clone(),
             state: State::Loading,
             trail: Vec::new(),
             signed_in,
             playlists: Vec::new(),
-            account: load::account_name(),
+            account: if local_only {
+                String::new()
+            } else {
+                load::account_name()
+            },
             query: match &source {
                 Source::Search(t) => t.clone(),
                 _ => String::new(),
@@ -102,7 +110,7 @@ impl App {
             generation: 0,
             library_scope: false,
             recent: Vec::new(),
-            redesign: !std::env::args().any(|a| a == "--classic"),
+            redesign: !std::env::args_os().any(|a| a == "--classic"),
             sidebar_open: true,
             sidebar_pinned: false,
             motion: Default::default(),
@@ -113,8 +121,16 @@ impl App {
             pages: Vec::new(),
             live: false,
             typing: 0,
+            local_only,
+            local_audio: Default::default(),
         };
-        app.fetch(source, cx);
+        if local_only {
+            if let Some(path) = local_file {
+                app.open_local_audio(Some(path), cx);
+            }
+        } else {
+            app.fetch(source, cx);
+        }
         if signed_in {
             cx.spawn(async move |this, cx| {
                 let list = cx.background_executor().spawn(async { load::playlists() }).await;
@@ -796,63 +812,6 @@ impl App {
         }
         Some(div().flex().flex_col().pl(px(40.)).mb(px(34.)).child(head).child(row))
     }
-
-    fn player_bar(&self) -> Div {
-        let icon = |name: &'static str, size: f32| {
-            svg()
-                .path(format!("icons/{name}.svg"))
-                .size(px(size))
-                .flex_none()
-                .text_color(text())
-        };
-        div()
-            .absolute()
-            .bottom(px(20.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .w(px(668.))
-                    .h(px(56.))
-                    .px(px(16.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .bg(rgba(0x262628e6))
-                    .border_1()
-                    .border_color(rgba(0xffffff1f))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(icon("shuffle", 24.))
-                            .child(icon("prev", 24.))
-                            .child(icon("play", 24.))
-                            .child(icon("next", 24.))
-                            .child(icon("repeat", 24.)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .h(px(56.))
-                            .mx(px(16.))
-                            .rounded(px(6.))
-                            .bg(rgba(0xffffff0d)),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(16.))
-                            .child(icon("lyrics", 20.))
-                            .child(icon("queue", 20.))
-                            .child(icon("volume", 22.)),
-                    ),
-            )
-    }
 }
 
 // ── drawing a page ──────────────────────────────────────────────────────────
@@ -1203,6 +1162,15 @@ fn loading() -> impl IntoElement {
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = f32::from(window.viewport_size().width);
+        if self.local_only {
+            return div()
+                .relative()
+                .size_full()
+                .bg(rgb(BLACK))
+                .child(self.local_player_bar(width, cx))
+                .into_any_element();
+        }
         if self.redesign {
             return self.render_figma(window, cx).into_any_element();
         }
@@ -1285,7 +1253,7 @@ impl Render for App {
                     .min_w_0()
                     .h_full()
                     .child(page)
-                    .child(self.player_bar()),
+                    .child(self.local_player_bar(width - 260., cx)),
             )
             .into_any_element()
     }

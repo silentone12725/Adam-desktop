@@ -703,7 +703,7 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
         .id(SharedString::from(key))
         .w_full()
         .overflow_hidden()
-        .on_scroll_wheel(cx.listener(move |app, e: &gpui::ScrollWheelEvent, window, cx| {
+        .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
             let d = e.delta.pixel_delta(window.line_height());
             let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
             if e.modifiers.shift && dx == 0. {
@@ -1287,71 +1287,6 @@ impl App {
             }))
     }
 
-    /// The glass player pill at the bottom: cover, title, progress, transport, extras.
-    fn glass_player(&self, main_w: f32) -> Div {
-        let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
-        let transport = div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(btn("shuffle", 15.))
-            .child(btn("prev", 16.))
-            .child(btn("play", 20.))
-            .child(btn("next", 16.))
-            .child(btn("repeat", 15.));
-        let track = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(div().size(px(24.)).flex_none().rounded(px(4.)).bg(rgba(0xffffff1f)))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .gap(px(3.))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba(0xffffffe6))
-                            .child("Not playing"),
-                    )
-                    .child(div().h(px(3.)).rounded_full().bg(white(0.2))),
-            );
-        let extras = div()
-            .flex()
-            .items_center()
-            .gap(px(14.))
-            .child(icon("dots", 14., white(0.6)))
-            .child(icon("star", 15., white(0.6)))
-            .child(icon("airplay", 15., white(0.6)))
-            .child(icon("volume", 15., white(0.6)))
-            .child(icon("lyrics", 15., white(0.6)))
-            .child(icon("queue", 15., white(0.6)));
-        div()
-            .absolute()
-            .bottom(px(10.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .child(
-                glass(30.)
-                    .w(px(592.0_f32.min((main_w - 28.).max(240.))))
-                    .h(px(48.))
-                    .px(px(14.))
-                    .flex()
-                    .items_center()
-                    .gap(px(18.))
-                    .child(track)
-                    .child(transport)
-                    .children((main_w >= 560.).then_some(extras)),
-            )
-    }
-
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let mut page = div()
             .id("fig-page")
@@ -1463,7 +1398,7 @@ impl App {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
-            .child(self.glass_player(main_w));
+            .child(self.local_player_bar(main_w, cx));
         let mut root = div()
             .flex()
             .flex_row()

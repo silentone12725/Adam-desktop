@@ -197,11 +197,19 @@ impl AudioOutputSink for AlsaSink {
                         drop(pcm);
                         return Err(SinkError::Unsupported);
                     }
+                    let Some(valid_bits) = granted.significant_bits.filter(|&bits| {
+                        bits >= want.bits && bits <= fmt.sample_bits()
+                    }) else {
+                        // This format would truncate the source, or its effective resolution is unknown.
+                        // Dropping the handle allows the next native format to be tried.
+                        drop(pcm);
+                        continue;
+                    };
                     let negotiated = Negotiated {
                         rate: granted.rate,
                         channels: granted.channels,
                         container: fmt.container(),
-                        valid_bits: fmt.valid_bits(want.bits),
+                        valid_bits,
                         exclusive: true,
                         backend: BACKEND,
                         device: self.device.clone(),
@@ -323,6 +331,7 @@ mod tests {
         accept: Vec<AlsaFormat>,
         /// The rate it grants when it accepts (None: the one asked for).
         grant_rate: Option<u32>,
+        grant_bits: Vec<(AlsaFormat, Option<u8>)>,
         /// Opens that answer EBUSY before the device opens.
         busy_opens: Arc<Mutex<usize>>,
         /// What the next writes return, front first; empty means "take everything".
@@ -388,6 +397,11 @@ mod tests {
             }
             let granted = Granted {
                 rate: self.grant_rate.unwrap_or(req.rate),
+                significant_bits: self
+                    .grant_bits
+                    .iter()
+                    .find(|(format, _)| *format == req.format)
+                    .map_or(Some(req.format.sample_bits()), |(_, bits)| *bits),
                 channels: req.channels,
                 format: req.format,
                 buffer_frames: 4800,
@@ -439,6 +453,40 @@ mod tests {
             .filter(|l| l.starts_with("open"))
             .cloned()
             .collect()
+    }
+
+    #[test]
+    fn tries_another_container_when_the_first_would_truncate_source_bits() {
+        let s = Script {
+            accept: vec![AlsaFormat::S32Le, AlsaFormat::S243Le],
+            grant_bits: vec![(AlsaFormat::S32Le, Some(20))],
+            ..Script::default()
+        };
+        let mut sink = sink(&s, &FakeRelease::default());
+        let n = sink.open(want(96_000, 2, 24)).unwrap();
+        assert_eq!(n.container, Container::I24Packed);
+        assert_eq!(n.valid_bits, 24);
+    }
+
+    #[test]
+    fn refuses_unknown_resolution_and_reports_known_padding() {
+        let s = Script {
+            accept: vec![AlsaFormat::S32Le],
+            grant_bits: vec![(AlsaFormat::S32Le, None)],
+            ..Script::default()
+        };
+        assert!(matches!(
+            sink(&s, &FakeRelease::default()).open(want(96_000, 2, 24)),
+            Err(SinkError::Unsupported)
+        ));
+
+        let s = Script {
+            grant_bits: vec![(AlsaFormat::S32Le, Some(24))],
+            ..s
+        };
+        let n = sink(&s, &FakeRelease::default()).open(want(96_000, 2, 24)).unwrap();
+        assert_eq!(n.container, Container::I32);
+        assert_eq!(n.valid_bits, 24);
     }
 
     #[test]

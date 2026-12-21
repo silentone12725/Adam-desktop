@@ -59,11 +59,11 @@ impl AlsaFormat {
         }
     }
 
-    pub fn valid_bits(self, material_bits: u8) -> u8 {
+    pub fn sample_bits(self) -> u8 {
         match self {
             AlsaFormat::S16Le => 16,
             AlsaFormat::S24Le | AlsaFormat::S243Le => 24,
-            AlsaFormat::S32Le => material_bits.min(32),
+            AlsaFormat::S32Le => 32,
         }
     }
 }
@@ -109,6 +109,8 @@ pub struct HwRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Granted {
     pub rate: u32,
+    /// Effective resolution from ALSA, which may be narrower than the PCM sample format.
+    pub significant_bits: Option<u8>,
     pub channels: u16,
     pub format: AlsaFormat,
     pub buffer_frames: u64,

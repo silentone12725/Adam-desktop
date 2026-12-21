@@ -1,9 +1,11 @@
 //! The state machine, clock, seek and fault handling, driven by `FakeSink` (spec sections 5, 8, 9).
 
+use std::io::Cursor;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use adam_alac::{PcmStream, SymphoniaDecoder};
 use adam_player::*;
 use adam_sink::{Call, Container, DeviceEvent, FakeSink, SinkError, StreamFormat};
 
@@ -618,6 +620,40 @@ fn a_channel_count_the_player_cannot_adapt_is_refused() {
     let e = p.play(Marker::new(48000, 6, 24, 1000).track()).unwrap_err();
     assert!(matches!(e, PlayerError::ChannelMismatch { wanted: 6, got: 2 }));
     assert!(!sink.is_open());
+}
+
+#[test]
+fn local_alac_reaches_the_sink_sample_for_sample_at_unity_gain() {
+    let fixtures: [(&[u8], u32, u8); 2] = [
+        (include_bytes!("../../alac/testdata/s16_44100_stereo.m4a"), 44_100, 16),
+        (include_bytes!("../../alac/testdata/s24_96000_stereo.m4a"), 96_000, 24),
+    ];
+    for (bytes, rate, bits) in fixtures {
+        let open = || PcmStream::open(Cursor::new(bytes), SymphoniaDecoder::new()).unwrap();
+        let mut decoder = open();
+        let mut expected = Vec::new();
+        let mut block = Vec::new();
+        while decoder.read_block(&mut block).unwrap().is_some() {
+            expected.extend_from_slice(&block);
+            block.clear();
+        }
+        assert!(!expected.is_empty());
+
+        let sink = FakeSink::new().with_accept_limit(71);
+        let (p, _rx) = player(&sink);
+        p.play(Track::new(open())).unwrap();
+        wait_state(&p, PlayerState::Stopped);
+        assert_eq!(
+            sink.opens(),
+            [StreamFormat {
+                rate,
+                channels: 2,
+                bits,
+                container: Container::for_bits(bits),
+            }]
+        );
+        assert_eq!(sink.heard(), expected);
+    }
 }
 
 #[test]

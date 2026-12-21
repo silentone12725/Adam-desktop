@@ -10,15 +10,23 @@ license = "MIT"
 publish = false
 
 [dependencies]
+adam-alac = { path = "../crates/alac" }
 adam-ampapi = { path = "../crates/ampapi" }
 adam-core = { path = "../crates/core" }
 adam-http = { path = "../crates/http" }
+adam-player = { path = "../crates/player" }
 anyhow = "1.0"
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4"
 serde_json = "1.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+adam-sink-alsa = { path = "../crates/sink-alsa" }
+
+[target.'cfg(windows)'.dependencies]
+adam-sink-wasapi = { path = "../crates/sink-wasapi" }
 
 [profile.dev.package."*"]
 opt-level = 2

@@ -13,6 +13,11 @@ Read over CDP (port 9222) from the running web app at 1806x1016, 2026-12-20. `sr
 | Shelf title | 17/22 bold; shelf starts 9 px (hero) or 13 px (lockups) below it |
 | Hero tile ("power swoosh") | 277x370, radius 10, gap 20; text on the bottom: title 13/600, subtitle 11 |
 | Lockup | 228 wide; artwork 228 square, radius 7; title 12/15; subtitle 12/15 muted |
-| Player bar | pill 668x56, centred in the page, 20 px above the bottom; transport 24 px icons, gap 8; lyrics/queue/volume on the right |
 
-Not built: shelf scroll arrows, the Radio item, the player's live state, a forward button, detail pages.
+## Local ALAC playback
+
+Use **Open file** in the player bar to play an unprotected ALAC file through the Rust decoder and direct output. To launch the player independently of the catalog, run `cargo run --manifest-path engine-rs/native/Cargo.toml -- --local [file.m4a]` from the repository root. Omit the file argument to use the picker.
+
+On Fedora, the native build uses the development packages for Fontconfig, XCB and XKB Common (including `libxkbcommon-x11-devel`).
+
+Linux uses a raw ALSA hardware device. Set `ADAM_ALSA_DEVICE=hw:CARD=<card>,DEV=<device>` to choose an endpoint listed by `aplay -l`. A busy device or an unsupported source format is reported in the player bar. Windows uses the default render endpoint in WASAPI exclusive mode. The player runs at unity gain, so set a comfortable listening level on the hardware before starting playback.
