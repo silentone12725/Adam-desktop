@@ -1051,7 +1051,7 @@ impl App {
             .gap(px(6.))
             .px(px(12.))
             .py(px(10.))
-            .rounded(px(30.))
+            .rounded(px(6.))
             .cursor_pointer()
             .bg(if active { rgba(0x7676801f) } else { rgba(0x00000000) })
             .hover(|s| s.bg(rgba(0x76768024)))

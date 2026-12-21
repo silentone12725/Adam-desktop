@@ -438,7 +438,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 SectionKind::Grid
             };
             let title = LIBRARY.iter().find(|l| l.0 == *kind).map_or("Library", |l| l.1);
-            pages::list_page(
+            let mut page = pages::list_page(
                 &format!("library.{kind}"),
                 title,
                 shape,
@@ -453,7 +453,31 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ],
                     true,
                 )?,
-            )
+            );
+            if *kind == "playlists" {
+                // Playlists Apple sends no picture for: the web player draws the first track's cover instead.
+                for s in &mut page.sections {
+                    for it in s.items.iter_mut().filter(|i| i.artwork.is_none()) {
+                        let Ok(body) = get(
+                            &format!("/v1/me/library/playlists/{}/tracks", it.id),
+                            &[("limit", "1"), ("l", LANG)],
+                            true,
+                        ) else {
+                            continue;
+                        };
+                        let a = body.pointer("/data/0/attributes/artwork").cloned();
+                        it.artwork = a.and_then(|a| {
+                            Some(pages::Artwork {
+                                url: a["url"].as_str()?.to_owned(),
+                                width: a["width"].as_i64().unwrap_or(0),
+                                height: a["height"].as_i64().unwrap_or(0),
+                                bg_color: None,
+                            })
+                        });
+                    }
+                }
+            }
+            page
         }
         Source::Playlist(id, _) => {
             anyhow::ensure!(
