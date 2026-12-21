@@ -821,7 +821,7 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
         .id(SharedString::from(key))
         .w_full()
         .overflow_hidden()
-        .on_scroll_wheel(cx.listener(move |app, e: &gpui::ScrollWheelEvent, window, cx| {
+        .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
             let d = e.delta.pixel_delta(window.line_height());
             let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
             if e.modifiers.shift && dx == 0. {
@@ -1678,7 +1678,7 @@ impl App {
         let mut page = div()
             .id("fig-page")
             .track_scroll(&self.page_scroll)
-            .on_scroll_wheel(cx.listener(|app, e: &gpui::ScrollWheelEvent, window, cx| {
+            .on_scroll(cx.listener(|app, e: &gpui::ScrollEvent, window, cx| {
                 let d = e.delta.pixel_delta(window.line_height());
                 if f32::from(d.y).abs() > f32::from(d.x).abs() {
                     app.wheel(e, window, cx);
@@ -1786,7 +1786,7 @@ impl App {
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
-        let width = (f32::from(window.viewport_size().width) / scale());
+        let width = f32::from(window.viewport_size().width) / scale();
         self.view_w = width;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - if show_side { 213. } else { 0. };
@@ -2343,7 +2343,7 @@ impl App {
                 .justify_center()
                 .bg(rgba(0x00000052))
                 .track_focus(&self.focus)
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                     let k = &ev.keystroke;
                     let Some(s) = app.signin.as_mut() else { return };
@@ -2720,7 +2720,7 @@ impl App {
                 .absolute()
                 .size_full()
                 .occlude()
-                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, _, _, cx| {

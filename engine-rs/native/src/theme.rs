@@ -60,6 +60,7 @@ pub const LABEL_3: u32 = 0xffffff40;
 // Fills, from the faintest (row shading) to the strongest (pressed).
 pub const FILL_ROW: u32 = 0xffffff14;
 pub const FILL_HOVER: u32 = 0xffffff1f;
+#[allow(dead_code)]
 pub const FILL_CONTROL: u32 = 0xffffff24;
 // Hairlines between rows and around grouped content.
 pub const SEPARATOR: u32 = 0xffffff1a;
@@ -69,6 +70,7 @@ pub const SHEET: u32 = 0x2b2b2df7;
 pub const WELL: u32 = 0x00000038;
 // The neutral selection a menu row takes on hover.
 pub const SELECTION: u32 = 0x5c5c60ff;
+#[allow(dead_code)]
 pub const ACCENT: u32 = 0xfc3c44ff;
 pub const DESTRUCTIVE: u32 = 0xff6961ff;
 

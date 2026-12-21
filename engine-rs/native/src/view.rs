@@ -827,7 +827,7 @@ impl App {
     /// One wheel event. A trackpad (exact pixels) moves the page 1:1 at once and, when the fingers lift, coasts on the
     /// speed they had. A mouse wheel (lines) sets a target the page eases toward, so a notch is a short smooth slide;
     /// notches that follow quickly push further each time (up to 2.5x), so a long spin covers a long page.
-    fn wheel(&mut self, e: &gpui::ScrollWheelEvent, window: &Window, cx: &mut Context<Self>) {
+    fn wheel(&mut self, e: &gpui::ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         let now = std::time::Instant::now();
         let max = self.page_scroll.max_offset().y;
         let off = self.page_scroll.offset();
