@@ -189,6 +189,8 @@ fn country(sf: &str) -> &str {
 pub struct Loaded {
     pub page: Page,
     pub art: HashMap<String, PathBuf>,
+    /// Library song ids the user has favourited (only filled for the Songs page).
+    pub loved: std::collections::HashSet<String>,
 }
 
 /// Apple's developer token, scraped from the web player once (two page loads, one of them a large script) and then
@@ -553,7 +555,55 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         }
     };
     let art = fetch_art(&page, 0, eager);
-    Ok(Loaded { page, art })
+    let loved = if matches!(source, Source::Library("songs")) {
+        loved_ids(&api, &ctx, &dev, mut_, &page)
+    } else {
+        Default::default()
+    };
+    Ok(Loaded { page, art, loved })
+}
+
+/// Which of the page's library songs are favourites (a rating of 1). Empty on any failure.
+fn loved_ids(api: &Api, ctx: &Context, dev: &str, user: &str, page: &Page) -> std::collections::HashSet<String> {
+    let ids: Vec<&str> = page
+        .sections
+        .first()
+        .map(|s| s.items.iter().take(100).map(|i| i.id.as_str()).collect())
+        .unwrap_or_default();
+    if ids.is_empty() || user.is_empty() {
+        return Default::default();
+    }
+    let joined = ids.join(",");
+    let Ok(body) = api.get_raw(ctx, "/v1/me/ratings/library-songs", &[("ids", joined.as_str())], dev, user) else {
+        return Default::default();
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+        return Default::default();
+    };
+    v["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["attributes"]["value"].as_i64() == Some(1))
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Favourites or un-favourites a library song (a rating of 1, or none). True when Apple accepted it.
+pub fn set_loved(id: &str, loved: bool) -> bool {
+    let Some((dev, user)) = tokens() else { return false };
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "20", "-X", if loved { "PUT" } else { "DELETE" }, "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json"]);
+    if loved {
+        c.args(["-d", r#"{"type":"rating","attributes":{"value":1}}"#]);
+    }
+    let kind = if id.starts_with("i.") { "library-songs" } else { "songs" };
+    c.arg(format!("https://amp-api.music.apple.com/v1/me/ratings/{kind}/{id}"));
+    c.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
 /// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
