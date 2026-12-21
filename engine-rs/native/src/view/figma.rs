@@ -1126,7 +1126,6 @@ impl App {
         if self.signed_in {
             list = list.child(Self::side_header("Library"));
             for (i, (kind, glyph, label)) in [
-                ("recent", "pin", "Pins"),
                 ("recent", "recent", "Recently Added"),
                 ("songs", "songs", "Songs"),
                 ("artists", "artists", "Artists"),
@@ -1140,7 +1139,7 @@ impl App {
                     ("f-lib", i),
                     glyph,
                     label,
-                    i > 0 && *s == Source::Library(kind),
+                    *s == Source::Library(kind),
                     Source::Library(kind),
                     cx,
                 ));
