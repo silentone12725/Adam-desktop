@@ -2878,22 +2878,7 @@ impl App {
                     cx.notify();
                 }))
         };
-        let kind = if item.kind.contains("album") {
-            "Album"
-        } else if item.kind.contains("playlist") {
-            "Playlist"
-        } else {
-            ""
-        };
         if library {
-            if !kind.is_empty() {
-                list = list.child(idle(
-                    if kind == "Album" { "Pin Album" } else { "Pin Playlist" },
-                    Some("pin"),
-                    10,
-                    cx,
-                ));
-            }
             list = list.child(idle("Delete from Library", Some("trash"), 11, cx));
             list = list.child(rule());
         }
@@ -3093,7 +3078,6 @@ impl App {
                         })
                         .child(action_pill(&[
                             ("star", None),
-                            ("pin", None),
                             ("download", None),
                             ("dots", None),
                         ])),
