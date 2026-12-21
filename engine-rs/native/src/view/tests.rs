@@ -200,3 +200,10 @@ fn the_playback_clock_never_steps_back_on_a_lagging_reading() {
     n.sync_to(30_000, true); // a seek: adopted at once
     assert!((n.live_pos() - 30_000).abs() < 50);
 }
+
+#[test]
+fn clock_text_formats_minutes_and_hours() {
+    assert_eq!(super::figma::clock_text(31_000), "0:31");
+    assert_eq!(super::figma::clock_text(265_900), "4:25");
+    assert_eq!(super::figma::clock_text(3_723_000), "1:02:03");
+}
