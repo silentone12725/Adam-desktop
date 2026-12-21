@@ -1122,31 +1122,7 @@ impl App {
         glass(18.).w(px(197.)).h_full().child(list)
     }
 
-    fn pill_button(
-        &self,
-        id: &'static str,
-        glyph: &'static str,
-        active: bool,
-        target: Source,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        div()
-            .id(id)
-            .w(px(60.))
-            .h(px(37.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .bg(if active { rgba(0x7676801f) } else { rgba(0x00000000) })
-            .hover(|s| s.bg(rgba(0x76768024)))
-            .child(icon(glyph, 16., if active { rgba(0xffffffe6) } else { white(0.5) }))
-            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
-    }
-
-    fn top_bar(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
-        let s = &self.source;
+    fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
         let toggle = div()
             .id("fig-toggle")
             .size(px(32.))
@@ -1184,28 +1160,6 @@ impl App {
             )
             .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
             .child(icon("right", 13., white(0.25)));
-        let menu = glass(40.)
-            .h(px(46.))
-            .p(px(4.))
-            .flex()
-            .items_center()
-            .child(self.pill_button("m-home", "home", *s == Source::Home, Source::Home, cx))
-            .child(self.pill_button("m-hot", "flame", *s == Source::Charts, Source::Charts, cx))
-            .child(self.pill_button("m-for", "sparkle", *s == Source::History, Source::History, cx))
-            .child(self.pill_button(
-                "m-lib",
-                "new",
-                matches!(s, Source::Library(_)),
-                Source::Library("albums"),
-                cx,
-            ))
-            .child(self.pill_button(
-                "m-search",
-                "search",
-                matches!(s, Source::Landing | Source::Search(_)),
-                Source::Landing,
-                cx,
-            ));
         let bar = div()
             .relative()
             .h(px(62.))
@@ -1216,22 +1170,7 @@ impl App {
             .gap(px(12.))
             .child(toggle)
             .child(nav);
-        // Centred on the bar when there is room for it between the buttons and the right edge; otherwise it
-        // simply follows the buttons.
-        if main_w >= 700. {
-            bar.child(
-                div()
-                    .absolute()
-                    .top(px(8.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(menu),
-            )
-        } else {
-            bar.child(div().flex_1().min_w_0().flex().justify_center().child(menu))
-        }
+        bar
     }
 
     /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
