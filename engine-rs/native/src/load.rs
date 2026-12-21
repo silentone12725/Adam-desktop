@@ -89,7 +89,7 @@ pub const LIBRARY: [(&str, &str); 6] = [
     ("artists", "Artists"),
     ("songs", "Songs"),
     ("playlists", "Playlists"),
-    ("music-videos", "Videos"),
+    ("music-videos", "Music Videos"),
 ];
 
 /// The listener's session: the Music-User-Token and storefront the engine keeps in its `drm/files` folder.
@@ -447,7 +447,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &[
                         ("platform", "web"),
                         ("l", LANG),
-                        ("limit", "50"),
+                        ("limit", "100"),
                         ("include", "catalog"),
                         ("meta", "sorts"),
                     ],
@@ -627,7 +627,7 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
     for s in page.sections.iter().skip(start).take(count) {
         for i in s.items.iter().take(60) {
             let own = match i.kind.as_str() {
-                "music-videos" | "uploaded-videos" => LANDSCAPE,
+                "music-videos" | "library-music-videos" | "uploaded-videos" => LANDSCAPE,
                 "editorial-elements" => FEATURE,
                 _ => SQUARE,
             };

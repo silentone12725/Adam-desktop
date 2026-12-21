@@ -62,7 +62,7 @@ fn tile_w(
     w: f32,
     cx: &mut Context<App>,
 ) -> Div {
-    if matches!(item.kind.as_str(), "music-videos" | "uploaded-videos") {
+    if item.kind.ends_with("music-videos") || item.kind == "uploaded-videos" {
         let w = if w > 0. { w } else { 240. };
         tile_sized(loaded, item, w, (w * 9. / 16.).round(), false, None, cx)
     } else {
@@ -1551,6 +1551,19 @@ impl App {
                         matches!(self.source, Source::Landing)
                             .then(|| self.recent_block(cx))
                             .flatten(),
+                    );
+                } else if matches!(self.source, Source::Library(_)) {
+                    // A library list is titled like a window: centred, small, semibold.
+                    content = content.child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_family("SF Pro")
+                            .text_color(rgb(0xffffff))
+                            .child(l.page.title.clone()),
                     );
                 } else if !matches!(self.source, Source::Home | Source::LibraryHome) {
                     content = content.child(
