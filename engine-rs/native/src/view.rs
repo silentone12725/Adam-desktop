@@ -96,6 +96,15 @@ pub struct App {
     sort_menu: bool,
     /// A short message shown over the window, and a counter so an old timer does not clear a newer one.
     toast: Option<String>,
+    /// The songs that play after this one (the list the song was started from), and where in it we are.
+    queue: Vec<Item>,
+    queue_pos: usize,
+    shuffle: bool,
+    /// 0 off, 1 all, 2 one.
+    repeat: u8,
+    muted: bool,
+    /// Where the progress bar was last laid out, for seeking.
+    bar: gpui::Bounds<gpui::Pixels>,
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
     loved: std::collections::HashMap<String, bool>,
     toast_gen: usize,
@@ -114,6 +123,7 @@ pub struct App {
 /// What the player bar shows.
 #[derive(Clone)]
 struct Now {
+    id: String,
     name: String,
     subtitle: String,
     art: Option<std::path::PathBuf>,
@@ -196,6 +206,12 @@ impl App {
             songs_sort: (0, true),
             sort_menu: false,
             toast: None,
+            queue: Vec::new(),
+            queue_pos: 0,
+            shuffle: false,
+            repeat: 0,
+            muted: false,
+            bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
             last_wheel: std::time::Instant::now(),
@@ -717,7 +733,106 @@ impl App {
     /// Searches as the user types: a short pause after the last key, then the results replace the page
     /// (and an emptied box returns to the categories). Nothing is added to the search history until Enter.
     /// Plays `item` (a song, or the first track of an album or playlist) through the engine.
+    /// Plays `item` and makes the list it sits in (on the page shown) the queue.
     fn play_item(&mut self, item: &Item, cx: &mut Context<Self>) {
+        self.fill_queue(item);
+        self.start_track(item, cx);
+    }
+
+    /// The queue is the page's song list holding `item`, in the order shown; a lone item is its own queue.
+    fn fill_queue(&mut self, item: &Item) {
+        self.queue = vec![item.clone()];
+        self.queue_pos = 0;
+        if !item.kind.contains("song") {
+            return;
+        }
+        let State::Ready(l) = &self.state else { return };
+        for sec in &l.page.sections {
+            if !sec.items.iter().any(|i| i.id == item.id) {
+                continue;
+            }
+            let list: Vec<Item> = if matches!(self.source, Source::Library("songs")) {
+                figma::songs_view(&sec.items, &self.songs_q, self.songs_sort).into_iter().cloned().collect()
+            } else {
+                sec.items.iter().filter(|i| i.kind.contains("song")).cloned().collect()
+            };
+            if let Some(pos) = list.iter().position(|i| i.id == item.id) {
+                self.queue = list;
+                self.queue_pos = pos;
+            }
+            return;
+        }
+    }
+
+    /// Moves `delta` songs along the queue (wrapping with repeat-all, random with shuffle) and plays that one.
+    pub(super) fn skip(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let n = self.queue.len();
+        if n == 0 {
+            return;
+        }
+        let next = if self.shuffle && n > 1 {
+            let t = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos() as usize);
+            (self.queue_pos + 1 + t % (n - 1)) % n
+        } else {
+            let p = self.queue_pos as i32 + delta;
+            if p < 0 {
+                0
+            } else if p as usize >= n {
+                if self.repeat == 1 {
+                    0
+                } else {
+                    return;
+                }
+            } else {
+                p as usize
+            }
+        };
+        self.queue_pos = next;
+        let item = self.queue[next].clone();
+        self.start_track(&item, cx);
+    }
+
+    /// Previous: restart the song when it is more than 3 s in, otherwise go back one.
+    pub(super) fn previous(&mut self, cx: &mut Context<Self>) {
+        if self.now.as_ref().is_some_and(|n| n.pos_ms > 3000) {
+            self.seek_to(0, cx);
+        } else {
+            self.skip(-1, cx);
+        }
+    }
+
+    /// The song finished: repeat it, or go on to the next.
+    fn on_ended(&mut self, cx: &mut Context<Self>) {
+        if self.repeat == 2 {
+            if let Some(item) = self.queue.get(self.queue_pos).cloned() {
+                self.start_track(&item, cx);
+            }
+        } else {
+            self.skip(1, cx);
+        }
+    }
+
+    pub(super) fn seek_to(&mut self, pos_ms: i64, cx: &mut Context<Self>) {
+        if let Some(n) = self.now.as_mut() {
+            if n.loading {
+                return;
+            }
+            n.pos_ms = pos_ms;
+            cx.notify();
+            cx.background_executor().spawn(async move { crate::engine::seek(pos_ms) }).detach();
+        }
+    }
+
+    pub(super) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        self.muted = !self.muted;
+        let v = if self.muted { 0 } else { 100 };
+        cx.notify();
+        cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
+    }
+
+    fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
         self.play_gen += 1;
         let gen_id = self.play_gen;
         let art = match &self.state {
@@ -725,6 +840,7 @@ impl App {
             _ => None,
         };
         self.now = Some(Now {
+            id: item.id.clone(),
             name: item.name.clone(),
             subtitle: item.subtitle.clone().unwrap_or_default(),
             art,
@@ -796,6 +912,7 @@ impl App {
                             n.playing = c.playing;
                             if c.ended {
                                 n.playing = false;
+                                app.on_ended(cx);
                             }
                             cx.notify();
                         }

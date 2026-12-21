@@ -104,6 +104,10 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     Ok(())
 }
 
+pub fn set_volume(v: i64) {
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": v })));
+}
+
 pub fn pause() {
     let _ = call("POST", "/api/v1/vlc/pause", None);
 }
@@ -117,7 +121,6 @@ pub fn stop() {
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }
 
-#[allow(dead_code)]
 pub fn seek(pos_ms: i64) {
     let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms })));
 }

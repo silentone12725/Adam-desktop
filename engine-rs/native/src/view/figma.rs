@@ -1592,12 +1592,29 @@ impl App {
     fn glass_player(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
         let btn = |name: &'static str, size: f32| icon(name, size, tok(LABEL));
         let playing = self.now.as_ref().is_some_and(|n| n.playing);
+        let accent: Rgba = rgb(0xfc3c44);
+        let (shuffle_on, repeat_mode) = (self.shuffle, self.repeat);
         let transport = div()
             .flex()
             .items_center()
             .gap(px(14.))
-            .child(btn("shuffle", 15.))
-            .child(btn("prev", 16.))
+            .child(
+                div()
+                    .id("transport-shuffle")
+                    .cursor_pointer()
+                    .child(icon("shuffle", 15., if shuffle_on { accent } else { tok(LABEL) }))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.shuffle = !app.shuffle;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("transport-prev")
+                    .cursor_pointer()
+                    .child(btn("prev", 16.))
+                    .on_click(cx.listener(|app, _, _, cx| app.previous(cx))),
+            )
             .child(
                 div()
                     .id("transport-play")
@@ -1605,8 +1622,27 @@ impl App {
                     .on_click(cx.listener(|app, _, _, cx| app.toggle_play(cx)))
                     .child(btn(if playing { "pause" } else { "play" }, 20.)),
             )
-            .child(btn("next", 16.))
-            .child(btn("repeat", 15.));
+            .child(
+                div()
+                    .id("transport-next")
+                    .cursor_pointer()
+                    .child(btn("next", 16.))
+                    .on_click(cx.listener(|app, _, _, cx| app.skip(1, cx))),
+            )
+            .child(
+                div()
+                    .id("transport-repeat")
+                    .cursor_pointer()
+                    .relative()
+                    .child(icon("repeat", 15., if repeat_mode > 0 { accent } else { tok(LABEL) }))
+                    .children((repeat_mode == 2).then(|| {
+                        div().absolute().top(px(-3.)).right(px(-4.)).text_size(px(8.)).text_color(accent).child("1")
+                    }))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.repeat = (app.repeat + 1) % 3;
+                        cx.notify();
+                    })),
+            );
         let (title, sub, thumb, progress) = match &self.now {
             Some(n) => {
                 let sub = if let Some(e) = &n.error {
@@ -1661,22 +1697,79 @@ impl App {
                                 format!("{title} · {sub}")
                             }),
                     )
-                    .child(
+                    .child({
+                        let me = cx.entity();
                         div()
-                            .h(px(3.))
-                            .rounded_full()
-                            .bg(white(0.2))
-                            .child(div().h_full().w(relative(progress)).rounded_full().bg(white(0.85))),
-                    ),
+                            .id("transport-seek")
+                            .h(px(11.))
+                            .flex()
+                            .items_center()
+                            .cursor_pointer()
+                            .relative()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(3.))
+                                    .rounded_full()
+                                    .bg(white(0.2))
+                                    .child(div().h_full().w(relative(progress)).rounded_full().bg(white(0.85))),
+                            )
+                            .child(
+                                gpui::canvas(
+                                    move |b, _, cx| {
+                                        me.update(cx, |app, _| app.bar = b);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| {
+                                    let b = app.bar;
+                                    let w = f32::from(b.size.width);
+                                    let len = app.now.as_ref().map_or(0, |n| n.len_ms);
+                                    if w > 0. && len > 0 {
+                                        let f = ((f32::from(e.position.x) - f32::from(b.origin.x)) / w).clamp(0., 1.);
+                                        app.seek_to((len as f32 * f) as i64, cx);
+                                    }
+                                }),
+                            )
+                    }),
             );
+        let now_id = self.now.as_ref().map(|n| n.id.clone());
+        let loved = now_id.as_ref().is_some_and(|id| self.loved.get(id).copied().unwrap_or(false));
+        let muted = self.muted;
         let extras = div()
             .flex()
             .items_center()
             .gap(px(14.))
             .child(icon("dots", 14., white(0.6)))
-            .child(icon("star", 15., white(0.6)))
+            .child(
+                div()
+                    .id("bar-star")
+                    .cursor_pointer()
+                    .child(icon(
+                        if loved { "star_fill" } else { "star" },
+                        15.,
+                        if loved { accent } else { white(0.6) },
+                    ))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(id) = app.now.as_ref().map(|n| n.id.clone()) {
+                            let now = !app.loved.get(&id).copied().unwrap_or(false);
+                            app.toggle_love(id, now, cx);
+                        }
+                    })),
+            )
             .child(icon("airplay", 15., white(0.6)))
-            .child(icon("volume", 15., white(0.6)))
+            .child(
+                div()
+                    .id("bar-volume")
+                    .cursor_pointer()
+                    .child(icon("volume", 15., if muted { white(0.3) } else { white(0.6) }))
+                    .on_click(cx.listener(|app, _, _, cx| app.toggle_mute(cx))),
+            )
             .child(icon("lyrics", 15., white(0.6)))
             .child(icon("queue", 15., white(0.6)));
         div()
