@@ -1264,7 +1264,12 @@ impl App {
         let songs = matches!(self.source, Source::Library("songs"));
         let title: SharedString = match &self.state {
             State::Ready(l) => l.page.title.clone().into(),
-            _ => "Library".into(),
+            // While loading, show the page's own name, not a generic one.
+            _ => match &self.source {
+                Source::Library(k) => crate::load::LIBRARY.iter().find(|l| l.0 == *k).map_or("Library", |l| l.1),
+                _ => "Library",
+            }
+            .into(),
         };
         let nav = glass(40.)
             .h(px(32.))
