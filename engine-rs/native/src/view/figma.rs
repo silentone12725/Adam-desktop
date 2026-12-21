@@ -1751,10 +1751,10 @@ impl App {
                     );
                 } else if matches!(self.source, Source::Library(_)) {
                     // The title sits in the top bar.
-                } else if !matches!(self.source, Source::Home | Source::LibraryHome) {
+                } else if !matches!(self.source, Source::LibraryHome) {
                     content = content.child(
                         div()
-                            .text_size(px(28.))
+                            .text_size(px(34.))
                             .font_weight(FontWeight::BOLD)
                             .font_family("SF Pro")
                             .text_color(rgb(0xffffff))
