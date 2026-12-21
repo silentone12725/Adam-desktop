@@ -1702,32 +1702,42 @@ impl App {
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(if hover {
-                        // Hovering swaps the title for the time played and the time left, as on the web.
-                        div()
-                            .flex()
-                            .justify_between()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(white(0.6))
-                            .child(elapsed)
-                            .child(remaining)
-                    } else {
-                        div()
+                    .child({
+                        let line = if sub.is_empty() { title } else { format!("{title} · {sub}") };
+                        let name = div()
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(tok(LABEL))
                             .truncate()
-                            .child(if sub.is_empty() {
-                                title
-                            } else {
-                                format!("{title} · {sub}")
-                            })
+                            .child(line);
+                        // Hovering lays the time played and the time left over the title, which fades and blurs
+                        // behind them, as on the web.
+                        let mut top = div().relative().w_full();
+                        top = if hover {
+                            top.child(div().opacity(0.3).child(div().blur(px(2.5)).child(name))).child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .right_0()
+                                    .flex()
+                                    .justify_between()
+                                    .text_size(px(11.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tok(LABEL))
+                                    .child(elapsed)
+                                    .child(remaining),
+                            )
+                        } else {
+                            top.child(name)
+                        };
+                        top
                     })
                     .child({
                         let me = cx.entity();
                         div()
                             .id("transport-seek")
+                            .debug_selector(|| "transport-seek".into())
                             .h(px(11.))
                             .flex()
                             .items_center()
