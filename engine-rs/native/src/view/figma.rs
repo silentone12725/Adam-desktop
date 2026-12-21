@@ -486,7 +486,9 @@ pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Ve
 
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
-const ACTIONS_W: f32 = 96.;
+const ACTIONS_W: f32 = 85.;
+/// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
+const ROW_INSET: f32 = 14.;
 
 fn table_cols(avail: f32) -> Cols {
     let year = if avail >= 760. { YEAR_W } else { 0. };
@@ -519,7 +521,7 @@ fn table_head(c: Cols) -> Div {
         .w_full()
         .flex()
         .items_center()
-        .px(px(4.))
+        .px(px(ROW_INSET))
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(white(0.6))
@@ -542,7 +544,6 @@ fn table_head(c: Cols) -> Div {
 fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
     let thumb = div()
         .size(px(34.))
-        .ml(px(2.))
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
@@ -563,7 +564,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
     let mut row = div()
         .h(px(58.))
         .w_full()
-        .px(px(4.))
+        .px(px(ROW_INSET))
         .flex()
         .items_center()
         .rounded(px(8.))
