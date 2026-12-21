@@ -18,7 +18,7 @@ use crate::load::{Loaded, Source};
 
 const WINDOW: u32 = 0x171717;
 
-fn white(a: f32) -> Rgba {
+pub(super) fn white(a: f32) -> Rgba {
     let mut c = rgba(0xffffffff);
     c.a = a;
     c
@@ -1664,6 +1664,10 @@ impl App {
         } else {
             root
         };
+        let root = match self.settings_layer(cx) {
+            Some(l) => root.child(l),
+            None => root,
+        };
         match self.signin_layer(cx) {
             Some(l) => root.child(l),
             None => root,
@@ -1693,123 +1697,386 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
 }
 
 impl App {
-    /// The sign-in card over a dimmed window.
+    /// The Apple Account sheet over a dimmed window (the Electron account sheet's flow and layout).
     fn signin_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        use super::signin::CODE_LENGTH;
         let s = self.signin.as_ref()?;
-        let field =
-            |id: &'static str, label: &'static str, value: String, active: bool, n: usize, cx: &mut Context<Self>| {
-                let shown = if value.is_empty() && !active {
-                    label.to_owned()
+        let accent = rgb(0xfc3c44);
+        let icon_tile = div()
+            .size(px(56.))
+            .rounded(px(12.5))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(rgb(0xfb5c74), 0.),
+                linear_color_stop(rgb(0xfa233b), 1.),
+            ))
+            .child(icon("songs", 28., rgb(0xffffff)));
+        let (title, sub) = match s.step {
+            Step::Form => (
+                "Sign in with your Apple Account",
+                "Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in.",
+            ),
+            Step::Code => (
+                "Enter Verification Code",
+                "A verification code was sent to your other devices. Enter it to continue.",
+            ),
+            Step::Choice => (
+                s.choice_title.as_str(),
+                if s.wrong_password_dialog {
+                    "Your Apple Account or password was not accepted."
                 } else {
-                    value
-                };
-                div()
-                    .id(id)
-                    .h(px(38.))
-                    .px(px(12.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(8.))
-                    .bg(white(0.08))
-                    .border_1()
-                    .border_color(if active { white(0.5) } else { white(0.12) })
-                    .text_size(px(14.))
-                    .text_color(if shown == label { white(0.45) } else { rgba(0xffffffee) })
-                    .cursor_text()
-                    .truncate()
-                    .child(if active { format!("{shown}\u{2502}") } else { shown })
-                    .on_click(cx.listener(move |app, _, window, cx| {
-                        if let Some(s) = app.signin.as_mut() {
-                            s.field = n;
-                        }
-                        window.focus(&app.focus, cx);
-                        cx.notify();
-                    }))
-            };
-        let mut card = glass(18.)
-            .w(px(360.))
-            .p(px(24.))
+                    "Choose how to receive your verification code."
+                },
+            ),
+        };
+        let mut body = div()
+            .p(px(22.))
+            .pb(px(14.))
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .bg(rgba(0x262628f5))
+            .items_center()
+            .gap(px(4.))
+            .child(div().mb(px(8.)).child(icon_tile))
             .child(
                 div()
-                    .text_size(px(20.))
+                    .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(0xffffff))
-                    .child(if s.step == Step::Code {
-                        "Verification code"
-                    } else {
-                        "Sign in to Apple Music"
-                    }),
-            );
-        if !s.message.is_empty() {
-            card = card.child(
+                    .child(title.to_owned()),
+            )
+            .child(
                 div()
+                    .max_w(px(300.))
+                    .mb(px(12.))
                     .text_size(px(12.))
-                    .text_color(if s.step == Step::Form {
-                        rgb(0xff8a80)
-                    } else {
-                        white(0.6)
-                    })
-                    .child(s.message.clone()),
+                    .text_center()
+                    .text_color(rgba(0xebebf599))
+                    .child(sub.to_owned()),
             );
-        }
+        let dim = rgba(0xebebf54d);
         match s.step {
-            Step::Code => {
-                card = card.child(field("si-code", "6-digit code", s.code.clone(), true, 2, cx));
+            Step::Form => {
+                let row = |id: &'static str,
+                           label: &'static str,
+                           value: String,
+                           active: bool,
+                           n: usize,
+                           cx: &mut Context<Self>| {
+                    let empty = value.is_empty();
+                    div()
+                        .id(id)
+                        .h(px(32.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .text_size(px(13.))
+                        .text_color(if empty { dim } else { rgba(0xffffffee) })
+                        .cursor_text()
+                        .overflow_hidden()
+                        .child(if active {
+                            if empty {
+                                format!("\u{2502}{label}")
+                            } else {
+                                format!("{value}\u{2502}")
+                            }
+                        } else if empty {
+                            label.to_owned()
+                        } else {
+                            value
+                        })
+                        .on_click(cx.listener(move |app, _, window, cx| {
+                            if let Some(s) = app.signin.as_mut() {
+                                s.field = n;
+                            }
+                            window.focus(&app.focus, cx);
+                            cx.notify();
+                        }))
+                };
+                let masked = if s.show_password {
+                    s.password.clone()
+                } else {
+                    "\u{2022}".repeat(s.password.chars().count())
+                };
+                let eye = div()
+                    .id("si-eye")
+                    .size(px(24.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(if s.show_password { accent } else { white(0.5) })
+                    .child(if s.show_password { "Hide" } else { "Show" })
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        if let Some(s) = app.signin.as_mut() {
+                            s.show_password = !s.show_password;
+                        }
+                        cx.notify();
+                    }));
+                body = body.child(
+                    div()
+                        .w_full()
+                        .rounded(px(7.))
+                        .bg(rgba(0x00000038))
+                        .border_1()
+                        .border_color(white(0.14))
+                        .overflow_hidden()
+                        .child(row(
+                            "si-mail",
+                            "Email or Phone Number",
+                            s.email.clone(),
+                            !s.busy && s.field == 0,
+                            0,
+                            cx,
+                        ))
+                        .child(div().h(px(1.)).bg(white(0.12)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .pr(px(4.))
+                                .child(div().flex_1().min_w_0().child(row(
+                                    "si-pass",
+                                    "Password",
+                                    masked,
+                                    !s.busy && s.field == 1,
+                                    1,
+                                    cx,
+                                )))
+                                .child(eye),
+                        ),
+                );
+                body = body.child(
+                    div()
+                        .w_full()
+                        .pt(px(8.))
+                        .text_size(px(11.))
+                        .text_color(rgba(0xebebf561))
+                        .child("Your password is sent only to Apple and is not kept on this computer."),
+                );
             }
-            _ => {
-                let editable = s.step == Step::Form;
-                card = card
-                    .child(field(
-                        "si-mail",
-                        "Apple ID",
-                        s.email.clone(),
-                        editable && s.field == 0,
-                        0,
-                        cx,
-                    ))
-                    .child(field(
-                        "si-pass",
-                        "Password",
-                        "\u{2022}".repeat(s.password.chars().count()),
-                        editable && s.field == 1,
-                        1,
-                        cx,
-                    ));
+            Step::Code => {
+                let mut digits = div().flex().items_center().justify_center().gap(px(7.));
+                let typed: Vec<char> = s.code.chars().collect();
+                for i in 0..CODE_LENGTH {
+                    if i == CODE_LENGTH / 2 {
+                        digits = digits.child(div().w(px(8.)).h(px(1.)).bg(white(0.25)).mx(px(2.)));
+                    }
+                    let current = !s.busy && i == typed.len().min(CODE_LENGTH - 1);
+                    digits = digits.child(
+                        div()
+                            .w(px(38.))
+                            .h(px(46.))
+                            .rounded(px(7.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(rgba(0x00000038))
+                            .border_1()
+                            .border_color(if current { white(0.5) } else { white(0.14) })
+                            .text_size(px(22.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(0xffffff))
+                            .opacity(if s.busy { 0.55 } else { 1. })
+                            .child(typed.get(i).map(|c| c.to_string()).unwrap_or_default()),
+                    );
+                }
+                body = body.child(digits);
+                let link = |id: &'static str, label: &'static str| {
+                    div()
+                        .id(id)
+                        .text_size(px(12.))
+                        .text_color(white(0.55))
+                        .underline()
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(white(0.8)))
+                        .child(label)
+                };
+                body =
+                    body.child(
+                        div()
+                            .pt(px(10.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .text_color(white(0.5))
+                            .child(link("si-resend", "Resend code").on_click(
+                                cx.listener(|app, _, _, cx| app.signin_special("__resend__", "Resending…", cx)),
+                            ))
+                            .child("\u{00b7}")
+                            .child(
+                                link("si-cant", "Can\u{2019}t get to your devices?").on_click(cx.listener(
+                                    |app, _, _, cx| {
+                                        if let Some(s) = app.signin.as_mut() {
+                                            if !s.busy {
+                                                s.phone_options = !s.phone_options;
+                                            }
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    );
+                if s.phone_options {
+                    body = body.child(
+                        div()
+                            .w_full()
+                            .mt(px(8.))
+                            .p(px(8.))
+                            .rounded(px(8.))
+                            .bg(white(0.06))
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .id("si-sms")
+                                    .h(px(34.))
+                                    .px(px(10.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(7.))
+                                    .text_size(px(13.))
+                                    .bg(white(0.14))
+                                    .cursor_pointer()
+                                    .child("Text me a verification code")
+                                    .on_click(cx.listener(|app, _, _, cx| {
+                                        app.signin_special("__cant_devices__", "Sending SMS…", cx)
+                                    })),
+                            ),
+                    );
+                }
+                body = body.child(
+                    div()
+                        .w_full()
+                        .pt(px(10.))
+                        .text_size(px(11.))
+                        .text_color(rgba(0xebebf561))
+                        .child("No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad."),
+                );
+            }
+            Step::Choice => {
+                let mut list = div().w_full().flex().flex_col().gap(px(6.));
+                for (i, label) in s.buttons.iter().enumerate() {
+                    list = list.child(
+                        div()
+                            .id(("si-choice", i))
+                            .h(px(36.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(8.))
+                            .bg(white(0.14))
+                            .text_size(px(13.))
+                            .cursor_pointer()
+                            .opacity(if s.busy { 0.55 } else { 1. })
+                            .child(label.clone())
+                            .on_click(cx.listener(move |app, _, _, cx| app.signin_choice(i, cx))),
+                    );
+                }
+                body = body.child(list);
             }
         }
-        let working = s.step == Step::Working;
-        let button = |id: &'static str, label: &'static str, primary: bool| {
+        if !s.message.is_empty() {
+            let mut msg = div()
+                .w_full()
+                .pt(px(8.))
+                .text_size(px(12.))
+                .text_color(if s.error { rgb(0xff6961) } else { rgba(0xebebf599) })
+                .child(s.message.clone());
+            if let Some(url) = s.fix_url.clone() {
+                let host = url.split('/').nth(2).unwrap_or("the page").to_owned();
+                msg = msg.child(
+                    div()
+                        .id("si-fix")
+                        .mt(px(4.))
+                        .text_color(rgb(0xff9a94))
+                        .underline()
+                        .cursor_pointer()
+                        .child(format!("Open {host}"))
+                        .on_click(cx.listener(move |_, _, _, _| {
+                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                        })),
+                );
+            }
+            body = body.child(msg);
+        }
+        let primary_label = if s.busy {
+            s.busy_label
+        } else if s.step == Step::Code {
+            "Continue"
+        } else {
+            "Sign In"
+        };
+        let can_go = !s.busy
+            && match s.step {
+                Step::Form => !s.email.trim().is_empty() && !s.password.is_empty(),
+                Step::Code => s.code_ready(),
+                Step::Choice => false,
+            };
+        let button = |id: &'static str, label: &'static str, primary: bool, enabled: bool| {
             div()
                 .id(id)
-                .h(px(34.))
-                .px(px(16.))
+                .min_w(px(76.))
+                .h(px(24.))
+                .px(px(12.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(8.))
+                .rounded(px(6.))
                 .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgb(0xffffff))
+                .bg(if primary { accent } else { white(0.14) })
+                .opacity(if enabled { 1. } else { 0.45 })
                 .cursor_pointer()
-                .bg(if primary { white(0.9) } else { white(0.1) })
-                .text_color(if primary { rgb(0x111111) } else { rgba(0xffffffe6) })
                 .child(label)
         };
-        card = card.child(
-            div()
-                .flex()
-                .justify_end()
-                .gap(px(8.))
-                .pt(px(4.))
-                .child(button("si-cancel", "Cancel", false).on_click(cx.listener(|app, _, _, cx| app.close_signin(cx))))
-                .children((!working).then(|| {
-                    button("si-go", if s.step == Step::Code { "Verify" } else { "Sign In" }, true)
-                        .on_click(cx.listener(|app, _, _, cx| app.submit_signin(cx)))
-                })),
-        );
+        let bar = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .px(px(16.))
+            .py(px(12.))
+            .border_t_1()
+            .border_color(white(0.08))
+            .bg(white(0.02))
+            .child(
+                button(
+                    "si-cancel",
+                    if s.step == Step::Choice {
+                        "Cancel Sign-In"
+                    } else {
+                        "Cancel"
+                    },
+                    false,
+                    true,
+                )
+                .on_click(cx.listener(|app, _, _, cx| app.close_signin(cx))),
+            )
+            .children((s.step != Step::Choice).then(|| {
+                button("si-go", primary_label, true, can_go)
+                    .on_click(cx.listener(|app, _, _, cx| app.submit_signin(cx)))
+            }));
+        let card = div()
+            .w(px(380.))
+            .max_w(relative(0.92))
+            .flex()
+            .flex_col()
+            .rounded(px(12.))
+            .overflow_hidden()
+            .bg(rgba(0x2b2b2df7))
+            .border_1()
+            .border_color(white(0.1))
+            .shadow_lg()
+            .text_color(rgba(0xffffffdd))
+            .child(body)
+            .child(bar)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         Some(
             div()
                 .id("signin-away")
@@ -1819,55 +2086,88 @@ impl App {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgba(0x000000b0))
+                .bg(rgba(0x00000052))
                 .track_focus(&self.focus)
                 .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                     let k = &ev.keystroke;
                     let Some(s) = app.signin.as_mut() else { return };
-                    if s.step == Step::Working && k.key != "escape" {
+                    if k.key == "escape" {
+                        return app.close_signin(cx);
+                    }
+                    if s.busy {
                         return;
                     }
-                    match k.key.as_str() {
-                        "escape" => return app.close_signin(cx),
-                        "enter" => return app.submit_signin(cx),
-                        "tab" => s.field = 1 - s.field.min(1),
-                        "backspace" => {
-                            let f = if s.step == Step::Code {
-                                &mut s.code
-                            } else if s.field == 0 {
-                                &mut s.email
-                            } else {
-                                &mut s.password
-                            };
-                            f.pop();
-                        }
-                        "v" if k.modifiers.control || k.modifiers.platform => {
-                            if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                                let t = t.lines().next().unwrap_or("").trim().to_owned();
-                                let f = if s.step == Step::Code {
-                                    &mut s.code
-                                } else if s.field == 0 {
-                                    &mut s.email
-                                } else {
-                                    &mut s.password
-                                };
-                                f.push_str(&t);
+                    match s.step {
+                        Step::Choice => {}
+                        Step::Code => match k.key.as_str() {
+                            "enter" => return app.submit_signin(cx),
+                            "backspace" => {
+                                s.code.pop();
+                            }
+                            "v" if k.modifiers.control || k.modifiers.platform => {
+                                if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                                    s.code = t.chars().filter(char::is_ascii_digit).take(CODE_LENGTH).collect();
+                                }
+                                if s.code_ready() {
+                                    return app.submit_signin(cx);
+                                }
+                            }
+                            _ if !k.modifiers.control && !k.modifiers.platform => {
+                                if let Some(c) = k
+                                    .key_char
+                                    .as_ref()
+                                    .and_then(|c| c.chars().next())
+                                    .filter(char::is_ascii_digit)
+                                {
+                                    if s.code.chars().count() < CODE_LENGTH {
+                                        s.code.push(c);
+                                    }
+                                    if s.code_ready() {
+                                        return app.submit_signin(cx);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        },
+                        Step::Form => {
+                            let ready_enter = !s.email.trim().is_empty() && !s.password.is_empty();
+                            match k.key.as_str() {
+                                "enter" if ready_enter => return app.submit_signin(cx),
+                                "enter" => s.field = 1,
+                                "tab" => s.field = 1 - s.field.min(1),
+                                "backspace" => {
+                                    if s.field == 0 {
+                                        s.email.pop();
+                                    } else {
+                                        s.password.pop();
+                                    }
+                                }
+                                "v" if k.modifiers.control || k.modifiers.platform => {
+                                    if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                                        let t = t.lines().next().unwrap_or("").trim().to_owned();
+                                        if s.field == 0 {
+                                            s.email.push_str(&t);
+                                        } else {
+                                            s.password.push_str(&t);
+                                        }
+                                    }
+                                }
+                                _ if !k.modifiers.control && !k.modifiers.platform => {
+                                    if let Some(c) = &k.key_char {
+                                        if s.field == 0 {
+                                            s.email.push_str(c);
+                                        } else {
+                                            s.password.push_str(c);
+                                        }
+                                    }
+                                }
+                                _ => {}
+                            }
+                            if !s.message.is_empty() && s.error {
+                                s.message.clear();
                             }
                         }
-                        _ if !k.modifiers.control && !k.modifiers.platform => {
-                            if let Some(c) = &k.key_char {
-                                let f = if s.step == Step::Code {
-                                    &mut s.code
-                                } else if s.field == 0 {
-                                    &mut s.email
-                                } else {
-                                    &mut s.password
-                                };
-                                f.push_str(c);
-                            }
-                        }
-                        _ => {}
                     }
                     cx.notify();
                 }))
@@ -1904,6 +2204,13 @@ impl App {
             .shadow_lg()
             .text_size(px(13.))
             .text_color(rgba(0xffffffee));
+        card = card.child(
+            row("acct-set", "Settings\u{2026}").on_click(cx.listener(|app, _, _, cx| {
+                app.acct_menu = false;
+                app.settings = Some(0);
+                cx.notify();
+            })),
+        );
         if self.signed_in {
             card = card
                 .child(

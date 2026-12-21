@@ -139,15 +139,29 @@ pub fn clock() -> Option<Clock> {
     })
 }
 
+/// The prompt Apple is waiting on.
+#[derive(Default, Clone, PartialEq)]
+pub struct Challenge {
+    pub id: Option<u64>,
+    /// `credentials`, `two_factor`, `device_approval` or `dialog_choice`.
+    pub kind: String,
+    pub title: String,
+    pub description: String,
+    /// For a `dialog_choice`: the buttons Apple's dialog offers, in order.
+    pub buttons: Vec<String>,
+}
+
 /// Where the engine's sign-in stands.
 #[derive(Default, Clone)]
 pub struct Auth {
     /// `signed_out`, `signing_in`, `challenging`, `signed_in` or `failed`.
     pub state: String,
-    /// The prompt Apple is waiting on (a verification code, a device approval): its title and description.
-    pub challenge: Option<(String, String)>,
-    /// Why the last sign-in failed, as Apple or the engine worded it.
-    pub failure: Option<String>,
+    /// FairPlay is up, or the engine reports lossless decryption: the sign-in is complete.
+    pub ready: bool,
+    pub challenge: Option<Challenge>,
+    /// Why the last sign-in failed, as Apple or the engine worded it, and where it can be fixed.
+    pub failure: Option<(String, Option<String>)>,
+    pub message: String,
 }
 
 pub fn auth() -> Option<Auth> {
@@ -155,11 +169,25 @@ pub fn auth() -> Option<Auth> {
     let text = |x: &Value| x.as_str().unwrap_or("").to_owned();
     Some(Auth {
         state: text(&v["state"]["authentication"]),
-        challenge: v
-            .get("challenge")
-            .filter(|c| c.is_object())
-            .map(|c| (text(&c["title"]), text(&c["description"]))),
-        failure: v.get("failure").filter(|f| f.is_object()).map(|f| text(&f["message"])),
+        ready: text(&v["state"]["fairplay"]) == "ready" || v["capabilities"]["cbcs"].as_bool() == Some(true),
+        challenge: v.get("challenge").filter(|c| c.is_object()).map(|c| Challenge {
+            id: c["id"].as_u64(),
+            kind: text(&c["type"]),
+            title: text(&c["title"]),
+            description: text(&c["description"]),
+            buttons: text(&c["metadata"]["buttons"])
+                .split('\n')
+                .filter(|b| !b.is_empty())
+                .map(str::to_owned)
+                .collect(),
+        }),
+        failure: v.get("failure").filter(|f| f.is_object()).map(|f| {
+            (
+                text(&f["message"]),
+                f["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned),
+            )
+        }),
+        message: text(&v["message"]),
     })
 }
 

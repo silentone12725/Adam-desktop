@@ -12,6 +12,9 @@ use gpui::{
 };
 
 mod figma;
+mod settings;
+mod signin;
+use signin::{SignIn, Step};
 
 use crate::load::{self, Loaded, Source};
 
@@ -84,27 +87,9 @@ pub struct App {
     signin_gen: usize,
     /// The account circle's popover is open.
     acct_menu: bool,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Step {
-    /// Typing the Apple ID and password.
-    Form,
-    /// Waiting on the engine or Apple.
-    Working,
-    /// Apple wants a verification code.
-    Code,
-}
-
-struct SignIn {
-    email: String,
-    password: String,
-    code: String,
-    /// 0 = email, 1 = password.
-    field: usize,
-    step: Step,
-    /// The last failure, or the prompt Apple is showing.
-    message: String,
+    /// The open Settings tab.
+    settings: Option<usize>,
+    toggles: std::collections::HashMap<&'static str, bool>,
 }
 
 /// What the player bar shows.
@@ -184,17 +169,12 @@ impl App {
             signin: None,
             signin_gen: 0,
             acct_menu: false,
+            settings: None,
+            toggles: Default::default(),
         };
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
-            app.signin = Some(SignIn {
-                email: String::new(),
-                password: String::new(),
-                code: String::new(),
-                field: 0,
-                step: Step::Form,
-                message: String::new(),
-            });
+            app.signin = Some(SignIn::new());
         }
         app.fetch(source, cx);
         if signed_in {
@@ -834,147 +814,6 @@ impl App {
             }
         })
         .detach();
-    }
-
-    /// Opens the sign-in screen.
-    fn open_signin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.signin = Some(SignIn {
-            email: String::new(),
-            password: String::new(),
-            code: String::new(),
-            field: 0,
-            step: Step::Form,
-            message: String::new(),
-        });
-        window.focus(&self.focus, cx);
-        cx.notify();
-    }
-
-    fn close_signin(&mut self, cx: &mut Context<Self>) {
-        if self.signin.take().is_some_and(|s| s.step != Step::Form) {
-            cx.background_executor()
-                .spawn(async { crate::engine::cancel_sign_in() })
-                .detach();
-        }
-        self.signin_gen += 1;
-        cx.notify();
-    }
-
-    /// Sends the form, or the verification code, on Enter.
-    fn submit_signin(&mut self, cx: &mut Context<Self>) {
-        let Some(s) = self.signin.as_mut() else { return };
-        match s.step {
-            Step::Working => return,
-            Step::Form => {
-                if s.email.trim().is_empty() || s.password.is_empty() {
-                    s.message = "Enter your Apple ID and password.".into();
-                    cx.notify();
-                    return;
-                }
-                s.step = Step::Working;
-                s.message = "Signing in…".into();
-                let (email, password) = (s.email.trim().to_owned(), std::mem::take(&mut s.password));
-                self.signin_gen += 1;
-                let gen_id = self.signin_gen;
-                cx.spawn(async move |this, cx| {
-                    let sent = cx
-                        .background_executor()
-                        .spawn(async move { crate::engine::sign_in(&email, &password).map_err(|e| e.to_string()) })
-                        .await;
-                    let go = this
-                        .update(cx, |app, cx| {
-                            if app.signin_gen != gen_id {
-                                return false;
-                            }
-                            if let (Err(e), Some(s)) = (&sent, app.signin.as_mut()) {
-                                s.step = Step::Form;
-                                s.message = e.clone();
-                                cx.notify();
-                            }
-                            sent.is_ok()
-                        })
-                        .unwrap_or(false);
-                    if go {
-                        App::watch_signin(this, gen_id, cx).await;
-                    }
-                })
-                .detach();
-            }
-            Step::Code => {
-                let code = s.code.trim().to_owned();
-                if code.is_empty() {
-                    return;
-                }
-                s.step = Step::Working;
-                s.message = "Checking the code…".into();
-                s.code.clear();
-                cx.notify();
-                cx.background_executor()
-                    .spawn(async move {
-                        let _ = crate::engine::answer(&code);
-                    })
-                    .detach();
-            }
-        }
-    }
-
-    /// Follows the engine's sign-in until it succeeds, fails or the screen closes.
-    async fn watch_signin(this: gpui::WeakEntity<Self>, gen_id: usize, cx: &mut gpui::AsyncApp) {
-        let started = Instant::now();
-        loop {
-            cx.background_executor().timer(Duration::from_millis(1000)).await;
-            let auth = cx.background_executor().spawn(async { crate::engine::auth() }).await;
-            let keep = this
-                .update(cx, |app, cx| {
-                    if app.signin_gen != gen_id || app.signin.is_none() {
-                        return false;
-                    }
-                    let Some(a) = auth else { return true };
-                    match a.state.as_str() {
-                        "signed_in" => {
-                            app.signin = None;
-                            app.finish_signin(cx);
-                            return false;
-                        }
-                        "failed" => {
-                            if let Some(s) = app.signin.as_mut() {
-                                s.step = Step::Form;
-                                s.message = a.failure.unwrap_or_else(|| "Sign-in failed.".into());
-                            }
-                            cx.notify();
-                            return false;
-                        }
-                        "challenging" => {
-                            if let Some(s) = app.signin.as_mut() {
-                                if s.step != Step::Code {
-                                    s.step = Step::Code;
-                                    s.message = a
-                                        .challenge
-                                        .map(|(t, d)| if d.is_empty() { t } else { format!("{t}. {d}") })
-                                        .unwrap_or_else(|| "Enter the verification code.".into());
-                                    cx.notify();
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                    true
-                })
-                .unwrap_or(false);
-            if !keep {
-                return;
-            }
-            if started.elapsed() > Duration::from_secs(300) {
-                let _ = this.update(cx, |app, cx| {
-                    if let Some(s) = app.signin.as_mut() {
-                        s.step = Step::Form;
-                        s.message = "Sign-in timed out.".into();
-                    }
-                    cx.notify();
-                });
-                return;
-            }
-        }
     }
 
     /// The engine is signed in: pick up the session and reload what depends on it.
