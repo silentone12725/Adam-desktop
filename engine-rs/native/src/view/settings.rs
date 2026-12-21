@@ -343,27 +343,35 @@ impl App {
                     }
                     Value("Interface scale", _) => {
                         let cur = scale();
-                        let mut seg = div().flex().gap(px(2.)).p(px(2.)).rounded(px(R_CONTROL)).bg(white(0.08));
-                        for (n, st) in SCALES.iter().copied().enumerate() {
-                            let on = (st - cur).abs() < 0.01;
-                            seg = seg.child(
+                        let step = |id: &'static str, label: &'static str, up: bool| {
+                            div()
+                                .id(id)
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    save_scale(step_scale(up));
+                                    cx.notify();
+                                }))
+                        };
+                        let seg = div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(step("scale-down", "−", false))
+                            .child(
                                 div()
-                                    .id(("scale", n))
-                                    .h(px(22.))
-                                    .px(px(9.))
+                                    .w(px(44.))
                                     .flex()
-                                    .items_center()
-                                    .rounded(px(5.))
-                                    .text_size(px(12.))
-                                    .bg(if on { accent } else { rgba(0x00000000) })
-                                    .cursor_pointer()
-                                    .child(format!("{}%", (st * 100.).round()))
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        save_scale(st);
-                                        cx.notify();
-                                    })),
-                            );
-                        }
+                                    .justify_center()
+                                    .child(format!("{}%", (cur * 100.).round())),
+                            )
+                            .child(step("scale-up", "+", true));
                         line(
                             div()
                                 .flex()

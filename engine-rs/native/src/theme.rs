@@ -13,7 +13,7 @@ pub fn scale() -> f32 {
 }
 
 pub fn set_scale(v: f32) {
-    SCALE.store(v.clamp(0.75, 2.).to_bits(), Ordering::Relaxed);
+    SCALE.store(v.clamp(0.5, 2.).to_bits(), Ordering::Relaxed);
 }
 
 /// A length in interface points, scaled with the interface.
@@ -21,8 +21,6 @@ pub fn px(v: f32) -> Pixels {
     gpui::px(v * scale())
 }
 
-/// The scale steps the app offers.
-pub const SCALES: [f32; 5] = [0.85, 1.0, 1.25, 1.5, 1.75];
 
 fn scale_file() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
@@ -49,14 +47,10 @@ pub fn save_scale(v: f32) {
     let _ = std::fs::write(f, scale().to_string());
 }
 
-/// The next step up (`up`) or down from the current scale.
+/// The next 10% step up (`up`) or down from the current scale, as a browser's zoom does (50% to 200%).
 pub fn step_scale(up: bool) -> f32 {
-    let cur = scale();
-    if up {
-        SCALES.iter().copied().find(|s| *s > cur + 0.01).unwrap_or(cur)
-    } else {
-        SCALES.iter().rev().copied().find(|s| *s < cur - 0.01).unwrap_or(cur)
-    }
+    let tenths = (scale() * 10.).round() + if up { 1. } else { -1. };
+    (tenths / 10.).clamp(0.5, 2.)
 }
 
 // Label colours (primary, secondary, tertiary, quaternary).
