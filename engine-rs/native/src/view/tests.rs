@@ -70,6 +70,40 @@ fn the_settings_sheet_fits_a_small_window(cx: &mut TestAppContext) {
 
 /// Live checks against Apple (they need a signed-in profile): what a click on a station or a library album opens must
 /// have a first track to play.
+#[gpui::test]
+fn lyrics_panel_draws_every_moment_of_a_song(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let ttml = r#"<tt><body><div><p begin="8.0" end="12.0" ttm:agent="v1"><span begin="8.0" end="9.0">Hel</span><span begin="9.0" end="10.0">lo</span> <span begin="10.0" end="12.0">world</span> <span ttm:role="x-bg"><span begin="11.0" end="12.0">(yeah)</span></span></p><p begin="13.0" end="15.0" ttm:agent="v2"><span begin="13.0" end="15.0">Hi</span></p></div></body></tt>"#;
+    app.update(cx, |app, cx| {
+        app.lyrics = crate::load::parse_ttml(ttml);
+        app.lyrics_state = 2;
+        app.panel = 2;
+        app.now = Some(super::Now {
+            id: "1".into(),
+            name: "n".into(),
+            subtitle: String::new(),
+            art: None,
+            playing: false,
+            pos_ms: 0,
+            pos_at: std::time::Instant::now(),
+            len_ms: 20_000,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+    });
+    // Before the first line (the dots), in a word, in the background vocals, in the gap, on the second singer, at the end.
+    for ms in [0, 5_000, 9_500, 11_500, 12_600, 14_000, 19_000] {
+        app.update(cx, |app, cx| {
+            if let Some(n) = app.now.as_mut() {
+                n.pos_ms = ms;
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+}
+
 #[test]
 #[ignore]
 fn stations_and_library_albums_have_a_first_track() {
@@ -144,3 +178,4 @@ fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
 }
+
