@@ -2010,7 +2010,7 @@ impl App {
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
         let width = f32::from(window.viewport_size().width) / scale();
-        let panel_w = if self.panel > 0 { PANEL_W + 8. } else { 0. };
+        let panel_w = 0.; // the side panel floats over the page instead of making room
         self.view_w = width - panel_w;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
@@ -3482,8 +3482,10 @@ impl App {
             }
         }
         div()
-            .h_full()
-            .flex_none()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
             .w(px(PANEL_W + 8.))
             .p(px(8.))
             .pl(px(0.))
@@ -3491,9 +3493,13 @@ impl App {
                 div()
                     .size_full()
                     .rounded(px(14.))
-                    .bg(white(0.05))
+                    .bg(rgba(0x30303066))
                     .border_1()
-                    .border_color(white(0.08))
+                    .border_color(white(0.14))
+                    .shadow_lg()
+                    .backdrop_blur(px(24.))
+                    .backdrop_saturate(1.6)
+                    .occlude()
                     .p(px(16.))
                     .flex()
                     .flex_col()
