@@ -354,9 +354,9 @@ impl App {
                                 .bg(white(0.14))
                                 .cursor_pointer()
                                 .child(label)
-                                .on_click(cx.listener(move |_, _, _, cx| {
+                                .on_click(cx.listener(move |app, _, _, cx| {
                                     save_scale(step_scale(up));
-                                    cx.notify();
+                                    app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
                                 }))
                         };
                         let seg = div()

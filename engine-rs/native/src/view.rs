@@ -89,6 +89,9 @@ pub struct App {
     scroll_vel: f32,
     gliding: bool,
     scroll_target: Option<f32>,
+    /// A short message shown over the window, and a counter so an old timer does not clear a newer one.
+    toast: Option<String>,
+    toast_gen: usize,
     last_wheel: std::time::Instant,
     notch_run: u32,
     /// The sign-in screen, while it is open.
@@ -181,6 +184,8 @@ impl App {
             scroll_vel: 0.,
             gliding: false,
             scroll_target: None,
+            toast: None,
+            toast_gen: 0,
             last_wheel: std::time::Instant::now(),
             notch_run: 0,
             signin: None,
@@ -788,6 +793,24 @@ impl App {
                     return;
                 }
             }
+        })
+        .detach();
+    }
+
+    /// Shows `text` for a moment.
+    fn show_toast(&mut self, text: String, cx: &mut Context<Self>) {
+        self.toast = Some(text);
+        self.toast_gen += 1;
+        let gen_ = self.toast_gen;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_millis(1600)).await;
+            let _ = this.update(cx, |app, cx| {
+                if app.toast_gen == gen_ {
+                    app.toast = None;
+                    cx.notify();
+                }
+            });
         })
         .detach();
     }
