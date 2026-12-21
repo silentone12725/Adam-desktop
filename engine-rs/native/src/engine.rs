@@ -138,3 +138,52 @@ pub fn clock() -> Option<Clock> {
         ended: state == "ended" || state == "stopped",
     })
 }
+
+/// Where the engine's sign-in stands.
+#[derive(Default, Clone)]
+pub struct Auth {
+    /// `signed_out`, `signing_in`, `challenging`, `signed_in` or `failed`.
+    pub state: String,
+    /// The prompt Apple is waiting on (a verification code, a device approval): its title and description.
+    pub challenge: Option<(String, String)>,
+    /// Why the last sign-in failed, as Apple or the engine worded it.
+    pub failure: Option<String>,
+}
+
+pub fn auth() -> Option<Auth> {
+    let v: Value = serde_json::from_str(&call("GET", "/api/v1/drm/status", None).ok()?).ok()?;
+    let text = |x: &Value| x.as_str().unwrap_or("").to_owned();
+    Some(Auth {
+        state: text(&v["state"]["authentication"]),
+        challenge: v
+            .get("challenge")
+            .filter(|c| c.is_object())
+            .map(|c| (text(&c["title"]), text(&c["description"]))),
+        failure: v.get("failure").filter(|f| f.is_object()).map(|f| text(&f["message"])),
+    })
+}
+
+/// Starts the sign-in; its progress is read with [`auth`].
+pub fn sign_in(email: &str, password: &str) -> Result<()> {
+    ensure()?;
+    call(
+        "POST",
+        "/api/v1/drm/authenticate",
+        Some(&json!({ "email": email, "password": password })),
+    )?;
+    Ok(())
+}
+
+/// Answers the prompt Apple is waiting on (the six-digit code).
+pub fn answer(reply: &str) -> Result<()> {
+    call("POST", "/api/v1/drm/challenge", Some(&json!({ "reply": reply })))?;
+    Ok(())
+}
+
+pub fn cancel_sign_in() {
+    let _ = call("POST", "/api/v1/drm/authenticate/cancel", None);
+}
+
+pub fn sign_out() {
+    let _ = call("POST", "/api/v1/drm/logout", None);
+}
