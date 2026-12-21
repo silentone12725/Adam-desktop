@@ -1658,7 +1658,7 @@ impl App {
                     n.subtitle.clone()
                 };
                 let frac = if n.len_ms > 0 {
-                    (n.pos_ms as f32 / n.len_ms as f32).clamp(0., 1.)
+                    (n.live_pos() as f32 / n.len_ms as f32).clamp(0., 1.)
                 } else {
                     0.
                 };
@@ -1676,7 +1676,19 @@ impl App {
             Some(p) => cover.child(img(p).size(px(24.)).object_fit(ObjectFit::Cover)),
             None => cover,
         };
+        let hover = self.bar_hover && self.now.as_ref().is_some_and(|n| n.len_ms > 0);
+        let (elapsed, remaining) = match &self.now {
+            Some(n) => (clock_text(n.live_pos()), format!("-{}", clock_text((n.len_ms - n.live_pos()).max(0)))),
+            None => (String::new(), String::new()),
+        };
         let track = div()
+            .id("transport-track")
+            .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                if app.bar_hover != *on {
+                    app.bar_hover = *on;
+                    cx.notify();
+                }
+            }))
             .flex_1()
             .min_w_0()
             .flex()
@@ -1690,7 +1702,17 @@ impl App {
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(
+                    .child(if hover {
+                        // Hovering swaps the title for the time played and the time left, as on the web.
+                        div()
+                            .flex()
+                            .justify_between()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(white(0.6))
+                            .child(elapsed)
+                            .child(remaining)
+                    } else {
                         div()
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
@@ -1700,8 +1722,8 @@ impl App {
                                 title
                             } else {
                                 format!("{title} · {sub}")
-                            }),
-                    )
+                            })
+                    })
                     .child({
                         let me = cx.entity();
                         div()
@@ -1714,7 +1736,7 @@ impl App {
                             .child(
                                 div()
                                     .w_full()
-                                    .h(px(3.))
+                                    .h(px(if hover { 5. } else { 3. }))
                                     .rounded_full()
                                     .bg(white(0.2))
                                     .child(div().h_full().w(relative(progress)).rounded_full().bg(white(0.85))),
@@ -2016,6 +2038,9 @@ impl App {
         );
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
+        if self.bar_hover && self.now.as_ref().is_some_and(|n| n.playing) {
+            window.request_animation_frame();
+        }
         if self.panel == 2 && (self.lyric_moving || self.now.as_ref().is_some_and(|n| n.playing)) {
             // The lyrics are lit syllable by syllable, so they redraw every frame while the song plays.
             window.request_animation_frame();
@@ -3734,4 +3759,14 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
         line = line.child(w);
     }
     line
+}
+
+/// m:ss, or h:mm:ss past an hour.
+pub(super) fn clock_text(ms: i64) -> String {
+    let s = (ms.max(0) / 1000) as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }

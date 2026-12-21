@@ -115,6 +115,8 @@ pub struct App {
     lyric_cur: usize,
     /// The lyrics are still gliding to their place, so the next frame is needed.
     lyric_moving: bool,
+    /// The pointer is over the player bar's song area (it then shows the times).
+    bar_hover: bool,
     /// Where the progress bar was last laid out, for seeking.
     bar: gpui::Bounds<gpui::Pixels>,
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
@@ -263,6 +265,7 @@ impl App {
             lyric_scroll: Default::default(),
             lyric_cur: usize::MAX,
             lyric_moving: false,
+            bar_hover: false,
             bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
