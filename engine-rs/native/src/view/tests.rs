@@ -207,3 +207,29 @@ fn clock_text_formats_minutes_and_hours() {
     assert_eq!(super::figma::clock_text(265_900), "4:25");
     assert_eq!(super::figma::clock_text(3_723_000), "1:02:03");
 }
+
+#[gpui::test]
+fn a_click_on_the_progress_bar_seeks(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update(cx, |app, cx| {
+        app.now = Some(super::Now {
+            id: "1".into(),
+            name: "n".into(),
+            subtitle: String::new(),
+            art: None,
+            playing: false,
+            pos_ms: 0,
+            pos_at: std::time::Instant::now(),
+            len_ms: 200_000,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let bar = cx.debug_bounds("transport-seek").expect("the bar is laid out");
+    let mid = point(bar.origin.x + bar.size.width / 2., bar.origin.y + bar.size.height / 2.);
+    cx.simulate_click(mid, Default::default());
+    let pos = app.read_with(cx, |app, _| app.now.as_ref().unwrap().pos_ms);
+    assert!((90_000..110_000).contains(&pos), "seeked to {pos} ms, bar {bar:?}");
+}

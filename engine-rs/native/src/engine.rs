@@ -90,6 +90,9 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         .as_str()
         .ok_or_else(|| anyhow!("no session id"))?
         .to_owned();
+    if let Ok(mut cur) = SESSION.lock() {
+        cur.clone_from(&id);
+    }
     call(
         "POST",
         "/api/v1/vlc/load",
@@ -121,8 +124,12 @@ pub fn stop() {
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }
 
+/// The playback session the player was last started for. The engine only lets a seek through when it names it.
+static SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 pub fn seek(pos_ms: i64) {
-    let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms })));
+    let id = SESSION.lock().map(|s| s.clone()).unwrap_or_default();
+    let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms, "sessionId": id })));
 }
 
 /// Where the player is: position and length in ms, and whether it is playing.
