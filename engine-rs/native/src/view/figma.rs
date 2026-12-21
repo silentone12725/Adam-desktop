@@ -542,6 +542,7 @@ fn table_head(c: Cols) -> Div {
 fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
     let thumb = div()
         .size(px(34.))
+        .ml(px(2.))
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
