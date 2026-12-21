@@ -1121,7 +1121,12 @@ impl App {
             .overflow_y_scroll()
             .px(px(8.))
             .py(px(10.))
-            .pt(px(40.))
+            .pt(px(18.))
+            .child(
+                div().pl(px(10.)).pb(px(18.)).child(
+                    svg().path("icons/logo.svg").w(px(104.)).h(px(19.5)).flex_none().text_color(rgb(0xffffff)),
+                ),
+            )
             .child(self.side_item(
                 "f-search",
                 "search",
@@ -2908,8 +2913,22 @@ impl App {
             }
             list = list.child(add).child(rule());
         }
-        list = list.child(idle("Play Next", Some("nextq"), 13, cx));
-        list = list.child(idle("Play Last", Some("lastq"), 14, cx));
+        for (label, glyph, n, next) in [("Play Next", "nextq", 13, true), ("Play Last", "lastq", 14, false)] {
+            let it = item.clone();
+            list = list.child(
+                row(label, Some(glyph), n)
+                    .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                        if *on && app.menu_sub {
+                            app.menu_sub = false;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.menu = None;
+                        app.enqueue(&it, next, cx);
+                    })),
+            );
+        }
         list = list.child(rule());
         list = list.child(idle("Favourite", Some("favourite"), 15, cx));
         list = list.child(idle("Suggest Less", Some("thumbdown"), 16, cx));
