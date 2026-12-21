@@ -8,7 +8,7 @@ use crate::theme::*;
 use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
-    SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, px, rgb, rgba, svg,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, rgb, rgba, svg,
 };
 use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
@@ -906,7 +906,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         SectionKind::Grid if !library => {
             // Columns of at least 160 px that share the whole width of the page.
             let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
-            let avail = app.view_w - if side { 213. } else { 0. } - 72.;
+            let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
             let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
             let least = if video { 240. } else { 160. };
             let cols = ((avail + 20.) / (least + 20.)).floor().max(1.);
@@ -1174,9 +1174,9 @@ impl App {
             .on_click(cx.listener(|app, _, window, cx| {
                 // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
                 let shown =
-                    app.sidebar_open && (f32::from(window.viewport_size().width) >= NARROW || app.sidebar_pinned);
+                    app.sidebar_open && ((f32::from(window.viewport_size().width) / scale()) >= NARROW || app.sidebar_pinned);
                 app.sidebar_pinned = !shown;
-                app.sidebar_open = !shown || f32::from(window.viewport_size().width) < NARROW;
+                app.sidebar_open = !shown || (f32::from(window.viewport_size().width) / scale()) < NARROW;
                 cx.notify();
             }));
         let nav = glass(40.)
@@ -1358,7 +1358,7 @@ impl App {
                     .justify_center()
                     .child(pill),
             )
-            .children((f32::from(window.viewport_size().width) > 900.).then(|| {
+            .children(((f32::from(window.viewport_size().width) / scale()) > 900.).then(|| {
                 div()
                     .absolute()
                     .right(px(36.))
@@ -1604,7 +1604,7 @@ impl App {
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
-        let width = f32::from(window.viewport_size().width);
+        let width = (f32::from(window.viewport_size().width) / scale());
         self.view_w = width;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - if show_side { 213. } else { 0. };
@@ -1693,6 +1693,14 @@ impl App {
                         app.menu_sub = false;
                         cx.notify();
                     }
+                } else if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "=" | "+" | "-" | "0") {
+                    let v = match k.key.as_str() {
+                        "0" => 1.0,
+                        "-" => step_scale(false),
+                        _ => step_scale(true),
+                    };
+                    save_scale(v);
+                    cx.notify();
                 } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
                     app.settings = Some(app.settings.unwrap_or(0));
                     cx.notify();
@@ -2364,11 +2372,11 @@ impl App {
     /// The open context menu (macOS look, the web player's entries), over a click-away layer.
     fn menu_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (at, item) = self.menu.clone()?;
-        let x = f32::from(at.x).min(self.view_w - 236.).max(4.);
+        let x = (f32::from(at.x) / scale()).min(self.view_w - 236.).max(4.);
         let mut list = div()
             .absolute()
             .left(px(x))
-            .top(at.y)
+            .top(px(f32::from(at.y) / scale()))
             .w(px(224.))
             .p(px(5.))
             .flex()

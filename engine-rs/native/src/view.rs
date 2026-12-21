@@ -9,7 +9,7 @@ use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
     Animation, AnimationExt, Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
     ObjectFit, ParentElement, Render, Rgba, SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage,
-    Window, div, img, pulsating_between, px, rgb, rgba, svg,
+    Window, div, img, pulsating_between, rgb, rgba, svg,
 };
 
 mod figma;
