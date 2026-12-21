@@ -114,3 +114,33 @@ fn songs_filter_and_sort() {
     assert_eq!(names(songs_view(&items, "", (5, true))), ["alpha", "Gamma", "Beta"]);
     assert_eq!(names(songs_view(&items, "yan", (0, true))), ["alpha"]);
 }
+
+#[gpui::test]
+fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let sources = [
+        Source::Home,
+        Source::New,
+        Source::Charts,
+        Source::Genres,
+        Source::Landing,
+        Source::Library("songs"),
+        Source::Library("albums"),
+        Source::Library("artists"),
+        Source::Library("music-videos"),
+        Source::Library("recent"),
+        Source::Album("1".into()),
+        Source::Artist("1".into()),
+        Source::Playlist("p".into(), "x".into()),
+        Source::LibraryHome,
+        Source::History,
+    ];
+    for s in sources {
+        app.update(cx, |app, cx| {
+            app.source = s;
+            app.state = super::State::Loading;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+}

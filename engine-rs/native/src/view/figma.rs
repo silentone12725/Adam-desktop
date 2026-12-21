@@ -14,7 +14,7 @@ use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
 
-use super::{App, State, art, clock, loading, opens, song_row};
+use super::{App, State, art, clock, opens, song_row};
 use crate::load::{Loaded, Source};
 
 const WINDOW: u32 = 0x171717;
@@ -1712,7 +1712,7 @@ impl App {
             .px(px(36.))
             .pb(px(90.));
         match &self.state {
-            State::Loading => page = page.child(loading()),
+            State::Loading => page = page.child(self.skeleton()),
             State::Failed(e) => page = page.child(div().pt(px(24.)).text_color(rgb(0xfc3c44)).child(e.clone())),
             State::Ready(l) => {
                 let l = l.clone();
@@ -3027,5 +3027,151 @@ impl App {
             }
         }
         col
+    }
+}
+
+// ---- Skeleton loading: grey blocks in the shape of the page that is on its way. ----
+
+fn sk(w: f32, h: f32, radius: f32) -> Div {
+    div().w(px(w)).h(px(h)).flex_none().rounded(px(radius)).bg(white(0.07))
+}
+
+/// A section title bar and a row of covers.
+fn sk_shelf(n: usize, w: f32, h: f32, radius: f32, lines: bool) -> Div {
+    let mut row = div().flex().flex_row().gap(px(20.)).overflow_hidden();
+    for _ in 0..n {
+        let mut t = div().flex().flex_col().gap(px(8.)).child(sk(w, h, radius));
+        if lines {
+            t = t.child(sk(w * 0.7, 10., 5.)).child(sk(w * 0.45, 9., 4.5));
+        }
+        row = row.child(t);
+    }
+    div().flex().flex_col().gap(px(14.)).child(sk(150., 18., 6.)).child(row)
+}
+
+/// Song rows: cover, a title and a shorter line, and a column of time.
+fn sk_rows(n: usize, row_h: f32) -> Div {
+    let mut col = div().flex().flex_col();
+    for i in 0..n {
+        col = col.child(
+            div()
+                .h(px(row_h))
+                .px(px(ROW_INSET))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .rounded(px(8.))
+                .bg(if i % 2 == 0 { white(0.03) } else { rgba(0x00000000) })
+                .child(sk(34., 34., 4.))
+                .child(div().flex().flex_col().gap(px(6.)).child(sk(180., 10., 5.)).child(sk(110., 9., 4.5)))
+                .child(div().flex_1())
+                .child(sk(34., 10., 5.)),
+        );
+    }
+    col
+}
+
+impl App {
+    /// The grey shape of the page being loaded, laid out like the page itself.
+    fn skeleton(&self) -> impl IntoElement {
+        let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+        let avail = (self.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.);
+        let grid = |least: f32, ratio: f32, rows: usize, round: bool| {
+            let cols = ((avail + 20.) / (least + 20.)).floor().max(1.);
+            let cw = ((avail - 20. * (cols - 1.)) / cols).floor();
+            let mut g = div().flex().flex_row().flex_wrap().gap_x(px(20.)).gap_y(px(24.));
+            for _ in 0..(cols as usize * rows) {
+                g = g.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.))
+                        .child(sk(cw, (cw * ratio).round(), if round { cw / 2. } else { 8. }))
+                        .child(sk(cw * 0.7, 10., 5.)),
+                );
+            }
+            g
+        };
+        let title = || sk(130., 30., 8.);
+        let body = match &self.source {
+            Source::Library("songs") => div().flex().flex_col().pt(px(40.)).child(sk_rows(12, 58.)),
+            Source::Library("artists") => div().pt(px(24.)).child(grid(160., 1., 3, true)),
+            Source::Library("music-videos") => div().pt(px(24.)).child(grid(240., 9. / 16., 3, false)),
+            Source::Library(_) => div().pt(px(24.)).child(grid(160., 1., 3, false)),
+            Source::Genres | Source::Landing | Source::Search(_) | Source::LibrarySearch(_) => {
+                let mut g = div().flex().flex_row().flex_wrap().gap(px(16.)).pt(px(24.)).pr(px(36.));
+                for _ in 0..18 {
+                    g = g.child(sk(220., 124., 10.));
+                }
+                g
+            }
+            Source::Album(_) | Source::Playlist(..) | Source::Station(..) => div()
+                .flex()
+                .flex_col()
+                .gap(px(26.))
+                .pt(px(30.))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(28.))
+                        .child(sk(260., 260., 10.))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .justify_end()
+                                .gap(px(10.))
+                                .child(sk(280., 26., 7.))
+                                .child(sk(180., 16., 6.))
+                                .child(sk(130., 12., 5.)),
+                        ),
+                )
+                .child(sk_rows(8, 52.)),
+            Source::Artist(_) => div()
+                .flex()
+                .flex_col()
+                .gap(px(26.))
+                .child(sk(avail, 300., 12.))
+                .child(sk_shelf(6, 160., 160., 8., true)),
+            Source::Home => div()
+                .flex()
+                .flex_col()
+                .gap(px(28.))
+                .child(title())
+                .child(sk_shelf(4, 240., 320., 12., false))
+                .child(sk_shelf(6, 160., 160., 8., true)),
+            Source::New | Source::Charts | Source::Genre(_) => div()
+                .flex()
+                .flex_col()
+                .gap(px(28.))
+                .child(title())
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(20.))
+                        .child(sk(430., 250., 12.))
+                        .child(sk(430., 250., 12.)),
+                )
+                .child(sk_shelf(6, 160., 160., 8., true)),
+            _ => div()
+                .flex()
+                .flex_col()
+                .gap(px(28.))
+                .child(sk_shelf(6, 160., 160., 8., true))
+                .child(sk_shelf(6, 160., 160., 8., true)),
+        };
+        div()
+            .w_full()
+            .pt(px(
+                if matches!(self.source, Source::Library("songs")) { 0. } else { 8. },
+            ))
+            .child(body)
+            .with_animation(
+                "skeleton",
+                Animation::new(Duration::from_millis(1100))
+                    .repeat()
+                    .with_easing(gpui::pulsating_between(0.55, 1.0)),
+                |el, v| el.opacity(v),
+            )
     }
 }
