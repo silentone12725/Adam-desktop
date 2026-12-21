@@ -2016,7 +2016,7 @@ impl App {
         );
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
-        if self.panel == 2 && self.now.as_ref().is_some_and(|n| n.playing) {
+        if self.panel == 2 && (self.lyric_moving || self.now.as_ref().is_some_and(|n| n.playing)) {
             // The lyrics are lit syllable by syllable, so they redraw every frame while the song plays.
             window.request_animation_frame();
         }
@@ -3512,7 +3512,7 @@ impl App {
     /// fills as it is sung), the others dimmed and blurred by distance, three dots in the silent stretches.
     fn lyrics_body(&mut self, body: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         let now_ms = self.now.as_ref().map_or(0, |n| n.live_pos());
-        let playing = self.now.as_ref().is_some_and(|n| n.playing);
+        self.lyric_moving = false;
         if self.lyrics.is_empty() {
             let msg = match (self.now.is_some(), self.lyrics_state) {
                 (false, _) => "Nothing is playing",
@@ -3544,13 +3544,24 @@ impl App {
 
         // Glide so that the current row sits near the top, like the web player.
         if let Some(cr) = cur_row {
-            if let (Some(rb), true) = (self.lyric_scroll.bounds_for_item(cr), playing || self.lyric_cur != cr) {
+            if let Some(rb) = self.lyric_scroll.bounds_for_item(cr) {
+                // Row bounds are the layout positions, without the scroll offset, so the offset that puts this row
+                // 18% down the view is absolute; ease towards it and stop once there.
                 let view = self.lyric_scroll.bounds();
-                let delta = f32::from(rb.origin.y) - f32::from(view.origin.y) - 0.18 * f32::from(view.size.height);
-                if delta.abs() > 0.5 {
-                    let mut off = self.lyric_scroll.offset();
-                    off.y = px((f32::from(off.y) - delta * 0.14).min(0.));
+                let view_h = f32::from(view.size.height);
+                let row_top = f32::from(rb.origin.y) - f32::from(view.origin.y);
+                let content_h = (0..rows.len())
+                    .filter_map(|i| self.lyric_scroll.bounds_for_item(i))
+                    .map(|b| f32::from(b.bottom_right().y) - f32::from(view.origin.y))
+                    .fold(0., f32::max);
+                let max_scroll = (content_h - view_h).max(0.);
+                let target = -(row_top - 0.18 * view_h).clamp(0., max_scroll);
+                let mut off = self.lyric_scroll.offset();
+                let have = f32::from(off.y);
+                if (target - have).abs() > 0.5 {
+                    off.y = px(have + (target - have) * 0.14);
                     self.lyric_scroll.set_offset(off);
+                    self.lyric_moving = true;
                 }
             }
             self.lyric_cur = cr;
