@@ -1876,7 +1876,14 @@ impl App {
             .flex()
             .justify_center()
             .child(
+                // Real frosted glass: the page scrolling underneath is blurred live (Sonora's GPUI fork); the controls
+                // and text sit above it and stay sharp.
                 glass(30.)
+                    .bg(rgba(0x30303073))
+                    .border_color(white(0.14))
+                    .shadow_lg()
+                    .backdrop_blur(px(14.))
+                    .backdrop_saturate(1.6)
                     .occlude()
                     .w(px((if main_w >= 700. { 660.0_f32 } else { 592.0_f32 }).min((main_w - 28.).max(240.))))
                     .h(px(48.))

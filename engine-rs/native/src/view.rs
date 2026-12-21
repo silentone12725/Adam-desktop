@@ -1373,6 +1373,8 @@ impl App {
                     .bg(tok(MENU))
                     .border_1()
                     .border_color(tok(FILL_HOVER))
+                    .backdrop_blur(px(14.))
+                    .backdrop_saturate(1.6)
                     .child(
                         div()
                             .flex()
