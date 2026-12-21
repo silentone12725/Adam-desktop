@@ -1763,15 +1763,111 @@ impl App {
                     })),
             )
             .child(icon("airplay", 15., white(0.6)))
+            .child({
+                let me = cx.entity();
+                let frac = if muted { 0. } else { self.volume as f32 / 100. };
+                let popover = div()
+                    .absolute()
+                    .bottom(px(30.))
+                    .left(px(-9.))
+                    .w(px(36.))
+                    .h(px(150.))
+                    .py(px(12.))
+                    .rounded(px(18.))
+                    .bg(rgba(0x303030f2))
+                    .border_1()
+                    .border_color(white(0.12))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(8.))
+                    .occlude()
+                    .child(
+                        div()
+                            .id("bar-volume-slider")
+                            .w(px(14.))
+                            .flex_1()
+                            .flex()
+                            .justify_center()
+                            .cursor_pointer()
+                            .relative()
+                            .child(
+                                div()
+                                    .w(px(3.))
+                                    .h_full()
+                                    .rounded_full()
+                                    .bg(white(0.2))
+                                    .flex()
+                                    .flex_col()
+                                    .justify_end()
+                                    .child(div().w_full().h(relative(frac)).rounded_full().bg(white(0.85))),
+                            )
+                            .child(
+                                gpui::canvas(
+                                    move |b, _, cx| {
+                                        me.update(cx, |app, _| app.vol_bar = b);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| {
+                                    app.set_volume_at(f32::from(e.position.y), cx)
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(|app, e: &gpui::MouseMoveEvent, _, cx| {
+                                if e.pressed_button == Some(MouseButton::Left) {
+                                    app.set_volume_at(f32::from(e.position.y), cx);
+                                }
+                            })),
+                    );
+                div()
+                    .relative()
+                    .child(
+                        div()
+                            .id("bar-volume")
+                            .cursor_pointer()
+                            .child(icon("volume", 15., if muted { white(0.3) } else { white(0.6) }))
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                app.vol_open = !app.vol_open;
+                                cx.notify();
+                            })),
+                    )
+                    .children(self.vol_open.then(|| {
+                        popover.child(
+                            div()
+                                .id("bar-mute")
+                                .cursor_pointer()
+                                .text_size(px(10.))
+                                .text_color(white(0.6))
+                                .child(if muted { "Unmute" } else { "Mute" })
+                                .on_click(cx.listener(|app, _, _, cx| app.toggle_mute(cx))),
+                        )
+                    }))
+            })
             .child(
                 div()
-                    .id("bar-volume")
+                    .id("bar-lyrics")
                     .cursor_pointer()
-                    .child(icon("volume", 15., if muted { white(0.3) } else { white(0.6) }))
-                    .on_click(cx.listener(|app, _, _, cx| app.toggle_mute(cx))),
+                    .child(icon("lyrics", 15., if self.panel == 2 { accent } else { white(0.6) }))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.panel = if app.panel == 2 { 0 } else { 2 };
+                        cx.notify();
+                    })),
             )
-            .child(icon("lyrics", 15., white(0.6)))
-            .child(icon("queue", 15., white(0.6)));
+            .child(
+                div()
+                    .id("bar-queue")
+                    .cursor_pointer()
+                    .child(icon("queue", 15., if self.panel == 1 { accent } else { white(0.6) }))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.panel = if app.panel == 1 { 0 } else { 1 };
+                        cx.notify();
+                    })),
+            );
         div()
             .absolute()
             .bottom(px(10.))
@@ -1782,7 +1878,7 @@ impl App {
             .child(
                 glass(30.)
                     .occlude()
-                    .w(px(592.0_f32.min((main_w - 28.).max(240.))))
+                    .w(px((if main_w >= 700. { 660.0_f32 } else { 592.0_f32 }).min((main_w - 28.).max(240.))))
                     .h(px(48.))
                     .px(px(14.))
                     .flex()
@@ -1907,9 +2003,10 @@ impl App {
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
         let width = f32::from(window.viewport_size().width) / scale();
-        self.view_w = width;
+        let panel_w = if self.panel > 0 { PANEL_W + 8. } else { 0. };
+        self.view_w = width - panel_w;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
-        let main_w = width - if show_side { 213. } else { 0. };
+        let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
         } else if matches!(self.source, Source::Library(_)) {
@@ -1987,6 +2084,7 @@ impl App {
             .relative()
             .track_focus(&self.shell)
             .child(main)
+            .children((self.panel > 0).then(|| self.side_panel(cx)))
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
                 if k.key == "escape" && app.signin.is_none() {
@@ -3271,6 +3369,136 @@ impl App {
                     .repeat()
                     .with_easing(gpui::pulsating_between(0.55, 1.0)),
                 |el, v| el.opacity(v),
+            )
+    }
+}
+
+const PANEL_W: f32 = 320.;
+
+impl App {
+    /// The right-hand panel: Up next (the rest of the queue) or the lyrics of the song playing.
+    fn side_panel(&mut self, cx: &mut Context<Self>) -> Div {
+        let title = if self.panel == 1 { "Up next" } else { "Lyrics" };
+        let mut body = div()
+            .id(("panel-body", self.panel as usize))
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col();
+        if self.panel == 1 {
+            let upcoming: Vec<(usize, Item)> = self
+                .queue
+                .iter()
+                .enumerate()
+                .skip(self.queue_pos + 1)
+                .map(|(i, it)| (i, it.clone()))
+                .collect();
+            if upcoming.is_empty() || self.now.is_none() {
+                body = body.child(
+                    div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child("No upcoming songs"),
+                );
+            }
+            for (i, it) in upcoming.into_iter().filter(|_| self.now.is_some()) {
+                let it2 = it.clone();
+                body = body.child(
+                    div()
+                        .id(("up-next", i))
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .px(px(10.))
+                        .py(px(7.))
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(tok(FILL_HOVER)))
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(tok(LABEL))
+                                .truncate()
+                                .child(it.name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(white(0.5))
+                                .truncate()
+                                .child(it.subtitle.clone().unwrap_or_default()),
+                        )
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.queue_pos = i;
+                            app.start_track(&it2, cx);
+                        })),
+                );
+            }
+        } else {
+            let pos = self.now.as_ref().map_or(0, |n| n.pos_ms);
+            let synced = self.lyrics.first().is_some_and(|l| l.0 >= 0);
+            let cur = if synced {
+                self.lyrics.iter().rposition(|l| l.0 <= pos).unwrap_or(0)
+            } else {
+                usize::MAX
+            };
+            if cur != self.lyric_cur && cur != usize::MAX {
+                self.lyric_cur = cur;
+                self.lyric_scroll.scroll_to_item(cur.saturating_sub(1));
+            }
+            if self.lyrics.is_empty() {
+                let msg = match (self.now.is_some(), self.lyrics_state) {
+                    (false, _) => "Nothing is playing",
+                    (_, 1) => "Loading lyrics…",
+                    _ => "No lyrics for this song",
+                };
+                body = body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(msg));
+            }
+            body = body.track_scroll(&self.lyric_scroll);
+            for (i, (t, line)) in self.lyrics.iter().enumerate() {
+                let t = *t;
+                let on = !synced || i == cur;
+                body = body.child(
+                    div()
+                        .id(("lyric", i))
+                        .py(px(7.))
+                        .text_size(px(22.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(if on { white(0.95) } else { white(0.35) })
+                        .cursor_pointer()
+                        .child(line.clone())
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            if t >= 0 {
+                                app.seek_to(t, cx);
+                            }
+                        })),
+                );
+            }
+        }
+        div()
+            .h_full()
+            .flex_none()
+            .w(px(PANEL_W + 8.))
+            .p(px(8.))
+            .pl(px(0.))
+            .child(
+                div()
+                    .size_full()
+                    .rounded(px(14.))
+                    .bg(white(0.05))
+                    .border_1()
+                    .border_color(white(0.08))
+                    .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .text_size(px(17.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffffff))
+                            .child(title),
+                    )
+                    .child(body),
             )
     }
 }

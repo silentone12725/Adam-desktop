@@ -103,6 +103,16 @@ pub struct App {
     /// 0 off, 1 all, 2 one.
     repeat: u8,
     muted: bool,
+    volume: i64,
+    vol_open: bool,
+    vol_bar: gpui::Bounds<gpui::Pixels>,
+    /// The right-hand panel: 0 closed, 1 Up next, 2 Lyrics.
+    panel: u8,
+    lyrics: Vec<(i64, String)>,
+    /// 0 nothing asked, 1 loading, 2 done.
+    lyrics_state: u8,
+    lyric_scroll: gpui::ScrollHandle,
+    lyric_cur: usize,
     /// Where the progress bar was last laid out, for seeking.
     bar: gpui::Bounds<gpui::Pixels>,
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
@@ -211,6 +221,14 @@ impl App {
             shuffle: false,
             repeat: 0,
             muted: false,
+            volume: 100,
+            vol_open: false,
+            vol_bar: Default::default(),
+            panel: 0,
+            lyrics: Vec::new(),
+            lyrics_state: 0,
+            lyric_scroll: Default::default(),
+            lyric_cur: usize::MAX,
             bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
@@ -825,9 +843,23 @@ impl App {
         }
     }
 
+    /// Sets the volume from a pointer x over the slider; any change unmutes.
+    pub(super) fn set_volume_at(&mut self, y: f32, cx: &mut Context<Self>) {
+        let b = self.vol_bar;
+        let h = f32::from(b.size.height);
+        if h <= 0. {
+            return;
+        }
+        self.volume = ((1. - ((y - f32::from(b.origin.y)) / h).clamp(0., 1.)) * 100.).round() as i64;
+        self.muted = self.volume == 0;
+        let v = self.volume;
+        cx.notify();
+        cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
+    }
+
     pub(super) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         self.muted = !self.muted;
-        let v = if self.muted { 0 } else { 100 };
+        let v = if self.muted { 0 } else { self.volume };
         cx.notify();
         cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
     }
@@ -835,6 +867,23 @@ impl App {
     fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
         self.play_gen += 1;
         let gen_id = self.play_gen;
+        self.lyrics.clear();
+        self.lyric_cur = usize::MAX;
+        self.lyrics_state = 0;
+        if let Some(id) = song_id(item).filter(|_| item.kind.contains("song")) {
+            self.lyrics_state = 1;
+            cx.spawn(async move |this, cx| {
+                let l = cx.background_executor().spawn(async move { load::lyrics(&id) }).await;
+                let _ = this.update(cx, |app, cx| {
+                    if app.play_gen == gen_id {
+                        app.lyrics = l;
+                        app.lyrics_state = 2;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let art = match &self.state {
             State::Ready(l) => art(l, item, false),
             _ => None,
