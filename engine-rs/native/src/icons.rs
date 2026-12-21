@@ -86,7 +86,6 @@ fn source(name: &str) -> Option<String> {
         "airplay" => icon(
             r#"<path d="M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-9A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v9a1.5 1.5 0 0 1-1.5 1.5H17"/><path d="M12 14l4.5 6h-9z"/>"#,
         ),
-        "pin" => icon(r#"<path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/>"#),
         "chevdown" => icon(r#"<path d="M6 9.5l6 6 6-6"/>"#),
         "sort" => icon(r#"<path d="M8 19V5M4.5 8.5L8 5l3.5 3.5M16 5v14M12.5 15.5L16 19l3.5-3.5"/>"#),
         "filter" => icon(r#"<path d="M4 8h16M7 12h10M10 16h4"/>"#),
