@@ -2016,6 +2016,10 @@ impl App {
         );
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
+        if self.panel == 2 && self.now.as_ref().is_some_and(|n| n.playing) {
+            // The lyrics are lit syllable by syllable, so they redraw every frame while the song plays.
+            window.request_animation_frame();
+        }
         self.view_w = width - panel_w;
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
@@ -3460,45 +3464,7 @@ impl App {
                 );
             }
         } else {
-            let pos = self.now.as_ref().map_or(0, |n| n.pos_ms);
-            let synced = self.lyrics.first().is_some_and(|l| l.0 >= 0);
-            let cur = if synced {
-                self.lyrics.iter().rposition(|l| l.0 <= pos).unwrap_or(0)
-            } else {
-                usize::MAX
-            };
-            if cur != self.lyric_cur && cur != usize::MAX {
-                self.lyric_cur = cur;
-                self.lyric_scroll.scroll_to_item(cur.saturating_sub(1));
-            }
-            if self.lyrics.is_empty() {
-                let msg = match (self.now.is_some(), self.lyrics_state) {
-                    (false, _) => "Nothing is playing",
-                    (_, 1) => "Loading lyrics…",
-                    _ => "No lyrics for this song",
-                };
-                body = body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(msg));
-            }
-            body = body.track_scroll(&self.lyric_scroll);
-            for (i, (t, line)) in self.lyrics.iter().enumerate() {
-                let t = *t;
-                let on = !synced || i == cur;
-                body = body.child(
-                    div()
-                        .id(("lyric", i))
-                        .py(px(7.))
-                        .text_size(px(22.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(if on { white(0.95) } else { white(0.35) })
-                        .cursor_pointer()
-                        .child(line.clone())
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            if t >= 0 {
-                                app.seek_to(t, cx);
-                            }
-                        })),
-                );
-            }
+            body = self.lyrics_body(body, cx);
         }
         div()
             .absolute()
@@ -3533,4 +3499,200 @@ impl App {
                     .child(body),
             )
     }
+}
+
+/// A row of the lyrics list: a line, or a silent stretch drawn as three breathing dots.
+enum LyricRow {
+    Line(usize),
+    Gap(i64, i64),
+}
+
+impl App {
+    /// The lyrics, drawn like the web player: big bold lines, the line being sung lit word by word (each syllable
+    /// fills as it is sung), the others dimmed and blurred by distance, three dots in the silent stretches.
+    fn lyrics_body(&mut self, body: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        let now_ms = self.now.as_ref().map_or(0, |n| n.live_pos());
+        let playing = self.now.as_ref().is_some_and(|n| n.playing);
+        if self.lyrics.is_empty() {
+            let msg = match (self.now.is_some(), self.lyrics_state) {
+                (false, _) => "Nothing is playing",
+                (_, 1) => "Loading lyrics…",
+                _ => "No lyrics for this song",
+            };
+            return body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(msg));
+        }
+        let synced = self.lyrics[0].start >= 0;
+        // The rows, with a dots row wherever the song is quiet for a few seconds.
+        let mut rows: Vec<LyricRow> = Vec::new();
+        let mut reached = 0_i64;
+        for (i, l) in self.lyrics.iter().enumerate() {
+            if synced && l.start - reached >= 3500 {
+                rows.push(LyricRow::Gap(reached, l.start));
+            }
+            rows.push(LyricRow::Line(i));
+            reached = reached.max(l.end);
+        }
+        // The line being sung: the last one that has started.
+        let cur_line = if synced { self.lyrics.iter().rposition(|l| l.start <= now_ms) } else { None };
+        let cur_row = rows
+            .iter()
+            .position(|r| match r {
+                LyricRow::Line(i) => Some(*i) == cur_line && now_ms <= self.lyrics[*i].end + 600,
+                LyricRow::Gap(a, b) => now_ms >= *a && now_ms < *b,
+            })
+            .or_else(|| rows.iter().position(|r| matches!(r, LyricRow::Line(i) if Some(*i) == cur_line)));
+
+        // Glide so that the current row sits near the top, like the web player.
+        if let Some(cr) = cur_row {
+            if let (Some(rb), true) = (self.lyric_scroll.bounds_for_item(cr), playing || self.lyric_cur != cr) {
+                let view = self.lyric_scroll.bounds();
+                let delta = f32::from(rb.origin.y) - f32::from(view.origin.y) - 0.18 * f32::from(view.size.height);
+                if delta.abs() > 0.5 {
+                    let mut off = self.lyric_scroll.offset();
+                    off.y = px((f32::from(off.y) - delta * 0.14).min(0.));
+                    self.lyric_scroll.set_offset(off);
+                }
+            }
+            self.lyric_cur = cr;
+        }
+
+        let t = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0., |d| d.as_secs_f32());
+        let mut body = body.track_scroll(&self.lyric_scroll).pt(px(8.)).pb(px(220.));
+        for (ri, row) in rows.iter().enumerate() {
+            match row {
+                LyricRow::Gap(a, b) => {
+                    let (a, b) = (*a, *b);
+                    let inside = now_ms >= a && now_ms < b;
+                    // Opens over the first half second, closes over the last, so the list makes room smoothly.
+                    let open = if inside {
+                        (((now_ms - a) as f32 / 500.).min((b - now_ms) as f32 / 500.)).clamp(0., 1.)
+                    } else {
+                        0.
+                    };
+                    let q = if inside { (now_ms - a) as f32 / (b - a).max(1) as f32 } else { 0. };
+                    let breath = 1. + 0.18 * (t * 2.6).sin();
+                    let mut dots = div().flex().items_center().gap(px(7.)).h(px(44. * open)).overflow_hidden();
+                    if open > 0. {
+                        for k in 0..3 {
+                            let fill = (q * 3. - k as f32).clamp(0., 1.);
+                            dots = dots.child(
+                                div()
+                                    .size(px(9. * breath * (0.7 + 0.3 * open)))
+                                    .rounded_full()
+                                    .bg(white((0.28 + 0.62 * fill) * open)),
+                            );
+                        }
+                    }
+                    body = body.child(div().id(("lyric-gap", ri)).child(dots));
+                }
+                LyricRow::Line(li) => {
+                    let li = *li;
+                    let line = self.lyrics[li].clone();
+                    let active = synced && Some(li) == cur_line && now_ms <= line.end + 600;
+                    let dist = cur_row.map_or(0, |c| (ri as i32 - c as i32).unsigned_abs() as usize);
+                    let mut el = div()
+                        .id(("lyric", ri))
+                        .w_full()
+                        .py(px(if active { 12. } else { 9. }))
+                        .flex()
+                        .flex_col()
+                        .cursor_pointer();
+                    if line.right {
+                        // A second singer takes the right 60%, as on the web.
+                        el = el.w(relative(0.6)).ml_auto();
+                    }
+                    if line.right {
+                        el = el.items_end();
+                    }
+                    let main = lyric_words(&line.words, now_ms, synced, active, 22., line.right);
+                    el = el.child(main);
+                    if !line.bg.is_empty() {
+                        el = el.child(div().pt(px(2.)).child(lyric_words(&line.bg, now_ms, synced, active, 16., line.right)));
+                    }
+                    let start = line.start;
+                    let el = el.on_click(cx.listener(move |app, _, _, cx| {
+                        if start >= 0 {
+                            app.seek_to(start, cx);
+                        }
+                    }));
+                    // Inactive lines fade and blur with their distance from the line being sung.
+                    let wrapped = if !synced || active {
+                        div().child(el)
+                    } else if dist <= 6 {
+                        div().opacity(0.55).child(div().blur(px(2.)).child(el))
+                    } else {
+                        div().opacity(0.25).child(el)
+                    };
+                    body = body.child(wrapped);
+                }
+            }
+        }
+        body
+    }
+}
+
+/// The words of a line. While the line is sung each syllable is lit as far as the song has got through it.
+fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: bool, size: f32, right: bool) -> Div {
+    let mut line = div().flex().flex_row().flex_wrap().gap_x(px(size * 0.26));
+    if right {
+        line = line.justify_end();
+    }
+    let lit = |a: f32| white(a);
+    for word in words {
+        let mut w = div().flex().flex_row().flex_none();
+        for syl in word {
+            let text = |c: Rgba| {
+                div()
+                    .text_size(px(size))
+                    .font_weight(FontWeight::BOLD)
+                    .line_height(px(size * 1.25))
+                    .text_color(c)
+                    .whitespace_nowrap()
+                    .child(syl.text.clone())
+            };
+            let p = if !synced {
+                1.
+            } else if !active {
+                0.
+            } else if syl.end <= syl.start {
+                if now_ms >= syl.start { 1. } else { 0. }
+            } else {
+                ((now_ms - syl.start) as f32 / (syl.end - syl.start) as f32).clamp(0., 1.)
+            };
+            let base = if synced && active { lit(0.38) } else if synced { lit(0.9) } else { lit(0.92) };
+            let lift = if synced && active { -2. * (p * 3.).min(1.) } else { 0. };
+            let mut cell = div().relative().flex_none().top(px(lift)).child(text(base));
+            if synced && active && p > 0. && p < 1. {
+                // The soft leading edge of the sweep.
+                cell = cell.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(relative((p + 0.22).min(1.)))
+                        .overflow_hidden()
+                        .child(text(lit(0.66))),
+                );
+            }
+            if synced && active && p > 0. {
+                // The lit copy, clipped to how much of the syllable has been sung.
+                cell = cell.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .h_full()
+                        .w(relative(p))
+                        .overflow_hidden()
+                        .child(text(lit(1.))),
+                );
+            }
+            w = w.child(cell);
+        }
+        line = line.child(w);
+    }
+    line
 }

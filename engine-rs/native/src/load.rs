@@ -911,57 +911,201 @@ pub fn tokens() -> Option<(String, String)> {
     (!dev.is_empty()).then_some((dev, user.token))
 }
 
-/// The synced lyrics of a catalog song as (start in ms, line); unsynced lyrics come with start -1. Empty when there are none.
-pub fn lyrics(id: &str) -> Vec<(i64, String)> {
+/// One timed piece of a word (a syllable, or the whole word when Apple times words only).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Syllable {
+    pub start: i64,
+    pub end: i64,
+    pub text: String,
+}
+
+/// A word: syllables written with no space between them.
+pub type Word = Vec<Syllable>;
+
+/// One lyric line. `start` is -1 for lyrics that carry no timing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LyricLine {
+    pub start: i64,
+    pub end: i64,
+    pub words: Vec<Word>,
+    /// Background vocals, sung under or over the main line.
+    pub bg: Vec<Word>,
+    /// A second singer: drawn right-aligned.
+    pub right: bool,
+}
+
+/// The lyrics of a catalog song: word- or syllable-timed when Apple has them, else line-timed, else plain.
+pub fn lyrics(id: &str) -> Vec<LyricLine> {
     let Some((dev, user)) = tokens() else { return Vec::new() };
-    let path = format!("/v1/catalog/{}/songs/{id}/lyrics", storefront());
-    let Ok(body) = Api::default().get_raw(&Context::background(), &path, &[], &dev, &user) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_slice::<Value>(&body) else { return Vec::new() };
-    v["data"][0]["attributes"]["ttml"].as_str().map(parse_ttml).unwrap_or_default()
+    let api = Api::default();
+    for kind in ["syllable-lyrics", "lyrics"] {
+        let path = format!("/v1/catalog/{}/songs/{id}/{kind}", storefront());
+        let Ok(body) = api.get_raw(&Context::background(), &path, &[], &dev, &user) else { continue };
+        let Ok(v) = serde_json::from_slice::<Value>(&body) else { continue };
+        let lines = v["data"][0]["attributes"]["ttml"].as_str().map(parse_ttml).unwrap_or_default();
+        if !lines.is_empty() {
+            return lines;
+        }
+    }
+    Vec::new()
 }
 
 /// "1:02.500", "12.5" or "1:02:03.0" in ms.
 fn ttml_time(t: &str) -> Option<i64> {
     let mut secs = 0.0_f64;
-    for part in t.trim_end_matches('s').split(':') {
+    for part in t.trim().trim_end_matches('s').split(':') {
         secs = secs * 60. + part.parse::<f64>().ok()?;
     }
     Some((secs * 1000.) as i64)
 }
 
-fn parse_ttml(x: &str) -> Vec<(i64, String)> {
-    let mut out = Vec::new();
-    for chunk in x.split("<p ").skip(1) {
-        let Some((attrs, rest)) = chunk.split_once('>') else { continue };
-        let body = rest.split("</p>").next().unwrap_or("");
-        let start = attrs
-            .split("begin=\"")
-            .nth(1)
-            .and_then(|a| a.split('"').next())
-            .and_then(ttml_time)
-            .unwrap_or(-1);
-        let mut text = String::new();
-        let mut in_tag = false;
-        for c in body.chars() {
-            match c {
-                '<' => in_tag = true,
-                '>' => in_tag = false,
-                _ if !in_tag => text.push(c),
-                _ => {}
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let key = format!("{name}=\"");
+    let from = tag.find(&key)? + key.len();
+    tag[from..].split('"').next()
+}
+
+fn unescape(t: &str) -> String {
+    t.replace("&amp;", "&").replace("&apos;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+}
+
+pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Span {
+        Bg,
+        Timed,
+        Other,
+    }
+    let mut out: Vec<LyricLine> = Vec::new();
+    let mut line: Option<LyricLine> = None;
+    let mut stack: Vec<Span> = Vec::new();
+    let mut agent_first: Option<String> = None;
+    // The word being built, and whether it belongs to the background vocals.
+    let mut word: Word = Vec::new();
+    let mut cur: Option<Syllable> = None;
+    let mut plain = String::new();
+    let flush = |line: &mut Option<LyricLine>, word: &mut Word, bg: bool| {
+        if word.is_empty() {
+            return;
+        }
+        if let Some(l) = line.as_mut() {
+            if bg { l.bg.push(std::mem::take(word)) } else { l.words.push(std::mem::take(word)) }
+        } else {
+            word.clear();
+        }
+    };
+    let mut rest = x;
+    while !rest.is_empty() {
+        let Some(lt) = rest.find('<') else { break };
+        let text = &rest[..lt];
+        let after = &rest[lt..];
+        let Some(gt) = after.find('>') else { break };
+        let tag = &after[1..gt];
+        rest = &after[gt + 1..];
+        // Text before this tag.
+        if !text.is_empty() && line.is_some() {
+            let t = unescape(text);
+            let in_bg = stack.contains(&Span::Bg);
+            if let Some(s) = cur.as_mut() {
+                s.text.push_str(&t);
+            } else if t.chars().all(char::is_whitespace) {
+                // A space between spans ends the word.
+                flush(&mut line, &mut word, in_bg);
+            } else {
+                plain.push_str(&t);
             }
         }
-        let text = text
-            .replace("&amp;", "&")
-            .replace("&apos;", "'")
-            .replace("&quot;", "\"")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">");
-        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !text.is_empty() {
-            out.push((start, text));
+        if tag.starts_with('/') {
+            let name = tag[1..].trim();
+            if name == "span" {
+                match stack.pop() {
+                    Some(Span::Timed) => {
+                        if let Some(mut s) = cur.take() {
+                            // A syllable's own trailing space ends the word too.
+                            let ends = s.text.ends_with(char::is_whitespace);
+                            s.text = s.text.trim().to_owned();
+                            if !s.text.is_empty() {
+                                word.push(s);
+                            }
+                            if ends {
+                                flush(&mut line, &mut word, stack.contains(&Span::Bg));
+                            }
+                        }
+                    }
+                    Some(Span::Bg) => flush(&mut line, &mut word, true),
+                    _ => {}
+                }
+            } else if name == "p" {
+                let bg = stack.contains(&Span::Bg);
+                flush(&mut line, &mut word, bg);
+                if let Some(mut l) = line.take() {
+                    let t = plain.trim();
+                    if l.words.is_empty() && !t.is_empty() {
+                        for w in t.split_whitespace() {
+                            l.words.push(vec![Syllable { start: l.start, end: l.end, text: w.to_owned() }]);
+                        }
+                    }
+                    plain.clear();
+                    if !l.words.is_empty() {
+                        out.push(l);
+                    }
+                }
+                stack.clear();
+            }
+            continue;
+        }
+        let name = tag.split_whitespace().next().unwrap_or("");
+        let selfclose = tag.ends_with('/');
+        if name == "p" {
+            let start = attr(tag, "begin").and_then(ttml_time).unwrap_or(-1);
+            let end = attr(tag, "end").and_then(ttml_time).unwrap_or(start);
+            let agent = attr(tag, "ttm:agent").map(str::to_owned);
+            if agent_first.is_none() {
+                agent_first.clone_from(&agent);
+            }
+            let right = agent.is_some() && agent != agent_first;
+            line = Some(LyricLine { start, end, right, ..Default::default() });
+            plain.clear();
+            word.clear();
+            cur = None;
+            stack.clear();
+        } else if name == "span" && line.is_some() && !selfclose {
+            if attr(tag, "ttm:role") == Some("x-bg") {
+                stack.push(Span::Bg);
+            } else if let Some(b) = attr(tag, "begin").and_then(ttml_time) {
+                let e = attr(tag, "end").and_then(ttml_time).unwrap_or(b);
+                cur = Some(Syllable { start: b, end: e, text: String::new() });
+                stack.push(Span::Timed);
+            } else {
+                stack.push(Span::Other);
+            }
         }
     }
     out
+}
+
+#[cfg(test)]
+mod ttml_tests {
+    use super::*;
+
+    #[test]
+    fn words_syllables_and_background() {
+        let x = r#"<tt><body><div><p begin="1.0" end="4.0" ttm:agent="v1"><span begin="1.0" end="1.5">Hel</span><span begin="1.5" end="2.0">lo</span> <span begin="2.0" end="3.0">world</span> <span ttm:role="x-bg"><span begin="3.0" end="4.0">(yeah)</span></span></p><p begin="5.0" end="6.0" ttm:agent="v2"><span begin="5.0" end="6.0">Hi</span></p></div></body></tt>"#;
+        let l = parse_ttml(x);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].words.len(), 2);
+        assert_eq!(l[0].words[0].len(), 2);
+        assert_eq!(l[0].words[0][1].text, "lo");
+        assert_eq!(l[0].bg.len(), 1);
+        assert!(!l[0].right && l[1].right);
+        assert_eq!(l[1].start, 5000);
+    }
+
+    #[test]
+    fn line_timed_and_plain() {
+        let l = parse_ttml(r#"<tt><body><div><p begin="0:12.500" end="0:15.0">One two</p><p>Plain</p></div></body></tt>"#);
+        assert_eq!(l[0].start, 12500);
+        assert_eq!(l[0].words.len(), 2);
+        assert_eq!(l[1].start, -1);
+    }
 }

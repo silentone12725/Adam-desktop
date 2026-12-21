@@ -108,7 +108,7 @@ pub struct App {
     vol_bar: gpui::Bounds<gpui::Pixels>,
     /// The right-hand panel: 0 closed, 1 Up next, 2 Lyrics.
     panel: u8,
-    lyrics: Vec<(i64, String)>,
+    lyrics: Vec<load::LyricLine>,
     /// 0 nothing asked, 1 loading, 2 done.
     lyrics_state: u8,
     lyric_scroll: gpui::ScrollHandle,
@@ -139,10 +139,24 @@ struct Now {
     art: Option<std::path::PathBuf>,
     playing: bool,
     pos_ms: i64,
+    /// When `pos_ms` was read, so the position can be carried forward between engine polls.
+    pos_at: std::time::Instant,
     len_ms: i64,
     /// Waiting for the engine to open the track (the first one also starts the engine).
     loading: bool,
     error: Option<String>,
+}
+
+impl Now {
+    /// The playback position now: the last engine reading carried forward while playing.
+    fn live_pos(&self) -> i64 {
+        if self.playing {
+            let p = self.pos_ms + self.pos_at.elapsed().as_millis() as i64;
+            if self.len_ms > 0 { p.min(self.len_ms) } else { p }
+        } else {
+            self.pos_ms
+        }
+    }
 }
 
 /// The catalog song id to play for `item`: its own, or for an album or playlist the first track's.
@@ -882,6 +896,7 @@ impl App {
                 return;
             }
             n.pos_ms = pos_ms;
+            n.pos_at = std::time::Instant::now();
             cx.notify();
             cx.background_executor().spawn(async move { crate::engine::seek(pos_ms) }).detach();
         }
@@ -926,6 +941,7 @@ impl App {
             art,
             playing: false,
             pos_ms: 0,
+            pos_at: std::time::Instant::now(),
             len_ms: item.duration_ms.unwrap_or(0),
             loading: true,
             error: None,
@@ -994,6 +1010,7 @@ impl App {
                         }
                         if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
                             n.pos_ms = c.pos_ms;
+                            n.pos_at = std::time::Instant::now();
                             if c.len_ms > 0 {
                                 n.len_ms = c.len_ms;
                             }
@@ -1184,6 +1201,8 @@ impl App {
         if n.loading {
             return;
         }
+        n.pos_ms = n.live_pos();
+        n.pos_at = std::time::Instant::now();
         n.playing = !n.playing;
         let playing = n.playing;
         cx.notify();
