@@ -1486,9 +1486,8 @@ impl App {
             .track_scroll(&self.page_scroll)
             .on_scroll_wheel(cx.listener(|app, e: &gpui::ScrollWheelEvent, window, cx| {
                 let d = e.delta.pixel_delta(window.line_height());
-                let (dx, dy) = (f32::from(d.x), f32::from(d.y));
-                if dy.abs() > dx.abs() {
-                    app.glide(dy, cx);
+                if f32::from(d.y).abs() > f32::from(d.x).abs() {
+                    app.wheel(e, window, cx);
                 }
             }))
             .flex()

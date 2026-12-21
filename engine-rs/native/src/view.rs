@@ -2,6 +2,7 @@
 //! Sizes, colours and spacing are read from the running web app (see `SHELL.md`).
 
 use crate::theme::*;
+use gpui::px as px_raw;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -87,6 +88,9 @@ pub struct App {
     page_scroll: gpui::ScrollHandle,
     scroll_vel: f32,
     gliding: bool,
+    scroll_target: Option<f32>,
+    last_wheel: std::time::Instant,
+    notch_run: u32,
     /// The sign-in screen, while it is open.
     signin: Option<SignIn>,
     signin_gen: usize,
@@ -176,6 +180,9 @@ impl App {
             page_scroll: gpui::ScrollHandle::new(),
             scroll_vel: 0.,
             gliding: false,
+            scroll_target: None,
+            last_wheel: std::time::Instant::now(),
+            notch_run: 0,
             signin: None,
             signin_gen: 0,
             acct_menu: false,
@@ -785,40 +792,81 @@ impl App {
         .detach();
     }
 
-    /// Adds the wheel's push to the glide and keeps it running: it fades by a thirtieth a frame, so a flick coasts
-    /// about a second and a single notch only a little.
-    fn glide(&mut self, push: f32, cx: &mut Context<Self>) {
-        self.scroll_vel = (self.scroll_vel + push * 0.17).clamp(-40., 40.);
+    /// One wheel event. A trackpad (exact pixels) moves the page 1:1 at once and, when the fingers lift, coasts on the
+    /// speed they had. A mouse wheel (lines) sets a target the page eases toward, so a notch is a short smooth slide;
+    /// notches that follow quickly push further each time (up to 2.5x), so a long spin covers a long page.
+    fn wheel(&mut self, e: &gpui::ScrollWheelEvent, window: &Window, cx: &mut Context<Self>) {
+        let now = std::time::Instant::now();
+        let max = self.page_scroll.max_offset().y;
+        let off = self.page_scroll.offset();
+        match e.delta {
+            gpui::ScrollDelta::Pixels(p) => {
+                let dy = f32::from(p.y);
+                self.scroll_target = None;
+                let y = (off.y + px_raw(dy)).clamp(-max, px_raw(0.));
+                self.page_scroll.set_offset(gpui::point(off.x, y));
+                // Speed in px per 60th of a second, smoothed over the last few events.
+                let dt = (now - self.last_wheel).as_secs_f32().clamp(0.004, 0.1);
+                self.scroll_vel = self.scroll_vel * 0.4 + (dy / (dt * 60.)) * 0.6;
+                cx.notify();
+            }
+            gpui::ScrollDelta::Lines(l) => {
+                let _ = window;
+                self.scroll_vel = 0.;
+                let gap = (now - self.last_wheel).as_secs_f32();
+                self.notch_run = if gap < 0.15 { (self.notch_run + 1).min(6) } else { 0 };
+                let boost = 1. + self.notch_run as f32 * 0.3;
+                let from = self.scroll_target.unwrap_or_else(|| f32::from(off.y));
+                let to = (from + l.y * 64. * boost).clamp(-f32::from(max), 0.);
+                self.scroll_target = Some(to);
+            }
+        }
+        self.last_wheel = now;
         if self.gliding {
             return;
         }
         self.gliding = true;
         cx.spawn(async move |this, cx| {
-            // Motion follows the clock, not the tick count, so a late tick moves further instead of stuttering.
             let mut last = std::time::Instant::now();
             loop {
                 cx.background_executor().timer(Duration::from_millis(8)).await;
                 let now = std::time::Instant::now();
-                let frames = (now - last).as_secs_f32() * 60.;
+                let dt = (now - last).as_secs_f32();
                 last = now;
                 let go = this
                     .update(cx, |app, cx| {
-                        let frames = frames.clamp(0.25, 4.);
-                        app.scroll_vel *= 0.97_f32.powf(frames);
-                        if app.scroll_vel.abs() < 0.25 {
-                            app.scroll_vel = 0.;
-                            app.gliding = false;
-                            return false;
-                        }
                         let off = app.page_scroll.offset();
-                        let max = app.page_scroll.max_offset().y;
-                        let y = (off.y + px(app.scroll_vel * frames)).clamp(-max, px(0.));
-                        if y == off.y {
+                        let max = f32::from(app.page_scroll.max_offset().y);
+                        let cur = f32::from(off.y);
+                        let held = (now - app.last_wheel).as_secs_f32() < 0.05;
+                        let next = if let Some(t) = app.scroll_target {
+                            // Ease toward the target: closes ~70% of the gap every 90 ms.
+                            let n = cur + (t - cur) * (1. - (-dt / 0.075).exp());
+                            if (t - n).abs() < 0.5 {
+                                app.scroll_target = None;
+                                t
+                            } else {
+                                n
+                            }
+                        } else if held {
+                            cur
+                        } else if app.scroll_vel.abs() > 0.3 {
+                            // Fingers are up: coast, fading by 4% a frame.
+                            let frames = (dt * 60.).clamp(0.25, 4.);
+                            app.scroll_vel *= 0.96_f32.powf(frames);
+                            cur + app.scroll_vel * frames
+                        } else {
+                            app.scroll_vel = 0.;
+                            app.gliding = false;
+                            return false;
+                        };
+                        let y = next.clamp(-max, 0.);
+                        if (y - cur).abs() < 0.01 && !held && app.scroll_target.is_none() {
                             app.scroll_vel = 0.;
                             app.gliding = false;
                             return false;
                         }
-                        app.page_scroll.set_offset(gpui::point(off.x, y));
+                        app.page_scroll.set_offset(gpui::point(off.x, px_raw(y)));
                         cx.notify();
                         true
                     })
