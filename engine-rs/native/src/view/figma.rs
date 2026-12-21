@@ -1591,6 +1591,40 @@ impl App {
         } else {
             self.top_bar(main_w, cx)
         };
+        let top = div().w_full().flex_none().pr(px(52.)).child(top);
+        let initial = self
+            .account
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_default();
+        let circle = div()
+            .id("acct")
+            .absolute()
+            .top(px(15.))
+            .right(px(14.))
+            .size(px(32.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(if self.signed_in { white(0.22) } else { white(0.12) })
+            .border_1()
+            .border_color(white(0.18))
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgba(0xffffffee))
+            .cursor_pointer()
+            .hover(|s| s.bg(white(0.3)))
+            .child(if self.signed_in && !initial.is_empty() {
+                div().child(initial)
+            } else {
+                div().child(icon("artists", 16., white(0.8)))
+            })
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.acct_menu = !app.acct_menu;
+                cx.notify();
+            }));
         let main = div()
             .relative()
             .flex_1()
@@ -1600,7 +1634,8 @@ impl App {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
-            .child(self.glass_player(main_w, cx));
+            .child(self.glass_player(main_w, cx))
+            .child(circle);
         let mut root = div()
             .flex()
             .flex_row()
@@ -1623,6 +1658,11 @@ impl App {
         let root = match self.menu_layer(cx) {
             Some(m) => root.child(m),
             None => root,
+        };
+        let root = if self.acct_menu {
+            root.child(self.account_layer(cx))
+        } else {
+            root
         };
         match self.signin_layer(cx) {
             Some(l) => root.child(l),
@@ -1835,6 +1875,71 @@ impl App {
         )
     }
 
+    /// The account circle's popover: who is signed in, and Sign In / Sign Out.
+    fn account_layer(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let row = |id: &'static str, label: &'static str| {
+            div()
+                .id(id)
+                .h(px(30.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0x5c5c60)))
+                .child(label)
+        };
+        let mut card = div()
+            .absolute()
+            .top(px(52.))
+            .right(px(14.))
+            .w(px(210.))
+            .p(px(5.))
+            .flex()
+            .flex_col()
+            .rounded(px(10.))
+            .bg(rgba(0x242426f0))
+            .border_1()
+            .border_color(rgba(0xffffff26))
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(rgba(0xffffffee));
+        if self.signed_in {
+            card = card
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .text_color(white(0.6))
+                        .child(self.account.clone()),
+                )
+                .child(div().h(px(1.)).mx(px(8.)).my(px(3.)).bg(white(0.12)))
+                .child(row("acct-out", "Sign Out").on_click(cx.listener(|app, _, _, cx| {
+                    app.acct_menu = false;
+                    app.sign_out(cx);
+                })));
+        } else {
+            card = card.child(row("acct-in", "Sign In").on_click(cx.listener(|app, _, window, cx| {
+                app.acct_menu = false;
+                app.open_signin(window, cx);
+            })));
+        }
+        let card = card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        div()
+            .id("acct-away")
+            .absolute()
+            .size_full()
+            .occlude()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|app, _, _, cx| {
+                    app.acct_menu = false;
+                    cx.notify();
+                }),
+            )
+            .child(card)
+    }
+
     /// The nested "Add to Playlist" menu: New Playlist, Recents (3), then every playlist.
     fn playlist_menu(&self, flip: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut m = div()
@@ -2044,6 +2149,9 @@ impl App {
             );
         }
         list = list.child(idle("Download", Some("download"), 17, cx));
+        let list = list
+            .id("menu-card")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         Some(
             div()
                 .id("menu-away")
