@@ -150,6 +150,23 @@ struct Now {
 }
 
 impl Now {
+    /// Takes an engine reading without letting the clock step back. Readings lag a little behind the real position,
+    /// so jumping to each one would make the lyrics' fill rewind; instead the clock is nudged forward when the engine
+    /// is ahead, left alone when it is slightly behind, and only reset after a real jump (a seek, a stall).
+    fn sync_to(&mut self, reading: i64, playing: bool) {
+        let live = self.live_pos();
+        let was = self.playing;
+        let next = if !playing || !was || (reading - live).abs() > 900 {
+            reading
+        } else if reading > live {
+            live + (reading - live) / 4
+        } else {
+            live
+        };
+        self.pos_ms = next;
+        self.pos_at = std::time::Instant::now();
+    }
+
     /// The playback position now: the last engine reading carried forward while playing.
     fn live_pos(&self) -> i64 {
         if self.playing {
@@ -1012,8 +1029,7 @@ impl App {
                             return false;
                         }
                         if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
-                            n.pos_ms = c.pos_ms;
-                            n.pos_at = std::time::Instant::now();
+                            n.sync_to(c.pos_ms, c.playing);
                             if c.len_ms > 0 {
                                 n.len_ms = c.len_ms;
                             }

@@ -179,3 +179,24 @@ fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
     }
 }
 
+
+#[test]
+fn the_playback_clock_never_steps_back_on_a_lagging_reading() {
+    let mut n = super::Now {
+        id: "1".into(),
+        name: String::new(),
+        subtitle: String::new(),
+        art: None,
+        playing: true,
+        pos_ms: 10_000,
+        pos_at: std::time::Instant::now() - std::time::Duration::from_millis(500),
+        len_ms: 60_000,
+        loading: false,
+        error: None,
+    };
+    let before = n.live_pos();
+    n.sync_to(10_250, true); // the engine reads 250 ms behind our clock
+    assert!(n.live_pos() >= before, "{} < {before}", n.live_pos());
+    n.sync_to(30_000, true); // a seek: adopted at once
+    assert!((n.live_pos() - 30_000).abs() < 50);
+}
