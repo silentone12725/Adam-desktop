@@ -96,6 +96,8 @@ pub struct App {
     sort_menu: bool,
     /// A short message shown over the window, and a counter so an old timer does not clear a newer one.
     toast: Option<String>,
+    /// Favourite changes made here, over what the page loaded (song id -> favourite).
+    loved: std::collections::HashMap<String, bool>,
     toast_gen: usize,
     last_wheel: std::time::Instant,
     notch_run: u32,
@@ -194,6 +196,7 @@ impl App {
             songs_sort: (0, true),
             sort_menu: false,
             toast: None,
+            loved: Default::default(),
             toast_gen: 0,
             last_wheel: std::time::Instant::now(),
             notch_run: 0,
@@ -305,6 +308,7 @@ impl App {
                 cur = Arc::new(Loaded {
                     page: cur.page.clone(),
                     art,
+                    loved: cur.loved.clone(),
                 });
                 let next = cur.clone();
                 let src = source.clone();
@@ -807,6 +811,23 @@ impl App {
     }
 
     /// Shows `text` for a moment.
+    /// Toggles a library song's favourite star; undone with a note if Apple refuses.
+    pub(super) fn toggle_love(&mut self, id: String, now: bool, cx: &mut Context<Self>) {
+        self.loved.insert(id.clone(), now);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let key = id.clone();
+            let ok = cx.background_executor().spawn(async move { load::set_loved(&id, now) }).await;
+            if !ok {
+                let _ = this.update(cx, |app, cx| {
+                    app.loved.insert(key, !now);
+                    app.show_toast("Could not change the favourite".into(), cx);
+                });
+            }
+        })
+        .detach();
+    }
+
     fn show_toast(&mut self, text: String, cx: &mut Context<Self>) {
         self.toast = Some(text);
         self.toast_gen += 1;

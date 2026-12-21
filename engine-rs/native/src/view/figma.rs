@@ -504,7 +504,7 @@ pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Ve
 
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
-const ACTIONS_W: f32 = 85.;
+const ACTIONS_W: f32 = 50.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
 
@@ -555,11 +555,11 @@ fn table_head(c: Cols) -> Div {
             row = row.child(cell_w(w).pr(px(8.)).child(name));
         }
     }
-    row.child(div().w(px(ACTIONS_W)).flex_none())
+    row.child(div().flex_1().min_w(px(ACTIONS_W)))
 }
 
 /// A song as a table row: cover and title, time, artist, album, genre, year, then download / star / dots.
-fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
+fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(34.))
         .flex_none()
@@ -612,17 +612,29 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
             row = row.child(cell(w, t.unwrap_or_default()));
         }
     }
+    let id = item.id.clone();
+    let star = div()
+        .id(SharedString::from(format!("star-{}", item.id)))
+        .cursor_pointer()
+        .child(icon(
+            if loved { "star_fill" } else { "star" },
+            17.,
+            if loved { rgb(0xfc3c44).into() } else { white(0.6) },
+        ))
+        .on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            app.toggle_love(id.clone(), !loved, cx);
+        }));
     row.child(
         div()
-            .w(px(ACTIONS_W))
-            .flex_none()
+            .flex_1()
+            .min_w(px(ACTIONS_W))
             .flex()
             .items_center()
+            .justify_end()
             .gap(px(14.))
-            .pl(px(10.))
             .child(icon("download", 15., white(0.6)))
-            .child(icon("star", 17., white(0.6)))
-            .child(icon("dots", 15., white(0.6))),
+            .child(star),
     )
 }
 
@@ -1737,7 +1749,7 @@ impl App {
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
                         for (n, i) in songs_view(&t.items, &self.songs_q, self.songs_sort).into_iter().enumerate() {
-                            list = list.child(play_on(menu_on(table_row(&l, i, n % 2 == 0, cols), i, cx), i, n, cx));
+                            list = list.child(play_on(menu_on(table_row(&l, i, n % 2 == 0, cols, self.loved.get(&i.id).copied().unwrap_or_else(|| l.loved.contains(&i.id)), cx), i, cx), i, n, cx));
                         }
                     }
                     page = page.child(list.with_animation(
@@ -2879,7 +2891,7 @@ impl App {
                 list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
                     list = list.child(play_on(
-                        menu_on(table_row(l, i, n % 2 == 0, cols), i, cx),
+                        menu_on(table_row(l, i, n % 2 == 0, cols, self.loved.get(&i.id).copied().unwrap_or_else(|| l.loved.contains(&i.id)), cx), i, cx),
                         i,
                         n + 5000,
                         cx,
