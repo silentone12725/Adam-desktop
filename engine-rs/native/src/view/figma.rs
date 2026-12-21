@@ -3,6 +3,7 @@
 //! glass player pill. Sizes, colours and type come from the file's design context; data is the same pages the
 //! classic layout draws.
 
+use super::Step;
 use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
@@ -1119,7 +1120,43 @@ impl App {
                 ));
             }
         }
-        glass(18.).w(px(197.)).h_full().child(list)
+        let account = if self.signed_in {
+            div()
+                .id("f-signout")
+                .mt(px(14.))
+                .mx(px(6.))
+                .h(px(30.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(6.))
+                .text_size(px(13.))
+                .text_color(white(0.6))
+                .cursor_pointer()
+                .hover(|s| s.bg(white(0.08)))
+                .child("Sign Out")
+                .on_click(cx.listener(|app, _, _, cx| app.sign_out(cx)))
+        } else {
+            div()
+                .id("f-signin")
+                .mt(px(14.))
+                .mx(px(6.))
+                .h(px(34.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .bg(white(0.12))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rgba(0xffffffee))
+                .cursor_pointer()
+                .hover(|s| s.bg(white(0.18)))
+                .child("Sign In")
+                .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
+        };
+        glass(18.).w(px(197.)).h_full().child(list.child(account))
     }
 
     fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
@@ -1583,8 +1620,12 @@ impl App {
             );
         }
         let root = root.relative().child(main);
-        match self.menu_layer(cx) {
+        let root = match self.menu_layer(cx) {
             Some(m) => root.child(m),
+            None => root,
+        };
+        match self.signin_layer(cx) {
+            Some(l) => root.child(l),
             None => root,
         }
     }
@@ -1612,6 +1653,188 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
 }
 
 impl App {
+    /// The sign-in card over a dimmed window.
+    fn signin_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let s = self.signin.as_ref()?;
+        let field =
+            |id: &'static str, label: &'static str, value: String, active: bool, n: usize, cx: &mut Context<Self>| {
+                let shown = if value.is_empty() && !active {
+                    label.to_owned()
+                } else {
+                    value
+                };
+                div()
+                    .id(id)
+                    .h(px(38.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
+                    .rounded(px(8.))
+                    .bg(white(0.08))
+                    .border_1()
+                    .border_color(if active { white(0.5) } else { white(0.12) })
+                    .text_size(px(14.))
+                    .text_color(if shown == label { white(0.45) } else { rgba(0xffffffee) })
+                    .cursor_text()
+                    .truncate()
+                    .child(if active { format!("{shown}\u{2502}") } else { shown })
+                    .on_click(cx.listener(move |app, _, window, cx| {
+                        if let Some(s) = app.signin.as_mut() {
+                            s.field = n;
+                        }
+                        window.focus(&app.focus, cx);
+                        cx.notify();
+                    }))
+            };
+        let mut card = glass(18.)
+            .w(px(360.))
+            .p(px(24.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .bg(rgba(0x262628f5))
+            .child(
+                div()
+                    .text_size(px(20.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(0xffffff))
+                    .child(if s.step == Step::Code {
+                        "Verification code"
+                    } else {
+                        "Sign in to Apple Music"
+                    }),
+            );
+        if !s.message.is_empty() {
+            card = card.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(if s.step == Step::Form {
+                        rgb(0xff8a80)
+                    } else {
+                        white(0.6)
+                    })
+                    .child(s.message.clone()),
+            );
+        }
+        match s.step {
+            Step::Code => {
+                card = card.child(field("si-code", "6-digit code", s.code.clone(), true, 2, cx));
+            }
+            _ => {
+                let editable = s.step == Step::Form;
+                card = card
+                    .child(field(
+                        "si-mail",
+                        "Apple ID",
+                        s.email.clone(),
+                        editable && s.field == 0,
+                        0,
+                        cx,
+                    ))
+                    .child(field(
+                        "si-pass",
+                        "Password",
+                        "\u{2022}".repeat(s.password.chars().count()),
+                        editable && s.field == 1,
+                        1,
+                        cx,
+                    ));
+            }
+        }
+        let working = s.step == Step::Working;
+        let button = |id: &'static str, label: &'static str, primary: bool| {
+            div()
+                .id(id)
+                .h(px(34.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .bg(if primary { white(0.9) } else { white(0.1) })
+                .text_color(if primary { rgb(0x111111) } else { rgba(0xffffffe6) })
+                .child(label)
+        };
+        card = card.child(
+            div()
+                .flex()
+                .justify_end()
+                .gap(px(8.))
+                .pt(px(4.))
+                .child(button("si-cancel", "Cancel", false).on_click(cx.listener(|app, _, _, cx| app.close_signin(cx))))
+                .children((!working).then(|| {
+                    button("si-go", if s.step == Step::Code { "Verify" } else { "Sign In" }, true)
+                        .on_click(cx.listener(|app, _, _, cx| app.submit_signin(cx)))
+                })),
+        );
+        Some(
+            div()
+                .id("signin-away")
+                .absolute()
+                .size_full()
+                .occlude()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x000000b0))
+                .track_focus(&self.focus)
+                .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
+                .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                    let k = &ev.keystroke;
+                    let Some(s) = app.signin.as_mut() else { return };
+                    if s.step == Step::Working && k.key != "escape" {
+                        return;
+                    }
+                    match k.key.as_str() {
+                        "escape" => return app.close_signin(cx),
+                        "enter" => return app.submit_signin(cx),
+                        "tab" => s.field = 1 - s.field.min(1),
+                        "backspace" => {
+                            let f = if s.step == Step::Code {
+                                &mut s.code
+                            } else if s.field == 0 {
+                                &mut s.email
+                            } else {
+                                &mut s.password
+                            };
+                            f.pop();
+                        }
+                        "v" if k.modifiers.control || k.modifiers.platform => {
+                            if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                                let t = t.lines().next().unwrap_or("").trim().to_owned();
+                                let f = if s.step == Step::Code {
+                                    &mut s.code
+                                } else if s.field == 0 {
+                                    &mut s.email
+                                } else {
+                                    &mut s.password
+                                };
+                                f.push_str(&t);
+                            }
+                        }
+                        _ if !k.modifiers.control && !k.modifiers.platform => {
+                            if let Some(c) = &k.key_char {
+                                let f = if s.step == Step::Code {
+                                    &mut s.code
+                                } else if s.field == 0 {
+                                    &mut s.email
+                                } else {
+                                    &mut s.password
+                                };
+                                f.push_str(c);
+                            }
+                        }
+                        _ => {}
+                    }
+                    cx.notify();
+                }))
+                .child(card),
+        )
+    }
+
     /// The nested "Add to Playlist" menu: New Playlist, Recents (3), then every playlist.
     fn playlist_menu(&self, flip: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut m = div()
