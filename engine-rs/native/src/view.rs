@@ -1,8 +1,9 @@
 //! The window, laid out like the web player: a 260 px sidebar, the page, and the floating player bar.
 //! Sizes, colours and spacing are read from the running web app (see `SHELL.md`).
 
+use crate::theme::*;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
@@ -30,11 +31,11 @@ const FONT: &str = "SF Pro Text";
 const FONT_DISPLAY: &str = "SF Pro Display";
 
 fn text() -> Rgba {
-    rgba(0xffffffeb)
+    tok(LABEL)
 }
 
 fn muted() -> Rgba {
-    rgba(0xffffffa3)
+    tok(LABEL_2)
 }
 
 pub struct App {
@@ -623,9 +624,9 @@ impl App {
             .items_center()
             .gap(px(8.))
             .rounded_full()
-            .bg(rgba(0xffffff1c))
+            .bg(tok(FILL_HOVER))
             .border_1()
-            .border_color(if focused { rgb(ACCENT).into() } else { rgba(0xffffff4d) })
+            .border_color(if focused { rgb(ACCENT).into() } else { tok(LABEL_3) })
             .child(
                 svg()
                     .path("icons/search.svg")
@@ -942,7 +943,7 @@ impl App {
                 .cursor_pointer()
                 .text_size(px(13.))
                 .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                .text_color(if on { text() } else { rgba(0xffffff73) })
+                .text_color(if on { text() } else { tok(LABEL_3) })
                 .bg(if on { rgba(0xffffff33) } else { rgba(0x00000000) })
                 .child(label)
                 .on_click(cx.listener(move |app, _, _, cx| {
@@ -956,9 +957,9 @@ impl App {
             .items_center()
             .p(px(3.))
             .rounded_full()
-            .bg(rgba(0xffffff1c))
+            .bg(tok(FILL_HOVER))
             .border_1()
-            .border_color(rgba(0xffffff26))
+            .border_color(tok(SEPARATOR))
             .child(part("scope-cat", "Apple Music", !self.library_scope, false, cx));
         if self.signed_in {
             row = row.child(part("scope-lib", "Your Library", self.library_scope, true, cx));
@@ -1031,12 +1032,12 @@ impl App {
                     .flex()
                     .items_center()
                     .gap(px(12.))
-                    .rounded(px(6.))
+                    .rounded(px(R_CONTROL))
                     .border_1()
-                    .border_color(rgba(0xffffff26))
+                    .border_color(tok(SEPARATOR))
                     .bg(rgba(0xffffff0a))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgba(0xffffff14)))
+                    .hover(|s| s.bg(tok(FILL_ROW)))
                     .child(thumb)
                     .child(
                         div()
@@ -1093,9 +1094,9 @@ impl App {
                     .rounded_full()
                     .flex()
                     .items_center()
-                    .bg(rgba(0x262628e6))
+                    .bg(tok(MENU))
                     .border_1()
-                    .border_color(rgba(0xffffff1f))
+                    .border_color(tok(FILL_HOVER))
                     .child(
                         div()
                             .flex()
@@ -1112,8 +1113,8 @@ impl App {
                             .flex_1()
                             .h(px(56.))
                             .mx(px(16.))
-                            .rounded(px(6.))
-                            .bg(rgba(0xffffff0d)),
+                            .rounded(px(R_CONTROL))
+                            .bg(tok(FILL_ROW)),
                     )
                     .child(
                         div()
@@ -1211,7 +1212,7 @@ fn brick(loaded: &Loaded, item: &Item) -> Div {
         .flex_none()
         .w(px(274.))
         .h(px(155.))
-        .rounded(px(10.))
+        .rounded(px(R_GROUP))
         .overflow_hidden()
         .bg(rgb(colour));
     if let Some(path) = art(loaded, item, false) {
@@ -1267,7 +1268,7 @@ fn swoosh(loaded: &Loaded, item: &Item) -> Div {
             div()
                 .text_size(px(11.))
                 .line_height(px(14.))
-                .text_color(rgba(0xffffffd9))
+                .text_color(tok(LABEL))
                 .truncate()
                 .child(sub.clone()),
         );

@@ -4,6 +4,7 @@
 //! classic layout draws.
 
 use super::Step;
+use crate::theme::*;
 use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
@@ -30,7 +31,7 @@ fn glass(radius: f32) -> Div {
         .rounded(px(radius))
         .bg(rgba(0x30303099))
         .border_1()
-        .border_color(rgba(0xffffff1a))
+        .border_color(tok(SEPARATOR))
         .shadow_md()
 }
 
@@ -156,7 +157,7 @@ fn tile_sized(
     let mut words = div().flex().flex_col().w(px(w)).text_size(px(12.)).line_height(px(16.));
     words = words.child(
         div()
-            .text_color(rgba(0xffffffe6))
+            .text_color(tok(LABEL))
             .font_weight(FontWeight::MEDIUM)
             .truncate()
             .child(item.name.clone()),
@@ -272,7 +273,7 @@ fn genre_tile(loaded: &Loaded, item: &Item) -> Div {
     let mut cover = div()
         .size(px(160.))
         .flex_none()
-        .rounded(px(10.))
+        .rounded(px(R_GROUP))
         .overflow_hidden()
         .bg(rgb(colour));
     if let Some(path) = art(loaded, item, false) {
@@ -289,7 +290,7 @@ fn genre_tile(loaded: &Loaded, item: &Item) -> Div {
             div()
                 .text_size(px(14.))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgba(0xffffffb3))
+                .text_color(tok(LABEL_2))
                 .truncate()
                 .child(item.name.clone()),
         )
@@ -309,7 +310,7 @@ fn library_head(title: &str) -> Div {
                 .gap(px(4.))
                 .text_size(px(18.))
                 .font_weight(FontWeight::BOLD)
-                .text_color(rgba(0xffffffe6))
+                .text_color(tok(LABEL))
                 .child(title.to_owned())
                 .child(icon("chev", 14., white(0.5))),
         )
@@ -320,7 +321,7 @@ fn library_head(title: &str) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(rgba(0xffffff14))
+                .bg(tok(FILL_ROW))
                 .child(icon("chevdown", 11., white(0.6))),
         )
 }
@@ -344,8 +345,8 @@ fn library_song(loaded: &Loaded, item: &Item) -> Div {
         .flex()
         .items_center()
         .gap(px(8.))
-        .rounded(px(6.))
-        .hover(|s| s.bg(rgba(0xffffff0d)))
+        .rounded(px(R_CONTROL))
+        .hover(|s| s.bg(tok(FILL_ROW)))
         .child(thumb)
         .child(
             div()
@@ -357,7 +358,7 @@ fn library_song(loaded: &Loaded, item: &Item) -> Div {
                 .line_height(px(14.))
                 .child(
                     div()
-                        .text_color(rgba(0xffffffe6))
+                        .text_color(tok(LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .truncate()
                         .child(item.name.clone()),
@@ -390,13 +391,13 @@ fn action_pill(parts: &[(&'static str, Option<&'static str>)]) -> Div {
             .flex()
             .items_center()
             .gap(px(6.))
-            .child(icon(glyph, 14., rgba(0xffffffe6)));
+            .child(icon(glyph, 14., tok(LABEL)));
         if let Some(l) = label {
             b = b.child(
                 div()
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(0xffffffe6))
+                    .text_color(tok(LABEL))
                     .child(*l),
             );
         }
@@ -536,8 +537,8 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
         .flex()
         .items_center()
         .rounded(px(8.))
-        .bg(if shaded { rgba(0xffffff14) } else { rgba(0x00000000) })
-        .hover(|s| s.bg(rgba(0xffffff1f)))
+        .bg(if shaded { tok(FILL_ROW) } else { rgba(0x00000000) })
+        .hover(|s| s.bg(tok(FILL_HOVER)))
         .child(
             cell_w(c.title).flex().items_center().gap(px(10.)).child(thumb).child(
                 div()
@@ -546,7 +547,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
                     .pr(px(8.))
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(0xffffffe6))
+                    .text_color(tok(LABEL))
                     .truncate()
                     .child(item.name.clone()),
             ),
@@ -599,7 +600,7 @@ fn track_row(n: usize, item: &Item) -> Div {
                 .w(px(260.))
                 .text_size(px(13.))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgba(0xffffffe6))
+                .text_color(tok(LABEL))
                 .truncate()
                 .child(item.name.clone()),
         )
@@ -651,7 +652,7 @@ fn top_song(loaded: &Loaded, item: &Item) -> Div {
                 .line_height(px(16.))
                 .child(
                     div()
-                        .text_color(rgba(0xffffffe6))
+                        .text_color(tok(LABEL))
                         .font_weight(FontWeight::MEDIUM)
                         .truncate()
                         .child(item.name.clone()),
@@ -682,7 +683,7 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
         .relative()
         .w(px(w))
         .h(px(h))
-        .rounded(px(10.))
+        .rounded(px(R_GROUP))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
     if let Some(p) = art(loaded, item, true) {
@@ -705,7 +706,7 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
                 ))
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .text_color(rgba(0xffffffe6))
+                .text_color(tok(LABEL))
                 .max_h(px(70.))
                 .overflow_hidden()
                 .flex()
@@ -749,7 +750,7 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
                     div()
                         .text_size(px(15.))
                         .line_height(px(19.))
-                        .text_color(rgba(0xffffffe6))
+                        .text_color(tok(LABEL))
                         .truncate()
                         .child(item.name.clone()),
                 )
@@ -1008,7 +1009,7 @@ impl App {
             .child(div().w(px(22.)).flex().justify_center().child(icon(
                 glyph,
                 15.,
-                if active { rgba(0xffffffe6) } else { white(0.6) },
+                if active { tok(LABEL) } else { white(0.6) },
             )))
             .child(
                 div()
@@ -1018,7 +1019,7 @@ impl App {
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(if active { rgba(0xffffffe6) } else { white(0.6) })
+                    .text_color(if active { tok(LABEL) } else { white(0.6) })
                     .truncate()
                     .child(label.into()),
             )
@@ -1129,7 +1130,7 @@ impl App {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(px(R_CONTROL))
                 .text_size(px(13.))
                 .text_color(white(0.6))
                 .cursor_pointer()
@@ -1150,7 +1151,7 @@ impl App {
                 .bg(white(0.12))
                 .text_size(px(13.))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(rgba(0xffffffee))
+                .text_color(tok(LABEL))
                 .cursor_pointer()
                 .hover(|s| s.bg(white(0.18)))
                 .child("Sign In")
@@ -1168,7 +1169,7 @@ impl App {
             .justify_center()
             .rounded_full()
             .cursor_pointer()
-            .hover(|s| s.bg(rgba(0xffffff14)))
+            .hover(|s| s.bg(tok(FILL_ROW)))
             .child(icon("panel", 18., white(0.6)))
             .on_click(cx.listener(|app, _, window, cx| {
                 // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
@@ -1243,7 +1244,7 @@ impl App {
                 div()
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgba(0xffffffe6))
+                    .text_color(tok(LABEL))
                     .child("Songs"),
             )
             .child(div().flex_1())
@@ -1273,7 +1274,7 @@ impl App {
             .items_center()
             .gap(px(8.))
             .cursor_text()
-            .child(icon("search", 15., rgba(0xffffffcc)))
+            .child(icon("search", 15., tok(LABEL)))
             .child(
                 div()
                     .flex_1()
@@ -1282,7 +1283,7 @@ impl App {
                     .text_color(if self.query.is_empty() && !focused {
                         white(0.5)
                     } else {
-                        rgba(0xffffffe6)
+                        tok(LABEL)
                     })
                     .truncate()
                     .child(shown),
@@ -1368,7 +1369,7 @@ impl App {
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
     fn glass_player(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
-        let btn = |name: &'static str, size: f32| icon(name, size, rgba(0xffffffe6));
+        let btn = |name: &'static str, size: f32| icon(name, size, tok(LABEL));
         let playing = self.now.as_ref().is_some_and(|n| n.playing);
         let transport = div()
             .flex()
@@ -1408,7 +1409,7 @@ impl App {
             .flex_none()
             .rounded(px(4.))
             .overflow_hidden()
-            .bg(rgba(0xffffff1f));
+            .bg(tok(FILL_HOVER));
         let cover = match thumb {
             Some(p) => cover.child(img(p).size(px(24.)).object_fit(ObjectFit::Cover)),
             None => cover,
@@ -1431,7 +1432,7 @@ impl App {
                         div()
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgba(0xffffffe6))
+                            .text_color(tok(LABEL))
                             .truncate()
                             .child(if sub.is_empty() {
                                 title
@@ -1613,7 +1614,7 @@ impl App {
             .border_color(white(0.18))
             .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgba(0xffffffee))
+            .text_color(tok(LABEL))
             .cursor_pointer()
             .hover(|s| s.bg(white(0.3)))
             .child(if self.signed_in && !initial.is_empty() {
@@ -1654,7 +1655,23 @@ impl App {
                     .child(self.glass_sidebar(cx)),
             );
         }
-        let root = root.relative().child(main);
+        // The Mac habits: Esc dismisses the topmost menu or sheet, and the comma with the command key opens Settings.
+        let root = root
+            .relative()
+            .child(main)
+            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                let k = &ev.keystroke;
+                if k.key == "escape" && app.signin.is_none() {
+                    if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu) || app.menu.take().is_some()
+                    {
+                        app.menu_sub = false;
+                        cx.notify();
+                    }
+                } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
+                    app.settings = Some(app.settings.unwrap_or(0));
+                    cx.notify();
+                }
+            }));
         let root = match self.menu_layer(cx) {
             Some(m) => root.child(m),
             None => root,
@@ -1753,10 +1770,10 @@ impl App {
                     .mb(px(12.))
                     .text_size(px(12.))
                     .text_center()
-                    .text_color(rgba(0xebebf599))
+                    .text_color(tok(LABEL_2))
                     .child(sub.to_owned()),
             );
-        let dim = rgba(0xebebf54d);
+        let dim = tok(LABEL_3);
         match s.step {
             Step::Form => {
                 let row = |id: &'static str,
@@ -1773,7 +1790,7 @@ impl App {
                         .flex()
                         .items_center()
                         .text_size(px(13.))
-                        .text_color(if empty { dim } else { rgba(0xffffffee) })
+                        .text_color(if empty { dim } else { tok(LABEL) })
                         .cursor_text()
                         .overflow_hidden()
                         .child(if active {
@@ -1803,7 +1820,7 @@ impl App {
                 let eye = div()
                     .id("si-eye")
                     .size(px(24.))
-                    .rounded(px(5.))
+                    .rounded(px(R_CONTROL))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1820,8 +1837,8 @@ impl App {
                 body = body.child(
                     div()
                         .w_full()
-                        .rounded(px(7.))
-                        .bg(rgba(0x00000038))
+                        .rounded(px(R_CONTROL))
+                        .bg(tok(WELL))
                         .border_1()
                         .border_color(white(0.14))
                         .overflow_hidden()
@@ -1855,7 +1872,7 @@ impl App {
                         .w_full()
                         .pt(px(8.))
                         .text_size(px(11.))
-                        .text_color(rgba(0xebebf561))
+                        .text_color(tok(LABEL_3))
                         .child("Your password is sent only to Apple and is not kept on this computer."),
                 );
             }
@@ -1871,11 +1888,11 @@ impl App {
                         div()
                             .w(px(38.))
                             .h(px(46.))
-                            .rounded(px(7.))
+                            .rounded(px(R_CONTROL))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .bg(rgba(0x00000038))
+                            .bg(tok(WELL))
                             .border_1()
                             .border_color(if current { white(0.5) } else { white(0.14) })
                             .text_size(px(22.))
@@ -1940,7 +1957,7 @@ impl App {
                                     .px(px(10.))
                                     .flex()
                                     .items_center()
-                                    .rounded(px(7.))
+                                    .rounded(px(R_CONTROL))
                                     .text_size(px(13.))
                                     .bg(white(0.14))
                                     .cursor_pointer()
@@ -1956,7 +1973,7 @@ impl App {
                         .w_full()
                         .pt(px(10.))
                         .text_size(px(11.))
-                        .text_color(rgba(0xebebf561))
+                        .text_color(tok(LABEL_3))
                         .child("No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad."),
                 );
             }
@@ -1987,7 +2004,7 @@ impl App {
                 .w_full()
                 .pt(px(8.))
                 .text_size(px(12.))
-                .text_color(if s.error { rgb(0xff6961) } else { rgba(0xebebf599) })
+                .text_color(if s.error { tok(DESTRUCTIVE) } else { tok(LABEL_2) })
                 .child(s.message.clone());
             if let Some(url) = s.fix_url.clone() {
                 let host = url.split('/').nth(2).unwrap_or("the page").to_owned();
@@ -2028,7 +2045,7 @@ impl App {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(6.))
+                .rounded(px(R_CONTROL))
                 .text_size(px(13.))
                 .text_color(rgb(0xffffff))
                 .bg(if primary { accent } else { white(0.14) })
@@ -2067,13 +2084,13 @@ impl App {
             .max_w(relative(0.92))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(px(R_SHEET))
             .overflow_hidden()
-            .bg(rgba(0x2b2b2df7))
+            .bg(tok(SHEET))
             .border_1()
             .border_color(white(0.1))
             .shadow_lg()
-            .text_color(rgba(0xffffffdd))
+            .text_color(tok(LABEL))
             .child(body)
             .child(bar)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
@@ -2184,9 +2201,9 @@ impl App {
                 .px(px(10.))
                 .flex()
                 .items_center()
-                .rounded(px(6.))
+                .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0x5c5c60)))
+                .hover(|s| s.bg(tok(SELECTION)))
                 .child(label)
         };
         let mut card = div()
@@ -2197,13 +2214,13 @@ impl App {
             .p(px(5.))
             .flex()
             .flex_col()
-            .rounded(px(10.))
-            .bg(rgba(0x242426f0))
+            .rounded(px(R_GROUP))
+            .bg(tok(MENU))
             .border_1()
-            .border_color(rgba(0xffffff26))
+            .border_color(tok(SEPARATOR))
             .shadow_lg()
             .text_size(px(13.))
-            .text_color(rgba(0xffffffee));
+            .text_color(tok(LABEL));
         card = card.child(
             row("acct-set", "Settings\u{2026}").on_click(cx.listener(|app, _, _, cx| {
                 app.acct_menu = false;
@@ -2259,13 +2276,13 @@ impl App {
             .p(px(5.))
             .flex()
             .flex_col()
-            .rounded(px(10.))
-            .bg(rgba(0x242426f8))
+            .rounded(px(R_GROUP))
+            .bg(tok(MENU))
             .border_1()
-            .border_color(rgba(0xffffff26))
+            .border_color(tok(SEPARATOR))
             .shadow_lg()
             .text_size(px(13.))
-            .text_color(rgba(0xffffffee));
+            .text_color(tok(LABEL));
         m = if flip { m.right(px(220.)) } else { m.left(px(220.)) };
         let entry = |label: String, n: usize, glyph: Option<&'static str>, cx: &mut Context<Self>| {
             let mut r = div()
@@ -2276,9 +2293,9 @@ impl App {
                 .flex_none()
                 .items_center()
                 .justify_between()
-                .rounded(px(5.))
+                .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0x5c5c60)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
                 .on_click(cx.listener(|app, _, _, cx| {
                     app.menu = None;
                     app.menu_sub = false;
@@ -2330,13 +2347,13 @@ impl App {
             .p(px(5.))
             .flex()
             .flex_col()
-            .rounded(px(10.))
-            .bg(rgba(0x242426f0))
+            .rounded(px(R_GROUP))
+            .bg(tok(MENU))
             .border_1()
-            .border_color(rgba(0xffffff26))
+            .border_color(tok(SEPARATOR))
             .shadow_lg()
             .text_size(px(13.))
-            .text_color(rgba(0xffffffee));
+            .text_color(tok(LABEL));
         let row = |label: &'static str, glyph: Option<&'static str>, n: usize| {
             let mut r = div()
                 .id(("menu", n))
@@ -2345,9 +2362,9 @@ impl App {
                 .flex()
                 .items_center()
                 .justify_between()
-                .rounded(px(5.))
+                .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(0x5c5c60)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
                 .child(label);
             if let Some(g) = glyph {
                 r = r.child(icon(g, 14., white(0.85)));
@@ -2496,7 +2513,7 @@ impl App {
             let cover = div()
                 .size(px(200.))
                 .flex_none()
-                .rounded(px(6.))
+                .rounded(px(R_CONTROL))
                 .overflow_hidden()
                 .bg(rgb(0x1d1d1f))
                 .shadow_md();

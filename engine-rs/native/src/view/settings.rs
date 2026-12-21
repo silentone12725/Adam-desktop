@@ -7,6 +7,7 @@ use gpui::*;
 
 use super::App;
 use super::figma::white;
+use crate::theme::*;
 
 pub enum Row {
     /// id, label, subtitle, default
@@ -224,7 +225,7 @@ impl App {
                     .px(px(10.))
                     .flex()
                     .items_center()
-                    .rounded(px(6.))
+                    .rounded(px(R_CONTROL))
                     .text_size(px(13.))
                     .cursor_pointer()
                     .bg(if i == tab { white(0.14) } else { white(0.0) })
@@ -248,7 +249,7 @@ impl App {
             .gap(px(18.));
         for (si, (title, rows)) in TABS[tab].1.iter().enumerate() {
             let mut card = div()
-                .rounded(px(10.))
+                .rounded(px(R_GROUP))
                 .bg(white(0.06))
                 .border_1()
                 .border_color(white(0.08))
@@ -282,7 +283,7 @@ impl App {
                         .px(px(12.))
                         .flex()
                         .items_center()
-                        .rounded(px(6.))
+                        .rounded(px(R_CONTROL))
                         .text_size(px(13.))
                         .bg(accent)
                         .cursor_pointer()
@@ -353,7 +354,7 @@ impl App {
                             .px(px(12.))
                             .flex()
                             .items_center()
-                            .rounded(px(6.))
+                            .rounded(px(R_CONTROL))
                             .text_size(px(13.))
                             .bg(white(0.14))
                             .child(*btn)
@@ -383,13 +384,13 @@ impl App {
             .max_h(relative(0.9))
             .flex()
             .flex_col()
-            .rounded(px(12.))
+            .rounded(px(R_SHEET))
             .overflow_hidden()
             .bg(rgba(0x232325f7))
             .border_1()
             .border_color(white(0.1))
             .shadow_lg()
-            .text_color(rgba(0xffffffdd))
+            .text_color(tok(LABEL))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
@@ -443,6 +444,13 @@ impl App {
                 .items_center()
                 .justify_center()
                 .bg(rgba(0x00000066))
+                .track_focus(&self.focus)
+                .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                    if ev.keystroke.key == "escape" {
+                        app.settings = None;
+                        cx.notify();
+                    }
+                }))
                 .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.stop_propagation()))
                 .on_mouse_down(
                     MouseButton::Left,
