@@ -1699,7 +1699,7 @@ impl App {
                         _ => step_scale(true),
                     };
                     save_scale(v);
-                    cx.notify();
+                    app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
                 } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
                     app.settings = Some(app.settings.unwrap_or(0));
                     cx.notify();
@@ -1716,6 +1716,24 @@ impl App {
         };
         let root = match self.settings_layer(cx) {
             Some(l) => root.child(l),
+            None => root,
+        };
+        let root = match self.toast.clone() {
+            Some(t) => root.child(
+                div().absolute().top(px(16.)).w_full().flex().justify_center().child(
+                    div()
+                        .px(px(14.))
+                        .py(px(8.))
+                        .rounded_full()
+                        .bg(tok(MENU))
+                        .border_1()
+                        .border_color(tok(SEPARATOR))
+                        .shadow_lg()
+                        .text_size(px(13.))
+                        .text_color(tok(LABEL))
+                        .child(t),
+                ),
+            ),
             None => root,
         };
         match self.signin_layer(cx) {
