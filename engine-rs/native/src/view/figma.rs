@@ -3602,7 +3602,6 @@ impl App {
                     let li = *li;
                     let line = self.lyrics[li].clone();
                     let active = synced && Some(li) == cur_line && now_ms <= line.end + 600;
-                    let dist = cur_row.map_or(0, |c| (ri as i32 - c as i32).unsigned_abs() as usize);
                     let mut el = div()
                         .id(("lyric", ri))
                         .w_full()
@@ -3631,10 +3630,8 @@ impl App {
                     // Inactive lines fade and blur with their distance from the line being sung.
                     let wrapped = if !synced || active {
                         div().child(el)
-                    } else if dist <= 6 {
-                        div().opacity(0.55).child(div().blur(px(2.)).child(el))
                     } else {
-                        div().opacity(0.25).child(el)
+                        div().opacity(0.55).child(div().blur(px(2.)).child(el))
                     };
                     body = body.child(wrapped);
                 }
