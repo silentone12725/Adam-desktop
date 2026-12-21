@@ -759,11 +759,17 @@ impl App {
         }
         self.gliding = true;
         cx.spawn(async move |this, cx| {
+            // Motion follows the clock, not the tick count, so a late tick moves further instead of stuttering.
+            let mut last = std::time::Instant::now();
             loop {
-                cx.background_executor().timer(Duration::from_millis(16)).await;
+                cx.background_executor().timer(Duration::from_millis(8)).await;
+                let now = std::time::Instant::now();
+                let frames = (now - last).as_secs_f32() * 60.;
+                last = now;
                 let go = this
                     .update(cx, |app, cx| {
-                        app.scroll_vel *= 0.97;
+                        let frames = frames.clamp(0.25, 4.);
+                        app.scroll_vel *= 0.97_f32.powf(frames);
                         if app.scroll_vel.abs() < 0.25 {
                             app.scroll_vel = 0.;
                             app.gliding = false;
@@ -771,7 +777,7 @@ impl App {
                         }
                         let off = app.page_scroll.offset();
                         let max = app.page_scroll.max_offset().y;
-                        let y = (off.y + px(app.scroll_vel)).clamp(-max, px(0.));
+                        let y = (off.y + px(app.scroll_vel * frames)).clamp(-max, px(0.));
                         if y == off.y {
                             app.scroll_vel = 0.;
                             app.gliding = false;
