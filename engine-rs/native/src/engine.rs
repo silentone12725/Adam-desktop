@@ -127,9 +127,10 @@ pub fn stop() {
 /// The playback session the player was last started for. The engine only lets a seek through when it names it.
 static SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-pub fn seek(pos_ms: i64) {
+/// True when the engine accepted the seek.
+pub fn seek(pos_ms: i64) -> bool {
     let id = SESSION.lock().map(|s| s.clone()).unwrap_or_default();
-    let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms, "sessionId": id })));
+    call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms, "sessionId": id }))).is_ok()
 }
 
 /// Where the player is: position and length in ms, and whether it is playing.

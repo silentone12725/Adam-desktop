@@ -143,6 +143,8 @@ struct Now {
     art: Option<std::path::PathBuf>,
     playing: bool,
     pos_ms: i64,
+    /// A seek the engine has not reached yet: where to, and since when. Readings are ignored until it gets there.
+    seeking: Option<(i64, std::time::Instant)>,
     /// When `pos_ms` was read, so the position can be carried forward between engine polls.
     pos_at: std::time::Instant,
     len_ms: i64,
@@ -156,6 +158,14 @@ impl Now {
     /// so jumping to each one would make the lyrics' fill rewind; instead the clock is nudged forward when the engine
     /// is ahead, left alone when it is slightly behind, and only reset after a real jump (a seek, a stall).
     fn sync_to(&mut self, reading: i64, playing: bool) {
+        if let Some((target, since)) = self.seeking {
+            // Until the engine reaches the seek target (or gives up after a few seconds), its readings are stale.
+            if (reading - target).abs() < 1500 || since.elapsed().as_millis() > 4500 {
+                self.seeking = None;
+            } else {
+                return;
+            }
+        }
         let live = self.live_pos();
         let was = self.playing;
         let next = if !playing || !was || (reading - live).abs() > 900 {
@@ -914,18 +924,40 @@ impl App {
     }
 
     pub(super) fn seek_to(&mut self, pos_ms: i64, cx: &mut Context<Self>) {
-        if let Some(n) = self.now.as_mut() {
-            if n.loading {
-                return;
-            }
-            n.pos_ms = pos_ms;
-            n.pos_at = std::time::Instant::now();
-            cx.notify();
-            cx.background_executor().spawn(async move { crate::engine::seek(pos_ms) }).detach();
+        let gen_id = self.play_gen;
+        let Some(n) = self.now.as_mut() else { return };
+        if n.loading {
+            return;
         }
+        n.pos_ms = pos_ms;
+        n.pos_at = std::time::Instant::now();
+        n.seeking = Some((pos_ms, std::time::Instant::now()));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            // The engine can miss a seek while the track is still opening; ask again once if the position has not moved.
+            for attempt in 0..2 {
+                let ok = cx.background_executor().spawn(async move { crate::engine::seek(pos_ms) }).await;
+                cx.background_executor().timer(Duration::from_millis(1400)).await;
+                let at = cx.background_executor().spawn(async { crate::engine::clock().map(|c| c.pos_ms) }).await;
+                if ok && at.is_some_and(|p| (p - pos_ms).abs() < 3000) {
+                    return;
+                }
+                if attempt == 1 {
+                    let _ = this.update(cx, |app, cx| {
+                        if app.play_gen == gen_id {
+                            if let Some(n) = app.now.as_mut() {
+                                n.seeking = None;
+                            }
+                            app.show_toast(if ok { "The player did not move there".into() } else { "Could not seek".into() }, cx);
+                        }
+                    });
+                }
+            }
+        })
+        .detach();
     }
 
-    /// Sets the volume from a pointer x over the slider; any change unmutes.
+    /// Sets the volume from a pointer y over the vertical slider; any change unmutes.
     pub(super) fn set_volume_at(&mut self, y: f32, cx: &mut Context<Self>) {
         let b = self.vol_bar;
         let h = f32::from(b.size.height);
@@ -964,6 +996,7 @@ impl App {
             art,
             playing: false,
             pos_ms: 0,
+            seeking: None,
             pos_at: std::time::Instant::now(),
             len_ms: item.duration_ms.unwrap_or(0),
             loading: true,
