@@ -15,6 +15,9 @@ fn solid(body: &str) -> String {
 }
 
 fn source(name: &str) -> Option<String> {
+    if let Some(d) = crate::sf_paths::path(name) {
+        return Some(solid(&format!(r#"<path fill-rule="nonzero" d="{d}"/>"#)));
+    }
     Some(match name {
         "search" => icon(r#"<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>"#),
         "home" => icon(r#"<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>"#),
