@@ -1,0 +1,97 @@
+//! Interface tests on GPUI's headless test platform: real key presses and clicks go through the window, and the
+//! assertions read the app's state and the laid-out bounds of elements. No screen, no network, no engine.
+
+use gpui::{Bounds, TestAppContext, VisualTestContext, point, px, size};
+
+use super::App;
+use crate::load::Source;
+
+fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
+    cx.add_window_view(|_, cx| App::bare(Source::New, false, "Tester".into(), cx))
+}
+
+#[gpui::test]
+fn escape_closes_settings(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.settings = Some(0);
+        window.focus(&app.focus, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    app.read_with(cx, |app, _| {
+        assert!(app.settings.is_none(), "Settings should close on Esc")
+    });
+}
+
+#[gpui::test]
+fn ctrl_comma_opens_settings(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.run_until_parked();
+    app.update_in(cx, |app, window, cx| {
+        app.focus_shell(window, cx);
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("ctrl-,");
+    app.read_with(cx, |app, _| {
+        assert!(app.settings.is_some(), "Ctrl+, should open Settings")
+    });
+}
+
+#[gpui::test]
+fn the_account_popover_opens_and_closes(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, _, cx| {
+        app.acct_menu = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // A click on the page behind the popover (its full-window layer) closes it.
+    cx.simulate_click(point(px(300.), px(300.)), Default::default());
+    app.read_with(cx, |app, _| assert!(!app.acct_menu));
+}
+
+#[gpui::test]
+fn the_settings_sheet_fits_a_small_window(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(700.), px(500.)));
+    app.update_in(cx, |app, _, cx| {
+        app.settings = Some(0);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let window = Bounds::new(point(px(0.), px(0.)), size(px(700.), px(500.)));
+    let sheet = cx.debug_bounds("settings-sheet").expect("the sheet is laid out");
+    assert!(
+        window.contains(&sheet.origin) && window.contains(&sheet.bottom_right()),
+        "{sheet:?} leaves {window:?}"
+    );
+}
+
+/// Live checks against Apple (they need a signed-in profile): what a click on a station or a library album opens must
+/// have a first track to play.
+#[test]
+#[ignore]
+fn stations_and_library_albums_have_a_first_track() {
+    use crate::load::load;
+    let home = load(&Source::Home, 30).unwrap();
+    let items: Vec<_> = home.page.sections.iter().flat_map(|s| s.items.iter()).collect();
+    let mut checked = 0;
+    for kind in ["stations", "library-albums"] {
+        let Some(item) = items.iter().find(|i| i.kind == kind) else {
+            continue;
+        };
+        let target = super::opens(item).unwrap_or_else(|| panic!("{kind} {} opens nothing", item.name));
+        let page = load(&target, 1).unwrap();
+        let first = page
+            .page
+            .sections
+            .iter()
+            .find(|s| s.id == "tracks")
+            .and_then(|s| s.items.first());
+        let id = first.and_then(super::song_id);
+        assert!(id.is_some(), "{kind} {}: no playable first track", item.name);
+        checked += 1;
+    }
+    assert!(checked > 0, "the Home page had neither a station nor a library album");
+}

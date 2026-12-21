@@ -1506,9 +1506,19 @@ impl App {
                     self.source,
                     Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
                 );
-                if matches!(self.source, Source::Album(_) | Source::Artist(_) | Source::Playlist(..)) {
-                    let body = if matches!(self.source, Source::Album(_) | Source::Playlist(..)) {
-                        self.album_body(&l, cx, matches!(self.source, Source::Playlist(..)))
+                if matches!(
+                    self.source,
+                    Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
+                ) {
+                    let body = if matches!(
+                        self.source,
+                        Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+                    ) {
+                        self.album_body(
+                            &l,
+                            cx,
+                            matches!(self.source, Source::Playlist(..) | Source::Station(..)),
+                        )
                     } else {
                         self.artist_body(&l, cx)
                     };
@@ -1658,6 +1668,7 @@ impl App {
         // The Mac habits: Esc dismisses the topmost menu or sheet, and the comma with the command key opens Settings.
         let root = root
             .relative()
+            .track_focus(&self.shell)
             .child(main)
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;

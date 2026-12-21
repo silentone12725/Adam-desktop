@@ -378,6 +378,7 @@ impl App {
             );
         }
         let sheet = div()
+            .debug_selector(|| "settings-sheet".into())
             .w(px(760.))
             .h(px(520.))
             .max_w(relative(0.94))

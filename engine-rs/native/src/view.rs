@@ -15,6 +15,8 @@ use gpui::{
 mod figma;
 mod settings;
 mod signin;
+#[cfg(test)]
+mod tests;
 use signin::{SignIn, Step};
 
 use crate::load::{self, Loaded, Source};
@@ -48,6 +50,8 @@ pub struct App {
     account: String,
     query: String,
     focus: FocusHandle,
+    /// Held by the window itself, so shortcuts work when nothing else has the keyboard.
+    shell: FocusHandle,
     /// Bumped on every finished load, so a page fades in again.
     generation: usize,
     /// Search the user's library rather than the catalog.
@@ -132,20 +136,25 @@ enum State {
 }
 
 impl App {
-    pub fn new(source: Source, cx: &mut Context<Self>) -> App {
-        let signed_in = load::signed_in();
-        let mut app = App {
+    pub fn focus_shell(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.shell, cx);
+    }
+
+    /// The state of a fresh window, with no loading and no engine: what `new` builds on, and what the tests use.
+    fn bare(source: Source, signed_in: bool, account: String, cx: &mut Context<Self>) -> App {
+        App {
             source: source.clone(),
             state: State::Loading,
             trail: Vec::new(),
             signed_in,
             playlists: Vec::new(),
-            account: load::account_name(),
+            account,
             query: match &source {
                 Source::Search(t) => t.clone(),
                 _ => String::new(),
             },
             focus: cx.focus_handle(),
+            shell: cx.focus_handle(),
             generation: 0,
             library_scope: false,
             recent: Vec::new(),
@@ -172,7 +181,12 @@ impl App {
             acct_menu: false,
             settings: None,
             toggles: Default::default(),
-        };
+        }
+    }
+
+    pub fn new(source: Source, cx: &mut Context<Self>) -> App {
+        let signed_in = load::signed_in();
+        let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -1338,13 +1352,17 @@ fn opens(item: &Item) -> Option<Source> {
         "library-playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "albums" => Some(Source::Album(item.id.clone())),
-        "library-albums" => item.catalog_id.clone().map(Source::Album),
+        "library-albums" => Some(match item.catalog_id.clone() {
+            Some(id) => Source::Album(id),
+            None => Source::Playlist(item.id.clone(), item.name.clone()),
+        }),
         "artists" => Some(Source::Artist(item.id.clone())),
         "library-artists" => item.catalog_id.clone().map(Source::Artist),
         // A song opens the album it is on.
         "songs" | "library-songs" => item.catalog_id.clone().map(Source::Album),
-        // Stations have no page of their own here: open what the name finds.
-        "stations" | "apple-curators" | "curators" | "music-videos" | "library-music-videos" => {
+        "stations" => Some(Source::Station(item.id.clone(), item.name.clone())),
+        // These have no page of their own here: open what the name finds.
+        "apple-curators" | "curators" | "music-videos" | "library-music-videos" => {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
         }
         // A hero card on the New page links to the page of what it features.
