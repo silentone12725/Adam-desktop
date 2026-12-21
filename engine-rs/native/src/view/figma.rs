@@ -3662,6 +3662,53 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                 ((now_ms - syl.start) as f32 / (syl.end - syl.start) as f32).clamp(0., 1.)
             };
             let base = if synced && active { lit(0.38) } else if synced { lit(0.9) } else { lit(0.92) };
+            // A long held syllable ripples letter by letter: each letter fills in its own slot and flares up and
+            // back over a second, so the glow travels through the word and trails a few letters behind the fill.
+            let letters: Vec<char> = syl.text.chars().collect();
+            let held = synced && active && syl.end - syl.start >= 1000 && (2..=12).contains(&letters.len());
+            if held {
+                let slot = (syl.end - syl.start) as f32 / letters.len() as f32;
+                let mut row = div().flex().flex_row().flex_none();
+                for (li, ch) in letters.iter().enumerate() {
+                    let t0 = syl.start as f32 + slot * li as f32;
+                    let lp = ((now_ms as f32 - t0) / slot).clamp(0., 1.);
+                    // 0 -> 1 over the first half second after the letter starts, then back to 0 over the next.
+                    let u = (now_ms as f32 - t0) / 1000.;
+                    let flare = if (0. ..1.).contains(&u) { 1. - (u * 2. - 1.).abs() } else { 0. };
+                    let glyph = |c: Rgba| {
+                        div()
+                            .text_size(px(size))
+                            .font_weight(FontWeight::BOLD)
+                            .line_height(px(size * 1.25))
+                            .text_color(c)
+                            .child(ch.to_string())
+                    };
+                    let mut cell = div()
+                        .relative()
+                        .flex_none()
+                        .top(px(-2. * (lp * 2.).min(1.) - 0.6 * flare))
+                        .child(glyph(lit(0.38)));
+                    if flare > 0.02 {
+                        cell = cell.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .opacity(0.85 * flare)
+                                .blur(px(3. + 4. * flare))
+                                .child(glyph(lit(1.))),
+                        );
+                    }
+                    if lp > 0. {
+                        cell = cell.child(
+                            div().absolute().top_0().left_0().h_full().w(relative(lp)).overflow_hidden().child(glyph(lit(1.))),
+                        );
+                    }
+                    row = row.child(cell);
+                }
+                w = w.child(row);
+                continue;
+            }
             let lift = if synced && active { -2. * (p * 3.).min(1.) } else { 0. };
             let mut cell = div().relative().flex_none().top(px(lift)).child(text(base));
             if synced && active && p > 0. && p < 1. {
