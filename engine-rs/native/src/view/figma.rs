@@ -1244,6 +1244,11 @@ impl App {
 
     /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
     fn songs_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let songs = matches!(self.source, Source::Library("songs"));
+        let title: SharedString = match &self.state {
+            State::Ready(l) => l.page.title.clone().into(),
+            _ => "Library".into(),
+        };
         let nav = glass(40.)
             .h(px(32.))
             .px(px(10.))
@@ -1276,11 +1281,11 @@ impl App {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(tok(LABEL))
-                    .child("Songs"),
+                    .child(title),
             )
             .child(div().flex_1())
-            .child(self.sort_button(cx))
-            .child(self.songs_search(window, cx))
+            .children(songs.then(|| self.sort_button(cx)))
+            .children(songs.then(|| self.songs_search(window, cx)))
             .child(div().w(px(22.)))
     }
 
@@ -1728,18 +1733,7 @@ impl App {
                             .flatten(),
                     );
                 } else if matches!(self.source, Source::Library(_)) {
-                    // A library list is titled like a window: centred, small, semibold.
-                    content = content.child(
-                        div()
-                            .w_full()
-                            .flex()
-                            .justify_center()
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_family("SF Pro")
-                            .text_color(rgb(0xffffff))
-                            .child(l.page.title.clone()),
-                    );
+                    // The title sits in the top bar.
                 } else if !matches!(self.source, Source::Home | Source::LibraryHome) {
                     content = content.child(
                         div()
@@ -1785,7 +1779,7 @@ impl App {
         let main_w = width - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
-        } else if matches!(self.source, Source::Library("songs")) {
+        } else if matches!(self.source, Source::Library(_)) {
             self.songs_top(window, cx)
         } else {
             self.top_bar(main_w, cx)
