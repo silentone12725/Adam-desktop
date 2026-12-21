@@ -8,6 +8,7 @@ use gpui::*;
 use super::App;
 use super::figma::white;
 use crate::theme::*;
+use crate::theme::px;
 
 pub enum Row {
     /// id, label, subtitle, default
@@ -128,6 +129,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Display",
                 &[
+                    Value("Interface scale", ""),
                     Toggle("sidebar", "Show the sidebar", "", true),
                     Toggle("motion", "Animated artwork", "Motion covers on cards", true),
                 ],
@@ -337,6 +339,38 @@ impl App {
                                     cx.notify();
                                 }))
                                 .into_any_element(),
+                        )
+                    }
+                    Value("Interface scale", _) => {
+                        let cur = scale();
+                        let mut seg = div().flex().gap(px(2.)).p(px(2.)).rounded(px(R_CONTROL)).bg(white(0.08));
+                        for (n, st) in SCALES.iter().copied().enumerate() {
+                            let on = (st - cur).abs() < 0.01;
+                            seg = seg.child(
+                                div()
+                                    .id(("scale", n))
+                                    .h(px(22.))
+                                    .px(px(9.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(5.))
+                                    .text_size(px(12.))
+                                    .bg(if on { accent } else { rgba(0x00000000) })
+                                    .cursor_pointer()
+                                    .child(format!("{}%", (st * 100.).round()))
+                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                        save_scale(st);
+                                        cx.notify();
+                                    })),
+                            );
+                        }
+                        line(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(13.)).child("Interface scale"))
+                                .child(sub("Ctrl +  /  Ctrl -  /  Ctrl 0")),
+                            seg.into_any_element(),
                         )
                     }
                     Value(label, v) => line(

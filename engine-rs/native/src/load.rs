@@ -625,7 +625,7 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
         }
     };
     for s in page.sections.iter().skip(start).take(count) {
-        for i in s.items.iter().take(60) {
+        for i in s.items.iter().take(100) {
             let own = match i.kind.as_str() {
                 "music-videos" | "library-music-videos" | "uploaded-videos" => LANDSCAPE,
                 "editorial-elements" => FEATURE,
@@ -665,8 +665,20 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
                     let mut h = DefaultHasher::new();
                     (template, size).hash(&mut h);
                     let file = dir.join(format!("{:016x}.jpg", h.finish()));
-                    if !file.exists() && download(&*client, &ctx, &art_url(template, size), &file).is_err() {
-                        continue;
+                    // A failed download is retried: a burst of parallel requests is sometimes refused once.
+                    if !file.exists() {
+                        let url = art_url(template, size);
+                        let mut ok = false;
+                        for n in 0..3u64 {
+                            if download(&*client, &ctx, &url, &file).is_ok() {
+                                ok = true;
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(300 * (n + 1)));
+                        }
+                        if !ok {
+                            continue;
+                        }
                     }
                     out.lock().expect("lock").insert(template.clone(), file);
                 }
