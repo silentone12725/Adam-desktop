@@ -41,6 +41,8 @@ pub enum Source {
     Artist(String),
     /// One of the user's library playlists: its id and name.
     Playlist(String, String),
+    /// A radio station: its id and name. Its tracks are the next ones Apple queues for it.
+    Station(String, String),
 }
 
 impl Source {
@@ -70,7 +72,12 @@ impl Source {
     pub fn needs_user(&self) -> bool {
         matches!(
             self,
-            Source::Home | Source::LibraryHome | Source::Library(_) | Source::History | Source::Playlist(..)
+            Source::Home
+                | Source::LibraryHome
+                | Source::Library(_)
+                | Source::History
+                | Source::Playlist(..)
+                | Source::Station(..)
         )
     }
 }
@@ -456,7 +463,19 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
                 "bad playlist id"
             );
-            if id.starts_with("pl.") {
+            if id.starts_with("l.") {
+                // A library album: the same page as a playlist, from the library's album routes.
+                let q = [
+                    ("platform", "web"),
+                    ("l", LANG),
+                    ("limit", "100"),
+                    ("include", "catalog"),
+                ];
+                pages::playlist_page(
+                    &get(&format!("/v1/me/library/albums/{id}"), &[("l", LANG)], true)?,
+                    &get(&format!("/v1/me/library/albums/{id}/tracks"), &q, true)?,
+                )
+            } else if id.starts_with("pl.") {
                 // Apple's own (catalog) playlist: one answer holds the playlist and its tracks.
                 let body = get(
                     &format!("/v1/catalog/{sf}/playlists/{id}"),
@@ -481,6 +500,21 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
                 )
             }
+        }
+        Source::Station(id, _) => {
+            anyhow::ensure!(
+                id.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+                "bad station id"
+            );
+            let head = get(&format!("/v1/catalog/{sf}/stations/{id}"), &[("l", LANG)], false)?;
+            // The songs Apple queues next change on every ask, so this is never cached.
+            let next = post_json(
+                &dev,
+                mut_,
+                &format!("/v1/me/stations/next-tracks/{id}?limit=10&l={LANG}"),
+            )?;
+            pages::playlist_page(&head, &next)
         }
         Source::History => {
             let q = [("l", LANG), ("limit", "10"), ("platform", "web")];
@@ -763,6 +797,28 @@ pub fn storefront() -> String {
 }
 
 /// The developer token and the Music-User-Token, for the engine's playback requests.
+/// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
+fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
+    let out = std::process::Command::new("curl")
+        .args(["-sf", "--max-time", "20", "-X", "POST", "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args([
+            "-H",
+            "Origin: https://music.apple.com",
+            "-H",
+            "Content-Type: application/json",
+            "-d",
+            "{}",
+        ])
+        .arg(format!("https://amp-api.music.apple.com{path}"))
+        .output()
+        .context("could not run curl")?;
+    anyhow::ensure!(out.status.success(), "Apple did not answer the station request");
+    serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
+}
+
 pub fn tokens() -> Option<(String, String)> {
     let user = session()?;
     let dev = dev_token(&Api::default(), &Context::background());

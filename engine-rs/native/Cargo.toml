@@ -22,3 +22,6 @@ serde_json = "1.0"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[dev-dependencies]
+gpui = { version = "0.3.0", features = ["test-support"] }

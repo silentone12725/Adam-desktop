@@ -23,7 +23,11 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
-            move |_, cx| cx.new(|cx| view::App::new(start, cx)),
+            move |window, cx| {
+                let app = cx.new(|cx| view::App::new(start, cx));
+                app.update(cx, |app, cx| app.focus_shell(window, cx));
+                app
+            },
         )
         .detach_and_log_err(cx);
         cx.activate(true);
