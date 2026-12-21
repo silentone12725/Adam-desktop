@@ -82,6 +82,8 @@ pub struct App {
     /// The sign-in screen, while it is open.
     signin: Option<SignIn>,
     signin_gen: usize,
+    /// The account circle's popover is open.
+    acct_menu: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -181,6 +183,7 @@ impl App {
             gliding: false,
             signin: None,
             signin_gen: 0,
+            acct_menu: false,
         };
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
