@@ -12,6 +12,10 @@ const BASE: &str = "https://127.0.0.1:20025";
 
 /// One request to the engine; the certificate is self-signed for the loopback, so it is not checked.
 fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
+    // Tests must never reach a real engine (they would change the volume and position of whatever is playing).
+    if cfg!(test) {
+        bail!("no engine in tests: {method} {path}");
+    }
     let mut c = Command::new("curl");
     c.args(["-sk", "-m", "30", "-X", method, "-w", "\n%{http_code}"]);
     if let Some(b) = body {
@@ -119,7 +123,6 @@ pub fn resume() {
     let _ = call("POST", "/api/v1/vlc/resume", None);
 }
 
-#[allow(dead_code)]
 pub fn stop() {
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }

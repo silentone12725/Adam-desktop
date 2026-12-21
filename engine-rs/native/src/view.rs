@@ -117,6 +117,8 @@ pub struct App {
     lyric_moving: bool,
     /// The pointer is over the player bar's song area (it then shows the times).
     bar_hover: bool,
+    /// The MPRIS service (None in tests, and when there is no session bus).
+    mpris: Option<crate::mpris::Mpris>,
     /// Where the progress bar was last laid out, for seeking.
     bar: gpui::Bounds<gpui::Pixels>,
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
@@ -276,6 +278,7 @@ impl App {
             lyric_cur: usize::MAX,
             lyric_moving: false,
             bar_hover: false,
+            mpris: None,
             bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
@@ -295,6 +298,28 @@ impl App {
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
+        }
+        if std::env::var_os("ADAM_NO_MPRIS").is_none() {
+            if let Some((m, rx)) = crate::mpris::Mpris::start() {
+                app.mpris = Some(m);
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(120)).await;
+                        let alive = this
+                            .update(cx, |app, cx| {
+                                while let Ok(cmd) = rx.try_recv() {
+                                    app.on_mpris(cmd, cx);
+                                }
+                                app.publish_mpris();
+                            })
+                            .is_ok();
+                        if !alive {
+                            return;
+                        }
+                    }
+                })
+                .detach();
+            }
         }
         app.fetch(source, cx);
         if signed_in {
@@ -857,6 +882,121 @@ impl App {
         self.queue_pos = next;
         let item = self.queue[next].clone();
         self.start_track(&item, cx);
+    }
+
+    /// The player as the desktop sees it (MPRIS).
+    fn publish_mpris(&self) {
+        if let Some(m) = &self.mpris {
+            m.publish(self.mpris_snapshot());
+        }
+    }
+
+    fn mpris_snapshot(&self) -> crate::mpris::Snapshot {
+        use crate::mpris::{Snapshot, track_path};
+        match &self.now {
+            Some(n) => Snapshot {
+                // A song that ran to its end with nothing after it is Stopped, not Paused.
+                status: if n.loading || n.playing {
+                    "Playing"
+                } else if n.len_ms > 0 && n.pos_ms >= n.len_ms - 800 {
+                    "Stopped"
+                } else {
+                    "Paused"
+                },
+                track_id: track_path(&n.id),
+                title: n.name.clone(),
+                artist: n.subtitle.split(" — ").next().unwrap_or("").to_owned(),
+                album: n.subtitle.split(" — ").nth(1).unwrap_or("").to_owned(),
+                art_url: n.art.as_ref().map(|p| format!("file://{}", p.display())),
+                url: n.id.chars().all(|c| c.is_ascii_digit()).then(|| format!("https://music.apple.com/song/{}", n.id)).filter(|_| !n.id.is_empty()),
+                length_us: n.len_ms * 1000,
+                pos_us: n.live_pos() * 1000,
+                can_go_next: self.queue_pos + 1 < self.queue.len() || self.repeat == 1 || (self.shuffle && self.queue.len() > 1),
+                can_go_previous: true,
+                can_play: true,
+                can_seek: n.len_ms > 0,
+                volume: if self.muted { 0. } else { self.volume as f64 / 100. },
+                shuffle: self.shuffle,
+                loop_status: ["None", "Playlist", "Track"][self.repeat.min(2) as usize],
+            },
+            None => Snapshot {
+                volume: if self.muted { 0. } else { self.volume as f64 / 100. },
+                shuffle: self.shuffle,
+                loop_status: ["None", "Playlist", "Track"][self.repeat.min(2) as usize],
+                ..Default::default()
+            },
+        }
+    }
+
+    /// What the desktop asked for: media keys, the shell's widget, `playerctl`.
+    fn on_mpris(&mut self, cmd: crate::mpris::Cmd, cx: &mut Context<Self>) {
+        use crate::mpris::{Cmd, track_path};
+        let playing = self.now.as_ref().is_some_and(|n| n.playing);
+        match cmd {
+            Cmd::Play => {
+                if self.now.is_some() && !playing {
+                    self.toggle_play(cx);
+                }
+            }
+            Cmd::Pause => {
+                if playing {
+                    self.toggle_play(cx);
+                }
+            }
+            Cmd::PlayPause => self.toggle_play(cx),
+            Cmd::Stop => {
+                self.play_gen += 1;
+                self.now = None;
+                self.lyrics.clear();
+                cx.background_executor().spawn(async { crate::engine::stop() }).detach();
+                cx.notify();
+            }
+            Cmd::Next => self.skip(1, cx),
+            Cmd::Previous => self.previous(cx),
+            Cmd::SeekBy(off_us) => {
+                if let Some(n) = &self.now {
+                    if n.len_ms <= 0 || n.loading {
+                        return;
+                    }
+                    let to = n.live_pos() + off_us / 1000;
+                    if to >= n.len_ms {
+                        // The spec: a seek past the end acts like Next.
+                        self.skip(1, cx);
+                    } else {
+                        self.seek_to(to.max(0), cx);
+                    }
+                }
+            }
+            Cmd::SetPosition(track, pos_us) => {
+                // Only for the track playing now, and only within it; anything else is ignored.
+                if let Some(n) = &self.now {
+                    if track_path(&n.id) == track && pos_us >= 0 && pos_us / 1000 <= n.len_ms && !n.loading {
+                        self.seek_to(pos_us / 1000, cx);
+                    }
+                }
+            }
+            Cmd::SetVolume(v) => {
+                self.volume = (v.clamp(0., 1.) * 100.).round() as i64;
+                self.muted = self.volume == 0;
+                let vol = self.volume;
+                cx.background_executor().spawn(async move { crate::engine::set_volume(vol) }).detach();
+                cx.notify();
+            }
+            Cmd::SetShuffle(on) => {
+                self.shuffle = on;
+                cx.notify();
+            }
+            Cmd::SetLoop(mode) => {
+                self.repeat = match mode.as_str() {
+                    "Playlist" => 1,
+                    "Track" => 2,
+                    _ => 0,
+                };
+                cx.notify();
+            }
+            Cmd::Raise => cx.activate(true),
+            Cmd::Quit => cx.quit(),
+        }
     }
 
     /// Play Next / Play Last: puts the song, or the songs of an album or playlist, into the queue.

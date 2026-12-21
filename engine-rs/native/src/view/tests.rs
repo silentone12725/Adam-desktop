@@ -236,3 +236,84 @@ fn a_click_on_the_progress_bar_seeks(cx: &mut TestAppContext) {
     let pos = app.read_with(cx, |app, _| app.now.as_ref().unwrap().pos_ms);
     assert!((90_000..110_000).contains(&pos), "seeked to {pos} ms, bar {bar:?}");
 }
+
+fn playing_now(id: &str, pos_ms: i64, len_ms: i64, playing: bool) -> super::Now {
+    super::Now {
+        id: id.into(),
+        name: "Song".into(),
+        subtitle: "Artist — Album".into(),
+        art: None,
+        playing,
+        pos_ms,
+        seeking: None,
+        pos_at: std::time::Instant::now(),
+        len_ms,
+        loading: false,
+        error: None,
+    }
+}
+
+#[gpui::test]
+fn mpris_snapshot_reports_status_and_metadata(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update(cx, |app, _| {
+        assert_eq!(app.mpris_snapshot().status, "Stopped");
+        assert!(!app.mpris_snapshot().can_play);
+        app.now = Some(playing_now("42", 1_000, 200_000, true));
+        let s = app.mpris_snapshot();
+        assert_eq!((s.status, s.title.as_str(), s.artist.as_str(), s.album.as_str()), ("Playing", "Song", "Artist", "Album"));
+        assert_eq!(s.length_us, 200_000_000);
+        assert!(s.can_seek && s.can_play);
+        assert_eq!(s.url.as_deref(), Some("https://music.apple.com/song/42"));
+        app.now = Some(playing_now("42", 1_000, 200_000, false));
+        assert_eq!(app.mpris_snapshot().status, "Paused");
+        // Ran to the end with nothing after it.
+        app.now = Some(playing_now("42", 199_900, 200_000, false));
+        assert_eq!(app.mpris_snapshot().status, "Stopped");
+        app.repeat = 2;
+        app.shuffle = true;
+        app.muted = true;
+        let s = app.mpris_snapshot();
+        assert_eq!((s.loop_status, s.shuffle, s.volume), ("Track", true, 0.));
+    });
+}
+
+#[gpui::test]
+fn mpris_commands_follow_the_spec(cx: &mut TestAppContext) {
+    use crate::mpris::{Cmd, track_path};
+    let (app, cx) = open(cx);
+    app.update(cx, |app, cx| {
+        app.now = Some(playing_now("42", 50_000, 200_000, false));
+        // SetPosition: wrong track and out of range are ignored, a valid one is taken.
+        app.on_mpris(Cmd::SetPosition(track_path("7"), 10_000_000), cx);
+        assert_eq!(app.now.as_ref().unwrap().pos_ms, 50_000);
+        app.on_mpris(Cmd::SetPosition(track_path("42"), 999_000_000), cx);
+        assert_eq!(app.now.as_ref().unwrap().pos_ms, 50_000);
+        app.on_mpris(Cmd::SetPosition(track_path("42"), -5), cx);
+        assert_eq!(app.now.as_ref().unwrap().pos_ms, 50_000);
+        app.on_mpris(Cmd::SetPosition(track_path("42"), 120_000_000), cx);
+        assert_eq!(app.now.as_ref().unwrap().pos_ms, 120_000);
+        // A relative seek before the start clamps to 0.
+        app.on_mpris(Cmd::SeekBy(-900_000_000), cx);
+        assert_eq!(app.now.as_ref().unwrap().pos_ms, 0);
+        // Volume, shuffle and loop.
+        app.on_mpris(Cmd::SetVolume(0.25), cx);
+        assert_eq!((app.volume, app.muted), (25, false));
+        app.on_mpris(Cmd::SetVolume(7.0), cx);
+        assert_eq!(app.volume, 100);
+        app.on_mpris(Cmd::SetVolume(0.0), cx);
+        assert!(app.muted);
+        app.on_mpris(Cmd::SetShuffle(true), cx);
+        assert!(app.shuffle);
+        for (m, n) in [("Playlist", 1), ("Track", 2), ("None", 0), ("junk", 0)] {
+            app.on_mpris(Cmd::SetLoop(m.into()), cx);
+            assert_eq!(app.repeat, n, "{m}");
+        }
+        // Commands with nothing playing are harmless.
+        app.now = None;
+        for c in [Cmd::Play, Cmd::Pause, Cmd::Next, Cmd::Previous, Cmd::SeekBy(5_000_000)] {
+            app.on_mpris(c, cx);
+        }
+        assert!(app.now.is_none());
+    });
+}

@@ -126,6 +126,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "serde_json",
+ "zbus 5.19.0",
 ]
 
 [[package]]

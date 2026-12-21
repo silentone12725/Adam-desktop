@@ -6,6 +6,7 @@
 mod engine;
 mod icons;
 mod load;
+mod mpris;
 mod sf_paths;
 mod theme;
 mod view;
