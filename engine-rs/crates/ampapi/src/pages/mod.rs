@@ -290,7 +290,11 @@ fn item(res: &Value) -> Option<Item> {
         duration_ms: attrs.get("durationInMillis").and_then(Value::as_i64),
         play: attrs.get("playParams").cloned(),
         url: owned(attrs, &["url"]),
-        artwork: attrs.get("artwork").and_then(artwork),
+        // Library artists carry no picture of their own: use the catalog artist's.
+        artwork: attrs.get("artwork").and_then(artwork).or_else(|| {
+            res.pointer("/relationships/catalog/data/0/attributes/artwork")
+                .and_then(artwork)
+        }),
         hero_artwork,
         subtitle,
         catalog_id,

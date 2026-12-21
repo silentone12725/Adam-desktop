@@ -86,9 +86,14 @@ fn tile_sized(
         .w(px(w))
         .h(px(h))
         .flex_none()
-        .rounded(px(8.))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
+    // Artists are drawn as circles.
+    let cover = if item.kind.ends_with("artists") {
+        cover.rounded_full()
+    } else {
+        cover.rounded(px(8.))
+    };
     // The next frames are drawn as a barely visible pixel so they are already decoded when their turn comes;
     // loading each one on demand made the card flash.
     let (frame, ahead) = match frame {
@@ -107,7 +112,15 @@ fn tile_sized(
         art(loaded, item, false)
     };
     let cover = match picture {
-        Some(path) => cover.child(img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)),
+        Some(path) => {
+            // The clip of `overflow_hidden` is a rectangle, so the picture rounds its own corners.
+            let pic = img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover);
+            cover.child(if item.kind.ends_with("artists") {
+                pic.rounded_full()
+            } else {
+                pic.rounded(px(8.))
+            })
+        }
         None => cover,
     };
     let cover = ahead.into_iter().fold(cover, |c, p| {
