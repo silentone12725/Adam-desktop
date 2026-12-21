@@ -89,6 +89,11 @@ pub struct App {
     scroll_vel: f32,
     gliding: bool,
     scroll_target: Option<f32>,
+    /// The Songs page: its filter text, the focus of that box, the sort (column, ascending) and whether the menu is open.
+    songs_q: String,
+    songs_focus: FocusHandle,
+    songs_sort: (u8, bool),
+    sort_menu: bool,
     /// A short message shown over the window, and a counter so an old timer does not clear a newer one.
     toast: Option<String>,
     toast_gen: usize,
@@ -184,6 +189,10 @@ impl App {
             scroll_vel: 0.,
             gliding: false,
             scroll_target: None,
+            songs_q: String::new(),
+            songs_focus: cx.focus_handle(),
+            songs_sort: (0, true),
+            sort_menu: false,
             toast: None,
             toast_gen: 0,
             last_wheel: std::time::Instant::now(),

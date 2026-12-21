@@ -99,6 +99,7 @@ fn source(name: &str) -> Option<String> {
         "pause" => solid(
             r#"<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>"#,
         ),
+        "check" => icon(r#"<path d="M5 12.5l4.5 4.5L19 7"/>"#),
         "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
         _ => return None,

@@ -455,6 +455,35 @@ struct Cols {
     year: f32,
 }
 
+pub(super) const SORT_COLS: [&str; 6] = ["Song Name", "Artist", "Album", "Genre", "Year", "Time"];
+
+/// The songs to show: filtered by the page's search text, then in the chosen order.
+pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Vec<&'a Item> {
+    let q = q.trim().to_lowercase();
+    let has = |s: &Option<String>| s.as_deref().is_some_and(|t| t.to_lowercase().contains(&q));
+    let mut v: Vec<&Item> = items
+        .iter()
+        .filter(|i| {
+            q.is_empty() || i.name.to_lowercase().contains(&q) || has(&i.subtitle) || has(&i.album) || has(&i.genre)
+        })
+        .collect();
+    let text = |o: &Option<String>| o.as_deref().unwrap_or("").to_lowercase();
+    v.sort_by(|a, b| {
+        let o = match sort.0 {
+            1 => text(&a.subtitle).cmp(&text(&b.subtitle)),
+            2 => text(&a.album).cmp(&text(&b.album)),
+            3 => text(&a.genre).cmp(&text(&b.genre)),
+            4 => text(&a.year).cmp(&text(&b.year)),
+            5 => a.duration_ms.cmp(&b.duration_ms),
+            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+        };
+        // Ties keep a stable, readable order.
+        let o = o.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        if sort.1 { o } else { o.reverse() }
+    });
+    v
+}
+
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
 const ACTIONS_W: f32 = 96.;
@@ -531,7 +560,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols) -> Div {
             .child(t)
     };
     let mut row = div()
-        .h(px(62.))
+        .h(px(58.))
         .w_full()
         .px(px(4.))
         .flex()
@@ -1212,7 +1241,7 @@ impl App {
     }
 
     /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
-    fn songs_top(&self, cx: &mut Context<Self>) -> Div {
+    fn songs_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let nav = glass(40.)
             .h(px(32.))
             .px(px(10.))
@@ -1248,10 +1277,155 @@ impl App {
                     .child("Songs"),
             )
             .child(div().flex_1())
-            .child(action_pill(&[("sort", None), ("filter", None)]))
-            .child(action_pill(&[("list", None), ("rows", None)]))
-            .child(search_pill("Search Songs"))
+            .child(self.sort_button(cx))
+            .child(self.songs_search(window, cx))
             .child(div().w(px(22.)))
+    }
+
+    /// The sort button of the Songs page; its menu is `sort_layer`.
+    fn sort_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let open = self.sort_menu;
+        glass(40.)
+            .id("songs-sort")
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .cursor_pointer()
+            .bg(if open { rgba(0x5c5c60cc) } else { rgba(0x30303099) })
+            .child(icon("sort", 14., tok(LABEL)))
+            .child(icon("chevdown", 11., white(0.6)))
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.sort_menu = !app.sort_menu;
+                cx.notify();
+            }))
+    }
+
+    /// The Songs page's filter box: typing narrows the list to songs whose title, artist, album or genre match.
+    fn songs_search(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let focused = self.songs_focus.is_focused(window);
+        let shown: SharedString = if focused {
+            format!("{}|", self.songs_q).into()
+        } else if self.songs_q.is_empty() {
+            "Search Songs".into()
+        } else {
+            self.songs_q.clone().into()
+        };
+        glass(40.)
+            .id("songs-search")
+            .track_focus(&self.songs_focus)
+            .w(px(210.))
+            .h(px(32.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_text()
+            .child(icon("search", 13., white(0.6)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .text_color(if self.songs_q.is_empty() && !focused { white(0.4) } else { tok(LABEL) })
+                    .truncate()
+                    .child(shown),
+            )
+            .on_click(cx.listener(|app, _, window, cx| {
+                window.focus(&app.songs_focus, cx);
+                cx.notify();
+            }))
+            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                let k = &ev.keystroke;
+                match k.key.as_str() {
+                    "backspace" => {
+                        app.songs_q.pop();
+                    }
+                    "escape" => app.songs_q.clear(),
+                    "v" if k.modifiers.control || k.modifiers.platform => {
+                        if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
+                            app.songs_q.push_str(t.lines().next().unwrap_or(""));
+                        }
+                    }
+                    _ if !k.modifiers.control && !k.modifiers.platform => {
+                        if let Some(c) = &k.key_char {
+                            app.songs_q.push_str(c);
+                        }
+                    }
+                    _ => {}
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+    }
+
+    /// The sort menu: the column to sort by (check mark on the current one), then the direction.
+    fn sort_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if !self.sort_menu || !matches!(self.source, Source::Library("songs")) {
+            return None;
+        }
+        let (col, asc) = self.songs_sort;
+        let item = |id: (&'static str, usize), label: &'static str, on: bool| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .rounded(px(R_CONTROL))
+                .cursor_pointer()
+                .hover(|s| s.bg(tok(SELECTION)))
+                .child(div().w(px(18.)).flex().justify_center().children(on.then(|| icon("check", 12., tok(LABEL)))))
+                .child(div().ml(px(4.)).child(label))
+        };
+        let mut list = div()
+            .absolute()
+            .top(px(48.))
+            .right(px(258.))
+            .w(px(190.))
+            .p(px(5.))
+            .flex()
+            .flex_col()
+            .rounded(px(R_GROUP))
+            .bg(tok(MENU))
+            .border_1()
+            .border_color(tok(SEPARATOR))
+            .shadow_lg()
+            .text_size(px(13.))
+            .text_color(tok(LABEL))
+            .occlude();
+        for (n, name) in SORT_COLS.iter().enumerate() {
+            list = list.child(item(("sort-col", n), name, col as usize == n).on_click(cx.listener(
+                move |app, _, _, cx| {
+                    app.songs_sort.0 = n as u8;
+                    app.sort_menu = false;
+                    cx.notify();
+                },
+            )));
+        }
+        list = list.child(div().h(px(1.)).my(px(4.)).mx(px(8.)).bg(tok(SEPARATOR)));
+        for (n, name) in ["Ascending", "Descending"].iter().enumerate() {
+            list = list.child(item(("sort-dir", n), name, asc == (n == 0)).on_click(cx.listener(
+                move |app, _, _, cx| {
+                    app.songs_sort.1 = n == 0;
+                    app.sort_menu = false;
+                    cx.notify();
+                },
+            )));
+        }
+        Some(
+            div()
+                .id("sort-away")
+                .absolute()
+                .size_full()
+                .occlude()
+                .on_click(cx.listener(|app, _, _, cx| {
+                    app.sort_menu = false;
+                    cx.notify();
+                }))
+                .child(list),
+        )
     }
 
     /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
@@ -1533,7 +1707,7 @@ impl App {
                     let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
-                        for (n, i) in t.items.iter().enumerate() {
+                        for (n, i) in songs_view(&t.items, &self.songs_q, self.songs_sort).into_iter().enumerate() {
                             list = list.child(play_on(menu_on(table_row(&l, i, n % 2 == 0, cols), i, cx), i, n, cx));
                         }
                     }
@@ -1610,7 +1784,7 @@ impl App {
         let top = if searching {
             self.search_top(window, cx)
         } else if matches!(self.source, Source::Library("songs")) {
-            self.songs_top(cx)
+            self.songs_top(window, cx)
         } else {
             self.top_bar(main_w, cx)
         };
@@ -1713,6 +1887,10 @@ impl App {
             root.child(self.account_layer(cx))
         } else {
             root
+        };
+        let root = match self.sort_layer(cx) {
+            Some(l) => root.child(l),
+            None => root,
         };
         let root = match self.settings_layer(cx) {
             Some(l) => root.child(l),

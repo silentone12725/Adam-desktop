@@ -95,3 +95,22 @@ fn stations_and_library_albums_have_a_first_track() {
     }
     assert!(checked > 0, "the Home page had neither a station nor a library album");
 }
+
+#[test]
+fn songs_filter_and_sort() {
+    use adam_ampapi::pages::Item;
+    let mk = |name: &str, artist: &str, ms: i64| Item {
+        name: name.into(),
+        subtitle: Some(artist.into()),
+        duration_ms: Some(ms),
+        ..Default::default()
+    };
+    let items = vec![mk("Beta", "Zed", 300), mk("alpha", "Yan", 100), mk("Gamma", "Xi", 200)];
+    let names = |v: Vec<&Item>| v.iter().map(|i| i.name.clone()).collect::<Vec<_>>();
+    use super::figma::songs_view;
+    assert_eq!(names(songs_view(&items, "", (0, true))), ["alpha", "Beta", "Gamma"]);
+    assert_eq!(names(songs_view(&items, "", (0, false))), ["Gamma", "Beta", "alpha"]);
+    assert_eq!(names(songs_view(&items, "", (1, true))), ["Gamma", "alpha", "Beta"]);
+    assert_eq!(names(songs_view(&items, "", (5, true))), ["alpha", "Gamma", "Beta"]);
+    assert_eq!(names(songs_view(&items, "yan", (0, true))), ["alpha"]);
+}
