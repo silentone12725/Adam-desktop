@@ -6,6 +6,7 @@
 mod engine;
 mod icons;
 mod load;
+mod theme;
 mod view;
 
 use gpui::{App, Bounds, WindowBounds, WindowOptions, prelude::*, px, size};
