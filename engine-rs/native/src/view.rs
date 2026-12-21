@@ -113,6 +113,8 @@ pub struct App {
     lyrics_state: u8,
     lyric_scroll: gpui::ScrollHandle,
     lyric_cur: usize,
+    /// The lyrics are still gliding to their place, so the next frame is needed.
+    lyric_moving: bool,
     /// Where the progress bar was last laid out, for seeking.
     bar: gpui::Bounds<gpui::Pixels>,
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
@@ -243,6 +245,7 @@ impl App {
             lyrics_state: 0,
             lyric_scroll: Default::default(),
             lyric_cur: usize::MAX,
+            lyric_moving: false,
             bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
