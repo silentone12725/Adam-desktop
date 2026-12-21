@@ -1220,8 +1220,9 @@ impl App {
         glass(18.).w(px(197.)).h_full().child(list.child(account))
     }
 
-    fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
-        let toggle = div()
+    /// The button that shows or hides the sidebar.
+    fn sidebar_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        div()
             .id("fig-toggle")
             .size(px(32.))
             .flex()
@@ -1238,7 +1239,11 @@ impl App {
                 app.sidebar_pinned = !shown;
                 app.sidebar_open = !shown || (f32::from(window.viewport_size().width) / scale()) < NARROW;
                 cx.notify();
-            }));
+            }))
+    }
+
+    fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
+        let toggle = self.sidebar_toggle(cx);
         let nav = glass(40.)
             .h(px(32.))
             .px(px(10.))
@@ -1309,6 +1314,7 @@ impl App {
             .items_center()
             .px(px(14.))
             .gap(px(12.))
+            .child(self.sidebar_toggle(cx))
             .child(nav)
             .child(
                 div()
