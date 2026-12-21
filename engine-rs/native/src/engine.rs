@@ -112,10 +112,12 @@ pub fn resume() {
     let _ = call("POST", "/api/v1/vlc/resume", None);
 }
 
+#[allow(dead_code)]
 pub fn stop() {
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }
 
+#[allow(dead_code)]
 pub fn seek(pos_ms: i64) {
     let _ = call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms })));
 }
@@ -161,7 +163,6 @@ pub struct Auth {
     pub challenge: Option<Challenge>,
     /// Why the last sign-in failed, as Apple or the engine worded it, and where it can be fixed.
     pub failure: Option<(String, Option<String>)>,
-    pub message: String,
 }
 
 pub fn auth() -> Option<Auth> {
@@ -187,7 +188,6 @@ pub fn auth() -> Option<Auth> {
                 f["url"].as_str().filter(|u| !u.is_empty()).map(str::to_owned),
             )
         }),
-        message: text(&v["message"]),
     })
 }
 
