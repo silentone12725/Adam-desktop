@@ -516,7 +516,7 @@ fn table_cols(avail: f32) -> Cols {
         if avail >= 520. { 2. } else { 0. },
         if avail >= 640. { 1.2 } else { 0. },
     ];
-    let flex = (avail - TIME_W - ACTIONS_W - year - 8.).max(120.);
+    let flex = (avail - 2. * ROW_INSET - TIME_W - ACTIONS_W - year - 8.).max(120.);
     let total: f32 = weights.iter().sum();
     let w = |k: f32| (flex * k / total).floor();
     Cols {
