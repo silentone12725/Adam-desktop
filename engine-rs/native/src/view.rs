@@ -870,20 +870,7 @@ impl App {
         self.lyrics.clear();
         self.lyric_cur = usize::MAX;
         self.lyrics_state = 0;
-        if let Some(id) = song_id(item).filter(|_| item.kind.contains("song")) {
-            self.lyrics_state = 1;
-            cx.spawn(async move |this, cx| {
-                let l = cx.background_executor().spawn(async move { load::lyrics(&id) }).await;
-                let _ = this.update(cx, |app, cx| {
-                    if app.play_gen == gen_id {
-                        app.lyrics = l;
-                        app.lyrics_state = 2;
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
+        self.lyrics_state = 1;
         let art = match &self.state {
             State::Ready(l) => art(l, item, false),
             _ => None,
@@ -907,6 +894,7 @@ impl App {
                 .background_executor()
                 .spawn(async move {
                     let mut id = song_id(&item).filter(|_| item.kind.contains("song"));
+                    let lyrics_of = |id: &str| load::lyrics(id);
                     if id.is_none() {
                         // An album or playlist: its first track.
                         let page = load::load(&target?, 1).ok()?;
@@ -922,9 +910,14 @@ impl App {
                     }
                     let id = id.ok_or("this item has nothing to play").ok()?;
                     let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
-                    Some(crate::engine::start(&id, &load::storefront(), &dev, &user).map_err(|e| e.to_string()))
+                    let r = crate::engine::start(&id, &load::storefront(), &dev, &user).map_err(|e| e.to_string());
+                    Some((r, lyrics_of(&id)))
                 })
                 .await;
+            let (started, lyr) = match started {
+                Some((r, l)) => (Some(r), l),
+                None => (None, Vec::new()),
+            };
             let ok = this
                 .update(cx, |app, cx| {
                     if app.play_gen != gen_id {
@@ -938,6 +931,8 @@ impl App {
                             None => n.error = Some("nothing to play here".into()),
                         }
                     }
+                    app.lyrics = lyr;
+                    app.lyrics_state = 2;
                     cx.notify();
                     matches!(started, Some(Ok(())))
                 })
