@@ -910,3 +910,58 @@ pub fn tokens() -> Option<(String, String)> {
     let dev = dev_token(&Api::default(), &Context::background());
     (!dev.is_empty()).then_some((dev, user.token))
 }
+
+/// The synced lyrics of a catalog song as (start in ms, line); unsynced lyrics come with start -1. Empty when there are none.
+pub fn lyrics(id: &str) -> Vec<(i64, String)> {
+    let Some((dev, user)) = tokens() else { return Vec::new() };
+    let path = format!("/v1/catalog/{}/songs/{id}/lyrics", storefront());
+    let Ok(body) = Api::default().get_raw(&Context::background(), &path, &[], &dev, &user) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_slice::<Value>(&body) else { return Vec::new() };
+    v["data"][0]["attributes"]["ttml"].as_str().map(parse_ttml).unwrap_or_default()
+}
+
+/// "1:02.500", "12.5" or "1:02:03.0" in ms.
+fn ttml_time(t: &str) -> Option<i64> {
+    let mut secs = 0.0_f64;
+    for part in t.trim_end_matches('s').split(':') {
+        secs = secs * 60. + part.parse::<f64>().ok()?;
+    }
+    Some((secs * 1000.) as i64)
+}
+
+fn parse_ttml(x: &str) -> Vec<(i64, String)> {
+    let mut out = Vec::new();
+    for chunk in x.split("<p ").skip(1) {
+        let Some((attrs, rest)) = chunk.split_once('>') else { continue };
+        let body = rest.split("</p>").next().unwrap_or("");
+        let start = attrs
+            .split("begin=\"")
+            .nth(1)
+            .and_then(|a| a.split('"').next())
+            .and_then(ttml_time)
+            .unwrap_or(-1);
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in body.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        let text = text
+            .replace("&amp;", "&")
+            .replace("&apos;", "'")
+            .replace("&quot;", "\"")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">");
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.is_empty() {
+            out.push((start, text));
+        }
+    }
+    out
+}
