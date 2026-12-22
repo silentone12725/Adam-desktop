@@ -1092,7 +1092,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         SectionKind::Hero => {
             let mut row = div().flex().flex_row().gap(px(20.)).pr(px(36.));
-            let sq = shelf_item_w(content_w(app), 20., false).max(120.);
+            let sq = shelf_item_w(content_w(app), 20., true).max(120.);
             // Two cards fill the page's width, as on the web (never wider than the design's 475).
             let hw = ((((app.view_w - 320.).max(300.)) - 20.) / 2.).clamp(260., 475.).floor();
             match s.display.as_deref() {
@@ -1103,7 +1103,11 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                             let at = app.frame % f.len();
                             (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                         });
-                        let t = menu_on(tile_sized(loaded, i, sq, sq, false, frame, cx), i, cx);
+                        let t = menu_on(
+                            tile_sized(loaded, i, sq, (sq * 4. / 3.).round(), true, frame, cx),
+                            i,
+                            cx,
+                        );
                         row = row.child(match opens(i) {
                             Some(target) => t
                                 .id(("tall", index * 1000 + n))
@@ -3948,7 +3952,7 @@ impl App {
                 .child(sk(avail, 300., 12.))
                 .child(sk_shelf(6, 160., 160., 8., true)),
             Source::Home => div()
-                .flex()
+                .child(sk_shelf(5, 200., 267., 12., false))
                 .flex_col()
                 .gap(px(28.))
                 .child(title())
