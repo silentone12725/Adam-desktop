@@ -954,9 +954,9 @@ fn hrow(
         div()
             .id((id, key.len() + n))
             .absolute()
-            .top(px((art_h / 2. - 25.).max(0.)))
+            .top(px((art_h / 2. - 26.).max(0.)))
             .w(px(28.))
-            .h(px(50.))
+            .h(px(52.))
             .rounded_full()
             .flex()
             .items_center()
@@ -964,9 +964,9 @@ fn hrow(
             // Shown only while the pointer is over the row; brighter glass under the pointer.
             .opacity(0.)
             .group_hover("hrow", |s| s.opacity(1.))
-            .bg(rgba(0x2a2a2a90))
-            .backdrop_blur(px(20.))
-            .backdrop_saturate(1.6)
+            .bg(rgba(0x28282880))
+            .backdrop_blur(px(40.))
+            .backdrop_saturate(1.8)
             .border_1()
             .border_color(white(0.14))
             .shadow_md()
@@ -977,8 +977,8 @@ fn hrow(
                 // One glyph, pointing left; the right arrow turns it half way round.
                 let glyph = svg()
                     .path("icons/shelf-l.svg")
-                    .w(px(8.))
-                    .h(px(27.))
+                    .w(px(8.5))
+                    .h(px(30.5))
                     .text_color(rgb(0xb8baa3));
                 if name == "shelf-r" {
                     glyph.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))
