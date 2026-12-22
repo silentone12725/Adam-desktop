@@ -117,7 +117,7 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
                 e.vlc_gate.clear();
                 v.stop();
             }
-            match e.direct.begin(&session, t, 0, 0) {
+            match e.direct.begin_shared(&session, t, 0, 0) {
                 Ok(()) => return Ok(()),
                 Err(reason) => eprintln!("[radio] the direct player could not take it ({reason})"),
             }
