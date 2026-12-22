@@ -1198,9 +1198,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         _ => {
             let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
-            let portrait = matches!(app.source, Source::Home)
-                && !s.items.is_empty()
-                && s.items.iter().all(|i| i.tall_artwork.is_some());
+            let portrait = false;
             let gap = if library { 26. } else { 20. };
             let w = if library {
                 160.
