@@ -785,6 +785,8 @@ fn cache_dir() -> PathBuf {
 const SQUARE: &str = "320x320";
 const LANDSCAPE: &str = "480x270";
 const FEATURE: &str = "950x546";
+/// The page-wide banner of Home's feature.
+const BANNER: &str = "2400x1028";
 const PORTRAIT: &str = "480x640";
 /// A category brick (16:9), at twice the size it is drawn.
 const BRICK: &str = "580x326";
@@ -835,7 +837,13 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
                         want(&a.url, PORTRAIT);
                     }
                 }
-                Some("MusicSuperHeroShelf") | Some("316") => {
+                Some("MusicSuperHeroShelf") => {
+                    // Drawn page-wide: a larger picture.
+                    if let Some(a) = &i.hero_artwork {
+                        want(&a.url, BANNER);
+                    }
+                }
+                Some("316") => {
                     if let Some(a) = &i.hero_artwork {
                         want(&a.url, FEATURE);
                     }
@@ -934,15 +942,31 @@ pub fn account_name() -> String {
         .unwrap_or_else(|| "Account".into())
 }
 
+/// The shape an animated loop is cut to.
+#[derive(Clone, Copy)]
+pub enum Shape {
+    Tall,
+    Square,
+    Wide,
+}
+
 /// Frames of an animated portrait card: Apple's whole loop (up to 26 s, which they are made to repeat), cut by ffmpeg into small pictures and
 /// cached on disk. `None` when ffmpeg is missing or the loop cannot be fetched (the card then stays a still).
-pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
+pub fn motion_frames(url: &str, shape: Shape) -> Option<Vec<PathBuf>> {
     // Only Apple's video host is handed to ffmpeg.
     if !url.starts_with("https://mvod.itunes.apple.com/") {
         return None;
     }
     let mut h = DefaultHasher::new();
-    (url, if square { "square" } else { "full-loop" }).hash(&mut h);
+    (
+        url,
+        match shape {
+            Shape::Tall => "full-loop",
+            Shape::Square => "square",
+            Shape::Wide => "wide2",
+        },
+    )
+        .hash(&mut h);
     let dir = cache_dir().join("motion").join(format!("{:016x}", h.finish()));
     let list = |dir: &std::path::Path| -> Vec<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -976,12 +1000,12 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
             "-an",
             "-vf",
         ])
-        .arg(if square {
-            "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320"
-        } else {
-            "fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400"
+        .arg(match shape {
+            Shape::Square => "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320",
+            Shape::Tall => "fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400",
+            Shape::Wide => "fps=10,scale=1600:686:force_original_aspect_ratio=increase,crop=1600:686",
         })
-        .args(["-q:v", "6"])
+        .args(["-q:v", if matches!(shape, Shape::Wide) { "3" } else { "6" }])
         .arg(&out)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
