@@ -203,3 +203,9 @@
 202|Pripojiť
 203|Dokončiť
 204|Vložiť token
+205|Naživo
+206|Na prehratie sa prihláste
+207|Nie je čo prehrať
+208|Zvukový výstup to nedokázal prehrať
+209|Apple Music nie je dostupná. Skontrolujte pripojenie
+210|Nedá sa prehrať. Skúste to znova

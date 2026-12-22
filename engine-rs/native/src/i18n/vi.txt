@@ -203,3 +203,9 @@
 202|Kết nối
 203|Hoàn tất
 204|Dán mã thông báo
+205|Trực tiếp
+206|Đăng nhập để phát
+207|Không có gì để phát ở đây
+208|Đầu ra âm thanh không thể phát nội dung này
+209|Không thể kết nối với Apple Music. Hãy kiểm tra kết nối
+210|Không thể phát. Hãy thử lại

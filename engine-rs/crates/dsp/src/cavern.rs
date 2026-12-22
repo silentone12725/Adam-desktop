@@ -132,7 +132,7 @@ impl Layout {
 
     /// The handshake the layout is rendered with. Cavern's documentation recommends 24 mandatory frames at an update rate of
     /// 64 for E-AC-3 with JOC; the binaural mode keeps the Go engine's 1 and 1024.
-    #[cfg_attr(not(unix), allow(dead_code))] // only the Unix-socket renderer asks for it
+    #[cfg(unix)]
     fn handshake(self) -> (u8, u32) {
         if self == Layout::Binaural { (1, 1024) } else { (24, 64) }
     }
@@ -204,23 +204,29 @@ pub fn ensure_hrtf_in(home: &Path) -> Result<()> {
 
 /// `CavernSource`: wraps an EC-3 source, spawns CavernPipeServer, streams the EC-3 through the socket and writes the float32
 /// PCM as a streaming WAV to the writer.
-#[cfg_attr(not(unix), allow(dead_code))] // the renderer is Unix-socket only: elsewhere the fields are never read
+/// The renderer talks to the server over a Unix socket, so only there does the source hold what it renders and how it starts the server.
 pub struct CavernSource {
+    #[cfg(unix)]
     inner: Arc<dyn Source>,
     /// Test seams: the server binary and what it is started with.
     pub(crate) binary: Option<String>,
+    #[cfg(unix)]
     pub(crate) server_args: Vec<String>,
+    #[cfg(unix)]
     pub(crate) server_env: Vec<(String, String)>,
     layout: Layout,
 }
 
 impl CavernSource {
     /// `NewCavernSource`.
-    pub fn new(inner: Arc<dyn Source>) -> CavernSource {
+    pub fn new(#[cfg_attr(not(unix), allow(unused_variables))] inner: Arc<dyn Source>) -> CavernSource {
         CavernSource {
+            #[cfg(unix)]
             inner,
             binary: None,
+            #[cfg(unix)]
             server_args: Vec::new(),
+            #[cfg(unix)]
             server_env: Vec::new(),
             layout: Layout::Binaural,
         }

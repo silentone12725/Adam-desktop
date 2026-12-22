@@ -203,3 +203,9 @@
 202|Poveži
 203|Završi
 204|Zalijepi token
+205|Uživo
+206|Prijavite se za reprodukciju
+207|Ovdje nema ničega za reprodukciju
+208|Audio izlaz nije mogao reproducirati ovo
+209|Nije moguće povezati se s Apple Musicom. Provjerite vezu
+210|Reprodukcija nije uspjela. Pokušajte ponovno

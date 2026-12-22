@@ -203,3 +203,9 @@
 202|Yhdistä
 203|Valmis
 204|Liitä tunniste
+205|Live
+206|Kirjaudu sisään toistaaksesi
+207|Ei toistettavaa
+208|Äänilähtö ei voinut toistaa tätä
+209|Apple Musicia ei tavoiteta. Tarkista yhteytesi
+210|Toisto ei onnistunut. Yritä uudelleen

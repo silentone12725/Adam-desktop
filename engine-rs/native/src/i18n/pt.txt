@@ -203,3 +203,9 @@
 202|Ligar
 203|Concluir
 204|Colar token
+205|Ao vivo
+206|Inicie sessão para reproduzir
+207|Nada para reproduzir aqui
+208|A saída de áudio não conseguiu reproduzir isto
+209|Não foi possível ligar ao Apple Music. Verifique a ligação
+210|Não foi possível reproduzir. Tente novamente

@@ -233,3 +233,6 @@ fuzz/Cargo.lock
 drm/tests/test_drm_linux
 drm/tests/music_token_request_test
 drm/tests/subscription_status_test
+
+# Apple's SF Pro font files are not redistributed: copied beside a build by engine-rs/native/bundle-fonts.sh
+engine-rs/native/fonts/

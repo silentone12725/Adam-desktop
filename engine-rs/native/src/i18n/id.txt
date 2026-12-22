@@ -203,3 +203,9 @@
 202|Hubungkan
 203|Selesai
 204|Tempel token
+205|Langsung
+206|Masuk untuk memutar
+207|Tidak ada yang bisa diputar di sini
+208|Output audio tidak dapat memutar ini
+209|Tidak dapat terhubung ke Apple Music. Periksa koneksi Anda
+210|Tidak dapat memutar. Coba lagi

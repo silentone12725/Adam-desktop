@@ -203,3 +203,9 @@ Disconnect
 Connect
 Finish
 Paste token
+Live
+Sign in to play this
+Nothing to play here
+The audio output could not play this
+Can't reach Apple Music. Check your connection
+Couldn't play this. Try again

@@ -203,3 +203,9 @@
 202|Conectar
 203|Finalizar
 204|Pegar token
+205|En directo
+206|Inicia sesión para reproducirlo
+207|No hay nada que reproducir
+208|La salida de audio no pudo reproducir esto
+209|No se puede conectar con Apple Music. Revisa tu conexión
+210|No se pudo reproducir. Inténtalo de nuevo

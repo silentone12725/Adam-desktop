@@ -203,3 +203,9 @@
 202|Verbinden
 203|Voltooien
 204|Token plakken
+205|Live
+206|Log in om af te spelen
+207|Hier valt niets af te spelen
+208|De audio-uitvoer kon dit niet afspelen
+209|Apple Music is niet bereikbaar. Controleer je verbinding
+210|Kan niet worden afgespeeld. Probeer het opnieuw

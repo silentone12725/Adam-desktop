@@ -203,3 +203,9 @@
 202|Csatlakozás
 203|Kész
 204|Token beillesztése
+205|Élő
+206|Jelentkezz be a lejátszáshoz
+207|Nincs itt lejátszható tartalom
+208|A hangkimenet nem tudta lejátszani
+209|Az Apple Music nem érhető el. Ellenőrizd a kapcsolatot
+210|Nem sikerült lejátszani. Próbáld újra
