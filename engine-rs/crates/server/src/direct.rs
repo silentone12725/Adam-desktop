@@ -1241,4 +1241,58 @@ mod tests {
         assert!(!is_spatial_render(""));
         assert!(!is_spatial_render("binaural2"));
     }
+
+    /// A fixed byte string as a pipeline source.
+    struct Fixed(Vec<u8>);
+
+    impl adam_core::pipeline::Source for Fixed {
+        fn stream(&self, _: &adam_core::context::Context, w: &mut dyn Write) -> anyhow::Result<()> {
+            w.write_all(&self.0)?;
+            Ok(())
+        }
+    }
+
+    /// The real Cavern render, end to end: a synthetic 5.1 E-AC-3 goes through `CavernSource` (the real CavernPipeServer, found
+    /// through `ADAM_CAVERN`, which needs .NET), and the streaming WAV it makes plays through the wav source and the direct
+    /// player to the end. Run with the binary and a throwaway profile:
+    /// `HOME=$(mktemp -d) XDG_CONFIG_HOME=$HOME/.config ADAM_CAVERN=/path/CavernPipeServer cargo test -p adam-server
+    /// a_real_cavern_render -- --ignored`.
+    #[test]
+    #[ignore = "needs CavernPipeServer (ADAM_CAVERN) and .NET"]
+    fn a_real_cavern_render_plays_to_the_end() {
+        let Some(ec3) = ffmpeg_out(&[
+            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3", "-ac", "6", "-c:a", "eac3", "-f", "eac3", "-",
+        ]) else {
+            panic!("ffmpeg cannot make a 5.1 E-AC-3 here");
+        };
+        let src: Arc<dyn adam_core::pipeline::Source> = Arc::new(Fixed(ec3));
+        let cavern = adam_dsp::cavern::CavernSource::new(src);
+        let mut wav = Vec::new();
+        adam_core::pipeline::Source::stream(&cavern, &adam_core::context::Context::background(), &mut wav)
+            .unwrap_or_else(|e| panic!("the Cavern render failed: {e}"));
+        // What it made: stereo float at 48 kHz, about three seconds, not silence.
+        let mut s = crate::wavstream::WavStream::open(Cursor::new(wav.clone())).expect("a WAV");
+        let f = adam_player::PcmSource::format(&s);
+        assert_eq!((f.rate, f.channels), (48_000, 2));
+        let (mut frames, mut peak) = (0u64, 0i64);
+        let mut v = Vec::new();
+        while let Some((_, n)) = adam_player::PcmSource::read_block(&mut s, &mut v).unwrap() {
+            frames += n as u64;
+        }
+        for x in &v {
+            peak = peak.max(i64::from(*x >> 8).abs());
+        }
+        eprintln!("[cavern] {frames} frames, peak {peak} of {}", 1 << 23);
+        assert!((frames as i64 - 144_000).abs() < 48_000, "about 3 s of audio, got {frames} frames");
+        assert!(peak > 1000, "the render is not silent (peak {peak})");
+        // And it plays to its end through the direct player on the shared path.
+        let sink = FakeSink::new();
+        let d = spatial_direct(&sink);
+        let (reader, handle) = rendered(wav);
+        let abort: AbortFn = Arc::new(move || handle.abort());
+        let t = d.prepare_spatial("binaural-lossless", Box::new(reader), abort).expect("the render opens");
+        d.begin_shared("cav", t, 0, 3_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+    }
 }
