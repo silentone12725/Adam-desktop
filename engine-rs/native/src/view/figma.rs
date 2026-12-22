@@ -1545,7 +1545,7 @@ impl App {
                 .items_center()
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(SELECTION)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)))
                 .child(
                     div()
                         .w(px(18.))
@@ -3109,7 +3109,7 @@ impl App {
                 .items_center()
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(SELECTION)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)))
                 .child(label)
         };
         let mut card = div()
@@ -3212,7 +3212,7 @@ impl App {
                 .justify_between()
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(rgb(0xffffff)))
                 .on_click(cx.listener(|app, _, _, cx| {
                     app.menu = None;
                     app.menu_sub = false;
@@ -3288,7 +3288,7 @@ impl App {
                 .gap(px(8.))
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(rgb(0xffffff)))
                 .child(
                     div()
                         .w(px(16.))
