@@ -22,6 +22,8 @@ pub(crate) enum Item {
         ordinal: u64,
         fmt: StreamFormat,
         base: u64,
+        /// Linear gain for this track (loudness normalisation); 1.0 leaves the samples alone.
+        gain: f64,
     },
     /// The last track's last block has been queued.
     End {
@@ -43,6 +45,12 @@ pub(crate) struct Slot {
     /// The source has been read at least once, so starting it again means seeking.
     pub touched: bool,
     pub next_expected: u64,
+    /// The track's length in frames when the source knows it (crossfade needs it).
+    pub total: Option<u64>,
+    /// The loudness-normalisation gain, once measured.
+    pub gain: Option<f64>,
+    /// Crossfade into this track from the one before it, over this many milliseconds (0: gapless).
+    pub xfade_ms: u32,
 }
 
 pub(crate) enum DecCmd {
@@ -113,6 +121,11 @@ pub(crate) struct Core {
     pub negotiated: Option<Negotiated>,
     pub mono_duplicated: bool,
     pub fallback_reason: Option<String>,
+    /// The equalizer, and a counter the sink thread compares to know when to rebuild its filters.
+    pub dsp: crate::dsp::DspConfig,
+    pub dsp_ver: u64,
+    /// Measure each track's loudness and play it at the Sound Check level.
+    pub normalise: bool,
 }
 
 pub(crate) struct Shared {
@@ -150,6 +163,9 @@ impl Shared {
                 negotiated: None,
                 mono_duplicated: false,
                 fallback_reason: None,
+                dsp: crate::dsp::DspConfig::default(),
+                dsp_ver: 0,
+                normalise: false,
             }),
             cv: Condvar::new(),
         })
