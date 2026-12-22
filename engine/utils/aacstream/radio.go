@@ -1,0 +1,373 @@
+package aacstream
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"engine/internal/safehttp"
+	wv "engine/utils/aacstream/cdm"
+)
+
+// Live radio (Apple Music 1 and the other live stations): an HLS live playlist of CMAF AAC segments encrypted with
+// Widevine (cbcs). The key is asked of the station's key server, and it rotates every few segments, so each segment
+// is decrypted with the key of the EXT-X-KEY line in force for it.
+
+var (
+	radioKeyLine = regexp.MustCompile(`^#EXT-X-KEY:.*URI="(data:text/plain;[^"]*?base64,([A-Za-z0-9+/=]+))".*KEYFORMAT="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"`)
+	radioMapLine = regexp.MustCompile(`^#EXT-X-MAP:URI="([^"]+)"`)
+	radioSeqLine = regexp.MustCompile(`^#EXT-X-MEDIA-SEQUENCE:(\d+)`)
+)
+
+// radioSegment is one media segment with the key line and init map that apply to it.
+type radioSegment struct {
+	seq      uint64
+	uri      string // absolute
+	initURI  string // absolute
+	pssh     string // base64 of the whole pssh box
+	keyURI   string // the data: URI, as the key server wants it
+	duration float64
+}
+
+func parseRadioMedia(base *url.URL, text string) []radioSegment {
+	var (
+		out          []radioSegment
+		seq          uint64
+		pssh, keyURI string
+		initURI      string
+		dur          float64
+		haveSeq      bool
+		resolve      = func(ref string) string {
+			u, err := base.Parse(ref)
+			if err != nil {
+				return ref
+			}
+			return u.String()
+		}
+	)
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case radioSeqLine.MatchString(line):
+			seq, _ = parseUint(radioSeqLine.FindStringSubmatch(line)[1])
+			haveSeq = true
+		case radioKeyLine.MatchString(line):
+			m := radioKeyLine.FindStringSubmatch(line)
+			keyURI, pssh = m[1], m[2]
+		case radioMapLine.MatchString(line):
+			initURI = resolve(radioMapLine.FindStringSubmatch(line)[1])
+		case strings.HasPrefix(line, "#EXTINF:"):
+			f := strings.TrimSuffix(strings.SplitN(strings.TrimPrefix(line, "#EXTINF:"), ",", 2)[0], " ")
+			fmt.Sscanf(f, "%f", &dur)
+		case line != "" && !strings.HasPrefix(line, "#"):
+			if haveSeq {
+				out = append(out, radioSegment{seq: seq, uri: resolve(line), initURI: initURI, pssh: pssh, keyURI: keyURI, duration: dur})
+			}
+			seq++
+		}
+	}
+	return out
+}
+
+func parseUint(s string) (uint64, error) {
+	var v uint64
+	_, err := fmt.Sscanf(s, "%d", &v)
+	return v, err
+}
+
+// RadioAssets is the answer of Apple's play/assets endpoint for a station.
+type RadioAssets struct {
+	PlaylistURL  string
+	KeyServerURL string
+}
+
+// FetchRadioAssets asks for the stream of a live station.
+func FetchRadioAssets(ctx context.Context, stationID, stationHash, token, mut string) (RadioAssets, error) {
+	q := url.Values{"format": {"stream"}, "hasDrm": {"true"}, "id": {stationID}, "kind": {"radioStation"}, "mediaType": {"0"}, "keyFormat": {"web"}}
+	if stationHash != "" {
+		q.Set("stationHash", stationHash)
+	}
+	body, err := radioGet(ctx, "https://amp-api.music.apple.com/v1/play/assets?"+q.Encode(), map[string]string{
+		"Authorization": "Bearer " + token, "Media-User-Token": mut, "Origin": "https://music.apple.com",
+	})
+	if err != nil {
+		return RadioAssets{}, err
+	}
+	var r struct {
+		Results struct {
+			Assets []struct {
+				URL          string `json:"url"`
+				KeyServerURL string `json:"keyServerUrl"`
+			} `json:"assets"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil || len(r.Results.Assets) == 0 {
+		return RadioAssets{}, fmt.Errorf("radio assets: no stream for %s", stationID)
+	}
+	a := r.Results.Assets[0]
+	return RadioAssets{PlaylistURL: a.URL, KeyServerURL: a.KeyServerURL}, nil
+}
+
+func radioGet(ctx context.Context, u string, hdr map[string]string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	resp, err := radioHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: HTTP %d", strings.SplitN(u, "?", 2)[0], resp.StatusCode)
+	}
+	return b, nil
+}
+
+var radioCDMInit sync.Once
+
+var radioHTTP = &http.Client{Timeout: 30 * time.Second, CheckRedirect: safehttp.CheckRedirect}
+
+// radioKey asks the station's key server for the content key of one pssh.
+func radioKey(ctx context.Context, keyServer, psshB64, keyURI, token, mut string) ([]byte, error) {
+	radioCDMInit.Do(wv.InitConstants)
+	pssh, err := base64.StdEncoding.DecodeString(psshB64)
+	if err != nil {
+		return nil, err
+	}
+	cdm, err := wv.NewDefaultCDM(pssh)
+	if err != nil {
+		return nil, err
+	}
+	lr, err := cdm.GetLicenseRequest()
+	if err != nil {
+		return nil, err
+	}
+	body, _ := json.Marshal(map[string]any{
+		"challenge": base64.StdEncoding.EncodeToString(lr), "uri": keyURI, "key-system": "com.widevine.alpha", "event": "beats1",
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, keyServer, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Apple-Music-User-Token", mut)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Apple-Renewal", "true")
+	req.Header.Set("Origin", "https://music.apple.com")
+	resp, err := radioHTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var lic struct {
+		License   string `json:"license"`
+		ErrorCode int    `json:"errorCode"`
+	}
+	if err := json.Unmarshal(rb, &lic); err != nil || lic.License == "" {
+		return nil, fmt.Errorf("radio licence refused (HTTP %d, code %d)", resp.StatusCode, lic.ErrorCode)
+	}
+	lb, err := base64.StdEncoding.DecodeString(lic.License)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := cdm.GetLicenseKeys(lr, lb)
+	if err != nil {
+		return nil, fmt.Errorf("radio licence: %w", err)
+	}
+	for _, k := range keys {
+		if k.Type == wv.License_KeyContainer_CONTENT && len(k.Value) == 16 {
+			return k.Value, nil
+		}
+	}
+	return nil, errors.New("radio licence has no content key")
+}
+
+// RadioStream is a live station as a seekless byte stream of decrypted fMP4 (one init, then fragments forever).
+// It implements the libvlc source interface of core/vlc.
+type RadioStream struct {
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	cond   *sync.Cond
+	buf    bytes.Buffer
+	err    error
+	done   bool
+	pos    int64
+	sent   int64
+}
+
+// StartRadio begins fetching and decrypting a station. The stream stays live until Abort or Close.
+func StartRadio(parent context.Context, stationID, stationHash, token, mut string) (*RadioStream, error) {
+	ctx, cancel := context.WithCancel(parent)
+	assets, err := FetchRadioAssets(ctx, stationID, stationHash, token, mut)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	rs := &RadioStream{cancel: cancel}
+	rs.cond = sync.NewCond(&rs.mu)
+	go rs.run(ctx, assets, token, mut)
+	return rs, nil
+}
+
+func (rs *RadioStream) finish(err error) {
+	rs.mu.Lock()
+	rs.err, rs.done = err, true
+	rs.mu.Unlock()
+	rs.cond.Broadcast()
+}
+
+func (rs *RadioStream) Write(p []byte) (int, error) {
+	rs.mu.Lock()
+	rs.buf.Write(p)
+	rs.mu.Unlock()
+	rs.cond.Broadcast()
+	return len(p), nil
+}
+
+func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut string) {
+	master, err := radioGet(ctx, assets.PlaylistURL, nil)
+	if err != nil {
+		rs.finish(err)
+		return
+	}
+	mb, _ := url.Parse(assets.PlaylistURL)
+	var variant string
+	for _, l := range strings.Split(string(master), "\n") {
+		l = strings.TrimSpace(l)
+		if strings.HasPrefix(l, "http") || (l != "" && !strings.HasPrefix(l, "#")) {
+			if u, err := mb.Parse(l); err == nil {
+				variant = u.String() // the first variant is the higher-rate AAC-LC one
+				break
+			}
+		}
+	}
+	if variant == "" {
+		rs.finish(errors.New("radio: no variant in playlist"))
+		return
+	}
+	vb, _ := url.Parse(variant)
+	var (
+		next     uint64
+		started  bool
+		keyID    string
+		key      []byte
+		wroteHdr bool
+	)
+	for ctx.Err() == nil {
+		text, err := radioGet(ctx, variant, nil)
+		if err != nil {
+			rs.finish(err)
+			return
+		}
+		segs := parseRadioMedia(vb, string(text))
+		if len(segs) == 0 {
+			rs.finish(errors.New("radio: empty playlist"))
+			return
+		}
+		if !started {
+			// A few segments behind the live edge, so playback has something to chew on.
+			i := len(segs) - 3
+			if i < 0 {
+				i = 0
+			}
+			next, started = segs[i].seq, true
+		}
+		for _, sg := range segs {
+			if sg.seq < next {
+				continue
+			}
+			if sg.pssh == "" {
+				rs.finish(errors.New("radio: segment without a Widevine key line"))
+				return
+			}
+			if sg.pssh != keyID || key == nil {
+				k, err := radioKey(ctx, assets.KeyServerURL, sg.pssh, sg.keyURI, token, mut)
+				if err != nil {
+					rs.finish(err)
+					return
+				}
+				key, keyID = k, sg.pssh
+			}
+			init, err := radioGet(ctx, sg.initURI, nil)
+			if err != nil {
+				rs.finish(err)
+				return
+			}
+			seg, err := radioGet(ctx, sg.uri, nil)
+			if err != nil {
+				rs.finish(err)
+				return
+			}
+			if err := decryptMP4Streaming(ctx, io.MultiReader(bytes.NewReader(init), bytes.NewReader(seg)), key, rs, !wroteHdr); err != nil {
+				rs.finish(fmt.Errorf("radio decrypt: %w", err))
+				return
+			}
+			wroteHdr = true
+			next = sg.seq + 1
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(4 * time.Second):
+		}
+	}
+	rs.finish(io.EOF)
+	log.Printf("[radio] stream stopped")
+}
+
+// Read blocks until bytes are available; a live stream has no end until stopped.
+func (rs *RadioStream) Read(p []byte) (int, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	for rs.buf.Len() == 0 && !rs.done {
+		rs.cond.Wait()
+	}
+	if rs.buf.Len() > 0 {
+		n, _ := rs.buf.Read(p)
+		rs.pos += int64(n)
+		return n, nil
+	}
+	if rs.err != nil {
+		return 0, rs.err
+	}
+	return 0, io.EOF
+}
+
+// Seek only reports the position: a live stream cannot move.
+func (rs *RadioStream) Seek(off int64, whence int) (int64, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if whence == io.SeekCurrent && off == 0 || whence == io.SeekStart && off == rs.pos {
+		return rs.pos, nil
+	}
+	return rs.pos, errors.New("live stream is not seekable")
+}
+
+func (rs *RadioStream) Size() int64 { return -1 }
+
+func (rs *RadioStream) Abort() {
+	rs.cancel()
+	rs.finish(io.EOF)
+}
+
+func (rs *RadioStream) Close() { rs.Abort() }
