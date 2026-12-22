@@ -116,19 +116,25 @@ pub fn shutdown() {
     }
 }
 
+/// The body of `POST /api/v1/playback`: Atmos is asked for only when the setting is on (the engine then renders it to
+/// binaural stereo for headphones).
+fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool) -> Value {
+    json!({
+        "assetId": asset_id,
+        "storefront": storefront,
+        "token": token,
+        "mediaUserToken": user_token,
+        "capabilities": { "lossless": true, "hiRes": false, "video": false, "atmos": atmos },
+    })
+}
+
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
     mv_stop();
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
     let _ = call("POST", "/api/v1/vlc/pause", None);
-    let body = json!({
-        "assetId": asset_id,
-        "storefront": storefront,
-        "token": token,
-        "mediaUserToken": user_token,
-        "capabilities": { "lossless": true, "hiRes": false, "video": false, "atmos": false },
-    });
+    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false));
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
@@ -481,5 +487,15 @@ mod quality_tests {
         assert!(parse_quality(r#"{"active":false,"lossless":true}"#).is_none());
         assert!(parse_quality("not json").is_none());
         assert!(parse_quality("{}").is_none());
+    }
+
+    #[test]
+    fn atmos_is_asked_for_only_when_the_setting_is_on() {
+        let off = start_body("1", "us", "d", "u", false);
+        assert_eq!(off["capabilities"]["atmos"], json!(false));
+        assert_eq!(off["capabilities"]["lossless"], json!(true));
+        let on = start_body("1", "us", "d", "u", true);
+        assert_eq!(on["capabilities"]["atmos"], json!(true));
+        assert_eq!((on["assetId"].as_str(), on["storefront"].as_str()), (Some("1"), Some("us")));
     }
 }

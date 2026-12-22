@@ -319,7 +319,7 @@ fn set_login(on: bool) {
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => login_entry().is_file(),
-        "reduce_motion" | "hide_radio" | "discord" => crate::prefs::get_bool(id, default),
+        "reduce_motion" | "hide_radio" | "discord" | "atmos" => crate::prefs::get_bool(id, default),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
 }
@@ -826,7 +826,7 @@ impl App {
                 let now = !crate::prefs::get_bool(id, true);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
             }
-            "reduce_motion" | "hide_radio" => {
+            "reduce_motion" | "hide_radio" | "atmos" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "reduce_motion" && now {
