@@ -232,7 +232,9 @@ fn item(res: &Value) -> Option<Item> {
     let id = res.get("id")?.as_str()?.to_owned();
     let name = owned(attrs, &["name"])
         .or_else(|| owned(attrs, &["title", "stringForDisplay"]))
-        .or_else(|| owned(attrs, &["designTag"]))?;
+        .or_else(|| owned(attrs, &["designTag"]))
+        // The editorial items of the search landing (Charts, Concerts, ...) carry only their name in the notes.
+        .or_else(|| owned(attrs, &["editorialNotes", "name"]))?;
     let subtitle = owned(attrs, &["artistName"])
         .or_else(|| owned(attrs, &["curatorName"]))
         .or_else(|| owned(attrs, &["plainEditorialNotes", "short"]))
@@ -365,15 +367,21 @@ fn recommendation_title(rec: &Value) -> Option<String> {
 }
 
 /// What a recommendation holds, with the recommendations nested in it (in `contents` or `recommendations`) flattened in.
-fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, out: &mut Vec<Item>) {
+fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, short: bool, out: &mut Vec<Item>) {
     if depth > MAX_NEST {
         return;
     }
     for raw in arr(rec, &["relationships", "contents", "data"]) {
         let entry = res.resolve(raw).unwrap_or(raw);
         if entry.get("type").and_then(Value::as_str) == Some("personal-recommendation") {
-            recommendation_items(entry, res, depth + 1, out);
+            recommendation_items(entry, res, depth + 1, short, out);
         } else if let Some(mut i) = item(entry) {
+            // A category brick carries the short name ("Bollywood"), as the web player draws it.
+            if short {
+                if let Some(n) = owned(entry, &["attributes", "shortName"]) {
+                    i.name = n;
+                }
+            }
             // "Made for You", "We Recommend", "New Release": the line over a Top Picks card.
             i.badge = owned(raw, &["meta", "reason", "stringForDisplay"])
                 .or_else(|| owned(entry, &["meta", "reason", "stringForDisplay"]));
@@ -382,7 +390,7 @@ fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, out:
     }
     for child in arr(rec, &["relationships", "recommendations", "data"]) {
         let child = res.resolve(child).unwrap_or(child);
-        recommendation_items(child, res, depth + 1, out);
+        recommendation_items(child, res, depth + 1, short, out);
     }
 }
 
@@ -414,7 +422,7 @@ pub fn recommendations_page(kind: &str, title: &str, body: &Value) -> Page {
                     continue;
                 };
                 let mut items = Vec::new();
-                recommendation_items(rec, &res, 0, &mut items);
+                recommendation_items(rec, &res, 0, sk == SectionKind::Bricks, &mut items);
                 dedupe(&mut items);
                 if items.is_empty() {
                     continue;

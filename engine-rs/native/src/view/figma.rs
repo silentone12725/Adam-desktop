@@ -280,38 +280,53 @@ fn tile_sized(
         .child(words)
 }
 
-/// A browse tile: the category's colour with its picture faded in, 160 square, 10 px corners, a 14 px label below.
-fn genre_tile(loaded: &Loaded, item: &Item) -> Div {
+/// A browse category as the web draws it: a 16:9 brick, the picture over the category's colour at full strength, the
+/// name at the bottom left in white, 10 px corners.
+fn genre_tile(loaded: &Loaded, item: &Item, w: f32) -> Div {
     let colour = item
-        .artwork
+        .hero_artwork
         .as_ref()
+        .or(item.artwork.as_ref())
         .and_then(|a| a.bg_color.as_deref())
         .and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
         .unwrap_or(0x3a3a3c);
+    let h = (w * 9. / 16.).round();
     let mut cover = div()
-        .size(px(160.))
+        .relative()
+        .w(px(w))
+        .h(px(h))
         .flex_none()
-        .rounded(px(R_GROUP))
+        .rounded(px(10.))
         .overflow_hidden()
         .bg(rgb(colour));
-    if let Some(path) = art(loaded, item, false) {
-        cover = cover.child(img(path).size(px(160.)).object_fit(ObjectFit::Cover).opacity(0.55));
+    if let Some(path) = art(loaded, item, true) {
+        // The clip is a rectangle, so the picture carries the corners itself.
+        cover = cover.child(img(path).w(px(w)).h(px(h)).rounded(px(10.)).object_fit(ObjectFit::Cover));
     }
-    div()
-        .flex()
-        .flex_col()
-        .flex_none()
-        .gap(px(7.))
-        .w(px(160.))
-        .child(cover)
-        .child(
-            div()
-                .text_size(px(14.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(tok(LABEL_2))
-                .truncate()
-                .child(item.name.clone()),
-        )
+    cover.child(
+        div()
+            .absolute()
+            .left(px(12.))
+            .right(px(12.))
+            .bottom(px(9.))
+            .text_size(px(17.))
+            .font_weight(FontWeight::BOLD)
+            .text_color(rgb(0xffffff))
+            .child(item.name.clone()),
+    )
+}
+
+/// How many bricks the Search page puts across, as the web does by the width of the window (one fewer with a
+/// side panel open), and the gap between them.
+pub(super) fn brick_columns(window_w: f32, panel_open: bool) -> (f32, f32) {
+    let cols: f32 = match window_w {
+        w if w >= 1580. => 5.,
+        w if w >= 1260. => 4.,
+        w if w >= 1000. => 3.,
+        _ => 2.,
+    };
+    let cols = if panel_open { cols - 1. } else { cols };
+    (cols.max(1.), if window_w >= 1000. { 20. } else { 10. })
 }
 
 /// Library: a hairline above each shelf and a round fold button at its right.
@@ -460,7 +475,7 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
 
 /// Column name and width; 0 means the column shares the leftover width.
 /// Below this window width the sidebar starts hidden.
-const NARROW: f32 = 900.;
+pub(super) const NARROW: f32 = 900.;
 
 /// The song table's column widths for a page `avail` px wide: narrow windows drop Year, Genre and Album in turn,
 /// and the rest share the leftover width (title 3 : artist 2 : album 2 : genre 1.2).
@@ -893,15 +908,18 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         SectionKind::Banner | SectionKind::Links => block,
         SectionKind::Bricks => {
+            let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+            let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
+            let (cols, gap) = brick_columns(app.view_w, app.panel != 0);
+            let cw = ((avail - gap * (cols - 1.)) / cols).floor().max(120.);
             let mut row = div()
                 .id(("genres", index))
                 .flex()
                 .flex_row()
                 .flex_wrap()
-                .gap(px(16.))
-                .pr(px(36.));
+                .gap(px(gap));
             for (n, i) in s.items.iter().enumerate() {
-                let t = genre_tile(loaded, i);
+                let t = genre_tile(loaded, i, cw);
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("gt", index * 1000 + n))

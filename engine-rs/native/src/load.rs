@@ -327,6 +327,9 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("platform", "web"),
                     ("l", LANG),
                     ("types", "editorial-items,activities,apple-curators"),
+                    // As the web page asks: the editorial pictures the category bricks are drawn from.
+                    ("extend", "editorialArtwork"),
+                    ("omit[resource]", "autos"),
                 ],
                 false,
             )?,
@@ -680,6 +683,8 @@ const SQUARE: &str = "320x320";
 const LANDSCAPE: &str = "480x270";
 const FEATURE: &str = "950x546";
 const PORTRAIT: &str = "480x640";
+/// A category brick (16:9), at twice the size it is drawn.
+const BRICK: &str = "580x326";
 
 fn art_url(template: &str, size: &str) -> String {
     template.replace("{w}x{h}", size).replace("{f}", "jpg")
@@ -700,6 +705,13 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
     };
     for s in page.sections.iter().skip(start).take(count) {
         for i in s.items.iter().take(100) {
+            if s.kind == SectionKind::Bricks {
+                // A brick is drawn from the wide editorial picture, 16:9.
+                if let Some(a) = i.hero_artwork.as_ref().or(i.artwork.as_ref()) {
+                    want(&a.url, BRICK);
+                }
+                continue;
+            }
             let own = match i.kind.as_str() {
                 "music-videos" | "library-music-videos" | "uploaded-videos" => LANDSCAPE,
                 "editorial-elements" => FEATURE,
