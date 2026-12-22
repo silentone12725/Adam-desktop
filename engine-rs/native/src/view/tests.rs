@@ -545,3 +545,32 @@ fn bar_menu_is_the_song_menu_without_play(cx: &mut TestAppContext) {
         "it opens above the bar: {r:?} vs {d:?}"
     );
 }
+
+#[gpui::test]
+fn menus_stay_inside_the_window(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.run_until_parked();
+    let win = cx.update(|w, _| w.viewport_size());
+    for y in [100., 900., 1060.] {
+        app.update_in(cx, |app, _, cx| {
+            let item = adam_ampapi::pages::Item {
+                id: "9".into(),
+                kind: "songs".into(),
+                name: "S".into(),
+                ..Default::default()
+            };
+            app.menu = Some((point(px(400.), px(y)), item));
+            app.menu_bar = false;
+            app.menu_sub = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for sel in ["menu-row-17", "menu-sub"] {
+            let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel} drawn at y={y}"));
+            assert!(
+                b.origin.y >= px(0.) && b.bottom() <= win.height,
+                "{sel} off screen at y={y}: {b:?} in {win:?}"
+            );
+        }
+    }
+}
