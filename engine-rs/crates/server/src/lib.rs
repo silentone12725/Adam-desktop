@@ -21,6 +21,7 @@ pub mod lifecycle;
 #[cfg(test)]
 mod live_tests;
 pub mod logcolor;
+pub mod mvplay;
 pub mod nosecretlog;
 pub mod peercred;
 #[cfg(test)]

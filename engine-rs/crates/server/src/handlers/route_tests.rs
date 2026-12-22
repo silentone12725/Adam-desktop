@@ -35,7 +35,7 @@ fn app() -> App {
 fn every_documented_route_is_registered_with_its_method() {
     let a = app();
     let routes = wired_routes();
-    assert_eq!(routes.len(), 94);
+    assert_eq!(routes.len(), 95);
     for (method, path, pattern) in routes {
         match a.mux.lookup(&method, &path) {
             Match::Found { pattern: got, .. } => assert_eq!(got, pattern, "{method} {path}"),

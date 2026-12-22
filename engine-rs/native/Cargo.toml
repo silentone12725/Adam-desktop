@@ -15,9 +15,12 @@ name = "adam-native"
 path = "src/main.rs"
 
 [dependencies]
+bad-apple-appdir = { path = "../crates/appdir" }
 bad-apple-ampapi = { path = "../crates/ampapi" }
 bad-apple-core = { path = "../crates/core" }
 bad-apple-http = { path = "../crates/http" }
+bad-apple-server = { path = "../crates/server" }
+bad-apple-streams = { path = "../crates/streams" }
 anyhow = "1.0"
 # Sonora's GPUI fork, pinned to one revision: upstream 0.3 has no element-level backdrop blur. The player bar uses its
 # `backdrop_blur` and `backdrop_saturate` (wgpu on Linux, Direct3D 11 on Windows; Windows is untested here). Fetched from

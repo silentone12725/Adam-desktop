@@ -10,6 +10,7 @@ pub mod license;
 pub mod mvdec;
 pub mod mvindex;
 pub mod priority;
+pub mod radio;
 pub mod stream;
 
 #[cfg(test)]
