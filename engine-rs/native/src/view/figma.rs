@@ -929,7 +929,17 @@ fn shelf_item_w(avail: f32, gap: f32, portrait: bool) -> f32 {
 
 /// A row that scrolls sideways only for a gesture that is mostly sideways (or shift + wheel), and pages with the
 /// arrows at its sides. A vertical gesture, even one with a little sideways drift, passes through and scrolls the page.
-fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx: &mut Context<App>) -> Stateful<Div> {
+/// `art_h` is the height of the pictures, so the arrows sit at their middle.
+fn hrow(
+    app: &App,
+    key: String,
+    n: usize,
+    item_w: f32,
+    art_h: f32,
+    gap: f32,
+    inner: Div,
+    cx: &mut Context<App>,
+) -> Stateful<Div> {
     let viewport = content_w(app);
     // A row whose items all fit the page does not scroll and shows no arrows.
     let max = n as f32 * (item_w + gap) - gap - viewport;
@@ -944,14 +954,17 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
         div()
             .id((id, key.len() + n))
             .absolute()
-            .top(px((item_w / 2. - 26.).max(0.)))
+            .top(px((art_h / 2. - 26.).max(0.)))
             .w(px(30.))
             .h(px(52.))
             .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x30303080))
+            // Shown only while the pointer is over the row; brighter glass under the pointer.
+            .opacity(0.)
+            .group_hover("hrow", |s| s.opacity(1.))
+            .bg(rgba(0x2a2a2a90))
             .backdrop_blur(px(20.))
             .backdrop_saturate(1.6)
             .border_1()
@@ -959,14 +972,14 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
             .shadow_md()
             .occlude()
             .cursor_pointer()
-            .hover(|s| s.bg(rgba(0x484848a0)))
+            .hover(|s| s.bg(rgba(0x6a6a60b8)))
             .child({
                 // One glyph, pointing left; the right arrow turns it half way round.
                 let glyph = svg()
                     .path("icons/shelf-l.svg")
                     .w(px(8.))
                     .h(px(27.))
-                    .text_color(white(0.92));
+                    .text_color(rgb(0xb8baa3));
                 if name == "shelf-r" {
                     glyph.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))
                 } else {
@@ -1004,7 +1017,12 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
             }))
     };
     // The row runs from the window's left edge to its right edge, so the items slide under the sidebar.
-    let wrap = div().relative().flex_none().w(px(app.view_w)).ml(px(-lead));
+    let wrap = div()
+        .group("hrow")
+        .relative()
+        .flex_none()
+        .w(px(app.view_w))
+        .ml(px(-lead));
     let mut wrap = wrap.child(
         div()
             .id(SharedString::from(key.clone()))
@@ -1209,7 +1227,20 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             } else {
                 hw
             };
-            block.child(hrow(app, format!("hero{index}"), s.items.len(), w, 20., row, cx))
+            block.child(hrow(
+                app,
+                format!("hero{index}"),
+                s.items.len(),
+                w,
+                if s.display.as_deref() == Some("MusicNotesHeroShelf") {
+                    (w * 4. / 3.).round()
+                } else {
+                    (w * 9. / 16.).round()
+                },
+                20.,
+                row,
+                cx,
+            ))
         }
         // Grids (library lists, genres, search groups) are a matrix of covers that wraps, never a sideways row.
         SectionKind::Grid if !library && !matches!(app.source, Source::Home | Source::New | Source::Radio) => {
@@ -1261,6 +1292,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 format!("songs{index}"),
                 s.items.len().div_ceil(2).min(10),
                 330.,
+                110.,
                 24.,
                 row,
                 cx,
@@ -1303,6 +1335,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 format!("shelf{index}"),
                 s.items.len().min(30),
                 w,
+                if video { (w * 9. / 16.).round() } else { w },
                 gap,
                 row,
                 cx,
@@ -3915,7 +3948,7 @@ impl App {
                     });
                 }
                 let count = sec.items.len().min(20);
-                sh = sh.child(hrow(self, format!("art-shelf{n}"), count, 160., 26., row, cx));
+                sh = sh.child(hrow(self, format!("art-shelf{n}"), count, 160., 160., 26., row, cx));
                 col = col.child(sh);
             }
         }
