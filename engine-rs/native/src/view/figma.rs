@@ -575,7 +575,7 @@ pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Ve
 
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
-const ACTIONS_W: f32 = 80.;
+const ACTIONS_W: f32 = 50.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
 
@@ -705,8 +705,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
             .justify_end()
             .gap(px(14.))
             .child(icon("download", 15., white(0.6)))
-            .child(star)
-            .child(dots_btn(item, 15., cx)),
+            .child(star),
     )
 }
 
@@ -3278,6 +3277,7 @@ impl App {
             // macOS style: the symbol leads the label in its own column.
             div()
                 .id(("menu", n))
+                .debug_selector(move || format!("menu-row-{n}"))
                 .h(px(26.))
                 .px(px(8.))
                 .flex()

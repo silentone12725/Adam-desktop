@@ -530,4 +530,18 @@ fn bar_menu_is_the_song_menu_without_play(cx: &mut TestAppContext) {
         assert!(app.menu.is_some() && app.menu_bar, "the dots open the bar menu");
     });
     assert!(cx.debug_bounds("menu-play").is_none(), "no Play in the bar menu");
+    let any = ["menu-row-15", "menu-row-16", "menu-row-17", "menu-row-12", "menu-row-1"]
+        .into_iter()
+        .find_map(|n| cx.debug_bounds(n));
+    let r = any.expect("the bar menu is drawn");
+    let win = cx.update(|w, _| w.viewport_size());
+    println!("row {r:?} window {win:?} dots {d:?}");
+    assert!(
+        r.origin.y >= px(0.) && r.bottom() <= win.height,
+        "the menu is inside the window: {r:?}"
+    );
+    assert!(
+        r.bottom() <= d.origin.y + px(10.),
+        "it opens above the bar: {r:?} vs {d:?}"
+    );
 }
