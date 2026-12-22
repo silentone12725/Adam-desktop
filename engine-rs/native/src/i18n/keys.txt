@@ -1,0 +1,185 @@
+Song Name
+Time
+Edit
+Sign Out
+Sign In
+Search...
+Loading…
+Not playing
+Sign in with your Apple Account
+Lossless and Hi-Res Lossless use Apple’s FairPlay, which needs its own sign-in.
+Enter Verification Code
+A verification code was sent to your other devices. Enter it to continue.
+Your Apple Account or password was not accepted.
+Choose how to receive your verification code.
+Email or Phone Number
+Password
+Your password is sent only to Apple and is not kept on this computer.
+Resend code
+Can’t get to your devices?
+Text me a verification code
+No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad.
+Continue
+Cancel Sign-In
+Cancel
+Settings
+Top Songs
+No upcoming songs
+Resending…
+Sending SMS…
+Music
+Recently Searched
+Clear
+Nothing here.
+Signed in as {}
+Not signed in
+Interface scale {}%
+Interface scale
+Enter your Apple ID and password.
+Signing In…
+Verifying…
+Sending…
+Could not send. Try again.
+Check your Apple Account and password, then try again.
+The sign-in timed out. Try again.
+Incorrect code. Enter the new code sent to your devices.
+The sign-in ended before the code was accepted. Sign in again.
+Could not sign in. Check your Apple Account and password.
+Overview
+Engine Account
+Engine Status
+Session
+Startup
+Launch at login
+Start Adam when you sign in to your computer
+Keep running in the tray
+Closing the window leaves music playing
+Keyboard Shortcuts
+Play / Pause
+Next
+Previous
+Show what I'm listening to
+Audio
+Audio Quality
+Streaming quality
+Lossless playback
+Needs a signed-in Apple Account
+Dolby Atmos spatial audio
+Binaural rendering for headphones
+Equalizer
+Headphone correction (AutoEQ)
+Applies to the binaural path only
+Headphones
+Outputs
+Output device
+System default
+Direct output
+Bypass the system mixer
+Playback
+Crossfade
+Off
+Gapless playback
+Pre-warm the next track
+Sound Check
+Match loudness between tracks
+Playback Cache
+Keep played songs on disk
+Faster replays
+Clear songs
+Clear pre-warm
+Appearance
+Display
+Show the sidebar
+Animated artwork
+Motion covers on cards
+Theme
+Accent
+Blur
+Custom CSS
+Import…
+Library & Downloads
+Library
+Keep a local library cache
+Encrypted on this computer
+Downloads
+File name
+Quality
+Artwork
+Video
+Best Available
+History
+Keep listening history
+Clear history
+Scrobbling
+Not connected
+Links
+Open Apple Music links in Adam
+System and Data
+Identity
+Device model
+Privacy
+Share anonymous usage statistics
+Backup
+Export settings
+Export…
+Import settings
+Data
+Reset all settings
+Reset
+Search
+Home
+New
+Radio
+Recently Added
+Songs
+Artists
+Albums
+Videos
+Playlists
+All Playlists
+Your Library
+Browse Categories
+Play
+Play Next
+Play Last
+Add to Playlist
+Copy Link
+Up next
+Lyrics
+Artist
+Album
+Genre
+Year
+Made for You
+Mute
+Unmute
+Favourite
+Delete from Library
+Show
+Hide
+Open
+Download
+Recents
+New Playlist
+Nothing to add
+Nothing is playing
+Suggest Less
+Station
+Curator
+Music Video
+Music Videos
+Record Label
+Result
+Could not seek
+Top Picks
+Latest Release
+Essential Albums
+None
+Ascending
+Descending
+Loading lyrics…
+No lyrics for this song
+The player did not move there
+Song
+Playlist
+Activity

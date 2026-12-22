@@ -1,0 +1,185 @@
+0|Şarkı Adı
+1|Süre
+2|Düzenle
+3|Oturumu Kapat
+4|Oturum Aç
+5|Ara...
+6|Yükleniyor…
+7|Çalan bir şey yok
+8|Apple Hesabınızla oturum açın
+9|Lossless ve Hi-Res Lossless, Apple’ın ayrı bir oturum açma gerektiren FairPlay’ini kullanır.
+10|Doğrulama Kodunu Girin
+11|Doğrulama kodu diğer aygıtlarınıza gönderildi. Devam etmek için girin.
+12|Apple Hesabınız veya parolanız kabul edilmedi.
+13|Doğrulama kodunu nasıl alacağınızı seçin.
+14|E-posta veya Telefon Numarası
+15|Parola
+16|Parolanız yalnızca Apple’a gönderilir ve bu bilgisayarda saklanmaz.
+17|Kodu yeniden gönder
+18|Aygıtlarınıza erişemiyor musunuz?
+19|Bana SMS ile doğrulama kodu gönder
+20|Kod yok mu? Apple, bu Apple Hesabında oturum açmış diğer aygıtlarınızda gösterir; ayrıca iPhone veya iPad’de Ayarlar > adınız > Oturum Açma ve Güvenlik bölümünden de okunabilir.
+21|Devam
+22|Oturum Açmayı İptal Et
+23|İptal
+24|Ayarlar
+25|En Çok Çalınan Şarkılar
+26|Sıradaki şarkı yok
+27|Yeniden gönderiliyor…
+28|SMS gönderiliyor…
+29|Müzik
+30|Son Aramalar
+31|Temizle
+32|Burada hiçbir şey yok.
+33|{} olarak oturum açıldı
+34|Oturum açılmadı
+35|Arayüz ölçeği %{}
+36|Arayüz ölçeği
+37|Apple Kimliğinizi ve parolanızı girin.
+38|Oturum açılıyor…
+39|Doğrulanıyor…
+40|Gönderiliyor…
+41|Gönderilemedi. Tekrar deneyin.
+42|Apple Hesabınızı ve parolanızı kontrol edip tekrar deneyin.
+43|Oturum açma zaman aşımına uğradı. Tekrar deneyin.
+44|Kod yanlış. Aygıtlarınıza gönderilen yeni kodu girin.
+45|Oturum açma, kod kabul edilmeden bitti. Yeniden oturum açın.
+46|Oturum açılamadı. Apple Hesabınızı ve parolanızı kontrol edin.
+47|Genel Bakış
+48|Motor Hesabı
+49|Motor Durumu
+50|Oturum
+51|Başlangıç
+52|Oturum açılınca başlat
+53|Bilgisayarda oturum açtığınızda Adam’ı başlat
+54|Tepside çalışmaya devam et
+55|Pencereyi kapatmak müziği durdurmaz
+56|Klavye Kısayolları
+57|Oynat / Duraklat
+58|Sonraki
+59|Önceki
+60|Dinlediklerimi göster
+61|Ses
+62|Ses Kalitesi
+63|Akış kalitesi
+64|Lossless oynatma
+65|Oturum açmış bir Apple Hesabı gerekir
+66|Dolby Atmos uzamsal ses
+67|Kulaklıklar için binaural işleme
+68|Ekolayzır
+69|Kulaklık düzeltmesi (AutoEQ)
+70|Yalnızca binaural yola uygulanır
+71|Kulaklıklar
+72|Çıkışlar
+73|Çıkış aygıtı
+74|Sistem varsayılanı
+75|Doğrudan çıkış
+76|Sistem karıştırıcısını atla
+77|Oynatma
+78|Çapraz geçiş
+79|Kapalı
+80|Boşluksuz oynatma
+81|Sonraki şarkıyı hazırla
+82|Sound Check
+83|Şarkılar arasında ses düzeyini eşitle
+84|Oynatma Önbelleği
+85|Çalınan şarkıları diskte tut
+86|Daha hızlı tekrar oynatma
+87|Şarkıları temizle
+88|Hazırlananları temizle
+89|Görünüm
+90|Ekran
+91|Kenar çubuğunu göster
+92|Hareketli kapaklar
+93|Kartlarda hareketli kapaklar
+94|Tema
+95|Vurgu
+96|Bulanıklık
+97|Özel CSS
+98|İçe aktar…
+99|Kitaplık ve İndirmeler
+100|Kitaplık
+101|Yerel kitaplık önbelleği tut
+102|Bu bilgisayarda şifrelenmiş
+103|İndirmeler
+104|Dosya adı
+105|Kalite
+106|Kapak
+107|Video
+108|Mevcut en iyi
+109|Geçmiş
+110|Dinleme geçmişini tut
+111|Geçmişi temizle
+112|Scrobbling
+113|Bağlı değil
+114|Bağlantılar
+115|Apple Music bağlantılarını Adam’da aç
+116|Sistem ve Veriler
+117|Kimlik
+118|Aygıt modeli
+119|Gizlilik
+120|Anonim kullanım istatistiklerini paylaş
+121|Yedekleme
+122|Ayarları dışa aktar
+123|Dışa aktar…
+124|Ayarları içe aktar
+125|Veriler
+126|Tüm ayarları sıfırla
+127|Sıfırla
+128|Ara
+129|Ana Sayfa
+130|Yeni
+131|Radyo
+132|Son Eklenenler
+133|Şarkılar
+134|Sanatçılar
+135|Albümler
+136|Videolar
+137|Çalma Listeleri
+138|Tüm Çalma Listeleri
+139|Kitaplığınız
+140|Kategorilere Göz At
+141|Oynat
+142|Sonra Oynat
+143|Son Oynat
+144|Çalma Listesine Ekle
+145|Bağlantıyı Kopyala
+146|Sıradaki
+147|Sözler
+148|Sanatçı
+149|Albüm
+150|Tür
+151|Yıl
+152|Sizin İçin
+153|Sesi Kapat
+154|Sesi Aç
+155|Favori
+156|Kitaplıktan Sil
+157|Göster
+158|Gizle
+159|Aç
+160|İndir
+161|Son Kullanılanlar
+162|Yeni Çalma Listesi
+163|Eklenecek bir şey yok
+164|Çalan bir şey yok
+165|Daha Az Öner
+166|İstasyon
+167|Küratör
+168|Müzik Videosu
+169|Müzik Videoları
+170|Plak Şirketi
+171|Sonuç
+172|İleri sarılamadı
+173|En İyi Seçimler
+174|Son Çıkan
+175|Başlangıç Albümleri
+176|Yok
+177|Artan
+178|Azalan
+179|Sözler yükleniyor…
+180|Bu şarkı için söz yok
+181|Oynatıcı oraya gitmedi
+182|Şarkı
+183|Çalma Listesi
+184|Etkinlik

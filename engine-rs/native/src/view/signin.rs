@@ -71,7 +71,7 @@ impl SignIn {
     }
 
     fn say(&mut self, text: impl Into<String>, error: bool) {
-        self.message = text.into();
+        self.message = crate::i18n::tr(&text.into());
         self.error = error;
         self.fix_url = None;
     }

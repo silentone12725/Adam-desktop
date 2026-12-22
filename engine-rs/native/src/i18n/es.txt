@@ -1,0 +1,185 @@
+0|Canción
+1|Duración
+2|Editar
+3|Cerrar sesión
+4|Iniciar sesión
+5|Buscar...
+6|Cargando…
+7|Sin reproducir
+8|Inicia sesión con tu cuenta de Apple
+9|Lossless y Hi-Res Lossless usan FairPlay de Apple, que requiere su propio inicio de sesión.
+10|Introduce el código de verificación
+11|Se ha enviado un código de verificación a tus otros dispositivos. Introdúcelo para continuar.
+12|No se ha aceptado tu cuenta de Apple o la contraseña.
+13|Elige cómo recibir tu código de verificación.
+14|Correo electrónico o número de teléfono
+15|Contraseña
+16|Tu contraseña solo se envía a Apple y no se guarda en este ordenador.
+17|Reenviar código
+18|¿No puedes acceder a tus dispositivos?
+19|Enviarme un código de verificación por SMS
+20|¿No tienes el código? Apple lo muestra en tus otros dispositivos con la sesión iniciada en esta cuenta de Apple, y también puede leerse en Ajustes > tu nombre > Inicio de sesión y seguridad en un iPhone o iPad.
+21|Continuar
+22|Cancelar inicio de sesión
+23|Cancelar
+24|Ajustes
+25|Canciones principales
+26|No hay canciones siguientes
+27|Reenviando…
+28|Enviando SMS…
+29|Música
+30|Búsquedas recientes
+31|Borrar
+32|No hay nada aquí.
+33|Sesión iniciada como {}
+34|Sesión no iniciada
+35|Escala de la interfaz {}%
+36|Escala de la interfaz
+37|Introduce tu ID de Apple y tu contraseña.
+38|Iniciando sesión…
+39|Verificando…
+40|Enviando…
+41|No se ha podido enviar. Inténtalo de nuevo.
+42|Comprueba tu cuenta de Apple y la contraseña e inténtalo de nuevo.
+43|Se agotó el tiempo de inicio de sesión. Inténtalo de nuevo.
+44|Código incorrecto. Introduce el nuevo código enviado a tus dispositivos.
+45|El inicio de sesión terminó antes de que se aceptara el código. Vuelve a iniciar sesión.
+46|No se ha podido iniciar sesión. Comprueba tu cuenta de Apple y la contraseña.
+47|Resumen
+48|Cuenta del motor
+49|Estado del motor
+50|Sesión
+51|Inicio
+52|Abrir al iniciar sesión
+53|Iniciar Adam al iniciar sesión en el ordenador
+54|Mantener en la bandeja
+55|Al cerrar la ventana la música sigue sonando
+56|Atajos de teclado
+57|Reproducir / Pausar
+58|Siguiente
+59|Anterior
+60|Mostrar lo que estoy escuchando
+61|Audio
+62|Calidad de audio
+63|Calidad de streaming
+64|Reproducción lossless
+65|Requiere una cuenta de Apple con sesión iniciada
+66|Audio espacial Dolby Atmos
+67|Renderizado binaural para auriculares
+68|Ecualizador
+69|Corrección de auriculares (AutoEQ)
+70|Solo se aplica a la ruta binaural
+71|Auriculares
+72|Salidas
+73|Dispositivo de salida
+74|Predeterminado del sistema
+75|Salida directa
+76|Omitir el mezclador del sistema
+77|Reproducción
+78|Fundido cruzado
+79|No
+80|Reproducción sin pausas
+81|Preparar la siguiente canción
+82|Sound Check
+83|Igualar el volumen entre canciones
+84|Caché de reproducción
+85|Guardar en disco las canciones reproducidas
+86|Repeticiones más rápidas
+87|Borrar canciones
+88|Borrar lo preparado
+89|Aspecto
+90|Pantalla
+91|Mostrar la barra lateral
+92|Carátulas animadas
+93|Carátulas en movimiento en las tarjetas
+94|Tema
+95|Acento
+96|Desenfoque
+97|CSS personalizado
+98|Importar…
+99|Biblioteca y descargas
+100|Biblioteca
+101|Mantener una caché local de la biblioteca
+102|Cifrada en este ordenador
+103|Descargas
+104|Nombre de archivo
+105|Calidad
+106|Carátula
+107|Vídeo
+108|La mejor disponible
+109|Historial
+110|Guardar el historial de escucha
+111|Borrar historial
+112|Scrobbling
+113|No conectado
+114|Enlaces
+115|Abrir enlaces de Apple Music en Adam
+116|Sistema y datos
+117|Identidad
+118|Modelo del dispositivo
+119|Privacidad
+120|Compartir estadísticas de uso anónimas
+121|Copia de seguridad
+122|Exportar ajustes
+123|Exportar…
+124|Importar ajustes
+125|Datos
+126|Restablecer todos los ajustes
+127|Restablecer
+128|Buscar
+129|Inicio
+130|Novedades
+131|Radio
+132|Añadido recientemente
+133|Canciones
+134|Artistas
+135|Álbumes
+136|Vídeos
+137|Listas
+138|Todas las listas
+139|Tu biblioteca
+140|Explorar categorías
+141|Reproducir
+142|Reproducir a continuación
+143|Reproducir al final
+144|Añadir a lista
+145|Copiar enlace
+146|A continuación
+147|Letra
+148|Artista
+149|Álbum
+150|Género
+151|Año
+152|Hecho para ti
+153|Silenciar
+154|Activar sonido
+155|Favorito
+156|Eliminar de la biblioteca
+157|Mostrar
+158|Ocultar
+159|Abrir
+160|Descargar
+161|Recientes
+162|Nueva lista
+163|Nada que añadir
+164|No se está reproduciendo nada
+165|Sugerir menos
+166|Emisora
+167|Curador
+168|Videoclip
+169|Videoclips
+170|Sello discográfico
+171|Resultado
+172|No se pudo buscar
+173|Selecciones principales
+174|Último lanzamiento
+175|Álbumes esenciales
+176|Ninguno
+177|Ascendente
+178|Descendente
+179|Cargando letra…
+180|No hay letra para esta canción
+181|El reproductor no se movió allí
+182|Canción
+183|Lista
+184|Actividad

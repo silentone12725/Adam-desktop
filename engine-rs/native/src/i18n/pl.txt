@@ -1,0 +1,185 @@
+0|Tytuł
+1|Czas
+2|Edytuj
+3|Wyloguj
+4|Zaloguj się
+5|Szukaj...
+6|Wczytywanie…
+7|Nic nie jest odtwarzane
+8|Zaloguj się kontem Apple
+9|Lossless i Hi-Res Lossless korzystają z FairPlay firmy Apple, które wymaga osobnego logowania.
+10|Wpisz kod weryfikacyjny
+11|Kod weryfikacyjny został wysłany na Twoje inne urządzenia. Wpisz go, aby kontynuować.
+12|Konto Apple lub hasło nie zostało zaakceptowane.
+13|Wybierz, jak chcesz otrzymać kod weryfikacyjny.
+14|E-mail lub numer telefonu
+15|Hasło
+16|Twoje hasło jest wysyłane tylko do Apple i nie jest zapisywane na tym komputerze.
+17|Wyślij kod ponownie
+18|Nie masz dostępu do swoich urządzeń?
+19|Wyślij mi kod weryfikacyjny SMS-em
+20|Brak kodu? Apple wyświetla go na Twoich innych urządzeniach zalogowanych na to konto Apple, a można go też odczytać na iPhonie lub iPadzie w Ustawieniach > Twoje imię i nazwisko > Logowanie i bezpieczeństwo.
+21|Kontynuuj
+22|Anuluj logowanie
+23|Anuluj
+24|Ustawienia
+25|Najpopularniejsze utwory
+26|Brak kolejnych utworów
+27|Ponowne wysyłanie…
+28|Wysyłanie SMS-a…
+29|Muzyka
+30|Ostatnio szukane
+31|Wyczyść
+32|Nic tu nie ma.
+33|Zalogowano jako {}
+34|Nie zalogowano
+35|Skala interfejsu {}%
+36|Skala interfejsu
+37|Wpisz swój Apple ID i hasło.
+38|Logowanie…
+39|Weryfikowanie…
+40|Wysyłanie…
+41|Nie udało się wysłać. Spróbuj ponownie.
+42|Sprawdź swoje konto Apple i hasło, a następnie spróbuj ponownie.
+43|Upłynął czas logowania. Spróbuj ponownie.
+44|Nieprawidłowy kod. Wpisz nowy kod wysłany na Twoje urządzenia.
+45|Logowanie zakończyło się, zanim kod został zaakceptowany. Zaloguj się ponownie.
+46|Nie udało się zalogować. Sprawdź swoje konto Apple i hasło.
+47|Przegląd
+48|Konto silnika
+49|Stan silnika
+50|Sesja
+51|Uruchamianie
+52|Otwieraj przy logowaniu
+53|Uruchom Adam po zalogowaniu się do komputera
+54|Działaj w zasobniku
+55|Zamknięcie okna nie przerywa muzyki
+56|Skróty klawiszowe
+57|Odtwarzaj / Pauza
+58|Następny
+59|Poprzedni
+60|Pokaż, czego słucham
+61|Dźwięk
+62|Jakość dźwięku
+63|Jakość strumieniowania
+64|Odtwarzanie Lossless
+65|Wymaga zalogowanego konta Apple
+66|Dźwięk przestrzenny Dolby Atmos
+67|Renderowanie binauralne dla słuchawek
+68|Korektor
+69|Korekcja słuchawek (AutoEQ)
+70|Dotyczy tylko ścieżki binauralnej
+71|Słuchawki
+72|Wyjścia
+73|Urządzenie wyjściowe
+74|Domyślne systemu
+75|Wyjście bezpośrednie
+76|Omiń mikser systemowy
+77|Odtwarzanie
+78|Płynne przejścia
+79|Wył.
+80|Odtwarzanie bez przerw
+81|Przygotuj następny utwór
+82|Sound Check
+83|Wyrównaj głośność między utworami
+84|Pamięć podręczna odtwarzania
+85|Zachowuj odtworzone utwory na dysku
+86|Szybsze ponowne odtwarzanie
+87|Wyczyść utwory
+88|Wyczyść przygotowane
+89|Wygląd
+90|Wyświetlacz
+91|Pokaż pasek boczny
+92|Animowane okładki
+93|Ruchome okładki na kartach
+94|Motyw
+95|Akcent
+96|Rozmycie
+97|Własny CSS
+98|Importuj…
+99|Biblioteka i pobrane
+100|Biblioteka
+101|Zachowaj lokalną pamięć podręczną biblioteki
+102|Zaszyfrowane na tym komputerze
+103|Pobrane
+104|Nazwa pliku
+105|Jakość
+106|Okładka
+107|Wideo
+108|Najlepsza dostępna
+109|Historia
+110|Zachowuj historię odsłuchań
+111|Wyczyść historię
+112|Scrobbling
+113|Niepołączono
+114|Linki
+115|Otwieraj linki Apple Music w Adam
+116|System i dane
+117|Tożsamość
+118|Model urządzenia
+119|Prywatność
+120|Udostępniaj anonimowe statystyki użycia
+121|Kopia zapasowa
+122|Eksportuj ustawienia
+123|Eksportuj…
+124|Importuj ustawienia
+125|Dane
+126|Resetuj wszystkie ustawienia
+127|Resetuj
+128|Szukaj
+129|Początek
+130|Nowości
+131|Radio
+132|Ostatnio dodane
+133|Utwory
+134|Wykonawcy
+135|Albumy
+136|Wideo
+137|Playlisty
+138|Wszystkie playlisty
+139|Twoja biblioteka
+140|Przeglądaj kategorie
+141|Odtwórz
+142|Odtwórz następne
+143|Odtwórz na końcu
+144|Dodaj do playlisty
+145|Kopiuj link
+146|Dalej
+147|Tekst
+148|Wykonawca
+149|Album
+150|Gatunek
+151|Rok
+152|Stworzone dla Ciebie
+153|Wycisz
+154|Wyłącz wyciszenie
+155|Ulubione
+156|Usuń z biblioteki
+157|Pokaż
+158|Ukryj
+159|Otwórz
+160|Pobierz
+161|Ostatnie
+162|Nowa playlista
+163|Nie ma nic do dodania
+164|Nic nie jest odtwarzane
+165|Sugeruj mniej
+166|Stacja
+167|Kurator
+168|Teledysk
+169|Teledyski
+170|Wytwórnia
+171|Wynik
+172|Nie udało się przewinąć
+173|Najlepsze wybory
+174|Najnowsze wydanie
+175|Najważniejsze albumy
+176|Brak
+177|Rosnąco
+178|Malejąco
+179|Wczytywanie tekstu…
+180|Brak tekstu tego utworu
+181|Odtwarzacz nie przeszedł w to miejsce
+182|Utwór
+183|Playlista
+184|Aktywność

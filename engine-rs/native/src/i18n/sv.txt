@@ -1,0 +1,185 @@
+0|Titel
+1|Tid
+2|Redigera
+3|Logga ut
+4|Logga in
+5|Sök...
+6|Läser in…
+7|Inget spelas
+8|Logga in med ditt Apple-konto
+9|Lossless och Hi-Res Lossless använder Apples FairPlay, som kräver en egen inloggning.
+10|Ange verifieringskoden
+11|En verifieringskod har skickats till dina andra enheter. Ange den för att fortsätta.
+12|Ditt Apple-konto eller lösenordet godkändes inte.
+13|Välj hur du vill få verifieringskoden.
+14|E-postadress eller telefonnummer
+15|Lösenord
+16|Ditt lösenord skickas bara till Apple och sparas inte på den här datorn.
+17|Skicka koden igen
+18|Kommer du inte åt dina enheter?
+19|Skicka en verifieringskod med sms
+20|Ingen kod? Apple visar den på dina andra enheter som är inloggade på det här Apple-kontot, och den kan också läsas i Inställningar > ditt namn > Inloggning och säkerhet på en iPhone eller iPad.
+21|Fortsätt
+22|Avbryt inloggningen
+23|Avbryt
+24|Inställningar
+25|Toppspår
+26|Inga kommande låtar
+27|Skickar igen…
+28|Skickar sms…
+29|Musik
+30|Senaste sökningar
+31|Rensa
+32|Inget här.
+33|Inloggad som {}
+34|Inte inloggad
+35|Gränssnittsskala {} %
+36|Gränssnittsskala
+37|Ange ditt Apple-ID och lösenord.
+38|Loggar in…
+39|Verifierar…
+40|Skickar…
+41|Det gick inte att skicka. Försök igen.
+42|Kontrollera ditt Apple-konto och lösenord och försök igen.
+43|Inloggningen tog för lång tid. Försök igen.
+44|Fel kod. Ange den nya koden som skickats till dina enheter.
+45|Inloggningen avslutades innan koden godkändes. Logga in igen.
+46|Det gick inte att logga in. Kontrollera ditt Apple-konto och lösenord.
+47|Översikt
+48|Motorkonto
+49|Motorstatus
+50|Session
+51|Start
+52|Öppna vid inloggning
+53|Starta Adam när du loggar in på datorn
+54|Kör kvar i aktivitetsfältet
+55|Musiken fortsätter när du stänger fönstret
+56|Kortkommandon
+57|Spela upp / Pausa
+58|Nästa
+59|Föregående
+60|Visa vad jag lyssnar på
+61|Ljud
+62|Ljudkvalitet
+63|Streamingkvalitet
+64|Lossless-uppspelning
+65|Kräver ett inloggat Apple-konto
+66|Dolby Atmos spatialt ljud
+67|Binaural rendering för hörlurar
+68|Equalizer
+69|Hörlurskorrigering (AutoEQ)
+70|Gäller bara den binaurala vägen
+71|Hörlurar
+72|Utgångar
+73|Utgångsenhet
+74|Systemstandard
+75|Direkt utgång
+76|Kringgå systemets mixer
+77|Uppspelning
+78|Övertoning
+79|Av
+80|Uppspelning utan avbrott
+81|Förbered nästa låt
+82|Sound Check
+83|Jämna ut volymen mellan låtar
+84|Uppspelningscache
+85|Behåll spelade låtar på disken
+86|Snabbare omspelning
+87|Rensa låtar
+88|Rensa förberett
+89|Utseende
+90|Skärm
+91|Visa sidofältet
+92|Animerade omslag
+93|Rörliga omslag på kort
+94|Tema
+95|Accent
+96|Oskärpa
+97|Egen CSS
+98|Importera…
+99|Bibliotek och hämtningar
+100|Bibliotek
+101|Behåll en lokal bibliotekscache
+102|Krypterad på den här datorn
+103|Hämtningar
+104|Filnamn
+105|Kvalitet
+106|Omslag
+107|Video
+108|Bästa tillgängliga
+109|Historik
+110|Behåll lyssningshistoriken
+111|Rensa historik
+112|Scrobbling
+113|Inte ansluten
+114|Länkar
+115|Öppna Apple Music-länkar i Adam
+116|System och data
+117|Identitet
+118|Enhetsmodell
+119|Integritet
+120|Dela anonym användningsstatistik
+121|Säkerhetskopia
+122|Exportera inställningar
+123|Exportera…
+124|Importera inställningar
+125|Data
+126|Återställ alla inställningar
+127|Återställ
+128|Sök
+129|Hem
+130|Nytt
+131|Radio
+132|Nyligen tillagt
+133|Låtar
+134|Artister
+135|Album
+136|Videor
+137|Spellistor
+138|Alla spellistor
+139|Ditt bibliotek
+140|Bläddra bland kategorier
+141|Spela
+142|Spela nästa
+143|Spela sist
+144|Lägg till i spellista
+145|Kopiera länk
+146|Nästa
+147|Text
+148|Artist
+149|Album
+150|Genre
+151|År
+152|Gjort för dig
+153|Ljud av
+154|Ljud på
+155|Favorit
+156|Ta bort från biblioteket
+157|Visa
+158|Dölj
+159|Öppna
+160|Hämta
+161|Senaste
+162|Ny spellista
+163|Inget att lägga till
+164|Inget spelas
+165|Föreslå mindre
+166|Station
+167|Kurator
+168|Musikvideo
+169|Musikvideor
+170|Skivbolag
+171|Resultat
+172|Det gick inte att spola
+173|Toppval
+174|Senaste utgåvan
+175|Viktiga album
+176|Ingen
+177|Stigande
+178|Fallande
+179|Läser in text…
+180|Ingen text för den här låten
+181|Spelaren flyttades inte dit
+182|Låt
+183|Spellista
+184|Aktivitet

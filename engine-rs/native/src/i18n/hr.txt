@@ -1,0 +1,185 @@
+0|Naziv pjesme
+1|Vrijeme
+2|Uredi
+3|Odjava
+4|Prijava
+5|Traži...
+6|Učitavanje…
+7|Ništa se ne reproducira
+8|Prijavite se svojim Apple računom
+9|Lossless i Hi-Res Lossless koriste Appleov FairPlay, koji zahtijeva zasebnu prijavu.
+10|Unesite kôd za potvrdu
+11|Kôd za potvrdu poslan je na vaše druge uređaje. Unesite ga za nastavak.
+12|Vaš Apple račun ili zaporka nisu prihvaćeni.
+13|Odaberite kako želite primiti kôd za potvrdu.
+14|E-pošta ili telefonski broj
+15|Zaporka
+16|Vaša zaporka šalje se samo Appleu i ne pohranjuje se na ovom računalu.
+17|Ponovno pošalji kôd
+18|Ne možete pristupiti svojim uređajima?
+19|Pošalji mi kôd za potvrdu SMS-om
+20|Nemate kôd? Apple ga prikazuje na vašim drugim uređajima prijavljenima na ovaj Apple račun, a može se pročitati i u Postavkama > vaše ime > Prijava i sigurnost na iPhoneu ili iPadu.
+21|Nastavi
+22|Otkaži prijavu
+23|Odustani
+24|Postavke
+25|Najpopularnije pjesme
+26|Nema sljedećih pjesama
+27|Ponovno slanje…
+28|Slanje SMS-a…
+29|Glazba
+30|Nedavna pretraživanja
+31|Očisti
+32|Ovdje nema ničega.
+33|Prijavljen kao {}
+34|Niste prijavljeni
+35|Skaliranje sučelja {} %
+36|Skaliranje sučelja
+37|Unesite svoj Apple ID i zaporku.
+38|Prijava…
+39|Provjera…
+40|Slanje…
+41|Slanje nije uspjelo. Pokušajte ponovno.
+42|Provjerite svoj Apple račun i zaporku pa pokušajte ponovno.
+43|Prijava je istekla. Pokušajte ponovno.
+44|Netočan kôd. Unesite novi kôd poslan na vaše uređaje.
+45|Prijava je završila prije nego što je kôd prihvaćen. Prijavite se ponovno.
+46|Prijava nije uspjela. Provjerite svoj Apple račun i zaporku.
+47|Pregled
+48|Račun pogona
+49|Stanje pogona
+50|Sesija
+51|Pokretanje
+52|Otvori pri prijavi
+53|Pokreni Adam kada se prijavite na računalo
+54|Ostavi pokrenuto u traci
+55|Zatvaranjem prozora glazba nastavlja svirati
+56|Tipkovnički prečaci
+57|Reproduciraj / Pauziraj
+58|Sljedeća
+59|Prethodna
+60|Prikaži što slušam
+61|Zvuk
+62|Kvaliteta zvuka
+63|Kvaliteta streaminga
+64|Lossless reprodukcija
+65|Zahtijeva prijavljen Apple račun
+66|Dolby Atmos prostorni zvuk
+67|Binauralno renderiranje za slušalice
+68|Equalizer
+69|Korekcija slušalica (AutoEQ)
+70|Odnosi se samo na binauralni put
+71|Slušalice
+72|Izlazi
+73|Izlazni uređaj
+74|Zadano za sustav
+75|Izravni izlaz
+76|Zaobiđi sistemski mikser
+77|Reprodukcija
+78|Crossfade
+79|Isključeno
+80|Reprodukcija bez pauza
+81|Pripremi sljedeću pjesmu
+82|Sound Check
+83|Izjednači glasnoću među pjesmama
+84|Predmemorija reprodukcije
+85|Zadrži reproducirane pjesme na disku
+86|Brže ponovno reproduciranje
+87|Očisti pjesme
+88|Očisti pripremljeno
+89|Izgled
+90|Zaslon
+91|Prikaži bočnu traku
+92|Animirani omoti
+93|Pokretni omoti na karticama
+94|Tema
+95|Naglasak
+96|Zamućenje
+97|Prilagođeni CSS
+98|Uvezi…
+99|Biblioteka i preuzimanja
+100|Biblioteka
+101|Zadrži lokalnu predmemoriju biblioteke
+102|Šifrirano na ovom računalu
+103|Preuzimanja
+104|Naziv datoteke
+105|Kvaliteta
+106|Omot
+107|Video
+108|Najbolja dostupna
+109|Povijest
+110|Zadrži povijest slušanja
+111|Očisti povijest
+112|Scrobbling
+113|Nije povezano
+114|Poveznice
+115|Otvaraj poveznice Apple Musica u Adamu
+116|Sustav i podaci
+117|Identitet
+118|Model uređaja
+119|Privatnost
+120|Dijeli anonimnu statistiku korištenja
+121|Sigurnosna kopija
+122|Izvezi postavke
+123|Izvezi…
+124|Uvezi postavke
+125|Podaci
+126|Vrati sve postavke
+127|Vrati
+128|Traži
+129|Početna
+130|Novo
+131|Radio
+132|Nedavno dodano
+133|Pjesme
+134|Izvođači
+135|Albumi
+136|Videozapisi
+137|Popisi za reprodukciju
+138|Svi popisi za reprodukciju
+139|Vaša biblioteka
+140|Pregledaj kategorije
+141|Reproduciraj
+142|Reproduciraj sljedeće
+143|Reproduciraj posljednje
+144|Dodaj na popis za reprodukciju
+145|Kopiraj poveznicu
+146|Sljedeće
+147|Tekst
+148|Izvođač
+149|Album
+150|Žanr
+151|Godina
+152|Napravljeno za vas
+153|Isključi zvuk
+154|Uključi zvuk
+155|Favorit
+156|Izbriši iz biblioteke
+157|Prikaži
+158|Sakrij
+159|Otvori
+160|Preuzmi
+161|Nedavno
+162|Novi popis za reprodukciju
+163|Nema se što dodati
+164|Ništa se ne reproducira
+165|Predloži manje
+166|Postaja
+167|Kurator
+168|Glazbeni video
+169|Glazbeni videozapisi
+170|Izdavačka kuća
+171|Rezultat
+172|Premotavanje nije uspjelo
+173|Najbolji izbori
+174|Najnovije izdanje
+175|Ključni albumi
+176|Nijedno
+177|Uzlazno
+178|Silazno
+179|Učitavanje teksta…
+180|Nema teksta za ovu pjesmu
+181|Reproduktor se nije pomaknuo tamo
+182|Pjesma
+183|Popis za reprodukciju
+184|Aktivnost

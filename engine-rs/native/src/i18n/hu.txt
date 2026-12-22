@@ -1,0 +1,185 @@
+0|Szám címe
+1|Idő
+2|Szerkesztés
+3|Kijelentkezés
+4|Bejelentkezés
+5|Keresés...
+6|Betöltés…
+7|Nincs lejátszás
+8|Jelentkezz be Apple-fiókoddal
+9|A Lossless és a Hi-Res Lossless az Apple FairPlay szolgáltatását használja, amely külön bejelentkezést igényel.
+10|Add meg az ellenőrző kódot
+11|Az ellenőrző kódot elküldtük a többi eszközödre. Add meg a folytatáshoz.
+12|Az Apple-fiókod vagy a jelszavad nem fogadható el.
+13|Válaszd ki, hogyan kéred az ellenőrző kódot.
+14|E-mail-cím vagy telefonszám
+15|Jelszó
+16|A jelszavadat csak az Apple kapja meg, és nem tároljuk ezen a számítógépen.
+17|Kód újraküldése
+18|Nem éred el az eszközeidet?
+19|Ellenőrző kód küldése SMS-ben
+20|Nincs kód? Az Apple megjeleníti a többi, ebbe az Apple-fiókba bejelentkezett eszközödön, és iPhone-on vagy iPaden a Beállítások > a neved > Bejelentkezés és biztonság alatt is megtalálható.
+21|Tovább
+22|Bejelentkezés megszakítása
+23|Mégse
+24|Beállítások
+25|Legnépszerűbb számok
+26|Nincs több szám
+27|Újraküldés…
+28|SMS küldése…
+29|Zene
+30|Legutóbbi keresések
+31|Törlés
+32|Itt nincs semmi.
+33|Bejelentkezve mint {}
+34|Nincs bejelentkezve
+35|Felület méretezése {}%
+36|Felület méretezése
+37|Add meg az Apple ID-det és a jelszavadat.
+38|Bejelentkezés…
+39|Ellenőrzés…
+40|Küldés…
+41|Nem sikerült elküldeni. Próbáld újra.
+42|Ellenőrizd az Apple-fiókodat és a jelszavadat, majd próbáld újra.
+43|A bejelentkezés időtúllépés miatt megszakadt. Próbáld újra.
+44|Helytelen kód. Add meg az eszközeidre küldött új kódot.
+45|A bejelentkezés véget ért, mielőtt a kódot elfogadták volna. Jelentkezz be újra.
+46|Nem sikerült bejelentkezni. Ellenőrizd az Apple-fiókodat és a jelszavadat.
+47|Áttekintés
+48|Motorfiók
+49|Motor állapota
+50|Munkamenet
+51|Indítás
+52|Megnyitás bejelentkezéskor
+53|Az Adam indítása, amikor bejelentkezel a számítógépre
+54|Futás az értesítési területen
+55|Az ablak bezárása után a zene tovább szól
+56|Billentyűparancsok
+57|Lejátszás / Szünet
+58|Következő
+59|Előző
+60|Mutassa, mit hallgatok
+61|Hang
+62|Hangminőség
+63|Streamelési minőség
+64|Lossless lejátszás
+65|Bejelentkezett Apple-fiókot igényel
+66|Dolby Atmos térhatású hang
+67|Binaurális megjelenítés fejhallgatóhoz
+68|Hangszínszabályzó
+69|Fejhallgató-korrekció (AutoEQ)
+70|Csak a binaurális útvonalra vonatkozik
+71|Fejhallgató
+72|Kimenetek
+73|Kimeneti eszköz
+74|Rendszer alapértelmezése
+75|Közvetlen kimenet
+76|A rendszerkeverő megkerülése
+77|Lejátszás
+78|Átúsztatás
+79|Ki
+80|Szünet nélküli lejátszás
+81|A következő szám előkészítése
+82|Sound Check
+83|Hangerő kiegyenlítése a számok között
+84|Lejátszási gyorsítótár
+85|Lejátszott számok megtartása a lemezen
+86|Gyorsabb újralejátszás
+87|Számok törlése
+88|Előkészítettek törlése
+89|Megjelenés
+90|Kijelző
+91|Oldalsáv megjelenítése
+92|Animált borítók
+93|Mozgó borítók a kártyákon
+94|Téma
+95|Kiemelő szín
+96|Elmosás
+97|Egyéni CSS
+98|Importálás…
+99|Könyvtár és letöltések
+100|Könyvtár
+101|Helyi könyvtár-gyorsítótár megtartása
+102|Titkosítva ezen a számítógépen
+103|Letöltések
+104|Fájlnév
+105|Minőség
+106|Borító
+107|Videó
+108|Elérhető legjobb
+109|Előzmények
+110|Hallgatási előzmények megtartása
+111|Előzmények törlése
+112|Scrobbling
+113|Nincs csatlakoztatva
+114|Hivatkozások
+115|Apple Music-hivatkozások megnyitása az Adamban
+116|Rendszer és adatok
+117|Azonosító
+118|Eszköz típusa
+119|Adatvédelem
+120|Névtelen használati statisztika megosztása
+121|Biztonsági mentés
+122|Beállítások exportálása
+123|Exportálás…
+124|Beállítások importálása
+125|Adatok
+126|Az összes beállítás visszaállítása
+127|Visszaállítás
+128|Keresés
+129|Kezdőlap
+130|Új
+131|Rádió
+132|Nemrég hozzáadott
+133|Számok
+134|Előadók
+135|Albumok
+136|Videók
+137|Lejátszási listák
+138|Minden lejátszási lista
+139|A könyvtárad
+140|Kategóriák böngészése
+141|Lejátszás
+142|Lejátszás következőként
+143|Lejátszás utolsóként
+144|Hozzáadás lejátszási listához
+145|Hivatkozás másolása
+146|Következő
+147|Dalszöveg
+148|Előadó
+149|Album
+150|Műfaj
+151|Év
+152|Neked készült
+153|Némítás
+154|Némítás feloldása
+155|Kedvenc
+156|Törlés a könyvtárból
+157|Megjelenítés
+158|Elrejtés
+159|Megnyitás
+160|Letöltés
+161|Legutóbbiak
+162|Új lejátszási lista
+163|Nincs mit hozzáadni
+164|Semmi nem szól
+165|Kevesebb ilyet
+166|Állomás
+167|Kurátor
+168|Zenei videó
+169|Zenei videók
+170|Kiadó
+171|Eredmény
+172|Nem sikerült tekerni
+173|Kiemelt választások
+174|Legújabb kiadás
+175|Alapvető albumok
+176|Nincs
+177|Növekvő
+178|Csökkenő
+179|Dalszöveg betöltése…
+180|Ehhez a számhoz nincs dalszöveg
+181|A lejátszó nem ugrott oda
+182|Szám
+183|Lejátszási lista
+184|Tevékenység

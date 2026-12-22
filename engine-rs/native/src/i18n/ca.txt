@@ -1,0 +1,185 @@
+0|Títol
+1|Durada
+2|Edita
+3|Tanca la sessió
+4|Inicia la sessió
+5|Cerca...
+6|S’està carregant…
+7|No s’està reproduint res
+8|Inicia la sessió amb el teu compte d’Apple
+9|Lossless i Hi-Res Lossless fan servir FairPlay d’Apple, que requereix el seu propi inici de sessió.
+10|Introdueix el codi de verificació
+11|S’ha enviat un codi de verificació als teus altres dispositius. Introdueix-lo per continuar.
+12|No s’ha acceptat el teu compte d’Apple o la contrasenya.
+13|Tria com vols rebre el codi de verificació.
+14|Correu electrònic o número de telèfon
+15|Contrasenya
+16|La teva contrasenya només s’envia a Apple i no es desa en aquest ordinador.
+17|Torna a enviar el codi
+18|No pots accedir als teus dispositius?
+19|Envia’m un codi de verificació per SMS
+20|No tens el codi? Apple el mostra als teus altres dispositius amb la sessió iniciada en aquest compte d’Apple, i també es pot llegir a Configuració > el teu nom > Inici de sessió i seguretat en un iPhone o iPad.
+21|Continua
+22|Cancel·la l’inici de sessió
+23|Cancel·la
+24|Configuració
+25|Cançons principals
+26|No hi ha cançons següents
+27|S’està tornant a enviar…
+28|S’està enviant l’SMS…
+29|Música
+30|Cerques recents
+31|Esborra
+32|No hi ha res aquí.
+33|Sessió iniciada com a {}
+34|Sessió no iniciada
+35|Escala de la interfície {}%
+36|Escala de la interfície
+37|Introdueix el teu ID d’Apple i la contrasenya.
+38|S’està iniciant la sessió…
+39|S’està verificant…
+40|S’està enviant…
+41|No s’ha pogut enviar. Torna-ho a provar.
+42|Comprova el teu compte d’Apple i la contrasenya i torna-ho a provar.
+43|L’inici de sessió ha caducat. Torna-ho a provar.
+44|Codi incorrecte. Introdueix el codi nou enviat als teus dispositius.
+45|L’inici de sessió ha acabat abans que s’acceptés el codi. Torna a iniciar la sessió.
+46|No s’ha pogut iniciar la sessió. Comprova el teu compte d’Apple i la contrasenya.
+47|Resum
+48|Compte del motor
+49|Estat del motor
+50|Sessió
+51|Inici
+52|Obre en iniciar la sessió
+53|Inicia Adam quan inicies la sessió a l’ordinador
+54|Mantén en execució a la safata
+55|Si tanques la finestra, la música continua sonant
+56|Dreceres de teclat
+57|Reprodueix / Pausa
+58|Següent
+59|Anterior
+60|Mostra què estic escoltant
+61|Àudio
+62|Qualitat d’àudio
+63|Qualitat de transmissió
+64|Reproducció Lossless
+65|Requereix un compte d’Apple amb la sessió iniciada
+66|Àudio espacial Dolby Atmos
+67|Renderització binaural per a auriculars
+68|Equalitzador
+69|Correcció d’auriculars (AutoEQ)
+70|Només s’aplica a la ruta binaural
+71|Auriculars
+72|Sortides
+73|Dispositiu de sortida
+74|Predeterminat del sistema
+75|Sortida directa
+76|Omet el mesclador del sistema
+77|Reproducció
+78|Fosa encadenada
+79|Desactivat
+80|Reproducció sense pauses
+81|Prepara la cançó següent
+82|Sound Check
+83|Iguala el volum entre cançons
+84|Memòria cau de reproducció
+85|Conserva al disc les cançons reproduïdes
+86|Repeticions més ràpides
+87|Esborra cançons
+88|Esborra les preparades
+89|Aspecte
+90|Pantalla
+91|Mostra la barra lateral
+92|Caràtules animades
+93|Caràtules en moviment a les targetes
+94|Tema
+95|Accent
+96|Desenfocament
+97|CSS personalitzat
+98|Importa…
+99|Biblioteca i baixades
+100|Biblioteca
+101|Conserva una memòria cau local de la biblioteca
+102|Xifrada en aquest ordinador
+103|Baixades
+104|Nom del fitxer
+105|Qualitat
+106|Caràtula
+107|Vídeo
+108|La millor disponible
+109|Historial
+110|Conserva l’historial d’escolta
+111|Esborra l’historial
+112|Scrobbling
+113|No connectat
+114|Enllaços
+115|Obre els enllaços d’Apple Music a Adam
+116|Sistema i dades
+117|Identitat
+118|Model del dispositiu
+119|Privadesa
+120|Comparteix estadístiques d’ús anònimes
+121|Còpia de seguretat
+122|Exporta la configuració
+123|Exporta…
+124|Importa la configuració
+125|Dades
+126|Restableix tota la configuració
+127|Restableix
+128|Cerca
+129|Inici
+130|Novetats
+131|Ràdio
+132|Afegit recentment
+133|Cançons
+134|Artistes
+135|Àlbums
+136|Vídeos
+137|Llistes
+138|Totes les llistes
+139|La teva biblioteca
+140|Explora les categories
+141|Reprodueix
+142|Reprodueix a continuació
+143|Reprodueix al final
+144|Afegeix a la llista
+145|Copia l’enllaç
+146|A continuació
+147|Lletra
+148|Artista
+149|Àlbum
+150|Gènere
+151|Any
+152|Fet per a tu
+153|Silencia
+154|Activa el so
+155|Preferit
+156|Elimina de la biblioteca
+157|Mostra
+158|Amaga
+159|Obre
+160|Baixa
+161|Recents
+162|Llista nova
+163|Res a afegir
+164|No s’està reproduint res
+165|Suggereix-ne menys
+166|Emissora
+167|Curador
+168|Videoclip
+169|Videoclips
+170|Segell discogràfic
+171|Resultat
+172|No s’ha pogut cercar
+173|Seleccions principals
+174|Darrer llançament
+175|Àlbums essencials
+176|Cap
+177|Ascendent
+178|Descendent
+179|S’està carregant la lletra…
+180|No hi ha lletra per a aquesta cançó
+181|El reproductor no s’ha mogut allà
+182|Cançó
+183|Llista
+184|Activitat

@@ -1,0 +1,185 @@
+0|Música
+1|Duração
+2|Editar
+3|Sair
+4|Entrar
+5|Buscar...
+6|Carregando…
+7|Nada tocando
+8|Entre com sua conta Apple
+9|O Lossless e o Hi-Res Lossless usam o FairPlay da Apple, que exige um login próprio.
+10|Digite o código de verificação
+11|Um código de verificação foi enviado para seus outros dispositivos. Digite-o para continuar.
+12|Sua conta Apple ou senha não foi aceita.
+13|Escolha como receber o código de verificação.
+14|E-mail ou número de telefone
+15|Senha
+16|Sua senha é enviada apenas à Apple e não fica guardada neste computador.
+17|Reenviar código
+18|Não consegue acessar seus dispositivos?
+19|Enviar um código de verificação por SMS
+20|Sem código? A Apple o mostra nos outros dispositivos conectados a esta conta Apple, e ele também pode ser lido em Ajustes > seu nome > Login e Segurança em um iPhone ou iPad.
+21|Continuar
+22|Cancelar login
+23|Cancelar
+24|Ajustes
+25|Músicas principais
+26|Nenhuma música a seguir
+27|Reenviando…
+28|Enviando SMS…
+29|Música
+30|Pesquisas recentes
+31|Limpar
+32|Nada aqui.
+33|Conectado como {}
+34|Sem login
+35|Escala da interface {}%
+36|Escala da interface
+37|Digite seu ID Apple e sua senha.
+38|Entrando…
+39|Verificando…
+40|Enviando…
+41|Não foi possível enviar. Tente novamente.
+42|Verifique sua conta Apple e a senha e tente novamente.
+43|O login expirou. Tente novamente.
+44|Código incorreto. Digite o novo código enviado aos seus dispositivos.
+45|O login terminou antes de o código ser aceito. Entre novamente.
+46|Não foi possível entrar. Verifique sua conta Apple e a senha.
+47|Visão geral
+48|Conta do mecanismo
+49|Status do mecanismo
+50|Sessão
+51|Inicialização
+52|Abrir ao fazer login
+53|Iniciar o Adam quando você entrar no computador
+54|Manter na bandeja
+55|Fechar a janela mantém a música tocando
+56|Atalhos de teclado
+57|Tocar / Pausar
+58|Próxima
+59|Anterior
+60|Mostrar o que estou ouvindo
+61|Áudio
+62|Qualidade do áudio
+63|Qualidade do streaming
+64|Reprodução Lossless
+65|Requer uma conta Apple conectada
+66|Áudio espacial Dolby Atmos
+67|Renderização binaural para fones de ouvido
+68|Equalizador
+69|Correção de fones (AutoEQ)
+70|Aplica-se somente ao caminho binaural
+71|Fones de ouvido
+72|Saídas
+73|Dispositivo de saída
+74|Padrão do sistema
+75|Saída direta
+76|Ignorar o mixer do sistema
+77|Reprodução
+78|Crossfade
+79|Desativado
+80|Reprodução sem pausas
+81|Preparar a próxima música
+82|Sound Check
+83|Igualar o volume entre as músicas
+84|Cache de reprodução
+85|Manter no disco as músicas tocadas
+86|Repetições mais rápidas
+87|Limpar músicas
+88|Limpar preparados
+89|Aparência
+90|Tela
+91|Mostrar a barra lateral
+92|Capas animadas
+93|Capas em movimento nos cartões
+94|Tema
+95|Destaque
+96|Desfoque
+97|CSS personalizado
+98|Importar…
+99|Biblioteca e downloads
+100|Biblioteca
+101|Manter um cache local da biblioteca
+102|Criptografado neste computador
+103|Downloads
+104|Nome do arquivo
+105|Qualidade
+106|Capa
+107|Vídeo
+108|Melhor disponível
+109|Histórico
+110|Manter o histórico de audição
+111|Limpar histórico
+112|Scrobbling
+113|Não conectado
+114|Links
+115|Abrir links do Apple Music no Adam
+116|Sistema e dados
+117|Identidade
+118|Modelo do dispositivo
+119|Privacidade
+120|Compartilhar estatísticas de uso anônimas
+121|Backup
+122|Exportar ajustes
+123|Exportar…
+124|Importar ajustes
+125|Dados
+126|Redefinir todos os ajustes
+127|Redefinir
+128|Buscar
+129|Início
+130|Novidades
+131|Rádio
+132|Adicionado recentemente
+133|Músicas
+134|Artistas
+135|Álbuns
+136|Vídeos
+137|Playlists
+138|Todas as playlists
+139|Sua biblioteca
+140|Explorar categorias
+141|Tocar
+142|Tocar em seguida
+143|Tocar por último
+144|Adicionar à playlist
+145|Copiar link
+146|A seguir
+147|Letra
+148|Artista
+149|Álbum
+150|Gênero
+151|Ano
+152|Feito para você
+153|Silenciar
+154|Ativar som
+155|Favorito
+156|Excluir da biblioteca
+157|Mostrar
+158|Ocultar
+159|Abrir
+160|Baixar
+161|Recentes
+162|Nova playlist
+163|Nada para adicionar
+164|Nada está tocando
+165|Sugerir menos
+166|Estação
+167|Curador
+168|Videoclipe
+169|Videoclipes
+170|Gravadora
+171|Resultado
+172|Não foi possível avançar
+173|Destaques
+174|Último lançamento
+175|Álbuns essenciais
+176|Nenhum
+177|Crescente
+178|Decrescente
+179|Carregando letra…
+180|Sem letra para esta música
+181|O player não foi para lá
+182|Música
+183|Playlist
+184|Atividade

@@ -1,0 +1,185 @@
+0|Nama Lagu
+1|Masa
+2|Edit
+3|Log Keluar
+4|Log Masuk
+5|Cari...
+6|Memuatkan…
+7|Tiada apa yang dimainkan
+8|Log masuk dengan Akaun Apple anda
+9|Lossless dan Hi-Res Lossless menggunakan FairPlay Apple, yang memerlukan log masuk tersendiri.
+10|Masukkan Kod Pengesahan
+11|Kod pengesahan telah dihantar ke peranti anda yang lain. Masukkan untuk meneruskan.
+12|Akaun Apple atau kata laluan anda tidak diterima.
+13|Pilih cara menerima kod pengesahan.
+14|E-mel atau Nombor Telefon
+15|Kata Laluan
+16|Kata laluan anda hanya dihantar kepada Apple dan tidak disimpan pada komputer ini.
+17|Hantar semula kod
+18|Tidak dapat mengakses peranti anda?
+19|Hantar kod pengesahan kepada saya melalui SMS
+20|Tiada kod? Apple memaparkannya pada peranti anda yang lain yang log masuk ke Akaun Apple ini, dan kod juga boleh dibaca dalam Tetapan > nama anda > Log Masuk & Keselamatan pada iPhone atau iPad.
+21|Teruskan
+22|Batal Log Masuk
+23|Batal
+24|Tetapan
+25|Lagu Teratas
+26|Tiada lagu seterusnya
+27|Menghantar semula…
+28|Menghantar SMS…
+29|Muzik
+30|Carian Terkini
+31|Kosongkan
+32|Tiada apa-apa di sini.
+33|Log masuk sebagai {}
+34|Belum log masuk
+35|Skala antara muka {}%
+36|Skala antara muka
+37|Masukkan ID Apple dan kata laluan anda.
+38|Sedang log masuk…
+39|Mengesahkan…
+40|Menghantar…
+41|Tidak dapat dihantar. Cuba lagi.
+42|Semak Akaun Apple dan kata laluan anda, kemudian cuba lagi.
+43|Log masuk tamat masa. Cuba lagi.
+44|Kod salah. Masukkan kod baharu yang dihantar ke peranti anda.
+45|Log masuk berakhir sebelum kod diterima. Log masuk semula.
+46|Tidak dapat log masuk. Semak Akaun Apple dan kata laluan anda.
+47|Gambaran Keseluruhan
+48|Akaun Enjin
+49|Status Enjin
+50|Sesi
+51|Permulaan
+52|Buka semasa log masuk
+53|Mulakan Adam apabila anda log masuk ke komputer
+54|Terus berjalan dalam dulang
+55|Menutup tetingkap membiarkan muzik terus dimainkan
+56|Pintasan Papan Kekunci
+57|Main / Jeda
+58|Seterusnya
+59|Sebelumnya
+60|Tunjukkan apa yang saya dengar
+61|Audio
+62|Kualiti Audio
+63|Kualiti penstriman
+64|Main balik Lossless
+65|Memerlukan Akaun Apple yang telah log masuk
+66|Audio ruang Dolby Atmos
+67|Pemaparan binaural untuk fon kepala
+68|Penyama
+69|Pembetulan fon kepala (AutoEQ)
+70|Hanya terpakai pada laluan binaural
+71|Fon Kepala
+72|Output
+73|Peranti output
+74|Lalai sistem
+75|Output terus
+76|Langkau pengadun sistem
+77|Main Balik
+78|Pudar silang
+79|Mati
+80|Main balik tanpa jeda
+81|Sediakan lagu seterusnya
+82|Sound Check
+83|Samakan kelantangan antara lagu
+84|Cache Main Balik
+85|Simpan lagu yang dimainkan pada cakera
+86|Main semula lebih pantas
+87|Kosongkan lagu
+88|Kosongkan yang disediakan
+89|Penampilan
+90|Paparan
+91|Tunjukkan bar sisi
+92|Karya seni beranimasi
+93|Muka depan bergerak pada kad
+94|Tema
+95|Aksen
+96|Kabur
+97|CSS Tersuai
+98|Import…
+99|Pustaka & Muat Turun
+100|Pustaka
+101|Simpan cache pustaka setempat
+102|Disulitkan pada komputer ini
+103|Muat Turun
+104|Nama fail
+105|Kualiti
+106|Karya seni
+107|Video
+108|Terbaik yang ada
+109|Sejarah
+110|Simpan sejarah mendengar
+111|Kosongkan sejarah
+112|Scrobbling
+113|Tidak disambungkan
+114|Pautan
+115|Buka pautan Apple Music dalam Adam
+116|Sistem dan Data
+117|Identiti
+118|Model peranti
+119|Privasi
+120|Kongsi statistik penggunaan tanpa nama
+121|Sandaran
+122|Eksport tetapan
+123|Eksport…
+124|Import tetapan
+125|Data
+126|Tetapkan semula semua tetapan
+127|Tetapkan Semula
+128|Cari
+129|Laman Utama
+130|Baharu
+131|Radio
+132|Baru Ditambah
+133|Lagu
+134|Artis
+135|Album
+136|Video
+137|Senarai Main
+138|Semua Senarai Main
+139|Pustaka Anda
+140|Layari Kategori
+141|Main
+142|Main Seterusnya
+143|Main Terakhir
+144|Tambah ke Senarai Main
+145|Salin Pautan
+146|Seterusnya
+147|Lirik
+148|Artis
+149|Album
+150|Genre
+151|Tahun
+152|Dibuat untuk Anda
+153|Senyap
+154|Nyahsenyap
+155|Kegemaran
+156|Padam daripada Pustaka
+157|Tunjuk
+158|Sembunyi
+159|Buka
+160|Muat Turun
+161|Terkini
+162|Senarai Main Baharu
+163|Tiada apa untuk ditambah
+164|Tiada apa yang dimainkan
+165|Cadangkan Kurang
+166|Stesen
+167|Kurator
+168|Video Muzik
+169|Video Muzik
+170|Label Rakaman
+171|Hasil
+172|Tidak dapat mencari kedudukan
+173|Pilihan Teratas
+174|Keluaran Terkini
+175|Album Penting
+176|Tiada
+177|Menaik
+178|Menurun
+179|Memuatkan lirik…
+180|Tiada lirik untuk lagu ini
+181|Pemain tidak bergerak ke sana
+182|Lagu
+183|Senarai Main
+184|Aktiviti

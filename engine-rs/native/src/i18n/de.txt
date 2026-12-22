@@ -1,0 +1,185 @@
+0|Titel
+1|Zeit
+2|Bearbeiten
+3|Abmelden
+4|Anmelden
+5|Suchen...
+6|Wird geladen…
+7|Keine Wiedergabe
+8|Mit deinem Apple-Account anmelden
+9|Lossless und Hi-Res Lossless verwenden Apples FairPlay, das eine eigene Anmeldung benötigt.
+10|Bestätigungscode eingeben
+11|Ein Bestätigungscode wurde an deine anderen Geräte gesendet. Gib ihn ein, um fortzufahren.
+12|Dein Apple-Account oder das Passwort wurde nicht akzeptiert.
+13|Wähle, wie du deinen Bestätigungscode erhalten möchtest.
+14|E-Mail-Adresse oder Telefonnummer
+15|Passwort
+16|Dein Passwort wird nur an Apple gesendet und nicht auf diesem Computer gespeichert.
+17|Code erneut senden
+18|Kein Zugriff auf deine Geräte?
+19|Bestätigungscode per SMS senden
+20|Kein Code? Apple zeigt ihn auf deinen anderen Geräten an, die mit diesem Apple-Account angemeldet sind. Außerdem kannst du ihn auf einem iPhone oder iPad unter Einstellungen > dein Name > Anmeldung & Sicherheit abrufen.
+21|Fortfahren
+22|Anmeldung abbrechen
+23|Abbrechen
+24|Einstellungen
+25|Top-Songs
+26|Keine weiteren Songs
+27|Wird erneut gesendet…
+28|SMS wird gesendet…
+29|Musik
+30|Zuletzt gesucht
+31|Löschen
+32|Hier ist nichts.
+33|Angemeldet als {}
+34|Nicht angemeldet
+35|Oberflächenskalierung {} %
+36|Oberflächenskalierung
+37|Gib deine Apple-ID und dein Passwort ein.
+38|Anmeldung läuft…
+39|Überprüfung läuft…
+40|Wird gesendet…
+41|Senden nicht möglich. Versuche es erneut.
+42|Überprüfe deinen Apple-Account und dein Passwort und versuche es erneut.
+43|Die Anmeldung hat zu lange gedauert. Versuche es erneut.
+44|Falscher Code. Gib den neuen Code ein, der an deine Geräte gesendet wurde.
+45|Die Anmeldung wurde beendet, bevor der Code akzeptiert wurde. Melde dich erneut an.
+46|Anmeldung nicht möglich. Überprüfe deinen Apple-Account und dein Passwort.
+47|Übersicht
+48|Engine-Account
+49|Engine-Status
+50|Sitzung
+51|Start
+52|Beim Anmelden starten
+53|Adam starten, wenn du dich am Computer anmeldest
+54|Im Infobereich weiterlaufen lassen
+55|Beim Schließen des Fensters läuft die Musik weiter
+56|Tastaturkurzbefehle
+57|Wiedergabe / Pause
+58|Nächster
+59|Vorheriger
+60|Anzeigen, was ich gerade höre
+61|Audio
+62|Audioqualität
+63|Streamingqualität
+64|Lossless-Wiedergabe
+65|Erfordert einen angemeldeten Apple-Account
+66|Dolby Atmos Raumklang
+67|Binaurale Wiedergabe für Kopfhörer
+68|Equalizer
+69|Kopfhörerkorrektur (AutoEQ)
+70|Gilt nur für den binauralen Pfad
+71|Kopfhörer
+72|Ausgänge
+73|Ausgabegerät
+74|Systemstandard
+75|Direkte Ausgabe
+76|System-Mixer umgehen
+77|Wiedergabe
+78|Überblenden
+79|Aus
+80|Lückenlose Wiedergabe
+81|Nächsten Titel vorbereiten
+82|Sound Check
+83|Lautstärke zwischen Titeln angleichen
+84|Wiedergabe-Cache
+85|Gespielte Songs auf der Festplatte behalten
+86|Schnellere Wiederholungen
+87|Songs löschen
+88|Vorbereitetes löschen
+89|Erscheinungsbild
+90|Anzeige
+91|Seitenleiste anzeigen
+92|Animierte Cover
+93|Bewegte Cover auf Karten
+94|Thema
+95|Akzent
+96|Weichzeichnen
+97|Eigenes CSS
+98|Importieren…
+99|Mediathek & Downloads
+100|Mediathek
+101|Lokalen Mediathek-Cache behalten
+102|Auf diesem Computer verschlüsselt
+103|Downloads
+104|Dateiname
+105|Qualität
+106|Cover
+107|Video
+108|Beste verfügbare
+109|Verlauf
+110|Hörverlauf behalten
+111|Verlauf löschen
+112|Scrobbling
+113|Nicht verbunden
+114|Links
+115|Apple Music-Links in Adam öffnen
+116|System und Daten
+117|Identität
+118|Gerätemodell
+119|Datenschutz
+120|Anonyme Nutzungsstatistiken teilen
+121|Sicherung
+122|Einstellungen exportieren
+123|Exportieren…
+124|Einstellungen importieren
+125|Daten
+126|Alle Einstellungen zurücksetzen
+127|Zurücksetzen
+128|Suchen
+129|Start
+130|Neu
+131|Radio
+132|Zuletzt hinzugefügt
+133|Songs
+134|Künstler
+135|Alben
+136|Videos
+137|Playlists
+138|Alle Playlists
+139|Deine Mediathek
+140|Kategorien durchsuchen
+141|Wiedergabe
+142|Als Nächstes
+143|Zuletzt
+144|Zur Playlist hinzufügen
+145|Link kopieren
+146|Als Nächstes
+147|Songtext
+148|Künstler
+149|Album
+150|Genre
+151|Jahr
+152|Für dich
+153|Stummschalten
+154|Ton einschalten
+155|Favorit
+156|Aus Mediathek löschen
+157|Einblenden
+158|Ausblenden
+159|Öffnen
+160|Laden
+161|Zuletzt verwendet
+162|Neue Playlist
+163|Nichts hinzuzufügen
+164|Es wird nichts wiedergegeben
+165|Weniger vorschlagen
+166|Sender
+167|Kurator
+168|Musikvideo
+169|Musikvideos
+170|Plattenlabel
+171|Ergebnis
+172|Suchen nicht möglich
+173|Top-Auswahl
+174|Neueste Veröffentlichung
+175|Wichtige Alben
+176|Keine
+177|Aufsteigend
+178|Absteigend
+179|Songtext wird geladen…
+180|Kein Songtext für diesen Song
+181|Der Player hat sich nicht dorthin bewegt
+182|Song
+183|Playlist
+184|Aktivität

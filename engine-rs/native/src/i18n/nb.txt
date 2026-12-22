@@ -1,0 +1,185 @@
+0|Tittel
+1|Tid
+2|Rediger
+3|Logg ut
+4|Logg inn
+5|Søk...
+6|Laster…
+7|Ingenting spilles av
+8|Logg inn med Apple-kontoen din
+9|Lossless og Hi-Res Lossless bruker Apples FairPlay, som krever sin egen innlogging.
+10|Skriv inn bekreftelseskoden
+11|En bekreftelseskode er sendt til de andre enhetene dine. Skriv den inn for å fortsette.
+12|Apple-kontoen eller passordet ble ikke godtatt.
+13|Velg hvordan du vil motta bekreftelseskoden.
+14|E-postadresse eller telefonnummer
+15|Passord
+16|Passordet ditt sendes bare til Apple og lagres ikke på denne datamaskinen.
+17|Send koden på nytt
+18|Får du ikke tilgang til enhetene dine?
+19|Send meg en bekreftelseskode som SMS
+20|Ingen kode? Apple viser den på de andre enhetene dine som er logget inn på denne Apple-kontoen, og den kan også leses i Innstillinger > navnet ditt > Innlogging og sikkerhet på en iPhone eller iPad.
+21|Fortsett
+22|Avbryt innlogging
+23|Avbryt
+24|Innstillinger
+25|Toppsanger
+26|Ingen kommende sanger
+27|Sender på nytt…
+28|Sender SMS…
+29|Musikk
+30|Nylige søk
+31|Fjern
+32|Ingenting her.
+33|Logget inn som {}
+34|Ikke logget inn
+35|Skalering av grensesnitt {} %
+36|Skalering av grensesnitt
+37|Skriv inn Apple-ID-en og passordet ditt.
+38|Logger inn…
+39|Bekrefter…
+40|Sender…
+41|Kunne ikke sendes. Prøv igjen.
+42|Sjekk Apple-kontoen og passordet ditt, og prøv igjen.
+43|Innloggingen ble tidsavbrutt. Prøv igjen.
+44|Feil kode. Skriv inn den nye koden som er sendt til enhetene dine.
+45|Innloggingen ble avsluttet før koden ble godtatt. Logg inn på nytt.
+46|Kunne ikke logge inn. Sjekk Apple-kontoen og passordet ditt.
+47|Oversikt
+48|Motorkonto
+49|Motorstatus
+50|Økt
+51|Oppstart
+52|Åpne ved innlogging
+53|Start Adam når du logger inn på datamaskinen
+54|Fortsett å kjøre i systemfeltet
+55|Hvis du lukker vinduet, fortsetter musikken
+56|Hurtigtaster
+57|Spill av / Pause
+58|Neste
+59|Forrige
+60|Vis hva jeg hører på
+61|Lyd
+62|Lydkvalitet
+63|Strømmekvalitet
+64|Lossless-avspilling
+65|Krever en pålogget Apple-konto
+66|Dolby Atmos romlig lyd
+67|Binaural gjengivelse for hodetelefoner
+68|Equalizer
+69|Hodetelefonkorrigering (AutoEQ)
+70|Gjelder bare den binaurale banen
+71|Hodetelefoner
+72|Utganger
+73|Utgangsenhet
+74|Systemstandard
+75|Direkte utgang
+76|Omgå systemmikseren
+77|Avspilling
+78|Overtoning
+79|Av
+80|Avspilling uten pauser
+81|Forbered neste sang
+82|Sound Check
+83|Jevn ut volumet mellom sanger
+84|Avspillingsbuffer
+85|Behold spilte sanger på disken
+86|Raskere avspilling på nytt
+87|Fjern sanger
+88|Fjern forberedt
+89|Utseende
+90|Skjerm
+91|Vis sidepanelet
+92|Animerte omslag
+93|Bevegelige omslag på kort
+94|Tema
+95|Aksent
+96|Uskarphet
+97|Egendefinert CSS
+98|Importer…
+99|Bibliotek og nedlastinger
+100|Bibliotek
+101|Behold en lokal bibliotekbuffer
+102|Kryptert på denne datamaskinen
+103|Nedlastinger
+104|Filnavn
+105|Kvalitet
+106|Omslag
+107|Video
+108|Beste tilgjengelige
+109|Logg
+110|Behold lyttehistorikk
+111|Fjern historikk
+112|Scrobbling
+113|Ikke koblet til
+114|Lenker
+115|Åpne Apple Music-lenker i Adam
+116|System og data
+117|Identitet
+118|Enhetsmodell
+119|Personvern
+120|Del anonym bruksstatistikk
+121|Sikkerhetskopi
+122|Eksporter innstillinger
+123|Eksporter…
+124|Importer innstillinger
+125|Data
+126|Tilbakestill alle innstillinger
+127|Tilbakestill
+128|Søk
+129|Hjem
+130|Nytt
+131|Radio
+132|Nylig lagt til
+133|Sanger
+134|Artister
+135|Album
+136|Videoer
+137|Spillelister
+138|Alle spillelister
+139|Biblioteket ditt
+140|Bla gjennom kategorier
+141|Spill av
+142|Spill av neste
+143|Spill av sist
+144|Legg til i spilleliste
+145|Kopier lenke
+146|Neste
+147|Tekst
+148|Artist
+149|Album
+150|Sjanger
+151|År
+152|Laget for deg
+153|Slå av lyden
+154|Slå på lyden
+155|Favoritt
+156|Slett fra biblioteket
+157|Vis
+158|Skjul
+159|Åpne
+160|Last ned
+161|Nylige
+162|Ny spilleliste
+163|Ingenting å legge til
+164|Ingenting spilles av
+165|Foreslå mindre
+166|Stasjon
+167|Kurator
+168|Musikkvideo
+169|Musikkvideoer
+170|Plateselskap
+171|Resultat
+172|Kunne ikke spole
+173|Toppvalg
+174|Siste utgivelse
+175|Essensielle album
+176|Ingen
+177|Stigende
+178|Synkende
+179|Laster tekst…
+180|Ingen tekst for denne sangen
+181|Spilleren flyttet seg ikke dit
+182|Sang
+183|Spilleliste
+184|Aktivitet

@@ -232,7 +232,7 @@ impl App {
                     .cursor_pointer()
                     .bg(if i == tab { white(0.14) } else { white(0.0) })
                     .hover(|s| s.bg(white(0.1)))
-                    .child(*name)
+                    .child(crate::i18n::tr(name))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         app.settings = Some(i);
                         cx.notify();
@@ -273,9 +273,9 @@ impl App {
             };
             if *title == "Engine Account" {
                 let (who, action) = if self.signed_in {
-                    (format!("Signed in as {}", self.account), "Sign Out")
+                    (crate::i18n::tr("Signed in as {}").replacen("{}", &self.account, 1), "Sign Out")
                 } else {
-                    ("Not signed in".to_owned(), "Sign In")
+                    (crate::i18n::tr("Not signed in"), "Sign In")
                 };
                 card = card.child(line(
                     div().text_size(px(13.)).child(who),
@@ -289,7 +289,7 @@ impl App {
                         .text_size(px(13.))
                         .bg(accent)
                         .cursor_pointer()
-                        .child(action)
+                        .child(crate::i18n::tr(action))
                         .on_click(cx.listener(|app, _, window, cx| {
                             if app.signed_in {
                                 app.sign_out(cx);
@@ -302,11 +302,11 @@ impl App {
                 ));
             }
             for (ri, row) in rows.iter().enumerate() {
-                let sub = |s: &'static str| {
+                let sub = |s: &str| {
                     div()
                         .text_size(px(11.))
                         .text_color(white(0.5))
-                        .children((!s.is_empty()).then(|| s))
+                        .children((!s.is_empty()).then(|| s.to_owned()))
                 };
                 card = card.child(match row {
                     Toggle(id, label, s, default) => {
@@ -316,8 +316,8 @@ impl App {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(div().text_size(px(13.)).child(*label))
-                                .child(sub(s)),
+                                .child(div().text_size(px(13.)).child(crate::i18n::tr(label)))
+                                .child(sub(&crate::i18n::tr(s))),
                             div()
                                 .id(("st-toggle", si * 100 + ri))
                                 .w(px(38.))
@@ -356,7 +356,7 @@ impl App {
                                 .child(label)
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     save_scale(step_scale(up));
-                                    app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
+                                    app.show_toast(crate::i18n::tr("Interface scale {}%").replacen("{}", &format!("{}", (scale() * 100.).round()), 1), cx);
                                 }))
                         };
                         let seg = div()
@@ -376,21 +376,21 @@ impl App {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(div().text_size(px(13.)).child("Interface scale"))
+                                .child(div().text_size(px(13.)).child(crate::i18n::tr("Interface scale")))
                                 .child(sub("Ctrl +  /  Ctrl -  /  Ctrl 0")),
                             seg.into_any_element(),
                         )
                     }
                     Value(label, v) => line(
-                        div().text_size(px(13.)).child(*label),
+                        div().text_size(px(13.)).child(crate::i18n::tr(label)),
                         div()
                             .text_size(px(13.))
                             .text_color(white(0.6))
-                            .child(*v)
+                            .child(crate::i18n::tr(v))
                             .into_any_element(),
                     ),
                     Action(label, btn) => line(
-                        div().text_size(px(13.)).child(*label),
+                        div().text_size(px(13.)).child(crate::i18n::tr(label)),
                         div()
                             .h(px(24.))
                             .px(px(12.))
@@ -399,7 +399,7 @@ impl App {
                             .rounded(px(R_CONTROL))
                             .text_size(px(13.))
                             .bg(white(0.14))
-                            .child(*btn)
+                            .child(crate::i18n::tr(btn))
                             .into_any_element(),
                     ),
                 });
@@ -414,7 +414,7 @@ impl App {
                             .text_size(px(12.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(white(0.55))
-                            .child(title.to_uppercase()),
+                            .child(crate::i18n::tr(title).to_uppercase()),
                     )
                     .child(card),
             );
@@ -449,7 +449,7 @@ impl App {
                         div()
                             .text_size(px(15.))
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("Settings"),
+                            .child(crate::i18n::tr("Settings")),
                     )
                     .child(
                         div()
