@@ -133,7 +133,12 @@ static SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 /// True when the engine accepted the seek.
 pub fn seek(pos_ms: i64) -> bool {
     let id = SESSION.lock().map(|s| s.clone()).unwrap_or_default();
-    call("POST", "/api/v1/vlc/seek", Some(&json!({ "posMs": pos_ms, "sessionId": id }))).is_ok()
+    call(
+        "POST",
+        "/api/v1/vlc/seek",
+        Some(&json!({ "posMs": pos_ms, "sessionId": id })),
+    )
+    .is_ok()
 }
 
 /// Where the player is: position and length in ms, and whether it is playing.

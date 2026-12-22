@@ -123,7 +123,11 @@ fn tile_sized(
         }
         // No picture (Apple sends none, or its link is dead): the grey tile with a note, as the web player draws it.
         None => cover.flex().items_center().justify_center().child(icon(
-            if item.kind.ends_with("artists") { "artists" } else { "songs" },
+            if item.kind.ends_with("artists") {
+                "artists"
+            } else {
+                "songs"
+            },
             (w.min(h) * 0.3).round(),
             white(0.18),
         )),
@@ -301,7 +305,13 @@ fn genre_tile(loaded: &Loaded, item: &Item, w: f32) -> Div {
         .bg(rgb(colour));
     if let Some(path) = art(loaded, item, true) {
         // The clip is a rectangle, so the picture carries the corners itself.
-        cover = cover.child(img(path).w(px(w)).h(px(h)).rounded(px(10.)).object_fit(ObjectFit::Cover));
+        cover = cover.child(
+            img(path)
+                .w(px(w))
+                .h(px(h))
+                .rounded(px(10.))
+                .object_fit(ObjectFit::Cover),
+        );
     }
     cover.child(
         div()
@@ -939,12 +949,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
             let (cols, gap) = brick_columns(app.view_w, app.panel != 0);
             let cw = ((avail - gap * (cols - 1.)) / cols).floor().max(120.);
-            let mut row = div()
-                .id(("genres", index))
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap(px(gap));
+            let mut row = div().id(("genres", index)).flex().flex_row().flex_wrap().gap(px(gap));
             for (n, i) in s.items.iter().enumerate() {
                 let t = genre_tile(loaded, i, cw);
                 row = row.child(match opens(i) {
@@ -1145,7 +1150,12 @@ impl App {
             .text_size(px(11.))
             .line_height(px(14.))
             .text_color(white(0.5))
-            .child(div().flex_1().font_weight(FontWeight::BOLD).child(crate::i18n::tr(label)))
+            .child(
+                div()
+                    .flex_1()
+                    .font_weight(FontWeight::BOLD)
+                    .child(crate::i18n::tr(label)),
+            )
             .child(div().font_weight(FontWeight::MEDIUM).child(crate::i18n::tr("Edit")))
             .child(
                 div()
@@ -1170,7 +1180,12 @@ impl App {
             .pt(px(18.))
             .child(
                 div().pl(px(10.)).pb(px(18.)).child(
-                    svg().path("icons/logo.svg").w(px(104.)).h(px(19.5)).flex_none().text_color(rgb(0xffffff)),
+                    svg()
+                        .path("icons/logo.svg")
+                        .w(px(104.))
+                        .h(px(19.5))
+                        .flex_none()
+                        .text_color(rgb(0xffffff)),
                 ),
             )
             .child(self.side_item(
@@ -1190,7 +1205,14 @@ impl App {
                 Source::New,
                 cx,
             ))
-            .child(self.side_item("f-radio", "airplay", "Radio", false, Source::Charts, cx));
+            .child(self.side_item(
+                "f-radio",
+                "airplay",
+                "Radio",
+                matches!(s, Source::Radio),
+                Source::Radio,
+                cx,
+            ));
         if self.signed_in {
             list = list.child(Self::side_header("Library"));
             for (i, (kind, glyph, label)) in [
@@ -1285,8 +1307,8 @@ impl App {
             .child(icon("panel", 18., white(0.6)))
             .on_click(cx.listener(|app, _, window, cx| {
                 // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
-                let shown =
-                    app.sidebar_open && ((f32::from(window.viewport_size().width) / scale()) >= NARROW || app.sidebar_pinned);
+                let shown = app.sidebar_open
+                    && ((f32::from(window.viewport_size().width) / scale()) >= NARROW || app.sidebar_pinned);
                 app.sidebar_pinned = !shown;
                 app.sidebar_open = !shown || (f32::from(window.viewport_size().width) / scale()) < NARROW;
                 cx.notify();
@@ -1334,7 +1356,10 @@ impl App {
             State::Ready(l) => crate::i18n::tr(&l.page.title).into(),
             // While loading, show the page's own name, not a generic one.
             _ => match &self.source {
-                Source::Library(k) => crate::load::LIBRARY.iter().find(|l| l.0 == *k).map_or("Library", |l| l.1),
+                Source::Library(k) => crate::load::LIBRARY
+                    .iter()
+                    .find(|l| l.0 == *k)
+                    .map_or("Library", |l| l.1),
                 _ => "Library",
             }
             .pipe_tr(),
@@ -1426,7 +1451,11 @@ impl App {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(12.))
-                    .text_color(if self.songs_q.is_empty() && !focused { white(0.4) } else { tok(LABEL) })
+                    .text_color(if self.songs_q.is_empty() && !focused {
+                        white(0.4)
+                    } else {
+                        tok(LABEL)
+                    })
                     .truncate()
                     .child(shown),
             )
@@ -1474,7 +1503,13 @@ impl App {
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
                 .hover(|s| s.bg(tok(SELECTION)))
-                .child(div().w(px(18.)).flex().justify_center().children(on.then(|| icon("check", 12., tok(LABEL)))))
+                .child(
+                    div()
+                        .w(px(18.))
+                        .flex()
+                        .justify_center()
+                        .children(on.then(|| icon("check", 12., tok(LABEL)))),
+                )
                 .child(div().ml(px(4.)).child(label))
         };
         let mut list = div()
@@ -1494,24 +1529,28 @@ impl App {
             .text_color(tok(LABEL))
             .occlude();
         for (n, name) in SORT_COLS.iter().enumerate() {
-            list = list.child(item(("sort-col", n), crate::i18n::tr(name), col as usize == n).on_click(cx.listener(
-                move |app, _, _, cx| {
-                    app.songs_sort.0 = n as u8;
-                    app.sort_menu = false;
-                    cx.notify();
-                },
-            )));
+            list = list.child(
+                item(("sort-col", n), crate::i18n::tr(name), col as usize == n).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        app.songs_sort.0 = n as u8;
+                        app.sort_menu = false;
+                        cx.notify();
+                    },
+                )),
+            );
         }
         list = list.child(div().h(px(1.)).my(px(4.)).mx(px(8.)).bg(tok(SEPARATOR)));
         for (n, name) in ["Ascending", "Descending"].iter().enumerate() {
             let name = &crate::i18n::tr(name);
-            list = list.child(item(("sort-dir", n), crate::i18n::tr(name), asc == (n == 0)).on_click(cx.listener(
-                move |app, _, _, cx| {
-                    app.songs_sort.1 = n == 0;
-                    app.sort_menu = false;
-                    cx.notify();
-                },
-            )));
+            list = list.child(
+                item(("sort-dir", n), crate::i18n::tr(name), asc == (n == 0)).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        app.songs_sort.1 = n == 0;
+                        app.sort_menu = false;
+                        cx.notify();
+                    },
+                )),
+            );
         }
         Some(
             div()
@@ -1541,7 +1580,11 @@ impl App {
             let on = self.hint_sel == Some(i);
             let shown = t.display.clone();
             // The part already typed is bright, the completion is dimmer.
-            let n = if shown.to_lowercase().starts_with(&typed) { typed.len().min(shown.len()) } else { 0 };
+            let n = if shown.to_lowercase().starts_with(&typed) {
+                typed.len().min(shown.len())
+            } else {
+                0
+            };
             let (head, tail) = match shown.is_char_boundary(n) {
                 true => (shown[..n].to_owned(), shown[n..].to_owned()),
                 false => (String::new(), shown.clone()),
@@ -1566,9 +1609,17 @@ impl App {
                             .truncate()
                             .text_size(px(13.))
                             .text_color(white(0.55))
-                            .child(div().flex().child(div().text_color(white(0.95)).child(head)).child(tail)),
+                            .child(
+                                div()
+                                    .flex()
+                                    .child(div().text_color(white(0.95)).child(head))
+                                    .child(tail),
+                            ),
                     )
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)),
+                    )
                     .into_any_element(),
             );
         }
@@ -1592,11 +1643,20 @@ impl App {
                 _ => crate::i18n::tr(what),
             };
             let cover = div().size(px(46.)).flex_none().overflow_hidden().bg(white(0.06));
-            let cover = if item.kind == "artists" { cover.rounded_full() } else { cover.rounded(px(5.)) };
+            let cover = if item.kind == "artists" {
+                cover.rounded_full()
+            } else {
+                cover.rounded(px(5.))
+            };
             let cover = match item.artwork.as_ref().and_then(|a| h.art.get(&a.url)) {
                 Some(path) => {
                     let r = if item.kind == "artists" { 23. } else { 5. };
-                    cover.child(img(path.clone()).size(px(46.)).rounded(px(r)).object_fit(gpui::ObjectFit::Cover))
+                    cover.child(
+                        img(path.clone())
+                            .size(px(46.))
+                            .rounded(px(r))
+                            .object_fit(gpui::ObjectFit::Cover),
+                    )
                 }
                 None => cover,
             };
@@ -1619,40 +1679,58 @@ impl App {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(div().truncate().text_size(px(14.)).text_color(white(0.95)).child(item.name.clone()))
-                            .child(div().truncate().mt(px(1.)).text_size(px(12.)).text_color(white(0.55)).child(sub)),
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(14.))
+                                    .text_color(white(0.95))
+                                    .child(item.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .mt(px(1.))
+                                    .text_size(px(12.))
+                                    .text_color(white(0.55))
+                                    .child(sub),
+                            ),
                     )
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)),
+                    )
                     .into_any_element(),
             );
         }
-        Some(gpui::deferred(
-            div()
-                .id("search-hints")
-                .debug_selector(|| "search-hints".to_owned())
-                .absolute()
-                .top(px(46.))
-                .left_0()
-                .w(px(pill_w.max(302.)))
-                .max_h(px(max_h))
-                .overflow_y_scroll()
-                .py(px(6.))
-                .rounded(px(9.))
-                .bg(rgba(0x28282899))
-                .border_1()
-                .border_color(white(0.14))
-                .shadow_lg()
-                .backdrop_blur(px(30.))
-                .backdrop_saturate(2.1)
-                .occlude()
-                .on_mouse_down_out(cx.listener(|app, _, _, cx| {
-                    app.hints_open = false;
-                    cx.notify();
-                }))
-                .children(rows),
-        ).with_priority(10))
+        Some(
+            gpui::deferred(
+                div()
+                    .id("search-hints")
+                    .debug_selector(|| "search-hints".to_owned())
+                    .absolute()
+                    .top(px(46.))
+                    .left_0()
+                    .w(px(pill_w.max(302.)))
+                    .max_h(px(max_h))
+                    .overflow_y_scroll()
+                    .py(px(6.))
+                    .rounded(px(9.))
+                    .bg(rgba(0x28282899))
+                    .border_1()
+                    .border_color(white(0.14))
+                    .shadow_lg()
+                    .backdrop_blur(px(30.))
+                    .backdrop_saturate(2.1)
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(|app, _, _, cx| {
+                        app.hints_open = false;
+                        cx.notify();
+                    }))
+                    .children(rows),
+            )
+            .with_priority(10),
+        )
     }
-
 
     /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
     fn search_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1770,7 +1848,16 @@ impl App {
                 .items_center()
                 .px(px(14.))
                 .child(nav)
-                .child(div().absolute().top(px(10.)).left_0().right_0().flex().justify_center().child(pill))
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(10.))
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .justify_center()
+                        .child(pill),
+                )
                 .children(toggle.map(|t| div().absolute().right(px(36.)).top(px(12.)).child(t)));
         }
         // Not enough room to centre it: the pill follows the arrows, the toggle follows the pill, and the pill
@@ -1835,7 +1922,13 @@ impl App {
                     .relative()
                     .child(icon("repeat", 15., if repeat_mode > 0 { accent } else { tok(LABEL) }))
                     .children((repeat_mode == 2).then(|| {
-                        div().absolute().top(px(-3.)).right(px(-4.)).text_size(px(8.)).text_color(accent).child("1")
+                        div()
+                            .absolute()
+                            .top(px(-3.))
+                            .right(px(-4.))
+                            .text_size(px(8.))
+                            .text_color(accent)
+                            .child("1")
                     }))
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.repeat = (app.repeat + 1) % 3;
@@ -1872,7 +1965,10 @@ impl App {
         };
         let hover = self.bar_hover && self.now.as_ref().is_some_and(|n| n.len_ms > 0);
         let (elapsed, remaining) = match &self.now {
-            Some(n) => (clock_text(n.live_pos()), format!("-{}", clock_text((n.len_ms - n.live_pos()).max(0)))),
+            Some(n) => (
+                clock_text(n.live_pos()),
+                format!("-{}", clock_text((n.len_ms - n.live_pos()).max(0))),
+            ),
             None => (String::new(), String::new()),
         };
         let track = div()
@@ -1897,7 +1993,11 @@ impl App {
                     .flex_col()
                     .gap(px(3.))
                     .child({
-                        let line = if sub.is_empty() { title } else { format!("{title} · {sub}") };
+                        let line = if sub.is_empty() {
+                            title
+                        } else {
+                            format!("{title} · {sub}")
+                        };
                         let name = div()
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
@@ -1908,20 +2008,21 @@ impl App {
                         // behind them, as on the web.
                         let mut top = div().relative().w_full();
                         top = if hover {
-                            top.child(div().opacity(0.3).child(div().blur(px(2.5)).child(name))).child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left_0()
-                                    .right_0()
-                                    .flex()
-                                    .justify_between()
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(tok(LABEL))
-                                    .child(elapsed)
-                                    .child(remaining),
-                            )
+                            top.child(div().opacity(0.3).child(div().blur(px(2.5)).child(name)))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .flex()
+                                        .justify_between()
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(tok(LABEL))
+                                        .child(elapsed)
+                                        .child(remaining),
+                                )
                         } else {
                             top.child(name)
                         };
@@ -1970,7 +2071,9 @@ impl App {
                     }),
             );
         let now_id = self.now.as_ref().map(|n| n.id.clone());
-        let loved = now_id.as_ref().is_some_and(|id| self.loved.get(id).copied().unwrap_or(false));
+        let loved = now_id
+            .as_ref()
+            .is_some_and(|id| self.loved.get(id).copied().unwrap_or(false));
         let muted = self.muted;
         let extras = div()
             .flex()
@@ -2116,7 +2219,9 @@ impl App {
                     .backdrop_blur(px(14.))
                     .backdrop_saturate(1.6)
                     .occlude()
-                    .w(px((if main_w >= 700. { 660.0_f32 } else { 592.0_f32 }).min((main_w - 28.).max(240.))))
+                    .w(px(
+                        (if main_w >= 700. { 660.0_f32 } else { 592.0_f32 }).min((main_w - 28.).max(240.))
+                    ))
                     .h(px(48.))
                     .px(px(14.))
                     .flex()
@@ -2181,8 +2286,30 @@ impl App {
                     let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
-                        for (n, i) in songs_view(&t.items, &self.songs_q, self.songs_sort).into_iter().enumerate() {
-                            list = list.child(play_on(menu_on(table_row(&l, i, n % 2 == 0, cols, self.loved.get(&i.id).copied().unwrap_or_else(|| l.loved.contains(&i.id)), cx), i, cx), i, n, cx));
+                        for (n, i) in songs_view(&t.items, &self.songs_q, self.songs_sort)
+                            .into_iter()
+                            .enumerate()
+                        {
+                            list = list.child(play_on(
+                                menu_on(
+                                    table_row(
+                                        &l,
+                                        i,
+                                        n % 2 == 0,
+                                        cols,
+                                        self.loved
+                                            .get(&i.id)
+                                            .copied()
+                                            .unwrap_or_else(|| l.loved.contains(&i.id)),
+                                        cx,
+                                    ),
+                                    i,
+                                    cx,
+                                ),
+                                i,
+                                n,
+                                cx,
+                            ));
                         }
                     }
                     page = page.child(list.with_animation(
@@ -2338,7 +2465,9 @@ impl App {
                         app.menu_sub = false;
                         cx.notify();
                     }
-                } else if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "=" | "+" | "-" | "0") {
+                } else if (k.modifiers.control || k.modifiers.platform)
+                    && matches!(k.key.as_str(), "=" | "+" | "-" | "0")
+                {
                     let v = match k.key.as_str() {
                         "0" => 1.0,
                         "-" => step_scale(false),
@@ -2435,7 +2564,9 @@ impl App {
         let (title, sub) = match s.step {
             Step::Form => (
                 crate::i18n::tr("Sign in with your Apple Account"),
-                crate::i18n::tr("Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in."),
+                crate::i18n::tr(
+                    "Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in.",
+                ),
             ),
             Step::Code => (
                 crate::i18n::tr("Enter Verification Code"),
@@ -2477,42 +2608,38 @@ impl App {
         let dim = tok(LABEL_3);
         match s.step {
             Step::Form => {
-                let row = |id: &'static str,
-                           label: String,
-                           value: String,
-                           active: bool,
-                           n: usize,
-                           cx: &mut Context<Self>| {
-                    let empty = value.is_empty();
-                    div()
-                        .id(id)
-                        .h(px(32.))
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .text_size(px(13.))
-                        .text_color(if empty { dim } else { tok(LABEL) })
-                        .cursor_text()
-                        .overflow_hidden()
-                        .child(if active {
-                            if empty {
-                                format!("\u{2502}{label}")
+                let row =
+                    |id: &'static str, label: String, value: String, active: bool, n: usize, cx: &mut Context<Self>| {
+                        let empty = value.is_empty();
+                        div()
+                            .id(id)
+                            .h(px(32.))
+                            .px(px(10.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(13.))
+                            .text_color(if empty { dim } else { tok(LABEL) })
+                            .cursor_text()
+                            .overflow_hidden()
+                            .child(if active {
+                                if empty {
+                                    format!("\u{2502}{label}")
+                                } else {
+                                    format!("{value}\u{2502}")
+                                }
+                            } else if empty {
+                                label.to_owned()
                             } else {
-                                format!("{value}\u{2502}")
-                            }
-                        } else if empty {
-                            label.to_owned()
-                        } else {
-                            value
-                        })
-                        .on_click(cx.listener(move |app, _, window, cx| {
-                            if let Some(s) = app.signin.as_mut() {
-                                s.field = n;
-                            }
-                            window.focus(&app.focus, cx);
-                            cx.notify();
-                        }))
-                };
+                                value
+                            })
+                            .on_click(cx.listener(move |app, _, window, cx| {
+                                if let Some(s) = app.signin.as_mut() {
+                                    s.field = n;
+                                }
+                                window.focus(&app.focus, cx);
+                                cx.notify();
+                            }))
+                    };
                 let masked = if s.show_password {
                     s.password.clone()
                 } else {
@@ -2574,7 +2701,9 @@ impl App {
                         .pt(px(8.))
                         .text_size(px(11.))
                         .text_color(tok(LABEL_3))
-                        .child(crate::i18n::tr("Your password is sent only to Apple and is not kept on this computer.")),
+                        .child(crate::i18n::tr(
+                            "Your password is sent only to Apple and is not kept on this computer.",
+                        )),
                 );
             }
             Step::Code => {
@@ -2628,16 +2757,16 @@ impl App {
                             ))
                             .child("\u{00b7}")
                             .child(
-                                link("si-cant", crate::i18n::tr("Can\u{2019}t get to your devices?")).on_click(cx.listener(
-                                    |app, _, _, cx| {
+                                link("si-cant", crate::i18n::tr("Can\u{2019}t get to your devices?")).on_click(
+                                    cx.listener(|app, _, _, cx| {
                                         if let Some(s) = app.signin.as_mut() {
                                             if !s.busy {
                                                 s.phone_options = !s.phone_options;
                                             }
                                         }
                                         cx.notify();
-                                    },
-                                )),
+                                    }),
+                                ),
                             ),
                     );
                 if s.phone_options {
@@ -2923,11 +3052,13 @@ impl App {
             .text_size(px(13.))
             .text_color(tok(LABEL));
         card = card.child(
-            row("acct-set", crate::i18n::tr("Settings").to_owned() + "\u{2026}").on_click(cx.listener(|app, _, _, cx| {
-                app.acct_menu = false;
-                app.settings = Some(0);
-                cx.notify();
-            })),
+            row("acct-set", crate::i18n::tr("Settings").to_owned() + "\u{2026}").on_click(cx.listener(
+                |app, _, _, cx| {
+                    app.acct_menu = false;
+                    app.settings = Some(0);
+                    cx.notify();
+                },
+            )),
         );
         if self.signed_in {
             card = card
@@ -2939,15 +3070,19 @@ impl App {
                         .child(self.account.clone()),
                 )
                 .child(div().h(px(1.)).mx(px(8.)).my(px(3.)).bg(white(0.12)))
-                .child(row("acct-out", crate::i18n::tr("Sign Out")).on_click(cx.listener(|app, _, _, cx| {
-                    app.acct_menu = false;
-                    app.sign_out(cx);
-                })));
+                .child(
+                    row("acct-out", crate::i18n::tr("Sign Out")).on_click(cx.listener(|app, _, _, cx| {
+                        app.acct_menu = false;
+                        app.sign_out(cx);
+                    })),
+                );
         } else {
-            card = card.child(row("acct-in", crate::i18n::tr("Sign In")).on_click(cx.listener(|app, _, window, cx| {
-                app.acct_menu = false;
-                app.open_signin(window, cx);
-            })));
+            card = card.child(row("acct-in", crate::i18n::tr("Sign In")).on_click(cx.listener(
+                |app, _, window, cx| {
+                    app.acct_menu = false;
+                    app.open_signin(window, cx);
+                },
+            )));
         }
         let card = card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         div()
@@ -3068,7 +3203,13 @@ impl App {
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
                 .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
-                .child(div().w(px(16.)).flex().justify_center().children(glyph.map(|g| icon(g, 13., white(0.85)))))
+                .child(
+                    div()
+                        .w(px(16.))
+                        .flex()
+                        .justify_center()
+                        .children(glyph.map(|g| icon(g, 13., white(0.85)))),
+                )
                 .child(crate::i18n::tr(label))
         };
         let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
@@ -3306,11 +3447,7 @@ impl App {
                                     }
                                 }))
                         })
-                        .child(action_pill(&[
-                            ("star", None),
-                            ("download", None),
-                            ("dots", None),
-                        ])),
+                        .child(action_pill(&[("star", None), ("download", None), ("dots", None)])),
                 )
                 .child(if playlist {
                     div()
@@ -3330,7 +3467,21 @@ impl App {
                 list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
                     list = list.child(play_on(
-                        menu_on(table_row(l, i, n % 2 == 0, cols, self.loved.get(&i.id).copied().unwrap_or_else(|| l.loved.contains(&i.id)), cx), i, cx),
+                        menu_on(
+                            table_row(
+                                l,
+                                i,
+                                n % 2 == 0,
+                                cols,
+                                self.loved
+                                    .get(&i.id)
+                                    .copied()
+                                    .unwrap_or_else(|| l.loved.contains(&i.id)),
+                                cx,
+                            ),
+                            i,
+                            cx,
+                        ),
                         i,
                         n + 5000,
                         cx,
@@ -3504,7 +3655,14 @@ fn sk_rows(n: usize, row_h: f32) -> Div {
                 .rounded(px(8.))
                 .bg(if i % 2 == 0 { white(0.03) } else { rgba(0x00000000) })
                 .child(sk(34., 34., 4.))
-                .child(div().flex().flex_col().gap(px(6.)).child(sk(180., 10., 5.)).child(sk(110., 9., 4.5)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(sk(180., 10., 5.))
+                        .child(sk(110., 9., 4.5)),
+                )
                 .child(div().flex_1())
                 .child(sk(34., 10., 5.)),
         );
@@ -3552,20 +3710,16 @@ impl App {
                 .gap(px(26.))
                 .pt(px(30.))
                 .child(
-                    div()
-                        .flex()
-                        .gap(px(28.))
-                        .child(sk(260., 260., 10.))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .justify_end()
-                                .gap(px(10.))
-                                .child(sk(280., 26., 7.))
-                                .child(sk(180., 16., 6.))
-                                .child(sk(130., 12., 5.)),
-                        ),
+                    div().flex().gap(px(28.)).child(sk(260., 260., 10.)).child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .justify_end()
+                            .gap(px(10.))
+                            .child(sk(280., 26., 7.))
+                            .child(sk(180., 16., 6.))
+                            .child(sk(130., 12., 5.)),
+                    ),
                 )
                 .child(sk_rows(8, 52.)),
             Source::Artist(_) => div()
@@ -3603,9 +3757,11 @@ impl App {
         };
         div()
             .w_full()
-            .pt(px(
-                if matches!(self.source, Source::Library("songs")) { 0. } else { 8. },
-            ))
+            .pt(px(if matches!(self.source, Source::Library("songs")) {
+                0.
+            } else {
+                8.
+            }))
             .child(body)
             .with_animation(
                 "skeleton",
@@ -3640,7 +3796,11 @@ impl App {
                 .collect();
             if upcoming.is_empty() || self.now.is_none() {
                 body = body.child(
-                    div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(crate::i18n::tr("No upcoming songs")),
+                    div()
+                        .pt(px(24.))
+                        .text_size(px(13.))
+                        .text_color(white(0.5))
+                        .child(crate::i18n::tr("No upcoming songs")),
                 );
             }
             for (i, it) in upcoming.into_iter().filter(|_| self.now.is_some()) {
@@ -3733,7 +3893,13 @@ impl App {
                 (_, 1) => "Loading lyrics…",
                 _ => "No lyrics for this song",
             };
-            return body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(crate::i18n::tr(msg)));
+            return body.child(
+                div()
+                    .pt(px(24.))
+                    .text_size(px(13.))
+                    .text_color(white(0.5))
+                    .child(crate::i18n::tr(msg)),
+            );
         }
         let synced = self.lyrics[0].start >= 0;
         // The rows, with a dots row wherever the song is quiet for a few seconds.
@@ -3747,14 +3913,21 @@ impl App {
             reached = reached.max(l.end);
         }
         // The line being sung: the last one that has started.
-        let cur_line = if synced { self.lyrics.iter().rposition(|l| l.start <= now_ms) } else { None };
+        let cur_line = if synced {
+            self.lyrics.iter().rposition(|l| l.start <= now_ms)
+        } else {
+            None
+        };
         let cur_row = rows
             .iter()
             .position(|r| match r {
                 LyricRow::Line(i) => Some(*i) == cur_line && now_ms <= self.lyrics[*i].end + 600,
                 LyricRow::Gap(a, b) => now_ms >= *a && now_ms < *b,
             })
-            .or_else(|| rows.iter().position(|r| matches!(r, LyricRow::Line(i) if Some(*i) == cur_line)));
+            .or_else(|| {
+                rows.iter()
+                    .position(|r| matches!(r, LyricRow::Line(i) if Some(*i) == cur_line))
+            });
 
         // Glide so that the current row sits near the top, like the web player.
         if let Some(cr) = cur_row {
@@ -3796,9 +3969,18 @@ impl App {
                     } else {
                         0.
                     };
-                    let q = if inside { (now_ms - a) as f32 / (b - a).max(1) as f32 } else { 0. };
+                    let q = if inside {
+                        (now_ms - a) as f32 / (b - a).max(1) as f32
+                    } else {
+                        0.
+                    };
                     let breath = 1. + 0.18 * (t * 2.6).sin();
-                    let mut dots = div().flex().items_center().gap(px(7.)).h(px(44. * open)).overflow_hidden();
+                    let mut dots = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(7.))
+                        .h(px(44. * open))
+                        .overflow_hidden();
                     if open > 0. {
                         for k in 0..3 {
                             let fill = (q * 3. - k as f32).clamp(0., 1.);
@@ -3833,7 +4015,11 @@ impl App {
                     let main = lyric_words(&line.words, now_ms, synced, active, 22., line.right);
                     el = el.child(main);
                     if !line.bg.is_empty() {
-                        el = el.child(div().pt(px(2.)).child(lyric_words(&line.bg, now_ms, synced, active, 16., line.right)));
+                        el = el.child(
+                            div()
+                                .pt(px(2.))
+                                .child(lyric_words(&line.bg, now_ms, synced, active, 16., line.right)),
+                        );
                     }
                     let start = line.start;
                     let el = el.on_click(cx.listener(move |app, _, _, cx| {
@@ -3883,7 +4069,13 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
             } else {
                 ((now_ms - syl.start) as f32 / (syl.end - syl.start) as f32).clamp(0., 1.)
             };
-            let base = if synced && active { lit(0.38) } else if synced { lit(0.9) } else { lit(0.92) };
+            let base = if synced && active {
+                lit(0.38)
+            } else if synced {
+                lit(0.9)
+            } else {
+                lit(0.92)
+            };
             // A long held syllable ripples letter by letter: each letter fills in its own slot and flares up and
             // back over a second, so the glow travels through the word and trails a few letters behind the fill.
             let letters: Vec<char> = syl.text.chars().collect();
@@ -3896,7 +4088,11 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                     let lp = ((now_ms as f32 - t0) / slot).clamp(0., 1.);
                     // 0 -> 1 over the first half second after the letter starts, then back to 0 over the next.
                     let u = (now_ms as f32 - t0) / 1000.;
-                    let flare = if (0. ..1.).contains(&u) { 1. - (u * 2. - 1.).abs() } else { 0. };
+                    let flare = if (0. ..1.).contains(&u) {
+                        1. - (u * 2. - 1.).abs()
+                    } else {
+                        0.
+                    };
                     let glyph = |c: Rgba| {
                         div()
                             .text_size(px(size))
@@ -3923,7 +4119,14 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                     }
                     if lp > 0. {
                         cell = cell.child(
-                            div().absolute().top_0().left_0().h_full().w(relative(lp)).overflow_hidden().child(glyph(lit(1.))),
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .h_full()
+                                .w(relative(lp))
+                                .overflow_hidden()
+                                .child(glyph(lit(1.))),
                         );
                     }
                     row = row.child(cell);

@@ -81,7 +81,10 @@ impl Default for Snapshot {
 
 /// A track id as a valid D-Bus object path: `/org/adam/Track/<id>`, with every other character made `_`.
 pub fn track_path(id: &str) -> String {
-    let mut clean: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let mut clean: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
     if clean.is_empty() {
         clean.push('_');
     }
@@ -96,7 +99,6 @@ fn live_position(s: &Snapshot, at: Instant) -> i64 {
         s.pos_us
     }
 }
-
 
 #[cfg(target_os = "linux")]
 pub use bus::Mpris;
@@ -139,7 +141,8 @@ mod bus {
                     m.insert(k.to_owned(), v);
                 }
             };
-            let id = ObjectPath::try_from(self.track_id.as_str()).unwrap_or_else(|_| ObjectPath::from_static_str_unchecked(NO_TRACK));
+            let id = ObjectPath::try_from(self.track_id.as_str())
+                .unwrap_or_else(|_| ObjectPath::from_static_str_unchecked(NO_TRACK));
             put("mpris:trackid", Value::ObjectPath(id));
             if self.track_id != NO_TRACK {
                 if self.length_us > 0 {
@@ -379,7 +382,10 @@ mod bus {
         pub fn start() -> Option<(Mpris, Receiver<Cmd>)> {
             let (cmd_tx, cmd_rx) = channel();
             let (snap_tx, snap_rx) = channel::<Snapshot>();
-            let shared = Arc::new(Mutex::new(Shared { snap: Snapshot::default(), at: Instant::now() }));
+            let shared = Arc::new(Mutex::new(Shared {
+                snap: Snapshot::default(),
+                at: Instant::now(),
+            }));
             let (ready_tx, ready_rx) = channel::<bool>();
             let worker_shared = shared.clone();
             std::thread::Builder::new()
@@ -407,7 +413,10 @@ mod bus {
     async fn serve(tx: Sender<Cmd>, shared: Arc<Mutex<Shared>>) -> zbus::Result<Connection> {
         let build = |name: String| {
             let root = Root { tx: tx.clone() };
-            let player = Player { tx: tx.clone(), shared: shared.clone() };
+            let player = Player {
+                tx: tx.clone(),
+                shared: shared.clone(),
+            };
             async move {
                 zbus::connection::Builder::session()?
                     .name(name)?
@@ -425,7 +434,9 @@ mod bus {
     }
 
     async fn publish_loop(conn: Connection, shared: Arc<Mutex<Shared>>, rx: Receiver<Snapshot>) {
-        let Ok(emitter) = SignalEmitter::new(&conn, PATH) else { return };
+        let Ok(emitter) = SignalEmitter::new(&conn, PATH) else {
+            return;
+        };
         // The snapshots arrive on a std channel; wait for them on a thread of their own so the bus keeps being served.
         while let Ok(mut next) = rx.recv() {
             // Only the newest matters.
@@ -462,7 +473,7 @@ mod bus {
                 || old.artist != next.artist
                 || old.album != next.album
                 || old.art_url != next.art_url
-            || old.url != next.url
+                || old.url != next.url
                 || old.length_us != next.length_us
             {
                 changed.insert("Metadata", Value::from(next.metadata()));
@@ -497,8 +508,6 @@ mod bus {
     async fn emit_seeked(emitter: &SignalEmitter<'_>, pos: i64) -> zbus::Result<()> {
         Player::seeked(emitter, pos).await
     }
-
-
 }
 
 #[cfg(test)]
@@ -528,7 +537,15 @@ mod tests {
             ..Default::default()
         };
         let m = s.metadata();
-        for k in ["mpris:trackid", "mpris:length", "mpris:artUrl", "xesam:title", "xesam:artist", "xesam:album", "xesam:url"] {
+        for k in [
+            "mpris:trackid",
+            "mpris:length",
+            "mpris:artUrl",
+            "xesam:title",
+            "xesam:artist",
+            "xesam:album",
+            "xesam:url",
+        ] {
             assert!(m.contains_key(k), "{k}");
         }
         assert!(Snapshot::default().metadata().contains_key("mpris:trackid"));
@@ -536,7 +553,12 @@ mod tests {
 
     #[test]
     fn the_position_advances_only_while_playing() {
-        let mut s = Snapshot { status: "Playing", pos_us: 1_000_000, length_us: 10_000_000, ..Default::default() };
+        let mut s = Snapshot {
+            status: "Playing",
+            pos_us: 1_000_000,
+            length_us: 10_000_000,
+            ..Default::default()
+        };
         let then = Instant::now() - std::time::Duration::from_millis(500);
         assert!(live_position(&s, then) >= 1_450_000);
         s.status = "Paused";

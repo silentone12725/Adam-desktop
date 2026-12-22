@@ -930,7 +930,10 @@ impl App {
                 continue;
             }
             let list: Vec<Item> = if matches!(self.source, Source::Library("songs")) {
-                figma::songs_view(&sec.items, &self.songs_q, self.songs_sort).into_iter().cloned().collect()
+                figma::songs_view(&sec.items, &self.songs_q, self.songs_sort)
+                    .into_iter()
+                    .cloned()
+                    .collect()
             } else {
                 sec.items.iter().filter(|i| i.kind.contains("song")).cloned().collect()
             };
@@ -996,10 +999,17 @@ impl App {
                 artist: n.subtitle.split(" — ").next().unwrap_or("").to_owned(),
                 album: n.subtitle.split(" — ").nth(1).unwrap_or("").to_owned(),
                 art_url: n.art.as_ref().map(|p| format!("file://{}", p.display())),
-                url: n.id.chars().all(|c| c.is_ascii_digit()).then(|| format!("https://music.apple.com/song/{}", n.id)).filter(|_| !n.id.is_empty()),
+                url: n
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_digit())
+                    .then(|| format!("https://music.apple.com/song/{}", n.id))
+                    .filter(|_| !n.id.is_empty()),
                 length_us: n.len_ms * 1000,
                 pos_us: n.live_pos() * 1000,
-                can_go_next: self.queue_pos + 1 < self.queue.len() || self.repeat == 1 || (self.shuffle && self.queue.len() > 1),
+                can_go_next: self.queue_pos + 1 < self.queue.len()
+                    || self.repeat == 1
+                    || (self.shuffle && self.queue.len() > 1),
                 can_go_previous: true,
                 can_play: true,
                 can_seek: n.len_ms > 0,
@@ -1067,7 +1077,9 @@ impl App {
                 self.volume = (v.clamp(0., 1.) * 100.).round() as i64;
                 self.muted = self.volume == 0;
                 let vol = self.volume;
-                cx.background_executor().spawn(async move { crate::engine::set_volume(vol) }).detach();
+                cx.background_executor()
+                    .spawn(async move { crate::engine::set_volume(vol) })
+                    .detach();
                 cx.notify();
             }
             Cmd::SetShuffle(on) => {
@@ -1123,8 +1135,15 @@ impl App {
                 for (k, s) in songs.into_iter().enumerate() {
                     app.queue.insert(at + k, s);
                 }
-                let what = if n == 1 { "Song".to_owned() } else { format!("{n} songs") };
-                app.show_toast(format!("{what} added {}", if next { "to play next" } else { "to Up next" }), cx);
+                let what = if n == 1 {
+                    "Song".to_owned()
+                } else {
+                    format!("{n} songs")
+                };
+                app.show_toast(
+                    format!("{what} added {}", if next { "to play next" } else { "to Up next" }),
+                    cx,
+                );
                 cx.notify();
             });
         })
@@ -1164,9 +1183,15 @@ impl App {
         cx.spawn(async move |this, cx| {
             // The engine can miss a seek while the track is still opening; ask again once if the position has not moved.
             for attempt in 0..2 {
-                let ok = cx.background_executor().spawn(async move { crate::engine::seek(pos_ms) }).await;
+                let ok = cx
+                    .background_executor()
+                    .spawn(async move { crate::engine::seek(pos_ms) })
+                    .await;
                 cx.background_executor().timer(Duration::from_millis(1400)).await;
-                let at = cx.background_executor().spawn(async { crate::engine::clock().map(|c| c.pos_ms) }).await;
+                let at = cx
+                    .background_executor()
+                    .spawn(async { crate::engine::clock().map(|c| c.pos_ms) })
+                    .await;
                 if ok && at.is_some_and(|p| (p - pos_ms).abs() < 3000) {
                     return;
                 }
@@ -1176,7 +1201,14 @@ impl App {
                             if let Some(n) = app.now.as_mut() {
                                 n.seeking = None;
                             }
-                            app.show_toast(if ok { crate::i18n::tr("The player did not move there") } else { crate::i18n::tr("Could not seek") }, cx);
+                            app.show_toast(
+                                if ok {
+                                    crate::i18n::tr("The player did not move there")
+                                } else {
+                                    crate::i18n::tr("Could not seek")
+                                },
+                                cx,
+                            );
                         }
                     });
                 }
@@ -1196,14 +1228,18 @@ impl App {
         self.muted = self.volume == 0;
         let v = self.volume;
         cx.notify();
-        cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
+        cx.background_executor()
+            .spawn(async move { crate::engine::set_volume(v) })
+            .detach();
     }
 
     pub(super) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         self.muted = !self.muted;
         let v = if self.muted { 0 } else { self.volume };
         cx.notify();
-        cx.background_executor().spawn(async move { crate::engine::set_volume(v) }).detach();
+        cx.background_executor()
+            .spawn(async move { crate::engine::set_volume(v) })
+            .detach();
     }
 
     fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
@@ -1322,7 +1358,10 @@ impl App {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let key = id.clone();
-            let ok = cx.background_executor().spawn(async move { load::set_loved(&id, now) }).await;
+            let ok = cx
+                .background_executor()
+                .spawn(async move { load::set_loved(&id, now) })
+                .await;
             if !ok {
                 let _ = this.update(cx, |app, cx| {
                     app.loved.insert(key, !now);
@@ -1666,7 +1705,11 @@ impl App {
         let side = self.sidebar_open && (self.view_w >= figma::NARROW || self.sidebar_pinned);
         let avail = self.view_w - if side { 213. } else { 0. } - 72. - 24.;
         let (brick_cols, gap) = figma::brick_columns(self.view_w, self.panel != 0);
-        let cols = if self.view_w < 1000. { 1. } else { (brick_cols - 1.).max(1.) };
+        let cols = if self.view_w < 1000. {
+            1.
+        } else {
+            (brick_cols - 1.).max(1.)
+        };
         let card_w = ((avail - gap * (cols - 1.)) / cols).floor().max(200.);
         let mut row = div().flex().flex_row().flex_wrap().gap(px(gap)).mt(px(13.));
         for (i, r) in self.recent.iter().enumerate() {
@@ -2183,7 +2226,12 @@ impl Render for App {
                     content = content.children(self.recent_block(cx));
                 }
                 if l.page.sections.is_empty() {
-                    content = content.child(div().pl(px(40.)).text_color(muted()).child(crate::i18n::tr("Nothing here.")));
+                    content = content.child(
+                        div()
+                            .pl(px(40.))
+                            .text_color(muted())
+                            .child(crate::i18n::tr("Nothing here.")),
+                    );
                 }
                 for (i, s) in l.page.sections.iter().enumerate() {
                     content = content.child(section(l, i, s, cx));

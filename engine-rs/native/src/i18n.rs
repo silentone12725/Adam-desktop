@@ -63,7 +63,9 @@ fn parse(text: &'static str) -> HashMap<usize, &'static str> {
 /// `en` in the language `tag`, or itself when the language or the string has no entry.
 #[cfg(test)]
 pub fn tr_in(tag: &str, en: &str) -> String {
-    let Some(file) = resolve(tag).and_then(file) else { return en.to_owned() };
+    let Some(file) = resolve(tag).and_then(file) else {
+        return en.to_owned();
+    };
     match index().get(en) {
         Some(i) => parse(file).get(i).map_or(en, |t| t).to_owned(),
         None => en.to_owned(),
@@ -102,7 +104,9 @@ mod tests {
             let lines = file(tag).unwrap().lines().filter(|l| !l.trim().is_empty()).count();
             assert_eq!(lines, t.len(), "{tag}: a line is malformed or repeated");
             for i in 0..n {
-                let s = t.get(&i).unwrap_or_else(|| panic!("{tag}: missing key {i} ({})", keys()[i]));
+                let s = t
+                    .get(&i)
+                    .unwrap_or_else(|| panic!("{tag}: missing key {i} ({})", keys()[i]));
                 assert!(!s.trim().is_empty(), "{tag}: empty {i}");
             }
             assert_eq!(t.len(), n, "{tag}: lines for keys that do not exist");
@@ -131,7 +135,9 @@ mod tests {
         ] {
             for piece in src.split("i18n::tr(\"").skip(1) {
                 let Some(end) = piece.find("\")") else { continue };
-                let lit = piece[..end].replace("\\u{2019}", "\u{2019}").replace("\\u{2026}", "\u{2026}");
+                let lit = piece[..end]
+                    .replace("\\u{2019}", "\u{2019}")
+                    .replace("\\u{2026}", "\u{2026}");
                 if !known.contains(lit.as_str()) {
                     missing.push(lit);
                 }
