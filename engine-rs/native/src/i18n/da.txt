@@ -203,3 +203,9 @@
 202|Forbind
 203|Afslut
 204|Indsæt token
+205|Live
+206|Log ind for at afspille
+207|Intet at afspille her
+208|Lydudgangen kunne ikke afspille dette
+209|Kan ikke få forbindelse til Apple Music. Tjek din forbindelse
+210|Kunne ikke afspille. Prøv igen

@@ -32,20 +32,42 @@ const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
 const PANEL: u32 = 0x1d1d1f;
 /// SF Pro Text for running text, SF Pro Display from 20 px up (Apple's own split).
-#[cfg(not(windows))]
-const FONT: &str = "SF Pro Text";
-#[cfg(not(windows))]
-const FONT_DISPLAY: &str = "SF Pro Display";
-/// Windows has no SF Pro: Segoe UI Variable (Windows 11) is the closest system face, and falls back to Segoe UI.
-#[cfg(windows)]
-const FONT: &str = "Segoe UI Variable Text";
-#[cfg(windows)]
-const FONT_DISPLAY: &str = "Segoe UI Variable Display";
-/// The face of the figma-laid pages' text.
-#[cfg(not(windows))]
-pub(crate) const FONT_PLAIN: &str = "SF Pro";
-#[cfg(windows)]
-pub(crate) const FONT_PLAIN: &str = "Segoe UI Variable Text";
+/// Whether SF Pro is installed or was loaded from a `fonts` folder (see `load_fonts`). Windows has no SF Pro of its own, and
+/// without it the text uses Segoe UI Variable, the closest system face.
+static SF_PRO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(not(windows)));
+
+pub(crate) fn font() -> &'static str {
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Text" } else { "Segoe UI Variable Text" }
+}
+
+/// SF Pro Display from 20 px up (Apple's own split).
+pub(crate) fn font_display() -> &'static str {
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Display" } else { "Segoe UI Variable Display" }
+}
+
+/// Loads SF Pro from a `fonts` folder next to the program or in Adam's config directory (the font files are Apple's and are
+/// supplied by the user's build or install, not kept in the repository), and records whether SF Pro is then available.
+pub(crate) fn load_fonts(cx: &mut gpui::App) {
+    let mut dirs = vec![adam_appdir::config().join("fonts")];
+    if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("fonts"))) {
+        dirs.insert(0, d);
+    }
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let mut faces: Vec<std::borrow::Cow<'static, [u8]>> = Vec::new();
+        for e in rd.flatten() {
+            let ok = e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "otf" | "ttf"));
+            if let (true, Ok(b)) = (ok, std::fs::read(e.path())) {
+                faces.push(b.into());
+            }
+        }
+        if !faces.is_empty() {
+            let _ = cx.text_system().add_fonts(faces);
+        }
+    }
+    let has = cx.text_system().all_font_names().iter().any(|n| n == "SF Pro Text");
+    SF_PRO.store(has || cfg!(not(windows)), std::sync::atomic::Ordering::Relaxed);
+}
 
 fn text() -> Rgba {
     tok(LABEL)
@@ -1185,6 +1207,7 @@ impl App {
                     self.toggle_play(cx);
                 }
             }
+            #[cfg(target_os = "linux")]
             Cmd::PlayPause => self.toggle_play(cx),
             Cmd::Stop => {
                 self.play_gen += 1;
@@ -1195,6 +1218,7 @@ impl App {
             }
             Cmd::Next => self.skip(1, cx),
             Cmd::Previous => self.previous(cx),
+            #[cfg(target_os = "linux")]
             Cmd::SeekBy(off_us) => {
                 if let Some(n) = &self.now {
                     if n.len_ms <= 0 || n.loading {
@@ -1217,6 +1241,7 @@ impl App {
                     }
                 }
             }
+            #[cfg(target_os = "linux")]
             Cmd::SetVolume(v) => {
                 self.volume = (v.clamp(0., 1.) * 100.).round() as i64;
                 self.muted = self.volume == 0;
@@ -1238,7 +1263,9 @@ impl App {
                 };
                 cx.notify();
             }
+            #[cfg(target_os = "linux")]
             Cmd::Raise => cx.activate(true),
+            #[cfg(target_os = "linux")]
             Cmd::Quit => cx.quit(),
         }
     }
@@ -1527,7 +1554,7 @@ impl App {
                         n.loading = false;
                         match &started {
                             Some(Ok(())) => n.playing = true,
-                            Some(Err(e)) => n.error = Some(e.clone()),
+                            Some(Err(e)) => n.error = Some(friendly(e)),
                             None => n.error = Some("nothing to play here".into()),
                         }
                     }
@@ -2474,7 +2501,7 @@ impl Render for App {
                             .mb(px(40.))
                             .text_size(px(34.))
                             .line_height(px(40.))
-                            .font_family(FONT_DISPLAY)
+                            .font_family(font_display())
                             .font_weight(FontWeight::BOLD)
                             .text_color(text())
                             .child(title),
@@ -2520,7 +2547,7 @@ impl Render for App {
             .flex_row()
             .size_full()
             .bg(rgb(BLACK))
-            .font_family(FONT)
+            .font_family(font())
             .text_size(px(13.))
             .text_color(text())
             .child(self.sidebar(cx))
@@ -2535,4 +2562,23 @@ impl Render for App {
             )
             .into_any_element()
     }
+}
+
+/// What the player bar says when something would not play. The engine's own message (routes, HTTP codes) goes to the log:
+/// it is for developers, not for the person listening.
+pub(crate) fn friendly(e: &str) -> String {
+    log::warn!("playback failed: {e}");
+    let l = e.to_lowercase();
+    let msg = if l.contains("sign in") || l.contains("not signed in") || l.contains("401") || l.contains("403") {
+        "Sign in to play this"
+    } else if l.contains("nothing to play") {
+        "Nothing to play here"
+    } else if l.contains("audio device") || l.contains("format") {
+        "The audio output could not play this"
+    } else if l.contains("timed out") || l.contains("connect") || l.contains("dns") || l.contains("network") {
+        "Can't reach Apple Music. Check your connection"
+    } else {
+        "Couldn't play this. Try again"
+    };
+    crate::i18n::tr(msg)
 }

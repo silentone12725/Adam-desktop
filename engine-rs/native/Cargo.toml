@@ -34,6 +34,7 @@ gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com"] }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 
 

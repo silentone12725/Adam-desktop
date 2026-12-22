@@ -203,3 +203,9 @@
 202|Połącz
 203|Zakończ
 204|Wklej token
+205|Na żywo
+206|Zaloguj się, aby odtworzyć
+207|Nie ma tu nic do odtworzenia
+208|Wyjście audio nie mogło tego odtworzyć
+209|Brak połączenia z Apple Music. Sprawdź połączenie
+210|Nie można odtworzyć. Spróbuj ponownie

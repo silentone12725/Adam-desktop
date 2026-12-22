@@ -315,6 +315,7 @@ dependencies = [
  "log",
  "rustls",
  "serde_json",
+ "windows 0.62.2",
  "zbus 5.19.0",
 ]
 

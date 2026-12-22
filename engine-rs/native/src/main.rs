@@ -8,7 +8,6 @@ mod engine;
 mod i18n;
 mod icons;
 mod load;
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // MPRIS is Linux-only; the types stay for the shared player code
 mod mpris;
 mod mv;
 mod prefs;
@@ -29,6 +28,7 @@ fn main() {
     let start = load::Source::from_args(&args);
     theme::load_scale();
     application().with_assets(icons::Assets).run(move |cx: &mut App| {
+        view::load_fonts(cx);
         let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
         cx.open_window(
             WindowOptions {

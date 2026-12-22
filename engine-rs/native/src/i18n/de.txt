@@ -203,3 +203,9 @@
 202|Verbinden
 203|Fertig
 204|Token einfügen
+205|Live
+206|Zum Abspielen anmelden
+207|Hier gibt es nichts abzuspielen
+208|Der Audioausgang konnte dies nicht wiedergeben
+209|Apple Music ist nicht erreichbar. Prüfe deine Verbindung
+210|Wiedergabe nicht möglich. Versuche es erneut

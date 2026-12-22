@@ -638,3 +638,16 @@ fn the_lossless_tooltip_names_the_tier_depth_and_rate_like_the_web_app() {
     assert_eq!(t(&q(96_000, 24)), ("Hi-Res Lossless".into(), "24-bit 96 kHz ALAC".into()));
     assert_eq!(t(&q(192_000, 24)), ("Hi-Res Lossless".into(), "24-bit 192 kHz ALAC".into()));
 }
+
+#[test]
+fn playback_errors_never_show_engine_internals() {
+    for e in [
+        "engine /api/v1/radio/play: HTTP 502 the stream is down",
+        "engine /api/v1/playback: HTTP 500 {\"error\":\"drm: key context failed\"}",
+        "the audio device does not support this exact format",
+        "sign in first",
+    ] {
+        let m = super::friendly(e);
+        assert!(!m.contains("engine") && !m.contains("/api/") && !m.contains("HTTP") && !m.contains("drm"), "{m}");
+    }
+}

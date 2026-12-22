@@ -15,20 +15,25 @@ const NO_TRACK: &str = "/org/mpris/MediaPlayer2/TrackList/NoTrack";
 pub enum Cmd {
     Play,
     Pause,
+    #[cfg(target_os = "linux")]
     PlayPause,
     Stop,
     Next,
     Previous,
     /// Relative seek, in microseconds.
+    #[cfg(target_os = "linux")]
     SeekBy(i64),
     /// Absolute seek, in microseconds, for the track with this D-Bus object path.
     SetPosition(String, i64),
     /// 0.0 to 1.0.
+    #[cfg(target_os = "linux")]
     SetVolume(f64),
     SetShuffle(bool),
     /// `None`, `Track` or `Playlist`.
     SetLoop(String),
+    #[cfg(target_os = "linux")]
     Raise,
+    #[cfg(target_os = "linux")]
     Quit,
 }
 
@@ -91,6 +96,7 @@ pub fn track_path(id: &str) -> String {
     format!("/org/adam/Track/{clean}")
 }
 
+#[cfg(any(target_os = "linux", windows))]
 fn live_position(s: &Snapshot, at: Instant) -> i64 {
     if s.status == "Playing" {
         let p = s.pos_us + at.elapsed().as_micros() as i64;
@@ -103,17 +109,222 @@ fn live_position(s: &Snapshot, at: Instant) -> i64 {
 #[cfg(target_os = "linux")]
 pub use bus::Mpris;
 
-/// No MPRIS off Linux: Windows gets its media keys from the system transport controls instead.
-#[cfg(not(target_os = "linux"))]
+/// Off Linux and Windows there is nothing to publish to.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub struct Mpris;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 impl Mpris {
     pub fn start() -> Option<(Mpris, Receiver<Cmd>)> {
         None
     }
 
     pub fn publish(&self, _: Snapshot) {}
+}
+
+#[cfg(windows)]
+pub use smtc::Mpris;
+
+/// Windows' "now playing": the System Media Transport Controls. The media keys, the volume flyout's media card, the lock
+/// screen and Bluetooth headsets read the state published here and send their commands back as [`Cmd`]s. A `MediaPlayer`
+/// that never plays anything is only the handle to the controls (its own command manager is switched off), which is how an
+/// unpackaged desktop program gets them without a window handle.
+#[cfg(windows)]
+mod smtc {
+    use super::*;
+    use std::sync::mpsc::{Sender, channel};
+    use std::sync::{Arc, Mutex};
+    use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
+    use windows::Media::Playback::MediaPlayer;
+    use windows::Media::{
+        MediaPlaybackAutoRepeatMode, MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls,
+        SystemMediaTransportControlsButton as Button, SystemMediaTransportControlsTimelineProperties as Timeline,
+    };
+    use windows::Storage::Streams::RandomAccessStreamReference;
+    use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+    use windows::core::HSTRING;
+
+    pub struct Mpris {
+        tx: Sender<Snapshot>,
+    }
+
+    impl Mpris {
+        pub fn start() -> Option<(Mpris, Receiver<Cmd>)> {
+            let (cmd_tx, cmd_rx) = channel();
+            let (snap_tx, snap_rx) = channel();
+            let (ready_tx, ready_rx) = channel();
+            std::thread::Builder::new()
+                .name("smtc".into())
+                .spawn(move || worker(cmd_tx, snap_rx, ready_tx))
+                .ok()?;
+            ready_rx.recv().ok().filter(|ok| *ok)?;
+            Some((Mpris { tx: snap_tx }, cmd_rx))
+        }
+
+        pub fn publish(&self, s: Snapshot) {
+            let _ = self.tx.send(s);
+        }
+    }
+
+    fn ticks(us: i64) -> TimeSpan {
+        TimeSpan { Duration: us.max(0) * 10 }
+    }
+
+    fn worker(cmds: Sender<Cmd>, snaps: Receiver<Snapshot>, ready: Sender<bool>) {
+        let track = Arc::new(Mutex::new(String::new()));
+        let (player, smtc) = match setup(&cmds, &track) {
+            Ok(x) => x,
+            Err(e) => {
+                log::warn!("system media controls unavailable: {e}");
+                let _ = ready.send(false);
+                return;
+            }
+        };
+        let _ = ready.send(true);
+        let mut last: Option<(Snapshot, Instant)> = None;
+        while let Ok(mut s) = snaps.recv() {
+            while let Ok(newer) = snaps.try_recv() {
+                s = newer;
+            }
+            if let Err(e) = apply(&smtc, &track, &s, &mut last) {
+                log::debug!("system media controls: {e}");
+            }
+        }
+        drop(player);
+    }
+
+    fn setup(
+        cmds: &Sender<Cmd>,
+        track: &Arc<Mutex<String>>,
+    ) -> windows::core::Result<(MediaPlayer, SystemMediaTransportControls)> {
+        // SAFETY: plain COM initialisation of this worker thread; "already initialised" is an error code we ignore.
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let player = MediaPlayer::new()?;
+        player.CommandManager()?.SetIsEnabled(false)?;
+        let smtc = player.SystemMediaTransportControls()?;
+        smtc.SetIsEnabled(true)?;
+        smtc.SetIsPlayEnabled(true)?;
+        smtc.SetIsPauseEnabled(true)?;
+        let tx = cmds.clone();
+        smtc.ButtonPressed(&TypedEventHandler::new(move |_, args: windows::core::Ref<'_, windows::Media::SystemMediaTransportControlsButtonPressedEventArgs>| {
+            if let Some(a) = args.as_ref() {
+                let cmd = match a.Button()? {
+                    Button::Play => Some(Cmd::Play),
+                    Button::Pause => Some(Cmd::Pause),
+                    Button::Stop => Some(Cmd::Stop),
+                    Button::Next => Some(Cmd::Next),
+                    Button::Previous => Some(Cmd::Previous),
+                    _ => None,
+                };
+                if let Some(c) = cmd {
+                    let _ = tx.send(c);
+                }
+            }
+            Ok(())
+        }))?;
+        let (tx, id) = (cmds.clone(), track.clone());
+        smtc.PlaybackPositionChangeRequested(&TypedEventHandler::new(move |_, args: windows::core::Ref<'_, windows::Media::PlaybackPositionChangeRequestedEventArgs>| {
+            if let Some(a) = args.as_ref() {
+                let us = a.RequestedPlaybackPosition()?.Duration / 10;
+                let t = id.lock().map(|t| t.clone()).unwrap_or_default();
+                let _ = tx.send(Cmd::SetPosition(t, us));
+            }
+            Ok(())
+        }))?;
+        let tx = cmds.clone();
+        smtc.ShuffleEnabledChangeRequested(&TypedEventHandler::new(move |_, args: windows::core::Ref<'_, windows::Media::ShuffleEnabledChangeRequestedEventArgs>| {
+            if let Some(a) = args.as_ref() {
+                let _ = tx.send(Cmd::SetShuffle(a.RequestedShuffleEnabled()?));
+            }
+            Ok(())
+        }))?;
+        let tx = cmds.clone();
+        smtc.AutoRepeatModeChangeRequested(&TypedEventHandler::new(move |_, args: windows::core::Ref<'_, windows::Media::AutoRepeatModeChangeRequestedEventArgs>| {
+            if let Some(a) = args.as_ref() {
+                let m = match a.RequestedAutoRepeatMode()? {
+                    MediaPlaybackAutoRepeatMode::Track => "Track",
+                    MediaPlaybackAutoRepeatMode::List => "Playlist",
+                    _ => "None",
+                };
+                let _ = tx.send(Cmd::SetLoop(m.into()));
+            }
+            Ok(())
+        }))?;
+        Ok((player, smtc))
+    }
+
+    fn apply(
+        smtc: &SystemMediaTransportControls,
+        track: &Arc<Mutex<String>>,
+        s: &Snapshot,
+        last: &mut Option<(Snapshot, Instant)>,
+    ) -> windows::core::Result<()> {
+        if let Ok(mut t) = track.lock() {
+            *t = s.track_id.clone();
+        }
+        let prev = last.as_ref().map(|(p, _)| p);
+        let none = s.title.is_empty() && s.status == "Stopped";
+        if prev.is_none_or(|p| p.status != s.status || p.title.is_empty() != s.title.is_empty()) {
+            smtc.SetPlaybackStatus(if none {
+                MediaPlaybackStatus::Closed
+            } else {
+                match s.status {
+                    "Playing" => MediaPlaybackStatus::Playing,
+                    "Paused" => MediaPlaybackStatus::Paused,
+                    _ => MediaPlaybackStatus::Stopped,
+                }
+            })?;
+        }
+        smtc.SetIsNextEnabled(s.can_go_next)?;
+        smtc.SetIsPreviousEnabled(s.can_go_previous)?;
+        smtc.SetIsStopEnabled(s.status != "Stopped")?;
+        smtc.SetShuffleEnabled(s.shuffle)?;
+        smtc.SetAutoRepeatMode(match s.loop_status {
+            "Track" => MediaPlaybackAutoRepeatMode::Track,
+            "Playlist" => MediaPlaybackAutoRepeatMode::List,
+            _ => MediaPlaybackAutoRepeatMode::None,
+        })?;
+        if prev.is_none_or(|p| (&p.track_id, &p.title, &p.artist, &p.album, &p.art_url) != (&s.track_id, &s.title, &s.artist, &s.album, &s.art_url)) {
+            let up = smtc.DisplayUpdater()?;
+            if none {
+                up.ClearAll()?;
+            } else {
+                up.SetType(MediaPlaybackType::Music)?;
+                let m = up.MusicProperties()?;
+                m.SetTitle(&HSTRING::from(s.title.as_str()))?;
+                m.SetArtist(&HSTRING::from(s.artist.as_str()))?;
+                m.SetAlbumTitle(&HSTRING::from(s.album.as_str()))?;
+                if let Some(url) = &s.art_url {
+                    if let Ok(uri) = Uri::CreateUri(&HSTRING::from(url.as_str())) {
+                        if let Ok(r) = RandomAccessStreamReference::CreateFromUri(&uri) {
+                            up.SetThumbnail(&r)?;
+                        }
+                    }
+                }
+            }
+            up.Update()?;
+        }
+        // The timeline: sent when the track or state changes or the position jumped (a seek); the system extrapolates it.
+        let expected = last.as_ref().map(|(p, at)| live_position(p, *at));
+        let jumped = expected.is_none_or(|e| (e - s.pos_us).abs() > 1_500_000);
+        if jumped || prev.is_none_or(|p| p.status != s.status || p.length_us != s.length_us) {
+            let t = Timeline::new()?;
+            t.SetStartTime(ticks(0))?;
+            t.SetMinSeekTime(ticks(0))?;
+            t.SetEndTime(ticks(s.length_us))?;
+            t.SetMaxSeekTime(ticks(s.length_us))?;
+            t.SetPosition(ticks(s.pos_us))?;
+            smtc.UpdateTimelineProperties(&t)?;
+            *last = Some((s.clone(), Instant::now()));
+        } else if let Some((p, _)) = last.as_mut() {
+            // Keep the baseline the extrapolation counts from; only the descriptive fields move.
+            let (pos, at) = (p.pos_us, last.as_ref().map(|(_, a)| *a));
+            let mut n = s.clone();
+            n.pos_us = pos;
+            *last = Some((n, at.unwrap_or_else(Instant::now)));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(target_os = "linux")]

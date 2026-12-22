@@ -203,3 +203,9 @@
 202|Connetti
 203|Fine
 204|Incolla token
+205|Dal vivo
+206|Accedi per riprodurre
+207|Niente da riprodurre qui
+208|L'uscita audio non è riuscita a riprodurlo
+209|Impossibile raggiungere Apple Music. Controlla la connessione
+210|Impossibile riprodurre. Riprova

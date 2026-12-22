@@ -203,3 +203,9 @@
 202|Connecter
 203|Terminer
 204|Coller le jeton
+205|En direct
+206|Connectez-vous pour écouter
+207|Rien à lire ici
+208|La sortie audio n'a pas pu lire ceci
+209|Impossible de joindre Apple Music. Vérifiez votre connexion
+210|Lecture impossible. Réessayez

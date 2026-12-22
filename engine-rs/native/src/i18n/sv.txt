@@ -203,3 +203,9 @@
 202|Anslut
 203|Klar
 204|Klistra in token
+205|Live
+206|Logga in för att spela upp
+207|Inget att spela upp här
+208|Ljudutgången kunde inte spela upp detta
+209|Kan inte nå Apple Music. Kontrollera anslutningen
+210|Det gick inte att spela upp. Försök igen

@@ -203,3 +203,9 @@
 202|Bağlan
 203|Bitir
 204|Belirteci yapıştır
+205|Canlı
+206|Çalmak için oturum açın
+207|Burada çalınacak bir şey yok
+208|Ses çıkışı bunu çalamadı
+209|Apple Music'e ulaşılamıyor. Bağlantınızı kontrol edin
+210|Çalınamadı. Tekrar deneyin

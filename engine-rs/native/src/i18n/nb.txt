@@ -203,3 +203,9 @@
 202|Koble til
 203|Fullfør
 204|Lim inn token
+205|Direkte
+206|Logg inn for å spille av
+207|Ingenting å spille av her
+208|Lydutgangen kunne ikke spille dette
+209|Får ikke kontakt med Apple Music. Sjekk tilkoblingen
+210|Kunne ikke spille av. Prøv igjen

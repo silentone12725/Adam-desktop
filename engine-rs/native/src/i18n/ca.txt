@@ -203,3 +203,9 @@
 202|Connecta
 203|Finalitza
 204|Enganxa el testimoni
+205|En directe
+206|Inicia la sessió per reproduir-ho
+207|No hi ha res per reproduir
+208|La sortida d'àudio no ha pogut reproduir això
+209|No es pot connectar amb Apple Music. Comprova la connexió
+210|No s'ha pogut reproduir. Torna-ho a provar

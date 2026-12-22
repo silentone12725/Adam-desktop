@@ -203,3 +203,9 @@
 202|Conectează
 203|Terminat
 204|Lipește token
+205|Live
+206|Autentifică-te pentru a reda
+207|Nu există nimic de redat aici
+208|Ieșirea audio nu a putut reda acest conținut
+209|Nu se poate conecta la Apple Music. Verifică conexiunea
+210|Nu s-a putut reda. Încearcă din nou
