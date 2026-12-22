@@ -3179,11 +3179,12 @@ impl App {
     }
 
     /// The nested "Add to Playlist" menu: New Playlist, Recents (3), then every playlist.
-    fn playlist_menu(&self, flip: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn playlist_menu(&self, flip: bool, top: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut m = div()
             .id("menu-sub")
+            .debug_selector(|| "menu-sub".into())
             .absolute()
-            .top(px(-6.))
+            .top(px(top))
             .w(px(224.))
             .max_h(px(350.))
             .overflow_y_scroll()
@@ -3257,13 +3258,7 @@ impl App {
         let (at, item) = self.menu.clone()?;
         let x = (f32::from(at.x) / scale()).min(self.view_w - 236.).max(4.);
         let y = f32::from(at.y) / scale();
-        let mut list = div().absolute().left(px(x));
-        // From the player bar the menu opens upward from the click; elsewhere downward.
-        list = if self.menu_bar {
-            list.bottom(px((self.view_h - y + 8.).max(0.)))
-        } else {
-            list.top(px(y))
-        };
+        let list = div().absolute().left(px(x));
         let mut list = list
             .w(px(224.))
             .p(px(5.))
@@ -3278,7 +3273,10 @@ impl App {
             .shadow_lg()
             .text_size(px(13.))
             .text_color(tok(LABEL));
+        let rows = std::cell::Cell::new(0_u32);
+        let rules = std::cell::Cell::new(0_u32);
         let row = |label: &'static str, glyph: Option<&'static str>, n: usize| {
+            rows.set(rows.get() + 1);
             // macOS style: the symbol leads the label in its own column.
             div()
                 .id(("menu", n))
@@ -3300,7 +3298,10 @@ impl App {
                 )
                 .child(crate::i18n::tr(label))
         };
-        let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
+        let rule = || {
+            rules.set(rules.get() + 1);
+            div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12))
+        };
         let open = opens(&item);
         let library = item.id.starts_with("l.")
             || item.id.starts_with("i.")
@@ -3346,6 +3347,19 @@ impl App {
         let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
         if addable {
             let flip = x + 224. * 2. > self.view_w;
+            // Where the Add row sits (the menu's top is a guess until all rows exist), and the submenu's top
+            // so that its 350 px stays inside the window.
+            let guess_top = if self.menu_bar {
+                y - 8. - 290.
+            } else {
+                y.min(self.view_h - 290. - 8.)
+            };
+            let add_y = guess_top + 5. + rows.get() as f32 * 26. + rules.get() as f32 * 9.;
+            let sub_top = if add_y - 6. + 350. > self.view_h - 8. {
+                (self.view_h - 8. - 350. - add_y).max(8. - add_y)
+            } else {
+                -6.
+            };
             let mut add = row("Add to Playlist", Some("addpl"), 12)
                 .relative()
                 .on_hover(cx.listener(|app, on: &bool, _, cx| {
@@ -3359,7 +3373,7 @@ impl App {
                     cx.notify();
                 }));
             if self.menu_sub {
-                add = add.child(self.playlist_menu(flip, cx));
+                add = add.child(self.playlist_menu(flip, sub_top, cx));
             }
             list = list.child(add).child(rule());
         }
@@ -3403,6 +3417,14 @@ impl App {
             );
         }
         list = list.child(idle("Download", Some("download"), 17, cx));
+        // Now the height is known: keep the whole menu inside the window.
+        let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
+        let room = (self.view_h - h - 8.).max(8.);
+        list = if self.menu_bar {
+            list.bottom(px((self.view_h - y + 8.).max(0.).min(room)))
+        } else {
+            list.top(px(y.min(room)))
+        };
         let list = list
             .id("menu-card")
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
