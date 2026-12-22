@@ -55,8 +55,8 @@ type trackOpts struct {
 	noTfdt               bool // drop the tfdt, as a fragment without one
 }
 
-// buildTrack is buildEncryptedTrackWithPrefetch with options for the shapes the Rust side must also handle.
-func buildTrack(t *testing.T, o trackOpts) []byte {
+// buildCompatTrack is buildEncryptedTrackWithPrefetch with options for the shapes the Rust side must also handle.
+func buildCompatTrack(t *testing.T, o trackOpts) []byte {
 	t.Helper()
 	rng := rand.New(rand.NewSource(1))
 	init := mp4.CreateEmptyInit()
@@ -312,7 +312,7 @@ func TestCompatCBCSWrite(t *testing.T) {
 	pc[5].opts.noTfdt = true
 	segDur := float64(samplesPerFrag*sampleDur) / 44100
 	for _, c := range pc {
-		file := buildTrack(t, c.opts)
+		file := buildCompatTrack(t, c.opts)
 		segs := make([]float64, c.opts.frags)
 		for i := range segs {
 			segs[i] = segDur

@@ -35,6 +35,24 @@ fn glass(radius: f32) -> Div {
         .shadow_md()
 }
 
+/// The tooltip of the lossless badge, as in the web app: "Lossless" or "Hi-Res Lossless" (above 48 kHz), then
+/// "24-bit 96 kHz ALAC" (the bit depth only above 16).
+pub(super) fn quality_text(q: &crate::engine::Quality) -> (String, String) {
+    let hi = q.rate > 48_000;
+    let khz = if q.rate == 0 {
+        String::new()
+    } else if q.rate % 1000 == 0 {
+        format!("{} kHz", q.rate / 1000)
+    } else {
+        format!("{:.1} kHz", q.rate as f32 / 1000.)
+    };
+    let bits = if q.bits > 16 { format!("{}-bit ", q.bits) } else { String::new() };
+    (
+        if hi { "Hi-Res Lossless" } else { "Lossless" }.to_owned(),
+        format!("{bits}{khz} ALAC").trim().to_owned(),
+    )
+}
+
 fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
     svg()
         .path(format!("icons/{name}.svg"))
@@ -2354,7 +2372,58 @@ impl App {
                         } else {
                             top.child(name)
                         };
-                        top
+                        let lossless = self.quality.as_ref().filter(|q| q.lossless).map(quality_text);
+                        let badge = lossless.map(|(heading, detail)| {
+                            let tip = self.quality_hover.then(|| {
+                                div()
+                                    .absolute()
+                                    .bottom(px(20.))
+                                    .right(px(-8.))
+                                    .px(px(12.))
+                                    .py(px(8.))
+                                    .rounded(px(10.))
+                                    .bg(rgba(0x303030f2))
+                                    .border_1()
+                                    .border_color(white(0.12))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(1.))
+                                    .whitespace_nowrap()
+                                    .occlude()
+                                    .child(
+                                        div()
+                                            .text_size(px(13.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(tok(LABEL))
+                                            .child(heading),
+                                    )
+                                    .child(div().text_size(px(12.)).text_color(white(0.55)).child(detail))
+                            });
+                            div()
+                                .id("bar-quality")
+                                .relative()
+                                .flex_none()
+                                .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                                    if app.quality_hover != *on {
+                                        app.quality_hover = *on;
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(
+                                    svg()
+                                        .path("icons/lossless.svg")
+                                        .w(px(17.))
+                                        .h(px(11.))
+                                        .text_color(white(0.6)),
+                                )
+                                .children(tip)
+                        });
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().flex_1().min_w_0().child(top))
+                            .children(badge)
                     })
                     .child({
                         let me = cx.entity();

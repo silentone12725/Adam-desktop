@@ -6,7 +6,10 @@
 //! listener authorises separately, so the secret grants no access to anyone's account.
 
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream as Conn;
+#[cfg(windows)]
+use pipe::Conn;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -37,6 +40,77 @@ enum Cmd {
     Clear,
 }
 
+/// Discord's IPC on Windows is a named pipe, `\\.\pipe\discord-ipc-N`. A pipe has no read timeout, so a thread reads it and
+/// the worker takes what it read, waiting a little like a socket with a timeout.
+#[cfg(windows)]
+mod pipe {
+    use std::io::{Read, Write};
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+    use std::time::Duration;
+
+    pub struct Conn {
+        out: std::fs::File,
+        rx: Receiver<Vec<u8>>,
+        left: Vec<u8>,
+    }
+
+    impl Conn {
+        pub fn connect(path: &str) -> std::io::Result<Conn> {
+            let f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+            let mut r = f.try_clone()?;
+            let (tx, rx) = channel();
+            std::thread::Builder::new().name("discord-pipe".into()).spawn(move || {
+                let mut b = [0u8; 4096];
+                while let Ok(n) = r.read(&mut b) {
+                    if n == 0 || tx.send(b[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            })?;
+            Ok(Conn { out: f, rx, left: Vec::new() })
+        }
+
+        pub fn set_read_timeout(&mut self, _: Option<Duration>) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Read for Conn {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.left.is_empty() {
+                match self.rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(v) => self.left = v,
+                    Err(RecvTimeoutError::Timeout) => return Err(std::io::ErrorKind::TimedOut.into()),
+                    Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                }
+            }
+            let n = buf.len().min(self.left.len());
+            buf[..n].copy_from_slice(&self.left[..n]);
+            self.left.drain(..n);
+            Ok(n)
+        }
+    }
+
+    impl Write for Conn {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.out.write(b)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.out.flush()
+        }
+    }
+}
+
+fn dial(path: &str) -> std::io::Result<Conn> {
+    Conn::connect(path)
+}
+
+#[cfg(windows)]
+fn socket_paths() -> Vec<String> {
+    (0..10).map(|i| format!(r"\\.\pipe\discord-ipc-{i}")).collect()
+}
+
+#[cfg(unix)]
 fn socket_paths() -> Vec<String> {
     let mut bases: Vec<String> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
         .iter()
@@ -90,9 +164,9 @@ fn frames(buf: &mut Vec<u8>) -> Vec<Value> {
     out
 }
 
-fn connect() -> Option<UnixStream> {
+fn connect() -> Option<Conn> {
     for p in socket_paths() {
-        if let Ok(mut s) = UnixStream::connect(&p) {
+        if let Ok(mut s) = dial(&p) {
             s.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
             s.write_all(&frame(0, &json!({ "v": 1, "client_id": DISCORD_CLIENT_ID })))
                 .ok()?;
@@ -112,7 +186,7 @@ fn activity_cmd(activity: Option<&Value>) -> Value {
 
 /// The worker: keeps one connection to Discord, reconnecting every few seconds while something is waiting to be shown.
 fn discord_worker(rx: std::sync::mpsc::Receiver<Cmd>) {
-    let mut sock: Option<UnixStream> = None;
+    let mut sock: Option<Conn> = None;
     let mut ready = false;
     let mut buf: Vec<u8> = Vec::new();
     let mut pending: Option<Value> = None;
@@ -598,9 +672,10 @@ mod network {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 mod discord_wire {
     use super::*;
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::net::{UnixListener, UnixStream};
 
     fn read_frame(s: &mut UnixStream) -> (i32, Value) {
         let mut h = [0u8; 8];
