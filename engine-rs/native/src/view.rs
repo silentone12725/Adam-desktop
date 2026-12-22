@@ -445,6 +445,7 @@ impl App {
 
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
         self.live = false;
+        self.rows.clear();
         self.hints_open = false;
         self.sync_search_controls(&source);
         if self.source != source {
@@ -456,6 +457,7 @@ impl App {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.trail.pop() {
+            self.rows.clear();
             self.live = false;
             self.sync_search_controls(&prev);
             self.fetch(prev, cx);
