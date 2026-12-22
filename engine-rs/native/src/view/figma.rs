@@ -910,6 +910,12 @@ fn content_w(app: &App) -> f32 {
     (app.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.)
 }
 
+/// Where the page's content starts from the window's left edge: its padding, plus the floating sidebar.
+fn lead_w(app: &App) -> f32 {
+    let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+    36. + if side { 213. } else { 0. }
+}
+
 /// Item width for a shelf that shows `cols` items across `avail` px with `gap` between them, as the web player does:
 /// 6 / 5 / 4 across by window width (portrait cards 5 / 4 / 3).
 fn shelf_item_w(avail: f32, gap: f32, portrait: bool) -> f32 {
@@ -932,37 +938,76 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
     let offset = app.rows.get(&key).copied().unwrap_or(0.).clamp(-max, 0.);
     let step = (((viewport + gap) / (item_w + gap)).floor().max(1.) * (item_w + gap)).min(max.max(item_w));
     let k = key.clone();
+    let lead = lead_w(app);
+    // The web's paging arrows: a tall, thin chevron on a small blurred pill that hangs over the edge of the content.
     let arrow = |id: &'static str, name: &'static str, delta: f32, key: String| {
         div()
             .id((id, key.len() + n))
             .absolute()
-            .top(px((item_w / 2. - 14.).max(0.)))
-            .size(px(28.))
+            .top(px((item_w / 2. - 26.).max(0.)))
+            .w(px(30.))
+            .h(px(52.))
             .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgba(0x303030e6))
+            .bg(rgba(0x30303080))
+            .backdrop_blur(px(20.))
+            .backdrop_saturate(1.6)
             .border_1()
             .border_color(white(0.14))
+            .shadow_md()
+            .occlude()
             .cursor_pointer()
-            .child(icon(name, 14., white(0.9)))
+            .hover(|s| s.bg(rgba(0x484848a0)))
+            .child({
+                // One glyph, pointing left; the right arrow turns it half way round.
+                let glyph = svg()
+                    .path("icons/shelf-l.svg")
+                    .w(px(8.))
+                    .h(px(27.))
+                    .text_color(white(0.92));
+                if name == "shelf-r" {
+                    glyph.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))
+                } else {
+                    glyph
+                }
+            })
             .on_click(cx.listener(move |app, _, _, cx| {
-                let now = app.rows.get(&key).copied().unwrap_or(0.);
-                app.rows.insert(key.clone(), (now + delta).clamp(-max, 0.));
-                cx.notify();
+                // The page slides: an ease-out over a fifth of a second, replaced by any newer click.
+                let from = app.rows.get(&key).copied().unwrap_or(0.);
+                let to = (from + delta).clamp(-max, 0.);
+                app.row_gen += 1;
+                let gen_ = app.row_gen;
+                let key = key.clone();
+                cx.spawn(async move |this, cx| {
+                    const STEPS: u32 = 16;
+                    for i in 1..=STEPS {
+                        cx.background_executor().timer(Duration::from_millis(12)).await;
+                        let t = i as f32 / STEPS as f32;
+                        let ease = 1. - (1. - t).powi(3);
+                        let key = key.clone();
+                        let alive = this.update(cx, move |app, cx| {
+                            if app.row_gen != gen_ {
+                                return false;
+                            }
+                            app.rows.insert(key, from + (to - from) * ease);
+                            cx.notify();
+                            true
+                        });
+                        if !alive.unwrap_or(false) {
+                            return;
+                        }
+                    }
+                })
+                .detach();
             }))
     };
-    let mut wrap = div().relative().w_full();
-    if offset < -0.5 {
-        wrap = wrap.child(arrow("row-left", "left", step, key.clone()).left(px(4.)));
-    }
-    if offset > -max + 0.5 && max > 0. {
-        wrap = wrap.child(arrow("row-right", "right", -step, key.clone()).right(px(4.)));
-    }
-    wrap.child(
+    // The row runs from the window's left edge to its right edge, so the items slide under the sidebar.
+    let wrap = div().relative().flex_none().w(px(app.view_w)).ml(px(-lead));
+    let mut wrap = wrap.child(
         div()
-            .id(SharedString::from(key))
+            .id(SharedString::from(key.clone()))
             .w_full()
             .overflow_hidden()
             .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
@@ -973,14 +1018,21 @@ fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx:
                 } else if dx.abs() <= dy.abs() * 2. || dx.abs() < 0.5 {
                     return;
                 }
+                app.row_gen += 1;
                 let now = app.rows.get(&k).copied().unwrap_or(0.);
                 app.rows.insert(k.clone(), (now + dx).clamp(-max, 0.));
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(inner.ml(px(offset))),
-    )
-    .id("hrow-wrap")
+            .child(inner.ml(px(lead + offset))),
+    );
+    if offset < -0.5 {
+        wrap = wrap.child(arrow("row-left", "shelf-l", step, key.clone()).left(px((lead - 25.).max(4.))));
+    }
+    if offset > -max + 0.5 && max > 0. {
+        wrap = wrap.child(arrow("row-right", "shelf-r", -step, key.clone()).right(px(11.)));
+    }
+    wrap.id("hrow-wrap")
 }
 
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
@@ -1456,7 +1508,14 @@ impl App {
                 .child(crate::i18n::tr("Sign In"))
                 .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
         };
-        glass(18.).w(px(197.)).h_full().child(list.child(account))
+        glass(18.)
+            .bg(rgba(0x30303080))
+            .backdrop_blur(px(28.))
+            .backdrop_saturate(1.6)
+            .occlude()
+            .w(px(197.))
+            .h_full()
+            .child(list.child(account))
     }
 
     /// The button that shows or hides the sidebar.
@@ -2429,7 +2488,7 @@ impl App {
     }
 
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let mut page = div()
+        let page = div()
             .id("fig-page")
             .track_scroll(&self.page_scroll)
             .on_scroll(cx.listener(|app, e: &gpui::ScrollEvent, window, cx| {
@@ -2442,11 +2501,12 @@ impl App {
             .flex_col()
             .size_full()
             .overflow_y_scroll()
-            .px(px(36.))
             .pb(px(90.));
+        // The page itself spans the window, so a shelf can run to its edges; the rest of the content is inset.
+        let mut pg = div().w_full().flex().flex_col().pl(px(lead_w(self))).pr(px(36.));
         match &self.state {
-            State::Loading => page = page.child(self.skeleton()),
-            State::Failed(e) => page = page.child(div().pt(px(24.)).text_color(rgb(0xfc3c44)).child(e.clone())),
+            State::Loading => pg = pg.child(self.skeleton()),
+            State::Failed(e) => pg = pg.child(div().pt(px(24.)).text_color(rgb(0xfc3c44)).child(e.clone())),
             State::Ready(l) => {
                 let l = l.clone();
                 let searching = matches!(
@@ -2469,12 +2529,12 @@ impl App {
                     } else {
                         self.artist_body(&l, cx)
                     };
-                    page = page.child(body.with_animation(
+                    pg = pg.child(body.with_animation(
                         ("fig-fade", self.generation),
                         Animation::new(Duration::from_millis(260)),
                         |el, v| el.opacity(v),
                     ));
-                    return self.finish_figma(page, window, cx);
+                    return self.finish_figma(page, pg, window, cx);
                 }
                 if matches!(self.source, Source::Library("songs")) {
                     let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
@@ -2507,12 +2567,12 @@ impl App {
                             ));
                         }
                     }
-                    page = page.child(list.with_animation(
+                    pg = pg.child(list.with_animation(
                         ("fig-fade", self.generation),
                         Animation::new(Duration::from_millis(260)),
                         |el, v| el.opacity(v),
                     ));
-                    return self.finish_figma(page, window, cx);
+                    return self.finish_figma(page, pg, window, cx);
                 }
                 let mut content = div().flex().flex_col().gap(px(if searching { 40. } else { 26. }));
                 if searching {
@@ -2547,17 +2607,18 @@ impl App {
                         content = content.child(shelf(self, &l, i, s, cx));
                     }
                 }
-                page = page.child(content.with_animation(
+                pg = pg.child(content.with_animation(
                     ("fig-fade", self.generation),
                     Animation::new(Duration::from_millis(260)),
                     |el, v| el.opacity(v),
                 ));
             }
         }
-        self.finish_figma(page, window, cx)
+        self.finish_figma(page, pg, window, cx)
     }
 
-    fn finish_figma(&mut self, page: Stateful<Div>, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn finish_figma(&mut self, page: Stateful<Div>, pg: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let page = page.child(pg);
         let searching = matches!(
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
@@ -2582,7 +2643,8 @@ impl App {
         } else {
             self.top_bar(main_w, cx)
         };
-        let top = div().w_full().flex_none().pr(px(52.)).child(top);
+        let side_w = if show_side { 213. } else { 0. };
+        let top = div().w_full().flex_none().pl(px(side_w)).pr(px(52.)).child(top);
         let initial = self
             .account
             .chars()
@@ -2625,7 +2687,7 @@ impl App {
             .flex_col()
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
-            .child(self.glass_player(main_w, cx))
+            .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .child(circle);
         let mut root = div()
             .flex()
@@ -2642,9 +2704,11 @@ impl App {
                 div()
                     .h_full()
                     .flex_none()
+                    .w(px(205.))
+                    .mr(px(-205.))
                     .p(px(8.))
                     .pr(px(0.))
-                    .child(self.glass_sidebar(cx)),
+                    .child(gpui::deferred(self.glass_sidebar(cx)).with_priority(1)),
             );
         }
         // The Mac habits: Esc dismisses the topmost menu or sheet, and the comma with the command key opens Settings.

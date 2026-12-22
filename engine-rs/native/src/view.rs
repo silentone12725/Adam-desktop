@@ -70,6 +70,8 @@ pub struct App {
     ticking: bool,
     /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
     rows: std::collections::HashMap<String, f32>,
+    /// Bumped by every paging click, so a newer slide replaces one still running.
+    row_gen: u64,
     view_w: f32,
     view_h: f32,
     /// The open menu came from the player bar: it opens upward and has no Play (the song is playing).
@@ -328,6 +330,7 @@ impl App {
             frame: 0,
             ticking: false,
             rows: Default::default(),
+            row_gen: 0,
             view_w: 1200.,
             view_h: 800.,
             menu_bar: false,
