@@ -184,3 +184,13 @@
 183|Danh sách phát
 184|Hoạt động
 185|Đang phát sóng
+186|Bộ nhớ đệm bài hát đã dùng
+187|Bài hát nghe thường xuyên được lưu trên đĩa
+188|Công cụ chưa chạy
+189|Không bao giờ
+190|Công cụ không chấp nhận
+191|Đã đặt lại cài đặt
+192|Đã xóa
+193|Công cụ chưa chạy
+194|Giới hạn dung lượng bộ nhớ đệm
+195|Hết hạn

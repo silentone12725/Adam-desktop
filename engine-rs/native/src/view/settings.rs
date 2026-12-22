@@ -1,6 +1,6 @@
-//! Settings, laid out like the Electron app's (tabs and sections of `electron/src/engine/settings-tabs.js`).
-//! Only the Account row works (it opens the sign-in or signs out); the other controls keep their state for the
-//! session and change nothing yet.
+//! Settings, laid out like the Electron app's (tabs and sections of `electron/src/engine/settings-tabs.js`, rows of
+//! its settings panel). A row that does something here is live; every other row is drawn dimmed and does nothing,
+//! so the panel never claims a control works that does not.
 
 use gpui::prelude::*;
 use gpui::*;
@@ -13,27 +13,37 @@ use crate::theme::*;
 pub enum Row {
     /// id, label, subtitle, default
     Toggle(&'static str, &'static str, &'static str, bool),
-    /// label, current value (a dropdown in the Electron app)
+    /// label, current value (a dropdown or field in the Electron app)
     Value(&'static str, &'static str),
-    /// A button that does nothing yet.
+    /// label, value: something real shown as text (not a control)
+    Info(&'static str, &'static str),
+    /// A button: label and button text.
     Action(&'static str, &'static str),
+    /// Rows filled from the engine: `engine`, `cache-used`, `cache-limit`, `cache-ttl`.
+    Live(&'static str),
 }
 use Row::*;
+
+/// The toggles, values and buttons that work in this app.
+fn wired(row: &Row) -> bool {
+    match row {
+        Toggle(id, ..) => matches!(*id, "login" | "reduce_motion" | "hide_radio"),
+        Value(label, _) => *label == "Interface scale",
+        Info(..) | Live(_) => true,
+        Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
+    }
+}
+
+/// The song cache's size steps (MB) and expiry steps (days) the stepper rows move through.
+const LIMITS_MB: [i64; 6] = [250, 500, 1000, 2000, 5000, 10000];
+const TTLS_DAYS: [i64; 5] = [0, 7, 30, 90, 365];
 
 pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     (
         "Overview",
         &[
             ("Engine Account", &[]),
-            (
-                "Engine Status",
-                &[
-                    Value("DRM process", "running"),
-                    Value("FairPlay", "ready"),
-                    Value("Session", "valid"),
-                    Value("Backend", "embedded"),
-                ],
-            ),
+            ("Engine Status", &[Live("engine")]),
             (
                 "Startup",
                 &[
@@ -41,6 +51,12 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                         "login",
                         "Launch at login",
                         "Start Adam when you sign in to your computer",
+                        false,
+                    ),
+                    Toggle(
+                        "minimised",
+                        "Start minimised",
+                        "Open to the tray without showing the window",
                         false,
                     ),
                     Toggle(
@@ -54,17 +70,18 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Keyboard Shortcuts",
                 &[
-                    Value("Play / Pause", "Space"),
-                    Value("Next", "Ctrl+Right"),
-                    Value("Previous", "Ctrl+Left"),
+                    Info("Settings", "Ctrl+,"),
+                    Info("Zoom in / out / reset", "Ctrl+  /  Ctrl-  /  Ctrl 0"),
+                    Info("Close a menu or sheet", "Esc"),
+                    Info("Play / pause, next, previous", "Media keys"),
                 ],
             ),
             (
                 "Discord",
                 &[Toggle(
                     "discord",
-                    "Show what I'm listening to",
                     "Discord Rich Presence",
+                    "Show what you are listening to",
                     true,
                 )],
             ),
@@ -76,11 +93,11 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Audio Quality",
                 &[
-                    Value("Streaming quality", "Lossless (ALAC up to 24-bit / 48 kHz)"),
-                    Toggle("lossless", "Lossless playback", "Needs a signed-in Apple Account", true),
+                    Value("Streaming", "Lossless (ALAC up to 24-bit / 48 kHz)"),
+                    Toggle("lossless", "Lossless Audio", "Needs a signed-in Apple Account", true),
                     Toggle(
                         "atmos",
-                        "Dolby Atmos spatial audio",
+                        "Spatial Audio (Atmos)",
                         "Binaural rendering for headphones",
                         false,
                     ),
@@ -108,17 +125,39 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Playback",
                 &[
+                    Toggle("resume", "Resume on launch", "Pick up where you left off", false),
+                    Toggle(
+                        "soundcheck",
+                        "Loudness Normalisation",
+                        "Match loudness between tracks",
+                        false,
+                    ),
                     Value("Crossfade", "Off"),
-                    Toggle("gapless", "Gapless playback", "Pre-warm the next track", true),
-                    Toggle("soundcheck", "Sound Check", "Match loudness between tracks", false),
+                    Value("Duration", "6 s"),
+                    Toggle(
+                        "gapless",
+                        "Keep albums gapless",
+                        "Skip the crossfade between album tracks",
+                        true,
+                    ),
+                    Toggle("xf_stations", "Crossfade autoplay & stations", "", false),
                 ],
             ),
             (
                 "Playback Cache",
                 &[
-                    Toggle("cache", "Keep played songs on disk", "Faster replays", true),
+                    Live("cache-used"),
+                    Live("cache-limit"),
+                    Live("cache-ttl"),
                     Action("Clear songs", "Clear"),
                     Action("Clear pre-warm", "Clear"),
+                ],
+            ),
+            (
+                "Video Cache",
+                &[
+                    Toggle("mvcache", "Cache MV segments", "Replays start instantly", true),
+                    Value("Capacity limit", "2 GB"),
                 ],
             ),
         ],
@@ -130,16 +169,31 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Display",
                 &[
                     Value("Interface scale", ""),
-                    Toggle("sidebar", "Show the sidebar", "", true),
-                    Toggle("motion", "Animated artwork", "Motion covers on cards", true),
+                    Value("Glass blur", "Medium"),
+                    Value("Background blur", "Off"),
+                    Value("Sidebar opacity", "Auto"),
+                    Toggle(
+                        "reduce_motion",
+                        "Reduce animations",
+                        "Stop the animated artwork on cards",
+                        false,
+                    ),
+                    Toggle("upsell", "Hide upsell banners", "", false),
+                    Toggle("hide_radio", "Hide Radio", "Remove Radio from the sidebar", false),
                 ],
             ),
             (
                 "Theme",
                 &[
-                    Value("Theme", "Apple Music"),
+                    Value("Appearance", "Dark"),
+                    Toggle(
+                        "arttheme",
+                        "Album art theming",
+                        "Colour album and playlist pages with a palette from their artwork",
+                        true,
+                    ),
+                    Toggle("miniart", "Mini player album art theming", "", true),
                     Value("Accent", "#fc3c44"),
-                    Value("Blur", "Off"),
                     Action("Custom CSS", "Import…"),
                 ],
             ),
@@ -152,32 +206,57 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Library",
                 &[Toggle(
                     "libsync",
-                    "Keep a local library cache",
-                    "Encrypted on this computer",
+                    "Local library cache",
+                    "Syncs your songs and playlists for instant queue-building",
                     true,
                 )],
             ),
             (
                 "Downloads",
                 &[
-                    Value("File name", "Artist - Title"),
+                    Value("Playlist metadata", "M3U8"),
+                    Value("Track filename", "{track_number:02d} - {title}"),
+                    Value("Album folder", "{album_artist}/{album}"),
                     Value("Quality", "Lossless (ALAC up to 24-bit / 48 kHz)"),
-                    Value("Artwork", "1200 × 1200"),
-                    Value("Video", "Best Available"),
+                    Toggle(
+                        "ffmpeg",
+                        "Convert with FFmpeg",
+                        "Re-encode downloaded files with FFmpeg",
+                        false,
+                    ),
+                    Value("FFmpeg path", "System PATH"),
+                    Toggle("embedart", "Embed artwork", "", true),
+                    Toggle(
+                        "motionart",
+                        "Download animated artwork",
+                        "Save the motion cover as a video file",
+                        false,
+                    ),
+                    Value("Resolution", "Best Available"),
+                    Value("Artwork size", "1200 × 1200"),
+                    Toggle("embedlyrics", "Embed lyrics", "", false),
+                    Toggle("sylt", "Timed lyrics (SYLT)", "", false),
+                    Toggle("retry", "Retry on fail", "", true),
+                    Value("Retry after", "5 s"),
                 ],
             ),
             (
                 "History",
                 &[
-                    Toggle("history", "Keep listening history", "", true),
+                    Toggle(
+                        "history",
+                        "Show in Up Next panel",
+                        "Display recently played tracks above the queue",
+                        true,
+                    ),
                     Action("Clear history", "Clear"),
                 ],
             ),
             (
                 "Scrobbling",
                 &[
-                    Toggle("lastfm", "Last.fm", "Not connected", false),
-                    Toggle("lb", "ListenBrainz", "Not connected", false),
+                    Toggle("lastfm", "Last.fm", "Log in and authorise Adam", false),
+                    Toggle("lb", "ListenBrainz", "Needs a user token", false),
                 ],
             ),
         ],
@@ -214,6 +293,51 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     ),
 ];
 
+/// Launch at login: an XDG autostart entry that starts this binary.
+pub fn login_entry() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("autostart").join("adam-native.desktop")
+}
+
+fn set_login(on: bool) {
+    let f = login_entry();
+    if !on {
+        let _ = std::fs::remove_file(f);
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(
+        f,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Adam\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+            exe.display()
+        ),
+    );
+}
+
+/// A toggle's current state: the saved choice for the live ones, the session's for the rest.
+fn toggle_on(app: &App, id: &str, default: bool) -> bool {
+    match id {
+        "login" => login_entry().is_file(),
+        "reduce_motion" | "hide_radio" => crate::prefs::get_bool(id, default),
+        _ => app.toggles.get(id).copied().unwrap_or(default),
+    }
+}
+
+fn megabytes(b: i64) -> String {
+    if b >= 1 << 30 {
+        format!("{:.1} GB", b as f64 / (1u64 << 30) as f64)
+    } else {
+        format!("{:.0} MB", b as f64 / (1u64 << 20) as f64)
+    }
+}
+
 impl App {
     pub(super) fn settings_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let tab = self.settings?;
@@ -235,6 +359,7 @@ impl App {
                     .child(crate::i18n::tr(name))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         app.settings = Some(i);
+                        app.refresh_settings(cx);
                         cx.notify();
                     })),
             );
@@ -311,9 +436,10 @@ impl App {
                         .text_color(white(0.5))
                         .children((!s.is_empty()).then(|| s.to_owned()))
                 };
-                card = card.child(match row {
+                let live = wired(row);
+                let el: Div = match row {
                     Toggle(id, label, s, default) => {
-                        let on = self.toggles.get(id).copied().unwrap_or(*default);
+                        let on = toggle_on(self, id, *default);
                         let id = *id;
                         line(
                             div()
@@ -323,6 +449,7 @@ impl App {
                                 .child(sub(&crate::i18n::tr(s))),
                             div()
                                 .id(("st-toggle", si * 100 + ri))
+                                .debug_selector(move || format!("st-toggle-{id}"))
                                 .w(px(38.))
                                 .h(px(22.))
                                 .rounded_full()
@@ -336,11 +463,7 @@ impl App {
                                 } else {
                                     0.
                                 })))
-                                .on_click(cx.listener(move |app, _, _, cx| {
-                                    let cur = app.toggles.get(id).copied().unwrap_or(*default_of(id));
-                                    app.toggles.insert(id, !cur);
-                                    cx.notify();
-                                }))
+                                .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(id, cx)))
                                 .into_any_element(),
                         )
                     }
@@ -399,19 +522,103 @@ impl App {
                             .child(crate::i18n::tr(v))
                             .into_any_element(),
                     ),
-                    Action(label, btn) => line(
+                    Info(label, v) => line(
                         div().text_size(px(13.)).child(crate::i18n::tr(label)),
                         div()
-                            .h(px(24.))
-                            .px(px(12.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(R_CONTROL))
                             .text_size(px(13.))
-                            .bg(white(0.14))
-                            .child(crate::i18n::tr(btn))
+                            .text_color(white(0.6))
+                            .child(crate::i18n::tr(v))
                             .into_any_element(),
                     ),
+                    Live("engine") => div().flex().flex_col().children(self.engine_lines.iter().map(|(k, v)| {
+                        line(
+                            div().text_size(px(13.)).child(crate::i18n::tr(k)),
+                            div()
+                                .text_size(px(13.))
+                                .text_color(white(0.6))
+                                .child(crate::i18n::tr(v))
+                                .into_any_element(),
+                        )
+                    })),
+                    Live("cache-used") => line(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(13.)).child(crate::i18n::tr("Song cache used")))
+                            .child(sub(&crate::i18n::tr("Frequently played songs cached to disk"))),
+                        div()
+                            .text_size(px(13.))
+                            .text_color(white(0.6))
+                            .child(match &self.cache_info {
+                                Some(c) => format!("{} / {} · {}", megabytes(c.size), megabytes(c.limit), c.count),
+                                None => crate::i18n::tr("Engine not running"),
+                            })
+                            .into_any_element(),
+                    ),
+                    Live(kind) => {
+                        let limit = *kind == "cache-limit";
+                        let cur = self.cache_info.clone().unwrap_or_default();
+                        let shown = if limit {
+                            megabytes(cur.limit)
+                        } else if cur.ttl_days == 0 {
+                            crate::i18n::tr("Never")
+                        } else {
+                            format!("{} d", cur.ttl_days)
+                        };
+                        let step = |id: &'static str, label: &'static str, up: bool| {
+                            div()
+                                .id((id, si * 100 + ri))
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_cache(limit, up, cx)))
+                        };
+                        line(
+                            div().text_size(px(13.)).child(crate::i18n::tr(if limit {
+                                "Cache size limit"
+                            } else {
+                                "Expiry"
+                            })),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(step("cache-minus", "−", false))
+                                .child(div().w(px(64.)).flex().justify_center().child(shown))
+                                .child(step("cache-plus", "+", true))
+                                .into_any_element(),
+                        )
+                    }
+                    Action(label, btn) => {
+                        let label_s: &'static str = label;
+                        line(
+                            div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                            div()
+                                .id(("st-action", si * 100 + ri))
+                                .h(px(24.))
+                                .px(px(12.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(R_CONTROL))
+                                .text_size(px(13.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(crate::i18n::tr(btn))
+                                .on_click(cx.listener(move |app, _, _, cx| app.settings_action(label_s, cx)))
+                                .into_any_element(),
+                        )
+                    }
+                };
+                card = card.child(if live {
+                    el
+                } else {
+                    // Not built yet: shown dimmed, and a transparent sheet over it takes the clicks.
+                    el.relative().opacity(0.4).child(div().absolute().size_full().occlude())
                 });
             }
             page = page.child(
@@ -517,17 +724,109 @@ impl App {
     }
 }
 
-fn default_of(id: &str) -> &'static bool {
-    for (_, secs) in TABS.iter() {
-        for (_, rows) in secs.iter() {
-            for r in rows.iter() {
-                if let Toggle(i, _, _, d) = r {
-                    if *i == id {
-                        return d;
-                    }
+impl App {
+    /// Flips a live toggle (the others never get here: their rows are covered).
+    fn flip_setting(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        match id {
+            "login" => set_login(!login_entry().is_file()),
+            "reduce_motion" | "hide_radio" => {
+                let now = !crate::prefs::get_bool(id, false);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+                if id == "reduce_motion" && now {
+                    self.motion.clear();
+                }
+                // Hiding Radio while on it leaves for Home.
+                if id == "hide_radio" && now && self.source == crate::load::Source::Radio {
+                    self.open(crate::load::Source::Home, cx);
                 }
             }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// Reads what the live rows show (engine status, song cache) off the UI thread.
+    pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let (lines, cache) = cx
+                .background_executor()
+                .spawn(async { (crate::engine::status_lines(), crate::engine::cache_info()) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.engine_lines = lines;
+                app.cache_info = cache;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Moves the song cache's size limit or expiry one step and tells the engine.
+    fn step_cache(&mut self, limit: bool, up: bool, cx: &mut Context<Self>) {
+        let Some(c) = self.cache_info.clone() else { return };
+        let (mut mb, mut days) = (c.limit / (1 << 20), c.ttl_days);
+        let next = |list: &[i64], cur: i64| -> i64 {
+            let i = list.iter().position(|v| *v >= cur).unwrap_or(list.len() - 1);
+            let j = if up {
+                (i + 1).min(list.len() - 1)
+            } else {
+                i.saturating_sub(1)
+            };
+            list[j]
+        };
+        if limit {
+            mb = next(&LIMITS_MB, mb);
+        } else {
+            days = next(&TTLS_DAYS, days);
+        }
+        cx.spawn(async move |this, cx| {
+            let ok = cx
+                .background_executor()
+                .spawn(async move { crate::engine::set_cache(mb, days) })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if !ok {
+                    app.show_toast(crate::i18n::tr("The engine did not accept that"), cx);
+                }
+                app.refresh_settings(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The buttons that work: empty a cache, reset the app's own choices.
+    fn settings_action(&mut self, label: &'static str, cx: &mut Context<Self>) {
+        match label {
+            "Clear songs" | "Clear pre-warm" => {
+                let what = if label == "Clear songs" {
+                    "persistent"
+                } else {
+                    "prewarm"
+                };
+                cx.spawn(async move |this, cx| {
+                    let ok = cx
+                        .background_executor()
+                        .spawn(async move { crate::engine::clear_cache(what) })
+                        .await;
+                    let _ = this.update(cx, |app, cx| {
+                        app.show_toast(
+                            crate::i18n::tr(if ok { "Cleared" } else { "The engine is not running" }),
+                            cx,
+                        );
+                        app.refresh_settings(cx);
+                    });
+                })
+                .detach();
+            }
+            "Reset all settings" => {
+                crate::prefs::clear();
+                save_scale(1.0);
+                set_login(false);
+                self.toggles.clear();
+                self.motion.clear();
+                self.show_toast(crate::i18n::tr("Settings reset"), cx);
+            }
+            _ => {}
         }
     }
-    &false
 }

@@ -184,3 +184,13 @@
 183|Soittolista
 184|Aktiviteetti
 185|Nyt ilmassa
+186|Käytetty kappaleiden välimuisti
+187|Usein soitetut kappaleet tallennetaan levylle
+188|Moottori ei ole käynnissä
+189|Ei koskaan
+190|Moottori ei hyväksynyt tätä
+191|Asetukset nollattu
+192|Tyhjennetty
+193|Moottori ei ole käynnissä
+194|Välimuistin kokoraja
+195|Vanheneminen

@@ -184,3 +184,13 @@
 183|Playlist
 184|Activité
 185|À l'antenne
+186|Cache de morceaux utilisé
+187|Les morceaux souvent écoutés sont stockés sur le disque
+188|Le moteur n'est pas lancé
+189|Jamais
+190|Le moteur ne l'a pas accepté
+191|Réglages réinitialisés
+192|Vidé
+193|Le moteur n'est pas lancé
+194|Limite de taille du cache
+195|Expiration

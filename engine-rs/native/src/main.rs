@@ -8,6 +8,7 @@ mod i18n;
 mod icons;
 mod load;
 mod mpris;
+mod prefs;
 mod sf_paths;
 mod theme;
 mod view;

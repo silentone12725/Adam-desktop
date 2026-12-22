@@ -184,3 +184,13 @@
 183|Popis za reprodukciju
 184|Aktivnost
 185|Trenutno u eteru
+186|Iskorištena predmemorija pjesama
+187|Često slušane pjesme spremaju se na disk
+188|Mehanizam nije pokrenut
+189|Nikad
+190|Mehanizam to nije prihvatio
+191|Postavke su vraćene
+192|Očišćeno
+193|Mehanizam nije pokrenut
+194|Ograničenje veličine predmemorije
+195|Istek

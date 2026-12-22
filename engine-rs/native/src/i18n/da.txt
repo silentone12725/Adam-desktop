@@ -184,3 +184,13 @@
 183|Afspilningsliste
 184|Aktivitet
 185|I luften nu
+186|Brugt sangcache
+187|Ofte afspillede sange gemmes på disken
+188|Motoren kører ikke
+189|Aldrig
+190|Motoren accepterede det ikke
+191|Indstillinger nulstillet
+192|Ryddet
+193|Motoren kører ikke
+194|Grænse for cachestørrelse
+195|Udløb

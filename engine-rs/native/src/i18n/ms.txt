@@ -184,3 +184,13 @@
 183|Senarai Main
 184|Aktiviti
 185|Sedang Disiarkan
+186|Cache lagu digunakan
+187|Lagu yang kerap dimainkan disimpan pada cakera
+188|Enjin tidak berjalan
+189|Tidak pernah
+190|Enjin tidak menerimanya
+191|Tetapan ditetapkan semula
+192|Dikosongkan
+193|Enjin tidak berjalan
+194|Had saiz cache
+195|Tamat tempoh

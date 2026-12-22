@@ -184,3 +184,13 @@
 183|Spellista
 184|Aktivitet
 185|I sändning nu
+186|Använd låtcache
+187|Ofta spelade låtar sparas på disken
+188|Motorn körs inte
+189|Aldrig
+190|Motorn godtog det inte
+191|Inställningarna har återställts
+192|Rensat
+193|Motorn körs inte
+194|Gräns för cachestorlek
+195|Utgång

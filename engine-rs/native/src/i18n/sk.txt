@@ -184,3 +184,13 @@
 183|Playlist
 184|Aktivita
 185|Práve vysiela
+186|Využitá medzipamäť skladieb
+187|Často prehrávané skladby sú uložené na disku
+188|Modul nebeží
+189|Nikdy
+190|Modul to neprijal
+191|Nastavenia obnovené
+192|Vymazané
+193|Modul nebeží
+194|Limit veľkosti medzipamäte
+195|Platnosť

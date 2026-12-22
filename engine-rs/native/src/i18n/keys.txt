@@ -184,3 +184,13 @@ Song
 Playlist
 Activity
 On Air Now
+Song cache used
+Frequently played songs cached to disk
+Engine not running
+Never
+The engine did not accept that
+Settings reset
+Cleared
+The engine is not running
+Cache size limit
+Expiry

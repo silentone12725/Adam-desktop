@@ -142,6 +142,9 @@ pub struct App {
     /// The open Settings tab.
     settings: Option<usize>,
     toggles: std::collections::HashMap<&'static str, bool>,
+    /// Engine status lines and the song cache, as the Settings rows show them.
+    engine_lines: Vec<(&'static str, String)>,
+    cache_info: Option<crate::engine::CacheInfo>,
 }
 
 /// What the player bar shows.
@@ -361,6 +364,8 @@ impl App {
             acct_menu: false,
             settings: None,
             toggles: Default::default(),
+            engine_lines: Vec::new(),
+            cache_info: None,
         }
     }
 
@@ -536,7 +541,18 @@ impl App {
 
     /// Cuts the loops of the animated portrait cards into frames, one card at a time, and keeps the frame counter
     /// running while there is anything to animate.
+    /// The decoded frames of an animated card, none while animations are reduced.
+    fn motion_get(&self, key: &str) -> Option<&Vec<std::path::PathBuf>> {
+        if crate::prefs::get_bool("reduce_motion", false) {
+            return None;
+        }
+        self.motion.get(key)
+    }
+
     fn start_motion(&mut self, l: &Loaded, cx: &mut Context<Self>) {
+        if crate::prefs::get_bool("reduce_motion", false) {
+            return;
+        }
         // Portrait "Top Picks" loops, then the square loops of the covers in the first sections (a few at a time:
         // each one is an ffmpeg run).
         let mut jobs: Vec<(String, String, bool)> = Vec::new();

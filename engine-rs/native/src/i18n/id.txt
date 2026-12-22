@@ -184,3 +184,13 @@
 183|Playlist
 184|Aktivitas
 185|Sedang Mengudara
+186|Cache lagu terpakai
+187|Lagu yang sering diputar disimpan di disk
+188|Mesin tidak berjalan
+189|Tidak pernah
+190|Mesin tidak menerimanya
+191|Pengaturan direset
+192|Dibersihkan
+193|Mesin tidak berjalan
+194|Batas ukuran cache
+195|Kedaluwarsa

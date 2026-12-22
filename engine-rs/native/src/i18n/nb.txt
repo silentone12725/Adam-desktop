@@ -184,3 +184,13 @@
 183|Spilleliste
 184|Aktivitet
 185|På lufta nå
+186|Brukt sangbuffer
+187|Ofte spilte sanger lagres på disken
+188|Motoren kjører ikke
+189|Aldri
+190|Motoren godtok det ikke
+191|Innstillinger tilbakestilt
+192|Tømt
+193|Motoren kjører ikke
+194|Grense for bufferstørrelse
+195|Utløp

@@ -1008,7 +1008,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
                     for (n, i) in s.items.iter().enumerate() {
-                        let frame = app.motion.get(&i.id).map(|f| {
+                        let frame = app.motion_get(&i.id).map(|f| {
                             let at = app.frame % f.len();
                             (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                         });
@@ -1061,7 +1061,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             let cw = ((avail - 20. * (cols - 1.)) / cols).floor();
             let mut grid = div().flex().flex_row().flex_wrap().gap_x(px(20.)).gap_y(px(24.));
             for (n, i) in s.items.iter().take(100).enumerate() {
-                let frame = app.motion.get(&format!("sq:{}", i.id)).map(|f| {
+                let frame = app.motion_get(&format!("sq:{}", i.id)).map(|f| {
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
@@ -1108,7 +1108,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         _ => {
             let mut row = div().flex().flex_row().gap(px(26.)).pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
-                let frame = app.motion.get(&format!("sq:{}", i.id)).map(|f| {
+                let frame = app.motion_get(&format!("sq:{}", i.id)).map(|f| {
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
@@ -1250,14 +1250,16 @@ impl App {
                 Source::New,
                 cx,
             ))
-            .child(self.side_item(
-                "f-radio",
-                "airplay",
-                "Radio",
-                matches!(s, Source::Radio),
-                Source::Radio,
-                cx,
-            ));
+            .children((!crate::prefs::get_bool("hide_radio", false)).then(|| {
+                self.side_item(
+                    "f-radio",
+                    "airplay",
+                    "Radio",
+                    matches!(s, Source::Radio),
+                    Source::Radio,
+                    cx,
+                )
+            }));
         if self.signed_in {
             list = list.child(Self::side_header("Library"));
             for (i, (kind, glyph, label)) in [
@@ -2552,6 +2554,7 @@ impl App {
                     app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
                 } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
                     app.settings = Some(app.settings.unwrap_or(0));
+                    app.refresh_settings(cx);
                     cx.notify();
                 }
             }));
@@ -3136,6 +3139,7 @@ impl App {
                 |app, _, _, cx| {
                     app.acct_menu = false;
                     app.settings = Some(0);
+                    app.refresh_settings(cx);
                     cx.notify();
                 },
             )),
@@ -3468,7 +3472,7 @@ impl App {
                 .bg(rgb(0x1d1d1f))
                 .shadow_md();
             // Apple's animated cover plays once its loop is cut; the next frames are decoded ahead, as on the cards.
-            let frames = self.motion.get(&format!("sq:{}", it.id));
+            let frames = self.motion_get(&format!("sq:{}", it.id));
             let still = frames
                 .map(|f| f[self.frame % f.len()].clone())
                 .or_else(|| art(l, it, false));

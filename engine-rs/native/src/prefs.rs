@@ -1,0 +1,57 @@
+//! The app's own saved choices (`~/.config/adam-native/prefs.json`): a flat map of names to JSON values, read once
+//! and written on every change. Tests keep them in memory only, so they never touch the real file.
+
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use serde_json::Value;
+
+fn file() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("adam-native").join("prefs.json")
+}
+
+fn map() -> &'static Mutex<HashMap<String, Value>> {
+    static M: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    M.get_or_init(|| {
+        let loaded = if cfg!(test) {
+            None
+        } else {
+            std::fs::read_to_string(file())
+                .ok()
+                .and_then(|t| serde_json::from_str::<HashMap<String, Value>>(&t).ok())
+        };
+        Mutex::new(loaded.unwrap_or_default())
+    })
+}
+
+pub fn get_bool(key: &str, default: bool) -> bool {
+    map().lock().ok().and_then(|m| m.get(key)?.as_bool()).unwrap_or(default)
+}
+
+pub fn set(key: &str, v: Value) {
+    let Ok(mut m) = map().lock() else { return };
+    m.insert(key.to_owned(), v);
+    if cfg!(test) {
+        return;
+    }
+    let f = file();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    if let Ok(t) = serde_json::to_string_pretty(&*m) {
+        let _ = std::fs::write(f, t);
+    }
+}
+
+/// Forgets every saved choice (Reset all settings).
+pub fn clear() {
+    let Ok(mut m) = map().lock() else { return };
+    m.clear();
+    if !cfg!(test) {
+        let _ = std::fs::remove_file(file());
+    }
+}

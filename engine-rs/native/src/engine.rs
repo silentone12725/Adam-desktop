@@ -234,3 +234,62 @@ pub fn cancel_sign_in() {
 pub fn sign_out() {
     let _ = call("POST", "/api/v1/drm/logout", None);
 }
+
+/// The song cache as the engine reports it.
+#[derive(Clone, Default, PartialEq)]
+pub struct CacheInfo {
+    pub size: i64,
+    pub limit: i64,
+    pub count: i64,
+    pub ttl_days: i64,
+}
+
+pub fn cache_info() -> Option<CacheInfo> {
+    let v: Value = serde_json::from_str(&call("GET", "/api/v1/cache/stats", None).ok()?).ok()?;
+    let p = &v["persistent"];
+    p["available"].as_bool()?.then(|| CacheInfo {
+        size: p["sizeBytes"].as_i64().unwrap_or(0),
+        limit: p["limitBytes"].as_i64().unwrap_or(0),
+        count: p["count"].as_i64().unwrap_or(0),
+        ttl_days: p["ttlDays"].as_i64().unwrap_or(0),
+    })
+}
+
+/// Empties a cache: `persistent` (the songs) or `prewarm`.
+pub fn clear_cache(what: &str) -> bool {
+    call("DELETE", &format!("/api/v1/cache/playback?what={what}"), None).is_ok()
+}
+
+/// Sets the song cache's size limit (MB, 0 = default) and expiry (days, 0 = never).
+pub fn set_cache(limit_mb: i64, ttl_days: i64) -> bool {
+    let body = json!({ "persistLimitMB": limit_mb, "persistTTLDays": ttl_days });
+    call("PUT", "/api/v1/cache/config", Some(&body)).is_ok()
+}
+
+/// What the engine says about itself, for the Settings overview: (label, value) pairs.
+pub fn status_lines() -> Vec<(&'static str, String)> {
+    let Some(v) = call("GET", "/api/v1/drm/status", None)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return vec![("Engine", "not running".to_owned())];
+    };
+    let text = |x: &Value| {
+        let s = x.as_str().unwrap_or("").to_owned();
+        if s.is_empty() { "unknown".to_owned() } else { s }
+    };
+    vec![
+        ("Engine", "running".to_owned()),
+        ("FairPlay", text(&v["state"]["fairplay"])),
+        ("Session", text(&v["state"]["authentication"])),
+        (
+            "Lossless",
+            if v["capabilities"]["cbcs"].as_bool() == Some(true) {
+                "available"
+            } else {
+                "unavailable"
+            }
+            .to_owned(),
+        ),
+    ]
+}
