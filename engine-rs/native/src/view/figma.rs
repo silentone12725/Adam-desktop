@@ -1004,11 +1004,17 @@ fn hrow(
                 let gen_ = app.row_gen;
                 let key = key.clone();
                 cx.spawn(async move |this, cx| {
-                    const STEPS: u32 = 16;
-                    for i in 1..=STEPS {
-                        cx.background_executor().timer(Duration::from_millis(12)).await;
-                        let t = i as f32 / STEPS as f32;
-                        let ease = 1. - (1. - t).powi(3);
+                    // Timed, not counted in frames: an ease-in-out over half a second, like a browser's smooth scroll.
+                    const SLIDE: f32 = 0.5;
+                    let start = std::time::Instant::now();
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(8)).await;
+                        let t = (start.elapsed().as_secs_f32() / SLIDE).min(1.);
+                        let ease = if t < 0.5 {
+                            4. * t * t * t
+                        } else {
+                            1. - (-2. * t + 2.).powi(3) / 2.
+                        };
                         let key = key.clone();
                         let alive = this.update(cx, move |app, cx| {
                             if app.row_gen != gen_ {
@@ -1018,7 +1024,7 @@ fn hrow(
                             cx.notify();
                             true
                         });
-                        if !alive.unwrap_or(false) {
+                        if !alive.unwrap_or(false) || t >= 1. {
                             return;
                         }
                     }
