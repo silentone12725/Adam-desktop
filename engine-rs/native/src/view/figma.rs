@@ -579,6 +579,8 @@ pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Ve
 
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
+/// The bottom strip the player bar covers: menus end above it.
+const BAR_RESERVE: f32 = 80.;
 const ACTIONS_W: f32 = 50.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
@@ -3355,8 +3357,9 @@ impl App {
                 y.min(self.view_h - 290. - 8.)
             };
             let add_y = guess_top + 5. + rows.get() as f32 * 26. + rules.get() as f32 * 9.;
-            let sub_top = if add_y - 6. + 350. > self.view_h - 8. {
-                (self.view_h - 8. - 350. - add_y).max(8. - add_y)
+            let limit = self.view_h - BAR_RESERVE;
+            let sub_top = if add_y - 6. + 350. > limit {
+                (limit - 350. - add_y).max(8. - add_y)
             } else {
                 -6.
             };
@@ -3419,7 +3422,7 @@ impl App {
         list = list.child(idle("Download", Some("download"), 17, cx));
         // Now the height is known: keep the whole menu inside the window.
         let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
-        let room = (self.view_h - h - 8.).max(8.);
+        let room = (self.view_h - BAR_RESERVE - h).max(8.);
         list = if self.menu_bar {
             list.bottom(px((self.view_h - y + 8.).max(0.).min(room)))
         } else {
