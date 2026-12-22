@@ -348,7 +348,8 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("tabs", if user.is_some() { "subscriber" } else { "nonsubscriber" }),
                     ("extend", "editorialArtwork,editorialVideo,plainEditorialNotes"),
                 ],
-                false,
+                // Signed in, the web player sends the user token with this call, and Apple personalises the shelves by it.
+                user.is_some(),
             )?,
         ),
         Source::Radio => radio_page(&get(
