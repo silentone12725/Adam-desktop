@@ -194,3 +194,12 @@
 193|Le moteur n'est pas lancé
 194|Limite de taille du cache
 195|Expiration
+196|Connecté en tant que {}
+197|Autorise Adam dans le navigateur, puis appuie sur Terminer
+198|Connecte-toi et autorise Adam
+199|Connecté
+200|Copie ton jeton utilisateur, puis appuie sur Coller le jeton
+201|Déconnecter
+202|Connecter
+203|Terminer
+204|Coller le jeton

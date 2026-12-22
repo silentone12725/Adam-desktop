@@ -194,3 +194,12 @@
 193|Enjin tidak berjalan
 194|Had saiz cache
 195|Tamat tempoh
+196|Disambungkan sebagai {}
+197|Luluskan Adam dalam pelayar, kemudian tekan Selesai
+198|Log masuk dan benarkan Adam
+199|Disambungkan
+200|Salin token pengguna anda, kemudian tekan Tampal token
+201|Putuskan sambungan
+202|Sambung
+203|Selesai
+204|Tampal token

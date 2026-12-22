@@ -603,3 +603,22 @@ fn settings_rows_work_or_are_disabled(cx: &mut TestAppContext) {
         "Hide Radio did not turn off again"
     );
 }
+
+#[gpui::test]
+fn the_player_reports_a_song_once_and_forgets_it_when_it_stops(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, _, _| {
+        app.now = Some(playing_now("7", 5_000, 200_000, true));
+        app.social_tick();
+        assert_eq!(app.social.as_ref().map(|s| s.id.as_str()), Some("7"));
+        assert!(!app.social.as_ref().unwrap().scrobbled);
+        // Pausing is noted without a new report.
+        app.now.as_mut().unwrap().playing = false;
+        app.social_tick();
+        assert!(!app.social.as_ref().unwrap().playing);
+        // Nothing playing: the state is dropped.
+        app.now = None;
+        app.social_tick();
+        assert!(app.social.is_none());
+    });
+}

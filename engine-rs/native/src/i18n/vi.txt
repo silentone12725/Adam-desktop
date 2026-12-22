@@ -194,3 +194,12 @@
 193|Công cụ chưa chạy
 194|Giới hạn dung lượng bộ nhớ đệm
 195|Hết hạn
+196|Đã kết nối với tên {}
+197|Cho phép Adam trong trình duyệt, rồi nhấn Hoàn tất
+198|Đăng nhập và cho phép Adam
+199|Đã kết nối
+200|Sao chép mã thông báo người dùng, rồi nhấn Dán mã thông báo
+201|Ngắt kết nối
+202|Kết nối
+203|Hoàn tất
+204|Dán mã thông báo

@@ -194,3 +194,12 @@
 193|Mehanizam nije pokrenut
 194|Ograničenje veličine predmemorije
 195|Istek
+196|Povezan kao {}
+197|Odobri Adam u pregledniku, zatim pritisni Završi
+198|Prijavi se i ovlasti Adam
+199|Povezano
+200|Kopiraj svoj korisnički token, zatim pritisni Zalijepi token
+201|Prekini vezu
+202|Poveži
+203|Završi
+204|Zalijepi token

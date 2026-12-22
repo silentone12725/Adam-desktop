@@ -194,3 +194,12 @@
 193|Moottori ei ole käynnissä
 194|Välimuistin kokoraja
 195|Vanheneminen
+196|Yhdistetty käyttäjänä {}
+197|Hyväksy Adam selaimessa ja paina Valmis
+198|Kirjaudu sisään ja valtuuta Adam
+199|Yhdistetty
+200|Kopioi käyttäjätunnuksesi ja paina Liitä tunniste
+201|Katkaise yhteys
+202|Yhdistä
+203|Valmis
+204|Liitä tunniste

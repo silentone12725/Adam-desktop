@@ -21,6 +21,7 @@ mod tests;
 use signin::{SignIn, Step};
 
 use crate::load::{self, Loaded, Source};
+use crate::social;
 
 const BLACK: u32 = 0x000000;
 const SIDEBAR: u32 = 0x181818;
@@ -144,7 +145,19 @@ pub struct App {
     toggles: std::collections::HashMap<&'static str, bool>,
     /// Engine status lines and the song cache, as the Settings rows show them.
     engine_lines: Vec<(&'static str, String)>,
+    /// What the outside services were last told about the playing song.
+    social: Option<SocialState>,
     cache_info: Option<crate::engine::CacheInfo>,
+}
+
+/// Where the reports to Discord, Last.fm and ListenBrainz stand for the playing song.
+struct SocialState {
+    id: String,
+    playing: bool,
+    scrobbled: bool,
+    played_ms: i64,
+    started_unix: i64,
+    at: std::time::Instant,
 }
 
 /// What the player bar shows.
@@ -365,6 +378,7 @@ impl App {
             settings: None,
             toggles: Default::default(),
             engine_lines: Vec::new(),
+            social: None,
             cache_info: None,
         }
     }
@@ -1181,6 +1195,74 @@ impl App {
     }
 
     /// The song finished: repeat it, or go on to the next.
+    /// The song as the outside services want it, from the queue entry that is playing.
+    fn social_track(&self, n: &Now) -> social::Track {
+        let item = self.queue.get(self.queue_pos).filter(|i| i.id == n.id);
+        social::Track {
+            name: n.name.clone(),
+            artist: n.subtitle.clone(),
+            album: item.and_then(|i| i.album.clone()).unwrap_or_default(),
+            duration_s: n.len_ms / 1000,
+            art_url: item
+                .and_then(|i| i.artwork.as_ref())
+                .map(|a| load::art_url(&a.url, "512x512")),
+            url: item.and_then(|i| i.url.clone()),
+        }
+    }
+
+    /// Called as the clock is read: reports a new song, a pause or resume, and the scrobble once enough was played.
+    fn social_tick(&mut self) {
+        let Some(n) = self
+            .now
+            .clone()
+            .filter(|n| !n.loading && n.error.is_none() && n.len_ms > 0)
+        else {
+            if self.social.take().is_some() && crate::prefs::get_bool("discord", true) {
+                social::discord_clear();
+            }
+            return;
+        };
+        let now_unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let track = self.social_track(&n);
+        let discord = crate::prefs::get_bool("discord", true);
+        let pos = n.live_pos();
+        match self.social.as_mut() {
+            Some(st) if st.id == n.id => {
+                let dt = st.at.elapsed().as_millis() as i64;
+                st.at = std::time::Instant::now();
+                if st.playing {
+                    st.played_ms += dt.min(2000);
+                }
+                if st.playing != n.playing {
+                    st.playing = n.playing;
+                    if discord {
+                        social::discord_set(&track, n.playing, pos);
+                    }
+                }
+                if !st.scrobbled && social::counts_as_played(track.duration_s, st.played_ms) {
+                    st.scrobbled = true;
+                    social::scrobble(&track, st.started_unix);
+                }
+            }
+            _ => {
+                self.social = Some(SocialState {
+                    id: n.id.clone(),
+                    playing: n.playing,
+                    scrobbled: false,
+                    played_ms: 0,
+                    started_unix: now_unix - pos / 1000,
+                    at: std::time::Instant::now(),
+                });
+                social::now_playing(&track);
+                if discord {
+                    social::discord_set(&track, n.playing, pos);
+                }
+            }
+        }
+    }
+
     fn on_ended(&mut self, cx: &mut Context<Self>) {
         if self.repeat == 2 {
             if let Some(item) = self.queue.get(self.queue_pos).cloned() {
@@ -1357,7 +1439,10 @@ impl App {
                             n.playing = c.playing;
                             if c.ended {
                                 n.playing = false;
+                                app.social_tick();
                                 app.on_ended(cx);
+                            } else {
+                                app.social_tick();
                             }
                             cx.notify();
                         }

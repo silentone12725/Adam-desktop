@@ -194,3 +194,12 @@
 193|Motor çalışmıyor
 194|Önbellek boyutu sınırı
 195|Sona erme
+196|{} olarak bağlandı
+197|Adam'ı tarayıcıda onaylayın, sonra Bitir'e basın
+198|Giriş yapın ve Adam'a izin verin
+199|Bağlandı
+200|Kullanıcı belirtecinizi kopyalayın, sonra Belirteci yapıştır'a basın
+201|Bağlantıyı kes
+202|Bağlan
+203|Bitir
+204|Belirteci yapıştır

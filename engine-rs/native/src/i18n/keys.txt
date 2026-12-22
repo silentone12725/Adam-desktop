@@ -194,3 +194,12 @@ Cleared
 The engine is not running
 Cache size limit
 Expiry
+Connected as {}
+Approve Adam in your browser, then press Finish
+Log in and authorise Adam
+Connected
+Copy your user token, then press Paste token
+Disconnect
+Connect
+Finish
+Paste token

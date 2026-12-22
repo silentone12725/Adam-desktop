@@ -194,3 +194,12 @@
 193|Mesin tidak berjalan
 194|Batas ukuran cache
 195|Kedaluwarsa
+196|Terhubung sebagai {}
+197|Setujui Adam di browser, lalu tekan Selesai
+198|Masuk dan otorisasi Adam
+199|Terhubung
+200|Salin token pengguna Anda, lalu tekan Tempel token
+201|Putuskan
+202|Hubungkan
+203|Selesai
+204|Tempel token

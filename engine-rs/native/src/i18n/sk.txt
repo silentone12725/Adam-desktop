@@ -194,3 +194,12 @@
 193|Modul nebeží
 194|Limit veľkosti medzipamäte
 195|Platnosť
+196|Pripojené ako {}
+197|Schváľ Adam v prehliadači a stlač Dokončiť
+198|Prihlás sa a autorizuj Adam
+199|Pripojené
+200|Skopíruj svoj používateľský token a stlač Vložiť token
+201|Odpojiť
+202|Pripojiť
+203|Dokončiť
+204|Vložiť token

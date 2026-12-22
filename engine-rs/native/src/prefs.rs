@@ -32,19 +32,46 @@ pub fn get_bool(key: &str, default: bool) -> bool {
     map().lock().ok().and_then(|m| m.get(key)?.as_bool()).unwrap_or(default)
 }
 
-pub fn set(key: &str, v: Value) {
-    let Ok(mut m) = map().lock() else { return };
-    m.insert(key.to_owned(), v);
+pub fn get_str(key: &str) -> Option<String> {
+    map()
+        .lock()
+        .ok()
+        .and_then(|m| m.get(key)?.as_str().map(str::to_owned))
+        .filter(|s| !s.is_empty())
+}
+
+pub fn remove(key: &str) {
+    let removed = map().lock().ok().is_some_and(|mut m| m.remove(key).is_some());
+    if removed {
+        save();
+    }
+}
+
+fn save() {
     if cfg!(test) {
         return;
     }
+    let Ok(m) = map().lock() else { return };
     let f = file();
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);
     }
     if let Ok(t) = serde_json::to_string_pretty(&*m) {
-        let _ = std::fs::write(f, t);
+        let _ = std::fs::write(&f, t);
+        // It holds session keys and tokens: for this user only.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+        }
     }
+}
+
+pub fn set(key: &str, v: Value) {
+    if let Ok(mut m) = map().lock() {
+        m.insert(key.to_owned(), v);
+    }
+    save();
 }
 
 /// Forgets every saved choice (Reset all settings).

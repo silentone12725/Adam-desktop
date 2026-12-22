@@ -194,3 +194,12 @@
 193|El motor no se está ejecutando
 194|Límite de tamaño de la caché
 195|Caducidad
+196|Conectado como {}
+197|Aprueba Adam en el navegador y pulsa Finalizar
+198|Inicia sesión y autoriza a Adam
+199|Conectado
+200|Copia tu token de usuario y pulsa Pegar token
+201|Desconectar
+202|Conectar
+203|Finalizar
+204|Pegar token

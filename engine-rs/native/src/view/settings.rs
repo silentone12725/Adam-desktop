@@ -27,7 +27,7 @@ use Row::*;
 /// The toggles, values and buttons that work in this app.
 fn wired(row: &Row) -> bool {
     match row {
-        Toggle(id, ..) => matches!(*id, "login" | "reduce_motion" | "hide_radio"),
+        Toggle(id, ..) => matches!(*id, "login" | "reduce_motion" | "hide_radio" | "discord"),
         Value(label, _) => *label == "Interface scale",
         Info(..) | Live(_) => true,
         Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
@@ -252,13 +252,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Action("Clear history", "Clear"),
                 ],
             ),
-            (
-                "Scrobbling",
-                &[
-                    Toggle("lastfm", "Last.fm", "Log in and authorise Adam", false),
-                    Toggle("lb", "ListenBrainz", "Needs a user token", false),
-                ],
-            ),
+            ("Scrobbling", &[Live("lastfm"), Live("lb")]),
         ],
     ),
     (
@@ -325,7 +319,7 @@ fn set_login(on: bool) {
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => login_entry().is_file(),
-        "reduce_motion" | "hide_radio" => crate::prefs::get_bool(id, default),
+        "reduce_motion" | "hide_radio" | "discord" => crate::prefs::get_bool(id, default),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
 }
@@ -555,6 +549,86 @@ impl App {
                             })
                             .into_any_element(),
                     ),
+                    Live(which @ ("lastfm" | "lb")) => {
+                        let (name, on_id, user, sub_text) = if *which == "lastfm" {
+                            let u = crate::social::lastfm_user();
+                            let t = match (&u, crate::social::lastfm_pending()) {
+                                (Some(u), _) => crate::i18n::tr("Connected as {}").replacen("{}", u, 1),
+                                (None, true) => crate::i18n::tr("Approve Adam in your browser, then press Finish"),
+                                (None, false) => crate::i18n::tr("Log in and authorise Adam"),
+                            };
+                            ("Last.fm", "lastfm_on", u, t)
+                        } else {
+                            let u = crate::social::lb_user();
+                            let t = match &u {
+                                Some(u) if !u.is_empty() => crate::i18n::tr("Connected as {}").replacen("{}", u, 1),
+                                Some(_) => crate::i18n::tr("Connected"),
+                                None => crate::i18n::tr("Copy your user token, then press Paste token"),
+                            };
+                            ("ListenBrainz", "lb_on", u, t)
+                        };
+                        let connected = user.is_some();
+                        let on = crate::prefs::get_bool(on_id, true);
+                        let which: &'static str = which;
+                        let button = |id: &'static str, text: &'static str| {
+                            div()
+                                .id((id, si * 100 + ri))
+                                .h(px(24.))
+                                .px(px(12.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(R_CONTROL))
+                                .text_size(px(13.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(crate::i18n::tr(text))
+                        };
+                        let mut right = div().flex().items_center().gap(px(10.));
+                        if connected {
+                            right = right
+                                .child(
+                                    div()
+                                        .id(("st-social-on", si * 100 + ri))
+                                        .w(px(38.))
+                                        .h(px(22.))
+                                        .rounded_full()
+                                        .p(px(2.))
+                                        .flex()
+                                        .items_center()
+                                        .bg(if on { accent } else { rgba(0xffffff33) })
+                                        .cursor_pointer()
+                                        .child(div().size(px(18.)).rounded_full().bg(rgb(0xffffff)).ml(px(if on {
+                                            16.
+                                        } else {
+                                            0.
+                                        })))
+                                        .on_click(cx.listener(move |app, _, _, cx| app.flip_setting(on_id, cx))),
+                                )
+                                .child(
+                                    button("st-social-off", "Disconnect")
+                                        .on_click(cx.listener(move |app, _, _, cx| app.social_disconnect(which, cx))),
+                                );
+                        } else if which == "lastfm" {
+                            let pending = crate::social::lastfm_pending();
+                            right = right.child(
+                                button("st-social-go", if pending { "Finish" } else { "Connect" })
+                                    .on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))),
+                            );
+                        } else {
+                            right = right.child(
+                                button("st-social-go", "Paste token")
+                                    .on_click(cx.listener(move |app, _, _, cx| app.social_connect(which, cx))),
+                            );
+                        }
+                        line(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(13.)).child(name))
+                                .child(sub(&sub_text)),
+                            right.into_any_element(),
+                        )
+                    }
                     Live(kind) => {
                         let limit = *kind == "cache-limit";
                         let cur = self.cache_info.clone().unwrap_or_default();
@@ -729,6 +803,19 @@ impl App {
     fn flip_setting(&mut self, id: &'static str, cx: &mut Context<Self>) {
         match id {
             "login" => set_login(!login_entry().is_file()),
+            "discord" => {
+                let now = !crate::prefs::get_bool("discord", true);
+                crate::prefs::set("discord", serde_json::Value::Bool(now));
+                if !now {
+                    crate::social::discord_clear();
+                } else if let Some(n) = self.now.clone().filter(|n| !n.loading && n.len_ms > 0) {
+                    crate::social::discord_set(&self.social_track(&n), n.playing, n.live_pos());
+                }
+            }
+            "lastfm_on" | "lb_on" => {
+                let now = !crate::prefs::get_bool(id, true);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+            }
             "reduce_motion" | "hide_radio" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
@@ -828,5 +915,60 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+impl App {
+    /// Connects Last.fm (browser approval in two steps) or ListenBrainz (a token from the clipboard).
+    fn social_connect(&mut self, which: &'static str, cx: &mut Context<Self>) {
+        if which == "lastfm" {
+            let finishing = crate::social::lastfm_pending();
+            cx.spawn(async move |this, cx| {
+                let r = cx
+                    .background_executor()
+                    .spawn(async move {
+                        if finishing {
+                            crate::social::lastfm_finish().map(Some)
+                        } else {
+                            crate::social::lastfm_begin().map(|_| None)
+                        }
+                    })
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    let text = match r {
+                        Ok(Some(u)) => crate::i18n::tr("Connected as {}").replacen("{}", &u, 1),
+                        Ok(None) => crate::i18n::tr("Approve Adam in your browser, then press Finish"),
+                        Err(e) => e,
+                    };
+                    app.show_toast(text, cx);
+                });
+            })
+            .detach();
+        } else {
+            let token = cx.read_from_clipboard().and_then(|c| c.text()).unwrap_or_default();
+            cx.spawn(async move |this, cx| {
+                let r = cx
+                    .background_executor()
+                    .spawn(async move { crate::social::lb_connect(&token) })
+                    .await;
+                let _ = this.update(cx, |app, cx| {
+                    let text = match r {
+                        Ok(u) => crate::i18n::tr("Connected as {}").replacen("{}", &u, 1),
+                        Err(e) => e,
+                    };
+                    app.show_toast(text, cx);
+                });
+            })
+            .detach();
+        }
+    }
+
+    fn social_disconnect(&mut self, which: &'static str, cx: &mut Context<Self>) {
+        if which == "lastfm" {
+            crate::social::lastfm_disconnect();
+        } else {
+            crate::social::lb_disconnect();
+        }
+        cx.notify();
     }
 }

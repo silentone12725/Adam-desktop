@@ -787,7 +787,7 @@ const PORTRAIT: &str = "480x640";
 /// A category brick (16:9), at twice the size it is drawn.
 const BRICK: &str = "580x326";
 
-fn art_url(template: &str, size: &str) -> String {
+pub fn art_url(template: &str, size: &str) -> String {
     template
         .replace("{w}x{h}", size)
         .replace("{c}", "bb")
