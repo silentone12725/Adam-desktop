@@ -1006,7 +1006,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 }
                 _ => {
                     for (n, i) in s.items.iter().enumerate() {
-                        let c = hero_card(loaded, i, hw);
+                        let c = menu_on(hero_card(loaded, i, hw), i, cx);
                         row = row.child(match opens(i) {
                             Some(target) => c
                                 .id(("hero", index * 1000 + n))
@@ -1055,10 +1055,18 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         _ if !library && s.items.iter().take(4).all(|i| i.kind == "songs") => {
             // Songs as columns of two rows, scrolling sideways, as the web player lays out "Best New Songs".
             let mut row = div().flex().flex_row().gap(px(24.)).pr(px(36.));
-            for pair in s.items.chunks(2).take(10) {
+            for (n, pair) in s.items.chunks(2).take(10).enumerate() {
                 let mut colm = div().w(px(330.)).flex_none().flex().flex_col();
-                for i in pair {
-                    colm = colm.child(div().border_b_1().border_color(white(0.08)).child(top_song(loaded, i)));
+                for (k, i) in pair.iter().enumerate() {
+                    let play = i.clone();
+                    let r = div()
+                        .id(("topsong", index * 10_000 + n * 2 + k))
+                        .cursor_pointer()
+                        .border_b_1()
+                        .border_color(white(0.08))
+                        .child(top_song(loaded, i))
+                        .on_click(cx.listener(move |app, _, _, cx| app.play_item(&play, cx)));
+                    colm = colm.child(menu_on(r, i, cx));
                 }
                 row = row.child(colm);
             }
