@@ -407,3 +407,48 @@ fn the_search_controls_follow_the_results_on_show(cx: &mut TestAppContext) {
         assert_eq!(app.query, "pop mu");
     });
 }
+
+#[test]
+#[ignore = "asks Apple"]
+fn apple_suggests_for_a_term() {
+    let h = crate::load::suggest("ranj").expect("suggestions");
+    assert!(!h.terms.is_empty(), "no completions");
+    assert!(!h.top.is_empty(), "no best matches");
+    eprintln!("ART {:?}", h.top.iter().map(|i| i.artwork.as_ref().map(|a| a.url.clone())).collect::<Vec<_>>());
+    assert!(h.art.len() >= 5, "only {} covers", h.art.len());
+    eprintln!("{:?}", h.terms.iter().map(|t| &t.display).collect::<Vec<_>>());
+    eprintln!("{:?}", h.top.iter().map(|t| (&t.kind, &t.name, &t.subtitle)).collect::<Vec<_>>());
+}
+
+#[gpui::test]
+fn the_dropdown_picks_with_keys_and_clicks(cx: &mut TestAppContext) {
+    use adam_ampapi::pages::{Item, SuggestedTerm};
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
+    let song = Item { id: "1".into(), kind: "artists".into(), name: "Ranjit".into(), ..Default::default() };
+    app.update_in(cx, |app, window, cx| {
+        app.query = "ran".into();
+        app.hints = Some(std::sync::Arc::new(crate::load::Hints {
+            terms: vec![
+                SuggestedTerm { term: "ranjit bawa".into(), display: "ranjit bawa".into() },
+                SuggestedTerm { term: "ranjha".into(), display: "ranjha".into() },
+            ],
+            top: vec![song],
+            art: Default::default(),
+        }));
+        app.hints_for = "ran".into();
+        app.hints_open = true;
+        window.focus(&app.focus, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("search-hints").is_some(), "the dropdown is drawn under the box");
+    cx.simulate_keystrokes("down down");
+    assert_eq!(app.read_with(cx, |a, _| a.hint_sel), Some(1));
+    cx.simulate_keystrokes("enter");
+    let (q, src) = app.read_with(cx, |a, _| (a.query.clone(), a.source.clone()));
+    assert_eq!(q, "ranjha");
+    assert_eq!(src, Source::Search("ranjha".into()));
+    assert!(!app.read_with(cx, |a, _| a.hints_open), "picking closes it");
+    // A best match opens its own page.
+    app.update(cx, |app, cx| app.pick_hint(2, cx));
+    assert_eq!(app.read_with(cx, |a, _| a.source.clone()), Source::Artist("1".into()));
+}

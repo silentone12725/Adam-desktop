@@ -76,6 +76,11 @@ pub struct App {
     live: bool,
     /// Counts keystrokes, so only the last one of a burst searches.
     typing: usize,
+    /// The search box's dropdown: what Apple suggests for the term in `hints_for`, and the highlighted row.
+    hints: Option<Arc<load::Hints>>,
+    hints_for: String,
+    hint_sel: Option<usize>,
+    hints_open: bool,
     /// The context menu: where it was opened and for which item.
     menu: Option<(gpui::Point<gpui::Pixels>, Item)>,
     /// The "Add to Playlist" submenu is open.
@@ -308,6 +313,10 @@ impl App {
             pages: Vec::new(),
             live: false,
             typing: 0,
+            hints: None,
+            hints_for: String::new(),
+            hint_sel: None,
+            hints_open: false,
             menu: None,
             menu_sub: false,
             now: None,
@@ -412,6 +421,7 @@ impl App {
 
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
         self.live = false;
+        self.hints_open = false;
         self.sync_search_controls(&source);
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
@@ -1492,40 +1502,68 @@ impl App {
     fn live_search(&mut self, cx: &mut Context<Self>) {
         self.typing += 1;
         let tick = self.typing;
+        let term = self.query.trim().to_owned();
+        if term.chars().count() < 2 || (self.library_scope && self.signed_in) {
+            self.hints_open = false;
+        }
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(350)).await;
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let alive = this
+                .update(cx, |app, cx| {
+                    if app.typing != tick {
+                        return false;
+                    }
+                    if term.is_empty() && matches!(app.source, Source::Search(_) | Source::LibrarySearch(_)) {
+                        // An emptied box returns to the categories.
+                        app.live = true;
+                        app.fetch(Source::Landing, cx);
+                    }
+                    term.chars().count() >= 2 && !(app.library_scope && app.signed_in)
+                })
+                .unwrap_or(false);
+            if !alive {
+                return;
+            }
+            let t = term.clone();
+            let got = cx.background_executor().spawn(async move { load::suggest(&t) }).await;
             let _ = this.update(cx, |app, cx| {
                 if app.typing != tick {
                     return;
                 }
-                let term = app.query.trim().to_owned();
-                let on_results = matches!(app.source, Source::Search(_) | Source::LibrarySearch(_));
-                let target = if term.is_empty() {
-                    if !on_results {
-                        return;
-                    }
-                    Source::Landing
-                } else if term.chars().count() < 2 {
-                    return;
-                } else if app.library_scope && app.signed_in {
-                    Source::LibrarySearch(term)
-                } else {
-                    Source::Search(term)
-                };
-                if app.source == target {
-                    return;
+                if let Ok(h) = got {
+                    app.hints = Some(Arc::new(h));
+                    app.hints_for = term;
+                    app.hint_sel = None;
+                    app.hints_open = true;
+                    cx.notify();
                 }
-                if on_results || matches!(target, Source::Landing) {
-                    // Keep the old results on screen until the new ones arrive.
-                    app.live = true;
-                    app.fetch(target, cx);
-                } else {
-                    app.open(target, cx);
-                }
-                app.live = true;
             });
         })
         .detach();
+    }
+
+    /// The rows of the dropdown: the text completions, then the best matches.
+    fn hint_count(&self) -> usize {
+        self.hints.as_ref().map_or(0, |h| h.terms.len() + h.top.len())
+    }
+
+    /// Opens the row `i` of the dropdown: a completion searches for it, a match opens its page.
+    fn pick_hint(&mut self, i: usize, cx: &mut Context<Self>) {
+        let Some(h) = self.hints.clone() else { return };
+        self.hints_open = false;
+        self.typing += 1;
+        if let Some(t) = h.terms.get(i) {
+            self.query = t.term.clone();
+            self.library_scope = false;
+            self.live = false;
+            self.open(Source::Search(t.term.clone()), cx);
+        } else if let Some(item) = h.top.get(i - h.terms.len()) {
+            match opens(item) {
+                Some(src) => self.open(src, cx),
+                None => self.open(Source::Search(item.name.clone()), cx),
+            }
+        }
+        cx.notify();
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {

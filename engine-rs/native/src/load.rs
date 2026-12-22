@@ -689,7 +689,7 @@ const PORTRAIT: &str = "480x640";
 const BRICK: &str = "580x326";
 
 fn art_url(template: &str, size: &str) -> String {
-    template.replace("{w}x{h}", size).replace("{f}", "jpg")
+    template.replace("{w}x{h}", size).replace("{c}", "bb").replace("{f}", "jpg")
 }
 
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
@@ -1122,4 +1122,59 @@ mod ttml_tests {
         assert_eq!(l[0].words.len(), 2);
         assert_eq!(l[1].start, -1);
     }
+}
+
+
+/// What the search box offers while typing: text completions and the best matches, with the pictures of the matches.
+pub struct Hints {
+    pub terms: Vec<pages::SuggestedTerm>,
+    pub top: Vec<adam_ampapi::pages::Item>,
+    pub art: HashMap<String, PathBuf>,
+}
+
+/// `/v1/catalog/{sf}/search/suggestions` for `term`, as the web asks for it, plus 110 px covers for the top results.
+pub fn suggest(term: &str) -> Result<Hints> {
+    let api = Api::default();
+    let ctx = Context::background();
+    let sf = storefront();
+    let dev = dev_token(&api, &ctx);
+    let query = [
+        ("term", term),
+        ("l", LANG),
+        ("platform", "web"),
+        ("fields[albums]", "artistName,artwork,contentRating,name,playParams,url"),
+        ("fields[artists]", "url,name,artwork"),
+        ("kinds", "terms,topResults"),
+        ("omit[resource]", "autos"),
+        ("art[url]", "c,f"),
+        ("limit[results:terms]", "5"),
+        ("limit[results:topResults]", "10"),
+        (
+            "types",
+            "activities,artists,albums,editorial-items,music-movies,music-videos,playlists,record-labels,songs,stations,tv-episodes",
+        ),
+    ];
+    let body = api.get_raw(&ctx, &format!("/v1/catalog/{sf}/search/suggestions"), &query, &dev, "")?;
+    let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
+    let found = pages::suggestions(&v);
+    let dir = cache_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let client: Arc<dyn HttpGet> = Arc::new(Client::new(Duration::from_secs(20)));
+    let art = std::sync::Mutex::new(HashMap::new());
+    std::thread::scope(|sc| {
+        for item in &found.top {
+            let Some(a) = &item.artwork else { continue };
+            let (client, art, dir) = (&client, &art, &dir);
+            sc.spawn(move || {
+                let mut h = DefaultHasher::new();
+                (&a.url, "110x110").hash(&mut h);
+                let file = dir.join(format!("{:016x}.jpg", h.finish()));
+                let ctx = Context::background();
+                if file.exists() || download(&**client, &ctx, &art_url(&a.url, "110x110"), &file).is_ok() {
+                    art.lock().expect("lock").insert(a.url.clone(), file);
+                }
+            });
+        }
+    });
+    Ok(Hints { terms: found.terms, top: found.top, art: art.into_inner().expect("lock") })
 }
