@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "adam-aac"
+version = "0.0.0"
+dependencies = [
+ "adam-alac",
+ "adam-mp4",
+ "adam-player",
+ "symphonia-codec-aac",
+ "symphonia-core",
+ "tempfile",
+]
+
+[[package]]
 name = "adam-alac"
 version = "0.0.0"
 dependencies = [
@@ -2598,6 +2610,18 @@ checksum = "912017718eb4d21930546245af9a3475c9dccf15675a5c215664e76621afc471"
 dependencies = [
  "rustc-demangle",
  "symbolic-common",
+]
+
+[[package]]
+name = "symphonia-codec-aac"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5bf8e39552d34a3c4c98333370e62f48c92456d2e814f273b5c3ad7c4a5f45c"
+dependencies = [
+ "lazy_static",
+ "log",
+ "symphonia-common",
+ "symphonia-core",
 ]
 
 [[package]]
