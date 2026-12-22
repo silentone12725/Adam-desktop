@@ -477,6 +477,33 @@ fn tint(hex: Option<&str>, height: f32) -> Div {
 /// Below this window width the sidebar starts hidden.
 pub(super) const NARROW: f32 = 900.;
 
+/// The Search bar's room: the pill's width, whether it can sit in the middle of the bar, and whether the scope toggle
+/// fits beside it. The pill shrinks (down to 150 px) before the toggle is dropped, so the two never overlap.
+fn search_top_layout(app: &App, window: &Window) -> (f32, bool, bool) {
+    let width = f32::from(window.viewport_size().width) / scale();
+    let side = app.sidebar_open && (width >= NARROW || app.sidebar_pinned);
+    search_bar_room(width, side, app.signed_in)
+}
+
+pub(super) fn search_bar_room(width: f32, side: bool, signed_in: bool) -> (f32, bool, bool) {
+    // The bar's own width: the page less the sidebar, the 52 px kept free at the right and the 14 px side padding.
+    let bar = width - if side { 213. } else { 0. } - 52. - 28.;
+    let nav = 88.;
+    let toggle = if signed_in { 200. } else { 120. };
+    let gap = 16.;
+    let full = 308.;
+    // Centred: both neighbours clear the pill with the gap to spare.
+    let side_room = (bar - full) / 2.;
+    if side_room >= nav + gap && side_room >= toggle + 36. - 14. + gap {
+        return (full, true, true);
+    }
+    let with_toggle = bar - nav - toggle - gap * 2.;
+    if with_toggle >= 150. {
+        return (with_toggle.min(full), false, true);
+    }
+    ((bar - nav - gap).clamp(120., full), false, false)
+}
+
 /// The song table's column widths for a page `avail` px wide: narrow windows drop Year, Genre and Album in turn,
 /// and the rest share the leftover width (title 3 : artist 2 : album 2 : genre 1.2).
 #[derive(Clone, Copy)]
@@ -1508,10 +1535,12 @@ impl App {
         } else {
             self.query.clone().into()
         };
+        let (pill_w, centred, show_toggle) = search_top_layout(self, window);
         let pill = glass(40.)
             .id("fig-search")
             .track_focus(&self.focus)
-            .w(px(308.))
+            .w(px(pill_w))
+            .flex_none()
             .h(px(42.))
             .px(px(14.))
             .flex()
@@ -1584,31 +1613,32 @@ impl App {
             )
             .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
             .child(icon("right", 13., white(0.25)));
+        let toggle = show_toggle.then(|| self.scope_toggle(cx));
+        if centred {
+            // Room for all three: the pill sits in the middle of the bar, the toggle at the right.
+            return div()
+                .relative()
+                .h(px(62.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .px(px(14.))
+                .child(nav)
+                .child(div().absolute().top(px(10.)).left_0().right_0().flex().justify_center().child(pill))
+                .children(toggle.map(|t| div().absolute().right(px(36.)).top(px(12.)).child(t)));
+        }
+        // Not enough room to centre it: the pill follows the arrows, the toggle follows the pill, and the pill
+        // gives up width before anything overlaps.
         div()
-            .relative()
             .h(px(62.))
             .flex_none()
             .flex()
             .items_center()
+            .gap(px(16.))
             .px(px(14.))
             .child(nav)
-            .child(
-                div()
-                    .absolute()
-                    .top(px(10.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(pill),
-            )
-            .children(((f32::from(window.viewport_size().width) / scale()) > 900.).then(|| {
-                div()
-                    .absolute()
-                    .right(px(36.))
-                    .top(px(12.))
-                    .child(self.scope_toggle(cx))
-            }))
+            .child(pill)
+            .children(toggle)
     }
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
