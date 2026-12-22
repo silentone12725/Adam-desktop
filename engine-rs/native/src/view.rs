@@ -1595,7 +1595,7 @@ impl App {
                 .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                 .text_color(if on { text() } else { tok(LABEL_3) })
                 .bg(if on { rgba(0xffffff33) } else { rgba(0x00000000) })
-                .child(label)
+                .child(crate::i18n::tr(label))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.library_scope = library;
                     app.submit(cx);
@@ -1647,14 +1647,14 @@ impl App {
             .items_center()
             .justify_between()
             .pr(px(54.))
-            .child(shelf_title("Recently Searched", false))
+            .child(shelf_title(&crate::i18n::tr("Recently Searched"), false))
             .child(
                 div()
                     .id("clear-recent")
                     .cursor_pointer()
                     .text_size(px(15.))
                     .text_color(rgb(0xff453a))
-                    .child("Clear")
+                    .child(crate::i18n::tr("Clear"))
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.recent.clear();
                         save_recent(&app.recent);
@@ -2128,7 +2128,7 @@ fn loading() -> impl IntoElement {
         .pl(px(40.))
         .pt(px(32.))
         .text_color(muted())
-        .child("Loading…")
+        .child(crate::i18n::tr("Loading…"))
         .with_animation(
             "loading",
             Animation::new(Duration::from_millis(900))
@@ -2182,7 +2182,7 @@ impl Render for App {
                     content = content.children(self.recent_block(cx));
                 }
                 if l.page.sections.is_empty() {
-                    content = content.child(div().pl(px(40.)).text_color(muted()).child("Nothing here."));
+                    content = content.child(div().pl(px(40.)).text_color(muted()).child(crate::i18n::tr("Nothing here.")));
                 }
                 for (i, s) in l.page.sections.iter().enumerate() {
                     content = content.child(section(l, i, s, cx));
