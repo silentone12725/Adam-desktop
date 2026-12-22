@@ -146,13 +146,17 @@ impl AlsaSink {
 
     /// A sink for lossy audio (AAC, radio, video sound): it opens the exclusive device like lossless does when the device
     /// takes the stream as it is, and falls back to the shared output (see [`system_shared`](Self::system_shared)) when the
-    /// card is busy or refuses the rate or channels. `ADAM_AAC_EXCLUSIVE=0` skips the exclusive attempt.
+    /// card is busy or refuses the rate or channels. The exclusive attempt happens only for a device the user named
+    /// (`ADAM_ALSA_DEVICE` or the config); `ADAM_AAC_EXCLUSIVE=0` skips it even then.
     pub fn system_lossy(cfg: AlsaConfig, release_pipewire: bool) -> Result<AlsaSink, String> {
         let shared = Self::system_shared()?;
-        let mut s = Self::system(cfg, release_pipewire)?;
-        if std::env::var("ADAM_AAC_EXCLUSIVE").is_ok_and(|v| v == "0") {
+        let named = cfg.device.is_some() || std::env::var("ADAM_ALSA_DEVICE").is_ok_and(|d| !d.is_empty());
+        // Without a device the user chose, "the first card" is only a guess (on many machines it is an HDMI output with
+        // nothing connected, which opens fine and plays to nobody): lossy audio then goes to the shared output.
+        if !named || std::env::var("ADAM_AAC_EXCLUSIVE").is_ok_and(|v| v == "0") {
             return Ok(shared);
         }
+        let mut s = Self::system(cfg, release_pipewire)?;
         s.lossy_fallback = Some(shared.device.clone());
         Ok(s)
     }
