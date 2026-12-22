@@ -329,3 +329,26 @@ fn search_bricks_take_the_web_column_counts() {
     assert_eq!(brick_columns(1300., true).0, 3.);
     assert_eq!(brick_columns(500., true).0, 1.);
 }
+
+#[test]
+fn the_search_bar_never_overlaps_at_any_width() {
+    use super::figma::{NARROW, search_bar_room};
+    for signed_in in [true, false] {
+        for w in (360..2200).step_by(10) {
+            let w = w as f32;
+            let side = w >= NARROW;
+            let (pill, centred, toggle) = search_bar_room(w, side, signed_in);
+            let bar = w - if side { 213. } else { 0. } - 52. - 28.;
+            let toggle_w = if signed_in { 200. } else { 120. };
+            assert!(pill >= 120. && pill <= 308., "{w}: pill {pill}");
+            if centred {
+                assert!((bar - pill) / 2. >= 88. + 16., "{w}: arrows touch the centred pill");
+                assert!(toggle, "{w}");
+            } else {
+                // 14 px padding is already out of `bar`; arrows, gaps, pill and toggle fit in a row.
+                let need = 88. + 16. + pill + if toggle { 16. + toggle_w } else { 0. };
+                assert!(need <= bar.max(88. + 16. + 120.) + 0.5, "{w}: {need} > {bar}");
+            }
+        }
+    }
+}
