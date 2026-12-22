@@ -3952,8 +3952,8 @@ impl App {
                 .flex_col()
                 .gap(px(28.))
                 .child(title())
-                .child(sk_shelf(4, 240., 320., 12., false))
-                .child(sk_shelf(6, 160., 160., 8., true)),
+                .child(sk_shelf(6, 190., 190., 8., true))
+                .child(sk_shelf(6, 190., 190., 8., true)),
             Source::New | Source::Charts | Source::Genre(_) => div()
                 .flex()
                 .flex_col()
