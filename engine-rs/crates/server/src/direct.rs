@@ -84,9 +84,13 @@ impl SinkFactory for WasapiFactory {
     }
 
     fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
-        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(
-            adam_sink_wasapi::WasapiConfig::default(),
-        )))
+        // Test switch for machines whose only audio device cannot do exclusive mode (a virtual machine's remote audio):
+        // lossless then goes through the system mixer, which is no longer bit-perfect. Never set it for listening.
+        let shared = std::env::var("ADAM_WASAPI_SHARED").is_ok_and(|v| v == "1");
+        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
+            shared,
+            ..Default::default()
+        })))
     }
 
     /// Lossy audio goes through the system mixer: it converts any rate or layout and does not silence other applications.

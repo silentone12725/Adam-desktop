@@ -466,6 +466,7 @@ impl App {
     pub fn new(source: Source, cx: &mut Context<Self>) -> App {
         let signed_in = load::signed_in();
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
+        app.refresh_account(cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -1750,10 +1751,28 @@ impl App {
         .detach();
     }
 
+    /// Asks Apple for the profile name and shows it in the account chip; "Account" stays until it arrives.
+    fn refresh_account(&mut self, cx: &mut Context<Self>) {
+        if !self.signed_in {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            let name = cx.background_executor().spawn(async { load::fetch_account_name() }).await;
+            if let Some(name) = name {
+                let _ = this.update(cx, |app, cx| {
+                    app.account = name;
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     /// The engine is signed in: pick up the session and reload what depends on it.
     fn finish_signin(&mut self, cx: &mut Context<Self>) {
         self.signed_in = load::signed_in();
         self.account = load::account_name();
+        self.refresh_account(cx);
         self.pages.clear();
         let source = self.source.clone();
         self.fetch(source, cx);

@@ -171,6 +171,29 @@ impl Engine {
         self.dm.as_ref().map(|dm| dm.status().capabilities).unwrap_or_default()
     }
 
+    /// Blocks while the DRM layer is still starting (FairPlay initialising, or the backend about to start), so a track asked for
+    /// at launch is not opened as AAC just because the lossless layer has not finished coming up. Returns at once when it is
+    /// ready, failed, off, or has not begun (a state it only leaves when a session is reported: waits `grace` for that).
+    pub fn wait_drm_ready(&self, grace: std::time::Duration, limit: std::time::Duration) {
+        use adam_drm::state::{FairPlayState, ManagerState, ProcessState};
+        let Some(dm) = &self.dm else { return };
+        let start = std::time::Instant::now();
+        loop {
+            let st = dm.status().state;
+            let done = matches!(st.fairplay, FairPlayState::Ready | FairPlayState::Failed)
+                || matches!(st.manager, ManagerState::Disabled | ManagerState::Failed | ManagerState::ShuttingDown)
+                || st.process == ProcessState::Failed;
+            let starting = st.fairplay == FairPlayState::Initializing
+                || st.process == ProcessState::Starting
+                || st.manager == ManagerState::Initializing;
+            let waited = start.elapsed();
+            if done || waited >= limit || (!starting && waited >= grace) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
     /// `token`: the cached bearer token.
     pub fn token(&self) -> String {
         self.cached_token.lock().unwrap_or_else(|e| e.into_inner()).clone()

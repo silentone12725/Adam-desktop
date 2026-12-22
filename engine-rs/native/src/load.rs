@@ -985,13 +985,29 @@ pub fn playlists() -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
-/// The name shown for the account chip.
+/// The name shown for the account until Apple's answer arrives (or when it cannot be fetched).
 pub fn account_name() -> String {
-    let user = std::env::var("USER").unwrap_or_default();
-    let mut c = user.chars();
-    c.next()
-        .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
-        .unwrap_or_else(|| "Account".into())
+    "Account".into()
+}
+
+/// The name on the signed-in Apple Music profile (`/v1/me/social-profile`), None when signed out or offline.
+pub fn fetch_account_name() -> Option<String> {
+    let (dev, user) = tokens()?;
+    let out = std::process::Command::new("curl")
+        .args(["-sf", "--max-time", "15", "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args([
+            "-H",
+            "Origin: https://music.apple.com",
+            "https://amp-api.music.apple.com/v1/me/social-profile",
+        ])
+        .output()
+        .ok()?;
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let name = v["data"][0]["attributes"]["name"].as_str()?.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// The next songs Apple queues for a station (the page loads the first ten; this asks again when they run out).
