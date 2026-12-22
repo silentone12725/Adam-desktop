@@ -961,9 +961,17 @@ fn hrow(
             .flex()
             .items_center()
             .justify_center()
-            // Shown only while the pointer is over the row; brighter glass under the pointer.
-            .opacity(0.)
-            .group_hover("hrow", |s| s.opacity(1.))
+            .on_hover({
+                let k = key.clone();
+                cx.listener(move |app, hovered: &bool, _, cx| {
+                    if *hovered {
+                        app.pill_hover = Some(k.clone());
+                    } else if app.pill_hover.as_ref() == Some(&k) {
+                        app.pill_hover = None;
+                    }
+                    cx.notify();
+                })
+            })
             .bg(rgba(0x28282880))
             .backdrop_blur(px(40.))
             .backdrop_saturate(1.8)
@@ -972,7 +980,7 @@ fn hrow(
             .shadow_md()
             .occlude()
             .cursor_pointer()
-            .hover(|s| s.bg(rgba(0x6a6a60b8)))
+            .hover(|s| s.bg(rgba(0x58585890)))
             .child({
                 // One glyph, pointing left; the right arrow turns it half way round.
                 let glyph = svg()
@@ -1017,8 +1025,18 @@ fn hrow(
             }))
     };
     // The row runs from the window's left edge to its right edge, so the items slide under the sidebar.
+    let shown = app.row_hover.as_ref() == Some(&key) || app.pill_hover.as_ref() == Some(&key);
+    let hover_key = key.clone();
     let wrap = div()
-        .group("hrow")
+        .id(SharedString::from(format!("hw-{key}")))
+        .on_hover(cx.listener(move |app, hovered: &bool, _, cx| {
+            if *hovered {
+                app.row_hover = Some(hover_key.clone());
+            } else if app.row_hover.as_ref() == Some(&hover_key) {
+                app.row_hover = None;
+            }
+            cx.notify();
+        }))
         .relative()
         .flex_none()
         .w(px(app.view_w))
@@ -1044,13 +1062,13 @@ fn hrow(
             }))
             .child(inner.ml(px(lead + offset))),
     );
-    if offset < -0.5 {
+    if shown && offset < -0.5 {
         wrap = wrap.child(arrow("row-left", "shelf-l", step, key.clone()).left(px((lead - 25.).max(4.))));
     }
-    if offset > -max + 0.5 && max > 0. {
+    if shown && offset > -max + 0.5 && max > 0. {
         wrap = wrap.child(arrow("row-right", "shelf-r", -step, key.clone()).right(px(11.)));
     }
-    wrap.id("hrow-wrap")
+    wrap
 }
 
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
