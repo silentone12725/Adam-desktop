@@ -191,7 +191,8 @@ pub fn adts_header(object: u8, rate_index: u8, channel_config: u8, payload: usiz
         0xf1, // MPEG-4, layer 0, no CRC
         (profile << 6) | ((rate_index & 0xf) << 2) | ((channel_config >> 2) & 1),
         ((channel_config & 3) << 6) | ((len >> 11) & 3) as u8,
-        ((len >> 3) & 0xff) as u8,(((len & 7) << 5) as u8) | 0x1f,
+        ((len >> 3) & 0xff) as u8,
+        (((len & 7) << 5) as u8) | 0x1f,
         0xfc,
     ]
 }
@@ -268,7 +269,11 @@ impl<R: Read + Seek> AacStream<R> {
                 find_asc(&moov_bytes).ok_or_else(|| AacError::Malformed("no esds with a decoder config".into()))?;
             let asc = parse_asc_any(&config)?;
             let channels = asc.channels()?;
-            let sample_rate = if timescale >= 8000 { timescale } else { asc.ext_rate.unwrap_or(asc.rate) };
+            let sample_rate = if timescale >= 8000 {
+                timescale
+            } else {
+                asc.ext_rate.unwrap_or(asc.rate)
+            };
             // HE-AAC (explicit, or implicit: the container runs at twice the core's rate) and the object types other than LC
             // are decoded by ffmpeg; plain LC stays in process.
             let external = force_ext || asc.object != 2 || asc.sbr || timescale >= 2 * asc.rate;
@@ -452,7 +457,10 @@ impl<R: Read + Seek> AacStream<R> {
                 ))
             })?;
         let stdin = child.stdin.take();
-        let mut out = child.stdout.take().ok_or_else(|| AacError::Decode("no ffmpeg output".into()))?;
+        let mut out = child
+            .stdout
+            .take()
+            .ok_or_else(|| AacError::Decode("no ffmpeg output".into()))?;
         let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("adam-aac-ffmpeg".into())
@@ -552,7 +560,11 @@ impl<R: Read + Seek> AacStream<R> {
             }
             let e = self.ext.as_mut().expect("started");
             // Waiting for output: a little while after feeding, as long as it takes once everything is in.
-            let wait = if e.fed_all { std::time::Duration::from_secs(10) } else { std::time::Duration::from_millis(3) };
+            let wait = if e.fed_all {
+                std::time::Duration::from_secs(10)
+            } else {
+                std::time::Duration::from_millis(3)
+            };
             match e.rx.recv_timeout(wait) {
                 Ok(c) => e.left.extend_from_slice(&c),
                 Err(RecvTimeoutError::Timeout) if !e.fed_all => {}
@@ -877,7 +889,10 @@ pub fn parse_asc_any(asc: &[u8]) -> Result<Asc, AacError> {
     if object == 5 || object == 29 {
         sbr = true;
         ps = object == 29;
-        ext_rate = Some(read_rate(asc, &mut at).ok_or_else(|| AacError::Malformed("extension sampling index out of range".into()))?);
+        ext_rate = Some(
+            read_rate(asc, &mut at)
+                .ok_or_else(|| AacError::Malformed("extension sampling index out of range".into()))?,
+        );
         object = read_bits(asc, &mut at, 5).ok_or_else(short)?;
         if object == 31 {
             object = 32 + read_bits(asc, &mut at, 6).ok_or_else(short)?;

@@ -127,7 +127,9 @@ fn something_that_is_not_aac_is_refused_with_a_reason() {
 #[test]
 fn he_aac_and_odd_channel_layouts_are_refused_with_a_reason() {
     // object type 5 (SBR): the reason names it
-    let Err(AacError::NotAac(m)) = parse_asc(&[0x2b, 0x92]) else { panic!("SBR must be refused") };
+    let Err(AacError::NotAac(m)) = parse_asc(&[0x2b, 0x92]) else {
+        panic!("SBR must be refused")
+    };
     assert!(m.contains("only AAC-LC"), "{m}");
     // channel configuration 0 (defined in-band) and 15
     assert!(matches!(parse_asc(&[0x11, 0x80]), Err(AacError::NotAac(_))));
@@ -156,7 +158,10 @@ fn all_pcm(s: &mut AacStream<Cursor<Vec<u8>>>) -> Vec<i32> {
 fn any_object_type_config_is_read() {
     // LC, 44.1 kHz, stereo
     let a = parse_asc_any(&[0x12, 0x10]).unwrap();
-    assert_eq!((a.object, a.rate, a.channel_config, a.sbr, a.ps), (2, 44_100, 2, false, false));
+    assert_eq!(
+        (a.object, a.rate, a.channel_config, a.sbr, a.ps),
+        (2, 44_100, 2, false, false)
+    );
     assert_eq!(a.channels().unwrap(), 2);
     // HE-AAC v1, explicit: object 5, core 24 kHz (index 6), stereo, extension 48 kHz (index 3), inner object 2
     // 00101 0110 0010 0011 00010 -> 0x2b 0x11 0x88 (padded)
@@ -198,7 +203,10 @@ fn an_adts_header_carries_profile_rate_channels_and_length() {
     assert_eq!(adts_header(2, 3, 6, 1)[2] & 1, 1);
     // a long packet uses the top length bits
     let h = adts_header(2, 3, 2, 4000);
-    assert_eq!((usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5), 4007);
+    assert_eq!(
+        (usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5),
+        4007
+    );
 }
 
 #[test]
@@ -207,8 +215,16 @@ fn a_seek_starts_a_little_before_the_packet_that_holds_the_target() {
     let p: Vec<(u64, u32)> = (0..10).map(|i| (i * 1024, 1024)).collect();
     assert_eq!(seek_index(&p, 0), 0);
     assert_eq!(seek_index(&p, 1023), 0);
-    assert_eq!(seek_index(&p, 5 * 1024 + 7), 3, "packet 5 holds it; two earlier for the overlap");
-    assert_eq!(seek_index(&p, 1024), 0, "packet 1 holds it; preroll is clamped at the start");
+    assert_eq!(
+        seek_index(&p, 5 * 1024 + 7),
+        3,
+        "packet 5 holds it; two earlier for the overlap"
+    );
+    assert_eq!(
+        seek_index(&p, 1024),
+        0,
+        "packet 1 holds it; preroll is clamped at the start"
+    );
 }
 
 #[test]
