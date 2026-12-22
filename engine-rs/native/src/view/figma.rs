@@ -925,7 +925,9 @@ fn shelf_item_w(avail: f32, gap: f32, portrait: bool) -> f32 {
 /// arrows at its sides. A vertical gesture, even one with a little sideways drift, passes through and scrolls the page.
 fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx: &mut Context<App>) -> Stateful<Div> {
     let viewport = content_w(app);
-    let max = (n as f32 * (item_w + gap) - gap - viewport + 36.).max(0.);
+    // A row whose items all fit the page does not scroll and shows no arrows.
+    let max = n as f32 * (item_w + gap) - gap - viewport;
+    let max = if max < 2. { 0. } else { max + 36. };
     // A stale offset (another page, a wider window) never pushes the row out of view.
     let offset = app.rows.get(&key).copied().unwrap_or(0.).clamp(-max, 0.);
     let step = (((viewport + gap) / (item_w + gap)).floor().max(1.) * (item_w + gap)).min(max.max(item_w));
