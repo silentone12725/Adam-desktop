@@ -68,6 +68,11 @@ pub struct App {
     motion: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
     frame: usize,
     ticking: bool,
+    /// The live player of Home's page-wide banner, and the frame count last drawn.
+    banner: Option<crate::banner::Banner>,
+    banner_seen: u64,
+    /// The window's device-pixel ratio, as of the last draw.
+    win_scale: f32,
     /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
     rows: std::collections::HashMap<String, f32>,
     /// Bumped by every paging click, so a newer slide replaces one still running.
@@ -332,6 +337,9 @@ impl App {
             motion: Default::default(),
             frame: 0,
             ticking: false,
+            banner: None,
+            banner_seen: 0,
+            win_scale: 1.,
             rows: Default::default(),
             row_gen: 0,
             row_hover: None,
@@ -577,28 +585,37 @@ impl App {
         if crate::prefs::get_bool("reduce_motion", false) {
             return;
         }
+        // The page-wide banner plays as live video, decoded at the size it is drawn at.
+        let wide = l
+            .page
+            .sections
+            .iter()
+            .filter(|s| s.display.as_deref() == Some("MusicSuperHeroShelf"))
+            .flat_map(|s| s.items.first())
+            .find_map(|i| i.motion_wide.clone());
+        match wide {
+            Some(url) if self.banner.as_ref().is_none_or(|b| b.url() != url) => {
+                self.banner = crate::banner::Banner::start(&url);
+                self.banner_seen = 0;
+            }
+            None => self.banner = None,
+            _ => {}
+        }
         // Portrait "Top Picks" loops, then the square loops of the covers in the first sections (a few at a time:
         // each one is an ffmpeg run).
         let mut jobs: Vec<(String, String, load::Shape)> = Vec::new();
         for s in &l.page.sections {
             let tall = s.display.as_deref() == Some("MusicNotesHeroShelf");
-            let wide = s.display.as_deref() == Some("MusicSuperHeroShelf");
             for i in &s.items {
                 if tall {
                     if let Some(m) = &i.motion {
                         jobs.push((i.id.clone(), m.clone(), load::Shape::Tall));
-                    }
-                } else if wide {
-                    if let Some(m) = &i.motion_wide {
-                        jobs.push((format!("wide:{}", i.id), m.clone(), load::Shape::Wide));
                     }
                 } else if let Some(m) = &i.motion_square {
                     jobs.push((format!("sq:{}", i.id), m.clone(), load::Shape::Square));
                 }
             }
         }
-        // The page-wide banner is the one most worth animating: first in line.
-        jobs.sort_by_key(|(_, _, shape)| !matches!(shape, load::Shape::Wide));
         jobs.retain(|(k, _, _)| !self.motion.contains_key(k));
         jobs.truncate(16);
         if !jobs.is_empty() {
@@ -624,6 +641,25 @@ impl App {
         }
         if !self.ticking {
             self.ticking = true;
+            // Redraw whenever the banner has a new frame (about 30 times a second while it plays).
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(8)).await;
+                    let alive = this.update(cx, |app, cx| {
+                        if let Some(b) = &app.banner {
+                            let seq = b.seq();
+                            if seq != app.banner_seen {
+                                app.banner_seen = seq;
+                                cx.notify();
+                            }
+                        }
+                    });
+                    if alive.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_millis(100)).await;

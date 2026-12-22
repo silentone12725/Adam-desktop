@@ -820,7 +820,13 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
 }
 
 /// A feature card `w` wide whose picture is `ratio` times wider than tall.
-fn hero_card_r(loaded: &Loaded, item: &Item, w: f32, ratio: f32, frame: Option<std::path::PathBuf>) -> Div {
+fn hero_card_r(
+    loaded: &Loaded,
+    item: &Item,
+    w: f32,
+    ratio: f32,
+    frame: Option<std::sync::Arc<gpui::RenderImage>>,
+) -> Div {
     let h = (w / ratio).round();
     let mut pic = div()
         .relative()
@@ -829,7 +835,9 @@ fn hero_card_r(loaded: &Loaded, item: &Item, w: f32, ratio: f32, frame: Option<s
         .rounded(px(R_GROUP))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    if let Some(p) = frame.or_else(|| art(loaded, item, true)) {
+    if let Some(f) = frame {
+        pic = pic.child(img(f).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
+    } else if let Some(p) = art(loaded, item, true) {
         pic = pic.child(img(p).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
     }
     if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
@@ -1238,10 +1246,12 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     // Home's feature spans the whole page, as on the web (a 2.4 : 1 picture).
                     let full = (app.view_w - lead_w(app) - 36.).floor().max(300.);
                     for i in s.items.iter().take(1) {
-                        // Apple animates it: the 21:9 loop's current frame.
-                        let frame = app
-                            .motion_get(&format!("wide:{}", i.id))
-                            .map(|f| f[app.frame % f.len()].clone());
+                        // Apple animates it: the live frame, decoded at the size drawn (device pixels).
+                        let frame = app.banner.as_ref().and_then(|b| {
+                            let k = app.win_scale * f32::from(crate::theme::px(1.));
+                            b.want(full * k, (full * 3. / 7.).round() * k);
+                            b.frame()
+                        });
                         row = row.child(hero_card_r(loaded, i, full, 7. / 3., frame));
                     }
                 }
@@ -2560,6 +2570,12 @@ impl App {
     }
 
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.win_scale = window.scale_factor();
+        if let Some(b) = &self.banner {
+            for old in b.take_retired() {
+                let _ = window.drop_image(old);
+            }
+        }
         let page = div()
             .id("fig-page")
             .track_scroll(&self.page_scroll)

@@ -124,6 +124,7 @@ dependencies = [
  "env_logger",
  "gpui",
  "gpui_platform",
+ "image",
  "log",
  "serde_json",
  "zbus 5.19.0",
