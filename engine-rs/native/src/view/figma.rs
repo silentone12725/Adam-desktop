@@ -2939,11 +2939,13 @@ impl App {
             root
         };
         let root = match self.sort_layer(cx) {
-            Some(l) => root.child(l),
+            // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
+            Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
         let root = match self.settings_layer(cx) {
-            Some(l) => root.child(l),
+            // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
+            Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
         let root = match self.toast.clone() {
@@ -2967,11 +2969,13 @@ impl App {
             None => root,
         };
         let root = match self.mv_layer(window, cx) {
-            Some(l) => root.child(l),
+            // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
+            Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
         match self.signin_layer(cx) {
-            Some(l) => root.child(l),
+            // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
+            Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         }
     }

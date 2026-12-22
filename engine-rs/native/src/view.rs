@@ -31,28 +31,29 @@ const ACTIVE: u32 = 0x552325;
 const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
 const PANEL: u32 = 0x1d1d1f;
-/// Inter (SIL Open Font License, shipped in `assets/fonts`) is the face of the app. SF Pro is used instead when it is
+/// "Adam Inter" (stock Inter, SIL Open Font License, retuned by `tools/tune-inter.py` to SF Pro's cap height, line box and
+/// advance widths; shipped in `assets/fonts`) is the face of the app. SF Pro is used instead when it is
 /// installed or supplied in a `fonts` folder, unless `ADAM_FONT=inter` asks for Inter regardless.
 static SF_PRO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn font() -> &'static str {
-    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Text" } else { "Inter" }
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Text" } else { "Adam Inter" }
 }
 
 /// The display cut, from 20 px up (Apple's own split, kept for Inter).
 pub(crate) fn font_display() -> &'static str {
-    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Display" } else { "Inter Display" }
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Display" } else { "Adam Inter Display" }
 }
 
 const INTER: [&[u8]; 8] = [
-    include_bytes!("../assets/fonts/Inter-Regular.otf"),
-    include_bytes!("../assets/fonts/Inter-Medium.otf"),
-    include_bytes!("../assets/fonts/Inter-SemiBold.otf"),
-    include_bytes!("../assets/fonts/Inter-Bold.otf"),
-    include_bytes!("../assets/fonts/InterDisplay-Regular.otf"),
-    include_bytes!("../assets/fonts/InterDisplay-Medium.otf"),
-    include_bytes!("../assets/fonts/InterDisplay-SemiBold.otf"),
-    include_bytes!("../assets/fonts/InterDisplay-Bold.otf"),
+    include_bytes!("../assets/fonts/AdamInter-Regular.otf"),
+    include_bytes!("../assets/fonts/AdamInter-Medium.otf"),
+    include_bytes!("../assets/fonts/AdamInter-SemiBold.otf"),
+    include_bytes!("../assets/fonts/AdamInter-Bold.otf"),
+    include_bytes!("../assets/fonts/AdamInterDisplay-Regular.otf"),
+    include_bytes!("../assets/fonts/AdamInterDisplay-Medium.otf"),
+    include_bytes!("../assets/fonts/AdamInterDisplay-SemiBold.otf"),
+    include_bytes!("../assets/fonts/AdamInterDisplay-Bold.otf"),
 ];
 
 /// Registers Inter, then SF Pro from a `fonts` folder next to the program or in Adam's config directory (Apple's files are
