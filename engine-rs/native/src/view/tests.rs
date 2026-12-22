@@ -352,3 +352,58 @@ fn the_search_bar_never_overlaps_at_any_width() {
         }
     }
 }
+
+#[gpui::test]
+fn the_library_switcher_changes_what_is_searched(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
+    app.update(cx, |app, cx| {
+        app.query = "kesariya".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // "Your Library" searches the library for what is typed.
+    let lib = cx.debug_bounds("scope-lib").expect("the switcher is drawn when signed in");
+    cx.simulate_click(point(lib.origin.x + lib.size.width / 2., lib.origin.y + lib.size.height / 2.), Default::default());
+    let (scope, source) = app.read_with(cx, |a, _| (a.library_scope, a.source.clone()));
+    assert!(scope);
+    assert_eq!(source, Source::LibrarySearch("kesariya".into()));
+    // "Apple Music" goes back to the catalogue. (The switcher is on the Landing page only while it is the source; open
+    // it again, as the web keeps the toggle on the results page.)
+    app.update(cx, |app, cx| {
+        app.source = Source::Landing;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let cat = cx.debug_bounds("scope-cat").expect("the other half is drawn");
+    cx.simulate_click(point(cat.origin.x + cat.size.width / 2., cat.origin.y + cat.size.height / 2.), Default::default());
+    let (scope, source) = app.read_with(cx, |a, _| (a.library_scope, a.source.clone()));
+    assert!(!scope);
+    assert_eq!(source, Source::Search("kesariya".into()));
+}
+
+#[gpui::test]
+fn the_library_switcher_is_hidden_when_signed_out(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, false, "Tester".into(), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("scope-lib").is_none());
+}
+
+#[gpui::test]
+fn the_search_controls_follow_the_results_on_show(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
+    app.update(cx, |app, cx| {
+        // Reached by a link or back: the box and the switch take the page's term and scope.
+        app.open(Source::LibrarySearch("arijit".into()), cx);
+        assert_eq!((app.query.as_str(), app.library_scope), ("arijit", true));
+        app.open(Source::Search("pop".into()), cx);
+        assert_eq!((app.query.as_str(), app.library_scope), ("pop", false));
+        // Typing: a space between two words survives the trimmed term.
+        app.query = "pop mu".into();
+        app.open(Source::Search("pop mu".into()), cx);
+        app.query = "pop ".into();
+        app.open(Source::Search("pop".into()), cx);
+        assert_eq!(app.query, "pop ");
+        app.back(cx);
+        assert_eq!(app.query, "pop mu");
+    });
+}

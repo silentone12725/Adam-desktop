@@ -18,7 +18,7 @@ const LANG: &str = "en-US";
 /// The size a card's picture is fetched at (the display size is 160 px, so this is sharp at 2x).
 
 /// What to show.
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Source {
     Home,
     New,
@@ -65,6 +65,7 @@ impl Source {
                     .unwrap_or("recent"),
             ),
             Some("search") => Source::Search(args[1..].join(" ")),
+            Some("library-search") => Source::LibrarySearch(args[1..].join(" ")),
             _ => Source::Home,
         }
     }
@@ -74,6 +75,7 @@ impl Source {
             self,
             Source::Home
                 | Source::LibraryHome
+                | Source::LibrarySearch(_)
                 | Source::Library(_)
                 | Source::History
                 | Source::Playlist(..)

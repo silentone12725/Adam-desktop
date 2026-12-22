@@ -379,6 +379,7 @@ impl App {
                 .detach();
             }
         }
+        app.sync_search_controls(&source);
         app.fetch(source, cx);
         if signed_in {
             cx.spawn(async move |this, cx| {
@@ -394,8 +395,24 @@ impl App {
     }
 
     /// Opens a page and remembers the one left, for Back.
+    /// The search box and the Apple Music / Your Library switch follow the results on show, however they were reached
+    /// (typing, the switcher, back, or a link).
+    fn sync_search_controls(&mut self, source: &Source) {
+        match source {
+            Source::Search(t) | Source::LibrarySearch(t) => {
+                // Not while typing: the box keeps the space typed between two words.
+                if self.query.trim() != t.as_str() {
+                    self.query = t.clone();
+                }
+                self.library_scope = matches!(source, Source::LibrarySearch(_));
+            }
+            _ => {}
+        }
+    }
+
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
         self.live = false;
+        self.sync_search_controls(&source);
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
             self.trail.push(from);
@@ -406,6 +423,7 @@ impl App {
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.trail.pop() {
             self.live = false;
+            self.sync_search_controls(&prev);
             self.fetch(prev, cx);
         }
     }
@@ -1528,6 +1546,7 @@ impl App {
         let part = |id: &'static str, label: &'static str, on: bool, library: bool, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .debug_selector(|| id.to_owned())
                 .px(px(10.))
                 .h(px(28.))
                 .flex()
