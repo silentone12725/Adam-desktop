@@ -1996,7 +1996,7 @@ impl App {
                 };
                 (n.name.clone(), sub, n.art.clone(), frac)
             }
-            None => (crate::i18n::tr("Not playing"), String::new(), None, 0.),
+            None => (String::new(), String::new(), None, 0.),
         };
         let cover = div()
             .size(px(24.))
@@ -2045,6 +2045,7 @@ impl App {
                         };
                         let name = div()
                             .text_size(px(11.))
+                            .min_h(px(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(tok(LABEL))
                             .truncate()
