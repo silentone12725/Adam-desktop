@@ -488,3 +488,29 @@ fn the_dropdown_picks_with_keys_and_clicks(cx: &mut TestAppContext) {
     app.update(cx, |app, cx| app.pick_hint(2, cx));
     assert_eq!(app.read_with(cx, |a, _| a.source.clone()), Source::Artist("1".into()));
 }
+
+/// Every tile on New and Radio opens something, every "see all" resolves, and one tile of each kind loads.
+#[test]
+#[ignore = "asks Apple"]
+fn new_and_radio_elements_open() {
+    use crate::{load, view::opens};
+    for src in [Source::New, Source::Radio] {
+        let page = load::load(&src, 0).expect("page").page;
+        let mut seen = std::collections::HashSet::new();
+        for s in &page.sections {
+            if s.has_more {
+                let r = load::load(&Source::Room(s.id.clone(), String::new()), 0)
+                    .unwrap_or_else(|e| panic!("see all {:?}: {e}", s.title));
+                assert!(!r.page.sections.is_empty(), "empty room {:?}", s.title);
+            }
+            for i in &s.items {
+                let t = opens(i).unwrap_or_else(|| panic!("{:?} {} opens nothing", i.kind, i.name));
+                // live stations only show the station itself; everything else is loaded once per kind
+                if seen.insert(i.kind.clone()) {
+                    let l = load::load(&t, 0).unwrap_or_else(|e| panic!("{} {}: {e}", i.kind, i.name));
+                    println!("{:?} {} -> {} sections", i.kind, i.name, l.page.sections.len());
+                }
+            }
+        }
+    }
+}

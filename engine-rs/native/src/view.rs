@@ -2034,6 +2034,13 @@ fn song_row(loaded: &Loaded, n: usize, item: &Item) -> Div {
         )
 }
 
+/// The album id in a song's web link (`.../album/<name>/<albumId>?i=<songId>`).
+fn album_of_url(url: &str) -> Option<String> {
+    let (path, _) = url.split_once('?').unwrap_or((url, ""));
+    let id = path.rsplit('/').next()?;
+    (path.contains("/album/") && !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| id.to_owned())
+}
+
 /// What a tile opens, where there is a page for it.
 fn opens(item: &Item) -> Option<Source> {
     match item.kind.as_str() {
@@ -2048,16 +2055,24 @@ fn opens(item: &Item) -> Option<Source> {
         "artists" => Some(Source::Artist(item.id.clone())),
         "library-artists" => item.catalog_id.clone().map(Source::Artist),
         // A song opens the album it is on.
-        "songs" | "library-songs" => item.catalog_id.clone().map(Source::Album),
+        "songs" | "library-songs" => item
+            .catalog_id
+            .clone()
+            .or_else(|| album_of_url(item.url.as_deref()?))
+            .map(Source::Album),
         "stations" => Some(Source::Station(item.id.clone(), item.name.clone())),
         // These have no page of their own here: open what the name finds.
-        "apple-curators" | "curators" | "music-videos" | "library-music-videos" => {
+        "apple-curators" | "curators" | "music-videos" | "library-music-videos" | "uploaded-videos" => {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
         }
         // A hero card on the New page links to the page of what it features.
         "editorial-elements" => {
             let url = item.url.as_deref()?;
             let id = url.rsplit('/').next()?.split('?').next()?.to_owned();
+            // A legacy store room has no API: what its badge names is the closest thing to open.
+            if url.contains("viewMultiRoom") {
+                return item.badge.clone().map(|b| Source::Search(b.to_lowercase()));
+            }
             if url.contains("/playlist/") && id.starts_with("pl.") {
                 Some(Source::Playlist(id, item.name.clone()))
             } else if url.contains("/album/") && id.bytes().all(|b| b.is_ascii_digit()) {

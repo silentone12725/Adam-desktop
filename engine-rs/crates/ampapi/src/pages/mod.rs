@@ -524,6 +524,8 @@ pub fn browse_page(title: &str, body: &Value) -> Page {
             items,
         );
         s.display = Some(code.to_owned());
+        // The shelf's own element is a room whose contents are the full list.
+        s.has_more = matches!(code, "326" | "327") && s.title.is_some() && s.id.bytes().all(|b| b.is_ascii_digit());
         sections.push(s);
     }
     Page::new("new", title, sections)
