@@ -180,7 +180,6 @@ static MV: std::sync::Mutex<Option<adam_server::mvplay::Mv>> = std::sync::Mutex:
 /// Starts a music video: the sound plays like a song (clock, pause, resume, seek and volume work as for one) and the picture is
 /// decoded in software (FFmpeg, found as `$ADAM_FFMPEG` or `ffmpeg`) into frames that [`mv_frame`] hands out. `max_height` is
 /// the tallest picture decoded (0: 720).
-#[allow(dead_code)] // the music-video page calls it
 pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str, max_height: i32) -> Result<MvInfo> {
     ensure()?;
     mv_stop();
@@ -259,6 +258,35 @@ pub fn seek(pos_ms: i64) -> bool {
         Some(&json!({ "posMs": pos_ms, "sessionId": id })),
     )
     .is_ok()
+}
+
+/// How the track now playing reaches the speakers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Quality {
+    /// ALAC, bit-perfect to the device (not AAC, a radio station or a video's sound).
+    pub lossless: bool,
+    pub rate: u32,
+    pub bits: u32,
+    pub channels: u32,
+    /// Opened exclusively (no mixer or resampler between the player and the card).
+    pub exclusive: bool,
+    pub device: String,
+}
+
+pub fn quality() -> Option<Quality> {
+    let v: Value = serde_json::from_str(&call("GET", "/api/v1/audio/output", None).ok()?).ok()?;
+    if !v["active"].as_bool().unwrap_or(false) {
+        return None;
+    }
+    let n = &v["negotiated"];
+    Some(Quality {
+        lossless: v["lossless"].as_bool().unwrap_or(false),
+        rate: n["rate"].as_u64().unwrap_or(0) as u32,
+        bits: n["bits"].as_u64().unwrap_or(0) as u32,
+        channels: n["channels"].as_u64().unwrap_or(0) as u32,
+        exclusive: n["exclusive"].as_bool().unwrap_or(false),
+        device: n["device"].as_str().unwrap_or_default().to_owned(),
+    })
 }
 
 /// Where the player is: position and length in ms, and whether it is playing.

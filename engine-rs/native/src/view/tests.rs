@@ -622,3 +622,19 @@ fn the_player_reports_a_song_once_and_forgets_it_when_it_stops(cx: &mut TestAppC
         assert!(app.social.is_none());
     });
 }
+
+#[test]
+fn the_lossless_tooltip_names_the_tier_depth_and_rate_like_the_web_app() {
+    use crate::engine::Quality;
+    let q = |rate, bits| Quality {
+        lossless: true,
+        rate,
+        bits,
+        ..Quality::default()
+    };
+    let t = super::figma::quality_text;
+    assert_eq!(t(&q(44_100, 16)), ("Lossless".into(), "44.1 kHz ALAC".into()));
+    assert_eq!(t(&q(48_000, 24)), ("Lossless".into(), "24-bit 48 kHz ALAC".into()));
+    assert_eq!(t(&q(96_000, 24)), ("Hi-Res Lossless".into(), "24-bit 96 kHz ALAC".into()));
+    assert_eq!(t(&q(192_000, 24)), ("Hi-Res Lossless".into(), "24-bit 192 kHz ALAC".into()));
+}

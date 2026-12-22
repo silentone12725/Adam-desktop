@@ -30,7 +30,7 @@ pub trait SinkFactory: Send + Sync {
     fn name(&self) -> &'static str;
     /// A fresh sink. `pipewire`: the user allowed the sink to ask PipeWire to free a busy card for this session.
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String>;
-    /// A sink on the system's shared output, for lossy audio (AAC, radio, video sound): it mixes with other programs and
+    /// A sink for lossy audio: the exclusive device when it takes the stream, else the shared output (AAC, radio, video sound): it mixes with other programs and
     /// needs no bit-perfect path. A layer with no such mode gives its ordinary sink.
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
         self.make(false)
@@ -68,7 +68,7 @@ impl SinkFactory for AlsaFactory {
     }
 
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
-        adam_sink_alsa::AlsaSink::system_shared().map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
+        adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device: None }, false).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 }
 
@@ -113,6 +113,8 @@ struct Inner {
     ended: bool,
     fallback_reason: Option<String>,
     dsp_bypassed: bool,
+    /// The track is lossless (the exclusive path); false for AAC, radio and video sound.
+    lossless: bool,
     /// A session the direct path failed on: its next load goes to libvlc.
     bypass_session: Option<String>,
 }
@@ -373,6 +375,7 @@ impl Direct {
         {
             let mut g = self.lock();
             g.owner = Some(session_id.to_owned());
+            g.lossless = !shared;
             g.rate = rate;
             g.length_ms = length_ms;
             g.fallback_reason = None;
@@ -466,7 +469,12 @@ impl Direct {
     /// The body of `GET /api/v1/audio/output`.
     pub fn status(&self) -> Value {
         let g = self.lock();
-        let (active, reason, dsp) = (g.owner.is_some(), g.fallback_reason.clone(), g.dsp_bypassed);
+        let (active, reason, dsp, lossless) = (
+            g.owner.is_some(),
+            g.fallback_reason.clone(),
+            g.dsp_bypassed,
+            g.lossless,
+        );
         let player = g.player.clone();
         drop(g);
         let st = player.as_ref().map(|p| p.status());
@@ -475,6 +483,7 @@ impl Direct {
             "supported": self.supported(),
             "enabled": self.enabled(),
             "active": active,
+            "lossless": active && lossless,
             "backend": self.factory.as_ref().map(|f| f.name()),
             "negotiated": negotiated.as_ref().map(|n| json!({
                 "rate": n.rate, "channels": n.channels, "bits": n.valid_bits, "container": format!("{:?}", n.container),
@@ -783,6 +792,7 @@ mod tests {
         wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
         let status = d.status();
         assert_eq!(status["active"], json!(true));
+        assert_eq!(status["lossless"], json!(true), "the exclusive path is the lossless one");
         assert_eq!(
             (
                 status["negotiated"]["rate"].as_u64(),

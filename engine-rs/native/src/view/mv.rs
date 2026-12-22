@@ -38,6 +38,14 @@ pub(super) struct MvState {
     seen: u64,
     /// The picture's left edge and width on screen (design px), for pointer maths.
     rect: (f32, f32),
+    /// The whole video plays through the engine (sound and picture) instead of the preview clip.
+    full: bool,
+    /// The length of what plays: the video's, or the preview's.
+    duration: i64,
+    /// The newest picture from the engine, its position, and the pictures it replaced (dropped on the next draw).
+    full_img: Option<std::sync::Arc<RenderImage>>,
+    full_pts: i64,
+    full_retired: Vec<std::sync::Arc<RenderImage>>,
 }
 
 impl MvState {
@@ -47,11 +55,11 @@ impl MvState {
         } else {
             self.base_ms
         };
-        p.clamp(0, PREVIEW_MS)
+        p.clamp(0, self.duration)
     }
 
     fn set_pos(&mut self, ms: i64) {
-        self.base_ms = ms.clamp(0, PREVIEW_MS);
+        self.base_ms = ms.clamp(0, self.duration);
         self.base_at = Instant::now();
     }
 }
@@ -76,9 +84,94 @@ impl App {
             song: None,
             seen: 0,
             rect: (0., 0.),
+            full: false,
+            duration: PREVIEW_MS,
+            full_img: None,
+            full_pts: -1,
+            full_retired: Vec::new(),
         });
         cx.notify();
         let Some(item) = item else { return };
+        let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
+        // Signed in: the whole video plays through the engine. Without a session, or if the engine cannot open it (no
+        // licence for this video, no ffmpeg), the preview clip and the song's sound play as before.
+        if let Some((dev, user)) = crate::load::tokens() {
+            cx.spawn(async move |this, cx| {
+                let started = cx
+                    .background_executor()
+                    .spawn({
+                        let id = id.clone();
+                        async move { crate::engine::mv_start(&id, &crate::load::storefront(), &dev, &user, 720) }
+                    })
+                    .await;
+                let _ = this.update(cx, |app, cx| match started {
+                    Ok(started) => app.mv_go_full(&id, started.duration_ms, cx),
+                    Err(_) => app.mv_preview_sound(item, isrc, cx),
+                });
+            })
+            .detach();
+        } else {
+            self.mv_preview_sound(item, isrc, cx);
+        }
+        self.mv_ticker(cx);
+    }
+
+    /// The video is playing in the engine: follow its clock and take its pictures.
+    fn mv_go_full(&mut self, id: &str, duration_ms: i64, cx: &mut Context<Self>) {
+        let Some(mv) = self.mv.as_mut().filter(|m| m.info.id == id) else {
+            // The page was closed meanwhile.
+            cx.background_executor().spawn(async { crate::engine::mv_stop() }).detach();
+            return;
+        };
+        mv.full = true;
+        mv.video = None;
+        mv.playing = true;
+        mv.duration = if duration_ms > 0 { duration_ms } else { mv.info.duration_ms.max(1) };
+        mv.set_pos(0);
+        let id = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            loop {
+                let (frame, clock) = cx
+                    .background_executor()
+                    .spawn(async { (crate::engine::mv_frame(), crate::engine::clock()) })
+                    .await;
+                let alive = this.update(cx, |app, cx| {
+                    let Some(mv) = app.mv.as_mut().filter(|m| m.full && m.info.id == id) else {
+                        return false;
+                    };
+                    if let Some(c) = clock {
+                        if (c.pos_ms - mv.pos()).abs() > 400 || c.playing != mv.playing {
+                            mv.base_ms = c.pos_ms.clamp(0, mv.duration);
+                            mv.base_at = Instant::now();
+                        }
+                        mv.playing = c.playing && !c.ended;
+                    }
+                    if let Some(f) = frame.filter(|f| f.pts_ms != mv.full_pts) {
+                        let bgra = f.bgra.as_ref().clone();
+                        if let Some(pic) = image::RgbaImage::from_raw(f.width, f.height, bgra) {
+                            let new = std::sync::Arc::new(RenderImage::new(vec![image::Frame::new(pic)]));
+                            if let Some(old) = mv.full_img.replace(new) {
+                                if mv.full_retired.len() < 8 {
+                                    mv.full_retired.push(old);
+                                }
+                            }
+                            mv.full_pts = f.pts_ms;
+                            cx.notify();
+                        }
+                    }
+                    true
+                });
+                if !matches!(alive, Ok(true)) {
+                    return;
+                }
+                cx.background_executor().timer(Duration::from_millis(30)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// The preview clip's sound: the catalog song with the video's ISRC, played by the engine as a song.
+    fn mv_preview_sound(&mut self, item: adam_ampapi::pages::Item, isrc: String, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let song = cx
                 .background_executor()
@@ -103,8 +196,11 @@ impl App {
             });
         })
         .detach();
-        // One ticker follows the player: the engine's clock sets the picture's position, a finished clip stops, and
-        // the controls fade when the pointer rests.
+    }
+
+    /// One ticker follows the player: the engine's clock sets the picture's position, a finished clip stops, and the
+    /// controls fade when the pointer rests.
+    fn mv_ticker(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
@@ -118,8 +214,10 @@ impl App {
     }
 
     pub(super) fn close_mv(&mut self, cx: &mut Context<Self>) {
-        if self.mv.take().is_some() {
-            if self.now.as_ref().is_some_and(|n| n.playing) {
+        if let Some(mv) = self.mv.take() {
+            if mv.full {
+                cx.background_executor().spawn(async { crate::engine::mv_stop() }).detach();
+            } else if self.now.as_ref().is_some_and(|n| n.playing) {
                 self.toggle_play(cx);
             }
             cx.notify();
@@ -144,9 +242,10 @@ impl App {
             mv.playing = playing;
         }
         let pos = mv.pos();
-        if mv.playing && pos >= PREVIEW_MS {
+        if mv.playing && pos >= mv.duration {
             mv.playing = false;
-            mv.set_pos(PREVIEW_MS);
+            let end = mv.duration;
+            mv.set_pos(end);
         }
         if let Some(v) = &mv.video {
             v.set(pos, mv.playing);
@@ -165,7 +264,48 @@ impl App {
 
     fn mv_toggle(&mut self, cx: &mut Context<Self>) {
         let Some(mv) = self.mv.as_mut() else { return };
-        if !mv.playing && mv.pos() >= PREVIEW_MS {
+        if mv.full {
+            let at_end = !mv.playing && mv.pos() >= mv.duration;
+            let id = mv.info.id.clone();
+            if at_end {
+                // The video ended and the engine's session with it: start it again.
+                if let Some((dev, user)) = crate::load::tokens() {
+                    mv.full = false;
+                    cx.spawn(async move |this, cx| {
+                        let started = cx
+                            .background_executor()
+                            .spawn({
+                                let id = id.clone();
+                                async move { crate::engine::mv_start(&id, &crate::load::storefront(), &dev, &user, 720) }
+                            })
+                            .await;
+                        let _ = this.update(cx, |app, cx| {
+                            if let Ok(s) = started {
+                                app.mv_go_full(&id, s.duration_ms, cx);
+                            }
+                        });
+                    })
+                    .detach();
+                }
+            } else {
+                let pause = mv.playing;
+                mv.base_ms = mv.pos();
+                mv.base_at = Instant::now();
+                mv.playing = !pause;
+                cx.background_executor()
+                    .spawn(async move {
+                        if pause {
+                            crate::engine::pause();
+                        } else {
+                            crate::engine::resume();
+                        }
+                    })
+                    .detach();
+            }
+            cx.notify();
+            return;
+        }
+        if !mv.playing && mv.pos() >= mv.duration {
             mv.set_pos(0);
             if mv.song.is_some() {
                 self.seek_to(0, cx);
@@ -191,7 +331,9 @@ impl App {
         let Some(mv) = self.mv.as_mut() else { return };
         mv.set_pos(ms);
         let (at, engine) = (mv.pos(), mv.song.is_some());
-        if engine {
+        if mv.full {
+            cx.background_executor().spawn(async move { crate::engine::seek(at) }).detach();
+        } else if engine {
             self.seek_to(at, cx);
         }
         cx.notify();
@@ -206,7 +348,8 @@ impl App {
             Some(Drag::Scrub) => {
                 let (a, b) = (left + 65., left + w - 70.);
                 let f = ((x - a) / (b - a).max(1.)).clamp(0., 1.);
-                self.mv_seek((f * PREVIEW_MS as f32) as i64, cx);
+                let d = self.mv.as_ref().map_or(PREVIEW_MS, |m| m.duration);
+                self.mv_seek((f * d as f32) as i64, cx);
             }
             Some(Drag::Volume) => {
                 let f = ((x - (left + 30.)) / 60.).clamp(0., 1.);
@@ -242,25 +385,31 @@ impl App {
         };
         let volume = if self.muted { 0 } else { self.volume };
         let mv = self.mv.as_mut()?;
+        for old in std::mem::take(&mut mv.full_retired) {
+            let _ = window.drop_image(old);
+        }
         // The 16:9 picture, as wide as the window allows, centred.
         let w = vw_all.min(vh_all * 16. / 9.).floor();
         let h = (w * 9. / 16.).floor();
         let left = ((vw_all - w) / 2.).floor();
         let top = ((vh_all - h) / 2.).floor();
         mv.rect = (left, w);
-        let frame = mv.video.as_ref().and_then(|v| {
-            v.want(w * s * k, h * s * k);
-            for old in v.take_retired() {
-                let _ = window.drop_image(old);
-            }
-            v.frame()
+        let frame = mv.full_img.clone().or_else(|| {
+            mv.video.as_ref().and_then(|v| {
+                v.want(w * s * k, h * s * k);
+                for old in v.take_retired() {
+                    let _ = window.drop_image(old);
+                }
+                v.frame()
+            })
         });
         let shown = std::env::var_os("ADAM_MV_OPEN").is_some_and(|v| v == "hold")
             || !mv.playing
             || mv.moved_at.elapsed() < IDLE
             || mv.drag.is_some();
         let pos = mv.pos();
-        let frac = pos as f32 / PREVIEW_MS as f32;
+        let duration = mv.duration;
+        let frac = pos as f32 / duration.max(1) as f32;
         let playing = mv.playing;
         let title = format!("{} \u{b7} {}", mv.info.name, mv.info.artist);
         let pic = div()
@@ -382,7 +531,7 @@ impl App {
                     .pt(px(4.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(white(0.8))
-                    .child(format!("-{}", clock_text(PREVIEW_MS - pos))),
+                    .child(format!("-{}", clock_text(duration - pos))),
             )
             // the buttons row
             .child(

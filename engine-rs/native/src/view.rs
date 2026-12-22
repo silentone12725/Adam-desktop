@@ -144,6 +144,9 @@ pub struct App {
     lyric_moving: bool,
     /// The pointer is over the player bar's song area (it then shows the times).
     bar_hover: bool,
+    /// How the track now playing reaches the speakers, for the lossless badge and its tooltip.
+    quality: Option<crate::engine::Quality>,
+    quality_hover: bool,
     /// The MPRIS service (None in tests, and when there is no session bus).
     mpris: Option<crate::mpris::Mpris>,
     /// Where the progress bar was last laid out, for seeking.
@@ -394,6 +397,8 @@ impl App {
             lyric_cur: usize::MAX,
             lyric_moving: false,
             bar_hover: false,
+            quality: None,
+            quality_hover: false,
             mpris: None,
             bar: Default::default(),
             loved: Default::default(),
@@ -1448,6 +1453,7 @@ impl App {
             State::Ready(l) => art(l, item, false),
             _ => None,
         };
+        self.quality = None;
         self.now = Some(Now {
             id: item.id.clone(),
             name: item.name.clone(),
@@ -1524,12 +1530,16 @@ impl App {
             }
             loop {
                 cx.background_executor().timer(Duration::from_millis(500)).await;
-                let clock = cx.background_executor().spawn(async { crate::engine::clock() }).await;
+                let (clock, quality) = cx
+                    .background_executor()
+                    .spawn(async { (crate::engine::clock(), crate::engine::quality()) })
+                    .await;
                 let alive = this
                     .update(cx, |app, cx| {
                         if app.play_gen != gen_id {
                             return false;
                         }
+                        app.quality = quality;
                         if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
                             n.sync_to(c.pos_ms, c.playing);
                             if c.len_ms > 0 {

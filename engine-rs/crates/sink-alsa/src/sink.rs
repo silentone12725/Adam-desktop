@@ -85,6 +85,9 @@ pub struct AlsaSink {
     device: String,
     /// A shared device (`default`, PipeWire or PulseAudio through ALSA) for audio that needs no bit-perfect path.
     shared: bool,
+    /// Lossy mode: try the exclusive device first, and this shared device when the exclusive one cannot take the stream.
+    lossy_fallback: Option<String>,
+    primary: String,
     open: Option<Open>,
     events_tx: Sender<DeviceEvent>,
     events_rx: Option<Receiver<DeviceEvent>>,
@@ -97,11 +100,14 @@ impl AlsaSink {
     /// A sink over the given device layer, for tests and for a caller that has its own.
     pub fn with_parts(cfg: AlsaConfig, opener: Box<dyn PcmOpener>, release: Box<dyn Release>) -> AlsaSink {
         let (events_tx, events_rx) = channel();
+        let device = cfg.device.unwrap_or_else(default_device);
         AlsaSink {
             opener,
             release,
-            device: cfg.device.unwrap_or_else(default_device),
+            primary: device.clone(),
+            device,
             shared: false,
+            lossy_fallback: None,
             open: None,
             events_tx,
             events_rx: Some(events_rx),
@@ -135,6 +141,19 @@ impl AlsaSink {
             Box::new(NoRelease),
         );
         s.shared = true;
+        Ok(s)
+    }
+
+    /// A sink for lossy audio (AAC, radio, video sound): it opens the exclusive device like lossless does when the device
+    /// takes the stream as it is, and falls back to the shared output (see [`system_shared`](Self::system_shared)) when the
+    /// card is busy or refuses the rate or channels. `ADAM_AAC_EXCLUSIVE=0` skips the exclusive attempt.
+    pub fn system_lossy(cfg: AlsaConfig, release_pipewire: bool) -> Result<AlsaSink, String> {
+        let shared = Self::system_shared()?;
+        let mut s = Self::system(cfg, release_pipewire)?;
+        if std::env::var("ADAM_AAC_EXCLUSIVE").is_ok_and(|v| v == "0") {
+            return Ok(shared);
+        }
+        s.lossy_fallback = Some(shared.device.clone());
         Ok(s)
     }
 
@@ -201,8 +220,9 @@ impl AlsaSink {
     }
 }
 
-impl AudioOutputSink for AlsaSink {
-    fn open(&mut self, want: StreamFormat) -> Result<Negotiated, SinkError> {
+impl AlsaSink {
+    /// Opens the configured device (exclusive or shared) for `want`.
+    fn open_device(&mut self, want: StreamFormat) -> Result<Negotiated, SinkError> {
         if !self.shared && !self.device.starts_with("hw:") {
             // `plughw`, `default`, `pulse`, `dmix` can resample, convert or mix: exactly what this backend exists to avoid.
             return Err(SinkError::Io(std::io::Error::new(
@@ -245,6 +265,25 @@ impl AudioOutputSink for AlsaSink {
             }
         }
         Err(map_open_errno(last))
+    }
+}
+
+impl AudioOutputSink for AlsaSink {
+    fn open(&mut self, want: StreamFormat) -> Result<Negotiated, SinkError> {
+        let Some(fallback) = self.lossy_fallback.clone() else {
+            return self.open_device(want);
+        };
+        // Lossy mode: the exclusive device first, the shared output when it cannot take the stream.
+        self.shared = false;
+        self.device = self.primary.clone();
+        match self.open_device(want) {
+            Ok(n) => Ok(n),
+            Err(_) => {
+                self.shared = true;
+                self.device = fallback;
+                self.open_device(want)
+            }
+        }
     }
 
     fn write(&mut self, frames: &[i32]) -> Result<usize, SinkError> {
@@ -462,6 +501,41 @@ mod tests {
             .filter(|l| l.starts_with("open"))
             .cloned()
             .collect()
+    }
+
+    fn lossy(script: &Script) -> AlsaSink {
+        let mut s = sink(script, &FakeRelease::default());
+        s.lossy_fallback = Some("default".into());
+        s
+    }
+
+    #[test]
+    fn lossy_audio_takes_the_exclusive_device_when_it_is_free() {
+        let s = Script {
+            accept: vec![AlsaFormat::S16Le],
+            ..Script::default()
+        };
+        let mut sink = lossy(&s);
+        let n = sink.open(want(48_000, 2, 16)).unwrap();
+        assert!(n.exclusive);
+        assert_eq!(opens(&s.log), ["open hw:2,0 S16Le 48000"]);
+    }
+
+    #[test]
+    fn lossy_audio_falls_back_to_the_shared_output_when_the_card_is_busy_and_tries_exclusive_again_next_time() {
+        let s = Script {
+            accept: vec![AlsaFormat::S16Le],
+            busy_opens: Arc::new(Mutex::new(1)),
+            ..Script::default()
+        };
+        let mut sink = lossy(&s);
+        let n = sink.open(want(48_000, 2, 16)).unwrap();
+        assert!(!n.exclusive);
+        assert_eq!(n.backend, SHARED_BACKEND);
+        assert_eq!(opens(&s.log), ["open hw:2,0 S16Le 48000", "open default S16Le 48000"]);
+        // The card is free now: the next open is exclusive again.
+        let n = sink.open(want(48_000, 2, 16)).unwrap();
+        assert!(n.exclusive);
     }
 
     #[test]
