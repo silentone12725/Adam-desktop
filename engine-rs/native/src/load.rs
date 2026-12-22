@@ -942,6 +942,28 @@ pub fn account_name() -> String {
         .unwrap_or_else(|| "Account".into())
 }
 
+/// The next songs Apple queues for a station (the page loads the first ten; this asks again when they run out).
+pub fn station_more(id: &str) -> Result<Vec<adam_ampapi::pages::Item>> {
+    anyhow::ensure!(
+        id.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+        "bad station id"
+    );
+    let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
+    let next = post_json(
+        &dev,
+        &user,
+        &format!("/v1/me/stations/next-tracks/{id}?limit=10&l={}", lang()),
+    )?;
+    let page = pages::playlist_page(&serde_json::json!({ "data": [] }), &next);
+    Ok(page
+        .sections
+        .into_iter()
+        .flat_map(|s| s.items)
+        .filter(|i| i.kind.contains("song"))
+        .collect())
+}
+
 /// The country code of the listener's storefront, for the engine's playback requests.
 pub fn storefront() -> String {
     session()
@@ -1280,6 +1302,15 @@ fn radio_page(body: &Value) -> Page {
 #[cfg(test)]
 mod radio_tests {
     use super::*;
+
+    /// A station can be asked again for songs (the queue is refilled this way before it runs out).
+    #[test]
+    #[ignore = "asks Apple"]
+    fn station_more_gives_songs() {
+        let more = station_more("ra.1439925456").expect("next songs");
+        assert!(!more.is_empty() && more.iter().all(|i| i.kind.contains("song")));
+        println!("{:?}", more.iter().map(|i| i.name.clone()).collect::<Vec<_>>());
+    }
 
     /// The Radio page lists real stations, and each live station opens with tracks queued for it.
     #[test]

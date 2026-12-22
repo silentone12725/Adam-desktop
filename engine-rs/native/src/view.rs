@@ -71,6 +71,9 @@ pub struct App {
     /// The live player of Home's page-wide banner, and the frame count last drawn.
     banner: Option<crate::banner::Banner>,
     banner_seen: u64,
+    /// The station the queue came from: its songs are endless, so the queue is refilled before it runs out.
+    station: Option<String>,
+    station_fetching: bool,
     live_seen: u64,
     /// The window's device-pixel ratio, as of the last draw.
     win_scale: f32,
@@ -339,6 +342,8 @@ impl App {
             ticking: false,
             banner: None,
             banner_seen: 0,
+            station: None,
+            station_fetching: false,
             live_seen: 0,
             win_scale: 1.,
             rows: Default::default(),
@@ -990,6 +995,10 @@ impl App {
     fn fill_queue(&mut self, item: &Item) {
         self.queue = vec![item.clone()];
         self.queue_pos = 0;
+        self.station = match &self.source {
+            Source::Station(id, _) if item.kind.contains("song") => Some(id.clone()),
+            _ => None,
+        };
         if !item.kind.contains("song") {
             return;
         }
@@ -1020,6 +1029,14 @@ impl App {
         if n == 0 {
             return;
         }
+        // A station never ends: ask Apple for more songs when few are left, and wait for them at the very end.
+        if delta > 0 && self.station.is_some() && self.queue_pos + 3 >= n {
+            let at_end = self.queue_pos + 1 >= n;
+            self.station_refill(at_end, cx);
+            if at_end {
+                return;
+            }
+        }
         let next = if self.shuffle && n > 1 {
             let t = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1042,6 +1059,41 @@ impl App {
         self.queue_pos = next;
         let item = self.queue[next].clone();
         self.start_track(&item, cx);
+    }
+
+    /// Appends the station's next songs to the queue; with `then_play`, goes on to the next song once they arrive.
+    fn station_refill(&mut self, then_play: bool, cx: &mut Context<Self>) {
+        let Some(id) = self.station.clone() else { return };
+        if self.station_fetching {
+            return;
+        }
+        self.station_fetching = true;
+        cx.spawn(async move |this, cx| {
+            let more = cx
+                .background_executor()
+                .spawn({
+                    let id = id.clone();
+                    async move { load::station_more(&id) }
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.station_fetching = false;
+                if app.station.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                if let Ok(items) = more {
+                    for i in items {
+                        if !app.queue.iter().any(|q| q.id == i.id) {
+                            app.queue.push(i);
+                        }
+                    }
+                }
+                if then_play {
+                    app.skip(1, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The player as the desktop sees it (MPRIS).
