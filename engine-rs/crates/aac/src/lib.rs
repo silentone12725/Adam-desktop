@@ -7,8 +7,10 @@
 //! Output is 16-bit: the decoder's floats are rounded to 16 bits and placed MSB-aligned in an `i32`.
 
 use std::fmt;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 
 use adam_alac::Trim;
 use adam_mp4::{Box as Mp4Box, Moof, TFHD_BASE_DATA_OFFSET_PRESENT};
@@ -108,14 +110,110 @@ pub struct AacStream<R> {
     origin: Option<u64>,
     next: usize,
     ended: bool,
-    decoder: symphonia_codec_aac::AacDecoder,
+    /// The in-process decoder (AAC-LC); `None` when the stream goes through ffmpeg ([`Ext`]).
+    decoder: Option<symphonia_codec_aac::AacDecoder>,
+    /// The stream's profile, for the ADTS headers of the ffmpeg path.
+    asc: Asc,
+    ext: Option<Ext>,
+    /// The ffmpeg that decodes when the stream needs it.
+    ffmpeg_bin: std::ffi::OsString,
     /// Media frame below which output is dropped (a seek target), 0 otherwise.
     lo: u64,
     scratch: Vec<f32>,
 }
 
+/// What an `AudioSpecificConfig` says, for any object type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Asc {
+    /// The audio object type of the core (2 is LC); for SBR/PS signalled explicitly, the type inside.
+    pub object: u8,
+    /// The core's sampling rate (half the output rate for SBR).
+    pub rate: u32,
+    /// The core's channel configuration (1 mono ... 6, 7 = eight channels, 0 = in-band).
+    pub channel_config: u8,
+    /// Spectral band replication is signalled in the config (object type 5 or 29).
+    pub sbr: bool,
+    /// Parametric stereo is signalled (object type 29): a mono core plays as stereo.
+    pub ps: bool,
+    /// The output rate the config gives for SBR.
+    pub ext_rate: Option<u32>,
+}
+
+impl Asc {
+    /// Output channels: parametric stereo turns a mono core into two.
+    pub fn channels(&self) -> Result<u16, AacError> {
+        if self.ps {
+            return Ok(2);
+        }
+        match self.channel_config {
+            c @ 1..=6 => Ok(u16::from(c)),
+            7 => Ok(8),
+            c => Err(AacError::NotAac(format!("channel configuration {c}"))),
+        }
+    }
+}
+
+/// An AAC stream decoded by an `ffmpeg` child (HE-AAC and anything else the in-process decoder refuses): ADTS-wrapped packets
+/// go in, 16-bit PCM comes out, a thread drains the output so neither pipe can fill and stall the other.
+struct Ext {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    rx: Receiver<Vec<u8>>,
+    left: Vec<u8>,
+    /// The media frame the next output frame is at.
+    pos: u64,
+    /// No more packets will be fed.
+    fed_all: bool,
+}
+
+impl Drop for Ext {
+    fn drop(&mut self) {
+        self.stdin = None;
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The ffmpeg to run: `$ADAM_FFMPEG`, else `ffmpeg` on the path.
+fn ffmpeg_path() -> std::ffi::OsString {
+    std::env::var_os("ADAM_FFMPEG")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "ffmpeg".into())
+}
+
+/// The seven-byte ADTS header for a raw AAC packet: `object` is the audio object type (2 is LC; the profile field holds one
+/// less), `rate_index` the core's sampling index, `channel_config` the core's channel configuration.
+pub fn adts_header(object: u8, rate_index: u8, channel_config: u8, payload: usize) -> [u8; 7] {
+    let len = payload + 7;
+    let profile = object.saturating_sub(1) & 3;
+    [
+        0xff,
+        0xf1, // MPEG-4, layer 0, no CRC
+        (profile << 6) | ((rate_index & 0xf) << 2) | ((channel_config >> 2) & 1),
+        ((channel_config & 3) << 6) | ((len >> 11) & 3) as u8,
+        ((len >> 3) & 0xff) as u8,(((len & 7) << 5) as u8) | 0x1f,
+        0xfc,
+    ]
+}
+
+/// The index of the packet to start decoding at for a seek to `target`: the one holding it, a little earlier for the codec's
+/// overlap. `None` when the index does not reach the target yet.
+pub fn seek_index(starts_and_frames: &[(u64, u32)], target: u64) -> usize {
+    let j = starts_and_frames.partition_point(|(s, f)| s + u64::from(*f) <= target);
+    j.saturating_sub(PREROLL_PACKETS)
+}
+
 impl<R: Read + Seek> AacStream<R> {
-    pub fn open(mut src: R) -> Result<Self, AacError> {
+    pub fn open(src: R) -> Result<Self, AacError> {
+        Self::open_with(src, false)
+    }
+
+    /// Opens a stream that is decoded by ffmpeg even when it is plain LC (tests and diagnostics).
+    pub fn open_external(src: R) -> Result<Self, AacError> {
+        Self::open_with(src, true)
+    }
+
+    fn open_with(mut src: R, force_ext: bool) -> Result<Self, AacError> {
         let mut pos = 0u64;
         let (moov_bytes, after) = loop {
             let Some((name, size)) = read_head(&mut src, pos)? else {
@@ -168,8 +266,12 @@ impl<R: Read + Seek> AacStream<R> {
             }
             let config =
                 find_asc(&moov_bytes).ok_or_else(|| AacError::Malformed("no esds with a decoder config".into()))?;
-            let (rate_asc, channels) = parse_asc(&config)?;
-            let sample_rate = if timescale >= 8000 { timescale } else { rate_asc };
+            let asc = parse_asc_any(&config)?;
+            let channels = asc.channels()?;
+            let sample_rate = if timescale >= 8000 { timescale } else { asc.ext_rate.unwrap_or(asc.rate) };
+            // HE-AAC (explicit, or implicit: the container runs at twice the core's rate) and the object types other than LC
+            // are decoded by ffmpeg; plain LC stays in process.
+            let external = force_ext || asc.object != 2 || asc.sbr || timescale >= 2 * asc.rate;
             let trim = trak
                 .children
                 .iter()
@@ -189,13 +291,19 @@ impl<R: Read + Seek> AacStream<R> {
                     size: t.default_sample_size,
                 })
                 .unwrap_or_default();
-            let mut params = AudioCodecParameters::new();
-            params
-                .for_codec(CODEC_ID_AAC)
-                .with_sample_rate(sample_rate)
-                .with_extra_data(config.clone().into_boxed_slice());
-            let decoder = symphonia_codec_aac::AacDecoder::try_new(&params, &AudioDecoderOptions::default())
-                .map_err(|e| AacError::NotAac(e.to_string()))?;
+            let decoder = if external {
+                None
+            } else {
+                let mut params = AudioCodecParameters::new();
+                params
+                    .for_codec(CODEC_ID_AAC)
+                    .with_sample_rate(sample_rate)
+                    .with_extra_data(config.clone().into_boxed_slice());
+                Some(
+                    symphonia_codec_aac::AacDecoder::try_new(&params, &AudioDecoderOptions::default())
+                        .map_err(|e| AacError::NotAac(e.to_string()))?,
+                )
+            };
             return Ok(AacStream {
                 src,
                 info: AacInfo {
@@ -213,6 +321,9 @@ impl<R: Read + Seek> AacStream<R> {
                 next: 0,
                 ended: false,
                 decoder,
+                asc,
+                ext: None,
+                ffmpeg_bin: ffmpeg_path(),
                 lo: 0,
                 scratch: Vec::new(),
             });
@@ -291,7 +402,9 @@ impl<R: Read + Seek> AacStream<R> {
         let mut data = vec![0u8; loc.size as usize];
         self.src.read_exact(&mut data)?;
         let channels = usize::from(self.info.channels);
-        let dec = &mut self.decoder;
+        let Some(dec) = self.decoder.as_mut() else {
+            return Err(AacError::Decode("no in-process decoder".into()));
+        };
         let scratch = &mut self.scratch;
         let r = catch_unwind(AssertUnwindSafe(|| {
             let pkt = PacketRef::new(0, Timestamp::ZERO, Duration::ZERO, &data);
@@ -318,6 +431,140 @@ impl<R: Read + Seek> AacStream<R> {
     }
 }
 
+impl<R: Read + Seek> AacStream<R> {
+    /// Starts ffmpeg for the stream at packet `self.next`.
+    fn start_ext(&mut self) -> Result<(), AacError> {
+        let first = self.packet(self.next)?;
+        let pos = first.map_or(0, |l| l.start);
+        let mut child = Command::new(&self.ffmpeg_bin)
+            .args(["-v", "error", "-nostdin", "-f", "aac", "-i", "pipe:0", "-f", "s16le", "-ac"])
+            .arg(self.info.channels.to_string())
+            .arg("-ar")
+            .arg(self.info.sample_rate.to_string())
+            .arg("pipe:1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| {
+                AacError::NotAac(format!(
+                    "this stream (HE-AAC or another profile) needs ffmpeg to decode, which could not be started: {e} (set ADAM_FFMPEG)"
+                ))
+            })?;
+        let stdin = child.stdin.take();
+        let mut out = child.stdout.take().ok_or_else(|| AacError::Decode("no ffmpeg output".into()))?;
+        let (tx, rx) = channel();
+        std::thread::Builder::new()
+            .name("adam-aac-ffmpeg".into())
+            .spawn(move || {
+                let mut b = vec![0u8; 16 * 1024];
+                while let Ok(n) = out.read(&mut b) {
+                    if n == 0 || tx.send(b[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            })
+            .map_err(AacError::Io)?;
+        self.ext = Some(Ext {
+            child,
+            stdin,
+            rx,
+            left: Vec::new(),
+            pos,
+            fed_all: false,
+        });
+        Ok(())
+    }
+
+    /// Feeds the next packet to ffmpeg; `false` when there are no more (its input is then closed).
+    fn feed_ext(&mut self) -> Result<bool, AacError> {
+        let trim = self.info.trim;
+        let loc = match self.packet(self.next)? {
+            Some(l) if !trim.is_past(l.start) => l,
+            _ => {
+                if let Some(e) = self.ext.as_mut() {
+                    e.stdin = None;
+                    e.fed_all = true;
+                }
+                return Ok(false);
+            }
+        };
+        self.next += 1;
+        self.src.seek(SeekFrom::Start(loc.offset))?;
+        let mut data = vec![0u8; loc.size as usize];
+        self.src.read_exact(&mut data)?;
+        let rate_index = RATES.iter().position(|r| *r == self.asc.rate).unwrap_or(4) as u8;
+        let mut framed = adts_header(self.asc.object, rate_index, self.asc.channel_config, data.len()).to_vec();
+        framed.extend_from_slice(&data);
+        if let Some(e) = self.ext.as_mut() {
+            if let Some(w) = e.stdin.as_mut() {
+                if w.write_all(&framed).is_err() {
+                    // ffmpeg went away: what it already made is still read, then the stream ends.
+                    e.stdin = None;
+                    e.fed_all = true;
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    fn read_block_ext(&mut self, out: &mut Vec<i32>) -> Result<Option<(u64, usize)>, AacError> {
+        if self.ended {
+            return Ok(None);
+        }
+        if self.ext.is_none() {
+            self.start_ext()?;
+        }
+        let trim = self.info.trim;
+        let channels = usize::from(self.info.channels);
+        let frame_bytes = channels * 2;
+        loop {
+            let e = self.ext.as_mut().expect("started");
+            if e.left.len() >= frame_bytes {
+                let n = (e.left.len() / frame_bytes).min(4096);
+                let start = e.pos;
+                let bytes: Vec<u8> = e.left.drain(..n * frame_bytes).collect();
+                e.pos += n as u64;
+                let keep = trim.keep(start, n, self.lo);
+                if keep.is_empty() {
+                    continue;
+                }
+                out.extend(
+                    bytes[keep.start * frame_bytes..keep.end * frame_bytes]
+                        .chunks_exact(2)
+                        .map(|b| i32::from(i16::from_le_bytes([b[0], b[1]])) << 16),
+                );
+                return Ok(Some((start + keep.start as u64 - trim.start, keep.len())));
+            }
+            match e.rx.try_recv() {
+                Ok(c) => {
+                    e.left.extend_from_slice(&c);
+                    continue;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.ended = true;
+                    return Ok(None);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+            if !e.fed_all {
+                self.feed_ext()?;
+            }
+            let e = self.ext.as_mut().expect("started");
+            // Waiting for output: a little while after feeding, as long as it takes once everything is in.
+            let wait = if e.fed_all { std::time::Duration::from_secs(10) } else { std::time::Duration::from_millis(3) };
+            match e.rx.recv_timeout(wait) {
+                Ok(c) => e.left.extend_from_slice(&c),
+                Err(RecvTimeoutError::Timeout) if !e.fed_all => {}
+                Err(_) => {
+                    self.ended = true;
+                    return Ok(None);
+                }
+            }
+        }
+    }
+}
+
 /// Rounds a float sample to 16 bits and places it MSB-aligned.
 fn to_i32(s: f32) -> i32 {
     let v = (s * 32768.0).round().clamp(-32768.0, 32767.0) as i32;
@@ -335,6 +582,9 @@ impl<R: Read + Seek + Send> PcmSource for AacStream<R> {
     }
 
     fn read_block(&mut self, out: &mut Vec<i32>) -> Result<Option<(u64, usize)>, SourceError> {
+        if self.decoder.is_none() {
+            return Ok(self.read_block_ext(out)?);
+        }
         let trim = self.info.trim;
         let channels = usize::from(self.info.channels);
         loop {
@@ -370,7 +620,10 @@ impl<R: Read + Seek + Send> PcmSource for AacStream<R> {
         let trim = self.info.trim;
         let target = trim.start.saturating_add(frame);
         self.ended = false;
-        self.decoder.reset();
+        if let Some(d) = self.decoder.as_mut() {
+            d.reset();
+        }
+        self.ext = None;
         if trim.end.is_some_and(|e| target >= e) {
             self.ended = true;
             return Ok(());
@@ -389,10 +642,8 @@ impl<R: Read + Seek + Send> PcmSource for AacStream<R> {
                 return Ok(());
             }
         }
-        let j = self
-            .packets
-            .partition_point(|p| p.start + u64::from(p.frames) <= target);
-        self.next = j.saturating_sub(PREROLL_PACKETS);
+        let spans: Vec<(u64, u32)> = self.packets.iter().map(|p| (p.start, p.frames)).collect();
+        self.next = seek_index(&spans, target);
         self.lo = target;
         Ok(())
     }
@@ -588,7 +839,62 @@ const RATES: [u32; 13] = [
     96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350,
 ];
 
-/// `(sample rate, channels)` from an `AudioSpecificConfig`.
+fn read_bits(bits: &[u8], at: &mut usize, n: usize) -> Option<u32> {
+    let mut v = 0u32;
+    for _ in 0..n {
+        let byte = *bits.get(*at / 8)?;
+        v = (v << 1) | u32::from((byte >> (7 - *at % 8)) & 1);
+        *at += 1;
+    }
+    Some(v)
+}
+
+fn read_rate(bits: &[u8], at: &mut usize) -> Option<u32> {
+    let idx = read_bits(bits, at, 4)?;
+    if idx == 15 {
+        return read_bits(bits, at, 24);
+    }
+    RATES.get(idx as usize).copied()
+}
+
+/// Reads an `AudioSpecificConfig` of any object type: AAC-LC, SBR (5) and parametric stereo (29) signalled explicitly, and
+/// the others by their type. Implicit SBR is not in the config; the container's rate shows it.
+pub fn parse_asc_any(asc: &[u8]) -> Result<Asc, AacError> {
+    let short = || AacError::Malformed("AudioSpecificConfig is too short".into());
+    if asc.len() < 2 {
+        return Err(AacError::Malformed(
+            "AudioSpecificConfig is shorter than two bytes".into(),
+        ));
+    }
+    let mut at = 0;
+    let mut object = read_bits(asc, &mut at, 5).ok_or_else(short)?;
+    if object == 31 {
+        object = 32 + read_bits(asc, &mut at, 6).ok_or_else(short)?;
+    }
+    let rate = read_rate(asc, &mut at).ok_or_else(|| AacError::Malformed("sampling index out of range".into()))?;
+    let channel_config = read_bits(asc, &mut at, 4).ok_or_else(short)? as u8;
+    let (mut sbr, mut ps, mut ext_rate) = (false, false, None);
+    if object == 5 || object == 29 {
+        sbr = true;
+        ps = object == 29;
+        ext_rate = Some(read_rate(asc, &mut at).ok_or_else(|| AacError::Malformed("extension sampling index out of range".into()))?);
+        object = read_bits(asc, &mut at, 5).ok_or_else(short)?;
+        if object == 31 {
+            object = 32 + read_bits(asc, &mut at, 6).ok_or_else(short)?;
+        }
+    }
+    Ok(Asc {
+        object: object as u8,
+        rate,
+        channel_config,
+        sbr,
+        ps,
+        ext_rate,
+    })
+}
+
+/// `(sample rate, channels)` from an `AudioSpecificConfig` that is AAC-LC.
+#[cfg(test)]
 fn parse_asc(asc: &[u8]) -> Result<(u32, u16), AacError> {
     if asc.len() < 2 {
         return Err(AacError::Malformed(
