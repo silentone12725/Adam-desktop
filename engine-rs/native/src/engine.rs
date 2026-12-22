@@ -1,83 +1,117 @@
-//! The playback side: the Go engine plays the track (ALAC through its own libvlc) and this client drives it over
-//! the loopback API, exactly as the Electron player does (`POST /playback`, then `POST /vlc/load`).
+//! The playback side. The engine runs inside this process (`adam-server`, the Rust engine): ALAC and AAC are decoded by
+//! the Rust players and written to the sound card through ALSA, with no Go engine and no libvlc. This module drives it
+//! through the engine's own request pipeline (`ApiServer::call`), the same routes and bodies Electron uses over the loopback.
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
 
+use adam_server::assemble::{ApiServer, ServerConfig};
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
-const BASE: &str = "https://127.0.0.1:20025";
+/// The port of the engine's loopback listener (the session lock and the page guard want one); `ADAM_NATIVE_PORT`
+/// changes it. It is not 20025, which Electron's engine keeps.
+const DEFAULT_PORT: u16 = 20027;
 
-/// One request to the engine; the certificate is self-signed for the loopback, so it is not checked.
+static SERVER: OnceLock<std::result::Result<Arc<ApiServer>, String>> = OnceLock::new();
+
+/// One request to the engine, answered in this process.
 fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
     // Tests must never reach a real engine (they would change the volume and position of whatever is playing).
     if cfg!(test) {
         bail!("no engine in tests: {method} {path}");
     }
-    let mut c = Command::new("curl");
-    c.args(["-sk", "-m", "30", "-X", method, "-w", "\n%{http_code}"]);
-    if let Some(b) = body {
-        c.args(["-H", "Content-Type: application/json", "--data", &b.to_string()]);
+    let srv = server()?;
+    let bytes = body.map(|b| b.to_string().into_bytes());
+    let (code, out) = srv.call(method, path, bytes.as_deref());
+    let text = String::from_utf8_lossy(&out).into_owned();
+    if !(200..300).contains(&code) {
+        bail!("engine {path}: HTTP {code} {}", text.trim());
     }
-    c.arg(format!("{BASE}{path}"));
-    let out = c.stderr(Stdio::null()).output()?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, "0"));
-    if !code.starts_with('2') {
-        bail!("engine {path}: HTTP {code} {}", body.trim());
-    }
-    Ok(body.to_owned())
+    Ok(text)
 }
 
-fn up() -> bool {
-    call("GET", "/api/v1/status", None).is_ok()
-}
-
-/// The engine binary of a checkout (`electron/dist/resources/engine`), or `$ADAM_ENGINE`.
-fn binary() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("ADAM_ENGINE") {
-        return Some(PathBuf::from(p));
-    }
+/// The directory that holds `libdrm_client.so` (and the `hybris-linker` next to it): `$ADAM_DRM_DIR`, the binary's own
+/// directory, then a checkout's `electron/dist/resources` and `drm`.
+fn drm_dir() -> Option<PathBuf> {
+    let lib = if cfg!(windows) { "libdrm_client.dll" } else { "libdrm_client.so" };
+    let mut dirs = vec![std::env::var_os("ADAM_DRM_DIR").map(PathBuf::from)];
     let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
-    starts
-        .into_iter()
-        .flatten()
-        .flat_map(|s| {
-            s.ancestors()
-                .map(|a| a.join("electron/dist/resources/engine"))
-                .collect::<Vec<_>>()
-        })
-        .find(|p| p.is_file())
-}
-
-/// Makes sure an engine answers on the loopback port, starting the checkout's one when none does.
-pub fn ensure() -> Result<()> {
-    if up() {
-        return Ok(());
-    }
-    let bin = binary().ok_or_else(|| anyhow!("no engine is running and none was found (set ADAM_ENGINE)"))?;
-    let child = Command::new(&bin)
-        .args(["--api", "20025"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .env("ADAM_EXIT_ON_STDIN_EOF", "1")
-        .spawn()?;
-    // The engine stops itself when its stdin closes, i.e. when this client exits.
-    std::mem::forget(child);
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(90) {
-        if up() {
-            return Ok(());
+    for s in starts.into_iter().flatten() {
+        dirs.push(s.parent().map(PathBuf::from));
+        for a in s.ancestors() {
+            dirs.push(Some(a.join("electron/dist/resources")));
+            dirs.push(Some(a.join("drm")));
         }
-        std::thread::sleep(Duration::from_millis(500));
     }
-    bail!("the engine did not start")
+    dirs.into_iter().flatten().find(|d| d.join(lib).is_file())
 }
 
-/// Opens `asset_id` (a catalog song id) for lossless playback and starts it.
+/// The engine of this process, started on first use. `ADAM_NATIVE_NO_DRM=1` starts it without the DRM layer (AAC and
+/// music videos only, and it never takes the Apple session's lock, so it can run beside another engine).
+fn server() -> Result<&'static Arc<ApiServer>> {
+    SERVER
+        .get_or_init(|| start_server().map_err(|e| e.to_string()))
+        .as_ref()
+        .map_err(|e| anyhow!("{e}"))
+}
+
+fn start_server() -> Result<Arc<ApiServer>> {
+    let cfg = adam_server::assemble::load_config(&adam_appdir::config().join("engine-data"))
+        .unwrap_or_else(|_| adam_core::config::ConfigSet::defaults());
+    let no_drm = std::env::var("ADAM_NATIVE_NO_DRM").as_deref() == Ok("1");
+    let drm_base_dir = std::env::var("ADAM_DRM_FILES")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .or_else(|| Some(cfg.drm_base_dir.clone()).filter(|d| !d.is_empty()))
+        .unwrap_or_else(|| adam_appdir::config().join("drm/files").to_string_lossy().into_owned());
+    let drm_binary_path = if no_drm {
+        // Nothing to load from here: the engine reports "DRM backend unavailable" and runs without it.
+        std::env::temp_dir().join("adam-native-no-drm").to_string_lossy().into_owned()
+    } else {
+        drm_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    adam_streams::aacstream::cache::warm_cache();
+    let port = std::env::var("ADAM_NATIVE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(DEFAULT_PORT);
+    let srv = ApiServer::new(
+        port,
+        &ServerConfig {
+            drm_binary_path,
+            drm_base_dir,
+            export_floor_kbps: cfg.export_throttle_floor_kbps,
+            alac_max: cfg.alac_max,
+            get_m3u8_from_device: cfg.get_m3u8_from_device,
+            get_m3u8_all: cfg.get_m3u8_mode == "all",
+        },
+    );
+    srv.start().map_err(|e| anyhow!("the engine did not start: {e}"))?;
+    // The direct player decodes ALAC and AAC and writes them to the device: libvlc is never used.
+    if !srv.engine.direct.supported() {
+        bail!("this platform has no audio output layer");
+    }
+    srv.engine.direct.set_enabled(true);
+    Ok(Arc::new(srv))
+}
+
+/// Starts the engine when it is not running yet (the first sign-in or play does it anyway).
+pub fn ensure() -> Result<()> {
+    if cfg!(test) {
+        bail!("no engine in tests");
+    }
+    server().map(|_| ())
+}
+
+/// Stops playback and the engine (the sound card is released, the Apple session's lock is let go). Called on exit.
+pub fn shutdown() {
+    if let Some(Ok(srv)) = SERVER.get() {
+        srv.stop();
+    }
+}
+
+/// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
@@ -102,12 +136,31 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         "/api/v1/vlc/load",
         Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
     )?;
-    // Back up to full volume once the new track is loaded (the player keeps the last level it was given).
-    // The engine applies the level it last held once the media is up, so it is set again a moment later.
-    for wait in [0, 800] {
-        std::thread::sleep(Duration::from_millis(wait));
-        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    // The player keeps the last level it was given: back up to full once the new track is loaded.
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    Ok(())
+}
+
+/// Starts a live station (Apple Music 1 and the other live stations; `station_hash` is the id the station page carries,
+/// empty for a station without one). The audio is the station's Widevine AAC stream, decoded in this process.
+#[allow(dead_code)] // the radio page calls it once the UI starts stations from here
+pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str) -> Result<()> {
+    ensure()?;
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    if let Ok(mut cur) = SESSION.lock() {
+        *cur = format!("radio:{station_id}");
     }
+    call(
+        "POST",
+        "/api/v1/radio/play",
+        Some(&json!({
+            "stationId": station_id,
+            "stationHash": station_hash,
+            "token": token,
+            "mediaUserToken": user_token,
+        })),
+    )?;
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
     Ok(())
 }
 

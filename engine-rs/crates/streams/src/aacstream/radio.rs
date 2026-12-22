@@ -245,19 +245,62 @@ struct State {
     read: u64,
     done: bool,
     err: Option<String>,
+    /// Keep every byte and never hold the writer back (a finite download that is played and sought in).
+    retain_all: bool,
 }
 
-struct Live {
+/// A growing byte buffer with one writer and any number of readers: what a live stream, or a download that a player
+/// reads while it arrives, is held in. See [`LiveReader`].
+pub struct LiveBuffer {
     st: Mutex<State>,
     cv: Condvar,
 }
 
-impl Live {
+impl LiveBuffer {
+    /// An empty buffer. `retain_all` keeps everything written (a finite stream a player seeks in); otherwise the bytes far
+    /// behind the reader are let go and the writer waits when the reader falls far behind (a live stream).
+    pub fn new(retain_all: bool) -> Arc<LiveBuffer> {
+        Arc::new(LiveBuffer {
+            st: Mutex::new(State {
+                retain_all,
+                ..State::default()
+            }),
+            cv: Condvar::new(),
+        })
+    }
+
+    /// The writing side; `ctx` ends a wait for room.
+    pub fn writer(self: &Arc<Self>, ctx: Context) -> LiveWriter {
+        LiveWriter {
+            live: self.clone(),
+            ctx,
+        }
+    }
+
+    pub fn reader(self: &Arc<Self>) -> LiveReader {
+        LiveReader {
+            live: self.clone(),
+            pos: 0,
+        }
+    }
+
+    /// Why the buffer ended, when it ended with a failure.
+    pub fn error(&self) -> Option<String> {
+        self.lock().err.clone()
+    }
+
+    /// How many bytes were written so far.
+    pub fn written(&self) -> u64 {
+        let g = self.lock();
+        g.base + g.data.len() as u64
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn finish(&self, err: Option<String>) {
+    /// Ends the data: readers see the end (or `err`) once they have read what was written. A later call changes nothing.
+    pub fn finish(&self, err: Option<String>) {
         let mut g = self.lock();
         if !g.done {
             g.err = err;
@@ -268,16 +311,17 @@ impl Live {
 }
 
 /// The producer's side: what the decryptor writes.
-struct Sink {
-    live: Arc<Live>,
+pub struct LiveWriter {
+    live: Arc<LiveBuffer>,
     ctx: Context,
 }
 
-impl Write for Sink {
+impl Write for LiveWriter {
     fn write(&mut self, p: &[u8]) -> io::Result<usize> {
         let mut g = self.live.lock();
         // A reader that is far behind (a paused station) holds the producer back; stopping ends the wait.
-        while !g.done
+        while !g.retain_all
+            && !g.done
             && self.ctx.err().is_none()
             && g.data.len() > MAX_AHEAD
             && g.base + (g.data.len() as u64) > g.read + MAX_AHEAD as u64
@@ -301,14 +345,14 @@ impl Write for Sink {
 
 /// A live station as a byte stream of decrypted fMP4. Dropping it stops the fetching.
 pub struct RadioStream {
-    live: Arc<Live>,
+    live: Arc<LiveBuffer>,
     cancel: Canceller,
 }
 
 /// A reader over a [`RadioStream`]: blocks until the bytes arrive, seeks within what is still held (everything from a few
 /// MiB behind the furthest read), and reads `Ok(0)` once the stream has ended or been aborted.
 pub struct LiveReader {
-    live: Arc<Live>,
+    live: Arc<LiveBuffer>,
     pos: u64,
 }
 
@@ -327,10 +371,7 @@ impl RadioStream {
         if assets.playlist_url.is_empty() || assets.key_server_url.is_empty() {
             bail!("radio assets: no stream for {station_id}");
         }
-        let live = Arc::new(Live {
-            st: Mutex::new(State::default()),
-            cv: Condvar::new(),
-        });
+        let live = LiveBuffer::new(false);
         let (l, c) = (live.clone(), ctx.clone());
         let (token, mut_) = (token.to_owned(), mut_.to_owned());
         std::thread::Builder::new().name("adam-radio".into()).spawn(move || {
@@ -346,15 +387,12 @@ impl RadioStream {
     }
 
     pub fn reader(&self) -> LiveReader {
-        LiveReader {
-            live: self.live.clone(),
-            pos: 0,
-        }
+        self.live.reader()
     }
 
     /// Why the stream ended, when it ended with a failure.
     pub fn error(&self) -> Option<String> {
-        self.live.lock().err.clone()
+        self.live.error()
     }
 
     /// Stops the fetching and wakes every reader (they see the end of the data). Safe from any thread, while a read blocks.
@@ -388,7 +426,7 @@ impl Read for LiveReader {
                 g.read = g.read.max(self.pos);
                 // Let go of what is far behind.
                 let drop_to = g.read.saturating_sub(KEEP_BEHIND as u64);
-                if drop_to > g.base + (KEEP_BEHIND as u64) {
+                if !g.retain_all && drop_to > g.base + (KEEP_BEHIND as u64) {
                     let cut = (drop_to - g.base) as usize;
                     g.data.drain(..cut);
                     g.base += cut as u64;
@@ -432,7 +470,7 @@ impl Seek for LiveReader {
 fn run(
     http: &dyn HttpClient,
     ctx: &Context,
-    live: &Arc<Live>,
+    live: &Arc<LiveBuffer>,
     assets: &RadioAssets,
     token: &str,
     mut_: &str,
@@ -446,7 +484,7 @@ fn run(
         .map(|l| resolve(&assets.playlist_url, l))
         .ok_or_else(|| anyhow!("radio: no variant in playlist"))?;
     let (mut next, mut started, mut key, mut key_id, mut wrote_hdr) = (0u64, false, Vec::new(), String::new(), false);
-    let mut out = Sink {
+    let mut out = LiveWriter {
         live: live.clone(),
         ctx: ctx.clone(),
     };
@@ -531,22 +569,16 @@ mod tests {
         assert_eq!(attr("#EXT-X-MAP:XURI=\"a\"", "URI"), None);
     }
 
-    fn live() -> (Arc<Live>, LiveReader) {
-        let l = Arc::new(Live {
-            st: Mutex::new(State::default()),
-            cv: Condvar::new(),
-        });
-        let r = LiveReader {
-            live: l.clone(),
-            pos: 0,
-        };
+    fn live() -> (Arc<LiveBuffer>, LiveReader) {
+        let l = LiveBuffer::new(false);
+        let r = l.reader();
         (l, r)
     }
 
     #[test]
     fn a_reader_blocks_for_bytes_seeks_back_and_sees_the_end() {
         let (l, mut r) = live();
-        let mut w = Sink {
+        let mut w = LiveWriter {
             live: l.clone(),
             ctx: Context::background(),
         };
@@ -568,6 +600,24 @@ mod tests {
     }
 
     #[test]
+    fn a_buffer_that_retains_all_can_be_sought_back_to_the_start() {
+        let l = LiveBuffer::new(true);
+        let mut w = l.writer(Context::background());
+        let mut r = l.reader();
+        let chunk = vec![3u8; 1 << 20];
+        for _ in 0..12 {
+            w.write_all(&chunk).unwrap();
+            let mut sink = vec![0u8; 1 << 20];
+            r.read_exact(&mut sink).unwrap();
+        }
+        assert_eq!(l.written(), 12 << 20);
+        assert_eq!(r.seek(SeekFrom::Start(0)).unwrap(), 0);
+        let mut b = [0u8; 4];
+        r.read_exact(&mut b).unwrap();
+        assert_eq!(b, [3; 4]);
+    }
+
+    #[test]
     fn an_abort_wakes_a_blocked_reader_and_old_bytes_are_let_go() {
         let (l, mut r) = live();
         let l2 = l.clone();
@@ -580,7 +630,7 @@ mod tests {
         t.join().unwrap();
 
         let (l, mut r) = live();
-        let mut w = Sink {
+        let mut w = LiveWriter {
             live: l.clone(),
             ctx: Context::background(),
         };

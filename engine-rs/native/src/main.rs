@@ -40,4 +40,6 @@ fn main() {
         .detach_and_log_err(cx);
         cx.activate(true);
     });
+    // The window is closed: the sound card and the Apple session's lock go back before the process ends.
+    engine::shutdown();
 }
