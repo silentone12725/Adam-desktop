@@ -194,3 +194,12 @@
 193|A motor nem fut
 194|Gyorsítótár méretkorlátja
 195|Lejárat
+196|Csatlakozva mint {}
+197|Engedélyezd az Adamet a böngészőben, majd nyomd meg a Kész gombot
+198|Jelentkezz be, és engedélyezd az Adamet
+199|Csatlakozva
+200|Másold ki a felhasználói tokent, majd nyomd meg a Token beillesztése gombot
+201|Leválasztás
+202|Csatlakozás
+203|Kész
+204|Token beillesztése

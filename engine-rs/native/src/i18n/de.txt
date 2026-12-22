@@ -194,3 +194,12 @@
 193|Die Engine läuft nicht
 194|Limit der Cache-Größe
 195|Ablauf
+196|Verbunden als {}
+197|Erlaube Adam im Browser und drücke dann Fertig
+198|Anmelden und Adam autorisieren
+199|Verbunden
+200|Kopiere dein Benutzer-Token und drücke dann Token einfügen
+201|Trennen
+202|Verbinden
+203|Fertig
+204|Token einfügen

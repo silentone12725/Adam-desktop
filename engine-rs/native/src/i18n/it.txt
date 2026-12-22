@@ -194,3 +194,12 @@
 193|Il motore non è in esecuzione
 194|Limite dimensione cache
 195|Scadenza
+196|Connesso come {}
+197|Autorizza Adam nel browser, poi premi Fine
+198|Accedi e autorizza Adam
+199|Connesso
+200|Copia il tuo token utente, poi premi Incolla token
+201|Disconnetti
+202|Connetti
+203|Fine
+204|Incolla token

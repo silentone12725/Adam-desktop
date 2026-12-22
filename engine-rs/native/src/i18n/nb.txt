@@ -194,3 +194,12 @@
 193|Motoren kjører ikke
 194|Grense for bufferstørrelse
 195|Utløp
+196|Tilkoblet som {}
+197|Godkjenn Adam i nettleseren, og trykk deretter Fullfør
+198|Logg inn og godkjenn Adam
+199|Tilkoblet
+200|Kopier brukertokenet ditt, og trykk deretter Lim inn token
+201|Koble fra
+202|Koble til
+203|Fullfør
+204|Lim inn token

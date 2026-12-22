@@ -1,0 +1,649 @@
+//! What the player tells the outside world: Discord Rich Presence (framed JSON over the `discord-ipc-N` socket) and
+//! scrobbles to Last.fm (signed requests) and ListenBrainz (a user token), as the Electron app does. Nothing here
+//! runs under test.
+//!
+//! The Last.fm application key and secret are the ones the Electron app embeds: a desktop client embeds both, and each
+//! listener authorises separately, so the secret grants no access to anyone's account.
+
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+const DISCORD_CLIENT_ID: &str = "1545304879441121320";
+const LASTFM_ROOT: &str = "https://ws.audioscrobbler.com/2.0/";
+const LASTFM_KEY: &str = "de5f164dcf024dc00e0aab05ba464d17";
+const LASTFM_SECRET: &str = "c03db782a5d29db42da06edcbf76d89a";
+const LB_ROOT: &str = "https://api.listenbrainz.org";
+
+/// The song being played, as the services want it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Track {
+    pub name: String,
+    pub artist: String,
+    pub album: String,
+    pub duration_s: i64,
+    pub art_url: Option<String>,
+    pub url: Option<String>,
+}
+
+// ── Discord ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+enum Cmd {
+    Set(Value),
+    Clear,
+}
+
+fn socket_paths() -> Vec<String> {
+    let mut bases: Vec<String> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .filter(|v| !v.is_empty())
+        .collect();
+    bases.push("/tmp".into());
+    let mut out = Vec::new();
+    for b in &bases {
+        for sub in [
+            "",
+            "snap.discord/",
+            "app/com.discordapp.Discord/",
+            "app/com.discordapp.DiscordCanary/",
+        ] {
+            for i in 0..10 {
+                out.push(format!("{}/{sub}discord-ipc-{i}", b.trim_end_matches('/')));
+            }
+        }
+    }
+    out
+}
+
+fn frame(op: i32, payload: &Value) -> Vec<u8> {
+    let body = payload.to_string().into_bytes();
+    let mut out = Vec::with_capacity(8 + body.len());
+    out.extend_from_slice(&op.to_le_bytes());
+    out.extend_from_slice(&(body.len() as i32).to_le_bytes());
+    out.extend_from_slice(&body);
+    out
+}
+
+/// Reads whole frames off `buf`, returning each payload.
+fn frames(buf: &mut Vec<u8>) -> Vec<Value> {
+    let mut out = Vec::new();
+    while buf.len() >= 8 {
+        let len = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+        if !(0..=(1 << 24)).contains(&len) {
+            buf.clear();
+            break;
+        }
+        let len = len as usize;
+        if buf.len() < 8 + len {
+            break;
+        }
+        if let Ok(v) = serde_json::from_slice::<Value>(&buf[8..8 + len]) {
+            out.push(v);
+        }
+        buf.drain(..8 + len);
+    }
+    out
+}
+
+fn connect() -> Option<UnixStream> {
+    for p in socket_paths() {
+        if let Ok(mut s) = UnixStream::connect(&p) {
+            s.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
+            s.write_all(&frame(0, &json!({ "v": 1, "client_id": DISCORD_CLIENT_ID })))
+                .ok()?;
+            return Some(s);
+        }
+    }
+    None
+}
+
+fn activity_cmd(activity: Option<&Value>) -> Value {
+    json!({
+        "cmd": "SET_ACTIVITY",
+        "args": { "pid": std::process::id(), "activity": activity },
+        "nonce": format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())),
+    })
+}
+
+/// The worker: keeps one connection to Discord, reconnecting every few seconds while something is waiting to be shown.
+fn discord_worker(rx: std::sync::mpsc::Receiver<Cmd>) {
+    let mut sock: Option<UnixStream> = None;
+    let mut ready = false;
+    let mut buf: Vec<u8> = Vec::new();
+    let mut pending: Option<Value> = None;
+    let mut last_try = std::time::Instant::now() - Duration::from_secs(10);
+    loop {
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(Cmd::Set(a)) => {
+                pending = Some(a.clone());
+                if let (Some(s), true) = (sock.as_mut(), ready) {
+                    if s.write_all(&frame(1, &activity_cmd(Some(&a)))).is_err() {
+                        sock = None;
+                        ready = false;
+                    }
+                }
+            }
+            Ok(Cmd::Clear) => {
+                pending = None;
+                if let (Some(s), true) = (sock.as_mut(), ready) {
+                    let _ = s.write_all(&frame(1, &activity_cmd(None)));
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => return,
+        }
+        if sock.is_none() && pending.is_some() && last_try.elapsed() > Duration::from_secs(5) {
+            last_try = std::time::Instant::now();
+            sock = connect();
+            ready = false;
+            buf.clear();
+        }
+        if let Some(s) = sock.as_mut() {
+            let mut chunk = [0u8; 4096];
+            match s.read(&mut chunk) {
+                Ok(0) => {
+                    sock = None;
+                    ready = false;
+                }
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    for m in frames(&mut buf) {
+                        if m["evt"] == "READY" {
+                            ready = true;
+                            if let Some(a) = &pending {
+                                let _ = s.write_all(&frame(1, &activity_cmd(Some(a))));
+                            }
+                        }
+                    }
+                }
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                Err(_) => {
+                    sock = None;
+                    ready = false;
+                }
+            }
+        }
+    }
+}
+
+fn discord_tx() -> Option<&'static Mutex<Sender<Cmd>>> {
+    static TX: OnceLock<Option<Mutex<Sender<Cmd>>>> = OnceLock::new();
+    TX.get_or_init(|| {
+        if cfg!(test) {
+            return None;
+        }
+        let (tx, rx) = channel();
+        std::thread::Builder::new()
+            .name("discord".into())
+            .spawn(move || discord_worker(rx))
+            .ok()?;
+        Some(Mutex::new(tx))
+    })
+    .as_ref()
+}
+
+/// The activity Discord shows for `t`: "Listening to …", with the cover, the time bar while playing, and a button.
+pub fn activity(t: &Track, playing: bool, pos_ms: i64, now_unix: i64) -> Value {
+    let cut = |s: &str| s.chars().take(128).collect::<String>();
+    let mut a = json!({ "type": 2, "details": cut(&t.name) });
+    if !t.artist.is_empty() {
+        a["state"] = json!(cut(&t.artist));
+    }
+    if let Some(art) = &t.art_url {
+        a["assets"] = json!({
+            "large_image": art,
+            "large_text": cut(&t.album),
+            "small_image": if playing { "play" } else { "pause" },
+            "small_text": if playing { "Playing" } else { "Paused" },
+        });
+    }
+    if playing {
+        let start = now_unix - pos_ms / 1000;
+        a["timestamps"] = if t.duration_s > 0 {
+            json!({ "start": start, "end": start + t.duration_s })
+        } else {
+            json!({ "start": start })
+        };
+    }
+    if let Some(u) = t.url.as_deref().filter(|u| u.starts_with("https://music.apple.com/")) {
+        a["buttons"] = json!([{ "label": "Open in Apple Music", "url": u }]);
+    }
+    a
+}
+
+pub fn discord_set(t: &Track, playing: bool, pos_ms: i64) {
+    if let Some(tx) = discord_tx() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(Cmd::Set(activity(t, playing, pos_ms, now)));
+        }
+    }
+}
+
+pub fn discord_clear() {
+    if let Some(tx) = discord_tx() {
+        if let Ok(tx) = tx.lock() {
+            let _ = tx.send(Cmd::Clear);
+        }
+    }
+}
+
+// ── MD5 (Last.fm signs its calls with it) ───────────────────────────────────────────────────────────────────────
+
+pub fn md5_hex(data: &[u8]) -> String {
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
+        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
+        10, 15, 21,
+    ];
+    let k: Vec<u32> = (0..64)
+        .map(|i| ((i as f64 + 1.0).sin().abs() * 4294967296.0) as u32)
+        .collect();
+    let (mut a0, mut b0, mut c0, mut d0) = (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&((data.len() as u64) * 8).to_le_bytes());
+    for chunk in msg.chunks(64) {
+        let m: Vec<u32> = chunk
+            .chunks(4)
+            .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+            .collect();
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let f2 = f.wrapping_add(a).wrapping_add(k[i]).wrapping_add(m[g]);
+            a = d;
+            d = c;
+            c = b;
+            b = b.wrapping_add(f2.rotate_left(S[i]));
+        }
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+    [a0, b0, c0, d0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+// ── Last.fm ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/// `md5(sorted key+value pairs + secret)`, over the params without `format` and `callback`.
+pub fn lastfm_sign(params: &[(&str, String)]) -> String {
+    let mut p: Vec<&(&str, String)> = params
+        .iter()
+        .filter(|(k, _)| *k != "format" && *k != "callback")
+        .collect();
+    p.sort_by(|a, b| a.0.cmp(b.0));
+    let mut s = String::new();
+    for (k, v) in p {
+        s += k;
+        s += v;
+    }
+    s += LASTFM_SECRET;
+    md5_hex(s.as_bytes())
+}
+
+fn lastfm_call(mut params: Vec<(&str, String)>, post: bool) -> Option<Value> {
+    params.push(("api_key", LASTFM_KEY.to_owned()));
+    let sig = lastfm_sign(&params);
+    params.push(("api_sig", sig));
+    params.push(("format", "json".to_owned()));
+    let mut c = std::process::Command::new("curl");
+    c.args(["-s", "-m", "15"]);
+    if post {
+        c.args(["-X", "POST"]);
+        for (k, v) in &params {
+            c.arg("--data-urlencode").arg(format!("{k}={v}"));
+        }
+        c.arg(LASTFM_ROOT);
+    } else {
+        c.arg("-G").arg(LASTFM_ROOT);
+        for (k, v) in &params {
+            c.arg("--data-urlencode").arg(format!("{k}={v}"));
+        }
+    }
+    let out = c.stderr(std::process::Stdio::null()).output().ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+static PENDING_TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn lastfm_user() -> Option<String> {
+    crate::prefs::get_str("lastfm_user").filter(|_| crate::prefs::get_str("lastfm_sk").is_some())
+}
+
+/// Starts the authorisation: asks for a token and opens Last.fm's page for it in the browser.
+pub fn lastfm_begin() -> Result<(), String> {
+    let r = lastfm_call(vec![("method", "auth.getToken".into())], false).ok_or("Last.fm did not answer")?;
+    let token = r["token"]
+        .as_str()
+        .ok_or_else(|| r["message"].as_str().unwrap_or("no token").to_owned())?
+        .to_owned();
+    let url = format!("https://www.last.fm/api/auth/?api_key={LASTFM_KEY}&token={token}");
+    *PENDING_TOKEN.lock().map_err(|e| e.to_string())? = Some(token);
+    std::process::Command::new("xdg-open")
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn lastfm_pending() -> bool {
+    PENDING_TOKEN.lock().is_ok_and(|t| t.is_some())
+}
+
+/// Completes it once the listener approved in the browser; returns the user name.
+pub fn lastfm_finish() -> Result<String, String> {
+    let token = PENDING_TOKEN
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or("start the connection first")?;
+    let r = lastfm_call(vec![("method", "auth.getSession".into()), ("token", token)], false)
+        .ok_or("Last.fm did not answer")?;
+    let key = r["session"]["key"]
+        .as_str()
+        .ok_or_else(|| r["message"].as_str().unwrap_or("not approved yet").to_owned())?;
+    let name = r["session"]["name"].as_str().unwrap_or("").to_owned();
+    crate::prefs::set("lastfm_sk", Value::String(key.to_owned()));
+    crate::prefs::set("lastfm_user", Value::String(name.clone()));
+    *PENDING_TOKEN.lock().map_err(|e| e.to_string())? = None;
+    Ok(name)
+}
+
+pub fn lastfm_disconnect() {
+    crate::prefs::remove("lastfm_sk");
+    crate::prefs::remove("lastfm_user");
+}
+
+fn lastfm_track_params(t: &Track, method: &str, sk: String) -> Vec<(&'static str, String)> {
+    let mut p = vec![
+        ("method", method.to_owned()),
+        ("artist", t.artist.clone()),
+        ("track", t.name.clone()),
+        ("sk", sk),
+    ];
+    if !t.album.is_empty() {
+        p.push(("album", t.album.clone()));
+    }
+    if t.duration_s > 0 {
+        p.push(("duration", t.duration_s.to_string()));
+    }
+    p
+}
+
+// ── ListenBrainz ────────────────────────────────────────────────────────────────────────────────────────────────
+
+fn lb_post(token: &str, body: &Value) {
+    let _ = std::process::Command::new("curl")
+        .args([
+            "-s",
+            "-m",
+            "15",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: application/json",
+            "-H",
+        ])
+        .arg(format!("Authorization: Token {token}"))
+        .arg("--data")
+        .arg(body.to_string())
+        .arg(format!("{LB_ROOT}/1/submit-listens"))
+        .stderr(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .status();
+}
+
+fn lb_meta(t: &Track) -> Value {
+    let mut m = json!({ "artist_name": t.artist, "track_name": t.name });
+    if !t.album.is_empty() {
+        m["release_name"] = json!(t.album);
+    }
+    m
+}
+
+/// Checks a user token and keeps it; returns the user name.
+pub fn lb_connect(token: &str) -> Result<String, String> {
+    let token = token.trim();
+    if token.is_empty() || token.len() > 256 || token.chars().any(char::is_whitespace) {
+        return Err("that is not a token".into());
+    }
+    let out = std::process::Command::new("curl")
+        .args(["-s", "-m", "15", "-H"])
+        .arg(format!("Authorization: Token {token}"))
+        .arg(format!("{LB_ROOT}/1/validate-token"))
+        .stderr(std::process::Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "ListenBrainz did not answer".to_owned())?;
+    if v["valid"].as_bool() != Some(true) {
+        return Err("ListenBrainz does not know that token".into());
+    }
+    let name = v["user_name"].as_str().unwrap_or("").to_owned();
+    crate::prefs::set("lb_token", Value::String(token.to_owned()));
+    crate::prefs::set("lb_user", Value::String(name.clone()));
+    Ok(name)
+}
+
+pub fn lb_disconnect() {
+    crate::prefs::remove("lb_token");
+    crate::prefs::remove("lb_user");
+}
+
+pub fn lb_user() -> Option<String> {
+    crate::prefs::get_str("lb_token").map(|_| crate::prefs::get_str("lb_user").unwrap_or_default())
+}
+
+// ── What the player reports ─────────────────────────────────────────────────────────────────────────────────────
+
+fn background(f: impl FnOnce() + Send + 'static) {
+    if !cfg!(test) {
+        std::thread::spawn(f);
+    }
+}
+
+/// A song started: tell the services that are connected and switched on.
+pub fn now_playing(t: &Track) {
+    let t = t.clone();
+    background(move || {
+        if crate::prefs::get_bool("lastfm_on", true) {
+            if let Some(sk) = crate::prefs::get_str("lastfm_sk") {
+                lastfm_call(lastfm_track_params(&t, "track.updateNowPlaying", sk), true);
+            }
+        }
+        if crate::prefs::get_bool("lb_on", true) {
+            if let Some(tok) = crate::prefs::get_str("lb_token") {
+                lb_post(
+                    &tok,
+                    &json!({ "listen_type": "playing_now", "payload": [{ "track_metadata": lb_meta(&t) }] }),
+                );
+            }
+        }
+    });
+}
+
+/// A song was played far enough to count (`started_unix` is when it began).
+pub fn scrobble(t: &Track, started_unix: i64) {
+    let t = t.clone();
+    background(move || {
+        if crate::prefs::get_bool("lastfm_on", true) {
+            if let Some(sk) = crate::prefs::get_str("lastfm_sk") {
+                let mut p = lastfm_track_params(&t, "track.scrobble", sk);
+                p.push(("timestamp", started_unix.to_string()));
+                lastfm_call(p, true);
+            }
+        }
+        if crate::prefs::get_bool("lb_on", true) {
+            if let Some(tok) = crate::prefs::get_str("lb_token") {
+                lb_post(
+                    &tok,
+                    &json!({ "listen_type": "single", "payload": [{ "listened_at": started_unix, "track_metadata": lb_meta(&t) }] }),
+                );
+            }
+        }
+    });
+}
+
+/// A track counts as played after half of it, or four minutes, and only if it is longer than 30 seconds.
+pub fn counts_as_played(duration_s: i64, played_ms: i64) -> bool {
+    duration_s >= 30 && played_ms >= (duration_s * 500).min(240_000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn md5_known_answers() {
+        assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(md5_hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(
+            md5_hex(b"The quick brown fox jumps over the lazy dog"),
+            "9e107d9d372bb6826bd81d3542a419d6"
+        );
+    }
+
+    #[test]
+    fn lastfm_signature_sorts_and_skips_format() {
+        let p = [
+            ("method", "auth.getToken".to_owned()),
+            ("api_key", "k".to_owned()),
+            ("format", "json".to_owned()),
+        ];
+        let want = md5_hex(format!("api_keykmethodauth.getToken{LASTFM_SECRET}").as_bytes());
+        assert_eq!(lastfm_sign(&p), want);
+    }
+
+    #[test]
+    fn frames_round_trip_and_wait_for_the_rest() {
+        let f = frame(1, &json!({ "evt": "READY" }));
+        let mut buf = f[..f.len() - 3].to_vec();
+        assert!(frames(&mut buf).is_empty());
+        buf.extend_from_slice(&f[f.len() - 3..]);
+        let got = frames(&mut buf);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0]["evt"], "READY");
+        assert!(buf.is_empty());
+    }
+
+    #[test]
+    fn the_activity_lists_the_song_and_runs_a_clock_only_while_playing() {
+        let t = Track {
+            name: "Khat".into(),
+            artist: "Navjot Ahuja".into(),
+            duration_s: 200,
+            url: Some("https://music.apple.com/in/album/x/1".into()),
+            ..Track::default()
+        };
+        let a = activity(&t, true, 30_000, 1_000_000);
+        assert_eq!(a["type"], 2);
+        assert_eq!(a["details"], "Khat");
+        assert_eq!(a["timestamps"]["start"], 999_970);
+        assert_eq!(a["timestamps"]["end"], 1_000_170);
+        assert_eq!(a["buttons"][0]["label"], "Open in Apple Music");
+        assert!(activity(&t, false, 0, 1)["timestamps"].is_null());
+    }
+
+    #[test]
+    fn a_song_counts_after_half_or_four_minutes() {
+        assert!(!counts_as_played(200, 99_000));
+        assert!(counts_as_played(200, 100_000));
+        assert!(!counts_as_played(20, 20_000));
+        assert!(counts_as_played(1200, 240_000));
+        assert!(!counts_as_played(1200, 239_000));
+    }
+}
+
+#[cfg(test)]
+mod network {
+    use super::*;
+
+    /// Last.fm accepts the signed call: proves the key, the secret and the signing together (no account involved).
+    #[test]
+    #[ignore = "asks Last.fm"]
+    fn lastfm_hands_out_a_token_for_a_signed_call() {
+        let r = lastfm_call(vec![("method", "auth.getToken".into())], false).expect("Last.fm answered");
+        assert!(r["token"].as_str().is_some_and(|t| t.len() >= 16), "no token: {r}");
+    }
+
+    /// ListenBrainz rejects a bad token cleanly.
+    #[test]
+    #[ignore = "asks ListenBrainz"]
+    fn listenbrainz_rejects_a_bad_token() {
+        assert!(lb_connect("not-a-real-token-0000").is_err());
+    }
+}
+
+#[cfg(test)]
+mod discord_wire {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+
+    fn read_frame(s: &mut UnixStream) -> (i32, Value) {
+        let mut h = [0u8; 8];
+        s.read_exact(&mut h).unwrap();
+        let op = i32::from_le_bytes([h[0], h[1], h[2], h[3]]);
+        let len = i32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize;
+        let mut body = vec![0u8; len];
+        s.read_exact(&mut body).unwrap();
+        (op, serde_json::from_slice(&body).unwrap())
+    }
+
+    /// Against a stand-in for Discord's socket: handshake with our client id, then READY, then the activity arrives;
+    /// a clear sends a null activity.
+    #[test]
+    fn the_worker_speaks_discords_protocol() {
+        let dir = std::env::temp_dir().join(format!("adam-discord-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: only this test reads XDG_RUNTIME_DIR in this binary.
+        unsafe { std::env::set_var("XDG_RUNTIME_DIR", &dir) };
+        let listener = UnixListener::bind(dir.join("discord-ipc-0")).unwrap();
+        let (tx, rx) = channel();
+        std::thread::spawn(move || discord_worker(rx));
+        let t = Track {
+            name: "Khat".into(),
+            artist: "Navjot Ahuja".into(),
+            duration_s: 200,
+            ..Track::default()
+        };
+        tx.send(Cmd::Set(activity(&t, true, 0, 1000))).unwrap();
+        let (mut conn, _) = listener.accept().unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let (op, hello) = read_frame(&mut conn);
+        assert_eq!((op, hello["client_id"].as_str()), (0, Some(DISCORD_CLIENT_ID)));
+        conn.write_all(&frame(1, &json!({ "cmd": "DISPATCH", "evt": "READY", "data": {} })))
+            .unwrap();
+        let (op, set) = read_frame(&mut conn);
+        assert_eq!(op, 1);
+        assert_eq!(set["cmd"], "SET_ACTIVITY");
+        assert_eq!(set["args"]["activity"]["details"], "Khat");
+        assert_eq!(set["args"]["activity"]["state"], "Navjot Ahuja");
+        tx.send(Cmd::Clear).unwrap();
+        let (_, clear) = read_frame(&mut conn);
+        assert!(clear["args"]["activity"].is_null());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -194,3 +194,12 @@
 193|Motorul nu rulează
 194|Limita dimensiunii cache
 195|Expirare
+196|Conectat ca {}
+197|Aprobă Adam în browser, apoi apasă Terminat
+198|Autentifică-te și autorizează Adam
+199|Conectat
+200|Copiază token-ul de utilizator, apoi apasă Lipește token
+201|Deconectează
+202|Conectează
+203|Terminat
+204|Lipește token

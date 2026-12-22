@@ -194,3 +194,12 @@
 193|Motoren kører ikke
 194|Grænse for cachestørrelse
 195|Udløb
+196|Forbundet som {}
+197|Godkend Adam i din browser, og tryk derefter Afslut
+198|Log ind og godkend Adam
+199|Forbundet
+200|Kopiér dit brugertoken, og tryk derefter Indsæt token
+201|Afbryd
+202|Forbind
+203|Afslut
+204|Indsæt token

@@ -194,3 +194,12 @@
 193|Motorn körs inte
 194|Gräns för cachestorlek
 195|Utgång
+196|Ansluten som {}
+197|Godkänn Adam i webbläsaren och tryck sedan på Klar
+198|Logga in och auktorisera Adam
+199|Ansluten
+200|Kopiera din användartoken och tryck sedan på Klistra in token
+201|Koppla från
+202|Anslut
+203|Klar
+204|Klistra in token

@@ -10,6 +10,7 @@ mod load;
 mod mpris;
 mod prefs;
 mod sf_paths;
+mod social;
 mod theme;
 mod view;
 

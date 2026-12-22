@@ -194,3 +194,12 @@
 193|O motor não está em execução
 194|Limite do tamanho da cache
 195|Validade
+196|Ligado como {}
+197|Aprova o Adam no navegador e prime Concluir
+198|Inicia sessão e autoriza o Adam
+199|Ligado
+200|Copia o teu token de utilizador e prime Colar token
+201|Desligar
+202|Ligar
+203|Concluir
+204|Colar token

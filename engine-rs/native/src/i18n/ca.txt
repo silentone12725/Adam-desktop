@@ -194,3 +194,12 @@
 193|El motor no s'està executant
 194|Límit de la memòria cau
 195|Caducitat
+196|Connectat com a {}
+197|Aprova Adam al navegador i prem Finalitza
+198|Inicia la sessió i autoritza Adam
+199|Connectat
+200|Copia el teu testimoni d'usuari i prem Enganxa el testimoni
+201|Desconnecta
+202|Connecta
+203|Finalitza
+204|Enganxa el testimoni

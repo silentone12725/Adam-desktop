@@ -194,3 +194,12 @@
 193|De engine draait niet
 194|Limiet voor cachegrootte
 195|Verloopt na
+196|Verbonden als {}
+197|Keur Adam goed in de browser en druk op Voltooien
+198|Log in en autoriseer Adam
+199|Verbonden
+200|Kopieer je gebruikerstoken en druk op Token plakken
+201|Verbinding verbreken
+202|Verbinden
+203|Voltooien
+204|Token plakken

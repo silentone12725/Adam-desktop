@@ -194,3 +194,12 @@
 193|Modul neběží
 194|Limit velikosti mezipaměti
 195|Platnost
+196|Připojeno jako {}
+197|Schval Adam v prohlížeči a stiskni Dokončit
+198|Přihlas se a autorizuj Adam
+199|Připojeno
+200|Zkopíruj svůj uživatelský token a stiskni Vložit token
+201|Odpojit
+202|Připojit
+203|Dokončit
+204|Vložit token

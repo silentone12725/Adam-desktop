@@ -194,3 +194,12 @@
 193|Silnik nie działa
 194|Limit rozmiaru pamięci podręcznej
 195|Wygaśnięcie
+196|Połączono jako {}
+197|Zatwierdź Adama w przeglądarce, a następnie naciśnij Zakończ
+198|Zaloguj się i autoryzuj Adama
+199|Połączono
+200|Skopiuj swój token użytkownika, a następnie naciśnij Wklej token
+201|Rozłącz
+202|Połącz
+203|Zakończ
+204|Wklej token
