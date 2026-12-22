@@ -123,3 +123,145 @@ fn a_seek_lands_where_asked_and_the_rest_plays() {
 fn something_that_is_not_aac_is_refused_with_a_reason() {
     assert!(AacStream::open(Cursor::new(b"not an mp4 at all".to_vec())).is_err());
 }
+
+#[test]
+fn he_aac_and_odd_channel_layouts_are_refused_with_a_reason() {
+    // object type 5 (SBR): the reason names it
+    let Err(AacError::NotAac(m)) = parse_asc(&[0x2b, 0x92]) else { panic!("SBR must be refused") };
+    assert!(m.contains("only AAC-LC"), "{m}");
+    // channel configuration 0 (defined in-band) and 15
+    assert!(matches!(parse_asc(&[0x11, 0x80]), Err(AacError::NotAac(_))));
+    // sampling index 14 is outside the table
+    assert!(matches!(parse_asc(&[0x17, 0x10]), Err(AacError::Malformed(_))));
+    // 7 means eight channels
+    assert_eq!(parse_asc(&[0x11, 0xb8]).unwrap(), (48_000, 8));
+}
+
+#[test]
+fn descriptor_lengths_read_one_to_four_bytes_and_stop_at_a_gap() {
+    assert_eq!(varlen(&[0x05]), Some((5, 1)));
+    assert_eq!(varlen(&[0x81, 0x00]), Some((128, 2)));
+    assert_eq!(varlen(&[0x80, 0x80, 0x80, 0x22]), Some((0x22, 4)));
+    assert_eq!(varlen(&[0x80, 0x80, 0x80, 0x80, 0x01]), None, "five bytes is too long");
+    assert_eq!(varlen(&[]), None);
+}
+
+fn all_pcm(s: &mut AacStream<Cursor<Vec<u8>>>) -> Vec<i32> {
+    let mut v = Vec::new();
+    while s.read_block(&mut v).unwrap().is_some() {}
+    v
+}
+
+#[test]
+fn any_object_type_config_is_read() {
+    // LC, 44.1 kHz, stereo
+    let a = parse_asc_any(&[0x12, 0x10]).unwrap();
+    assert_eq!((a.object, a.rate, a.channel_config, a.sbr, a.ps), (2, 44_100, 2, false, false));
+    assert_eq!(a.channels().unwrap(), 2);
+    // HE-AAC v1, explicit: object 5, core 24 kHz (index 6), stereo, extension 48 kHz (index 3), inner object 2
+    // 00101 0110 0010 0011 00010 -> 0x2b 0x11 0x88 (padded)
+    let a = parse_asc_any(&[0x2b, 0x11, 0x88]).unwrap();
+    assert_eq!((a.object, a.rate, a.channel_config), (2, 24_000, 2));
+    assert!(a.sbr && !a.ps);
+    assert_eq!(a.ext_rate, Some(48_000));
+    // HE-AAC v2, explicit: object 29, core 24 kHz, mono (1), extension 48 kHz, inner object 2: parametric stereo
+    // 11101 0110 0001 0011 00010 -> 0xeb 0x09 0x88
+    let a = parse_asc_any(&[0xeb, 0x09, 0x88]).unwrap();
+    assert_eq!((a.object, a.rate, a.channel_config), (2, 24_000, 1));
+    assert!(a.sbr && a.ps);
+    assert_eq!(a.channels().unwrap(), 2, "a mono core plays as stereo");
+    // implicit SBR is an LC config at the core's rate
+    let a = parse_asc_any(&[0x13, 0x10]).unwrap();
+    assert_eq!((a.object, a.rate, a.sbr), (2, 24_000, false));
+    // an escaped sampling rate (index 15) carries 24 bits
+    let a = parse_asc_any(&[0x17, 0x80, 0x17, 0x70, 0x10]).unwrap();
+    assert_eq!(a.rate, 0x002EE0);
+    // too short and out-of-range indexes
+    assert!(parse_asc_any(&[0x12]).is_err());
+    assert!(matches!(parse_asc_any(&[0x17, 0x10]), Err(AacError::Malformed(_))));
+}
+
+#[test]
+fn an_adts_header_carries_profile_rate_channels_and_length() {
+    let h = adts_header(2, 4, 2, 100);
+    // sync, MPEG-4 without CRC, LC (profile 1), 44.1 kHz (4), stereo
+    assert_eq!(h[0], 0xff);
+    assert_eq!(h[1], 0xf1);
+    assert_eq!(h[2], (1 << 6) | (4 << 2));
+    assert_eq!(h[3] >> 6, 2);
+    // 107 bytes with the header
+    let len = (usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5);
+    assert_eq!(len, 107);
+    assert_eq!(h[5] & 0x1f, 0x1f);
+    assert_eq!(h[6], 0xfc);
+    // six channels set the high bit of the channel field
+    assert_eq!(adts_header(2, 3, 6, 1)[2] & 1, 1);
+    // a long packet uses the top length bits
+    let h = adts_header(2, 3, 2, 4000);
+    assert_eq!((usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5), 4007);
+}
+
+#[test]
+fn a_seek_starts_a_little_before_the_packet_that_holds_the_target() {
+    // packets of 1024 frames starting at 0
+    let p: Vec<(u64, u32)> = (0..10).map(|i| (i * 1024, 1024)).collect();
+    assert_eq!(seek_index(&p, 0), 0);
+    assert_eq!(seek_index(&p, 1023), 0);
+    assert_eq!(seek_index(&p, 5 * 1024 + 7), 3, "packet 5 holds it; two earlier for the overlap");
+    assert_eq!(seek_index(&p, 1024), 0, "packet 1 holds it; preroll is clamped at the start");
+}
+
+#[test]
+fn ffmpeg_decoding_matches_the_in_process_decoder_on_a_real_file() {
+    let Some(file) = ffmpeg_aac(2) else { return };
+    let mut a = AacStream::open(Cursor::new(file.clone())).unwrap();
+    let mut b = AacStream::open_external(Cursor::new(file)).unwrap();
+    assert_eq!(a.format().rate, b.format().rate);
+    assert_eq!(a.format().channels, b.format().channels);
+    let (pa, pb) = (all_pcm(&mut a), all_pcm(&mut b));
+    // The same length within a packet's worth, and the same sine: compare the loudness of the middle second.
+    let ch = usize::from(a.info().channels);
+    assert!(
+        (pa.len() as i64 - pb.len() as i64).abs() <= 2048 * ch as i64,
+        "{} vs {} samples",
+        pa.len(),
+        pb.len()
+    );
+    let mid = |v: &[i32]| -> f64 {
+        let s = v.len() / 2;
+        let w = &v[s..s + 4410 * ch];
+        (w.iter().map(|x| (f64::from(*x >> 16)).powi(2)).sum::<f64>() / w.len() as f64).sqrt()
+    };
+    let (ra, rb) = (mid(&pa), mid(&pb));
+    assert!(ra > 1000.0, "not silent: {ra}");
+    assert!((ra - rb).abs() / ra < 0.05, "levels {ra} vs {rb}");
+}
+
+#[test]
+fn an_ffmpeg_decoded_seek_lands_where_asked() {
+    let Some(file) = ffmpeg_aac(3) else { return };
+    let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+    let mut buf = Vec::new();
+    s.read_block(&mut buf).unwrap().unwrap();
+    s.seek(44_100).unwrap();
+    buf.clear();
+    let (start, n) = s.read_block(&mut buf).unwrap().unwrap();
+    assert_eq!(start, 44_100, "the first block after a seek starts at the target");
+    assert!(n > 0);
+    // and the rest plays to the end
+    let mut total = n as u64;
+    while let Some((_, n)) = s.read_block(&mut buf).unwrap() {
+        total += n as u64;
+    }
+    assert!(total > 80_000, "{total}");
+}
+
+#[test]
+fn a_missing_ffmpeg_is_a_clear_error() {
+    let Some(file) = ffmpeg_aac(1) else { return };
+    let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+    s.ffmpeg_bin = "/nonexistent/ffmpeg".into();
+    let r = s.read_block(&mut Vec::new());
+    let msg = r.err().expect("must fail").to_string();
+    assert!(msg.contains("needs ffmpeg"), "{msg}");
+}
