@@ -1029,7 +1029,42 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             }
             block.child(col)
         }
-        SectionKind::Banner | SectionKind::Links => block,
+        SectionKind::Banner => block,
+        SectionKind::Links => {
+            let mut col = div().flex().flex_row().flex_wrap().gap(px(20.)).w_full();
+            let w = ((content_w(app) - 40.) / 3.).floor().max(200.);
+            for (n, i) in s.items.iter().enumerate() {
+                let url = i
+                    .url
+                    .clone()
+                    .filter(|u| u.starts_with("https://music.apple.com/concerts"));
+                let target = opens(i);
+                let pill = div()
+                    .id(("more", index * 100 + n))
+                    .w(px(w))
+                    .h(px(44.))
+                    .px(px(16.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded(px(10.))
+                    .bg(white(0.06))
+                    .cursor_pointer()
+                    .text_size(px(15.))
+                    .text_color(rgb(0xffffff))
+                    .child(crate::i18n::tr(&i.name))
+                    .child(icon("chev", 14., white(0.5)))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(t) = target.clone() {
+                            app.open(t, cx);
+                        } else if let Some(u) = &url {
+                            let _ = std::process::Command::new("xdg-open").arg(u).spawn();
+                        }
+                    }));
+                col = col.child(pill);
+            }
+            block.child(col)
+        }
         SectionKind::Bricks => {
             let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
             let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;

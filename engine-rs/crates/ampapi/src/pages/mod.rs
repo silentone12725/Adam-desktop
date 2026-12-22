@@ -514,6 +514,21 @@ pub fn browse_page(title: &str, body: &Value) -> Page {
                 }
             }
         }
+        // "More to Explore": plain labelled links, no contents.
+        if code == "391" {
+            for l in arr(el, &["attributes", "links"]) {
+                let (Some(label), Some(url)) = (owned(l, &["label"]), owned(l, &["url"])) else {
+                    continue;
+                };
+                items.push(Item {
+                    id: label.clone(),
+                    kind: "links".into(),
+                    name: label,
+                    url: Some(url),
+                    ..Item::default()
+                });
+            }
+        }
         if items.is_empty() {
             continue;
         }

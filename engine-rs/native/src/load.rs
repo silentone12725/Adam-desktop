@@ -1371,3 +1371,22 @@ mod radio_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod more_to_explore_tests {
+    use super::*;
+
+    /// The New page ends with "More to Explore": eight labelled links.
+    #[test]
+    #[ignore = "asks Apple"]
+    fn new_page_has_more_to_explore() {
+        let page = load(&Source::New, 0).expect("new page").page;
+        let s = page
+            .sections
+            .iter()
+            .find(|s| matches!(s.kind, SectionKind::Links))
+            .expect("links section");
+        assert_eq!(s.title.as_deref(), Some("More to Explore"));
+        assert!(s.items.len() >= 6 && s.items.iter().all(|i| i.kind == "links"));
+    }
+}

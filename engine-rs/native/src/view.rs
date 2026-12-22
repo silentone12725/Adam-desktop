@@ -2151,6 +2151,14 @@ fn album_of_url(url: &str) -> Option<String> {
 fn opens(item: &Item) -> Option<Source> {
     match item.kind.as_str() {
         "genres" => Some(Source::Genre(item.id.clone())),
+        // "More to Explore" on the New page.
+        "links" => match item.name.as_str() {
+            "Browse by Genre" => Some(Source::Genres),
+            "Charts" => Some(Source::Charts),
+            "Moods and Activities" => Some(Source::Landing),
+            "Concerts" => None,
+            other => Some(Source::Search(other.to_lowercase())),
+        },
         "library-playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "albums" => Some(Source::Album(item.id.clone())),
