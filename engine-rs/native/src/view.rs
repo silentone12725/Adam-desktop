@@ -70,6 +70,9 @@ pub struct App {
     /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
     rows: std::collections::HashMap<String, f32>,
     view_w: f32,
+    view_h: f32,
+    /// The open menu came from the player bar: it opens upward and has no Play (the song is playing).
+    menu_bar: bool,
     /// Pages seen lately, so Back and re-opening are instant.
     pages: Vec<(Source, std::time::Instant, Arc<Loaded>)>,
     /// The open results came from typing, not Enter: they are not added to "Recently Searched".
@@ -310,6 +313,8 @@ impl App {
             ticking: false,
             rows: Default::default(),
             view_w: 1200.,
+            view_h: 800.,
+            menu_bar: false,
             pages: Vec::new(),
             live: false,
             typing: 0,

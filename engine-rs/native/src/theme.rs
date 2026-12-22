@@ -68,6 +68,8 @@ pub const FILL_CONTROL: u32 = 0xffffff24;
 pub const SEPARATOR: u32 = 0xffffff1a;
 // Materials: menus and popovers, sheets and windows, the field wells inside them.
 pub const MENU: u32 = 0x242426f0;
+/// A menu drawn over a live blur of the page: translucent enough for the blur to show.
+pub const MENU_GLASS: u32 = 0x2424269a;
 pub const SHEET: u32 = 0x2b2b2df7;
 pub const WELL: u32 = 0x00000038;
 // The neutral selection a menu row takes on hover.

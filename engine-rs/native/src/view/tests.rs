@@ -514,3 +514,20 @@ fn new_and_radio_elements_open() {
         }
     }
 }
+
+#[gpui::test]
+fn bar_menu_is_the_song_menu_without_play(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, _, cx| {
+        app.now = Some(playing_now("1", 1000, 200_000, true));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let d = cx.debug_bounds("bar-dots").expect("the dots are laid out");
+    cx.simulate_click(d.center(), Default::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert!(app.menu.is_some() && app.menu_bar, "the dots open the bar menu");
+    });
+    assert!(cx.debug_bounds("menu-play").is_none(), "no Play in the bar menu");
+}

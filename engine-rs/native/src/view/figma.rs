@@ -1541,7 +1541,9 @@ impl App {
             .flex()
             .flex_col()
             .rounded(px(R_GROUP))
-            .bg(tok(MENU))
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
             .shadow_lg()
@@ -2099,7 +2101,33 @@ impl App {
             .flex()
             .items_center()
             .gap(px(14.))
-            .child(icon("dots", 14., white(0.6)))
+            .child(
+                div()
+                    .id("bar-dots")
+                    .debug_selector(|| "bar-dots".into())
+                    .cursor_pointer()
+                    .child(icon("dots", 14., white(0.6)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| {
+                            let Some(n) = app.now.clone() else { return };
+                            let item = match app.queue.get(app.queue_pos) {
+                                Some(q) if q.id == n.id => q.clone(),
+                                _ => Item {
+                                    id: n.id.clone(),
+                                    kind: "songs".into(),
+                                    name: n.name.clone(),
+                                    subtitle: Some(n.subtitle.clone()),
+                                    ..Item::default()
+                                },
+                            };
+                            app.menu = Some((e.position, item));
+                            app.menu_bar = true;
+                            app.menu_sub = false;
+                            cx.notify();
+                        }),
+                    ),
+            )
             .child(
                 div()
                     .id("bar-star")
@@ -2397,6 +2425,7 @@ impl App {
             window.request_animation_frame();
         }
         self.view_w = width - panel_w;
+        self.view_h = f32::from(window.viewport_size().height) / scale();
         let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
@@ -2524,7 +2553,9 @@ impl App {
                         .px(px(14.))
                         .py(px(8.))
                         .rounded_full()
-                        .bg(tok(MENU))
+                        .bg(tok(MENU_GLASS))
+                        .backdrop_blur(px(24.))
+                        .backdrop_saturate(1.6)
                         .border_1()
                         .border_color(tok(SEPARATOR))
                         .shadow_lg()
@@ -2557,6 +2588,7 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
         MouseButton::Right,
         cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
             app.menu = Some((e.position, item.clone()));
+            app.menu_bar = false;
             app.menu_sub = false;
             cx.notify();
         }),
@@ -3065,7 +3097,9 @@ impl App {
             .flex()
             .flex_col()
             .rounded(px(R_GROUP))
-            .bg(tok(MENU))
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
             .shadow_lg()
@@ -3133,7 +3167,9 @@ impl App {
             .flex()
             .flex_col()
             .rounded(px(R_GROUP))
-            .bg(tok(MENU))
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
             .shadow_lg()
@@ -3196,16 +3232,23 @@ impl App {
     fn menu_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let (at, item) = self.menu.clone()?;
         let x = (f32::from(at.x) / scale()).min(self.view_w - 236.).max(4.);
-        let mut list = div()
-            .absolute()
-            .left(px(x))
-            .top(px(f32::from(at.y) / scale()))
+        let y = f32::from(at.y) / scale();
+        let mut list = div().absolute().left(px(x));
+        // From the player bar the menu opens upward from the click; elsewhere downward.
+        list = if self.menu_bar {
+            list.bottom(px((self.view_h - y + 8.).max(0.)))
+        } else {
+            list.top(px(y))
+        };
+        let mut list = list
             .w(px(224.))
             .p(px(5.))
             .flex()
             .flex_col()
             .rounded(px(R_GROUP))
-            .bg(tok(MENU))
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
             .shadow_lg()
@@ -3239,13 +3282,15 @@ impl App {
             || item.id.starts_with("p.")
             || item.kind.starts_with("library")
             || matches!(self.source, Source::Library(_) | Source::LibraryHome);
-        {
+        if !self.menu_bar {
             let it = item.clone();
             list = list.child(
-                row("Play", Some("play"), 20).on_click(cx.listener(move |app, _, _, cx| {
-                    app.menu = None;
-                    app.play_item(&it, cx);
-                })),
+                row("Play", Some("play"), 20)
+                    .debug_selector(|| "menu-play".into())
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.menu = None;
+                        app.play_item(&it, cx);
+                    })),
             );
         }
         if let Some(target) = open {
