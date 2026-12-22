@@ -103,6 +103,8 @@ pub struct HwRequest {
     pub format: AlsaFormat,
     pub buffer_us: u32,
     pub period_us: u32,
+    /// Let the device layer resample (a shared device such as `default`); exact-rate otherwise.
+    pub resample: bool,
 }
 
 /// What the device granted, read back from it.

@@ -126,7 +126,7 @@ impl AlsaOpener {
             unsafe {
                 check((f.hw_any)(pcm, hw))?;
                 // The device's own rate or nothing: no resampling in the library.
-                check((f.set_resample)(pcm, hw, 0))?;
+                check((f.set_resample)(pcm, hw, c_uint::from(req.resample)))?;
                 check((f.set_access)(pcm, hw, SND_PCM_ACCESS_RW_INTERLEAVED))?;
                 check((f.set_format)(pcm, hw, req.format.code()))?;
                 check((f.set_channels)(pcm, hw, c_uint::from(req.channels)))?;
@@ -256,6 +256,7 @@ mod tests {
             format: AlsaFormat::S32Le,
             buffer_us: 100_000,
             period_us: 25_000,
+            resample: false,
         };
         let Err(e) = o.open("hw:99,0", &req) else {
             panic!("card 99 cannot exist")

@@ -103,6 +103,9 @@ pub struct AacStream<R> {
     packets: Vec<Loc>,
     frontier_pos: u64,
     frontier_time: Option<u64>,
+    /// The first fragment's decode time when there is no edit list: a live stream starts wherever its clock is, and
+    /// the timeline played starts at 0.
+    origin: Option<u64>,
     next: usize,
     ended: bool,
     decoder: symphonia_codec_aac::AacDecoder,
@@ -206,6 +209,7 @@ impl<R: Read + Seek> AacStream<R> {
                 packets: Vec::new(),
                 frontier_pos: after,
                 frontier_time: None,
+                origin: None,
                 next: 0,
                 ended: false,
                 decoder,
@@ -254,6 +258,7 @@ impl<R: Read + Seek> AacStream<R> {
                     self.info.track_id,
                     self.trex,
                     self.frontier_time,
+                    (&mut self.origin, self.info.trim == Trim::NONE),
                     &mut self.packets,
                 )?;
                 self.frontier_pos = pos + size;
@@ -399,6 +404,7 @@ fn parse_moof(
     track_id: u32,
     trex: Trex,
     expected: Option<u64>,
+    (origin, use_origin): (&mut Option<u64>, bool),
     out: &mut Vec<Loc>,
 ) -> Result<Option<u64>, AacError> {
     let mut seen = false;
@@ -411,8 +417,17 @@ fn parse_moof(
             continue;
         }
         seen = true;
-        if let Some(tfdt) = traf.tfdt() {
-            time = Some(tfdt.base_media_decode_time());
+        // The timeline is the packets' own durations laid end to end: a fragment's decode time says where the first one
+        // starts, and later ones follow on (a live stream's segments, or repeated decode times, never leave a hole).
+        if time.is_none()
+            && let Some(tfdt) = traf.tfdt()
+        {
+            let t = tfdt.base_media_decode_time();
+            if use_origin {
+                time = Some(t - *origin.get_or_insert(t));
+            } else {
+                time = Some(t);
+            }
         }
         let mut t = time.ok_or_else(|| AacError::Malformed("first fragment has no tfdt".into()))?;
         let base = if tfhd.flags & TFHD_BASE_DATA_OFFSET_PRESENT != 0 {

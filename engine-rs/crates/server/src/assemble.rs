@@ -131,7 +131,11 @@ fn adamplay_backend(drm_dir: &Path) -> Option<Arc<dyn bad_apple_drm::backend::Dr
             Ok(lib) => {
                 // The linker directory sits next to the library that was loaded (the executable's own directory in a
                 // packaged engine, the resources directory for a client that embeds the engine).
-                let linker = path.parent().map(Path::to_path_buf).unwrap_or_default().join("hybris-linker");
+                let linker = path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default()
+                    .join("hybris-linker");
                 let profile = std::env::var("ADAM_DEVICE_PROFILE").unwrap_or_default();
                 return Some(bad_apple_drm::adamplay::AdamplayBackend::new(
                     lib,
