@@ -940,10 +940,12 @@ fn hrow(
     inner: Div,
     cx: &mut Context<App>,
 ) -> Stateful<Div> {
-    let viewport = content_w(app);
-    // A row whose items all fit the page does not scroll and shows no arrows.
+    // The page's content box: from after the sidebar to the right margin.
+    let viewport = app.view_w - lead_w(app) - 36.;
+    // A row whose items all fit the page does not scroll and shows no arrows; otherwise it stops with its last
+    // item against the right margin, never further.
     let max = n as f32 * (item_w + gap) - gap - viewport;
-    let max = if max < 2. { 0. } else { max + 36. };
+    let max = if max < 2. { 0. } else { max };
     // A stale offset (another page, a wider window) never pushes the row out of view.
     let offset = app.rows.get(&key).copied().unwrap_or(0.).clamp(-max, 0.);
     let step = (((viewport + gap) / (item_w + gap)).floor().max(1.) * (item_w + gap)).min(max.max(item_w));
