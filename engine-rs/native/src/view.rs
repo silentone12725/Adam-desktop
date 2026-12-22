@@ -1462,6 +1462,13 @@ impl App {
             let started = cx
                 .background_executor()
                 .spawn(async move {
+                    if item.kind == "stations" {
+                        if let Some(hash) = load::live_station(&item.id) {
+                            let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
+                            let r = crate::engine::radio(&item.id, &hash, &dev, &user).map_err(|e| e.to_string());
+                            return Some((r, Vec::new()));
+                        }
+                    }
                     let mut id = song_id(&item).filter(|_| item.kind.contains("song"));
                     let lyrics_of = |id: &str| load::lyrics(id);
                     if id.is_none() {
