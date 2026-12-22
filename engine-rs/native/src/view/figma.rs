@@ -443,11 +443,15 @@ fn library_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
 }
 
 /// A small glass pill of icon buttons / a label (Play, shuffle, star, download, dots).
-fn action_pill(parts: &[(&'static str, Option<&'static str>)]) -> Div {
+fn action_pill(parts: &[(&'static str, Option<&'static str>)], menu: Option<&Item>, cx: &mut Context<App>) -> Div {
     let mut row = glass(40.).h(px(32.)).px(px(10.)).flex().items_center().gap(px(12.));
     for (i, (glyph, label)) in parts.iter().enumerate() {
         if i > 0 && label.is_some() {
             row = row.child(div().w(px(1.)).h(px(14.)).bg(white(0.2)));
+        }
+        if let (&"dots", Some(item)) = (glyph, menu) {
+            row = row.child(dots_btn(item, 14., cx));
+            continue;
         }
         let mut b = div()
             .flex()
@@ -3523,7 +3527,7 @@ impl App {
                         .gap(px(8.))
                         .child({
                             let it = head.and_then(|h| h.items.first().cloned());
-                            action_pill(&[("play", Some("Play")), ("shuffle", None)])
+                            action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx)
                                 .id("album-play")
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |app, _, _, cx| {
@@ -3532,13 +3536,17 @@ impl App {
                                     }
                                 }))
                         })
-                        .child(action_pill(&[("star", None), ("download", None), ("dots", None)])),
+                        .child(action_pill(
+                            &[("star", None), ("download", None), ("dots", None)],
+                            head.and_then(|h| h.items.first()),
+                            cx,
+                        )),
                 )
                 .child(if playlist {
                     div()
                         .flex()
                         .gap(px(8.))
-                        .child(action_pill(&[("sort", None), ("filter", None)]))
+                        .child(action_pill(&[("sort", None), ("filter", None)], None, cx))
                         .child(search_pill("Search Playlist"))
                 } else {
                     div().child(search_pill("Search Album"))
@@ -3624,8 +3632,8 @@ impl App {
                         .text_color(rgb(0xffffff))
                         .child(it.name.clone()),
                 )
-                .child(action_pill(&[("play", Some("Play")), ("shuffle", None)]))
-                .child(action_pill(&[("star", None), ("dots", None)]))
+                .child(action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx))
+                .child(action_pill(&[("star", None), ("dots", None)], Some(it), cx))
                 .child(div().flex_1())
                 .child(search_pill("Search Artist"));
             col = col.child(hero.child(fade).child(name));
