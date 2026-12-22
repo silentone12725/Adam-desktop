@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Mutex, atomic::AtomicBool};
 
-use anyhow::{Result, anyhow};
 use bad_apple_core::cbcs::Conn;
 use bad_apple_core::context::Context;
 use bad_apple_drm::backend::{AccountInfo, AuthSource, BackendConfig, DrmBackend};
 use bad_apple_drm::events::DrmEvent;
 use bad_apple_drm::manager::{DrmManager, RestartPolicy};
 use bad_apple_drm::session::SessionManager;
+use anyhow::{Result, anyhow};
 
 /// A backend that starts and stops and does nothing else.
 pub struct NullBackend {
@@ -346,7 +346,9 @@ pub async fn connect(
     der: &[u8],
     alpn: &[&[u8]],
 ) -> tokio_rustls::client::TlsStream<tokio::net::TcpStream> {
-    let mut cfg = rustls::ClientConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+    let mut cfg = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(Pin(der.to_vec())))
         .with_no_client_auth();
