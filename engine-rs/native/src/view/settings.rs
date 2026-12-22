@@ -7,8 +7,8 @@ use gpui::*;
 
 use super::App;
 use super::figma::white;
-use crate::theme::*;
 use crate::theme::px;
+use crate::theme::*;
 
 pub enum Row {
     /// id, label, subtitle, default
@@ -273,7 +273,10 @@ impl App {
             };
             if *title == "Engine Account" {
                 let (who, action) = if self.signed_in {
-                    (crate::i18n::tr("Signed in as {}").replacen("{}", &self.account, 1), "Sign Out")
+                    (
+                        crate::i18n::tr("Signed in as {}").replacen("{}", &self.account, 1),
+                        "Sign Out",
+                    )
                 } else {
                     (crate::i18n::tr("Not signed in"), "Sign In")
                 };
@@ -356,7 +359,14 @@ impl App {
                                 .child(label)
                                 .on_click(cx.listener(move |app, _, _, cx| {
                                     save_scale(step_scale(up));
-                                    app.show_toast(crate::i18n::tr("Interface scale {}%").replacen("{}", &format!("{}", (scale() * 100.).round()), 1), cx);
+                                    app.show_toast(
+                                        crate::i18n::tr("Interface scale {}%").replacen(
+                                            "{}",
+                                            &format!("{}", (scale() * 100.).round()),
+                                            1,
+                                        ),
+                                        cx,
+                                    );
                                 }))
                         };
                         let seg = div()

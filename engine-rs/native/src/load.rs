@@ -47,8 +47,16 @@ pub fn parse_locale(raw: &str) -> String {
 
 /// The storefront a signed-out visitor gets: the locale's country when Apple has a storefront there, else `us`.
 fn locale_storefront() -> String {
-    let region = lang().split('-').nth(1).map(str::to_ascii_lowercase).unwrap_or_default();
-    if STOREFRONTS.iter().any(|(_, c)| *c == region) { region } else { SF.to_owned() }
+    let region = lang()
+        .split('-')
+        .nth(1)
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if STOREFRONTS.iter().any(|(_, c)| *c == region) {
+        region
+    } else {
+        SF.to_owned()
+    }
 }
 /// The size a card's picture is fetched at (the display size is 160 px, so this is sharp at 2x).
 
@@ -58,6 +66,8 @@ pub enum Source {
     Home,
     New,
     Charts,
+    /// Apple's radio page: live stations, episodes, hosts, stations by genre.
+    Radio,
     /// The charts of one genre.
     Genre(String),
     Genres,
@@ -85,6 +95,7 @@ impl Source {
         match args.first().map(String::as_str) {
             Some("home") => Source::Home,
             Some("charts") => Source::Charts,
+            Some("radio") => Source::Radio,
             Some("genres") => Source::Genres,
             Some("landing") => Source::Landing,
             Some("history") => Source::History,
@@ -338,6 +349,17 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 false,
             )?,
         ),
+        Source::Radio => radio_page(&get(
+            &format!("/v1/editorial/{sf}/groupings"),
+            &[
+                ("name", "radio"),
+                ("platform", "web"),
+                ("l", lang()),
+                ("tabs", "subscriber"),
+                ("extend", "editorialArtwork,editorialVideo,plainEditorialNotes"),
+            ],
+            false,
+        )?),
         Source::Charts | Source::Genre(_) => {
             let mut q = vec![
                 ("types", "songs,albums,playlists,music-videos"),
@@ -430,7 +452,11 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             if matches!(source, Source::Album(_)) {
                 pages::album_page(&get(
                     &format!("/v1/catalog/{sf}/albums/{id}"),
-                    &[("include", "tracks,artists"), ("l", lang()), ("extend", "editorialNotes")],
+                    &[
+                        ("include", "tracks,artists"),
+                        ("l", lang()),
+                        ("extend", "editorialNotes"),
+                    ],
                     false,
                 )?)
             } else {
@@ -614,7 +640,13 @@ fn loved_ids(api: &Api, ctx: &Context, dev: &str, user: &str, page: &Page) -> st
         return Default::default();
     }
     let joined = ids.join(",");
-    let Ok(body) = api.get_raw(ctx, "/v1/me/ratings/library-songs", &[("ids", joined.as_str())], dev, user) else {
+    let Ok(body) = api.get_raw(
+        ctx,
+        "/v1/me/ratings/library-songs",
+        &[("ids", joined.as_str())],
+        dev,
+        user,
+    ) else {
         return Default::default();
     };
     let Ok(v) = serde_json::from_slice::<Value>(&body) else {
@@ -633,11 +665,23 @@ fn loved_ids(api: &Api, ctx: &Context, dev: &str, user: &str, page: &Page) -> st
 pub fn set_loved(id: &str, loved: bool) -> bool {
     let Some((dev, user)) = tokens() else { return false };
     let mut c = std::process::Command::new("curl");
-    c.args(["-sf", "--max-time", "20", "-X", if loved { "PUT" } else { "DELETE" }, "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
-        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json"]);
+    c.args([
+        "-sf",
+        "--max-time",
+        "20",
+        "-X",
+        if loved { "PUT" } else { "DELETE" },
+        "-H",
+    ])
+    .arg(format!("Authorization: Bearer {dev}"))
+    .arg("-H")
+    .arg(format!("Music-User-Token: {user}"))
+    .args([
+        "-H",
+        "Origin: https://music.apple.com",
+        "-H",
+        "Content-Type: application/json",
+    ]);
     if loved {
         c.args(["-d", r#"{"type":"rating","attributes":{"value":1}}"#]);
     }
@@ -724,7 +768,10 @@ const PORTRAIT: &str = "480x640";
 const BRICK: &str = "580x326";
 
 fn art_url(template: &str, size: &str) -> String {
-    template.replace("{w}x{h}", size).replace("{c}", "bb").replace("{f}", "jpg")
+    template
+        .replace("{w}x{h}", size)
+        .replace("{c}", "bb")
+        .replace("{f}", "jpg")
 }
 
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
@@ -989,9 +1036,16 @@ pub fn lyrics(id: &str) -> Vec<LyricLine> {
     let api = Api::default();
     for kind in ["syllable-lyrics", "lyrics"] {
         let path = format!("/v1/catalog/{}/songs/{id}/{kind}", storefront());
-        let Ok(body) = api.get_raw(&Context::background(), &path, &[], &dev, &user) else { continue };
-        let Ok(v) = serde_json::from_slice::<Value>(&body) else { continue };
-        let lines = v["data"][0]["attributes"]["ttml"].as_str().map(parse_ttml).unwrap_or_default();
+        let Ok(body) = api.get_raw(&Context::background(), &path, &[], &dev, &user) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+            continue;
+        };
+        let lines = v["data"][0]["attributes"]["ttml"]
+            .as_str()
+            .map(parse_ttml)
+            .unwrap_or_default();
         if !lines.is_empty() {
             return lines;
         }
@@ -1015,7 +1069,11 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn unescape(t: &str) -> String {
-    t.replace("&amp;", "&").replace("&apos;", "'").replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">")
+    t.replace("&amp;", "&")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
 }
 
 pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
@@ -1038,7 +1096,11 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
             return;
         }
         if let Some(l) = line.as_mut() {
-            if bg { l.bg.push(std::mem::take(word)) } else { l.words.push(std::mem::take(word)) }
+            if bg {
+                l.bg.push(std::mem::take(word))
+            } else {
+                l.words.push(std::mem::take(word))
+            }
         } else {
             word.clear();
         }
@@ -1091,7 +1153,11 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                     let t = plain.trim();
                     if l.words.is_empty() && !t.is_empty() {
                         for w in t.split_whitespace() {
-                            l.words.push(vec![Syllable { start: l.start, end: l.end, text: w.to_owned() }]);
+                            l.words.push(vec![Syllable {
+                                start: l.start,
+                                end: l.end,
+                                text: w.to_owned(),
+                            }]);
                         }
                     }
                     plain.clear();
@@ -1113,7 +1179,12 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                 agent_first.clone_from(&agent);
             }
             let right = agent.is_some() && agent != agent_first;
-            line = Some(LyricLine { start, end, right, ..Default::default() });
+            line = Some(LyricLine {
+                start,
+                end,
+                right,
+                ..Default::default()
+            });
             plain.clear();
             word.clear();
             cur = None;
@@ -1123,7 +1194,11 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                 stack.push(Span::Bg);
             } else if let Some(b) = attr(tag, "begin").and_then(ttml_time) {
                 let e = attr(tag, "end").and_then(ttml_time).unwrap_or(b);
-                cur = Some(Syllable { start: b, end: e, text: String::new() });
+                cur = Some(Syllable {
+                    start: b,
+                    end: e,
+                    text: String::new(),
+                });
                 stack.push(Span::Timed);
             } else {
                 stack.push(Span::Other);
@@ -1152,13 +1227,13 @@ mod ttml_tests {
 
     #[test]
     fn line_timed_and_plain() {
-        let l = parse_ttml(r#"<tt><body><div><p begin="0:12.500" end="0:15.0">One two</p><p>Plain</p></div></body></tt>"#);
+        let l =
+            parse_ttml(r#"<tt><body><div><p begin="0:12.500" end="0:15.0">One two</p><p>Plain</p></div></body></tt>"#);
         assert_eq!(l[0].start, 12500);
         assert_eq!(l[0].words.len(), 2);
         assert_eq!(l[1].start, -1);
     }
 }
-
 
 /// What the search box offers while typing: text completions and the best matches, with the pictures of the matches.
 pub struct Hints {
@@ -1211,5 +1286,68 @@ pub fn suggest(term: &str) -> Result<Hints> {
             });
         }
     });
-    Ok(Hints { terms: found.terms, top: found.top, art: art.into_inner().expect("lock") })
+    Ok(Hints {
+        terms: found.terms,
+        top: found.top,
+        art: art.into_inner().expect("lock"),
+    })
+}
+
+/// Apple's radio grouping as a page: the live stations first under "On Air Now" (the hero element above them,
+/// which only repeats them, is dropped), then the shelves of episodes, shows and stations.
+fn radio_page(body: &Value) -> Page {
+    let mut page = pages::browse_page("Radio", body);
+    page.sections.retain(|s| s.display.as_deref() != Some("316"));
+    for s in &mut page.sections {
+        if s.display.as_deref() == Some("488") && s.title.is_none() {
+            s.title = Some(crate::i18n::tr("On Air Now"));
+        }
+    }
+    page
+}
+
+#[cfg(test)]
+mod radio_tests {
+    use super::*;
+
+    /// The Radio page lists real stations, and each live station opens with tracks queued for it.
+    #[test]
+    #[ignore = "asks Apple"]
+    fn radio_stations_resolve() {
+        let page = load(&Source::Radio, 0).expect("radio page").page;
+        let titles: Vec<_> = page.sections.iter().filter_map(|s| s.title.clone()).collect();
+        println!("{titles:?}");
+        assert_eq!(page.sections[0].title.as_deref(), Some("On Air Now"));
+        let live = &page.sections[0].items;
+        assert!(live.len() >= 5 && live.iter().all(|i| i.kind == "stations"));
+        let mut ok = 0;
+        for st in live {
+            let p = load(&Source::Station(st.id.clone(), st.name.clone()), 0)
+                .unwrap_or_else(|e| panic!("{}: {e}", st.name));
+            let n = p.page.sections.iter().map(|s| s.items.len()).sum::<usize>();
+            let first = p
+                .page
+                .sections
+                .iter()
+                .flat_map(|s| s.items.iter())
+                .map(|i| format!("{}:{}", i.kind, i.name))
+                .collect::<Vec<_>>();
+            println!("{} ({}) -> {n} items {first:?}", st.name, st.id);
+            assert!(n > 0, "{} has no tracks", st.name);
+            ok += 1;
+        }
+        assert_eq!(ok, live.len());
+        let top = page
+            .sections
+            .iter()
+            .find(|s| s.items.iter().all(|i| i.kind == "stations") && s.title.as_deref() == Some("Top Stations"))
+            .expect("top stations");
+        for st in top.items.iter().take(3) {
+            let p = load(&Source::Station(st.id.clone(), st.name.clone()), 0)
+                .unwrap_or_else(|e| panic!("{}: {e}", st.name));
+            let n = p.page.sections.iter().map(|s| s.items.len()).sum::<usize>();
+            println!("{} ({}) -> {n} items", st.name, st.id);
+            assert!(n > 0);
+        }
+    }
 }

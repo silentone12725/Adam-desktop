@@ -21,7 +21,6 @@ pub fn px(v: f32) -> Pixels {
     gpui::px(v * scale())
 }
 
-
 fn scale_file() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
@@ -32,7 +31,10 @@ fn scale_file() -> std::path::PathBuf {
 
 /// Reads the saved scale (called once at start).
 pub fn load_scale() {
-    if let Some(v) = std::fs::read_to_string(scale_file()).ok().and_then(|t| t.trim().parse::<f32>().ok()) {
+    if let Some(v) = std::fs::read_to_string(scale_file())
+        .ok()
+        .and_then(|t| t.trim().parse::<f32>().ok())
+    {
         set_scale(v);
     }
 }

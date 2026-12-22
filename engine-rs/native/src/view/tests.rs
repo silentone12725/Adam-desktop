@@ -180,7 +180,6 @@ fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
     }
 }
 
-
 #[test]
 fn the_playback_clock_never_steps_back_on_a_lagging_reading() {
     let mut n = super::Now {
@@ -261,7 +260,10 @@ fn mpris_snapshot_reports_status_and_metadata(cx: &mut TestAppContext) {
         assert!(!app.mpris_snapshot().can_play);
         app.now = Some(playing_now("42", 1_000, 200_000, true));
         let s = app.mpris_snapshot();
-        assert_eq!((s.status, s.title.as_str(), s.artist.as_str(), s.album.as_str()), ("Playing", "Song", "Artist", "Album"));
+        assert_eq!(
+            (s.status, s.title.as_str(), s.artist.as_str(), s.album.as_str()),
+            ("Playing", "Song", "Artist", "Album")
+        );
         assert_eq!(s.length_us, 200_000_000);
         assert!(s.can_seek && s.can_play);
         assert_eq!(s.url.as_deref(), Some("https://music.apple.com/song/42"));
@@ -362,8 +364,13 @@ fn the_library_switcher_changes_what_is_searched(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     // "Your Library" searches the library for what is typed.
-    let lib = cx.debug_bounds("scope-lib").expect("the switcher is drawn when signed in");
-    cx.simulate_click(point(lib.origin.x + lib.size.width / 2., lib.origin.y + lib.size.height / 2.), Default::default());
+    let lib = cx
+        .debug_bounds("scope-lib")
+        .expect("the switcher is drawn when signed in");
+    cx.simulate_click(
+        point(lib.origin.x + lib.size.width / 2., lib.origin.y + lib.size.height / 2.),
+        Default::default(),
+    );
     let (scope, source) = app.read_with(cx, |a, _| (a.library_scope, a.source.clone()));
     assert!(scope);
     assert_eq!(source, Source::LibrarySearch("kesariya".into()));
@@ -375,7 +382,10 @@ fn the_library_switcher_changes_what_is_searched(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let cat = cx.debug_bounds("scope-cat").expect("the other half is drawn");
-    cx.simulate_click(point(cat.origin.x + cat.size.width / 2., cat.origin.y + cat.size.height / 2.), Default::default());
+    cx.simulate_click(
+        point(cat.origin.x + cat.size.width / 2., cat.origin.y + cat.size.height / 2.),
+        Default::default(),
+    );
     let (scope, source) = app.read_with(cx, |a, _| (a.library_scope, a.source.clone()));
     assert!(!scope);
     assert_eq!(source, Source::Search("kesariya".into()));
@@ -414,23 +424,46 @@ fn apple_suggests_for_a_term() {
     let h = crate::load::suggest("ranj").expect("suggestions");
     assert!(!h.terms.is_empty(), "no completions");
     assert!(!h.top.is_empty(), "no best matches");
-    eprintln!("ART {:?}", h.top.iter().map(|i| i.artwork.as_ref().map(|a| a.url.clone())).collect::<Vec<_>>());
+    eprintln!(
+        "ART {:?}",
+        h.top
+            .iter()
+            .map(|i| i.artwork.as_ref().map(|a| a.url.clone()))
+            .collect::<Vec<_>>()
+    );
     assert!(h.art.len() >= 5, "only {} covers", h.art.len());
     eprintln!("{:?}", h.terms.iter().map(|t| &t.display).collect::<Vec<_>>());
-    eprintln!("{:?}", h.top.iter().map(|t| (&t.kind, &t.name, &t.subtitle)).collect::<Vec<_>>());
+    eprintln!(
+        "{:?}",
+        h.top
+            .iter()
+            .map(|t| (&t.kind, &t.name, &t.subtitle))
+            .collect::<Vec<_>>()
+    );
 }
 
 #[gpui::test]
 fn the_dropdown_picks_with_keys_and_clicks(cx: &mut TestAppContext) {
     use adam_ampapi::pages::{Item, SuggestedTerm};
     let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
-    let song = Item { id: "1".into(), kind: "artists".into(), name: "Ranjit".into(), ..Default::default() };
+    let song = Item {
+        id: "1".into(),
+        kind: "artists".into(),
+        name: "Ranjit".into(),
+        ..Default::default()
+    };
     app.update_in(cx, |app, window, cx| {
         app.query = "ran".into();
         app.hints = Some(std::sync::Arc::new(crate::load::Hints {
             terms: vec![
-                SuggestedTerm { term: "ranjit bawa".into(), display: "ranjit bawa".into() },
-                SuggestedTerm { term: "ranjha".into(), display: "ranjha".into() },
+                SuggestedTerm {
+                    term: "ranjit bawa".into(),
+                    display: "ranjit bawa".into(),
+                },
+                SuggestedTerm {
+                    term: "ranjha".into(),
+                    display: "ranjha".into(),
+                },
             ],
             top: vec![song],
             art: Default::default(),
@@ -440,7 +473,10 @@ fn the_dropdown_picks_with_keys_and_clicks(cx: &mut TestAppContext) {
         window.focus(&app.focus, cx);
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("search-hints").is_some(), "the dropdown is drawn under the box");
+    assert!(
+        cx.debug_bounds("search-hints").is_some(),
+        "the dropdown is drawn under the box"
+    );
     cx.simulate_keystrokes("down down");
     assert_eq!(app.read_with(cx, |a, _| a.hint_sel), Some(1));
     cx.simulate_keystrokes("enter");
