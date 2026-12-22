@@ -201,6 +201,64 @@ fn song_id(item: &Item) -> Option<String> {
         .filter(|id| id.chars().all(|c| c.is_ascii_digit()))
 }
 
+fn recent_file() -> std::path::PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("adam-native").join("recent-searches.json")
+}
+
+/// The saved "Recently Searched" (empty when there is none or the file is unreadable).
+fn load_recent() -> Vec<Recent> {
+    #[cfg(test)]
+    return Vec::new();
+    #[cfg(not(test))]
+    {
+        let Some(v) = std::fs::read_to_string(recent_file())
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            return Vec::new();
+        };
+        let text = |r: &serde_json::Value, k: &str| r[k].as_str().unwrap_or_default().to_owned();
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter(|r| r["term"].as_str().is_some_and(|t| !t.is_empty()))
+                    .take(8)
+                    .map(|r| Recent {
+                        term: text(r, "term"),
+                        name: text(r, "name"),
+                        subtitle: text(r, "subtitle"),
+                        art: r["art"].as_str().map(std::path::PathBuf::from).filter(|p| p.exists()),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+}
+
+fn save_recent(list: &[Recent]) {
+    if cfg!(test) {
+        return;
+    }
+    let v: Vec<serde_json::Value> = list
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "term": r.term, "name": r.name, "subtitle": r.subtitle,
+                "art": r.art.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            })
+        })
+        .collect();
+    let f = recent_file();
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(f, serde_json::Value::Array(v).to_string());
+}
+
 /// A search that was opened, kept for "Recently Searched".
 #[derive(Clone)]
 struct Recent {
@@ -238,7 +296,7 @@ impl App {
             shell: cx.focus_handle(),
             generation: 0,
             library_scope: false,
-            recent: Vec::new(),
+            recent: load_recent(),
             redesign: !std::env::args().any(|a| a == "--classic"),
             sidebar_open: true,
             sidebar_pinned: false,
@@ -527,6 +585,7 @@ impl App {
             },
         );
         self.recent.truncate(8);
+        save_recent(&self.recent);
     }
 
     // ── sidebar ─────────────────────────────────────────────────────────────
@@ -1541,10 +1600,17 @@ impl App {
                     .child("Clear")
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.recent.clear();
+                        save_recent(&app.recent);
                         cx.notify();
                     })),
             );
-        let mut row = div().flex().flex_row().flex_wrap().gap(px(20.)).mt(px(13.));
+        // The cards share the page's width: one across in a narrow window, then one fewer than the category bricks.
+        let side = self.sidebar_open && (self.view_w >= figma::NARROW || self.sidebar_pinned);
+        let avail = self.view_w - if side { 213. } else { 0. } - 72. - 24.;
+        let (brick_cols, gap) = figma::brick_columns(self.view_w, self.panel != 0);
+        let cols = if self.view_w < 1000. { 1. } else { (brick_cols - 1.).max(1.) };
+        let card_w = ((avail - gap * (cols - 1.)) / cols).floor().max(200.);
+        let mut row = div().flex().flex_row().flex_wrap().gap(px(gap)).mt(px(13.));
         for (i, r) in self.recent.iter().enumerate() {
             let term = r.term.clone();
             let thumb = div()
@@ -1560,7 +1626,7 @@ impl App {
             row = row.child(
                 div()
                     .id(("recent", i))
-                    .w(px(274.))
+                    .w(px(card_w))
                     .h(px(70.))
                     .px(px(14.))
                     .flex()

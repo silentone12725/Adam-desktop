@@ -317,3 +317,15 @@ fn mpris_commands_follow_the_spec(cx: &mut TestAppContext) {
         assert!(app.now.is_none());
     });
 }
+
+#[test]
+fn search_bricks_take_the_web_column_counts() {
+    use super::figma::brick_columns;
+    assert_eq!(brick_columns(900., false), (2., 10.));
+    assert_eq!(brick_columns(1000., false), (3., 20.));
+    assert_eq!(brick_columns(1260., false), (4., 20.));
+    assert_eq!(brick_columns(1700., false), (5., 20.));
+    // A side panel takes one column, never the last.
+    assert_eq!(brick_columns(1300., true).0, 3.);
+    assert_eq!(brick_columns(500., true).0, 1.);
+}
