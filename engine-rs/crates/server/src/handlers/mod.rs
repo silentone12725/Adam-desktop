@@ -22,6 +22,7 @@ mod misc_tests;
 pub mod mvprefs;
 pub mod pages;
 pub mod playback;
+pub mod radio;
 #[cfg(test)]
 mod route_tests;
 #[cfg(test)]
@@ -94,7 +95,8 @@ pub(crate) const RUST_ONLY_ROUTES: [&str; 14] = [
 
 /// Routes the differential-harness contract (`contract/routes.json`) has no sample request for yet (both engines serve them).
 #[cfg(test)]
-pub(crate) const NOT_IN_CONTRACT: [&str; 25] = [
+pub(crate) const NOT_IN_CONTRACT: [&str; 26] = [
+    "POST /api/v1/radio/play",
     "GET /api/v1/eq",
     "PUT /api/v1/eq",
     "DELETE /api/v1/eq",
@@ -142,6 +144,7 @@ pub fn register_all(
     library::register(e, mux);
     catalog::register(e, mux);
     vlc::register(e, mux);
+    radio::register(e, mux);
     audio_output::register(e, mux);
     local_audio::register(e, mux);
     pages::register(e, mux);
@@ -185,7 +188,7 @@ mod inventory_tests {
             .collect()
     }
 
-    /// The Rust server registers the 94 API routes of the Go engine plus `/fonts/`, and besides them only [`RUST_ONLY_ROUTES`].
+    /// The Rust server registers the 95 API routes of the Go engine plus `/fonts/`, and besides them only [`RUST_ONLY_ROUTES`].
     #[test]
     fn the_routes_are_the_go_inventory_exactly() {
         // The Rust-only routes are registered, and are exactly the ones set aside.
@@ -196,7 +199,7 @@ mod inventory_tests {
             assert!(mux.patterns().any(|q| q == p), "{p} is not registered");
         }
         let api = inventory("routes.json");
-        assert_eq!(api.len(), 94);
+        assert_eq!(api.len(), 95);
         let mut with_fonts = api.clone();
         with_fonts.extend(inventory("static-routes.json"));
         assert_eq!(registered(true), with_fonts);
