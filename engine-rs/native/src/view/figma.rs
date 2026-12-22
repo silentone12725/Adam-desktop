@@ -925,8 +925,20 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         );
         if s.has_more {
             head = head.child(icon("chev", 14., white(0.5)));
+            // On the New and Radio pages the shelf's id is the room that lists all of it.
+            if matches!(app.source, Source::New | Source::Radio) {
+                let target = Source::Room(s.id.clone(), s.title.clone().unwrap_or_default());
+                block = block.child(
+                    head.id(("see-all", index))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx))),
+                );
+            } else {
+                block = block.child(head);
+            }
+        } else {
+            block = block.child(head);
         }
-        block = block.child(head);
     }
     match s.kind {
         SectionKind::List => {

@@ -70,6 +70,8 @@ pub enum Source {
     Radio,
     /// The charts of one genre.
     Genre(String),
+    /// An editorial room (a shelf's "see all"): its id and title.
+    Room(String, String),
     Genres,
     Landing,
     Search(String),
@@ -360,6 +362,24 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             ],
             false,
         )?),
+        Source::Room(id, title) => {
+            anyhow::ensure!(id.bytes().all(|b| b.is_ascii_digit()), "bad room id");
+            pages::list_page(
+                "room",
+                title,
+                SectionKind::Grid,
+                &get(
+                    &format!("/v1/editorial/{sf}/rooms/{id}/contents"),
+                    &[
+                        ("platform", "web"),
+                        ("l", lang()),
+                        ("limit", "100"),
+                        ("extend", "editorialArtwork"),
+                    ],
+                    false,
+                )?,
+            )
+        }
         Source::Charts | Source::Genre(_) => {
             let mut q = vec![
                 ("types", "songs,albums,playlists,music-videos"),
