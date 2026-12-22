@@ -90,6 +90,8 @@ pub enum Source {
     Playlist(String, String),
     /// A radio station: its id and name. Its tracks are the next ones Apple queues for it.
     Station(String, String),
+    /// A catalog music video's page: its id and name.
+    MusicVideo(String, String),
 }
 
 impl Source {
@@ -104,6 +106,7 @@ impl Source {
             Some("history") => Source::History,
             Some("library-home") => Source::LibraryHome,
             Some("playlist") => Source::Playlist(args.get(1).cloned().unwrap_or_default(), String::new()),
+            Some("music-video") => Source::MusicVideo(args.get(1).cloned().unwrap_or_default(), String::new()),
             Some("album") => Source::Album(args.get(1).cloned().unwrap_or_default()),
             Some("artist") => Source::Artist(args.get(1).cloned().unwrap_or_default()),
             Some("library") => Source::Library(
@@ -615,6 +618,42 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 )
             }
         }
+        Source::MusicVideo(id, _) => {
+            anyhow::ensure!(
+                !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
+                "bad music video id"
+            );
+            let body = get(
+                &format!("/v1/catalog/{sf}/music-videos/{id}"),
+                &[("views", "more-by-artist,more-in-genre"), ("l", lang())],
+                false,
+            )?;
+            let d = &body["data"][0];
+            let info = crate::mv::MvInfo::parse(d).context("no such music video")?;
+            let mut sections = Vec::new();
+            let mut head = pages::list_page("head", &info.name, SectionKind::Shelf, &serde_json::json!({ "data": [d] }));
+            if let Some(mut h) = head.sections.pop() {
+                h.id = "head".into();
+                sections.push(h);
+            }
+            for (view, title) in [
+                ("more-by-artist", format!("More By {}", info.artist)),
+                ("more-in-genre", "You Might Also Like".to_owned()),
+            ] {
+                let data = &d["views"][view];
+                if data["data"].as_array().is_some_and(|a| !a.is_empty()) {
+                    let mut p = pages::list_page(view, &title, SectionKind::Shelf, data);
+                    if let Some(mut s) = p.sections.pop() {
+                        s.id = view.into();
+                        s.title = Some(title);
+                        sections.push(s);
+                    }
+                }
+            }
+            let title = info.name.clone();
+            crate::mv::remember(info);
+            pages::stack_page("music-video", &title, sections)
+        }
         Source::Station(id, _) => {
             anyhow::ensure!(
                 id.bytes()
@@ -1070,6 +1109,20 @@ pub fn lyrics(id: &str) -> Vec<LyricLine> {
         }
     }
     Vec::new()
+}
+
+/// The catalog song with this ISRC: the sound of a music video, which the engine plays like any song.
+pub fn song_for_isrc(isrc: &str) -> Option<String> {
+    if isrc.is_empty() || !isrc.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    let (dev, user) = tokens()?;
+    let path = format!("/v1/catalog/{}/songs", storefront());
+    let body = Api::default()
+        .get_raw(&Context::background(), &path, &[("filter[isrc]", isrc)], &dev, &user)
+        .ok()?;
+    let v: Value = serde_json::from_slice(&body).ok()?;
+    v["data"][0]["id"].as_str().map(str::to_owned)
 }
 
 /// "1:02.500", "12.5" or "1:02:03.0" in ms.
