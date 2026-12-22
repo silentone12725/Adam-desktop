@@ -96,6 +96,7 @@ impl Source {
     pub fn from_args(args: &[String]) -> Source {
         match args.first().map(String::as_str) {
             Some("home") => Source::Home,
+            Some("new") => Source::New,
             Some("charts") => Source::Charts,
             Some("radio") => Source::Radio,
             Some("genres") => Source::Genres,
