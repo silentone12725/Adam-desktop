@@ -369,8 +369,27 @@ fn library_head(title: &str) -> Div {
         )
 }
 
+/// The three-dot button of a row: a click opens the same menu as a right-click on it.
+fn dots_btn(item: &Item, size: f32, cx: &mut Context<App>) -> Stateful<Div> {
+    let item = item.clone();
+    div()
+        .id(SharedString::from(format!("dots-{}", item.id)))
+        .cursor_pointer()
+        .child(icon("dots", size, white(0.6)))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {
+                app.menu = Some((e.position, item.clone()));
+                app.menu_bar = false;
+                app.menu_sub = false;
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+}
+
 /// A song as two-column library rows: cover, title, artist, time, star, dots.
-fn library_song(loaded: &Loaded, item: &Item) -> Div {
+fn library_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(30.))
         .flex_none()
@@ -420,7 +439,7 @@ fn library_song(loaded: &Loaded, item: &Item) -> Div {
                 .child(item.duration_ms.map(clock).unwrap_or_default()),
         )
         .child(icon("star", 14., white(0.6)))
-        .child(icon("dots", 14., white(0.6)))
+        .child(dots_btn(item, 14., cx))
 }
 
 /// A small glass pill of icon buttons / a label (Play, shuffle, star, download, dots).
@@ -556,7 +575,7 @@ pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Ve
 
 const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
-const ACTIONS_W: f32 = 50.;
+const ACTIONS_W: f32 = 80.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
 
@@ -686,12 +705,13 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
             .justify_end()
             .gap(px(14.))
             .child(icon("download", 15., white(0.6)))
-            .child(star),
+            .child(star)
+            .child(dots_btn(item, 15., cx)),
     )
 }
 
 /// A numbered track row: number, title, time, then download / star / dots.
-fn track_row(n: usize, item: &Item) -> Div {
+fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
     div()
         .h(px(62.))
         .w_full()
@@ -732,12 +752,12 @@ fn track_row(n: usize, item: &Item) -> Div {
                 .pr(px(14.))
                 .child(icon("download", 16., white(0.6)))
                 .child(icon("star", 18., white(0.6)))
-                .child(icon("dots", 16., white(0.6))),
+                .child(dots_btn(item, 16., cx)),
         )
 }
 
 /// One of the artist's top songs: cover, title, "album - year", time, then the three icons.
-fn top_song(loaded: &Loaded, item: &Item) -> Div {
+fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(36.))
         .flex_none()
@@ -785,7 +805,7 @@ fn top_song(loaded: &Loaded, item: &Item) -> Div {
         )
         .child(icon("download", 14., white(0.6)))
         .child(icon("star", 16., white(0.6)))
-        .child(icon("dots", 14., white(0.6)))
+        .child(dots_btn(item, 14., cx))
 }
 
 /// A hero card of the New page: the badge in small caps, the title, the byline, then the wide picture with the
@@ -945,7 +965,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             if library {
                 let mut grid = div().flex().flex_row().flex_wrap().gap(px(8.));
                 for i in s.items.iter().take(6) {
-                    grid = grid.child(library_song(loaded, i));
+                    grid = grid.child(library_song(loaded, i, cx));
                 }
                 return block.child(grid);
             }
@@ -1064,7 +1084,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                         .cursor_pointer()
                         .border_b_1()
                         .border_color(white(0.08))
-                        .child(top_song(loaded, i))
+                        .child(top_song(loaded, i, cx))
                         .on_click(cx.listener(move |app, _, _, cx| app.play_item(&play, cx)));
                     colm = colm.child(menu_on(r, i, cx));
                 }
@@ -3554,7 +3574,7 @@ impl App {
                 }
             } else {
                 for (n, i) in t.items.iter().enumerate() {
-                    list = list.child(track_row(n, i));
+                    list = list.child(track_row(n, i, cx));
                 }
             }
             col = col.child(list);
@@ -3622,7 +3642,7 @@ impl App {
                     .child(crate::i18n::tr("Top Songs")),
             );
             for i in top.items.iter().take(10) {
-                list = list.child(top_song(l, i));
+                list = list.child(top_song(l, i, cx));
             }
             cols = cols.child(list);
         }
