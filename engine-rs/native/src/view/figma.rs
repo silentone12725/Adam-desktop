@@ -1108,13 +1108,25 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                             i,
                             cx,
                         );
-                        row = row.child(match opens(i) {
-                            Some(target) => t
+                        // A promo card (Replay 2026) opens its own web page.
+                        let web = i
+                            .url
+                            .clone()
+                            .filter(|u| u.starts_with("https://replay.music.apple.com/"));
+                        row = row.child(match (opens(i), web) {
+                            (Some(target), _) => t
                                 .id(("tall", index * 1000 + n))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
                                 .into_any_element(),
-                            None => t.into_any_element(),
+                            (None, Some(url)) => t
+                                .id(("tall", index * 1000 + n))
+                                .cursor_pointer()
+                                .on_click(move |_, _, _| {
+                                    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+                                })
+                                .into_any_element(),
+                            (None, None) => t.into_any_element(),
                         });
                     }
                 }

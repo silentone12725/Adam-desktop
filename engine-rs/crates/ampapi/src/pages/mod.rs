@@ -233,6 +233,8 @@ fn item(res: &Value) -> Option<Item> {
     let name = owned(attrs, &["name"])
         .or_else(|| owned(attrs, &["title", "stringForDisplay"]))
         .or_else(|| owned(attrs, &["designTag"]))
+        // A promo card such as "Replay 2026" carries its name only in the plain notes.
+        .or_else(|| owned(attrs, &["plainEditorialNotes", "name"]))
         // The editorial items of the search landing (Charts, Concerts, ...) carry only their name in the notes.
         .or_else(|| owned(attrs, &["editorialNotes", "name"]))?;
     let subtitle = owned(attrs, &["artistName"])
