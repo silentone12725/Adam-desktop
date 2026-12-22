@@ -34,6 +34,7 @@ bad-apple-prefetch = { path = "../prefetch" }
 bad-apple-streams = { path = "../streams" }
 bad-apple-vlc = { path = "../vlc" }
 bad-apple-alac = { path = "../alac" }
+bad-apple-aac = { path = "../aac" }
 bad-apple-player = { path = "../player" }
 bad-apple-sink = { path = "../sink" }
 
