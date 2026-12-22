@@ -9378,7 +9378,18 @@ ${ALL_SVG} { opacity:0 !important; }
       _vlcPaused = false;
     }, { once: true });
     _vlcLoading = true;
-    const vlcResp = await fetch(`${ENGINE}/api/v1/vlc/load`, {
+    const mkLive = window.MusicKit?.getInstance?.();
+    const vlcResp = sess.live ? await fetch(`${ENGINE}/api/v1/radio/play`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stationId: sess.live.id,
+        stationHash: sess.live.hash,
+        token: mkLive?.developerToken ?? "",
+        mediaUserToken: mkLive?.musicUserToken ?? ""
+      }),
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(3e4)])
+    }) : await fetch(`${ENGINE}/api/v1/vlc/load`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionId: _sessionId, assetId: adamId, startMs: 0 }),
@@ -9565,6 +9576,13 @@ ${ALL_SVG} { opacity:0 !important; }
       _nextMvSession = null;
     }
   }
+  function _liveStationOf(item) {
+    const id = item?.id ?? item?.attributes?.playParams?.id;
+    const pp = item?.attributes?.playParams ?? {};
+    const live = item?.isLiveRadioStation === true || item?.attributes?.isLive === true || pp.format === "stream";
+    if (!live || typeof id !== "string" || !id.startsWith("ra.")) return null;
+    return { id, hash: pp.stationHash ?? "" };
+  }
   async function handleTrackChange(mk) {
     let item = mk.nowPlayingItem;
     if (!item) {
@@ -9605,7 +9623,8 @@ ${ALL_SVG} { opacity:0 !important; }
     await Promise.all([released, waitForLossless(T().losslessWait)]);
     if (genStale(myGen)) return false;
     try {
-      const sess = await _resolveSession(item, adamId, sf, mk);
+      const live = _liveStationOf(item);
+      const sess = live ? { sessionId: "radio:" + live.id, durationMs: 0, codec: "aac-live", live, capabilities: {}, videoHeights: [] } : await _resolveSession(item, adamId, sf, mk);
       if (genStale(myGen)) {
         queueMicrotask(() => {
           if (_sessionId === sess.sessionId) return;

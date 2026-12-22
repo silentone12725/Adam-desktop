@@ -15,6 +15,7 @@ function setup() {
         _extractItemId: item => item?.id, _closeCDNGate() {}, _htcConfirmDirectPlay: () => false, _resetPlaybackState() { states.push(['idle']); },
         _slInitForTrack() {}, _htcDiscardStalePrewarms() {}, getMKAudio: () => audio,
         installPlayProxy() {}, waitForLossless: async () => {}, T: () => ({ losslessWait: 0 }),
+        _liveStationOf: () => null,
         _resolveSession: () => new Promise((_, reject) => { rejectOpen = reject; }),
         setPlayState: (...args) => states.push(args), _adamToast: text => messages.push(text), _t: key => key,
     });

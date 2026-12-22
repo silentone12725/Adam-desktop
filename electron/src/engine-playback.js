@@ -4890,12 +4890,23 @@ async function _setupVLCPath(mkAudio, sess, adamId, ctrl, t0) {
     }, { once: true });
 
     _vlcLoading = true;
-    const vlcResp = await fetch(`${ENGINE}/api/v1/vlc/load`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: _sessionId, assetId: adamId, startMs: 0 }),
-        signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
-    });
+    const mkLive = window.MusicKit?.getInstance?.();
+    const vlcResp = sess.live
+        ? await fetch(`${ENGINE}/api/v1/radio/play`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                stationId: sess.live.id, stationHash: sess.live.hash,
+                token: mkLive?.developerToken ?? '', mediaUserToken: mkLive?.musicUserToken ?? '',
+            }),
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(30000)]),
+        })
+        : await fetch(`${ENGINE}/api/v1/vlc/load`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sessionId: _sessionId, assetId: adamId, startMs: 0 }),
+            signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15000)]),
+        });
     if (!vlcResp.ok) throw new Error(`VLC load: ${await vlcResp.text()}`);
 
     if (ctrl.signal.aborted) return;
@@ -5119,6 +5130,16 @@ function _htcDiscardStalePrewarms(adamId) {
     }
 }
 
+// A live broadcast station (Apple Music 1 and the like): Apple's player would need a Widevine CDM Electron does not
+// ship, so the engine's radio route plays it through libvlc instead. Returns {id, hash} or null.
+function _liveStationOf(item) {
+    const id = item?.id ?? item?.attributes?.playParams?.id;
+    const pp = item?.attributes?.playParams ?? {};
+    const live = item?.isLiveRadioStation === true || item?.attributes?.isLive === true || pp.format === 'stream';
+    if (!live || typeof id !== 'string' || !id.startsWith('ra.')) return null;
+    return { id, hash: pp.stationHash ?? '' };
+}
+
 async function handleTrackChange(mk) {
     let item = mk.nowPlayingItem;
     if (!item) {
@@ -5176,7 +5197,10 @@ async function handleTrackChange(mk) {
     if (genStale(myGen)) return false;
 
     try {
-        const sess = await _resolveSession(item, adamId, sf, mk);
+        const live = _liveStationOf(item);
+        const sess = live
+            ? { sessionId: 'radio:' + live.id, durationMs: 0, codec: 'aac-live', live, capabilities: {}, videoHeights: [] }
+            : await _resolveSession(item, adamId, sf, mk);
 
         if (genStale(myGen)) {
             // The engine singleflight may return the same session ID to the live call,
