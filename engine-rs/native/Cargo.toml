@@ -17,6 +17,7 @@ anyhow = "1.0"
 # Sonora's GPUI fork, pinned to one revision: upstream 0.3 has no element-level backdrop blur. The player bar uses its
 # `backdrop_blur` and `backdrop_saturate` (wgpu on Linux, Direct3D 11 on Windows; Windows is untested here). Fetched from
 # git on the first build, so the first build needs network access; bump `rev` in all three places together.
+image = { version = "0.25", default-features = false }
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["wayland", "x11"] }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }

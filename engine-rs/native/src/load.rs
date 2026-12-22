@@ -947,7 +947,6 @@ pub fn account_name() -> String {
 pub enum Shape {
     Tall,
     Square,
-    Wide,
 }
 
 /// Frames of an animated portrait card: Apple's whole loop (up to 26 s, which they are made to repeat), cut by ffmpeg into small pictures and
@@ -963,7 +962,6 @@ pub fn motion_frames(url: &str, shape: Shape) -> Option<Vec<PathBuf>> {
         match shape {
             Shape::Tall => "full-loop",
             Shape::Square => "square",
-            Shape::Wide => "wide2",
         },
     )
         .hash(&mut h);
@@ -1003,9 +1001,8 @@ pub fn motion_frames(url: &str, shape: Shape) -> Option<Vec<PathBuf>> {
         .arg(match shape {
             Shape::Square => "fps=10,scale=320:320:force_original_aspect_ratio=increase,crop=320:320",
             Shape::Tall => "fps=10,scale=300:400:force_original_aspect_ratio=increase,crop=300:400",
-            Shape::Wide => "fps=10,scale=1600:686:force_original_aspect_ratio=increase,crop=1600:686",
         })
-        .args(["-q:v", if matches!(shape, Shape::Wide) { "3" } else { "6" }])
+        .args(["-q:v", "6"])
         .arg(&out)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
