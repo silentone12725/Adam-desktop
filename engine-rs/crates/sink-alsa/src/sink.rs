@@ -13,6 +13,8 @@ use crate::pipewire::{NoRelease, PipeWireRelease, Release};
 
 /// The label of spec section 1.2, verbatim.
 pub const BACKEND: &str = "direct hw, integer, native rate";
+/// The label of the shared-output sink (lossy audio).
+pub const SHARED_BACKEND: &str = "shared output";
 
 #[derive(Debug, Clone, Default)]
 pub struct AlsaConfig {
@@ -81,6 +83,8 @@ pub struct AlsaSink {
     opener: Box<dyn PcmOpener>,
     release: Box<dyn Release>,
     device: String,
+    /// A shared device (`default`, PipeWire or PulseAudio through ALSA) for audio that needs no bit-perfect path.
+    shared: bool,
     open: Option<Open>,
     events_tx: Sender<DeviceEvent>,
     events_rx: Option<Receiver<DeviceEvent>>,
@@ -97,6 +101,7 @@ impl AlsaSink {
             opener,
             release,
             device: cfg.device.unwrap_or_else(default_device),
+            shared: false,
             open: None,
             events_tx,
             events_rx: Some(events_rx),
@@ -116,6 +121,23 @@ impl AlsaSink {
         Ok(AlsaSink::with_parts(cfg, Box::new(AlsaOpener::new(lib)), release))
     }
 
+    /// A sink on the system's shared output (`ADAM_ALSA_SHARED_DEVICE`, else `default`, which is PipeWire or PulseAudio on a
+    /// desktop): it mixes with other programs and may resample. For lossy audio, where bit-perfect output has no meaning.
+    pub fn system_shared() -> Result<AlsaSink, String> {
+        let lib = LibAsound::load()?;
+        let device = std::env::var("ADAM_ALSA_SHARED_DEVICE")
+            .ok()
+            .filter(|d| !d.is_empty())
+            .unwrap_or_else(|| "default".to_owned());
+        let mut s = AlsaSink::with_parts(
+            AlsaConfig { device: Some(device) },
+            Box::new(AlsaOpener::new(lib)),
+            Box::new(NoRelease),
+        );
+        s.shared = true;
+        Ok(s)
+    }
+
     /// Gives back anything PipeWire was asked to release: the engine calls this on the way out (and `close` does too).
     pub fn restore_pipewire(&mut self) {
         self.release.restore();
@@ -133,6 +155,7 @@ impl AlsaSink {
             format: fmt,
             buffer_us,
             period_us,
+            resample: self.shared,
         };
         let r = self.opener.open(&self.device, &req);
         match r {
@@ -180,7 +203,7 @@ impl AlsaSink {
 
 impl AudioOutputSink for AlsaSink {
     fn open(&mut self, want: StreamFormat) -> Result<Negotiated, SinkError> {
-        if !self.device.starts_with("hw:") {
+        if !self.shared && !self.device.starts_with("hw:") {
             // `plughw`, `default`, `pulse`, `dmix` can resample, convert or mix: exactly what this backend exists to avoid.
             return Err(SinkError::Io(std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
@@ -202,8 +225,8 @@ impl AudioOutputSink for AlsaSink {
                         channels: granted.channels,
                         container: fmt.container(),
                         valid_bits: fmt.valid_bits(want.bits),
-                        exclusive: true,
-                        backend: BACKEND,
+                        exclusive: !self.shared,
+                        backend: if self.shared { SHARED_BACKEND } else { BACKEND },
                         device: self.device.clone(),
                     };
                     self.open = Some(Open {

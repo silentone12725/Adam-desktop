@@ -1,0 +1,22 @@
+[package]
+name = "adam-aac"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "AAC-LC from the plain fMP4 the engine streams (songs and music-video audio) to the player's PCM interface"
+
+[lints]
+workspace = true
+
+[dependencies]
+adam-alac = { path = "../alac" }
+adam-mp4 = { path = "../mp4" }
+adam-player = { path = "../player" }
+symphonia-codec-aac = "0.6.1"
+symphonia-core = "0.6.1"
+
+[dev-dependencies]
+tempfile = "3"

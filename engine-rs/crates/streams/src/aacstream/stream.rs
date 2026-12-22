@@ -340,6 +340,18 @@ fn write_frag(frag: &mut Fragment, w: &mut dyn Write) -> Result<()> {
 /// `senc` (not encrypted), which passes through. Video fragments are left untouched (their `elst`-aligned decode
 /// times must not change or Chrome reports `CHUNK_DEMUXER_ERROR_APPEND_FAILED`); audio gets [`normalise_audio_frag`].
 pub fn decrypt_mp4_streaming(ctx: &Context, r: impl Read, key: &[u8], w: &mut dyn Write) -> Result<()> {
+    decrypt_mp4_streaming_opt(ctx, r, key, w, true)
+}
+
+/// [`decrypt_mp4_streaming`] with the init segment optional: a live stream appends the fragments of many segments to one
+/// output, so only the first segment's init is written (Go's `decryptMP4Streaming`).
+pub fn decrypt_mp4_streaming_opt(
+    ctx: &Context,
+    r: impl Read,
+    key: &[u8],
+    w: &mut dyn Write,
+    write_init: bool,
+) -> Result<()> {
     let (mut br, slot) = tracked(r);
     let (mut init, mut offset) = read_init_segment(&mut br).map_err(|e| wrap("init segment", cause(&slot, e)))?;
     if debug() {
@@ -352,7 +364,9 @@ pub fn decrypt_mp4_streaming(ctx: &Context, r: impl Read, key: &[u8], w: &mut dy
     if debug() {
         log_decrypt_init(&info);
     }
-    write_init(&init, w)?;
+    if write_init {
+        self::write_init(&init, w)?;
+    }
 
     let is_video = init
         .moov()

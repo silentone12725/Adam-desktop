@@ -10,9 +10,12 @@ license = "MIT"
 publish = false
 
 [dependencies]
+adam-appdir = { path = "../crates/appdir" }
 adam-ampapi = { path = "../crates/ampapi" }
 adam-core = { path = "../crates/core" }
 adam-http = { path = "../crates/http" }
+adam-server = { path = "../crates/server" }
+adam-streams = { path = "../crates/streams" }
 anyhow = "1.0"
 # Sonora's GPUI fork, pinned to one revision: upstream 0.3 has no element-level backdrop blur. The player bar uses its
 # `backdrop_blur` and `backdrop_saturate` (wgpu on Linux, Direct3D 11 on Windows; Windows is untested here). Fetched from

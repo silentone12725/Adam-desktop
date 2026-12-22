@@ -129,7 +129,13 @@ fn adamplay_backend(drm_dir: &Path) -> Option<Arc<dyn adam_drm::backend::DrmBack
     for path in candidates {
         match adam_drm_sys::HybrisLib::load(&path) {
             Ok(lib) => {
-                let linker = exe.clone().unwrap_or_default().join("hybris-linker");
+                // The linker directory sits next to the library that was loaded (the executable's own directory in a
+                // packaged engine, the resources directory for a client that embeds the engine).
+                let linker = path
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default()
+                    .join("hybris-linker");
                 let profile = std::env::var("ADAM_DEVICE_PROFILE").unwrap_or_default();
                 return Some(adam_drm::adamplay::AdamplayBackend::new(
                     lib,
@@ -500,6 +506,37 @@ impl ApiServer {
             });
         }
         Ok(())
+    }
+
+    /// Answers a request in this process, through the same guard and routes as the loopback server, for a client that embeds
+    /// the engine. `target` is the path with its query. Returns the status and the body (a streamed body is read to its end).
+    pub fn call(&self, method: &str, target: &str, body: Option<&[u8]>) -> (u16, Vec<u8>) {
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        let req = crate::app::Request {
+            method: method.to_owned(),
+            path: path.to_owned(),
+            raw_query: query.to_owned(),
+            host: format!("127.0.0.1:{}", self.engine.port),
+            headers: if body.is_some() {
+                vec![("content-type".to_owned(), "application/json".to_owned())]
+            } else {
+                Vec::new()
+            },
+            body: body.map(<[u8]>::to_vec).unwrap_or_default(),
+            params: Vec::new(),
+            ctx: Context::background(),
+        };
+        let resp = self.app.handle(req);
+        let bytes = match resp.body {
+            crate::app::Body::Empty => Vec::new(),
+            crate::app::Body::Bytes(b) => b,
+            crate::app::Body::Stream(mut r) => {
+                let mut v = Vec::new();
+                let _ = std::io::Read::read_to_end(&mut r, &mut v);
+                v
+            }
+        };
+        (resp.status, bytes)
     }
 
     /// `Stop`: shuts the HTTP server and the DRM backend down. The session files are kept, so the next start reuses the

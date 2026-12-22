@@ -30,6 +30,11 @@ pub trait SinkFactory: Send + Sync {
     fn name(&self) -> &'static str;
     /// A fresh sink. `pipewire`: the user allowed the sink to ask PipeWire to free a busy card for this session.
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String>;
+    /// A sink on the system's shared output, for lossy audio (AAC, radio, video sound): it mixes with other programs and
+    /// needs no bit-perfect path. A layer with no such mode gives its ordinary sink.
+    fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
+        self.make(false)
+    }
 }
 
 /// The real device layer of this platform, `None` where there is none.
@@ -60,6 +65,10 @@ impl SinkFactory for AlsaFactory {
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
         let cfg = adam_sink_alsa::AlsaConfig { device: None };
         adam_sink_alsa::AlsaSink::system(cfg, pipewire).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
+    }
+
+    fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
+        adam_sink_alsa::AlsaSink::system_shared().map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 }
 
@@ -92,7 +101,10 @@ pub enum Wants {
 /// What the status route and the fallbacks need to remember.
 #[derive(Default)]
 struct Inner {
+    /// The player that holds the track (the exclusive one or the shared one; see [`Direct::player`]).
     player: Option<Arc<Player>>,
+    exclusive: Option<Arc<Player>>,
+    shared: Option<Arc<Player>>,
     /// The session whose track the player holds, from a successful start until a stop, a failure or a load elsewhere.
     owner: Option<String>,
     rate: u32,
@@ -109,6 +121,8 @@ pub struct Direct {
     factory: Option<Arc<dyn SinkFactory>>,
     enabled: AtomicBool,
     pipewire: AtomicBool,
+    /// The last volume the app set (percent), -1 before any: a player made later starts at it.
+    volume: std::sync::atomic::AtomicI32,
     inner: Arc<Mutex<Inner>>,
 }
 
@@ -165,6 +179,7 @@ impl Direct {
             factory,
             enabled: AtomicBool::new(false),
             pipewire: AtomicBool::new(false),
+            volume: std::sync::atomic::AtomicI32::new(-1),
             inner: Arc::default(),
         }
     }
@@ -202,7 +217,7 @@ impl Direct {
 
     /// Does this session go to the direct player?
     pub fn wants(&self, session_id: &str, codec: &str, kind: &str, spatial_audio: &str) -> Wants {
-        if !self.supported() || !self.enabled() || codec != "alac" || kind != "song" {
+        if !self.supported() || !self.enabled() || !matches!(codec, "alac" | "aac") || kind != "song" {
             return Wants::No;
         }
         // EQ, Atmos and binaural all process the audio: the direct path never touches a sample, so those stay on libvlc.
@@ -226,7 +241,11 @@ impl Direct {
     }
 
     /// Reads the stream's headers (blocking on an in-progress download until they arrive) and returns the track to play.
-    pub fn prepare(&self, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
+    pub fn prepare(&self, codec: &str, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
+        if codec == "aac" {
+            let stream = adam_aac::AacStream::open(reader).map_err(|e| format!("reading the stream: {e}"))?;
+            return Ok(Track::new(stream).with_abort(abort));
+        }
         let stream =
             PcmStream::open(reader, SymphoniaDecoder::new()).map_err(|e| format!("reading the stream: {e}"))?;
         Ok(Track::new(stream).with_abort(abort))
@@ -251,21 +270,43 @@ impl Direct {
         Ok((Track::new(stream), length_ms))
     }
 
-    fn player(&self) -> Result<Arc<Player>, String> {
+    /// The player for the next track: the exclusive one (lossless, bit-perfect) or the shared one (lossy). Only one holds the
+    /// device at a time: the other lets go of it first.
+    fn player(&self, shared: bool) -> Result<Arc<Player>, String> {
         let mut g = self.lock();
-        if let Some(p) = &g.player {
-            return Ok(p.clone());
+        let other = if shared { g.exclusive.clone() } else { g.shared.clone() };
+        if let Some(o) = other {
+            o.stop();
+        }
+        let have = if shared { &g.shared } else { &g.exclusive };
+        if let Some(p) = have {
+            let p = p.clone();
+            g.player = Some(p.clone());
+            return Ok(p);
         }
         let factory = self.factory.as_ref().ok_or("no audio output on this platform")?;
-        let sink = factory.make(self.pipewire.load(Ordering::SeqCst))?;
+        let sink = if shared {
+            factory.make_shared()?
+        } else {
+            factory.make(self.pipewire.load(Ordering::SeqCst))?
+        };
         let player = Arc::new(Player::new(sink, PlayerConfig::default()));
         if let Some(events) = player.events() {
             let inner = self.inner.clone();
+            let this = Arc::downgrade(&player);
             std::thread::Builder::new()
                 .name("adam-direct-events".into())
                 .spawn(move || {
                     for ev in events {
                         let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+                        // Another player holds the track now: this one's events are not about it.
+                        let mine = match (&g.player, this.upgrade()) {
+                            (Some(a), Some(b)) => Arc::ptr_eq(a, &b),
+                            _ => false,
+                        };
+                        if !mine {
+                            continue;
+                        }
                         match ev {
                             PlayerEvent::Finished => g.ended = true,
                             PlayerEvent::StateChanged(PlayerState::Failed(reason)) => {
@@ -283,6 +324,11 @@ impl Direct {
                 })
                 .map_err(|e| e.to_string())?;
         }
+        if shared {
+            g.shared = Some(player.clone());
+        } else {
+            g.exclusive = Some(player.clone());
+        }
         g.player = Some(player.clone());
         Ok(player)
     }
@@ -290,7 +336,26 @@ impl Direct {
     /// Plays `track` for `session_id`, opening the device. `Err` is the reason it could not (device busy, format refused...):
     /// the caller falls back to libvlc.
     pub fn begin(&self, session_id: &str, track: Track, start_ms: i64, length_ms: i64) -> Result<(), String> {
-        let player = self.player()?;
+        self.begin_on(false, session_id, track, start_ms, length_ms)
+    }
+
+    /// [`begin`](Self::begin) on the shared output (lossy audio: AAC, radio, the sound of a music video).
+    pub fn begin_shared(&self, session_id: &str, track: Track, start_ms: i64, length_ms: i64) -> Result<(), String> {
+        self.begin_on(true, session_id, track, start_ms, length_ms)
+    }
+
+    fn begin_on(
+        &self,
+        shared: bool,
+        session_id: &str,
+        track: Track,
+        start_ms: i64,
+        length_ms: i64,
+    ) -> Result<(), String> {
+        let player = self.player(shared)?;
+        if let Ok(v) = u8::try_from(self.volume.load(Ordering::SeqCst)) {
+            player.set_volume(v);
+        }
         // A load elsewhere replaced the track, or this is the first: the previous one is not ours to finish.
         {
             let mut g = self.lock();
@@ -370,6 +435,7 @@ impl Direct {
     }
 
     pub fn set_volume(&self, percent: i32) {
+        self.volume.store(percent.clamp(0, 100), Ordering::SeqCst);
         if let Some(p) = self.lock().player.clone() {
             p.set_volume(percent.clamp(0, 100) as u8);
         }
@@ -423,12 +489,13 @@ impl Direct {
 
     /// Engine shutdown: the player stops and the device is released.
     pub fn shutdown(&self) {
-        let player = {
+        let players = {
             let mut g = self.lock();
             g.owner = None;
-            g.player.take()
+            g.player = None;
+            [g.exclusive.take(), g.shared.take()]
         };
-        if let Some(p) = player {
+        for p in players.into_iter().flatten() {
             p.stop();
         }
     }
@@ -535,7 +602,10 @@ pub(crate) fn try_load(
         let s = src.clone();
         Arc::new(move || s.abort())
     };
-    let track = match e.direct.prepare(Box::new(SourceReader::new(src.clone())), abort) {
+    let track = match e
+        .direct
+        .prepare(&sess.codec, Box::new(SourceReader::new(src.clone())), abort)
+    {
         Ok(t) => t,
         Err(reason) => {
             release(&src);
@@ -563,9 +633,12 @@ pub(crate) fn try_load(
             v.stop();
         }
         let t = track.take().expect("applied once");
-        e.direct
-            .begin(session_id, t, start_ms, sess.duration_ms)
-            .map_err(Skip::Failed)
+        let r = if sess.codec == "aac" {
+            e.direct.begin_shared(session_id, t, start_ms, sess.duration_ms)
+        } else {
+            e.direct.begin(session_id, t, start_ms, sess.duration_ms)
+        };
+        r.map_err(Skip::Failed)
     });
     match applied {
         None => {
@@ -626,7 +699,7 @@ mod tests {
     }
 
     fn track(d: &Direct, bytes: Vec<u8>) -> Track {
-        d.prepare(Box::new(Cursor::new(bytes)), Arc::new(|| {}))
+        d.prepare("alac", Box::new(Cursor::new(bytes)), Arc::new(|| {}))
             .expect("the stream opens")
     }
 
@@ -737,6 +810,60 @@ mod tests {
         assert!(!d.stop(), "nothing left to stop");
     }
 
+    /// An AAC track plays to its end through the same player and sink as a lossless one (skipped without FFmpeg).
+    #[test]
+    fn an_aac_track_plays_to_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.m4a");
+        let made = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100:duration=3",
+            ])
+            .args([
+                "-ac",
+                "2",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "frag_keyframe+empty_moov+default_base_moof",
+                "-y",
+            ])
+            .arg(&path)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        let t = d
+            .prepare(
+                "aac",
+                Box::new(Cursor::new(std::fs::read(&path).unwrap())),
+                Arc::new(|| {}),
+            )
+            .expect("the stream opens");
+        d.begin("a1", t, 0, 3_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        wait_until("the end of the track", || {
+            d.time().is_some_and(|t| t["eof"] == json!(true))
+        });
+        assert_eq!(d.status()["negotiated"]["bits"], Value::Null, "released at the end");
+        assert!(
+            (125_000..=135_500).contains(&sink.heard_frames()),
+            "the whole track reached the device: {}",
+            sink.heard_frames()
+        );
+    }
+
     #[test]
     fn a_device_that_refuses_the_format_is_a_fallback_with_a_reason() {
         let sink = FakeSink::new();
@@ -761,9 +888,10 @@ mod tests {
         assert_eq!(d.wants("s", "alac", "song", ""), Wants::Yes);
         assert_eq!(
             d.wants("s", "aac", "song", ""),
-            Wants::No,
-            "AAC never goes through the player"
+            Wants::Yes,
+            "AAC is decoded by the player too"
         );
+        assert_eq!(d.wants("s", "ec3", "song", ""), Wants::No, "Atmos is not decoded here");
         assert_eq!(d.wants("s", "alac", "mv", ""), Wants::No);
         assert!(
             matches!(d.wants("s", "alac", "song", "binaural"), Wants::Bypass(_)),
