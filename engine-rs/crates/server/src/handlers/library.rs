@@ -47,7 +47,7 @@ fn not_initialised() -> Response {
 }
 
 /// `resolveToken`: the bearer JWT, falling back to the developer token the web player embeds.
-fn resolve_token(e: &Engine, r: &Request) -> Result<String, String> {
+pub(crate) fn resolve_token(e: &Engine, r: &Request) -> Result<String, String> {
     let t = e.token();
     if !t.is_empty() {
         return Ok(t);
