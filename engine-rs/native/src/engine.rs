@@ -274,7 +274,12 @@ pub struct Quality {
 }
 
 pub fn quality() -> Option<Quality> {
-    let v: Value = serde_json::from_str(&call("GET", "/api/v1/audio/output", None).ok()?).ok()?;
+    parse_quality(&call("GET", "/api/v1/audio/output", None).ok()?)
+}
+
+/// The engine's `GET /audio/output` answer as a [`Quality`]; `None` while nothing plays.
+fn parse_quality(body: &str) -> Option<Quality> {
+    let v: Value = serde_json::from_str(body).ok()?;
     if !v["active"].as_bool().unwrap_or(false) {
         return None;
     }
@@ -440,4 +445,41 @@ pub fn status_lines() -> Vec<(&'static str, String)> {
             .to_owned(),
         ),
     ]
+}
+
+#[cfg(test)]
+mod quality_tests {
+    use super::*;
+
+    #[test]
+    fn an_active_exclusive_alac_track_is_lossless_with_its_format() {
+        let q = parse_quality(
+            r#"{"active":true,"lossless":true,"negotiated":{"rate":96000,"bits":24,"channels":2,"exclusive":true,"device":"hw:1,0"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            q,
+            Quality {
+                lossless: true,
+                rate: 96_000,
+                bits: 24,
+                channels: 2,
+                exclusive: true,
+                device: "hw:1,0".into()
+            }
+        );
+    }
+
+    #[test]
+    fn lossy_audio_on_an_exclusive_device_is_not_lossless() {
+        let q = parse_quality(r#"{"active":true,"lossless":false,"negotiated":{"rate":48000,"bits":16,"exclusive":true}}"#).unwrap();
+        assert!(!q.lossless && q.exclusive);
+    }
+
+    #[test]
+    fn nothing_playing_or_a_bad_answer_is_none() {
+        assert!(parse_quality(r#"{"active":false,"lossless":true}"#).is_none());
+        assert!(parse_quality("not json").is_none());
+        assert!(parse_quality("{}").is_none());
+    }
 }

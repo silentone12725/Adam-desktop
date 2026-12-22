@@ -624,6 +624,41 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_with_an_absurd_length_is_dropped_rather_than_waited_for() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&1i32.to_le_bytes());
+        buf.extend_from_slice(&(1i32 << 30).to_le_bytes());
+        buf.extend_from_slice(b"junk");
+        assert!(frames(&mut buf).is_empty());
+        assert!(buf.is_empty(), "the stream is resynchronised by clearing it");
+        // a negative length too
+        let mut neg = [0i32.to_le_bytes(), (-1i32).to_le_bytes()].concat();
+        assert!(frames(&mut neg).is_empty() && neg.is_empty());
+    }
+
+    #[test]
+    fn two_frames_in_one_read_come_out_in_order_and_a_bad_body_is_skipped() {
+        let mut buf = frame(1, &json!({ "evt": "READY" }));
+        let mut bad = Vec::new();
+        bad.extend_from_slice(&1i32.to_le_bytes());
+        bad.extend_from_slice(&3i32.to_le_bytes());
+        bad.extend_from_slice(b"{{{");
+        buf.extend(bad);
+        buf.extend(frame(1, &json!({ "evt": "ERROR" })));
+        let got = frames(&mut buf);
+        assert_eq!(got.iter().map(|v| v["evt"].as_str().unwrap()).collect::<Vec<_>>(), ["READY", "ERROR"]);
+    }
+
+    #[test]
+    fn every_candidate_endpoint_is_a_numbered_discord_ipc_name() {
+        let p = socket_paths();
+        assert!(p.iter().any(|x| x.ends_with("discord-ipc-0")));
+        assert!(p.iter().all(|x| x.contains("discord-ipc-")));
+        #[cfg(windows)]
+        assert!(p.iter().all(|x| x.starts_with(r"\\.\pipe\")));
+    }
+
+    #[test]
     fn the_activity_lists_the_song_and_runs_a_clock_only_while_playing() {
         let t = Track {
             name: "Khat".into(),

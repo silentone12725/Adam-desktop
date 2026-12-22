@@ -541,4 +541,77 @@ mod tests {
         );
         assert!(f0.bgra.iter().step_by(4).any(|b| *b > 0), "a picture, not black");
     }
+
+    fn frame(pts: i64) -> MvFrame {
+        MvFrame {
+            width: 2,
+            height: 2,
+            pts_ms: pts,
+            bgra: Arc::new(vec![0; 16]),
+        }
+    }
+
+    fn mv_with(frames: &[i64]) -> Mv {
+        let e = Arc::new(Engine::bare(0));
+        let (ctx, cancel) = e.shutdown_ctx.with_cancel();
+        let mut q = Queue::default();
+        q.frames.extend(frames.iter().map(|p| frame(*p)));
+        Mv {
+            engine: e,
+            info: MvInfo {
+                session_id: "s".into(),
+                duration_ms: 1000,
+            },
+            max_height: 720,
+            shared: Arc::new(Shared {
+                q: Mutex::new(q),
+                cv: Condvar::new(),
+            }),
+            cancel: Arc::new(cancel),
+            ctx,
+            video: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn the_picture_is_the_latest_one_due_and_older_ones_are_let_go() {
+        let mv = mv_with(&[0, 40, 80, 120]);
+        assert_eq!(mv.frame_at(-5).unwrap().pts_ms, 0, "none due yet: the first");
+        assert_eq!(mv.frame_at(85).unwrap().pts_ms, 80);
+        assert_eq!(mv.shared.q.lock().unwrap().frames.len(), 2, "0 and 40 were dropped");
+        assert_eq!(mv.frame_at(10_000).unwrap().pts_ms, 120, "the last one stays");
+        assert_eq!(mv.shared.q.lock().unwrap().frames.len(), 1);
+    }
+
+    #[test]
+    fn no_frame_before_the_first_is_decoded_and_errors_are_reported() {
+        let mv = mv_with(&[]);
+        assert!(mv.frame_at(0).is_none());
+        assert_eq!(mv.error(), None);
+        mv.shared.q.lock().unwrap().err = Some("ffmpeg exited".into());
+        assert_eq!(mv.error().as_deref(), Some("ffmpeg exited"));
+    }
+
+    #[test]
+    fn a_seek_clears_the_queue_and_starts_a_new_run() {
+        let mv = mv_with(&[0, 40]);
+        mv.shared.q.lock().unwrap().err = Some("old".into());
+        mv.seek(-50);
+        let q = mv.shared.q.lock().unwrap();
+        assert!(q.frames.is_empty());
+        assert_eq!((q.run, q.err.clone(), q.done), (1, None, false));
+        drop(q);
+        mv.seek(90_000);
+        assert_eq!(mv.shared.q.lock().unwrap().run, 2, "each seek is a new run");
+    }
+
+    #[test]
+    fn a_picture_of_odd_size_converts_without_reading_past_the_planes() {
+        // 3x3: chroma planes are 2x2
+        let mut yuv = vec![16u8; 9];
+        yuv.extend([128u8; 8]);
+        let out = i420_to_bgra(&yuv, 3, 3);
+        assert_eq!(out.len(), 36);
+        assert!(out.chunks(4).all(|p| p == [0, 0, 0, 255]));
+    }
 }

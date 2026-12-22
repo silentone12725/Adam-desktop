@@ -643,4 +643,60 @@ mod tests {
         assert!(l.lock().base > 0, "the bytes far behind the reader are dropped");
         assert!(r.seek(SeekFrom::Start(0)).is_err(), "and cannot be sought back to");
     }
+
+    #[test]
+    fn references_resolve_against_the_playlist_and_unparsable_ones_pass_through() {
+        assert_eq!(resolve("https://cdn.example/a/b.m3u8", "seg1.m4s"), "https://cdn.example/a/seg1.m4s");
+        assert_eq!(resolve("https://cdn.example/a/b.m3u8", "/z/s.m4s"), "https://cdn.example/z/s.m4s");
+        assert_eq!(resolve("https://cdn.example/a/", "https://other/x"), "https://other/x");
+    }
+
+    #[test]
+    fn query_values_escape_everything_but_unreserved_characters() {
+        assert_eq!(escape("ra.978194965"), "ra.978194965");
+        assert_eq!(escape("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+    }
+
+    #[test]
+    fn a_playlist_with_a_sequence_numbers_segments_and_keeps_the_last_widevine_key() {
+        let segs = parse_radio_media("https://h.example/p/index.m3u8", PLAYLIST);
+        assert_eq!(segs.iter().map(|s| s.seq).collect::<Vec<_>>(), [100, 101, 102]);
+        assert_eq!(segs[0].uri, "https://h.example/p/seg100.m4s");
+        assert_eq!(segs[0].init_uri, "https://h.example/p/init.mp4");
+        assert_eq!(segs[1].duration, 9.5);
+        // the FairPlay key line does not replace the Widevine one
+        assert_eq!(segs[2].pssh, "REVG");
+        assert!(segs[2].key_uri.ends_with("REVG"));
+    }
+
+    #[test]
+    fn a_failed_stream_ends_after_what_was_written_and_reports_why_once() {
+        let (l, mut r) = live();
+        let mut w = l.writer(Context::background());
+        w.write_all(b"abc").unwrap();
+        l.finish(Some("boom".into()));
+        l.finish(Some("later".into()));
+        assert_eq!(l.written(), 3);
+        assert_eq!(l.error().as_deref(), Some("boom"), "the first ending wins");
+        let mut out = Vec::new();
+        let _ = r.read_to_end(&mut out);
+        assert_eq!(out, b"abc");
+    }
+
+    #[test]
+    fn a_writer_waits_for_a_reader_that_is_far_behind_until_the_context_ends() {
+        let l = LiveBuffer::new(false);
+        let (ctx, cancel) = Context::background().with_cancel();
+        let mut w = l.writer(ctx);
+        // fill past the limit with nobody reading
+        let chunk = vec![0u8; MAX_AHEAD + 1];
+        w.write_all(&chunk).unwrap();
+        let t = std::thread::spawn(move || {
+            w.write_all(b"x").unwrap();
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!t.is_finished(), "held back while the reader is behind");
+        cancel.cancel();
+        t.join().unwrap();
+    }
 }

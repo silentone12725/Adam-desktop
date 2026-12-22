@@ -403,8 +403,7 @@ impl App {
                 v.frame()
             })
         });
-        let shown = std::env::var_os("ADAM_MV_OPEN").is_some_and(|v| v == "hold")
-            || !mv.playing
+        let shown = !mv.playing
             || mv.moved_at.elapsed() < IDLE
             || mv.drag.is_some();
         let pos = mv.pos();
@@ -741,17 +740,6 @@ impl App {
             let card = card.on_click(cx.listener(move |app, _, _, cx| {
                 app.open_mv(open_info.clone(), Some(open_item.clone()), cx);
             }));
-            // `ADAM_MV_OPEN=1` opens the player as soon as the page shows (for checking it without a pointer).
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            if std::env::var_os("ADAM_MV_OPEN").is_some() && self.mv.is_none() {
-                ONCE.call_once(|| {
-                    let (i, it) = (info.clone(), item.clone());
-                    cx.spawn(async move |this, cx| {
-                        let _ = this.update(cx, |app, cx| app.open_mv(i, Some(it), cx));
-                    })
-                    .detach();
-                });
-            }
             let artist = info.artist.clone();
             let text = div()
                 .flex()
@@ -801,5 +789,54 @@ impl App {
             col = col.child(super::figma::shelf(self, l, i, sec, cx));
         }
         col
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Instant, MvInfo, MvState, PREVIEW_MS};
+
+    fn state(duration: i64, playing: bool) -> MvState {
+        MvState {
+            info: MvInfo::default(),
+            video: None,
+            playing,
+            base_ms: 0,
+            base_at: Instant::now(),
+            moved_at: Instant::now(),
+            drag: None,
+            song: None,
+            seen: 0,
+            rect: (0., 0.),
+            full: true,
+            duration,
+            full_img: None,
+            full_pts: -1,
+            full_retired: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_position_is_held_inside_the_videos_own_length() {
+        let mut m = state(212_000, false);
+        m.set_pos(500_000);
+        assert_eq!(m.pos(), 212_000, "a full video's end, not the preview's");
+        m.set_pos(-30);
+        assert_eq!(m.pos(), 0);
+        let mut p = state(PREVIEW_MS, false);
+        p.set_pos(212_000);
+        assert_eq!(p.pos(), PREVIEW_MS);
+    }
+
+    #[test]
+    fn a_paused_position_stands_still_and_a_playing_one_advances_to_the_end_at_most() {
+        let mut m = state(10_000, false);
+        m.set_pos(4_000);
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(m.pos(), 4_000);
+        m.playing = true;
+        m.base_ms = 9_999;
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(m.pos(), 10_000, "never past the end");
     }
 }
