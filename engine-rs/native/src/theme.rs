@@ -72,8 +72,8 @@ pub const MENU: u32 = 0x242426f0;
 pub const MENU_GLASS: u32 = 0x2424269a;
 pub const SHEET: u32 = 0x2b2b2df7;
 pub const WELL: u32 = 0x00000038;
-/// The row under the pointer in a menu: Apple Music pink as frosted glass, clearly brighter than the menu.
-pub const MENU_HOVER: u32 = 0xfc3c44b8;
+/// The row under the pointer in a menu: a light neutral glass, clearly brighter than the menu.
+pub const MENU_HOVER: u32 = 0xffffff3d;
 #[allow(dead_code)]
 pub const ACCENT: u32 = 0xfc3c44ff;
 pub const DESTRUCTIVE: u32 = 0xff6961ff;
