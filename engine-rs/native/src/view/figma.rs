@@ -1525,6 +1525,133 @@ impl App {
         )
     }
 
+    /// The frosted dropdown under the search box: Apple's text completions, then the best matches with their covers.
+    fn hint_panel(&self, pill_w: f32, window: &Window, cx: &mut Context<Self>) -> Option<gpui::Deferred> {
+        let h = self.hints.clone()?;
+        let term = self.query.trim();
+        if !self.hints_open || !self.focus.is_focused(window) || self.hints_for != term || self.hint_count() == 0 {
+            return None;
+        }
+        let max_h = (f32::from(window.viewport_size().height) / scale() - 130.).max(160.);
+        let typed = term.to_lowercase();
+        let mut rows: Vec<gpui::AnyElement> = Vec::new();
+        for (i, t) in h.terms.iter().enumerate() {
+            let on = self.hint_sel == Some(i);
+            let shown = t.display.clone();
+            // The part already typed is bright, the completion is dimmer.
+            let n = if shown.to_lowercase().starts_with(&typed) { typed.len().min(shown.len()) } else { 0 };
+            let (head, tail) = match shown.is_char_boundary(n) {
+                true => (shown[..n].to_owned(), shown[n..].to_owned()),
+                false => (String::new(), shown.clone()),
+            };
+            rows.push(
+                div()
+                    .id(("hint-term", i))
+                    .mx(px(6.))
+                    .px(px(8.))
+                    .py(px(5.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .when_selected(on)
+                    .child(icon("search", 12., white(0.55)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(13.))
+                            .text_color(white(0.55))
+                            .child(div().flex().child(div().text_color(white(0.95)).child(head)).child(tail)),
+                    )
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)))
+                    .into_any_element(),
+            );
+        }
+        for (j, item) in h.top.iter().enumerate() {
+            let i = h.terms.len() + j;
+            let on = self.hint_sel == Some(i);
+            let what = match item.kind.as_str() {
+                "songs" => "Song",
+                "albums" => "Album",
+                "artists" => "Artist",
+                "playlists" => "Playlist",
+                "music-videos" => "Music Video",
+                "stations" => "Station",
+                "record-labels" => "Record Label",
+                "activities" => "Activity",
+                "apple-curators" | "curators" => "Curator",
+                _ => "Result",
+            };
+            let sub = match (&item.subtitle, item.kind.as_str()) {
+                (Some(s), k) if k != "artists" => format!("{what} \u{b7} {s}"),
+                _ => what.to_owned(),
+            };
+            let cover = div().size(px(46.)).flex_none().overflow_hidden().bg(white(0.06));
+            let cover = if item.kind == "artists" { cover.rounded_full() } else { cover.rounded(px(5.)) };
+            let cover = match item.artwork.as_ref().and_then(|a| h.art.get(&a.url)) {
+                Some(path) => {
+                    let r = if item.kind == "artists" { 23. } else { 5. };
+                    cover.child(img(path.clone()).size(px(46.)).rounded(px(r)).object_fit(gpui::ObjectFit::Cover))
+                }
+                None => cover,
+            };
+            rows.push(
+                div()
+                    .id(("hint-top", j))
+                    .mx(px(6.))
+                    .px(px(6.))
+                    .h(px(61.))
+                    .rounded(px(5.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .cursor_pointer()
+                    .when_selected(on)
+                    .border_t_1()
+                    .border_color(if on || j == 0 { rgba(0) } else { white(0.1) })
+                    .child(cover)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().truncate().text_size(px(14.)).text_color(white(0.95)).child(item.name.clone()))
+                            .child(div().truncate().mt(px(1.)).text_size(px(12.)).text_color(white(0.55)).child(sub)),
+                    )
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |app, _, _, cx| app.pick_hint(i, cx)))
+                    .into_any_element(),
+            );
+        }
+        Some(gpui::deferred(
+            div()
+                .id("search-hints")
+                .debug_selector(|| "search-hints".to_owned())
+                .absolute()
+                .top(px(46.))
+                .left_0()
+                .w(px(pill_w.max(302.)))
+                .max_h(px(max_h))
+                .overflow_y_scroll()
+                .py(px(6.))
+                .rounded(px(9.))
+                .bg(rgba(0x28282899))
+                .border_1()
+                .border_color(white(0.14))
+                .shadow_lg()
+                .backdrop_blur(px(30.))
+                .backdrop_saturate(2.1)
+                .occlude()
+                .on_mouse_down_out(cx.listener(|app, _, _, cx| {
+                    app.hints_open = false;
+                    cx.notify();
+                }))
+                .children(rows),
+        ).with_priority(10))
+    }
+
+
     /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
     fn search_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let focused = self.focus.is_focused(window);
@@ -1568,14 +1695,29 @@ impl App {
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
                 let before = app.query.clone();
+                let shown = app.hints_open && app.hint_count() > 0;
                 match k.key.as_str() {
+                    "down" | "up" if shown => {
+                        let n = app.hint_count();
+                        app.hint_sel = Some(match (app.hint_sel, k.key.as_str()) {
+                            (None, "down") => 0,
+                            (None, _) => n - 1,
+                            (Some(i), "down") => (i + 1) % n,
+                            (Some(i), _) => (i + n - 1) % n,
+                        });
+                    }
                     "enter" => {
                         app.typing += 1;
-                        app.submit(cx);
+                        match app.hint_sel.filter(|_| shown) {
+                            Some(i) => app.pick_hint(i, cx),
+                            None => app.submit(cx),
+                        }
                     }
                     "backspace" => {
                         app.query.pop();
                     }
+                    // The first Escape closes the dropdown, the next one empties the box.
+                    "escape" if shown => app.hints_open = false,
                     "escape" => app.query.clear(),
                     "v" if k.modifiers.control || k.modifiers.platform => {
                         if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
@@ -1614,6 +1756,8 @@ impl App {
             .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
             .child(icon("right", 13., white(0.25)));
         let toggle = show_toggle.then(|| self.scope_toggle(cx));
+        let drop = self.hint_panel(pill_w, window, cx);
+        let pill = div().relative().flex_none().child(pill).children(drop);
         if centred {
             // Room for all three: the pill sits in the middle of the bar, the toggle at the right.
             return div()
@@ -3826,5 +3970,16 @@ pub(super) fn clock_text(ms: i64) -> String {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     } else {
         format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// A highlighted background for the row under the keyboard cursor.
+trait SelectedRow: Sized {
+    fn when_selected(self, on: bool) -> Self;
+}
+impl SelectedRow for gpui::Stateful<Div> {
+    fn when_selected(self, on: bool) -> Self {
+        let d = self.hover(|s| s.bg(white(0.12)));
+        if on { d.bg(white(0.12)) } else { d }
     }
 }
