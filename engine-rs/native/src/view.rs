@@ -31,23 +31,34 @@ const ACTIVE: u32 = 0x552325;
 const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
 const PANEL: u32 = 0x1d1d1f;
-/// SF Pro Text for running text, SF Pro Display from 20 px up (Apple's own split).
-/// Whether SF Pro is installed or was loaded from a `fonts` folder (see `load_fonts`). Windows has no SF Pro of its own, and
-/// without it the text uses Segoe UI Variable, the closest system face.
-static SF_PRO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(cfg!(not(windows)));
+/// Inter (SIL Open Font License, shipped in `assets/fonts`) is the face of the app. SF Pro is used instead when it is
+/// installed or supplied in a `fonts` folder, unless `ADAM_FONT=inter` asks for Inter regardless.
+static SF_PRO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub(crate) fn font() -> &'static str {
-    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Text" } else { "Segoe UI Variable Text" }
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Text" } else { "Inter" }
 }
 
-/// SF Pro Display from 20 px up (Apple's own split).
+/// The display cut, from 20 px up (Apple's own split, kept for Inter).
 pub(crate) fn font_display() -> &'static str {
-    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Display" } else { "Segoe UI Variable Display" }
+    if SF_PRO.load(std::sync::atomic::Ordering::Relaxed) { "SF Pro Display" } else { "Inter Display" }
 }
 
-/// Loads SF Pro from a `fonts` folder next to the program or in Adam's config directory (the font files are Apple's and are
-/// supplied by the user's build or install, not kept in the repository), and records whether SF Pro is then available.
+const INTER: [&[u8]; 8] = [
+    include_bytes!("../assets/fonts/Inter-Regular.otf"),
+    include_bytes!("../assets/fonts/Inter-Medium.otf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.otf"),
+    include_bytes!("../assets/fonts/Inter-Bold.otf"),
+    include_bytes!("../assets/fonts/InterDisplay-Regular.otf"),
+    include_bytes!("../assets/fonts/InterDisplay-Medium.otf"),
+    include_bytes!("../assets/fonts/InterDisplay-SemiBold.otf"),
+    include_bytes!("../assets/fonts/InterDisplay-Bold.otf"),
+];
+
+/// Registers Inter, then SF Pro from a `fonts` folder next to the program or in Adam's config directory (Apple's files are
+/// supplied by the user's build or install, never kept in the repository), and records whether SF Pro is then available.
 pub(crate) fn load_fonts(cx: &mut gpui::App) {
+    let _ = cx.text_system().add_fonts(INTER.iter().map(|b| std::borrow::Cow::Borrowed(*b)).collect());
     let mut dirs = vec![adam_appdir::config().join("fonts")];
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("fonts"))) {
         dirs.insert(0, d);
@@ -66,7 +77,8 @@ pub(crate) fn load_fonts(cx: &mut gpui::App) {
         }
     }
     let has = cx.text_system().all_font_names().iter().any(|n| n == "SF Pro Text");
-    SF_PRO.store(has || cfg!(not(windows)), std::sync::atomic::Ordering::Relaxed);
+    let inter_only = std::env::var("ADAM_FONT").is_ok_and(|v| v.eq_ignore_ascii_case("inter"));
+    SF_PRO.store(has && !inter_only, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn text() -> Rgba {
