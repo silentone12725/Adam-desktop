@@ -247,7 +247,9 @@ impl Drop for Server {
 /// `tls.Config` for the loopback certificate: TLS 1.3 only (every client of this port speaks it), HTTP/2 and HTTP/1.1.
 pub fn tls_config(c: &LoopbackCert) -> Result<rustls::ServerConfig, rustls::Error> {
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(c.key_der()));
-    let mut cfg = rustls::ServerConfig::builder_with_protocol_versions(&[&rustls::version::TLS13])
+    let provider = std::sync::Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut cfg = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_no_client_auth()
         .with_single_cert(
             vec![rustls::pki_types::CertificateDer::from(c.cert_der().to_vec())],

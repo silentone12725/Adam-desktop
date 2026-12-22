@@ -32,8 +32,20 @@ const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
 const PANEL: u32 = 0x1d1d1f;
 /// SF Pro Text for running text, SF Pro Display from 20 px up (Apple's own split).
+#[cfg(not(windows))]
 const FONT: &str = "SF Pro Text";
+#[cfg(not(windows))]
 const FONT_DISPLAY: &str = "SF Pro Display";
+/// Windows has no SF Pro: Segoe UI Variable (Windows 11) is the closest system face, and falls back to Segoe UI.
+#[cfg(windows)]
+const FONT: &str = "Segoe UI Variable Text";
+#[cfg(windows)]
+const FONT_DISPLAY: &str = "Segoe UI Variable Display";
+/// The face of the figma-laid pages' text.
+#[cfg(not(windows))]
+pub(crate) const FONT_PLAIN: &str = "SF Pro";
+#[cfg(windows)]
+pub(crate) const FONT_PLAIN: &str = "Segoe UI Variable Text";
 
 fn text() -> Rgba {
     tok(LABEL)

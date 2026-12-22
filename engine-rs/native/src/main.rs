@@ -8,6 +8,7 @@ mod engine;
 mod i18n;
 mod icons;
 mod load;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // MPRIS is Linux-only; the types stay for the shared player code
 mod mpris;
 mod mv;
 mod prefs;
@@ -23,9 +24,10 @@ use gpui_platform::application;
 const _CODENAME: &str = "Bad Apple";
 
 fn main() {
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
-        .format_target(false)
-        .init();
+    // One provider for every TLS user in the process (the loopback server and the HTTP client): with two enabled, rustls cannot
+    // pick a default and panics on the first TLS use (seen on Windows).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).format_target(false).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let start = load::Source::from_args(&args);
     theme::load_scale();

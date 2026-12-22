@@ -313,6 +313,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "log",
+ "rustls",
  "serde_json",
  "zbus 5.19.0",
 ]
@@ -5904,7 +5905,6 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
- "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
