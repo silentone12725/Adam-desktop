@@ -23,6 +23,9 @@ const EVENT_TIMEOUT_MS: u32 = 2000;
 pub struct WasapiConfig {
     /// An endpoint id (`list_devices`); `None` is the default render device.
     pub device_id: Option<String>,
+    /// Shared mode, for lossy audio (AAC, radio, video sound): the system mixer converts whatever rate and channel layout
+    /// the stream has, so it plays on every device and leaves other applications' sound alone. Lossless uses exclusive mode.
+    pub shared: bool,
 }
 
 /// The active render endpoints: (id, friendly name).
@@ -55,6 +58,8 @@ struct Session {
     started: bool,
     /// Frames handed to the device since it was started.
     submitted: u64,
+    /// Shared mode: the device takes whatever space is free, not whole periods.
+    shared: bool,
 }
 
 impl Session {
@@ -142,6 +147,9 @@ impl Engine {
         }
         .map_err(|e| self.map_error(e))?;
         let name = device.get_friendlyname().unwrap_or_default();
+        if self.cfg.shared {
+            return self.open_shared(&device, want, name);
+        }
         let mask = make_simple_channelmask(usize::from(want.channels));
         let mut last = SinkError::Unsupported;
         for cand in candidates(want.bits) {
@@ -219,6 +227,7 @@ impl Engine {
                     buffer_frames,
                     started: false,
                     submitted: 0,
+                    shared: false,
                 },
                 negotiated,
             ));
@@ -226,8 +235,102 @@ impl Engine {
         Err(last)
     }
 
+    /// Shared mode with the mixer converting rate and channels (`AUTOCONVERTPCM`): the stream plays as it is.
+    fn open_shared(
+        &self,
+        device: &wasapi::Device,
+        want: StreamFormat,
+        name: String,
+    ) -> Result<(Session, Negotiated), SinkError> {
+        let mask = make_simple_channelmask(usize::from(want.channels));
+        let cand = candidates(want.bits).into_iter().next().ok_or(SinkError::Unsupported)?;
+        let fmt = WaveFormat::new(
+            usize::from(cand.store_bits),
+            usize::from(cand.valid_bits),
+            SampleType::Int,
+            want.rate as usize,
+            usize::from(want.channels),
+            Some(mask),
+        );
+        let mut client = device.get_iaudioclient().map_err(|e| self.map_error(e))?;
+        let mode = StreamMode::EventsShared {
+            autoconvert: true,
+            buffer_duration_hns: 2_000_000,
+        };
+        client
+            .initialize_client(&fmt, Direction::Render, mode, None)
+            .map_err(|e| self.map_error(e))?;
+        let event = client.set_get_eventhandle().map_err(|e| self.map_error(e))?;
+        let render = client.get_audiorenderclient().map_err(|e| self.map_error(e))?;
+        let buffer_frames = client.get_buffer_size().map_err(|e| self.map_error(e))? as usize;
+        let clock = client.get_audioclock().ok();
+        let negotiated = Negotiated {
+            rate: want.rate,
+            channels: want.channels,
+            container: cand.container,
+            valid_bits: cand.valid_bits as u8,
+            exclusive: false,
+            backend: "shared, system mixer",
+            device: name,
+        };
+        Ok((
+            Session {
+                client,
+                render,
+                event,
+                clock,
+                cand,
+                rate: want.rate,
+                channels: usize::from(want.channels),
+                buffer_frames,
+                started: false,
+                submitted: 0,
+                shared: true,
+            },
+            negotiated,
+        ))
+    }
+
+    /// Shared mode: hands the device as much of `pending` as it has room for, waiting for room until all of it is in.
+    fn pump_shared(&mut self) -> Result<(), SinkError> {
+        loop {
+            let Some(s) = self.session.as_mut() else { return Ok(()) };
+            let bpf = s.bytes_per_frame().max(1);
+            let frames = self.pending.len() / bpf;
+            if frames == 0 {
+                return Ok(());
+            }
+            let free = match s.client.get_available_space_in_frames() {
+                Ok(f) => f as usize,
+                Err(e) => return Err(self.fail(e)),
+            };
+            let s = self.session.as_mut().expect("checked");
+            if free == 0 {
+                if let Err(e) = s.event.wait_for_event(EVENT_TIMEOUT_MS) {
+                    return Err(self.fail(e));
+                }
+                continue;
+            }
+            let n = frames.min(free);
+            let chunk: Vec<u8> = self.pending.drain(..n * bpf).collect();
+            if let Err(e) = s.render.write_to_device(&chunk, None) {
+                return Err(self.fail(e));
+            }
+            s.submitted += n as u64;
+            if !s.started {
+                if let Err(e) = s.client.start_stream() {
+                    return Err(self.fail(e));
+                }
+                s.started = true;
+            }
+        }
+    }
+
     /// Hands every whole period in `pending` to the device, waiting for its event before each one once it runs.
     fn pump(&mut self) -> Result<(), SinkError> {
+        if self.session.as_ref().is_some_and(|s| s.shared) {
+            return self.pump_shared();
+        }
         loop {
             let Some(s) = self.session.as_mut() else { return Ok(()) };
             let need = s.period_bytes();
@@ -381,6 +484,20 @@ impl Engine {
     }
 
     fn drain(&mut self) {
+        if self.session.as_ref().is_some_and(|s| s.shared) {
+            let _ = self.pump_shared();
+            // Everything is in the device buffer: wait for it to play out.
+            if let Some(s) = self.session.as_ref() {
+                for _ in 0..300 {
+                    if s.client.get_current_padding().unwrap_or(0) == 0 {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                let _ = s.client.stop_stream();
+            }
+            return;
+        }
         if let Some(s) = self.session.as_ref() {
             // Pad the last partial period with silence so it is played out whole.
             let need = s.period_bytes();

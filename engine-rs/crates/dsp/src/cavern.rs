@@ -14,7 +14,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use adam_core::context::Context;
 use adam_core::pipeline::Source;
@@ -130,6 +132,7 @@ impl Layout {
 
     /// The handshake the layout is rendered with. Cavern's documentation recommends 24 mandatory frames at an update rate of
     /// 64 for E-AC-3 with JOC; the binaural mode keeps the Go engine's 1 and 1024.
+    #[cfg_attr(not(unix), allow(dead_code))] // only the Unix-socket renderer asks for it
     fn handshake(self) -> (u8, u32) {
         if self == Layout::Binaural { (1, 1024) } else { (24, 64) }
     }
@@ -201,6 +204,7 @@ pub fn ensure_hrtf_in(home: &Path) -> Result<()> {
 
 /// `CavernSource`: wraps an EC-3 source, spawns CavernPipeServer, streams the EC-3 through the socket and writes the float32
 /// PCM as a streaming WAV to the writer.
+#[cfg_attr(not(unix), allow(dead_code))] // the renderer is Unix-socket only: elsewhere the fields are never read
 pub struct CavernSource {
     inner: Arc<dyn Source>,
     /// Test seams: the server binary and what it is started with.

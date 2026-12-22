@@ -152,10 +152,15 @@ struct Session {
     storefront: String,
 }
 
+/// Where the signed-in session lives: Adam's config directory (`~/.config/adam` on Linux, `%APPDATA%\\adam` on Windows).
+pub fn session_dir() -> PathBuf {
+    adam_appdir::config().join("drm").join("files")
+}
+
 fn session() -> Option<Session> {
     let mut dirs = vec![
         std::env::var_os("ADAM_DRM_FILES").map(PathBuf::from),
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/adam/drm/files")),
+        Some(session_dir()),
     ];
     // A checkout keeps its development session in `<repo>/drm/files`: look from the binary and the working
     // directory upward, so `cargo run` finds it without setting anything.
@@ -287,7 +292,10 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     let ctx = Context::background();
     let user = session();
     if source.needs_user() && user.is_none() {
-        anyhow::bail!("Not signed in: no Apple Music session was found in ~/.config/adam/drm/files");
+        anyhow::bail!(
+            "Not signed in: no Apple Music session was found in {}",
+            session_dir().display()
+        );
     }
     let (mut_, sf) = match &user {
         Some(u) => (u.token.as_str(), country(&u.storefront).to_owned()),

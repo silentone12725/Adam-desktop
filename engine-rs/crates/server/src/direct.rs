@@ -88,6 +88,14 @@ impl SinkFactory for WasapiFactory {
             adam_sink_wasapi::WasapiConfig::default(),
         )))
     }
+
+    /// Lossy audio goes through the system mixer: it converts any rate or layout and does not silence other applications.
+    fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
+        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
+            shared: true,
+            ..Default::default()
+        })))
+    }
 }
 
 /// Why a session does or does not go to the direct player.

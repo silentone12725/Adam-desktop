@@ -1150,7 +1150,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             div()
                 .text_size(px(18.))
                 .font_weight(FontWeight::BOLD)
-                .font_family("SF Pro")
+                .font_family(super::FONT_PLAIN)
                 .text_color(rgb(0xffffff))
                 .child(crate::i18n::tr(title)),
         );
@@ -2773,7 +2773,7 @@ impl App {
                         div()
                             .text_size(px(34.))
                             .font_weight(FontWeight::BOLD)
-                            .font_family("SF Pro")
+                            .font_family(super::FONT_PLAIN)
                             .text_color(rgb(0xffffff))
                             .child(crate::i18n::tr(&l.page.title)),
                     );
@@ -2882,7 +2882,7 @@ impl App {
             .rounded(px(R_SHEET))
             .overflow_hidden()
             .bg(rgb(WINDOW))
-            .font_family("SF Pro")
+            .font_family(super::FONT_PLAIN)
             .text_size(px(13.))
             .text_color(rgb(0xffffff));
         if show_side {
