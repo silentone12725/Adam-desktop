@@ -4,6 +4,7 @@
 //! process with Apple's web developer token, exactly as the engine's `/api/v1/pages/*` routes do.
 
 mod engine;
+mod i18n;
 mod icons;
 mod load;
 mod mpris;

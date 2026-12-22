@@ -585,8 +585,8 @@ fn table_head(c: Cols) -> Div {
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(white(0.6))
-        .child(cell_w(c.title).child(div().pl(px(44.)).child("Song Name")))
-        .child(cell_w(TIME_W).child("Time"));
+        .child(cell_w(c.title).child(div().pl(px(44.)).child(crate::i18n::tr("Song Name"))))
+        .child(cell_w(TIME_W).child(crate::i18n::tr("Time")));
     for (name, w) in [
         ("Artist name", c.artist),
         ("Album name", c.album),
@@ -911,7 +911,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 .font_weight(FontWeight::BOLD)
                 .font_family("SF Pro")
                 .text_color(rgb(0xffffff))
-                .child(title.clone()),
+                .child(crate::i18n::tr(title)),
         );
         if s.has_more {
             head = head.child(icon("chev", 14., white(0.5)));
@@ -1100,6 +1100,7 @@ impl App {
         target: Source,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let label: SharedString = label.into();
         div()
             .id(id)
             .w_full()
@@ -1127,7 +1128,7 @@ impl App {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(if active { tok(LABEL) } else { white(0.6) })
                     .truncate()
-                    .child(label.into()),
+                    .child(crate::i18n::tr(&label)),
             )
             .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
     }
@@ -1144,8 +1145,8 @@ impl App {
             .text_size(px(11.))
             .line_height(px(14.))
             .text_color(white(0.5))
-            .child(div().flex_1().font_weight(FontWeight::BOLD).child(label))
-            .child(div().font_weight(FontWeight::MEDIUM).child("Edit"))
+            .child(div().flex_1().font_weight(FontWeight::BOLD).child(crate::i18n::tr(label)))
+            .child(div().font_weight(FontWeight::MEDIUM).child(crate::i18n::tr("Edit")))
             .child(
                 div()
                     .w(px(24.))
@@ -1245,7 +1246,7 @@ impl App {
                 .text_color(white(0.6))
                 .cursor_pointer()
                 .hover(|s| s.bg(white(0.08)))
-                .child("Sign Out")
+                .child(crate::i18n::tr("Sign Out"))
                 .on_click(cx.listener(|app, _, _, cx| app.sign_out(cx)))
         } else {
             div()
@@ -1264,7 +1265,7 @@ impl App {
                 .text_color(tok(LABEL))
                 .cursor_pointer()
                 .hover(|s| s.bg(white(0.18)))
-                .child("Sign In")
+                .child(crate::i18n::tr("Sign In"))
                 .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
         };
         glass(18.).w(px(197.)).h_full().child(list.child(account))
@@ -1330,13 +1331,13 @@ impl App {
     fn songs_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let songs = matches!(self.source, Source::Library("songs"));
         let title: SharedString = match &self.state {
-            State::Ready(l) => l.page.title.clone().into(),
+            State::Ready(l) => crate::i18n::tr(&l.page.title).into(),
             // While loading, show the page's own name, not a generic one.
             _ => match &self.source {
                 Source::Library(k) => crate::load::LIBRARY.iter().find(|l| l.0 == *k).map_or("Library", |l| l.1),
                 _ => "Library",
             }
-            .into(),
+            .pipe_tr(),
         };
         let nav = glass(40.)
             .h(px(32.))
@@ -1463,7 +1464,7 @@ impl App {
             return None;
         }
         let (col, asc) = self.songs_sort;
-        let item = |id: (&'static str, usize), label: &'static str, on: bool| {
+        let item = |id: (&'static str, usize), label: String, on: bool| {
             div()
                 .id(id)
                 .h(px(28.))
@@ -1493,7 +1494,7 @@ impl App {
             .text_color(tok(LABEL))
             .occlude();
         for (n, name) in SORT_COLS.iter().enumerate() {
-            list = list.child(item(("sort-col", n), name, col as usize == n).on_click(cx.listener(
+            list = list.child(item(("sort-col", n), crate::i18n::tr(name), col as usize == n).on_click(cx.listener(
                 move |app, _, _, cx| {
                     app.songs_sort.0 = n as u8;
                     app.sort_menu = false;
@@ -1503,7 +1504,7 @@ impl App {
         }
         list = list.child(div().h(px(1.)).my(px(4.)).mx(px(8.)).bg(tok(SEPARATOR)));
         for (n, name) in ["Ascending", "Descending"].iter().enumerate() {
-            list = list.child(item(("sort-dir", n), name, asc == (n == 0)).on_click(cx.listener(
+            list = list.child(item(("sort-dir", n), crate::i18n::tr(name), asc == (n == 0)).on_click(cx.listener(
                 move |app, _, _, cx| {
                     app.songs_sort.1 = n == 0;
                     app.sort_menu = false;
@@ -1658,7 +1659,7 @@ impl App {
         let shown: SharedString = if focused {
             format!("{}|", self.query).into()
         } else if self.query.is_empty() {
-            "Search...".into()
+            crate::i18n::tr("Search...").into()
         } else {
             self.query.clone().into()
         };
@@ -1845,7 +1846,7 @@ impl App {
                 let sub = if let Some(e) = &n.error {
                     e.clone()
                 } else if n.loading {
-                    "Loading…".to_owned()
+                    crate::i18n::tr("Loading…")
                 } else {
                     n.subtitle.clone()
                 };
@@ -1856,7 +1857,7 @@ impl App {
                 };
                 (n.name.clone(), sub, n.art.clone(), frac)
             }
-            None => ("Not playing".to_owned(), String::new(), None, 0.),
+            None => (crate::i18n::tr("Not playing"), String::new(), None, 0.),
         };
         let cover = div()
             .size(px(24.))
@@ -2206,7 +2207,7 @@ impl App {
                             .font_weight(FontWeight::BOLD)
                             .font_family("SF Pro")
                             .text_color(rgb(0xffffff))
-                            .child(l.page.title.clone()),
+                            .child(crate::i18n::tr(&l.page.title)),
                     );
                 }
                 if matches!(self.source, Source::Landing) {
@@ -2893,7 +2894,7 @@ impl App {
 
     /// The account circle's popover: who is signed in, and Sign In / Sign Out.
     fn account_layer(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let row = |id: &'static str, label: &'static str| {
+        let row = |id: &'static str, label: String| {
             div()
                 .id(id)
                 .h(px(30.))
@@ -2921,7 +2922,7 @@ impl App {
             .text_size(px(13.))
             .text_color(tok(LABEL));
         card = card.child(
-            row("acct-set", "Settings\u{2026}").on_click(cx.listener(|app, _, _, cx| {
+            row("acct-set", crate::i18n::tr("Settings").to_owned() + "\u{2026}").on_click(cx.listener(|app, _, _, cx| {
                 app.acct_menu = false;
                 app.settings = Some(0);
                 cx.notify();
@@ -2937,12 +2938,12 @@ impl App {
                         .child(self.account.clone()),
                 )
                 .child(div().h(px(1.)).mx(px(8.)).my(px(3.)).bg(white(0.12)))
-                .child(row("acct-out", "Sign Out").on_click(cx.listener(|app, _, _, cx| {
+                .child(row("acct-out", crate::i18n::tr("Sign Out")).on_click(cx.listener(|app, _, _, cx| {
                     app.acct_menu = false;
                     app.sign_out(cx);
                 })));
         } else {
-            card = card.child(row("acct-in", "Sign In").on_click(cx.listener(|app, _, window, cx| {
+            card = card.child(row("acct-in", crate::i18n::tr("Sign In")).on_click(cx.listener(|app, _, window, cx| {
                 app.acct_menu = false;
                 app.open_signin(window, cx);
             })));
@@ -3007,6 +3008,7 @@ impl App {
             r
         };
         let head = |t: &'static str| {
+            let t = crate::i18n::tr(t);
             div()
                 .px(px(10.))
                 .pt(px(6.))
@@ -3066,7 +3068,7 @@ impl App {
                 .cursor_pointer()
                 .hover(|s| s.bg(tok(SELECTION)).text_color(rgb(0xffffff)))
                 .child(div().w(px(16.)).flex().justify_center().children(glyph.map(|g| icon(g, 13., white(0.85)))))
-                .child(label)
+                .child(crate::i18n::tr(label))
         };
         let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
         let open = opens(&item);
@@ -3400,7 +3402,7 @@ impl App {
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(0xffffff))
                     .pb(px(8.))
-                    .child("Top Songs"),
+                    .child(crate::i18n::tr("Top Songs")),
             );
             for i in top.items.iter().take(10) {
                 list = list.child(top_song(l, i));
@@ -3444,7 +3446,7 @@ impl App {
                         .text_size(px(18.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgb(0xffffff))
-                        .child(sec.title.clone().unwrap_or_default())
+                        .child(crate::i18n::tr(&sec.title.clone().unwrap_or_default()))
                         .child(icon("chev", 14., white(0.5))),
                 );
                 let mut row = div().flex().flex_row().gap(px(26.));
@@ -3619,7 +3621,7 @@ const PANEL_W: f32 = 320.;
 impl App {
     /// The right-hand panel: Up next (the rest of the queue) or the lyrics of the song playing.
     fn side_panel(&mut self, cx: &mut Context<Self>) -> Div {
-        let title = if self.panel == 1 { "Up next" } else { "Lyrics" };
+        let title = crate::i18n::tr(if self.panel == 1 { "Up next" } else { "Lyrics" });
         let mut body = div()
             .id(("panel-body", self.panel as usize))
             .flex_1()
@@ -3981,5 +3983,14 @@ impl SelectedRow for gpui::Stateful<Div> {
     fn when_selected(self, on: bool) -> Self {
         let d = self.hover(|s| s.bg(white(0.12)));
         if on { d.bg(white(0.12)) } else { d }
+    }
+}
+
+trait PipeTr {
+    fn pipe_tr(self) -> SharedString;
+}
+impl PipeTr for &str {
+    fn pipe_tr(self) -> SharedString {
+        crate::i18n::tr(self).into()
     }
 }

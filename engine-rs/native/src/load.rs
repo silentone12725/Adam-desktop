@@ -14,7 +14,42 @@ use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 const SF: &str = "us";
-const LANG: &str = "en-US";
+
+/// The language Apple's text comes back in, from the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`), as a tag like
+/// `de-DE`. Anything that is not a plain `xx` or `xx-YY` tag (`C`, `POSIX`, empty) is English.
+pub fn lang() -> &'static str {
+    static L: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    L.get_or_init(|| {
+        let raw = ["ADAM_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .filter_map(|k| std::env::var(k).ok())
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
+        parse_locale(&raw)
+    })
+}
+
+/// `de_DE.UTF-8` -> `de-DE`, `pt` -> `pt`, `C` -> `en-US`.
+pub fn parse_locale(raw: &str) -> String {
+    let base = raw.split(['.', '@']).next().unwrap_or("");
+    let mut parts = base.split(['_', '-']);
+    let lang = parts.next().unwrap_or("").to_ascii_lowercase();
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) || lang == "c" {
+        return "en-US".into();
+    }
+    match parts.next() {
+        Some(r) if r.len() == 2 && r.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            format!("{lang}-{}", r.to_ascii_uppercase())
+        }
+        _ => lang,
+    }
+}
+
+/// The storefront a signed-out visitor gets: the locale's country when Apple has a storefront there, else `us`.
+fn locale_storefront() -> String {
+    let region = lang().split('-').nth(1).map(str::to_ascii_lowercase).unwrap_or_default();
+    if STOREFRONTS.iter().any(|(_, c)| *c == region) { region } else { SF.to_owned() }
+}
 /// The size a card's picture is fetched at (the display size is 160 px, so this is sharp at 2x).
 
 /// What to show.
@@ -239,7 +274,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     }
     let (mut_, sf) = match &user {
         Some(u) => (u.token.as_str(), country(&u.storefront).to_owned()),
-        None => ("", SF.to_owned()),
+        None => ("", locale_storefront()),
     };
     let dev = dev_token(&api, &ctx);
     let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
@@ -273,7 +308,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                         "types",
                         "albums,artists,library-albums,library-playlists,music-videos,playlists,songs,stations",
                     ),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "30"),
                     ("with", "library"),
                     ("include[personal-recommendation]", "primary-content"),
@@ -296,17 +331,17 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("name", "music"),
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("tabs", if user.is_some() { "subscriber" } else { "nonsubscriber" }),
                     ("extend", "editorialArtwork,editorialVideo,plainEditorialNotes"),
                 ],
-                user.is_some(),
+                false,
             )?,
         ),
         Source::Charts | Source::Genre(_) => {
             let mut q = vec![
                 ("types", "songs,albums,playlists,music-videos"),
-                ("l", LANG),
+                ("l", lang()),
                 ("limit", "25"),
                 ("include[songs]", "albums,artists"),
             ];
@@ -317,7 +352,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         }
         Source::Genres => pages::genres_page(
             "Genres",
-            &get(&format!("/v1/catalog/{sf}/genres"), &[("l", LANG)], false)?,
+            &get(&format!("/v1/catalog/{sf}/genres"), &[("l", lang())], false)?,
         ),
         Source::Landing => pages::recommendations_page(
             "search.landing",
@@ -327,7 +362,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("name", "search-landing"),
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("types", "editorial-items,activities,apple-curators"),
                     // As the web page asks: the editorial pictures the category bricks are drawn from.
                     ("extend", "editorialArtwork"),
@@ -344,7 +379,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("term", term),
                     ("types", "songs,albums,artists,playlists,music-videos"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "21"),
                 ],
                 false,
@@ -361,7 +396,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                         "types",
                         "library-songs,library-albums,library-artists,library-playlists,library-music-videos",
                     ),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "21"),
                 ],
                 true,
@@ -375,7 +410,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 "/v1/me/library/recently-added",
                 &[
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "25"),
                     ("includeOnly", "catalog,artists"),
                     ("include[library-albums]", "artists"),
@@ -395,7 +430,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             if matches!(source, Source::Album(_)) {
                 pages::album_page(&get(
                     &format!("/v1/catalog/{sf}/albums/{id}"),
-                    &[("include", "tracks,artists"), ("l", LANG), ("extend", "editorialNotes")],
+                    &[("include", "tracks,artists"), ("l", lang()), ("extend", "editorialNotes")],
                     false,
                 )?)
             } else {
@@ -403,7 +438,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &format!("/v1/catalog/{sf}/artists/{id}"),
                     &[
                         ("views", "top-songs,latest-release,full-albums,singles,featured-albums"),
-                        ("l", LANG),
+                        ("l", lang()),
                         ("limit[artists:top-songs]", "10"),
                     ],
                     false,
@@ -421,7 +456,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             ] {
                 let q: &[(&str, &str)] = &[
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "12"),
                     ("include", "catalog"),
                 ];
@@ -453,7 +488,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &format!("/v1/me/library/{kind}"),
                     &[
                         ("platform", "web"),
-                        ("l", LANG),
+                        ("l", lang()),
                         ("limit", "100"),
                         ("include", "catalog"),
                         ("meta", "sorts"),
@@ -467,7 +502,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     for it in s.items.iter_mut().filter(|i| i.artwork.is_none()) {
                         let Ok(body) = get(
                             &format!("/v1/me/library/playlists/{}/tracks", it.id),
-                            &[("limit", "1"), ("l", LANG)],
+                            &[("limit", "1"), ("l", lang())],
                             true,
                         ) else {
                             continue;
@@ -498,12 +533,12 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 // A library album: the same page as a playlist, from the library's album routes.
                 let q = [
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "100"),
                     ("include", "catalog"),
                 ];
                 pages::playlist_page(
-                    &get(&format!("/v1/me/library/albums/{id}"), &[("l", LANG)], true)?,
+                    &get(&format!("/v1/me/library/albums/{id}"), &[("l", lang())], true)?,
                     &get(&format!("/v1/me/library/albums/{id}/tracks"), &q, true)?,
                 )
             } else if id.starts_with("pl.") {
@@ -512,7 +547,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &format!("/v1/catalog/{sf}/playlists/{id}"),
                     &[
                         ("include", "tracks"),
-                        ("l", LANG),
+                        ("l", lang()),
                         ("extend", "plainEditorialNotes,editorialArtwork,editorialVideo"),
                     ],
                     false,
@@ -522,12 +557,12 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             } else {
                 let q = [
                     ("platform", "web"),
-                    ("l", LANG),
+                    ("l", lang()),
                     ("limit", "100"),
                     ("include", "catalog"),
                 ];
                 pages::playlist_page(
-                    &get(&format!("/v1/me/library/playlists/{id}"), &[("l", LANG)], true)?,
+                    &get(&format!("/v1/me/library/playlists/{id}"), &[("l", lang())], true)?,
                     &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
                 )
             }
@@ -538,17 +573,17 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
                 "bad station id"
             );
-            let head = get(&format!("/v1/catalog/{sf}/stations/{id}"), &[("l", LANG)], false)?;
+            let head = get(&format!("/v1/catalog/{sf}/stations/{id}"), &[("l", lang())], false)?;
             // The songs Apple queues next change on every ask, so this is never cached.
             let next = post_json(
                 &dev,
                 mut_,
-                &format!("/v1/me/stations/next-tracks/{id}?limit=10&l={LANG}"),
+                &format!("/v1/me/stations/next-tracks/{id}?limit=10&l={}", lang()),
             )?;
             pages::playlist_page(&head, &next)
         }
         Source::History => {
-            let q = [("l", LANG), ("limit", "10"), ("platform", "web")];
+            let q = [("l", lang()), ("limit", "10"), ("platform", "web")];
             let mut sections = Vec::new();
             for (id, title, path) in [
                 ("heavy-rotation", "Heavy Rotation", "/v1/me/history/heavy-rotation"),
@@ -797,7 +832,7 @@ pub fn playlists() -> Vec<(String, String)> {
     let Ok(body) = api.get_raw(
         &ctx,
         "/v1/me/library/playlists",
-        &[("limit", "100"), ("l", LANG), ("platform", "web")],
+        &[("limit", "100"), ("l", lang()), ("platform", "web")],
         &dev,
         &user.token,
     ) else {
@@ -893,7 +928,7 @@ pub fn motion_frames(url: &str, square: bool) -> Option<Vec<PathBuf>> {
 pub fn storefront() -> String {
     session()
         .map(|s| country(&s.storefront).to_owned())
-        .unwrap_or_else(|| SF.to_owned())
+        .unwrap_or_else(locale_storefront)
 }
 
 /// The developer token and the Music-User-Token, for the engine's playback requests.
@@ -1140,7 +1175,7 @@ pub fn suggest(term: &str) -> Result<Hints> {
     let dev = dev_token(&api, &ctx);
     let query = [
         ("term", term),
-        ("l", LANG),
+        ("l", lang()),
         ("platform", "web"),
         ("fields[albums]", "artistName,artwork,contentRating,name,playParams,url"),
         ("fields[artists]", "url,name,artwork"),
