@@ -202,7 +202,7 @@ impl Direct {
 
     /// Does this session go to the direct player?
     pub fn wants(&self, session_id: &str, codec: &str, kind: &str, spatial_audio: &str) -> Wants {
-        if !self.supported() || !self.enabled() || codec != "alac" || kind != "song" {
+        if !self.supported() || !self.enabled() || !matches!(codec, "alac" | "aac") || kind != "song" {
             return Wants::No;
         }
         // EQ, Atmos and binaural all process the audio: the direct path never touches a sample, so those stay on libvlc.
@@ -226,7 +226,11 @@ impl Direct {
     }
 
     /// Reads the stream's headers (blocking on an in-progress download until they arrive) and returns the track to play.
-    pub fn prepare(&self, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
+    pub fn prepare(&self, codec: &str, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
+        if codec == "aac" {
+            let stream = adam_aac::AacStream::open(reader).map_err(|e| format!("reading the stream: {e}"))?;
+            return Ok(Track::new(stream).with_abort(abort));
+        }
         let stream =
             PcmStream::open(reader, SymphoniaDecoder::new()).map_err(|e| format!("reading the stream: {e}"))?;
         Ok(Track::new(stream).with_abort(abort))
@@ -535,7 +539,10 @@ pub(crate) fn try_load(
         let s = src.clone();
         Arc::new(move || s.abort())
     };
-    let track = match e.direct.prepare(Box::new(SourceReader::new(src.clone())), abort) {
+    let track = match e
+        .direct
+        .prepare(&sess.codec, Box::new(SourceReader::new(src.clone())), abort)
+    {
         Ok(t) => t,
         Err(reason) => {
             release(&src);
@@ -626,7 +633,7 @@ mod tests {
     }
 
     fn track(d: &Direct, bytes: Vec<u8>) -> Track {
-        d.prepare(Box::new(Cursor::new(bytes)), Arc::new(|| {}))
+        d.prepare("alac", Box::new(Cursor::new(bytes)), Arc::new(|| {}))
             .expect("the stream opens")
     }
 
@@ -737,6 +744,60 @@ mod tests {
         assert!(!d.stop(), "nothing left to stop");
     }
 
+    /// An AAC track plays to its end through the same player and sink as a lossless one (skipped without FFmpeg).
+    #[test]
+    fn an_aac_track_plays_to_its_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.m4a");
+        let made = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100:duration=3",
+            ])
+            .args([
+                "-ac",
+                "2",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "128k",
+                "-movflags",
+                "frag_keyframe+empty_moov+default_base_moof",
+                "-y",
+            ])
+            .arg(&path)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        let t = d
+            .prepare(
+                "aac",
+                Box::new(Cursor::new(std::fs::read(&path).unwrap())),
+                Arc::new(|| {}),
+            )
+            .expect("the stream opens");
+        d.begin("a1", t, 0, 3_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        wait_until("the end of the track", || {
+            d.time().is_some_and(|t| t["eof"] == json!(true))
+        });
+        assert_eq!(d.status()["negotiated"]["bits"], Value::Null, "released at the end");
+        assert!(
+            (125_000..=135_500).contains(&sink.heard_frames()),
+            "the whole track reached the device: {}",
+            sink.heard_frames()
+        );
+    }
+
     #[test]
     fn a_device_that_refuses_the_format_is_a_fallback_with_a_reason() {
         let sink = FakeSink::new();
@@ -761,9 +822,10 @@ mod tests {
         assert_eq!(d.wants("s", "alac", "song", ""), Wants::Yes);
         assert_eq!(
             d.wants("s", "aac", "song", ""),
-            Wants::No,
-            "AAC never goes through the player"
+            Wants::Yes,
+            "AAC is decoded by the player too"
         );
+        assert_eq!(d.wants("s", "ec3", "song", ""), Wants::No, "Atmos is not decoded here");
         assert_eq!(d.wants("s", "alac", "mv", ""), Wants::No);
         assert!(
             matches!(d.wants("s", "alac", "song", "binaural"), Wants::Bypass(_)),
