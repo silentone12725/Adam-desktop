@@ -904,31 +904,80 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
         .child(pic)
 }
 
-/// A row that scrolls sideways only for a gesture that is mostly sideways (or shift + wheel). A vertical gesture,
-/// even one with a little sideways drift, passes through and scrolls the page.
+/// Width available to a page's content, as the shelves lay themselves out.
+fn content_w(app: &App) -> f32 {
+    let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+    (app.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.)
+}
+
+/// Item width for a shelf that shows `cols` items across `avail` px with `gap` between them, as the web player does:
+/// 6 / 5 / 4 across by window width (portrait cards 5 / 4 / 3).
+fn shelf_item_w(avail: f32, gap: f32, portrait: bool) -> f32 {
+    let cols = match (avail >= 1100., avail >= 800.) {
+        (true, _) => 6.,
+        (_, true) => 5.,
+        _ => 4.,
+    } - if portrait { 1. } else { 0. };
+    ((avail - gap * (cols - 1.)) / cols).floor()
+}
+
+/// A row that scrolls sideways only for a gesture that is mostly sideways (or shift + wheel), and pages with the
+/// arrows at its sides. A vertical gesture, even one with a little sideways drift, passes through and scrolls the page.
 fn hrow(app: &App, key: String, n: usize, item_w: f32, gap: f32, inner: Div, cx: &mut Context<App>) -> Stateful<Div> {
     let offset = app.rows.get(&key).copied().unwrap_or(0.);
-    let viewport = (app.view_w - 320.).max(300.);
+    let viewport = content_w(app);
     let max = (n as f32 * (item_w + gap) - gap - viewport + 36.).max(0.);
+    let step = (((viewport + gap) / (item_w + gap)).floor().max(1.) * (item_w + gap)).min(max.max(item_w));
     let k = key.clone();
-    div()
-        .id(SharedString::from(key))
-        .w_full()
-        .overflow_hidden()
-        .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
-            let d = e.delta.pixel_delta(window.line_height());
-            let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
-            if e.modifiers.shift && dx == 0. {
-                dx = dy;
-            } else if dx.abs() <= dy.abs() * 2. || dx.abs() < 0.5 {
-                return;
-            }
-            let now = app.rows.get(&k).copied().unwrap_or(0.);
-            app.rows.insert(k.clone(), (now + dx).clamp(-max, 0.));
-            cx.stop_propagation();
-            cx.notify();
-        }))
-        .child(inner.ml(px(offset)))
+    let arrow = |id: &'static str, name: &'static str, delta: f32, key: String| {
+        div()
+            .id((id, key.len() + n))
+            .absolute()
+            .top(px((item_w / 2. - 14.).max(0.)))
+            .size(px(28.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x303030e6))
+            .border_1()
+            .border_color(white(0.14))
+            .cursor_pointer()
+            .child(icon(name, 14., white(0.9)))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                let now = app.rows.get(&key).copied().unwrap_or(0.);
+                app.rows.insert(key.clone(), (now + delta).clamp(-max, 0.));
+                cx.notify();
+            }))
+    };
+    let mut wrap = div().relative().w_full();
+    if offset < -0.5 {
+        wrap = wrap.child(arrow("row-left", "left", step, key.clone()).left(px(4.)));
+    }
+    if offset > -max + 0.5 && max > 0. {
+        wrap = wrap.child(arrow("row-right", "right", -step, key.clone()).right(px(4.)));
+    }
+    wrap.child(
+        div()
+            .id(SharedString::from(key))
+            .w_full()
+            .overflow_hidden()
+            .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
+                let d = e.delta.pixel_delta(window.line_height());
+                let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
+                if e.modifiers.shift && dx == 0. {
+                    dx = dy;
+                } else if dx.abs() <= dy.abs() * 2. || dx.abs() < 0.5 {
+                    return;
+                }
+                let now = app.rows.get(&k).copied().unwrap_or(0.);
+                app.rows.insert(k.clone(), (now + dx).clamp(-max, 0.));
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(inner.ml(px(offset))),
+    )
+    .id("hrow-wrap")
 }
 
 fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
@@ -1051,7 +1100,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             block.child(hrow(app, format!("hero{index}"), s.items.len(), w, 20., row, cx))
         }
         // Grids (library lists, genres, search groups) are a matrix of covers that wraps, never a sideways row.
-        SectionKind::Grid if !library => {
+        SectionKind::Grid if !library && !matches!(app.source, Source::Home | Source::New | Source::Radio) => {
             // Columns of at least 160 px that share the whole width of the page.
             let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
             let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
@@ -1106,13 +1155,28 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             ))
         }
         _ => {
-            let mut row = div().flex().flex_row().gap(px(26.)).pr(px(36.));
+            let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
+            let portrait = !library && !s.items.is_empty() && s.items.iter().all(|i| i.tall_artwork.is_some());
+            let gap = if library { 26. } else { 20. };
+            let w = if library {
+                160.
+            } else if video {
+                240.
+            } else {
+                shelf_item_w(content_w(app), gap, portrait).max(120.)
+            };
+            let mut row = div().flex().flex_row().gap(px(gap)).pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
                 let frame = app.motion_get(&format!("sq:{}", i.id)).map(|f| {
                     let at = app.frame % f.len();
                     (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                 });
-                let t = menu_on(tile(loaded, i, frame, cx), i, cx);
+                let t = if portrait {
+                    tile_sized(loaded, i, w, (w * 4. / 3.).round(), true, frame, cx)
+                } else {
+                    tile_w(loaded, i, frame, w, cx)
+                };
+                let t = menu_on(t, i, cx);
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("tile", index * 1000 + n))
@@ -1122,17 +1186,12 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     None => t.into_any_element(),
                 });
             }
-            let w = if s.items.first().is_some_and(|i| i.kind.ends_with("videos")) {
-                240.
-            } else {
-                160.
-            };
             block.child(hrow(
                 app,
                 format!("shelf{index}"),
                 s.items.len().min(30),
                 w,
-                26.,
+                gap,
                 row,
                 cx,
             ))
