@@ -65,12 +65,13 @@ pub struct App {
     /// The user opened the sidebar in a window narrow enough to hide it by default.
     sidebar_pinned: bool,
     /// Frames of the animated portrait cards, by item id, and the frame being shown.
-    motion: std::collections::HashMap<String, Vec<std::path::PathBuf>>,
-    frame: usize,
+    /// Live players of the animated cards that are on screen, by card key (at most `MAX_LIVE`).
+    players: std::collections::HashMap<String, crate::banner::Banner>,
     ticking: bool,
     /// The live player of Home's page-wide banner, and the frame count last drawn.
     banner: Option<crate::banner::Banner>,
     banner_seen: u64,
+    live_seen: u64,
     /// The window's device-pixel ratio, as of the last draw.
     win_scale: f32,
     /// Sideways scroll offset of each row (negative), and the window width, for clamping it.
@@ -334,11 +335,11 @@ impl App {
             redesign: !std::env::args().any(|a| a == "--classic"),
             sidebar_open: true,
             sidebar_pinned: false,
-            motion: Default::default(),
-            frame: 0,
+            players: Default::default(),
             ticking: false,
             banner: None,
             banner_seen: 0,
+            live_seen: 0,
             win_scale: 1.,
             rows: Default::default(),
             row_gen: 0,
@@ -571,16 +572,7 @@ impl App {
         }
     }
 
-    /// Cuts the loops of the animated portrait cards into frames, one card at a time, and keeps the frame counter
-    /// running while there is anything to animate.
-    /// The decoded frames of an animated card, none while animations are reduced.
-    fn motion_get(&self, key: &str) -> Option<&Vec<std::path::PathBuf>> {
-        if crate::prefs::get_bool("reduce_motion", false) {
-            return None;
-        }
-        self.motion.get(key)
-    }
-
+    /// Starts the page-wide banner's player when the page has one, and the ticker that follows the players.
     fn start_motion(&mut self, l: &Loaded, cx: &mut Context<Self>) {
         if crate::prefs::get_bool("reduce_motion", false) {
             return;
@@ -595,49 +587,11 @@ impl App {
             .find_map(|i| i.motion_wide.clone());
         match wide {
             Some(url) if self.banner.as_ref().is_none_or(|b| b.url() != url) => {
-                self.banner = crate::banner::Banner::start(&url);
+                self.banner = crate::banner::Banner::start(&url, Some((1920, 822)));
                 self.banner_seen = 0;
             }
             None => self.banner = None,
             _ => {}
-        }
-        // Portrait "Top Picks" loops, then the square loops of the covers in the first sections (a few at a time:
-        // each one is an ffmpeg run).
-        let mut jobs: Vec<(String, String, load::Shape)> = Vec::new();
-        for s in &l.page.sections {
-            let tall = s.display.as_deref() == Some("MusicNotesHeroShelf");
-            for i in &s.items {
-                if tall {
-                    if let Some(m) = &i.motion {
-                        jobs.push((i.id.clone(), m.clone(), load::Shape::Tall));
-                    }
-                } else if let Some(m) = &i.motion_square {
-                    jobs.push((format!("sq:{}", i.id), m.clone(), load::Shape::Square));
-                }
-            }
-        }
-        jobs.retain(|(k, _, _)| !self.motion.contains_key(k));
-        jobs.truncate(16);
-        if !jobs.is_empty() {
-            cx.spawn(async move |this, cx| {
-                for (id, url, shape) in jobs {
-                    let frames = cx
-                        .background_executor()
-                        .spawn(async move { load::motion_frames(&url, shape) })
-                        .await;
-                    let Some(frames) = frames else { continue };
-                    if this
-                        .update(cx, |app, cx| {
-                            app.motion.insert(id, frames);
-                            cx.notify();
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-            })
-            .detach();
         }
         if !self.ticking {
             self.ticking = true;
@@ -653,21 +607,9 @@ impl App {
                                 cx.notify();
                             }
                         }
-                    });
-                    if alive.is_err() {
-                        return;
-                    }
-                }
-            })
-            .detach();
-            cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(Duration::from_millis(100)).await;
-                    let alive = this.update(cx, |app, cx| {
-                        if !app.motion.is_empty()
-                            && matches!(app.source, Source::Home | Source::New | Source::Playlist(..))
-                        {
-                            app.frame = app.frame.wrapping_add(1);
+                        let total: u64 = app.players.values().map(|b| b.seq()).sum();
+                        if total != app.live_seen {
+                            app.live_seen = total;
                             cx.notify();
                         }
                     });
@@ -677,6 +619,45 @@ impl App {
                 }
             })
             .detach();
+            // Every 100 ms: the cards on screen get a live player (at most MAX_LIVE, top of the page first), the others
+            // stop; a card that scrolled away costs nothing.
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                    let alive = this.update(cx, |app, cx| app.update_live(cx));
+                    if alive.is_err() {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
+    }
+
+    /// Starts and stops the players of the animated cards so only the ones on screen decode.
+    fn update_live(&mut self, _cx: &mut Context<Self>) {
+        const MAX_LIVE: usize = 6;
+        if crate::prefs::get_bool("reduce_motion", false) {
+            self.players.clear();
+            return;
+        }
+        // `None`: the page was not redrawn, so what was on screen still is.
+        let Some(on_screen) = crate::banner::visible(Duration::from_millis(400)) else {
+            return;
+        };
+        let on_screen: Vec<_> = on_screen.into_iter().take(MAX_LIVE).collect();
+        self.players.retain(|k, _| on_screen.iter().any(|s| s.key == *k));
+        for s in on_screen {
+            let want = (s.size.0, s.size.1);
+            match self.players.get(&s.key) {
+                Some(b) => b.want(want.0, want.1),
+                None => {
+                    if let Some(b) = crate::banner::Banner::start(&s.url, s.proxy) {
+                        b.want(want.0, want.1);
+                        self.players.insert(s.key, b);
+                    }
+                }
+            }
         }
     }
 
