@@ -1031,37 +1031,42 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         SectionKind::Banner => block,
         SectionKind::Links => {
-            let mut col = div().flex().flex_row().flex_wrap().gap(px(20.)).w_full();
-            let w = ((content_w(app) - 40.) / 3.).floor().max(200.);
-            for (n, i) in s.items.iter().enumerate() {
-                let url = i
-                    .url
-                    .clone()
-                    .filter(|u| u.starts_with("https://music.apple.com/concerts"));
-                let target = opens(i);
-                let pill = div()
-                    .id(("more", index * 100 + n))
-                    .w(px(w))
-                    .h(px(44.))
-                    .px(px(16.))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .rounded(px(10.))
-                    .bg(white(0.06))
-                    .cursor_pointer()
-                    .text_size(px(15.))
-                    .text_color(rgb(0xffffff))
-                    .child(crate::i18n::tr(&i.name))
-                    .child(icon("chev", 14., white(0.5)))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if let Some(t) = target.clone() {
-                            app.open(t, cx);
-                        } else if let Some(u) = &url {
-                            let _ = std::process::Command::new("xdg-open").arg(u).spawn();
-                        }
-                    }));
-                col = col.child(pill);
+            let mut col = div().flex().flex_col().gap(px(20.)).w_full().pr(px(36.));
+            for (r, chunk) in s.items.chunks(3).enumerate() {
+                let mut line = div().flex().flex_row().gap(px(20.)).w_full();
+                for (k, i) in chunk.iter().enumerate() {
+                    let n = r * 3 + k;
+                    let url = i
+                        .url
+                        .clone()
+                        .filter(|u| u.starts_with("https://music.apple.com/concerts"));
+                    let target = opens(i);
+                    line = line.child(
+                        div()
+                            .id(("more", index * 100 + n))
+                            .flex_1()
+                            .h(px(44.))
+                            .px(px(16.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .rounded(px(10.))
+                            .bg(white(0.06))
+                            .cursor_pointer()
+                            .text_size(px(15.))
+                            .text_color(rgb(0xffffff))
+                            .child(crate::i18n::tr(&i.name))
+                            .child(icon("chev", 14., white(0.5)))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                if let Some(t) = target.clone() {
+                                    app.open(t, cx);
+                                } else if let Some(u) = &url {
+                                    let _ = std::process::Command::new("xdg-open").arg(u).spawn();
+                                }
+                            })),
+                    );
+                }
+                col = col.child(line);
             }
             block.child(col)
         }
@@ -1086,6 +1091,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         SectionKind::Hero => {
             let mut row = div().flex().flex_row().gap(px(20.)).pr(px(36.));
+            let sq = shelf_item_w(content_w(app), 20., false).max(120.);
             // Two cards fill the page's width, as on the web (never wider than the design's 475).
             let hw = ((((app.view_w - 320.).max(300.)) - 20.) / 2.).clamp(260., 475.).floor();
             match s.display.as_deref() {
@@ -1096,7 +1102,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                             let at = app.frame % f.len();
                             (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
                         });
-                        let t = menu_on(tile_sized(loaded, i, 240., 320., true, frame, cx), i, cx);
+                        let t = menu_on(tile_sized(loaded, i, sq, sq, false, frame, cx), i, cx);
                         row = row.child(match opens(i) {
                             Some(target) => t
                                 .id(("tall", index * 1000 + n))
@@ -1128,7 +1134,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 }
             }
             let w = if s.display.as_deref() == Some("MusicNotesHeroShelf") {
-                240.
+                sq
             } else {
                 hw
             };
@@ -1191,7 +1197,9 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
         }
         _ => {
             let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
-            let portrait = !library && !s.items.is_empty() && s.items.iter().all(|i| i.tall_artwork.is_some());
+            let portrait = matches!(app.source, Source::Home)
+                && !s.items.is_empty()
+                && s.items.iter().all(|i| i.tall_artwork.is_some());
             let gap = if library { 26. } else { 20. };
             let w = if library {
                 160.
