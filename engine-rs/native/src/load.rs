@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
 use bad_apple_ampapi::Api;
 use bad_apple_ampapi::pages::{self, Page, SectionKind};
 use bad_apple_core::context::Context;
 use bad_apple_http::{Client, HttpGet};
+use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 const SF: &str = "us";
@@ -962,6 +962,32 @@ pub fn station_more(id: &str) -> Result<Vec<bad_apple_ampapi::pages::Item>> {
         .flat_map(|s| s.items)
         .filter(|i| i.kind.contains("song"))
         .collect())
+}
+
+/// The station hash of a live broadcast station (Apple Music 1 and the like), or None for a station that plays songs.
+pub fn live_station(id: &str) -> Option<String> {
+    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
+        return None;
+    }
+    let (dev, user) = tokens()?;
+    let out = std::process::Command::new("curl")
+        .args(["-sf", "--max-time", "20", "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args(["-H", "Origin: https://music.apple.com"])
+        .arg(format!(
+            "https://amp-api.music.apple.com/v1/catalog/{}/stations/{id}",
+            storefront().to_lowercase()
+        ))
+        .output()
+        .ok()?;
+    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
+    let a = &v["data"][0]["attributes"];
+    if a["isLive"].as_bool() != Some(true) {
+        return None;
+    }
+    a["playParams"]["stationHash"].as_str().map(str::to_owned)
 }
 
 /// The country code of the listener's storefront, for the engine's playback requests.

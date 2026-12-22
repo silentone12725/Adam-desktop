@@ -111,6 +111,27 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     Ok(())
 }
 
+/// Plays a live broadcast station (Apple Music 1 and the like) through the engine's Widevine radio route.
+pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str) -> Result<()> {
+    ensure()?;
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    if let Ok(mut cur) = SESSION.lock() {
+        cur.clear();
+    }
+    let body = json!({
+        "stationId": station_id,
+        "stationHash": station_hash,
+        "token": token,
+        "mediaUserToken": user_token,
+    });
+    call("POST", "/api/v1/radio/play", Some(&body))?;
+    for wait in [0, 800] {
+        std::thread::sleep(Duration::from_millis(wait));
+        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    }
+    Ok(())
+}
+
 pub fn set_volume(v: i64) {
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": v })));
 }
