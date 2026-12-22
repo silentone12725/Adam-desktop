@@ -3304,7 +3304,6 @@ impl App {
             rules.set(rules.get() + 1);
             div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12))
         };
-        let open = opens(&item);
         let library = item.id.starts_with("l.")
             || item.id.starts_with("i.")
             || item.id.starts_with("p.")
@@ -3321,11 +3320,7 @@ impl App {
                     })),
             );
         }
-        if let Some(target) = open {
-            list = list.child(row("Open", Some("open"), 0).on_click(cx.listener(move |app, _, _, cx| {
-                app.menu = None;
-                app.open(target.clone(), cx);
-            })));
+        if !self.menu_bar {
             list = list.child(rule());
         }
         // Entries that need the player or the library API close the menu for now.
