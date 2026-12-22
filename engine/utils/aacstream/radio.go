@@ -1,12 +1,15 @@
 package aacstream
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Eyevinn/mp4ff/aac"
+	"github.com/itouakirai/mp4ff/mp4"
 	"io"
 	"log"
 	"net/http"
@@ -203,7 +206,8 @@ func radioKey(ctx context.Context, keyServer, psshB64, keyURI, token, mut string
 	return nil, errors.New("radio licence has no content key")
 }
 
-// RadioStream is a live station as a seekless byte stream of decrypted fMP4 (one init, then fragments forever).
+// RadioStream is a live station as a seekless byte stream of decrypted AAC in ADTS frames: a live stream needs no
+// container index, which libvlc's mp4 demuxer waits for.
 // It implements the libvlc source interface of core/vlc.
 type RadioStream struct {
 	cancel context.CancelFunc
@@ -268,11 +272,10 @@ func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut s
 	}
 	vb, _ := url.Parse(variant)
 	var (
-		next     uint64
-		started  bool
-		keyID    string
-		key      []byte
-		wroteHdr bool
+		next    uint64
+		started bool
+		keyID   string
+		key     []byte
 	)
 	for ctx.Err() == nil {
 		text, err := radioGet(ctx, variant, nil)
@@ -319,11 +322,10 @@ func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut s
 				rs.finish(err)
 				return
 			}
-			if err := decryptMP4Streaming(ctx, io.MultiReader(bytes.NewReader(init), bytes.NewReader(seg)), key, rs, !wroteHdr); err != nil {
+			if err := decryptToADTS(ctx, io.MultiReader(bytes.NewReader(init), bytes.NewReader(seg)), key, rs); err != nil {
 				rs.finish(fmt.Errorf("radio decrypt: %w", err))
 				return
 			}
-			wroteHdr = true
 			next = sg.seq + 1
 		}
 		select {
@@ -371,3 +373,52 @@ func (rs *RadioStream) Abort() {
 }
 
 func (rs *RadioStream) Close() { rs.Abort() }
+
+// decryptToADTS decrypts one init+segment and writes its AAC-LC samples as ADTS frames.
+func decryptToADTS(ctx context.Context, r io.Reader, key []byte, w io.Writer) error {
+	br := bufio.NewReaderSize(r, 1<<20)
+	init, offset, err := readInitSegment(br)
+	if err != nil {
+		return err
+	}
+	info, err := mp4.DecryptInit(init)
+	if err != nil {
+		return err
+	}
+	var trex *mp4.TrexBox
+	if init.Moov != nil && init.Moov.Mvex != nil {
+		trex = init.Moov.Mvex.Trex
+	}
+	freq, ch := 48000, byte(2)
+	if init.Moov != nil && len(init.Moov.Traks) > 0 {
+		if st := init.Moov.Traks[0].Mdia.Minf.Stbl.Stsd; st != nil && st.Mp4a != nil {
+			freq, ch = int(st.Mp4a.SampleRate), byte(st.Mp4a.ChannelCount)
+		}
+	}
+	for ctx.Err() == nil {
+		frag, err := readNextFragment(br, &offset)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := mp4.DecryptFragment(frag, info, key); err != nil && !isNoSencBox(err) {
+			return err
+		}
+		samples, err := frag.GetFullSamples(trex)
+		if err != nil {
+			return err
+		}
+		for _, sm := range samples {
+			h, err := aac.NewADTSHeader(freq, ch, aac.AAClc, uint16(len(sm.Data)))
+			if err != nil {
+				return err
+			}
+			if _, err := w.Write(append(h.Encode(), sm.Data...)); err != nil {
+				return err
+			}
+		}
+	}
+	return ctx.Err()
+}
