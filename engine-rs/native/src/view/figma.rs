@@ -1119,7 +1119,7 @@ fn hrow(
     wrap
 }
 
-fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
+pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
     let library = matches!(app.source, Source::LibraryHome);
     let mut block = div().flex().flex_col().gap(px(14.)).w_full();
     if library {
@@ -2620,6 +2620,15 @@ impl App {
                     self.source,
                     Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
                 );
+                if matches!(self.source, Source::MusicVideo(..)) {
+                    let body = self.mv_body(&l, cx);
+                    pg = pg.child(body.with_animation(
+                        ("fig-fade", self.generation),
+                        Animation::new(Duration::from_millis(260)),
+                        |el, v| el.opacity(v),
+                    ));
+                    return self.finish_figma(page, pg, window, cx);
+                }
                 if matches!(
                     self.source,
                     Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
@@ -2741,7 +2750,8 @@ impl App {
         }
         self.view_w = width - panel_w;
         self.view_h = f32::from(window.viewport_size().height) / scale();
-        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
+        // The video player takes the whole window, so the sidebar steps out of its way.
+        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned) && self.mv.is_none();
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
@@ -2826,7 +2836,9 @@ impl App {
             .children((self.panel > 0).then(|| self.side_panel(cx)))
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
-                if k.key == "escape" && app.signin.is_none() {
+                if k.key == "escape" && app.signin.is_none() && app.mv.is_some() {
+                    app.close_mv(cx);
+                } else if k.key == "escape" && app.signin.is_none() {
                     if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu) || app.menu.take().is_some()
                     {
                         app.menu_sub = false;
@@ -2883,6 +2895,10 @@ impl App {
                         .child(t),
                 ),
             ),
+            None => root,
+        };
+        let root = match self.mv_layer(window, cx) {
+            Some(l) => root.child(l),
             None => root,
         };
         match self.signin_layer(cx) {
