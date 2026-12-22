@@ -352,6 +352,9 @@ impl App {
                     .hover(|s| s.bg(white(0.1)))
                     .child(crate::i18n::tr(name))
                     .on_click(cx.listener(move |app, _, _, cx| {
+                        app.settings_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+                        app.scroll_target = None;
+                        app.scroll_vel = 0.;
                         app.settings = Some(i);
                         app.refresh_settings(cx);
                         cx.notify();
@@ -360,6 +363,13 @@ impl App {
         }
         let mut page = div()
             .id("st-page")
+            .track_scroll(&self.settings_scroll)
+            .on_scroll(cx.listener(|app, e: &gpui::ScrollEvent, window, cx| {
+                let d = e.delta.pixel_delta(window.line_height());
+                if f32::from(d.y).abs() > f32::from(d.x).abs() {
+                    app.wheel(e, window, cx);
+                }
+            }))
             .flex_1()
             .min_w_0()
             .h_full()

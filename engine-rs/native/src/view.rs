@@ -109,6 +109,7 @@ pub struct App {
     play_gen: usize,
     /// The page's scroll position, and the glide left after the wheel stops (px per frame).
     page_scroll: gpui::ScrollHandle,
+    settings_scroll: gpui::ScrollHandle,
     scroll_vel: f32,
     gliding: bool,
     scroll_target: Option<f32>,
@@ -365,6 +366,7 @@ impl App {
             now: None,
             play_gen: 0,
             page_scroll: gpui::ScrollHandle::new(),
+            settings_scroll: gpui::ScrollHandle::new(),
             scroll_vel: 0.,
             gliding: false,
             scroll_target: None,
@@ -1592,15 +1594,17 @@ impl App {
     /// speed they had. A mouse wheel (lines) sets a target the page eases toward, so a notch is a short smooth slide;
     /// notches that follow quickly push further each time (up to 2.5x), so a long spin covers a long page.
     fn wheel(&mut self, e: &gpui::ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+        // The settings panel scrolls exactly like a page, on its own offset.
+        let handle = if self.settings.is_some() { self.settings_scroll.clone() } else { self.page_scroll.clone() };
         let now = std::time::Instant::now();
-        let max = self.page_scroll.max_offset().y;
-        let off = self.page_scroll.offset();
+        let max = handle.max_offset().y;
+        let off = handle.offset();
         match e.delta {
             gpui::ScrollDelta::Pixels(p) => {
                 let dy = f32::from(p.y);
                 self.scroll_target = None;
                 let y = (off.y + px_raw(dy)).clamp(-max, px_raw(0.));
-                self.page_scroll.set_offset(gpui::point(off.x, y));
+                handle.set_offset(gpui::point(off.x, y));
                 // Speed in px per 60th of a second, smoothed over the last few events.
                 let dt = (now - self.last_wheel).as_secs_f32().clamp(0.004, 0.1);
                 self.scroll_vel = self.scroll_vel * 0.4 + (dy / (dt * 60.)) * 0.6;
@@ -1622,6 +1626,7 @@ impl App {
             return;
         }
         self.gliding = true;
+        let handle = handle.clone();
         cx.spawn(async move |this, cx| {
             let mut last = std::time::Instant::now();
             loop {
@@ -1631,8 +1636,8 @@ impl App {
                 last = now;
                 let go = this
                     .update(cx, |app, cx| {
-                        let off = app.page_scroll.offset();
-                        let max = f32::from(app.page_scroll.max_offset().y);
+                        let off = handle.offset();
+                        let max = f32::from(handle.max_offset().y);
                         let cur = f32::from(off.y);
                         let held = (now - app.last_wheel).as_secs_f32() < 0.05;
                         let next = if let Some(t) = app.scroll_target {
@@ -1662,7 +1667,7 @@ impl App {
                             app.gliding = false;
                             return false;
                         }
-                        app.page_scroll.set_offset(gpui::point(off.x, px_raw(y)));
+                        handle.set_offset(gpui::point(off.x, px_raw(y)));
                         cx.notify();
                         true
                     })
