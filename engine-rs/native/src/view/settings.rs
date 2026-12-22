@@ -820,7 +820,7 @@ impl App {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "reduce_motion" && now {
-                    self.motion.clear();
+                    self.players.clear();
                 }
                 // Hiding Radio while on it leaves for Home.
                 if id == "hide_radio" && now && self.source == crate::load::Source::Radio {
@@ -910,7 +910,7 @@ impl App {
                 save_scale(1.0);
                 set_login(false);
                 self.toggles.clear();
-                self.motion.clear();
+                self.players.clear();
                 self.show_toast(crate::i18n::tr("Settings reset"), cx);
             }
             _ => {}

@@ -45,23 +45,60 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
 
 /// A 160 px cover, 8 px radius, a 12 px title and a 12 px subtitle that may wrap.
 /// Videos are drawn landscape (16:9), the rest square.
-fn tile(
-    loaded: &Loaded,
-    item: &Item,
-    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
-    cx: &mut Context<App>,
-) -> Div {
+fn tile(loaded: &Loaded, item: &Item, frame: Option<Live>, cx: &mut Context<App>) -> Div {
     tile_w(loaded, item, frame, 0., cx)
 }
 
+/// An animated card: what plays on it, and the frame to draw now (none until its player has one).
+struct Live {
+    key: String,
+    url: String,
+    proxy: (u32, u32),
+    frame: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
+/// The live state of a card (none for a card Apple does not animate, or with animations reduced).
+fn live_of(app: &App, item: &Item, tall: bool) -> Option<Live> {
+    if crate::prefs::get_bool("reduce_motion", false) {
+        return None;
+    }
+    let url = if tall { &item.motion } else { &item.motion_square }.clone()?;
+    let key = format!("{}:{}", if tall { "t" } else { "s" }, item.id);
+    let frame = app.players.get(&key).and_then(|b| b.frame());
+    Some(Live {
+        key,
+        url,
+        proxy: if tall { (540, 720) } else { (600, 600) },
+        frame,
+    })
+}
+
+/// A probe that reports the card as visible while it is inside the window (it draws nothing).
+fn visibility_probe(live: &Live) -> impl IntoElement + use<> {
+    let (key, url, proxy) = (live.key.clone(), live.url.clone(), live.proxy);
+    gpui::canvas(
+        |bounds, _, _| bounds,
+        move |_, bounds, window, _| {
+            let shown = window.content_mask().bounds.intersect(&bounds);
+            if shown.size.width > gpui::px(8.) && shown.size.height > gpui::px(8.) {
+                let k = window.scale_factor();
+                crate::banner::report(
+                    &key,
+                    &url,
+                    Some(proxy),
+                    (f32::from(bounds.size.width) * k, f32::from(bounds.size.height) * k),
+                );
+            }
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 /// A cover `w` wide (0 = the shelf default: 160, videos 240).
-fn tile_w(
-    loaded: &Loaded,
-    item: &Item,
-    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
-    w: f32,
-    cx: &mut Context<App>,
-) -> Div {
+fn tile_w(loaded: &Loaded, item: &Item, frame: Option<Live>, w: f32, cx: &mut Context<App>) -> Div {
     if item.kind.ends_with("music-videos") || item.kind == "uploaded-videos" {
         let w = if w > 0. { w } else { 240. };
         tile_sized(loaded, item, w, (w * 9. / 16.).round(), false, None, cx)
@@ -78,7 +115,7 @@ fn tile_sized(
     w: f32,
     h: f32,
     tall: bool,
-    frame: Option<(std::path::PathBuf, Vec<std::path::PathBuf>)>,
+    frame: Option<Live>,
     cx: &mut Context<App>,
 ) -> Div {
     let cover = div()
@@ -94,22 +131,19 @@ fn tile_sized(
     } else {
         cover.rounded(px(8.))
     };
-    // The next frames are drawn as a barely visible pixel so they are already decoded when their turn comes;
-    // loading each one on demand made the card flash.
-    let (frame, ahead) = match frame {
-        Some((f, a)) => (Some(f), a),
-        None => (None, Vec::new()),
-    };
-    let picture = if let Some(f) = frame {
-        Some(f)
+    let probe = frame.as_ref().map(visibility_probe);
+    let live_frame = frame.and_then(|l| l.frame);
+    let picture: Option<gpui::ImageSource> = if let Some(f) = live_frame {
+        Some(f.into())
     } else if tall {
         item.tall_artwork
             .as_ref()
             .or(item.artwork.as_ref())
             .and_then(|a| loaded.art.get(&a.url))
             .cloned()
+            .map(Into::into)
     } else {
-        art(loaded, item, false)
+        art(loaded, item, false).map(Into::into)
     };
     let cover = match picture {
         Some(path) => {
@@ -132,17 +166,10 @@ fn tile_sized(
             white(0.18),
         )),
     };
-    let cover = ahead.into_iter().fold(cover, |c, p| {
-        c.child(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size(px(1.))
-                .opacity(0.01)
-                .child(img(p).size(px(1.))),
-        )
-    });
+    let cover = match probe {
+        Some(p) => cover.child(p),
+        None => cover,
+    };
     let cover = if item.play.is_some() && !tall {
         cover.child(
             div()
@@ -1210,10 +1237,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 // Home's "Top Picks": portrait cards (Apple animates them; the still is drawn here).
                 Some("MusicNotesHeroShelf") => {
                     for (n, i) in s.items.iter().enumerate() {
-                        let frame = app.motion_get(&i.id).map(|f| {
-                            let at = app.frame % f.len();
-                            (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
-                        });
+                        let frame = live_of(app, i, true);
                         let t = menu_on(
                             tile_sized(loaded, i, sq, (sq * 4. / 3.).round(), true, frame, cx),
                             i,
@@ -1302,10 +1326,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             let cw = ((avail - 20. * (cols - 1.)) / cols).floor();
             let mut grid = div().flex().flex_row().flex_wrap().gap_x(px(20.)).gap_y(px(24.));
             for (n, i) in s.items.iter().take(100).enumerate() {
-                let frame = app.motion_get(&format!("sq:{}", i.id)).map(|f| {
-                    let at = app.frame % f.len();
-                    (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
-                });
+                let frame = live_of(app, i, false);
                 let t = menu_on(tile_w(loaded, i, frame, cw, cx), i, cx);
                 grid = grid.child(match opens(i) {
                     Some(target) => t
@@ -1360,10 +1381,7 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
             };
             let mut row = div().flex().flex_row().gap(px(gap)).pr(px(36.));
             for (n, i) in s.items.iter().take(if library { 6 } else { 30 }).enumerate() {
-                let frame = app.motion_get(&format!("sq:{}", i.id)).map(|f| {
-                    let at = app.frame % f.len();
-                    (f[at].clone(), (1..=4).map(|k| f[(at + k) % f.len()].clone()).collect())
-                });
+                let frame = live_of(app, i, portrait);
                 let t = if portrait {
                     tile_sized(loaded, i, w, (w * 4. / 3.).round(), true, frame, cx)
                 } else {
@@ -2571,6 +2589,7 @@ impl App {
 
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.win_scale = window.scale_factor();
+        crate::banner::drew();
         if let Some(b) = &self.banner {
             for old in b.take_retired() {
                 let _ = window.drop_image(old);
@@ -3742,29 +3761,20 @@ impl App {
                 .overflow_hidden()
                 .bg(rgb(0x1d1d1f))
                 .shadow_md();
-            // Apple's animated cover plays once its loop is cut; the next frames are decoded ahead, as on the cards.
-            let frames = self.motion_get(&format!("sq:{}", it.id));
-            let still = frames
-                .map(|f| f[self.frame % f.len()].clone())
-                .or_else(|| art(l, it, false));
+            // Apple's animated cover plays live while the header is on screen.
+            let live = live_of(self, it, false);
+            let probe = live.as_ref().map(visibility_probe);
+            let still: Option<gpui::ImageSource> = live
+                .and_then(|l| l.frame)
+                .map(Into::into)
+                .or_else(|| art(l, it, false).map(Into::into));
             let cover = match still {
                 Some(p) => cover.child(img(p).size(px(200.)).object_fit(ObjectFit::Cover)),
                 None => cover,
             };
-            let cover = if let Some(f) = frames {
-                (1..=4).fold(cover, |c, k| {
-                    c.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size(px(1.))
-                            .opacity(0.01)
-                            .child(img(f[(self.frame + k) % f.len()].clone()).size(px(1.))),
-                    )
-                })
-            } else {
-                cover
+            let cover = match probe {
+                Some(p) => cover.child(p),
+                None => cover,
             };
             let mut text = div().flex().flex_col().gap(px(6.)).pt(px(6.)).flex_1().min_w_0();
             text = text

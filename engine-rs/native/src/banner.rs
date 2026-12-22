@@ -40,7 +40,9 @@ pub struct Banner {
 
 impl Banner {
     /// Starts fetching and decoding the loop at `url` (an HLS playlist on Apple's video host).
-    pub fn start(url: &str) -> Option<Banner> {
+    /// `proxy` is the size of a smaller copy made once (cover-cropped, h264) for loops whose source is far larger
+    /// than any card, so playing them stays cheap.
+    pub fn start(url: &str, proxy: Option<(u32, u32)>) -> Option<Banner> {
         if !url.starts_with("https://mvod.itunes.apple.com/") {
             return None;
         }
@@ -52,7 +54,7 @@ impl Banner {
         });
         let weak = Arc::downgrade(&inner);
         let u = url.to_owned();
-        std::thread::spawn(move || run(weak, &u));
+        std::thread::spawn(move || run(weak, &u, proxy));
         Some(Banner { inner, url: url.into() })
     }
 
@@ -92,18 +94,30 @@ fn dir() -> PathBuf {
 }
 
 /// The loop as a local mp4: the video track copied once out of the HLS playlist.
-fn fetch(url: &str) -> Option<PathBuf> {
+fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
-    url.hash(&mut h);
+    (url, proxy).hash(&mut h);
     let file = dir().join(format!("{:016x}.mp4", h.finish()));
     if std::fs::metadata(&file).is_ok_and(|m| m.len() > 10_000) {
         return Some(file);
     }
     std::fs::create_dir_all(dir()).ok()?;
     let part = file.with_extension("part.mp4");
-    let ok = Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "quiet", "-t", "40", "-i", url, "-an", "-c", "copy"])
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-y", "-loglevel", "quiet", "-t", "40", "-i", url, "-an"]);
+    match proxy {
+        None => cmd.args(["-c", "copy"]),
+        Some((w, h)) => cmd
+            .arg("-vf")
+            .arg(format!(
+                "scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
+            ))
+            .args([
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+            ]),
+    };
+    let ok = cmd
         .arg(&part)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -123,7 +137,9 @@ fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
         .args(["-loglevel", "quiet", "-re", "-stream_loop", "-1", "-i"])
         .arg(file)
         .args(["-an", "-vf"])
-        .arg(format!("scale={w}:{h}:flags=lanczos,format=bgra"))
+        .arg(format!(
+            "scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},format=bgra"
+        ))
         .args(["-f", "rawvideo", "-"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -132,8 +148,8 @@ fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
         .ok()
 }
 
-fn run(weak: Weak<Inner>, url: &str) {
-    let Some(file) = fetch(url) else { return };
+fn run(weak: Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) {
+    let Some(file) = fetch(url, proxy) else { return };
     let mut child: Option<(Child, (u32, u32))> = None;
     let mut changed_at: Option<Instant> = None;
     loop {
@@ -198,4 +214,60 @@ fn run(weak: Weak<Inner>, url: &str) {
         let _ = c.kill();
         let _ = c.wait();
     }
+}
+
+/// A card the last draw put on screen: what to play and at what size.
+#[derive(Clone)]
+pub struct Seen {
+    pub key: String,
+    pub url: String,
+    pub proxy: Option<(u32, u32)>,
+    pub size: (f32, f32),
+    at: Instant,
+    order: u64,
+}
+
+static SEEN: Mutex<Vec<Seen>> = Mutex::new(Vec::new());
+static ORDER: AtomicU64 = AtomicU64::new(0);
+
+/// Called while drawing a card that is inside the window: records that it is visible.
+pub fn report(key: &str, url: &str, proxy: Option<(u32, u32)>, size: (f32, f32)) {
+    let mut v = SEEN.lock().unwrap();
+    let order = ORDER.fetch_add(1, Ordering::Relaxed);
+    let now = Instant::now();
+    match v.iter_mut().find(|s| s.key == key) {
+        Some(s) => {
+            s.size = size;
+            s.at = now;
+            s.order = order;
+        }
+        None => v.push(Seen {
+            key: key.into(),
+            url: url.into(),
+            proxy,
+            size,
+            at: now,
+            order,
+        }),
+    }
+}
+
+static LAST_DRAW: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Called at the start of every page draw, so a page that is simply idle is told apart from one with nothing playing.
+pub fn drew() {
+    *LAST_DRAW.lock().unwrap() = Some(Instant::now());
+}
+
+/// The cards the latest draw put on screen, in the order they were drawn (top of the page first); `None` when the
+/// page has not been drawn within `within` (nothing changed, so the last answer still holds).
+pub fn visible(within: Duration) -> Option<Vec<Seen>> {
+    if !LAST_DRAW.lock().unwrap().is_some_and(|t| t.elapsed() < within) {
+        return None;
+    }
+    let mut v = SEEN.lock().unwrap();
+    v.retain(|s| s.at.elapsed() < Duration::from_secs(5));
+    let mut out: Vec<Seen> = v.iter().filter(|s| s.at.elapsed() < within).cloned().collect();
+    out.sort_by_key(|s| s.order);
+    Some(out)
 }
