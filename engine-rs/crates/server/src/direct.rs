@@ -1267,7 +1267,17 @@ mod tests {
     #[ignore = "needs CavernPipeServer (ADAM_CAVERN) and .NET"]
     fn a_real_cavern_render_plays_to_the_end() {
         let Some(ec3) = ffmpeg_out(&[
-            "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3", "-ac", "6", "-c:a", "eac3", "-f", "eac3", "-",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=3",
+            "-ac",
+            "6",
+            "-c:a",
+            "eac3",
+            "-f",
+            "eac3",
+            "-",
         ]) else {
             panic!("ffmpeg cannot make a 5.1 E-AC-3 here");
         };
@@ -1289,16 +1299,237 @@ mod tests {
             peak = peak.max(i64::from(*x >> 8).abs());
         }
         eprintln!("[cavern] {frames} frames, peak {peak} of {}", 1 << 23);
-        assert!((frames as i64 - 144_000).abs() < 48_000, "about 3 s of audio, got {frames} frames");
+        assert!(
+            (frames as i64 - 144_000).abs() < 48_000,
+            "about 3 s of audio, got {frames} frames"
+        );
         assert!(peak > 1000, "the render is not silent (peak {peak})");
         // And it plays to its end through the direct player on the shared path.
         let sink = FakeSink::new();
         let d = spatial_direct(&sink);
         let (reader, handle) = rendered(wav);
         let abort: AbortFn = Arc::new(move || handle.abort());
-        let t = d.prepare_spatial("binaural-lossless", Box::new(reader), abort).expect("the render opens");
+        let t = d
+            .prepare_spatial("binaural-lossless", Box::new(reader), abort)
+            .expect("the render opens");
         d.begin_shared("cav", t, 0, 3_000).expect("plays");
         wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
         wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+    }
+
+    /// A 48 kHz stereo float streaming WAV (data size unknown) header.
+    fn float_wav_header() -> Vec<u8> {
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(0xFFFF_FFFFu32.to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(3u16.to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(48_000u32.to_le_bytes());
+        wav.extend((48_000u32 * 8).to_le_bytes());
+        wav.extend(8u16.to_le_bytes());
+        wav.extend(32u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(0xFFFF_FFFFu32.to_le_bytes());
+        wav
+    }
+
+    fn float_frames(n: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        for i in 0..n {
+            let v = ((i as f32) * 0.05).sin() * 0.5;
+            out.extend(v.to_le_bytes());
+            out.extend(v.to_le_bytes());
+        }
+        out
+    }
+
+    /// An Atmos-rendering provider: one "song" track labelled `mode`, whose render `produce`s the bytes.
+    struct AtmosProvider {
+        mode: &'static str,
+        produce: crate::testutil::Producer,
+    }
+
+    impl adam_core::media::Provider for AtmosProvider {
+        fn open(
+            &self,
+            _: &adam_core::context::Context,
+            _: &adam_core::media::OpenRequest,
+        ) -> anyhow::Result<adam_core::media::Session> {
+            use adam_core::pipeline::{Codec, Stream, StreamKind};
+            struct Src(crate::testutil::Producer);
+            impl adam_core::pipeline::Source for Src {
+                fn stream(&self, _: &adam_core::context::Context, w: &mut dyn Write) -> anyhow::Result<()> {
+                    (self.0)(w)
+                }
+            }
+            let src: Arc<dyn adam_core::pipeline::Source> = Arc::new(Src(self.produce.clone()));
+            Ok(adam_core::media::Session {
+                kind: "song".into(),
+                tracks: vec![adam_core::media::Track {
+                    kind: StreamKind::Audio,
+                    codec: Codec::Atmos,
+                    codec_string: String::new(),
+                    sample_rate: 48_000,
+                    bit_depth: 32,
+                    bit_rate: 0,
+                    channel_count: 2,
+                    codec_mime_type: String::new(),
+                    spatial_audio: self.mode.into(),
+                    open: Arc::new(move |_| {
+                        Ok(Stream {
+                            kind: StreamKind::Audio,
+                            codec: Codec::Atmos,
+                            ..Stream::new(src.clone())
+                        })
+                    }),
+                }],
+                ..Default::default()
+            })
+        }
+    }
+
+    /// An engine with the direct player on a fake sink (and no libvlc) over `provider`.
+    fn atmos_rig(provider: AtmosProvider, sink: &FakeSink) -> crate::testutil::Rig {
+        let mut r = crate::testutil::rig(provider);
+        let mut e = crate::engine::Engine::bare(20025);
+        e.pm = r.e.pm.clone();
+        e.disk_cache = r.e.disk_cache.clone();
+        e.direct = Arc::new(direct_with(sink));
+        let e = Arc::new(e);
+        let mut app = crate::app::App::new(e.port);
+        crate::handlers::register_all(&e, &mut app.mux, None);
+        r.e = e;
+        r.app = app;
+        r
+    }
+
+    fn json_of(r: crate::app::Response) -> (u16, Value) {
+        let status = r.status;
+        let body = crate::testutil::body_of(r);
+        let text = String::from_utf8_lossy(&body).into_owned();
+        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+    }
+
+    #[test]
+    fn a_spatial_session_loads_on_the_shared_player_and_a_seek_follows_the_buffered_part() {
+        // Half a second arrives at once; the rest only when the test lets it, like a render still running.
+        let gate = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let g = gate.clone();
+        let produce: crate::testutil::Producer = Arc::new(move |w| {
+            w.write_all(&float_wav_header())?;
+            w.write_all(&float_frames(24_000))?;
+            while !g.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            w.write_all(&float_frames(72_000))?;
+            Ok(())
+        });
+        let sink = FakeSink::new();
+        let rig = atmos_rig(
+            AtmosProvider {
+                mode: "binaural-lossless",
+                produce,
+            },
+            &sink,
+        );
+        let id = rig.open("a1").id.clone();
+        let (code, _) = json_of(rig.call(
+            "POST",
+            "/api/v1/vlc/load",
+            &format!(r#"{{"sessionId":"{id}","startMs":0}}"#),
+        ));
+        assert_eq!(code, 200, "a render plays natively with no libvlc");
+        let d = rig.e.direct.clone();
+        assert!(d.owns(&id));
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        let st = d.status();
+        assert_eq!(
+            (st["active"].clone(), st["lossless"].clone()),
+            (json!(true), json!(false))
+        );
+        // a seek into the part that has arrived works
+        let (code, body) = json_of(rig.call(
+            "POST",
+            "/api/v1/vlc/seek",
+            &format!(r#"{{"sessionId":"{id}","posMs":200}}"#),
+        ));
+        assert_eq!((code, body["actualStartMs"].clone()), (200, json!(200)));
+        // a seek ahead of the render waits for it, and the render then finishes
+        let (code, _) = json_of(rig.call(
+            "POST",
+            "/api/v1/vlc/seek",
+            &format!(r#"{{"sessionId":"{id}","posMs":1500}}"#),
+        ));
+        assert_eq!(code, 200);
+        gate.store(true, std::sync::atomic::Ordering::SeqCst);
+        wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+        // once the track has ended nothing is playing, like for any other track: the seek is refused, not hung
+        let (code, body) = json_of(rig.call(
+            "POST",
+            "/api/v1/vlc/seek",
+            &format!(r#"{{"sessionId":"{id}","posMs":60000}}"#),
+        ));
+        assert_eq!(
+            (code, body.to_string().contains("nothing is playing")),
+            (500, true),
+            "{body}"
+        );
+        let (code, _) = json_of(rig.call("POST", "/api/v1/vlc/stop", ""));
+        assert_eq!(code, 200);
+    }
+
+    #[test]
+    fn a_spatial_render_that_fails_before_its_first_byte_answers_502_with_the_reason() {
+        let produce: crate::testutil::Producer =
+            Arc::new(|_| Err(anyhow::anyhow!("cavern: CavernPipeServer not found")));
+        let sink = FakeSink::new();
+        let rig = atmos_rig(
+            AtmosProvider {
+                mode: "binaural-lossless",
+                produce,
+            },
+            &sink,
+        );
+        let id = rig.open("a2").id.clone();
+        let (code, body) = json_of(rig.call("POST", "/api/v1/vlc/load", &format!(r#"{{"sessionId":"{id}"}}"#)));
+        assert_eq!(code, 502);
+        let msg = body.to_string();
+        assert!(
+            msg.contains("the Atmos render failed") && msg.contains("CavernPipeServer not found"),
+            "{msg}"
+        );
+        assert!(!rig.e.direct.is_active());
+        assert!(
+            rig.e.direct.status()["fallback_reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("CavernPipeServer"))
+        );
+    }
+
+    #[test]
+    fn a_seek_past_the_end_of_a_finished_render_reads_nothing() {
+        let mut wav = float_wav_header();
+        wav.extend(float_frames(24_000));
+        let (reader, handle) = rendered(wav);
+        let d = spatial_direct(&FakeSink::new());
+        let h2 = handle.clone();
+        let abort: AbortFn = Arc::new(move || h2.abort());
+        let mut t = d
+            .prepare_spatial("binaural-lossless", Box::new(reader), abort)
+            .expect("opens");
+        // let the render finish (the feeder thread ends it), then seek far past what it made
+        std::thread::sleep(Duration::from_millis(300));
+        t.source.seek(10_000_000).expect("a seek ahead is accepted");
+        let mut out = Vec::new();
+        assert!(
+            t.source.read_block(&mut out).expect("no error").is_none(),
+            "nothing past the end"
+        );
+        // and back into what there is
+        t.source.seek(100).unwrap();
+        let (start, n) = t.source.read_block(&mut out).unwrap().expect("data again");
+        assert_eq!(start, 100);
+        assert!(n > 0);
     }
 }
