@@ -72,6 +72,9 @@ pub struct App {
     rows: std::collections::HashMap<String, f32>,
     /// Bumped by every paging click, so a newer slide replaces one still running.
     row_gen: u64,
+    /// The shelf the pointer is over, and the shelf whose arrow it is on (the arrow shows while either holds).
+    row_hover: Option<String>,
+    pill_hover: Option<String>,
     view_w: f32,
     view_h: f32,
     /// The open menu came from the player bar: it opens upward and has no Play (the song is playing).
@@ -331,6 +334,8 @@ impl App {
             ticking: false,
             rows: Default::default(),
             row_gen: 0,
+            row_hover: None,
+            pill_hover: None,
             view_w: 1200.,
             view_h: 800.,
             menu_bar: false,
