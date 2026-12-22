@@ -298,6 +298,12 @@ func logInterceptDecryptResult(fragNum int, decErr error, frag *mp4.Fragment) {
 }
 
 func DecryptMP4Streaming(ctx context.Context, r io.Reader, key []byte, iv []byte, w io.Writer) error {
+	return decryptMP4Streaming(ctx, r, key, w, true)
+}
+
+// decryptMP4Streaming is DecryptMP4Streaming with the init segment optional: a live stream appends the fragments of
+// many segments to one output, so only the first segment's init is written.
+func decryptMP4Streaming(ctx context.Context, r io.Reader, key []byte, w io.Writer, writeInit bool) error {
 	br := bufio.NewReaderSize(r, 1<<20) // 1 MiB read-ahead
 
 	init, offset, err := readInitSegment(br)
@@ -316,8 +322,10 @@ func DecryptMP4Streaming(ctx context.Context, r io.Reader, key []byte, iv []byte
 		logInterceptDecryptInit(decryptInfo)
 	}
 
-	if err := init.Encode(w); err != nil {
-		return fmt.Errorf("write init: %w", err)
+	if writeInit {
+		if err := init.Encode(w); err != nil {
+			return fmt.Errorf("write init: %w", err)
+		}
 	}
 
 	// Video fragments pass through untouched (their ELST-aligned TFDTs must not

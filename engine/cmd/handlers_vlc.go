@@ -28,6 +28,7 @@ func (s *APIServer) registerVLCRoutes(t *routeTable) {
 	t.handleFunc("POST /api/v1/vlc/load", routeVLC, cors(s.handleVLCLoad))
 	t.handleFunc("POST /api/v1/vlc/pause", routeVLC, cors(s.handleVLCPause))
 	t.handleFunc("POST /api/v1/vlc/resume", routeVLC, cors(s.handleVLCResume))
+	t.handleFunc("POST /api/v1/radio/play", routeVLC, cors(s.handleRadioPlay))
 	t.handleFunc("POST /api/v1/vlc/stop", routeVLC, cors(s.handleVLCStop))
 	t.handleFunc("GET /api/v1/vlc/time", routeVLC, cors(s.handleVLCTime))
 	t.handleFunc("POST /api/v1/vlc/seek", routeVLC, cors(s.handleVLCSeek))
