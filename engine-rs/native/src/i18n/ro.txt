@@ -184,3 +184,13 @@
 183|Playlist
 184|Activitate
 185|În direct acum
+186|Memorie cache de melodii folosită
+187|Melodiile redate des sunt păstrate pe disc
+188|Motorul nu rulează
+189|Niciodată
+190|Motorul nu a acceptat
+191|Setări resetate
+192|Golit
+193|Motorul nu rulează
+194|Limita dimensiunii cache
+195|Expirare

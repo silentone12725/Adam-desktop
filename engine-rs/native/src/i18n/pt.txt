@@ -184,3 +184,13 @@
 183|Playlist
 184|Atividade
 185|No ar agora
+186|Cache de músicas usado
+187|As músicas mais ouvidas ficam guardadas no disco
+188|O motor não está em execução
+189|Nunca
+190|O motor não aceitou
+191|Definições repostas
+192|Limpo
+193|O motor não está em execução
+194|Limite do tamanho da cache
+195|Validade

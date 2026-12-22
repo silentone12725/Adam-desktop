@@ -184,3 +184,13 @@
 183|Lista
 184|Actividad
 185|En el aire ahora
+186|Caché de canciones usada
+187|Las canciones más reproducidas se guardan en el disco
+188|El motor no se está ejecutando
+189|Nunca
+190|El motor no lo aceptó
+191|Ajustes restablecidos
+192|Borrado
+193|El motor no se está ejecutando
+194|Límite de tamaño de la caché
+195|Caducidad

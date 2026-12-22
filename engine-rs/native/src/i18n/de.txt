@@ -184,3 +184,13 @@
 183|Playlist
 184|Aktivität
 185|Jetzt live
+186|Genutzter Titel-Cache
+187|Oft gespielte Titel werden auf der Festplatte zwischengespeichert
+188|Die Engine läuft nicht
+189|Nie
+190|Die Engine hat das nicht akzeptiert
+191|Einstellungen zurückgesetzt
+192|Geleert
+193|Die Engine läuft nicht
+194|Limit der Cache-Größe
+195|Ablauf

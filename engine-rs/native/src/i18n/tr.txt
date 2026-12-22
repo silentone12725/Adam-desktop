@@ -184,3 +184,13 @@
 183|Çalma Listesi
 184|Etkinlik
 185|Şu An Yayında
+186|Kullanılan şarkı önbelleği
+187|Sık çalınan şarkılar diske kaydedilir
+188|Motor çalışmıyor
+189|Asla
+190|Motor bunu kabul etmedi
+191|Ayarlar sıfırlandı
+192|Temizlendi
+193|Motor çalışmıyor
+194|Önbellek boyutu sınırı
+195|Sona erme

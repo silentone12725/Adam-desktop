@@ -184,3 +184,13 @@
 183|Lejátszási lista
 184|Tevékenység
 185|Most élőben
+186|Használt dalgyorsítótár
+187|A gyakran játszott dalok a lemezen tárolódnak
+188|A motor nem fut
+189|Soha
+190|A motor nem fogadta el
+191|Beállítások visszaállítva
+192|Törölve
+193|A motor nem fut
+194|Gyorsítótár méretkorlátja
+195|Lejárat

@@ -184,3 +184,13 @@
 183|Afspeellijst
 184|Activiteit
 185|Nu live
+186|Gebruikte nummercache
+187|Vaak afgespeelde nummers worden op schijf bewaard
+188|De engine draait niet
+189|Nooit
+190|De engine heeft dit niet geaccepteerd
+191|Instellingen teruggezet
+192|Gewist
+193|De engine draait niet
+194|Limiet voor cachegrootte
+195|Verloopt na

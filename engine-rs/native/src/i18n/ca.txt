@@ -184,3 +184,13 @@
 183|Llista
 184|Activitat
 185|En directe ara
+186|Memòria cau de cançons usada
+187|Les cançons més escoltades es desen al disc
+188|El motor no s'està executant
+189|Mai
+190|El motor no ho ha acceptat
+191|Configuració restablerta
+192|Netejat
+193|El motor no s'està executant
+194|Límit de la memòria cau
+195|Caducitat

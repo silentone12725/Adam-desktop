@@ -574,3 +574,32 @@ fn menus_stay_inside_the_window(cx: &mut TestAppContext) {
         }
     }
 }
+
+#[gpui::test]
+fn settings_rows_work_or_are_disabled(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.settings = Some(2); // Appearance
+        window.focus(&app.focus, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // A row that is not built yet takes the click and changes nothing.
+    let b = cx.debug_bounds("st-toggle-upsell").expect("the row is laid out");
+    cx.simulate_click(b.center(), Default::default());
+    app.read_with(cx, |app, _| {
+        assert!(app.toggles.is_empty(), "a disabled toggle changed state")
+    });
+    // A live row changes the saved choice, and Hide Radio takes Radio out of the sidebar.
+    let b = cx
+        .debug_bounds("st-toggle-hide_radio")
+        .expect("the live row is laid out");
+    cx.simulate_click(b.center(), Default::default());
+    assert!(crate::prefs::get_bool("hide_radio", false), "Hide Radio did not take");
+    let b = cx.debug_bounds("st-toggle-hide_radio").unwrap();
+    cx.simulate_click(b.center(), Default::default());
+    assert!(
+        !crate::prefs::get_bool("hide_radio", true),
+        "Hide Radio did not turn off again"
+    );
+}

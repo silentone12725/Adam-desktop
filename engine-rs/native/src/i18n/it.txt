@@ -184,3 +184,13 @@
 183|Playlist
 184|Attività
 185|In onda ora
+186|Cache dei brani usata
+187|I brani riprodotti spesso vengono salvati sul disco
+188|Il motore non è in esecuzione
+189|Mai
+190|Il motore non l'ha accettato
+191|Impostazioni ripristinate
+192|Svuotato
+193|Il motore non è in esecuzione
+194|Limite dimensione cache
+195|Scadenza

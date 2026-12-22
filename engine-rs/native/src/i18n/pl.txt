@@ -184,3 +184,13 @@
 183|Playlista
 184|Aktywność
 185|Teraz na antenie
+186|Użyta pamięć podręczna utworów
+187|Często odtwarzane utwory są zapisywane na dysku
+188|Silnik nie działa
+189|Nigdy
+190|Silnik tego nie przyjął
+191|Ustawienia zresetowane
+192|Wyczyszczono
+193|Silnik nie działa
+194|Limit rozmiaru pamięci podręcznej
+195|Wygaśnięcie

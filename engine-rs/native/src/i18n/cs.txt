@@ -184,3 +184,13 @@
 183|Playlist
 184|Aktivita
 185|Právě vysílá
+186|Využitá mezipaměť skladeb
+187|Často přehrávané skladby uložené na disku
+188|Modul neběží
+189|Nikdy
+190|Modul to nepřijal
+191|Nastavení obnoveno
+192|Vymazáno
+193|Modul neběží
+194|Limit velikosti mezipaměti
+195|Platnost
