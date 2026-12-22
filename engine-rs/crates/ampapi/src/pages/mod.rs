@@ -47,6 +47,9 @@ pub struct Item {
     /// The HLS playlist of the square loop Apple animates playlist and album covers with, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion_square: Option<String>,
+    /// The HLS playlist of the 21:9 loop Apple animates a page-wide feature banner with, when it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion_wide: Option<String>,
     /// The wide picture of a hero banner, when Apple sends one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hero_artwork: Option<Artwork>,
@@ -275,6 +278,7 @@ fn item(res: &Value) -> Option<Item> {
     let motion = ["motionTallVideo3x4", "motionDetailTall"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
+    let motion_wide = owned(attrs, &["editorialVideo", "motionWideVideo21x9", "video"]);
     let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
@@ -286,6 +290,7 @@ fn item(res: &Value) -> Option<Item> {
         description,
         motion,
         motion_square,
+        motion_wide,
         tall_artwork,
         album: owned(attrs, &["albumName"]),
         genre,

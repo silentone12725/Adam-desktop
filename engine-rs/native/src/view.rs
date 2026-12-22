@@ -579,27 +579,34 @@ impl App {
         }
         // Portrait "Top Picks" loops, then the square loops of the covers in the first sections (a few at a time:
         // each one is an ffmpeg run).
-        let mut jobs: Vec<(String, String, bool)> = Vec::new();
+        let mut jobs: Vec<(String, String, load::Shape)> = Vec::new();
         for s in &l.page.sections {
             let tall = s.display.as_deref() == Some("MusicNotesHeroShelf");
+            let wide = s.display.as_deref() == Some("MusicSuperHeroShelf");
             for i in &s.items {
                 if tall {
                     if let Some(m) = &i.motion {
-                        jobs.push((i.id.clone(), m.clone(), false));
+                        jobs.push((i.id.clone(), m.clone(), load::Shape::Tall));
+                    }
+                } else if wide {
+                    if let Some(m) = &i.motion_wide {
+                        jobs.push((format!("wide:{}", i.id), m.clone(), load::Shape::Wide));
                     }
                 } else if let Some(m) = &i.motion_square {
-                    jobs.push((format!("sq:{}", i.id), m.clone(), true));
+                    jobs.push((format!("sq:{}", i.id), m.clone(), load::Shape::Square));
                 }
             }
         }
+        // The page-wide banner is the one most worth animating: first in line.
+        jobs.sort_by_key(|(_, _, shape)| !matches!(shape, load::Shape::Wide));
         jobs.retain(|(k, _, _)| !self.motion.contains_key(k));
         jobs.truncate(16);
         if !jobs.is_empty() {
             cx.spawn(async move |this, cx| {
-                for (id, url, square) in jobs {
+                for (id, url, shape) in jobs {
                     let frames = cx
                         .background_executor()
-                        .spawn(async move { load::motion_frames(&url, square) })
+                        .spawn(async move { load::motion_frames(&url, shape) })
                         .await;
                     let Some(frames) = frames else { continue };
                     if this

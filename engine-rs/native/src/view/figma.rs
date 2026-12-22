@@ -816,7 +816,12 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
 /// A hero card of the New page: the badge in small caps, the title, the byline, then the wide picture with the
 /// editorial blurb over its foot.
 fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
-    let h = (w / 1.7435).round();
+    hero_card_r(loaded, item, w, 1.7435, None)
+}
+
+/// A feature card `w` wide whose picture is `ratio` times wider than tall.
+fn hero_card_r(loaded: &Loaded, item: &Item, w: f32, ratio: f32, frame: Option<std::path::PathBuf>) -> Div {
+    let h = (w / ratio).round();
     let mut pic = div()
         .relative()
         .w(px(w))
@@ -824,7 +829,7 @@ fn hero_card(loaded: &Loaded, item: &Item, w: f32) -> Div {
         .rounded(px(R_GROUP))
         .overflow_hidden()
         .bg(rgb(0x1d1d1f));
-    if let Some(p) = art(loaded, item, true) {
+    if let Some(p) = frame.or_else(|| art(loaded, item, true)) {
         pic = pic.child(img(p).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
     }
     if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
@@ -1230,8 +1235,14 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 }
                 // Home's single wide feature.
                 Some("MusicSuperHeroShelf") => {
+                    // Home's feature spans the whole page, as on the web (a 2.4 : 1 picture).
+                    let full = (app.view_w - lead_w(app) - 36.).floor().max(300.);
                     for i in s.items.iter().take(1) {
-                        row = row.child(hero_card(loaded, i, hw));
+                        // Apple animates it: the 21:9 loop's current frame.
+                        let frame = app
+                            .motion_get(&format!("wide:{}", i.id))
+                            .map(|f| f[app.frame % f.len()].clone());
+                        row = row.child(hero_card_r(loaded, i, full, 7. / 3., frame));
                     }
                 }
                 _ => {
@@ -1248,10 +1259,10 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                     }
                 }
             }
-            let w = if s.display.as_deref() == Some("MusicNotesHeroShelf") {
-                sq
-            } else {
-                hw
+            let w = match s.display.as_deref() {
+                Some("MusicNotesHeroShelf") => sq,
+                Some("MusicSuperHeroShelf") => (app.view_w - lead_w(app) - 36.).floor().max(300.),
+                _ => hw,
             };
             block.child(hrow(
                 app,
@@ -1260,6 +1271,8 @@ fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Con
                 w,
                 if s.display.as_deref() == Some("MusicNotesHeroShelf") {
                     (w * 4. / 3.).round()
+                } else if s.display.as_deref() == Some("MusicSuperHeroShelf") {
+                    (w * 3. / 7.).round()
                 } else {
                     (w * 9. / 16.).round()
                 },
