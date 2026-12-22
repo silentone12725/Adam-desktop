@@ -1,0 +1,185 @@
+0|Tên bài hát
+1|Thời gian
+2|Sửa
+3|Đăng xuất
+4|Đăng nhập
+5|Tìm kiếm...
+6|Đang tải…
+7|Không có gì đang phát
+8|Đăng nhập bằng tài khoản Apple của bạn
+9|Lossless và Hi-Res Lossless dùng FairPlay của Apple, cần đăng nhập riêng.
+10|Nhập mã xác minh
+11|Mã xác minh đã được gửi đến các thiết bị khác của bạn. Nhập mã để tiếp tục.
+12|Tài khoản Apple hoặc mật khẩu của bạn không được chấp nhận.
+13|Chọn cách nhận mã xác minh.
+14|Email hoặc số điện thoại
+15|Mật khẩu
+16|Mật khẩu của bạn chỉ được gửi đến Apple và không được lưu trên máy tính này.
+17|Gửi lại mã
+18|Không truy cập được thiết bị của bạn?
+19|Gửi cho tôi mã xác minh qua SMS
+20|Không có mã? Apple hiển thị mã trên các thiết bị khác đã đăng nhập tài khoản Apple này, và bạn cũng có thể xem mã trong Cài đặt > tên của bạn > Đăng nhập và bảo mật trên iPhone hoặc iPad.
+21|Tiếp tục
+22|Hủy đăng nhập
+23|Hủy
+24|Cài đặt
+25|Bài hát hàng đầu
+26|Không có bài hát tiếp theo
+27|Đang gửi lại…
+28|Đang gửi SMS…
+29|Nhạc
+30|Tìm kiếm gần đây
+31|Xóa
+32|Không có gì ở đây.
+33|Đã đăng nhập với tên {}
+34|Chưa đăng nhập
+35|Tỷ lệ giao diện {}%
+36|Tỷ lệ giao diện
+37|Nhập ID Apple và mật khẩu của bạn.
+38|Đang đăng nhập…
+39|Đang xác minh…
+40|Đang gửi…
+41|Không thể gửi. Hãy thử lại.
+42|Kiểm tra tài khoản Apple và mật khẩu của bạn rồi thử lại.
+43|Đăng nhập đã hết thời gian. Hãy thử lại.
+44|Mã không đúng. Nhập mã mới đã gửi đến thiết bị của bạn.
+45|Đăng nhập đã kết thúc trước khi mã được chấp nhận. Hãy đăng nhập lại.
+46|Không thể đăng nhập. Kiểm tra tài khoản Apple và mật khẩu của bạn.
+47|Tổng quan
+48|Tài khoản công cụ
+49|Trạng thái công cụ
+50|Phiên
+51|Khởi động
+52|Mở khi đăng nhập
+53|Khởi động Adam khi bạn đăng nhập vào máy tính
+54|Tiếp tục chạy trong khay hệ thống
+55|Đóng cửa sổ vẫn giữ nhạc đang phát
+56|Phím tắt
+57|Phát / Tạm dừng
+58|Tiếp theo
+59|Trước
+60|Hiển thị nhạc tôi đang nghe
+61|Âm thanh
+62|Chất lượng âm thanh
+63|Chất lượng phát trực tuyến
+64|Phát Lossless
+65|Cần tài khoản Apple đã đăng nhập
+66|Âm thanh không gian Dolby Atmos
+67|Kết xuất nhị phân cho tai nghe
+68|Bộ cân bằng âm
+69|Hiệu chỉnh tai nghe (AutoEQ)
+70|Chỉ áp dụng cho đường nhị phân
+71|Tai nghe
+72|Đầu ra
+73|Thiết bị đầu ra
+74|Mặc định của hệ thống
+75|Đầu ra trực tiếp
+76|Bỏ qua bộ trộn của hệ thống
+77|Phát lại
+78|Chuyển mờ dần
+79|Tắt
+80|Phát liền mạch
+81|Chuẩn bị bài hát tiếp theo
+82|Sound Check
+83|Cân bằng âm lượng giữa các bài hát
+84|Bộ nhớ đệm phát lại
+85|Giữ bài hát đã phát trên đĩa
+86|Phát lại nhanh hơn
+87|Xóa bài hát
+88|Xóa mục đã chuẩn bị
+89|Giao diện
+90|Màn hình
+91|Hiển thị thanh bên
+92|Ảnh bìa động
+93|Bìa chuyển động trên thẻ
+94|Chủ đề
+95|Màu nhấn
+96|Làm mờ
+97|CSS tùy chỉnh
+98|Nhập…
+99|Thư viện và tải xuống
+100|Thư viện
+101|Giữ bộ nhớ đệm thư viện cục bộ
+102|Được mã hóa trên máy tính này
+103|Tải xuống
+104|Tên tệp
+105|Chất lượng
+106|Ảnh bìa
+107|Video
+108|Tốt nhất hiện có
+109|Lịch sử
+110|Giữ lịch sử nghe
+111|Xóa lịch sử
+112|Scrobbling
+113|Chưa kết nối
+114|Liên kết
+115|Mở liên kết Apple Music trong Adam
+116|Hệ thống và dữ liệu
+117|Nhận dạng
+118|Kiểu thiết bị
+119|Quyền riêng tư
+120|Chia sẻ thống kê sử dụng ẩn danh
+121|Sao lưu
+122|Xuất cài đặt
+123|Xuất…
+124|Nhập cài đặt
+125|Dữ liệu
+126|Đặt lại tất cả cài đặt
+127|Đặt lại
+128|Tìm kiếm
+129|Trang chủ
+130|Mới
+131|Radio
+132|Mới thêm gần đây
+133|Bài hát
+134|Nghệ sĩ
+135|Album
+136|Video
+137|Danh sách phát
+138|Tất cả danh sách phát
+139|Thư viện của bạn
+140|Duyệt danh mục
+141|Phát
+142|Phát tiếp theo
+143|Phát sau cùng
+144|Thêm vào danh sách phát
+145|Sao chép liên kết
+146|Tiếp theo
+147|Lời bài hát
+148|Nghệ sĩ
+149|Album
+150|Thể loại
+151|Năm
+152|Dành cho bạn
+153|Tắt tiếng
+154|Bật tiếng
+155|Yêu thích
+156|Xóa khỏi thư viện
+157|Hiện
+158|Ẩn
+159|Mở
+160|Tải xuống
+161|Gần đây
+162|Danh sách phát mới
+163|Không có gì để thêm
+164|Không có gì đang phát
+165|Đề xuất ít hơn
+166|Trạm
+167|Người tuyển chọn
+168|Video ca nhạc
+169|Video ca nhạc
+170|Hãng đĩa
+171|Kết quả
+172|Không thể tua
+173|Lựa chọn hàng đầu
+174|Bản phát hành mới nhất
+175|Album thiết yếu
+176|Không có
+177|Tăng dần
+178|Giảm dần
+179|Đang tải lời bài hát…
+180|Không có lời cho bài hát này
+181|Trình phát không chuyển đến đó
+182|Bài hát
+183|Danh sách phát
+184|Hoạt động

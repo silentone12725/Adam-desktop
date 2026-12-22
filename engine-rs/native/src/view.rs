@@ -627,6 +627,7 @@ impl App {
         target: Source,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let label: SharedString = label.into();
         div()
             .id(id)
             .flex()
@@ -652,7 +653,7 @@ impl App {
                     .text_size(px(14.))
                     .text_color(text())
                     .truncate()
-                    .child(label.into()),
+                    .child(crate::i18n::tr(&label)),
             )
             .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
     }
@@ -667,7 +668,7 @@ impl App {
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(muted())
-            .child(label)
+            .child(crate::i18n::tr(label))
     }
 
     fn circle_button(icon: &'static str) -> Div {
@@ -824,7 +825,7 @@ impl App {
                             .text_size(px(24.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(text())
-                            .child("Music"),
+                            .child(crate::i18n::tr("Music")),
                     )
                     .child(nav_arrows),
             )
@@ -1107,7 +1108,7 @@ impl App {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 if songs.is_empty() {
-                    app.show_toast("Nothing to add".into(), cx);
+                    app.show_toast(crate::i18n::tr("Nothing to add"), cx);
                     return;
                 }
                 if app.now.is_none() || app.queue.is_empty() {
@@ -1175,7 +1176,7 @@ impl App {
                             if let Some(n) = app.now.as_mut() {
                                 n.seeking = None;
                             }
-                            app.show_toast(if ok { "The player did not move there".into() } else { "Could not seek".into() }, cx);
+                            app.show_toast(if ok { crate::i18n::tr("The player did not move there") } else { crate::i18n::tr("Could not seek") }, cx);
                         }
                     });
                 }

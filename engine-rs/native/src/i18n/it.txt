@@ -1,0 +1,185 @@
+0|Titolo
+1|Durata
+2|Modifica
+3|Esci
+4|Accedi
+5|Cerca...
+6|Caricamento…
+7|Non in riproduzione
+8|Accedi con il tuo account Apple
+9|Lossless e Hi-Res Lossless usano FairPlay di Apple, che richiede un accesso dedicato.
+10|Inserisci il codice di verifica
+11|Un codice di verifica è stato inviato agli altri tuoi dispositivi. Inseriscilo per continuare.
+12|Il tuo account Apple o la password non sono stati accettati.
+13|Scegli come ricevere il codice di verifica.
+14|Email o numero di telefono
+15|Password
+16|La password viene inviata solo ad Apple e non viene conservata su questo computer.
+17|Invia di nuovo il codice
+18|Non puoi accedere ai tuoi dispositivi?
+19|Inviami un codice di verifica via SMS
+20|Nessun codice? Apple lo mostra sugli altri dispositivi con accesso a questo account Apple e può anche essere letto in Impostazioni > il tuo nome > Accesso e sicurezza su un iPhone o iPad.
+21|Continua
+22|Annulla l’accesso
+23|Annulla
+24|Impostazioni
+25|Brani principali
+26|Nessun brano successivo
+27|Invio di nuovo…
+28|Invio dell’SMS…
+29|Musica
+30|Ricerche recenti
+31|Cancella
+32|Niente qui.
+33|Accesso eseguito come {}
+34|Accesso non eseguito
+35|Scala dell’interfaccia {}%
+36|Scala dell’interfaccia
+37|Inserisci il tuo ID Apple e la password.
+38|Accesso in corso…
+39|Verifica in corso…
+40|Invio in corso…
+41|Impossibile inviare. Riprova.
+42|Controlla il tuo account Apple e la password, poi riprova.
+43|L’accesso è scaduto. Riprova.
+44|Codice errato. Inserisci il nuovo codice inviato ai tuoi dispositivi.
+45|L’accesso è terminato prima che il codice fosse accettato. Accedi di nuovo.
+46|Impossibile accedere. Controlla il tuo account Apple e la password.
+47|Panoramica
+48|Account del motore
+49|Stato del motore
+50|Sessione
+51|Avvio
+52|Apri all’accesso
+53|Avvia Adam quando accedi al computer
+54|Mantieni nell’area di notifica
+55|Chiudendo la finestra la musica continua
+56|Scorciatoie da tastiera
+57|Riproduci / Pausa
+58|Successivo
+59|Precedente
+60|Mostra cosa sto ascoltando
+61|Audio
+62|Qualità audio
+63|Qualità dello streaming
+64|Riproduzione lossless
+65|Richiede un account Apple con accesso eseguito
+66|Audio spaziale Dolby Atmos
+67|Rendering binaurale per cuffie
+68|Equalizzatore
+69|Correzione cuffie (AutoEQ)
+70|Si applica solo al percorso binaurale
+71|Cuffie
+72|Uscite
+73|Dispositivo di uscita
+74|Predefinito del sistema
+75|Uscita diretta
+76|Ignora il mixer di sistema
+77|Riproduzione
+78|Dissolvenza incrociata
+79|No
+80|Riproduzione senza interruzioni
+81|Prepara il brano successivo
+82|Sound Check
+83|Uniforma il volume tra i brani
+84|Cache di riproduzione
+85|Conserva su disco i brani riprodotti
+86|Riascolti più rapidi
+87|Cancella brani
+88|Cancella preparati
+89|Aspetto
+90|Schermo
+91|Mostra la barra laterale
+92|Copertine animate
+93|Copertine in movimento sulle schede
+94|Tema
+95|Colore
+96|Sfocatura
+97|CSS personalizzato
+98|Importa…
+99|Libreria e download
+100|Libreria
+101|Conserva una cache locale della libreria
+102|Cifrata su questo computer
+103|Download
+104|Nome file
+105|Qualità
+106|Copertina
+107|Video
+108|Migliore disponibile
+109|Cronologia
+110|Conserva la cronologia di ascolto
+111|Cancella cronologia
+112|Scrobbling
+113|Non connesso
+114|Link
+115|Apri i link di Apple Music in Adam
+116|Sistema e dati
+117|Identità
+118|Modello del dispositivo
+119|Privacy
+120|Condividi statistiche d’uso anonime
+121|Backup
+122|Esporta impostazioni
+123|Esporta…
+124|Importa impostazioni
+125|Dati
+126|Ripristina tutte le impostazioni
+127|Ripristina
+128|Cerca
+129|Home
+130|Novità
+131|Radio
+132|Aggiunti di recente
+133|Brani
+134|Artisti
+135|Album
+136|Video
+137|Playlist
+138|Tutte le playlist
+139|La tua libreria
+140|Sfoglia le categorie
+141|Riproduci
+142|Riproduci dopo
+143|Riproduci per ultimo
+144|Aggiungi alla playlist
+145|Copia link
+146|A seguire
+147|Testo
+148|Artista
+149|Album
+150|Genere
+151|Anno
+152|Per te
+153|Disattiva audio
+154|Attiva audio
+155|Preferito
+156|Elimina dalla libreria
+157|Mostra
+158|Nascondi
+159|Apri
+160|Scarica
+161|Recenti
+162|Nuova playlist
+163|Niente da aggiungere
+164|Nessun brano in riproduzione
+165|Suggerisci meno
+166|Stazione
+167|Curatore
+168|Video musicale
+169|Video musicali
+170|Etichetta discografica
+171|Risultato
+172|Impossibile spostarsi
+173|Selezioni principali
+174|Ultima uscita
+175|Album essenziali
+176|Nessuno
+177|Crescente
+178|Decrescente
+179|Caricamento del testo…
+180|Nessun testo per questo brano
+181|Il lettore non si è spostato lì
+182|Brano
+183|Playlist
+184|Attività

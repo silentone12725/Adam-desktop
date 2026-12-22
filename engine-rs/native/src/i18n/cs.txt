@@ -1,0 +1,185 @@
+0|Název skladby
+1|Čas
+2|Upravit
+3|Odhlásit se
+4|Přihlásit se
+5|Hledat...
+6|Načítání…
+7|Nic se nepřehrává
+8|Přihlaste se svým Apple účtem
+9|Lossless a Hi-Res Lossless používají Apple FairPlay, který vyžaduje vlastní přihlášení.
+10|Zadejte ověřovací kód
+11|Ověřovací kód byl odeslán na vaše další zařízení. Zadejte ho a pokračujte.
+12|Váš Apple účet nebo heslo nebylo přijato.
+13|Vyberte, jak chcete získat ověřovací kód.
+14|E-mail nebo telefonní číslo
+15|Heslo
+16|Vaše heslo se odesílá pouze Applu a neukládá se v tomto počítači.
+17|Odeslat kód znovu
+18|Nemáte přístup ke svým zařízením?
+19|Poslat ověřovací kód SMS
+20|Nemáte kód? Apple ho zobrazí na vašich dalších zařízeních přihlášených k tomuto Apple účtu a lze ho také zjistit v Nastavení > vaše jméno > Přihlášení a zabezpečení na iPhonu nebo iPadu.
+21|Pokračovat
+22|Zrušit přihlášení
+23|Zrušit
+24|Nastavení
+25|Nejhranější skladby
+26|Žádné další skladby
+27|Odesílání znovu…
+28|Odesílání SMS…
+29|Hudba
+30|Nedávná hledání
+31|Vymazat
+32|Nic tu není.
+33|Přihlášen jako {}
+34|Nepřihlášen
+35|Měřítko rozhraní {} %
+36|Měřítko rozhraní
+37|Zadejte své Apple ID a heslo.
+38|Přihlašování…
+39|Ověřování…
+40|Odesílání…
+41|Odeslání se nezdařilo. Zkuste to znovu.
+42|Zkontrolujte svůj Apple účet a heslo a zkuste to znovu.
+43|Přihlášení vypršelo. Zkuste to znovu.
+44|Nesprávný kód. Zadejte nový kód odeslaný na vaše zařízení.
+45|Přihlášení skončilo dříve, než byl kód přijat. Přihlaste se znovu.
+46|Přihlášení se nezdařilo. Zkontrolujte svůj Apple účet a heslo.
+47|Přehled
+48|Účet enginu
+49|Stav enginu
+50|Relace
+51|Spuštění
+52|Otevřít při přihlášení
+53|Spustit Adam po přihlášení k počítači
+54|Nechat běžet v oznamovací oblasti
+55|Po zavření okna hudba dál hraje
+56|Klávesové zkratky
+57|Přehrát / Pozastavit
+58|Další
+59|Předchozí
+60|Zobrazit, co poslouchám
+61|Zvuk
+62|Kvalita zvuku
+63|Kvalita streamování
+64|Přehrávání Lossless
+65|Vyžaduje přihlášený Apple účet
+66|Prostorový zvuk Dolby Atmos
+67|Binaurální vykreslení pro sluchátka
+68|Ekvalizér
+69|Korekce sluchátek (AutoEQ)
+70|Platí jen pro binaurální cestu
+71|Sluchátka
+72|Výstupy
+73|Výstupní zařízení
+74|Výchozí v systému
+75|Přímý výstup
+76|Obejít systémový mixér
+77|Přehrávání
+78|Prolínání
+79|Vypnuto
+80|Přehrávání bez mezer
+81|Připravit další skladbu
+82|Sound Check
+83|Vyrovnat hlasitost mezi skladbami
+84|Mezipaměť přehrávání
+85|Ukládat přehrané skladby na disk
+86|Rychlejší opakované přehrání
+87|Vymazat skladby
+88|Vymazat připravené
+89|Vzhled
+90|Displej
+91|Zobrazit postranní panel
+92|Animované obaly
+93|Pohyblivé obaly na kartách
+94|Motiv
+95|Zvýraznění
+96|Rozostření
+97|Vlastní CSS
+98|Importovat…
+99|Knihovna a stahování
+100|Knihovna
+101|Ponechat místní mezipaměť knihovny
+102|Šifrováno v tomto počítači
+103|Stahování
+104|Název souboru
+105|Kvalita
+106|Obal
+107|Video
+108|Nejlepší dostupná
+109|Historie
+110|Ponechat historii poslechu
+111|Vymazat historii
+112|Scrobbling
+113|Nepřipojeno
+114|Odkazy
+115|Otevírat odkazy Apple Music v Adamu
+116|Systém a data
+117|Identita
+118|Model zařízení
+119|Soukromí
+120|Sdílet anonymní statistiky používání
+121|Záloha
+122|Exportovat nastavení
+123|Exportovat…
+124|Importovat nastavení
+125|Data
+126|Obnovit všechna nastavení
+127|Obnovit
+128|Hledat
+129|Domů
+130|Nové
+131|Rádio
+132|Nedávno přidané
+133|Skladby
+134|Interpreti
+135|Alba
+136|Videa
+137|Playlisty
+138|Všechny playlisty
+139|Vaše knihovna
+140|Procházet kategorie
+141|Přehrát
+142|Přehrát další
+143|Přehrát jako poslední
+144|Přidat do playlistu
+145|Kopírovat odkaz
+146|Další
+147|Text
+148|Interpret
+149|Album
+150|Žánr
+151|Rok
+152|Vytvořeno pro vás
+153|Ztlumit
+154|Zrušit ztlumení
+155|Oblíbené
+156|Smazat z knihovny
+157|Zobrazit
+158|Skrýt
+159|Otevřít
+160|Stáhnout
+161|Nedávné
+162|Nový playlist
+163|Není co přidat
+164|Nic se nepřehrává
+165|Navrhovat méně
+166|Stanice
+167|Kurátor
+168|Videoklip
+169|Videoklipy
+170|Hudební vydavatelství
+171|Výsledek
+172|Přetočení se nezdařilo
+173|Nejlepší tipy
+174|Nejnovější vydání
+175|Základní alba
+176|Žádné
+177|Vzestupně
+178|Sestupně
+179|Načítání textu…
+180|Pro tuto skladbu není text
+181|Přehrávač se tam nepřesunul
+182|Skladba
+183|Playlist
+184|Aktivita

@@ -1,0 +1,185 @@
+0|Titlul melodiei
+1|Durată
+2|Editează
+3|Deconectare
+4|Conectare
+5|Caută...
+6|Se încarcă…
+7|Nimic nu rulează
+8|Conectează-te cu contul tău Apple
+9|Lossless și Hi-Res Lossless folosesc FairPlay de la Apple, care necesită o conectare separată.
+10|Introdu codul de verificare
+11|Un cod de verificare a fost trimis pe celelalte dispozitive ale tale. Introdu-l pentru a continua.
+12|Contul Apple sau parola nu au fost acceptate.
+13|Alege cum vrei să primești codul de verificare.
+14|E-mail sau număr de telefon
+15|Parolă
+16|Parola ta este trimisă doar către Apple și nu este păstrată pe acest computer.
+17|Retrimite codul
+18|Nu poți accesa dispozitivele?
+19|Trimite-mi un cod de verificare prin SMS
+20|Nu ai cod? Apple îl afișează pe celelalte dispozitive conectate la acest cont Apple și poate fi citit și în Setări > numele tău > Conectare și securitate pe un iPhone sau iPad.
+21|Continuă
+22|Anulează conectarea
+23|Anulează
+24|Setări
+25|Melodii de top
+26|Nicio melodie următoare
+27|Se retrimite…
+28|Se trimite SMS-ul…
+29|Muzică
+30|Căutări recente
+31|Șterge
+32|Nimic aici.
+33|Conectat ca {}
+34|Neconectat
+35|Scara interfeței {}%
+36|Scara interfeței
+37|Introdu ID-ul Apple și parola.
+38|Se conectează…
+39|Se verifică…
+40|Se trimite…
+41|Nu s-a putut trimite. Încearcă din nou.
+42|Verifică contul Apple și parola, apoi încearcă din nou.
+43|Conectarea a expirat. Încearcă din nou.
+44|Cod incorect. Introdu noul cod trimis pe dispozitivele tale.
+45|Conectarea s-a încheiat înainte ca codul să fie acceptat. Conectează-te din nou.
+46|Nu te-ai putut conecta. Verifică contul Apple și parola.
+47|Prezentare generală
+48|Contul motorului
+49|Starea motorului
+50|Sesiune
+51|Pornire
+52|Deschide la conectare
+53|Pornește Adam când te conectezi la computer
+54|Rămâi activ în zona de notificare
+55|Închiderea ferestrei lasă muzica să ruleze
+56|Comenzi rapide de la tastatură
+57|Redă / Pauză
+58|Următoarea
+59|Anterioara
+60|Arată ce ascult
+61|Audio
+62|Calitate audio
+63|Calitate streaming
+64|Redare Lossless
+65|Necesită un cont Apple conectat
+66|Audio spațial Dolby Atmos
+67|Randare binaurală pentru căști
+68|Egalizator
+69|Corecție căști (AutoEQ)
+70|Se aplică doar căii binaurale
+71|Căști
+72|Ieșiri
+73|Dispozitiv de ieșire
+74|Implicit al sistemului
+75|Ieșire directă
+76|Ocolește mixerul sistemului
+77|Redare
+78|Fundal încrucișat
+79|Dezactivat
+80|Redare fără pauze
+81|Pregătește melodia următoare
+82|Sound Check
+83|Egalizează volumul între melodii
+84|Cache de redare
+85|Păstrează pe disc melodiile redate
+86|Reluări mai rapide
+87|Șterge melodiile
+88|Șterge cele pregătite
+89|Aspect
+90|Afișaj
+91|Arată bara laterală
+92|Coperți animate
+93|Coperți în mișcare pe carduri
+94|Temă
+95|Accent
+96|Neclaritate
+97|CSS personalizat
+98|Importă…
+99|Bibliotecă și descărcări
+100|Bibliotecă
+101|Păstrează un cache local al bibliotecii
+102|Criptat pe acest computer
+103|Descărcări
+104|Nume fișier
+105|Calitate
+106|Copertă
+107|Video
+108|Cea mai bună disponibilă
+109|Istoric
+110|Păstrează istoricul de ascultare
+111|Șterge istoricul
+112|Scrobbling
+113|Neconectat
+114|Linkuri
+115|Deschide linkurile Apple Music în Adam
+116|Sistem și date
+117|Identitate
+118|Model dispozitiv
+119|Confidențialitate
+120|Partajează statistici anonime de utilizare
+121|Copie de rezervă
+122|Exportă setările
+123|Exportă…
+124|Importă setările
+125|Date
+126|Resetează toate setările
+127|Resetează
+128|Caută
+129|Acasă
+130|Nou
+131|Radio
+132|Adăugate recent
+133|Melodii
+134|Artiști
+135|Albume
+136|Videoclipuri
+137|Playlisturi
+138|Toate playlisturile
+139|Biblioteca ta
+140|Răsfoiește categoriile
+141|Redă
+142|Redă următoarea
+143|Redă ultima
+144|Adaugă la playlist
+145|Copiază linkul
+146|Urmează
+147|Versuri
+148|Artist
+149|Album
+150|Gen
+151|An
+152|Făcut pentru tine
+153|Dezactivează sunetul
+154|Activează sunetul
+155|Favorit
+156|Șterge din bibliotecă
+157|Arată
+158|Ascunde
+159|Deschide
+160|Descarcă
+161|Recente
+162|Playlist nou
+163|Nimic de adăugat
+164|Nimic nu rulează
+165|Sugerează mai puțin
+166|Stație
+167|Curator
+168|Videoclip muzical
+169|Videoclipuri muzicale
+170|Casă de discuri
+171|Rezultat
+172|Nu s-a putut derula
+173|Alegeri de top
+174|Ultima lansare
+175|Albume esențiale
+176|Niciunul
+177|Crescător
+178|Descrescător
+179|Se încarcă versurile…
+180|Nu există versuri pentru această melodie
+181|Playerul nu s-a mutat acolo
+182|Melodie
+183|Playlist
+184|Activitate

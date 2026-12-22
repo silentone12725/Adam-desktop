@@ -1504,6 +1504,7 @@ impl App {
         }
         list = list.child(div().h(px(1.)).my(px(4.)).mx(px(8.)).bg(tok(SEPARATOR)));
         for (n, name) in ["Ascending", "Descending"].iter().enumerate() {
+            let name = &crate::i18n::tr(name);
             list = list.child(item(("sort-dir", n), crate::i18n::tr(name), asc == (n == 0)).on_click(cx.listener(
                 move |app, _, _, cx| {
                     app.songs_sort.1 = n == 0;
@@ -1587,8 +1588,8 @@ impl App {
                 _ => "Result",
             };
             let sub = match (&item.subtitle, item.kind.as_str()) {
-                (Some(s), k) if k != "artists" => format!("{what} \u{b7} {s}"),
-                _ => what.to_owned(),
+                (Some(s), k) if k != "artists" => format!("{} \u{b7} {s}", crate::i18n::tr(what)),
+                _ => crate::i18n::tr(what),
             };
             let cover = div().size(px(46.)).flex_none().overflow_hidden().bg(white(0.06));
             let cover = if item.kind == "artists" { cover.rounded_full() } else { cover.rounded(px(5.)) };
@@ -2073,7 +2074,7 @@ impl App {
                                 .cursor_pointer()
                                 .text_size(px(10.))
                                 .text_color(white(0.6))
-                                .child(if muted { "Unmute" } else { "Mute" })
+                                .child(crate::i18n::tr(if muted { "Unmute" } else { "Mute" }))
                                 .on_click(cx.listener(|app, _, _, cx| app.toggle_mute(cx))),
                         )
                     }))
@@ -2433,19 +2434,19 @@ impl App {
             .child(icon("songs", 28., rgb(0xffffff)));
         let (title, sub) = match s.step {
             Step::Form => (
-                "Sign in with your Apple Account",
-                "Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in.",
+                crate::i18n::tr("Sign in with your Apple Account"),
+                crate::i18n::tr("Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in."),
             ),
             Step::Code => (
-                "Enter Verification Code",
-                "A verification code was sent to your other devices. Enter it to continue.",
+                crate::i18n::tr("Enter Verification Code"),
+                crate::i18n::tr("A verification code was sent to your other devices. Enter it to continue."),
             ),
             Step::Choice => (
-                s.choice_title.as_str(),
+                crate::i18n::tr(&s.choice_title),
                 if s.wrong_password_dialog {
-                    "Your Apple Account or password was not accepted."
+                    crate::i18n::tr("Your Apple Account or password was not accepted.")
                 } else {
-                    "Choose how to receive your verification code."
+                    crate::i18n::tr("Choose how to receive your verification code.")
                 },
             ),
         };
@@ -2477,7 +2478,7 @@ impl App {
         match s.step {
             Step::Form => {
                 let row = |id: &'static str,
-                           label: &'static str,
+                           label: String,
                            value: String,
                            active: bool,
                            n: usize,
@@ -2527,7 +2528,7 @@ impl App {
                     .cursor_pointer()
                     .text_size(px(11.))
                     .text_color(if s.show_password { accent } else { white(0.5) })
-                    .child(if s.show_password { "Hide" } else { "Show" })
+                    .child(crate::i18n::tr(if s.show_password { "Hide" } else { "Show" }))
                     .on_click(cx.listener(|app, _, _, cx| {
                         if let Some(s) = app.signin.as_mut() {
                             s.show_password = !s.show_password;
@@ -2544,7 +2545,7 @@ impl App {
                         .overflow_hidden()
                         .child(row(
                             "si-mail",
-                            "Email or Phone Number",
+                            crate::i18n::tr("Email or Phone Number"),
                             s.email.clone(),
                             !s.busy && s.field == 0,
                             0,
@@ -2558,7 +2559,7 @@ impl App {
                                 .pr(px(4.))
                                 .child(div().flex_1().min_w_0().child(row(
                                     "si-pass",
-                                    "Password",
+                                    crate::i18n::tr("Password"),
                                     masked,
                                     !s.busy && s.field == 1,
                                     1,
@@ -2573,7 +2574,7 @@ impl App {
                         .pt(px(8.))
                         .text_size(px(11.))
                         .text_color(tok(LABEL_3))
-                        .child("Your password is sent only to Apple and is not kept on this computer."),
+                        .child(crate::i18n::tr("Your password is sent only to Apple and is not kept on this computer.")),
                 );
             }
             Step::Code => {
@@ -2603,7 +2604,7 @@ impl App {
                     );
                 }
                 body = body.child(digits);
-                let link = |id: &'static str, label: &'static str| {
+                let link = |id: &'static str, label: String| {
                     div()
                         .id(id)
                         .text_size(px(12.))
@@ -2622,12 +2623,12 @@ impl App {
                             .gap(px(6.))
                             .text_size(px(12.))
                             .text_color(white(0.5))
-                            .child(link("si-resend", "Resend code").on_click(
+                            .child(link("si-resend", crate::i18n::tr("Resend code")).on_click(
                                 cx.listener(|app, _, _, cx| app.signin_special("__resend__", "Resending…", cx)),
                             ))
                             .child("\u{00b7}")
                             .child(
-                                link("si-cant", "Can\u{2019}t get to your devices?").on_click(cx.listener(
+                                link("si-cant", crate::i18n::tr("Can\u{2019}t get to your devices?")).on_click(cx.listener(
                                     |app, _, _, cx| {
                                         if let Some(s) = app.signin.as_mut() {
                                             if !s.busy {
@@ -2661,7 +2662,7 @@ impl App {
                                     .text_size(px(13.))
                                     .bg(white(0.14))
                                     .cursor_pointer()
-                                    .child("Text me a verification code")
+                                    .child(crate::i18n::tr("Text me a verification code"))
                                     .on_click(cx.listener(|app, _, _, cx| {
                                         app.signin_special("__cant_devices__", "Sending SMS…", cx)
                                     })),
@@ -2674,7 +2675,7 @@ impl App {
                         .pt(px(10.))
                         .text_size(px(11.))
                         .text_color(tok(LABEL_3))
-                        .child("No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad."),
+                        .child(crate::i18n::tr("No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad.")),
                 );
             }
             Step::Choice => {
@@ -2724,11 +2725,11 @@ impl App {
             body = body.child(msg);
         }
         let primary_label = if s.busy {
-            s.busy_label
+            crate::i18n::tr(s.busy_label)
         } else if s.step == Step::Code {
-            "Continue"
+            crate::i18n::tr("Continue")
         } else {
-            "Sign In"
+            crate::i18n::tr("Sign In")
         };
         let can_go = !s.busy
             && match s.step {
@@ -2736,7 +2737,7 @@ impl App {
                 Step::Code => s.code_ready(),
                 Step::Choice => false,
             };
-        let button = |id: &'static str, label: &'static str, primary: bool, enabled: bool| {
+        let button = |id: &'static str, label: String, primary: bool, enabled: bool| {
             div()
                 .id(id)
                 .min_w(px(76.))
@@ -2766,9 +2767,9 @@ impl App {
                 button(
                     "si-cancel",
                     if s.step == Step::Choice {
-                        "Cancel Sign-In"
+                        crate::i18n::tr("Cancel Sign-In")
                     } else {
-                        "Cancel"
+                        crate::i18n::tr("Cancel")
                     },
                     false,
                     true,
@@ -3021,7 +3022,7 @@ impl App {
         let rule = || div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12));
         m = m
             .child(head("Add to Playlist"))
-            .child(entry("New Playlist".into(), 0, Some("plus"), cx))
+            .child(entry(crate::i18n::tr("New Playlist"), 0, Some("plus"), cx))
             .child(rule());
         if !self.playlists.is_empty() {
             m = m.child(head("Recents"));
@@ -3429,7 +3430,7 @@ impl App {
                                 .text_size(px(18.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(rgb(0xffffff))
-                                .child(title),
+                                .child(crate::i18n::tr(title)),
                         )
                         .child(row),
                 );
@@ -3639,7 +3640,7 @@ impl App {
                 .collect();
             if upcoming.is_empty() || self.now.is_none() {
                 body = body.child(
-                    div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child("No upcoming songs"),
+                    div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(crate::i18n::tr("No upcoming songs")),
                 );
             }
             for (i, it) in upcoming.into_iter().filter(|_| self.now.is_some()) {
@@ -3732,7 +3733,7 @@ impl App {
                 (_, 1) => "Loading lyrics…",
                 _ => "No lyrics for this song",
             };
-            return body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(msg));
+            return body.child(div().pt(px(24.)).text_size(px(13.)).text_color(white(0.5)).child(crate::i18n::tr(msg)));
         }
         let synced = self.lyrics[0].start >= 0;
         // The rows, with a dots row wherever the song is quiet for a few seconds.

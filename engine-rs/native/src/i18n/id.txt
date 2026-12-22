@@ -1,0 +1,185 @@
+0|Nama Lagu
+1|Waktu
+2|Edit
+3|Keluar
+4|Masuk
+5|Cari...
+6|Memuat…
+7|Tidak ada yang diputar
+8|Masuk dengan Akun Apple Anda
+9|Lossless dan Hi-Res Lossless menggunakan FairPlay dari Apple, yang memerlukan login tersendiri.
+10|Masukkan Kode Verifikasi
+11|Kode verifikasi telah dikirim ke perangkat Anda yang lain. Masukkan untuk melanjutkan.
+12|Akun Apple atau kata sandi Anda tidak diterima.
+13|Pilih cara menerima kode verifikasi.
+14|Email atau Nomor Telepon
+15|Kata Sandi
+16|Kata sandi Anda hanya dikirim ke Apple dan tidak disimpan di komputer ini.
+17|Kirim ulang kode
+18|Tidak dapat mengakses perangkat Anda?
+19|Kirimkan kode verifikasi lewat SMS
+20|Tidak ada kode? Apple menampilkannya di perangkat lain yang masuk ke Akun Apple ini, dan kode juga dapat dibaca di Pengaturan > nama Anda > Masuk & Keamanan pada iPhone atau iPad.
+21|Lanjutkan
+22|Batalkan Masuk
+23|Batal
+24|Pengaturan
+25|Lagu Teratas
+26|Tidak ada lagu berikutnya
+27|Mengirim ulang…
+28|Mengirim SMS…
+29|Musik
+30|Pencarian Terbaru
+31|Hapus
+32|Tidak ada apa-apa di sini.
+33|Masuk sebagai {}
+34|Belum masuk
+35|Skala antarmuka {}%
+36|Skala antarmuka
+37|Masukkan ID Apple dan kata sandi Anda.
+38|Sedang masuk…
+39|Memverifikasi…
+40|Mengirim…
+41|Tidak dapat mengirim. Coba lagi.
+42|Periksa Akun Apple dan kata sandi Anda, lalu coba lagi.
+43|Waktu login habis. Coba lagi.
+44|Kode salah. Masukkan kode baru yang dikirim ke perangkat Anda.
+45|Login berakhir sebelum kode diterima. Masuk lagi.
+46|Tidak dapat masuk. Periksa Akun Apple dan kata sandi Anda.
+47|Ringkasan
+48|Akun Mesin
+49|Status Mesin
+50|Sesi
+51|Startup
+52|Buka saat login
+53|Jalankan Adam saat Anda masuk ke komputer
+54|Tetap berjalan di baki
+55|Menutup jendela tidak menghentikan musik
+56|Pintasan Keyboard
+57|Putar / Jeda
+58|Berikutnya
+59|Sebelumnya
+60|Tampilkan yang sedang saya dengarkan
+61|Audio
+62|Kualitas Audio
+63|Kualitas streaming
+64|Pemutaran Lossless
+65|Memerlukan Akun Apple yang sudah masuk
+66|Audio spasial Dolby Atmos
+67|Rendering binaural untuk headphone
+68|Ekualiser
+69|Koreksi headphone (AutoEQ)
+70|Hanya berlaku untuk jalur binaural
+71|Headphone
+72|Output
+73|Perangkat output
+74|Default sistem
+75|Output langsung
+76|Lewati mixer sistem
+77|Pemutaran
+78|Crossfade
+79|Mati
+80|Pemutaran tanpa jeda
+81|Siapkan lagu berikutnya
+82|Sound Check
+83|Samakan volume antar lagu
+84|Cache Pemutaran
+85|Simpan lagu yang diputar di disk
+86|Putar ulang lebih cepat
+87|Hapus lagu
+88|Hapus yang disiapkan
+89|Tampilan
+90|Layar
+91|Tampilkan bilah sisi
+92|Sampul animasi
+93|Sampul bergerak pada kartu
+94|Tema
+95|Aksen
+96|Buram
+97|CSS Kustom
+98|Impor…
+99|Pustaka & Unduhan
+100|Pustaka
+101|Simpan cache pustaka lokal
+102|Dienkripsi di komputer ini
+103|Unduhan
+104|Nama file
+105|Kualitas
+106|Sampul
+107|Video
+108|Terbaik yang tersedia
+109|Riwayat
+110|Simpan riwayat mendengarkan
+111|Hapus riwayat
+112|Scrobbling
+113|Tidak terhubung
+114|Tautan
+115|Buka tautan Apple Music di Adam
+116|Sistem dan Data
+117|Identitas
+118|Model perangkat
+119|Privasi
+120|Bagikan statistik penggunaan anonim
+121|Cadangan
+122|Ekspor pengaturan
+123|Ekspor…
+124|Impor pengaturan
+125|Data
+126|Setel ulang semua pengaturan
+127|Setel Ulang
+128|Cari
+129|Beranda
+130|Baru
+131|Radio
+132|Baru Ditambahkan
+133|Lagu
+134|Artis
+135|Album
+136|Video
+137|Playlist
+138|Semua Playlist
+139|Pustaka Anda
+140|Jelajahi Kategori
+141|Putar
+142|Putar Berikutnya
+143|Putar Terakhir
+144|Tambahkan ke Playlist
+145|Salin Tautan
+146|Berikutnya
+147|Lirik
+148|Artis
+149|Album
+150|Genre
+151|Tahun
+152|Dibuat untuk Anda
+153|Bisukan
+154|Suarakan
+155|Favorit
+156|Hapus dari Pustaka
+157|Tampilkan
+158|Sembunyikan
+159|Buka
+160|Unduh
+161|Terbaru
+162|Playlist Baru
+163|Tidak ada yang ditambahkan
+164|Tidak ada yang diputar
+165|Sarankan Lebih Sedikit
+166|Stasiun
+167|Kurator
+168|Video Musik
+169|Video Musik
+170|Label Rekaman
+171|Hasil
+172|Tidak dapat mencari posisi
+173|Pilihan Teratas
+174|Rilis Terbaru
+175|Album Penting
+176|Tidak Ada
+177|Naik
+178|Turun
+179|Memuat lirik…
+180|Tidak ada lirik untuk lagu ini
+181|Pemutar tidak pindah ke sana
+182|Lagu
+183|Playlist
+184|Aktivitas

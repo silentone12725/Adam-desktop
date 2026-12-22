@@ -1,0 +1,185 @@
+0|Titre
+1|Durée
+2|Modifier
+3|Se déconnecter
+4|Se connecter
+5|Rechercher...
+6|Chargement…
+7|Aucune lecture
+8|Connectez-vous avec votre compte Apple
+9|Lossless et Hi-Res Lossless utilisent FairPlay d’Apple, qui nécessite sa propre connexion.
+10|Saisissez le code de vérification
+11|Un code de vérification a été envoyé à vos autres appareils. Saisissez-le pour continuer.
+12|Votre compte Apple ou votre mot de passe n’a pas été accepté.
+13|Choisissez comment recevoir votre code de vérification.
+14|E-mail ou numéro de téléphone
+15|Mot de passe
+16|Votre mot de passe est envoyé uniquement à Apple et n’est pas conservé sur cet ordinateur.
+17|Renvoyer le code
+18|Vous n’avez pas accès à vos appareils ?
+19|M’envoyer un code de vérification par SMS
+20|Pas de code ? Apple l’affiche sur vos autres appareils connectés à ce compte Apple, et il peut aussi être lu dans Réglages > votre nom > Connexion et sécurité sur un iPhone ou un iPad.
+21|Continuer
+22|Annuler la connexion
+23|Annuler
+24|Réglages
+25|Titres populaires
+26|Aucun titre à suivre
+27|Renvoi…
+28|Envoi du SMS…
+29|Musique
+30|Recherches récentes
+31|Effacer
+32|Rien ici.
+33|Connecté en tant que {}
+34|Non connecté
+35|Échelle de l’interface {} %
+36|Échelle de l’interface
+37|Saisissez votre identifiant Apple et votre mot de passe.
+38|Connexion…
+39|Vérification…
+40|Envoi…
+41|Envoi impossible. Réessayez.
+42|Vérifiez votre compte Apple et votre mot de passe, puis réessayez.
+43|La connexion a expiré. Réessayez.
+44|Code incorrect. Saisissez le nouveau code envoyé à vos appareils.
+45|La connexion s’est terminée avant l’acceptation du code. Connectez-vous à nouveau.
+46|Connexion impossible. Vérifiez votre compte Apple et votre mot de passe.
+47|Aperçu
+48|Compte du moteur
+49|État du moteur
+50|Session
+51|Démarrage
+52|Ouvrir à la connexion
+53|Lancer Adam à l’ouverture de session sur l’ordinateur
+54|Garder dans la zone de notification
+55|La fermeture de la fenêtre laisse la musique jouer
+56|Raccourcis clavier
+57|Lecture / Pause
+58|Suivant
+59|Précédent
+60|Afficher ce que j’écoute
+61|Audio
+62|Qualité audio
+63|Qualité du streaming
+64|Lecture Lossless
+65|Nécessite un compte Apple connecté
+66|Audio spatial Dolby Atmos
+67|Rendu binaural pour casque
+68|Égaliseur
+69|Correction du casque (AutoEQ)
+70|S’applique uniquement au chemin binaural
+71|Casque
+72|Sorties
+73|Périphérique de sortie
+74|Par défaut du système
+75|Sortie directe
+76|Contourner le mélangeur du système
+77|Lecture
+78|Fondu enchaîné
+79|Désactivé
+80|Lecture sans interruption
+81|Préparer le titre suivant
+82|Sound Check
+83|Égaliser le volume entre les titres
+84|Cache de lecture
+85|Garder les titres écoutés sur le disque
+86|Relectures plus rapides
+87|Effacer les titres
+88|Effacer la préparation
+89|Apparence
+90|Affichage
+91|Afficher la barre latérale
+92|Pochettes animées
+93|Pochettes animées sur les cartes
+94|Thème
+95|Accent
+96|Flou
+97|CSS personnalisé
+98|Importer…
+99|Bibliothèque et téléchargements
+100|Bibliothèque
+101|Garder un cache local de la bibliothèque
+102|Chiffré sur cet ordinateur
+103|Téléchargements
+104|Nom du fichier
+105|Qualité
+106|Pochette
+107|Vidéo
+108|Meilleure disponible
+109|Historique
+110|Garder l’historique d’écoute
+111|Effacer l’historique
+112|Scrobbling
+113|Non connecté
+114|Liens
+115|Ouvrir les liens Apple Music dans Adam
+116|Système et données
+117|Identité
+118|Modèle de l’appareil
+119|Confidentialité
+120|Partager des statistiques d’utilisation anonymes
+121|Sauvegarde
+122|Exporter les réglages
+123|Exporter…
+124|Importer les réglages
+125|Données
+126|Réinitialiser tous les réglages
+127|Réinitialiser
+128|Rechercher
+129|Accueil
+130|Nouveautés
+131|Radio
+132|Ajouts récents
+133|Titres
+134|Artistes
+135|Albums
+136|Vidéos
+137|Playlists
+138|Toutes les playlists
+139|Votre bibliothèque
+140|Parcourir les catégories
+141|Lire
+142|Lire ensuite
+143|Lire en dernier
+144|Ajouter à la playlist
+145|Copier le lien
+146|À suivre
+147|Paroles
+148|Artiste
+149|Album
+150|Genre
+151|Année
+152|Fait pour vous
+153|Couper le son
+154|Rétablir le son
+155|Favori
+156|Supprimer de la bibliothèque
+157|Afficher
+158|Masquer
+159|Ouvrir
+160|Télécharger
+161|Récents
+162|Nouvelle playlist
+163|Rien à ajouter
+164|Rien n’est en cours de lecture
+165|Suggérer moins
+166|Station
+167|Curateur
+168|Clip
+169|Clips
+170|Maison de disques
+171|Résultat
+172|Impossible de se déplacer
+173|Sélections
+174|Dernière sortie
+175|Albums essentiels
+176|Aucun
+177|Croissant
+178|Décroissant
+179|Chargement des paroles…
+180|Pas de paroles pour ce titre
+181|Le lecteur ne s’est pas déplacé
+182|Titre
+183|Playlist
+184|Activité

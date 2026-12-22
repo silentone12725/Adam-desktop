@@ -1,0 +1,185 @@
+0|Kappale
+1|Aika
+2|Muokkaa
+3|Kirjaudu ulos
+4|Kirjaudu sisään
+5|Haku...
+6|Ladataan…
+7|Mitään ei soi
+8|Kirjaudu sisään Apple-tililläsi
+9|Lossless ja Hi-Res Lossless käyttävät Applen FairPlay-palvelua, joka vaatii oman kirjautumisen.
+10|Anna vahvistuskoodi
+11|Vahvistuskoodi on lähetetty muille laitteillesi. Jatka antamalla se.
+12|Apple-tiliä tai salasanaa ei hyväksytty.
+13|Valitse, miten haluat vastaanottaa vahvistuskoodin.
+14|Sähköpostiosoite tai puhelinnumero
+15|Salasana
+16|Salasanasi lähetetään vain Applelle, eikä sitä tallenneta tälle tietokoneelle.
+17|Lähetä koodi uudelleen
+18|Eikö laitteitasi voi käyttää?
+19|Lähetä vahvistuskoodi tekstiviestillä
+20|Ei koodia? Apple näyttää sen muilla laitteillasi, jotka ovat kirjautuneina tähän Apple-tiliin. Sen voi myös lukea iPhonen tai iPadin Asetuksista > nimesi > Kirjautuminen ja turvallisuus.
+21|Jatka
+22|Peruuta kirjautuminen
+23|Peruuta
+24|Asetukset
+25|Suosituimmat kappaleet
+26|Ei seuraavia kappaleita
+27|Lähetetään uudelleen…
+28|Lähetetään tekstiviestiä…
+29|Musiikki
+30|Viimeisimmät haut
+31|Tyhjennä
+32|Täällä ei ole mitään.
+33|Kirjautuneena tunnuksella {}
+34|Ei kirjautuneena
+35|Käyttöliittymän skaalaus {} %
+36|Käyttöliittymän skaalaus
+37|Anna Apple-tunnuksesi ja salasanasi.
+38|Kirjaudutaan sisään…
+39|Vahvistetaan…
+40|Lähetetään…
+41|Lähetys epäonnistui. Yritä uudelleen.
+42|Tarkista Apple-tilisi ja salasanasi ja yritä uudelleen.
+43|Kirjautuminen aikakatkaistiin. Yritä uudelleen.
+44|Väärä koodi. Anna laitteillesi lähetetty uusi koodi.
+45|Kirjautuminen päättyi, ennen kuin koodi hyväksyttiin. Kirjaudu uudelleen.
+46|Kirjautuminen epäonnistui. Tarkista Apple-tilisi ja salasanasi.
+47|Yleiskatsaus
+48|Moottorin tili
+49|Moottorin tila
+50|Istunto
+51|Käynnistys
+52|Avaa kirjautuessa
+53|Käynnistä Adam, kun kirjaudut tietokoneeseen
+54|Pidä käynnissä ilmoitusalueella
+55|Ikkunan sulkeminen ei pysäytä musiikkia
+56|Pikanäppäimet
+57|Toista / Tauko
+58|Seuraava
+59|Edellinen
+60|Näytä, mitä kuuntelen
+61|Ääni
+62|Äänenlaatu
+63|Suoratoiston laatu
+64|Lossless-toisto
+65|Vaatii sisäänkirjautuneen Apple-tilin
+66|Dolby Atmos -tilaääni
+67|Binauraalinen toisto kuulokkeille
+68|Taajuuskorjain
+69|Kuulokkeiden korjaus (AutoEQ)
+70|Koskee vain binauraalista polkua
+71|Kuulokkeet
+72|Ulostulot
+73|Ulostulolaite
+74|Järjestelmän oletus
+75|Suora ulostulo
+76|Ohita järjestelmän mikseri
+77|Toisto
+78|Ristiinhäivytys
+79|Pois
+80|Katkoton toisto
+81|Valmistele seuraava kappale
+82|Sound Check
+83|Tasaa äänenvoimakkuus kappaleiden välillä
+84|Toistovälimuisti
+85|Säilytä toistetut kappaleet levyllä
+86|Nopeammat uusintatoistot
+87|Tyhjennä kappaleet
+88|Tyhjennä valmistellut
+89|Ulkoasu
+90|Näyttö
+91|Näytä sivupalkki
+92|Animoidut kansitaiteet
+93|Liikkuvat kannet korteissa
+94|Teema
+95|Korostusväri
+96|Sumennus
+97|Oma CSS
+98|Tuo…
+99|Kirjasto ja lataukset
+100|Kirjasto
+101|Säilytä paikallinen kirjastovälimuisti
+102|Salattu tällä tietokoneella
+103|Lataukset
+104|Tiedostonimi
+105|Laatu
+106|Kansitaide
+107|Video
+108|Paras saatavilla oleva
+109|Historia
+110|Säilytä kuunteluhistoria
+111|Tyhjennä historia
+112|Scrobbling
+113|Ei yhdistetty
+114|Linkit
+115|Avaa Apple Music -linkit Adamissa
+116|Järjestelmä ja tiedot
+117|Identiteetti
+118|Laitemalli
+119|Tietosuoja
+120|Jaa nimetöntä käyttötilastoa
+121|Varmuuskopio
+122|Vie asetukset
+123|Vie…
+124|Tuo asetukset
+125|Tiedot
+126|Nollaa kaikki asetukset
+127|Nollaa
+128|Haku
+129|Koti
+130|Uutta
+131|Radio
+132|Äskettäin lisätyt
+133|Kappaleet
+134|Esittäjät
+135|Albumit
+136|Videot
+137|Soittolistat
+138|Kaikki soittolistat
+139|Kirjastosi
+140|Selaa kategorioita
+141|Toista
+142|Toista seuraavaksi
+143|Toista viimeisenä
+144|Lisää soittolistaan
+145|Kopioi linkki
+146|Seuraavaksi
+147|Sanat
+148|Esittäjä
+149|Albumi
+150|Tyylilaji
+151|Vuosi
+152|Sinulle tehty
+153|Mykistä
+154|Poista mykistys
+155|Suosikki
+156|Poista kirjastosta
+157|Näytä
+158|Piilota
+159|Avaa
+160|Lataa
+161|Viimeisimmät
+162|Uusi soittolista
+163|Ei lisättävää
+164|Mitään ei soi
+165|Ehdota vähemmän
+166|Asema
+167|Kuraattori
+168|Musiikkivideo
+169|Musiikkivideot
+170|Levy-yhtiö
+171|Tulos
+172|Haku ei onnistunut
+173|Parhaat valinnat
+174|Uusin julkaisu
+175|Olennaiset albumit
+176|Ei mitään
+177|Nouseva
+178|Laskeva
+179|Ladataan sanoja…
+180|Tälle kappaleelle ei ole sanoja
+181|Soitin ei siirtynyt sinne
+182|Kappale
+183|Soittolista
+184|Aktiviteetti

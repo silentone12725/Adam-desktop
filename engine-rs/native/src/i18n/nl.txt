@@ -1,0 +1,185 @@
+0|Titel
+1|Tijd
+2|Wijzig
+3|Log uit
+4|Log in
+5|Zoek...
+6|Laden…
+7|Niets wordt afgespeeld
+8|Log in met je Apple Account
+9|Lossless en Hi-Res Lossless gebruiken FairPlay van Apple, waarvoor een aparte inlog nodig is.
+10|Voer de verificatiecode in
+11|Er is een verificatiecode naar je andere apparaten gestuurd. Voer die in om door te gaan.
+12|Je Apple Account of wachtwoord is niet geaccepteerd.
+13|Kies hoe je de verificatiecode wilt ontvangen.
+14|E-mailadres of telefoonnummer
+15|Wachtwoord
+16|Je wachtwoord wordt alleen naar Apple gestuurd en niet op deze computer bewaard.
+17|Code opnieuw sturen
+18|Geen toegang tot je apparaten?
+19|Stuur me een verificatiecode via sms
+20|Geen code? Apple toont de code op je andere apparaten waarop je bent ingelogd met dit Apple Account. Je kunt de code ook op een iPhone of iPad vinden via Instellingen > je naam > Inloggen en beveiliging.
+21|Ga door
+22|Inloggen annuleren
+23|Annuleer
+24|Instellingen
+25|Topnummers
+26|Geen volgende nummers
+27|Opnieuw sturen…
+28|Sms wordt verstuurd…
+29|Muziek
+30|Recent gezocht
+31|Wis
+32|Hier is niets.
+33|Ingelogd als {}
+34|Niet ingelogd
+35|Schaal van de interface {}%
+36|Schaal van de interface
+37|Voer je Apple ID en wachtwoord in.
+38|Inloggen…
+39|Verifiëren…
+40|Versturen…
+41|Versturen mislukt. Probeer het opnieuw.
+42|Controleer je Apple Account en wachtwoord en probeer het opnieuw.
+43|De inlogpoging is verlopen. Probeer het opnieuw.
+44|Onjuiste code. Voer de nieuwe code in die naar je apparaten is gestuurd.
+45|Het inloggen is beëindigd voordat de code werd geaccepteerd. Log opnieuw in.
+46|Inloggen mislukt. Controleer je Apple Account en wachtwoord.
+47|Overzicht
+48|Engine-account
+49|Engine-status
+50|Sessie
+51|Opstarten
+52|Openen bij inloggen
+53|Start Adam wanneer je inlogt op je computer
+54|Blijf actief in het systeemvak
+55|Als je het venster sluit, blijft de muziek spelen
+56|Toetsenbordsneltoetsen
+57|Afspelen / Pauzeren
+58|Volgende
+59|Vorige
+60|Toon wat ik beluister
+61|Audio
+62|Audiokwaliteit
+63|Streamingkwaliteit
+64|Lossless afspelen
+65|Vereist een Apple Account waarmee je bent ingelogd
+66|Dolby Atmos ruimtelijke audio
+67|Binaurale weergave voor koptelefoons
+68|Equalizer
+69|Koptelefooncorrectie (AutoEQ)
+70|Geldt alleen voor het binaurale pad
+71|Koptelefoon
+72|Uitgangen
+73|Uitvoerapparaat
+74|Systeemstandaard
+75|Directe uitvoer
+76|Systeemmixer omzeilen
+77|Afspelen
+78|Crossfade
+79|Uit
+80|Naadloos afspelen
+81|Het volgende nummer voorbereiden
+82|Sound Check
+83|Volume tussen nummers gelijktrekken
+84|Afspeelcache
+85|Afgespeelde nummers op schijf bewaren
+86|Sneller opnieuw afspelen
+87|Nummers wissen
+88|Voorbereide wissen
+89|Weergave
+90|Scherm
+91|Zijbalk tonen
+92|Geanimeerde hoezen
+93|Bewegende hoezen op kaarten
+94|Thema
+95|Accent
+96|Vervaging
+97|Eigen CSS
+98|Importeer…
+99|Bibliotheek en downloads
+100|Bibliotheek
+101|Lokale bibliotheekcache bewaren
+102|Versleuteld op deze computer
+103|Downloads
+104|Bestandsnaam
+105|Kwaliteit
+106|Hoes
+107|Video
+108|Beste beschikbare
+109|Geschiedenis
+110|Luistergeschiedenis bewaren
+111|Geschiedenis wissen
+112|Scrobbling
+113|Niet verbonden
+114|Links
+115|Apple Music-links openen in Adam
+116|Systeem en gegevens
+117|Identiteit
+118|Apparaatmodel
+119|Privacy
+120|Anonieme gebruiksstatistieken delen
+121|Back-up
+122|Instellingen exporteren
+123|Exporteer…
+124|Instellingen importeren
+125|Gegevens
+126|Alle instellingen herstellen
+127|Herstel
+128|Zoek
+129|Start
+130|Nieuw
+131|Radio
+132|Recent toegevoegd
+133|Nummers
+134|Artiesten
+135|Albums
+136|Video's
+137|Afspeellijsten
+138|Alle afspeellijsten
+139|Je bibliotheek
+140|Blader door categorieën
+141|Speel af
+142|Speel hierna af
+143|Speel als laatste af
+144|Voeg toe aan afspeellijst
+145|Kopieer link
+146|Hierna
+147|Songtekst
+148|Artiest
+149|Album
+150|Genre
+151|Jaar
+152|Voor jou
+153|Dempen
+154|Dempen opheffen
+155|Favoriet
+156|Verwijder uit bibliotheek
+157|Toon
+158|Verberg
+159|Open
+160|Download
+161|Recent
+162|Nieuwe afspeellijst
+163|Niets om toe te voegen
+164|Er wordt niets afgespeeld
+165|Minder voorstellen
+166|Zender
+167|Curator
+168|Muziekvideo
+169|Muziekvideo's
+170|Platenlabel
+171|Resultaat
+172|Kon niet spoelen
+173|Topkeuzes
+174|Laatste release
+175|Essentiële albums
+176|Geen
+177|Oplopend
+178|Aflopend
+179|Songtekst laden…
+180|Geen songtekst voor dit nummer
+181|De speler ging niet naar die plek
+182|Nummer
+183|Afspeellijst
+184|Activiteit

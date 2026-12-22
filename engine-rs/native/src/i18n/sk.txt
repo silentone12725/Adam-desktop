@@ -1,0 +1,185 @@
+0|Názov skladby
+1|Čas
+2|Upraviť
+3|Odhlásiť sa
+4|Prihlásiť sa
+5|Hľadať...
+6|Načítava sa…
+7|Nič sa neprehráva
+8|Prihláste sa svojím účtom Apple
+9|Lossless a Hi-Res Lossless používajú Apple FairPlay, ktorý vyžaduje vlastné prihlásenie.
+10|Zadajte overovací kód
+11|Overovací kód bol odoslaný na vaše ďalšie zariadenia. Zadajte ho a pokračujte.
+12|Váš účet Apple alebo heslo nebolo prijaté.
+13|Vyberte, ako chcete získať overovací kód.
+14|E-mail alebo telefónne číslo
+15|Heslo
+16|Vaše heslo sa odosiela iba Applu a neukladá sa v tomto počítači.
+17|Odoslať kód znova
+18|Nemáte prístup k svojim zariadeniam?
+19|Poslať overovací kód SMS správou
+20|Nemáte kód? Apple ho zobrazí na vašich ďalších zariadeniach prihlásených v tomto účte Apple a dá sa zistiť aj v Nastaveniach > vaše meno > Prihlásenie a zabezpečenie na iPhone alebo iPade.
+21|Pokračovať
+22|Zrušiť prihlásenie
+23|Zrušiť
+24|Nastavenia
+25|Najhranejšie skladby
+26|Žiadne ďalšie skladby
+27|Odosiela sa znova…
+28|Odosiela sa SMS…
+29|Hudba
+30|Nedávne hľadania
+31|Vymazať
+32|Nič tu nie je.
+33|Prihlásený ako {}
+34|Neprihlásený
+35|Mierka rozhrania {} %
+36|Mierka rozhrania
+37|Zadajte svoje Apple ID a heslo.
+38|Prihlasuje sa…
+39|Overuje sa…
+40|Odosiela sa…
+41|Odoslanie zlyhalo. Skúste to znova.
+42|Skontrolujte svoj účet Apple a heslo a skúste to znova.
+43|Prihlásenie vypršalo. Skúste to znova.
+44|Nesprávny kód. Zadajte nový kód odoslaný na vaše zariadenia.
+45|Prihlásenie skončilo skôr, než bol kód prijatý. Prihláste sa znova.
+46|Prihlásenie zlyhalo. Skontrolujte svoj účet Apple a heslo.
+47|Prehľad
+48|Účet enginu
+49|Stav enginu
+50|Relácia
+51|Spustenie
+52|Otvoriť pri prihlásení
+53|Spustiť Adam pri prihlásení do počítača
+54|Nechať bežať v oznamovacej oblasti
+55|Po zatvorení okna hudba ďalej hrá
+56|Klávesové skratky
+57|Prehrať / Pozastaviť
+58|Ďalšia
+59|Predchádzajúca
+60|Zobraziť, čo počúvam
+61|Zvuk
+62|Kvalita zvuku
+63|Kvalita streamovania
+64|Prehrávanie Lossless
+65|Vyžaduje prihlásený účet Apple
+66|Priestorový zvuk Dolby Atmos
+67|Binaurálne vykresľovanie pre slúchadlá
+68|Ekvalizér
+69|Korekcia slúchadiel (AutoEQ)
+70|Vzťahuje sa len na binaurálnu cestu
+71|Slúchadlá
+72|Výstupy
+73|Výstupné zariadenie
+74|Predvolené v systéme
+75|Priamy výstup
+76|Obísť systémový mixér
+77|Prehrávanie
+78|Prelínanie
+79|Vypnuté
+80|Prehrávanie bez medzier
+81|Pripraviť ďalšiu skladbu
+82|Sound Check
+83|Vyrovnať hlasitosť medzi skladbami
+84|Vyrovnávacia pamäť prehrávania
+85|Ponechať prehrané skladby na disku
+86|Rýchlejšie opakované prehratie
+87|Vymazať skladby
+88|Vymazať pripravené
+89|Vzhľad
+90|Displej
+91|Zobraziť bočný panel
+92|Animované obaly
+93|Pohyblivé obaly na kartách
+94|Motív
+95|Zvýraznenie
+96|Rozostrenie
+97|Vlastné CSS
+98|Importovať…
+99|Knižnica a sťahovanie
+100|Knižnica
+101|Ponechať lokálnu vyrovnávaciu pamäť knižnice
+102|Šifrované v tomto počítači
+103|Sťahovanie
+104|Názov súboru
+105|Kvalita
+106|Obal
+107|Video
+108|Najlepšia dostupná
+109|História
+110|Ponechať históriu počúvania
+111|Vymazať históriu
+112|Scrobbling
+113|Nepripojené
+114|Odkazy
+115|Otvárať odkazy Apple Music v Adame
+116|Systém a údaje
+117|Identita
+118|Model zariadenia
+119|Súkromie
+120|Zdieľať anonymné štatistiky používania
+121|Záloha
+122|Exportovať nastavenia
+123|Exportovať…
+124|Importovať nastavenia
+125|Údaje
+126|Obnoviť všetky nastavenia
+127|Obnoviť
+128|Hľadať
+129|Domov
+130|Nové
+131|Rádio
+132|Nedávno pridané
+133|Skladby
+134|Interpreti
+135|Albumy
+136|Videá
+137|Playlisty
+138|Všetky playlisty
+139|Vaša knižnica
+140|Prehliadať kategórie
+141|Prehrať
+142|Prehrať ďalej
+143|Prehrať ako posledné
+144|Pridať do playlistu
+145|Kopírovať odkaz
+146|Ďalej
+147|Text
+148|Interpret
+149|Album
+150|Žáner
+151|Rok
+152|Vytvorené pre vás
+153|Stlmiť
+154|Zrušiť stlmenie
+155|Obľúbené
+156|Odstrániť z knižnice
+157|Zobraziť
+158|Skryť
+159|Otvoriť
+160|Stiahnuť
+161|Nedávne
+162|Nový playlist
+163|Nie je čo pridať
+164|Nič sa neprehráva
+165|Navrhovať menej
+166|Stanica
+167|Kurátor
+168|Videoklip
+169|Videoklipy
+170|Vydavateľstvo
+171|Výsledok
+172|Pretočenie zlyhalo
+173|Najlepšie tipy
+174|Najnovšie vydanie
+175|Základné albumy
+176|Žiadne
+177|Vzostupne
+178|Zostupne
+179|Načítava sa text…
+180|Pre túto skladbu nie je text
+181|Prehrávač sa tam nepresunul
+182|Skladba
+183|Playlist
+184|Aktivita

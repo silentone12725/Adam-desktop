@@ -1,0 +1,185 @@
+0|Titel
+1|Tid
+2|Rediger
+3|Log ud
+4|Log ind
+5|Søg...
+6|Indlæser…
+7|Ingenting afspilles
+8|Log ind med din Apple-konto
+9|Lossless og Hi-Res Lossless bruger Apples FairPlay, som kræver sin egen login.
+10|Indtast bekræftelseskoden
+11|En bekræftelseskode er sendt til dine andre enheder. Indtast den for at fortsætte.
+12|Din Apple-konto eller adgangskode blev ikke accepteret.
+13|Vælg, hvordan du vil modtage bekræftelseskoden.
+14|E-mailadresse eller telefonnummer
+15|Adgangskode
+16|Din adgangskode sendes kun til Apple og gemmes ikke på denne computer.
+17|Send koden igen
+18|Kan du ikke få adgang til dine enheder?
+19|Send mig en bekræftelseskode som sms
+20|Ingen kode? Apple viser den på dine andre enheder, der er logget ind på denne Apple-konto, og den kan også ses i Indstillinger > dit navn > Login og sikkerhed på en iPhone eller iPad.
+21|Fortsæt
+22|Annuller login
+23|Annuller
+24|Indstillinger
+25|Topsange
+26|Ingen kommende sange
+27|Sender igen…
+28|Sender sms…
+29|Musik
+30|Seneste søgninger
+31|Ryd
+32|Intet her.
+33|Logget ind som {}
+34|Ikke logget ind
+35|Skalering af grænseflade {} %
+36|Skalering af grænseflade
+37|Indtast dit Apple-id og din adgangskode.
+38|Logger ind…
+39|Bekræfter…
+40|Sender…
+41|Kunne ikke sendes. Prøv igen.
+42|Kontrollér din Apple-konto og adgangskode, og prøv igen.
+43|Login timede ud. Prøv igen.
+44|Forkert kode. Indtast den nye kode, der er sendt til dine enheder.
+45|Login sluttede, før koden blev accepteret. Log ind igen.
+46|Kunne ikke logge ind. Kontrollér din Apple-konto og adgangskode.
+47|Oversigt
+48|Motorkonto
+49|Motorstatus
+50|Session
+51|Start
+52|Åbn ved login
+53|Start Adam, når du logger ind på computeren
+54|Bliv ved med at køre i systembakken
+55|Hvis du lukker vinduet, spiller musikken videre
+56|Tastaturgenveje
+57|Afspil / Pause
+58|Næste
+59|Forrige
+60|Vis, hvad jeg lytter til
+61|Lyd
+62|Lydkvalitet
+63|Streamingkvalitet
+64|Lossless-afspilning
+65|Kræver en logget ind Apple-konto
+66|Dolby Atmos rumlig lyd
+67|Binaural gengivelse til hovedtelefoner
+68|Equalizer
+69|Hovedtelefonkorrektion (AutoEQ)
+70|Gælder kun den binaurale vej
+71|Hovedtelefoner
+72|Udgange
+73|Udgangsenhed
+74|Systemstandard
+75|Direkte udgang
+76|Omgå systemets mixer
+77|Afspilning
+78|Overtoning
+79|Fra
+80|Afspilning uden pauser
+81|Forbered næste sang
+82|Sound Check
+83|Udjævn lydstyrken mellem sange
+84|Afspilningscache
+85|Behold afspillede sange på disken
+86|Hurtigere genafspilning
+87|Ryd sange
+88|Ryd forberedt
+89|Udseende
+90|Skærm
+91|Vis sidepanelet
+92|Animerede covers
+93|Bevægelige covers på kort
+94|Tema
+95|Accent
+96|Sløring
+97|Egen CSS
+98|Importer…
+99|Bibliotek og downloads
+100|Bibliotek
+101|Behold en lokal bibliotekscache
+102|Krypteret på denne computer
+103|Downloads
+104|Filnavn
+105|Kvalitet
+106|Cover
+107|Video
+108|Bedste tilgængelige
+109|Historik
+110|Behold lyttehistorik
+111|Ryd historik
+112|Scrobbling
+113|Ikke forbundet
+114|Links
+115|Åbn Apple Music-links i Adam
+116|System og data
+117|Identitet
+118|Enhedsmodel
+119|Privatliv
+120|Del anonym brugsstatistik
+121|Backup
+122|Eksporter indstillinger
+123|Eksporter…
+124|Importer indstillinger
+125|Data
+126|Nulstil alle indstillinger
+127|Nulstil
+128|Søg
+129|Hjem
+130|Nyt
+131|Radio
+132|Tilføjet for nylig
+133|Sange
+134|Kunstnere
+135|Album
+136|Videoer
+137|Afspilningslister
+138|Alle afspilningslister
+139|Dit bibliotek
+140|Gennemse kategorier
+141|Afspil
+142|Afspil næste
+143|Afspil sidst
+144|Tilføj til afspilningsliste
+145|Kopiér link
+146|Næste
+147|Tekst
+148|Kunstner
+149|Album
+150|Genre
+151|År
+152|Lavet til dig
+153|Slå lyden fra
+154|Slå lyden til
+155|Favorit
+156|Slet fra bibliotek
+157|Vis
+158|Skjul
+159|Åbn
+160|Download
+161|Seneste
+162|Ny afspilningsliste
+163|Intet at tilføje
+164|Der afspilles ingenting
+165|Foreslå mindre
+166|Station
+167|Kurator
+168|Musikvideo
+169|Musikvideoer
+170|Pladeselskab
+171|Resultat
+172|Kunne ikke spole
+173|Topvalg
+174|Seneste udgivelse
+175|Essentielle album
+176|Ingen
+177|Stigende
+178|Faldende
+179|Indlæser tekst…
+180|Ingen tekst til denne sang
+181|Afspilleren gik ikke dertil
+182|Sang
+183|Afspilningsliste
+184|Aktivitet
