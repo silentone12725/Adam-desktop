@@ -4,7 +4,7 @@ Unreleased changes, one entry per nightly build, newest first. Each entry is als
 
 # Nightly: unreleased changes (2026-12-23, Rust engine)
 
-The native client (`adam-native`) with the in-process Rust engine, Linux and Windows. **No Electron and no Go engine in this build**: ALAC and AAC are decoded by the Rust players and played through ALSA (Linux) or WASAPI (Windows); there is no libvlc. DRM is on: `libdrm_client` and the Android runtime are loaded when the app starts, Apple's FairPlay libraries are downloaded on first launch. Packaged as a plain archive per platform, not an installer.
+The native client (`adam-native`) with the in-process Rust engine, Linux and Windows. **No Electron and no Go engine in this build**: ALAC and AAC are decoded by the Rust players and played through ALSA (Linux) or WASAPI (Windows); there is no libvlc. DRM is on: `libdrm_client` and the Android runtime load when the engine first starts. Apple's FairPlay libraries cannot ship: run the included `fetch-fairplay-libs.sh` once (see `README.txt`); this build does not download them by itself. Packaged as a plain archive per platform, not an installer.
 
 ### Windows sign-in: the TLS rewriter finding
 - **Finding:** signing in on Windows crashed right after the 2FA code (`read addr=0x28` in `libstoreservicescore.so`, a `mov rax, fs:0x28` canary load). The libhybris-win TLS rewriter patches every `fs:` load in Apple's Android libraries to read the guest TLS block, but its linear sweep loses sync in some functions and leaves a few raw (1 in storeservicescore, 2 in androidappmusic, 11 in medialibrarycore, 1 in libc); a raw load reads the Windows `fs` base, which is not the guest TLS. Only a fresh sign-in reaches that code.
