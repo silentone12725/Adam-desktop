@@ -3835,6 +3835,8 @@ impl App {
     fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
         let head = l.page.sections.iter().find(|s| s.id == "head");
         let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
+        // A live station (Apple Music 1 and the others, ids `ra.*`) has no track list: it is a stream, played or paused.
+        let live_station = matches!(&self.source, Source::Station(id, _) if id.starts_with("ra."));
         let mut col = div().relative().flex().flex_col().gap(px(24.)).w_full().pt(px(10.));
         if let Some(h) = head {
             let it = &h.items[0];
@@ -3876,8 +3878,21 @@ impl App {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(white(0.6))
-                        .child(h.subtitle.clone().unwrap_or_default()),
+                        .child(if live_station { String::new() } else { h.subtitle.clone().unwrap_or_default() }),
                 );
+            if live_station {
+                text = text.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xfc3c44))
+                        .child(div().size(px(8.)).rounded_full().bg(rgb(0xfc3c44)))
+                        .child(crate::i18n::tr("Live")),
+                );
+            }
             if !playlist {
                 text = text.child(
                     div()
@@ -3918,11 +3933,24 @@ impl App {
                         .gap(px(8.))
                         .child({
                             let it = head.and_then(|h| h.items.first().cloned());
-                            action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx)
-                                .id("album-play")
+                            // The button follows the player: a station that is playing offers Pause.
+                            let on_air = live_station
+                                && it.as_ref().is_some_and(|i| {
+                                    self.now.as_ref().is_some_and(|n| n.id == i.id && n.playing)
+                                });
+                            let pill = if live_station {
+                                let (glyph, label) = if on_air { ("pause", "Pause") } else { ("play", "Play") };
+                                action_pill(&[(glyph, Some(label))], None, cx)
+                            } else {
+                                action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx)
+                            };
+                            pill.id("album-play")
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |app, _, _, cx| {
-                                    if let Some(it) = &it {
+                                    let Some(it) = &it else { return };
+                                    if live_station && app.now.as_ref().is_some_and(|n| n.id == it.id) {
+                                        app.toggle_play(cx);
+                                    } else {
                                         app.play_item(it, cx);
                                     }
                                 }))
@@ -3933,7 +3961,9 @@ impl App {
                             cx,
                         )),
                 )
-                .child(if playlist {
+                .child(if live_station {
+                    div()
+                } else if playlist {
                     div()
                         .flex()
                         .gap(px(8.))
@@ -3943,7 +3973,7 @@ impl App {
                     div().child(search_pill("Search Album"))
                 }),
         );
-        if let Some(t) = tracks {
+        if let Some(t) = tracks.filter(|_| !live_station) {
             let mut list = div().relative().flex().flex_col().w_full();
             if playlist {
                 let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
