@@ -20,6 +20,7 @@ mod jsonin;
 pub mod lifecycle;
 #[cfg(test)]
 mod live_tests;
+pub mod livebuf;
 pub mod logcolor;
 pub mod mvplay;
 pub mod nosecretlog;
@@ -34,3 +35,4 @@ pub mod stream;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub mod tls;
+pub mod wavstream;

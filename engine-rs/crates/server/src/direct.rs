@@ -30,8 +30,9 @@ pub trait SinkFactory: Send + Sync {
     fn name(&self) -> &'static str;
     /// A fresh sink. `pipewire`: the user allowed the sink to ask PipeWire to free a busy card for this session.
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String>;
-    /// A sink for lossy audio: the exclusive device when it takes the stream, else the shared output (AAC, radio, video sound): it mixes with other programs and
-    /// needs no bit-perfect path. A layer with no such mode gives its ordinary sink.
+    /// A sink for lossy audio (AAC, radio, video sound, Atmos renders): the exclusive device when it takes the stream, else the
+    /// shared output, which mixes with other programs and needs no bit-perfect path. A layer with no such mode gives its
+    /// ordinary sink.
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
         self.make(false)
     }
@@ -68,7 +69,8 @@ impl SinkFactory for AlsaFactory {
     }
 
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
-        adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device: None }, false).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
+        adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device: None }, false)
+            .map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 }
 
@@ -96,6 +98,11 @@ pub enum Wants {
     /// Applicable, but kept off the direct path for this reason (reported by the status route).
     Bypass(String),
     Yes,
+}
+
+/// The renders the engine makes of an Atmos track: AAC fMP4 (`binaural`) or a streaming WAV (`binaural-lossless`, `speakers-*`).
+pub fn is_spatial_render(mode: &str) -> bool {
+    matches!(mode, "binaural" | "binaural-lossless") || mode.starts_with("speakers-")
 }
 
 /// What the status route and the fallbacks need to remember.
@@ -219,12 +226,18 @@ impl Direct {
 
     /// Does this session go to the direct player?
     pub fn wants(&self, session_id: &str, codec: &str, kind: &str, spatial_audio: &str) -> Wants {
-        if !self.supported() || !self.enabled() || !matches!(codec, "alac" | "aac") || kind != "song" {
+        if !self.supported() || !self.enabled() || kind != "song" {
             return Wants::No;
         }
-        // EQ, Atmos and binaural all process the audio: the direct path never touches a sample, so those stay on libvlc.
-        if !spatial_audio.is_empty() {
-            return Wants::Bypass(format!("{spatial_audio} spatial audio processes the stream"));
+        if spatial_audio.is_empty() {
+            if !matches!(codec, "alac" | "aac") {
+                return Wants::No;
+            }
+        } else if !is_spatial_render(spatial_audio) {
+            // EQ, Atmos and binaural all process the audio, and a render this player does not know how to read stays with libvlc.
+            return Wants::Bypass(format!(
+                "{spatial_audio} spatial audio is not a render the direct player reads"
+            ));
         }
         if self.lock().bypass_session.as_deref() == Some(session_id) {
             return Wants::Bypass("the direct player failed on this track".into());
@@ -250,6 +263,15 @@ impl Direct {
         }
         let stream =
             PcmStream::open(reader, SymphoniaDecoder::new()).map_err(|e| format!("reading the stream: {e}"))?;
+        Ok(Track::new(stream).with_abort(abort))
+    }
+
+    /// The track for a live Atmos render: the FFmpeg binaural render is AAC fMP4, every other render a streaming WAV.
+    pub fn prepare_spatial(&self, mode: &str, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
+        if mode == "binaural" {
+            return self.prepare("aac", reader, abort);
+        }
+        let stream = crate::wavstream::WavStream::open(reader).map_err(|e| format!("reading the render: {e}"))?;
         Ok(Track::new(stream).with_abort(abort))
     }
 
@@ -469,12 +491,8 @@ impl Direct {
     /// The body of `GET /api/v1/audio/output`.
     pub fn status(&self) -> Value {
         let g = self.lock();
-        let (active, reason, dsp, lossless) = (
-            g.owner.is_some(),
-            g.fallback_reason.clone(),
-            g.dsp_bypassed,
-            g.lossless,
-        );
+        let (active, reason, dsp, lossless) =
+            (g.owner.is_some(), g.fallback_reason.clone(), g.dsp_bypassed, g.lossless);
         let player = g.player.clone();
         drop(g);
         let st = player.as_ref().map(|p| p.status());
@@ -576,6 +594,9 @@ pub(crate) fn try_load(
         Wants::Yes => {}
     }
     let pm = e.pm.clone()?;
+    if !sess.spatial_audio.is_empty() {
+        return try_load_spatial(e, r, &pm, session_id, sess, start_ms);
+    }
     let load_seq = e.vlc_loads.begin();
     let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
     // The same priority as libvlc's load: this session's download goes first (nothing to hold back when it is already well
@@ -623,6 +644,37 @@ pub(crate) fn try_load(
             return None;
         }
     };
+    apply_track(
+        e,
+        r,
+        &pm,
+        session_id,
+        sess,
+        start_ms,
+        load_seq,
+        track,
+        false,
+        &|| release(&src),
+        true,
+    )
+}
+
+/// Starts `track` on the direct player, unless the load was superseded, abandoned or its session released. `release` lets go of
+/// the track's source; `shared` plays on the shared output (lossy audio, renders). `None` means libvlc loads it instead.
+#[allow(clippy::too_many_arguments)]
+fn apply_track(
+    e: &Arc<Engine>,
+    r: &Request,
+    pm: &Arc<adam_playback::Manager>,
+    session_id: &str,
+    sess: &Session,
+    start_ms: i64,
+    load_seq: u64,
+    track: Track,
+    spatial: bool,
+    release: &dyn Fn(),
+    alac_queue: bool,
+) -> Option<Response> {
     enum Skip {
         Abandoned,
         Released,
@@ -642,7 +694,7 @@ pub(crate) fn try_load(
             v.stop();
         }
         let t = track.take().expect("applied once");
-        let r = if sess.codec == "aac" {
+        let r = if spatial || sess.codec == "aac" {
             e.direct.begin_shared(session_id, t, start_ms, sess.duration_ms)
         } else {
             e.direct.begin(session_id, t, start_ms, sess.duration_ms)
@@ -651,21 +703,23 @@ pub(crate) fn try_load(
     });
     match applied {
         None => {
-            release(&src);
+            release();
             Some(Response::error(409, "superseded by a newer load"))
         }
         Some(Err(Skip::Abandoned)) => {
-            release(&src);
+            release();
             Some(Response::new(200))
         }
         Some(Err(Skip::Released)) => {
-            release(&src);
+            release();
             Some(Response::error(404, "playback session released during load"))
         }
         // The direct path could not play it: libvlc will, from a source of its own.
         Some(Err(Skip::Failed(reason))) => {
-            release(&src);
-            e.alac.done(session_id);
+            release();
+            if alac_queue {
+                e.alac.done(session_id);
+            }
             eprintln!("[direct] falling back to libvlc for session={session_id}: {reason}");
             None
         }
@@ -673,12 +727,73 @@ pub(crate) fn try_load(
     }
 }
 
+/// A `vlc/load` for an Atmos render: the render runs on a thread of its own into a growing buffer, which the direct player
+/// reads on the shared output (AAC fMP4 for `binaural`, a streaming WAV for the rest). A render cannot be seeked from the
+/// source's side, but the buffer keeps what was made, so a seek back works and a seek ahead waits for the render.
+fn try_load_spatial(
+    e: &Arc<Engine>,
+    r: &Request,
+    pm: &Arc<adam_playback::Manager>,
+    session_id: &str,
+    sess: &Session,
+    start_ms: i64,
+) -> Option<Response> {
+    let load_seq = e.vlc_loads.begin();
+    let (mut writer, reader, handle) = match crate::livebuf::live() {
+        Ok(t) => t,
+        Err(err) => {
+            e.direct.note_fallback(&format!("buffer for the render: {err}"));
+            return None;
+        }
+    };
+    let (ctx, cancel) = adam_core::context::Context::background().with_cancel();
+    {
+        let (pm, id, ctx) = (pm.clone(), session_id.to_owned(), ctx.clone());
+        let spawned = std::thread::Builder::new()
+            .name("adam-atmos-render".into())
+            .spawn(move || {
+                let res = pm
+                    .stream(&ctx, &id, adam_core::pipeline::StreamKind::Audio, &mut writer)
+                    .map_err(|e| e.to_string());
+                writer.finish(res);
+            });
+        if let Err(err) = spawned {
+            e.direct.note_fallback(&format!("starting the render: {err}"));
+            return None;
+        }
+    }
+    let stop: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        handle.abort();
+        cancel.cancel();
+    });
+    let release = {
+        let stop = stop.clone();
+        move || stop()
+    };
+    let abort: AbortFn = stop;
+    let track = match e.direct.prepare_spatial(&sess.spatial_audio, Box::new(reader), abort) {
+        Ok(t) => t,
+        Err(reason) => {
+            release();
+            e.direct.note_fallback(&reason);
+            // Without libvlc there is nothing to fall back to: the reason is the answer.
+            return e
+                .vlc
+                .is_none()
+                .then(|| Response::error(502, &format!("the Atmos render failed: {reason}")));
+        }
+    };
+    apply_track(
+        e, r, pm, session_id, sess, start_ms, load_seq, track, true, &release, false,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use adam_alac::fixture::{BuildOpts, PacketSet, build_fmp4};
     use adam_sink::{FakeSink, SinkError};
-    use std::io::Cursor;
+    use std::io::{Cursor, Write};
     use std::time::{Duration, Instant};
 
     struct FakeFactory(FakeSink);
@@ -792,7 +907,11 @@ mod tests {
         wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
         let status = d.status();
         assert_eq!(status["active"], json!(true));
-        assert_eq!(status["lossless"], json!(true), "the exclusive path is the lossless one");
+        assert_eq!(
+            status["lossless"],
+            json!(true),
+            "the exclusive path is the lossless one"
+        );
         assert_eq!(
             (
                 status["negotiated"]["rate"].as_u64(),
@@ -903,10 +1022,23 @@ mod tests {
         );
         assert_eq!(d.wants("s", "ec3", "song", ""), Wants::No, "Atmos is not decoded here");
         assert_eq!(d.wants("s", "alac", "mv", ""), Wants::No);
+        for mode in ["binaural", "binaural-lossless", "speakers-51", "speakers-71"] {
+            assert_eq!(
+                d.wants("s", "aac", "song", mode),
+                Wants::Yes,
+                "{mode} renders play natively"
+            );
+            assert_eq!(
+                d.wants("s", "atmos", "song", mode),
+                Wants::Yes,
+                "{mode} renders play natively"
+            );
+        }
         assert!(
-            matches!(d.wants("s", "alac", "song", "binaural"), Wants::Bypass(_)),
-            "DSP stays on libvlc"
+            matches!(d.wants("s", "alac", "song", "hologram"), Wants::Bypass(_)),
+            "a render this player does not know stays with libvlc"
         );
+        assert_eq!(d.wants("s", "atmos", "mv", "binaural"), Wants::No);
         assert_eq!(Direct::unsupported().wants("s", "alac", "song", ""), Wants::No);
         assert_eq!(Direct::unsupported().status()["supported"], json!(false));
     }
@@ -962,5 +1094,151 @@ mod tests {
             mk(false).seek(SeekFrom::End(0)).is_err(),
             "the length of an unfinished download is not known"
         );
+    }
+
+    /// Runs ffmpeg with `args`, returns its stdout (None without ffmpeg or on failure).
+    fn ffmpeg_out(args: &[&str]) -> Option<Vec<u8>> {
+        let o = std::process::Command::new("ffmpeg")
+            .args(["-v", "error"])
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        o.status.success().then_some(o.stdout)
+    }
+
+    /// Feeds `bytes` to a live buffer in chunks from a thread, like a render, and returns the reader and handle.
+    fn rendered(bytes: Vec<u8>) -> (crate::livebuf::LiveReader, crate::livebuf::LiveHandle) {
+        let (mut w, r, h) = crate::livebuf::live().unwrap();
+        std::thread::spawn(move || {
+            for c in bytes.chunks(4096) {
+                if w.write_all(c).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            w.finish(Ok(()));
+        });
+        (r, h)
+    }
+
+    fn spatial_direct(sink: &FakeSink) -> Direct {
+        direct_with(sink)
+    }
+
+    /// The FFmpeg binaural render is AAC fMP4: a 5.1 E-AC-3 bed folded to stereo here the way the stage does (skipped without
+    /// ffmpeg), played through the live buffer to its end on the shared path.
+    #[test]
+    fn a_binaural_render_plays_through_the_live_buffer_on_the_shared_path() {
+        let Some(ec3) = ffmpeg_out(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:sample_rate=48000:duration=3",
+            "-ac",
+            "6",
+            "-c:a",
+            "eac3",
+            "-f",
+            "eac3",
+            "-",
+        ]) else {
+            eprintln!("skipped: no ffmpeg or no eac3 encoder");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("in.ec3");
+        std::fs::write(&src, &ec3).unwrap();
+        let Some(mp4) = ffmpeg_out(&[
+            "-i",
+            src.to_str().unwrap(),
+            "-ac",
+            "2",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "256k",
+            "-movflags",
+            "frag_keyframe+empty_moov+default_base_moof",
+            "-f",
+            "mp4",
+            "-",
+        ]) else {
+            eprintln!("skipped: ffmpeg could not make the render");
+            return;
+        };
+        let sink = FakeSink::new();
+        let d = spatial_direct(&sink);
+        let (reader, handle) = rendered(mp4);
+        let abort: AbortFn = Arc::new(move || handle.abort());
+        let t = d
+            .prepare_spatial("binaural", Box::new(reader), abort)
+            .expect("the render opens");
+        d.begin_shared("sp1", t, 0, 3_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        assert_eq!(d.status()["lossless"], json!(false), "a render is not lossless");
+        wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+    }
+
+    /// The Cavern render is a streaming WAV of float32 (a fake of its output here): it plays to the end, on the shared path.
+    #[test]
+    fn a_lossless_render_plays_as_a_streaming_wav_and_is_not_labelled_lossless() {
+        let frames = 48_000usize * 2;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(0xFFFF_FFFFu32.to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend(3u16.to_le_bytes());
+        wav.extend(2u16.to_le_bytes());
+        wav.extend(48_000u32.to_le_bytes());
+        wav.extend((48_000u32 * 8).to_le_bytes());
+        wav.extend(8u16.to_le_bytes());
+        wav.extend(32u16.to_le_bytes());
+        wav.extend(b"data");
+        wav.extend(0xFFFF_FFFFu32.to_le_bytes());
+        for i in 0..frames {
+            let v = ((i as f32) * 0.05).sin() * 0.5;
+            wav.extend(v.to_le_bytes());
+            wav.extend(v.to_le_bytes());
+        }
+        let sink = FakeSink::new();
+        let d = spatial_direct(&sink);
+        let (reader, handle) = rendered(wav);
+        let abort: AbortFn = Arc::new(move || handle.abort());
+        let t = d
+            .prepare_spatial("binaural-lossless", Box::new(reader), abort)
+            .expect("the render opens");
+        d.begin_shared("sp2", t, 0, 2_000).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        assert_eq!(d.status()["lossless"], json!(false));
+        wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+    }
+
+    #[test]
+    fn a_render_that_fails_before_its_first_byte_reports_why() {
+        let (w, r, h) = crate::livebuf::live().unwrap();
+        w.finish(Err("ffmpeg exited with status 1".into()));
+        let d = spatial_direct(&FakeSink::new());
+        let abort: AbortFn = Arc::new(move || h.abort());
+        let e = d.prepare_spatial("binaural", Box::new(r), abort).err().expect("fails");
+        assert!(e.contains("ffmpeg exited"), "{e}");
+        let (w, r, h) = crate::livebuf::live().unwrap();
+        w.finish(Err("cavern pipe closed".into()));
+        let abort: AbortFn = Arc::new(move || h.abort());
+        let e = d
+            .prepare_spatial("binaural-lossless", Box::new(r), abort)
+            .err()
+            .expect("fails");
+        assert!(e.contains("cavern pipe closed"), "{e}");
+    }
+
+    #[test]
+    fn the_known_renders_are_named() {
+        for m in ["binaural", "binaural-lossless", "speakers-51"] {
+            assert!(is_spatial_render(m), "{m}");
+        }
+        assert!(!is_spatial_render(""));
+        assert!(!is_spatial_render("binaural2"));
     }
 }
