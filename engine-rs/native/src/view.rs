@@ -14,6 +14,7 @@ use gpui::{
 };
 
 mod figma;
+mod mv;
 mod settings;
 mod signin;
 #[cfg(test)]
@@ -70,6 +71,8 @@ pub struct App {
     ticking: bool,
     /// The live player of Home's page-wide banner, and the frame count last drawn.
     banner: Option<crate::banner::Banner>,
+    /// The open music-video player, if any.
+    mv: Option<mv::MvState>,
     banner_seen: u64,
     /// The station the queue came from: its songs are endless, so the queue is refilled before it runs out.
     station: Option<String>,
@@ -381,6 +384,7 @@ impl App {
             repeat: 0,
             muted: false,
             volume: 100,
+            mv: None,
             vol_open: false,
             vol_bar: Default::default(),
             panel: 0,
@@ -2260,6 +2264,9 @@ fn opens(item: &Item) -> Option<Source> {
         "library-playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "playlists" => Some(Source::Playlist(item.id.clone(), item.name.clone())),
         "albums" => Some(Source::Album(item.id.clone())),
+        "music-videos" if item.id.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(Source::MusicVideo(item.id.clone(), item.name.clone()))
+        }
         "library-albums" => Some(match item.catalog_id.clone() {
             Some(id) => Source::Album(id),
             None => Source::Playlist(item.id.clone(), item.name.clone()),

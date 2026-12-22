@@ -117,6 +117,15 @@ fn source(name: &str) -> Option<String> {
         "check" => icon(r#"<path d="M5 12.5l4.5 4.5L19 7"/>"#),
         "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),
+        "xmark" => icon(r#"<path d="M7 7l10 10M17 7L7 17"/>"#),
+        "fs-enter" => icon(r#"<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/>"#),
+        "fs-exit" => icon(r#"<path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/>"#),
+        "back10" => icon(
+            r#"<path d="M5 12a7 7 0 1 0 2.3-5.2M5 4.5v3.8h3.8"/><path d="M9.6 10.2v4.6M12.4 10.2h1.4a.8.8 0 0 1 .8.8v3a.8.8 0 0 1-.8.8h-1.4a.8.8 0 0 1-.8-.8v-3a.8.8 0 0 1 .8-.8z" stroke-width="1.3"/>"#,
+        ),
+        "fwd10" => icon(
+            r#"<path d="M19 12a7 7 0 1 1-2.3-5.2M19 4.5v3.8h-3.8"/><path d="M9.6 10.2v4.6M12.4 10.2h1.4a.8.8 0 0 1 .8.8v3a.8.8 0 0 1-.8.8h-1.4a.8.8 0 0 1-.8-.8v-3a.8.8 0 0 1 .8-.8z" stroke-width="1.3"/>"#,
+        ),
         _ => return None,
     })
 }
