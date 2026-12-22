@@ -259,7 +259,13 @@ impl Direct {
     pub fn prepare(&self, codec: &str, reader: Box<dyn ReadSeek>, abort: AbortFn) -> Result<Track, String> {
         if codec == "aac" {
             let stream = adam_aac::AacStream::open(reader).map_err(|e| format!("reading the stream: {e}"))?;
-            return Ok(Track::new(stream).with_abort(abort));
+            // A stream that goes through ffmpeg can be stuck waiting on it: the abort stops that too.
+            let ext = stream.abort_handle();
+            let both: AbortFn = Arc::new(move || {
+                abort();
+                ext();
+            });
+            return Ok(Track::new(stream).with_abort(both));
         }
         let stream =
             PcmStream::open(reader, SymphoniaDecoder::new()).map_err(|e| format!("reading the stream: {e}"))?;

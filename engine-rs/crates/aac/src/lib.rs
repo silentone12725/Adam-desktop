@@ -10,7 +10,9 @@ use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Arc, Mutex};
 
 use adam_alac::Trim;
 use adam_mp4::{Box as Mp4Box, Moof, TFHD_BASE_DATA_OFFSET_PRESENT};
@@ -117,6 +119,7 @@ pub struct AacStream<R> {
     ext: Option<Ext>,
     /// The ffmpeg that decodes when the stream needs it.
     ffmpeg_bin: std::ffi::OsString,
+    abort: Arc<ExtAbort>,
     /// Media frame below which output is dropped (a seek target), 0 otherwise.
     lo: u64,
     scratch: Vec<f32>,
@@ -156,7 +159,7 @@ impl Asc {
 /// An AAC stream decoded by an `ffmpeg` child (HE-AAC and anything else the in-process decoder refuses): ADTS-wrapped packets
 /// go in, 16-bit PCM comes out, a thread drains the output so neither pipe can fill and stall the other.
 struct Ext {
-    child: Child,
+    child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
     rx: Receiver<Vec<u8>>,
     left: Vec<u8>,
@@ -169,8 +172,25 @@ struct Ext {
 impl Drop for Ext {
     fn drop(&mut self) {
         self.stdin = None;
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let mut c = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// Lets another thread stop a read that is waiting on ffmpeg: the child is killed, its pipes close and the blocked read or
+/// write returns. Cloned out of the stream with [`AacStream::abort_handle`].
+#[derive(Default)]
+struct ExtAbort {
+    stopped: AtomicBool,
+    child: Mutex<Option<Arc<Mutex<Child>>>>,
+}
+
+impl ExtAbort {
+    fn kill(&self) {
+        if let Some(c) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            let _ = c.lock().unwrap_or_else(|e| e.into_inner()).kill();
+        }
     }
 }
 
@@ -183,10 +203,14 @@ fn ffmpeg_path() -> std::ffi::OsString {
 
 /// The seven-byte ADTS header for a raw AAC packet: `object` is the audio object type (2 is LC; the profile field holds one
 /// less), `rate_index` the core's sampling index, `channel_config` the core's channel configuration.
-pub fn adts_header(object: u8, rate_index: u8, channel_config: u8, payload: usize) -> [u8; 7] {
+/// `None` when the packet does not fit: the frame length field is 13 bits, so a payload is at most 8184 bytes.
+pub fn adts_header(object: u8, rate_index: u8, channel_config: u8, payload: usize) -> Option<[u8; 7]> {
     let len = payload + 7;
+    if len > 0x1fff {
+        return None;
+    }
     let profile = object.saturating_sub(1) & 3;
-    [
+    Some([
         0xff,
         0xf1, // MPEG-4, layer 0, no CRC
         (profile << 6) | ((rate_index & 0xf) << 2) | ((channel_config >> 2) & 1),
@@ -194,7 +218,7 @@ pub fn adts_header(object: u8, rate_index: u8, channel_config: u8, payload: usiz
         ((len >> 3) & 0xff) as u8,
         (((len & 7) << 5) as u8) | 0x1f,
         0xfc,
-    ]
+    ])
 }
 
 /// The index of the packet to start decoding at for a seek to `target`: the one holding it, a little earlier for the codec's
@@ -205,6 +229,16 @@ pub fn seek_index(starts_and_frames: &[(u64, u32)], target: u64) -> usize {
 }
 
 impl<R: Read + Seek> AacStream<R> {
+    /// A function that stops a read blocked on the ffmpeg decoder (no effect on the in-process one): call it from the thread
+    /// that stops playback. After it the stream ends.
+    pub fn abort_handle(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let a = self.abort.clone();
+        Arc::new(move || {
+            a.stopped.store(true, Ordering::SeqCst);
+            a.kill();
+        })
+    }
+
     pub fn open(src: R) -> Result<Self, AacError> {
         Self::open_with(src, false)
     }
@@ -329,6 +363,7 @@ impl<R: Read + Seek> AacStream<R> {
                 asc,
                 ext: None,
                 ffmpeg_bin: ffmpeg_path(),
+                abort: Arc::new(ExtAbort::default()),
                 lo: 0,
                 scratch: Vec::new(),
             });
@@ -473,6 +508,14 @@ impl<R: Read + Seek> AacStream<R> {
                 }
             })
             .map_err(AacError::Io)?;
+        let child = Arc::new(Mutex::new(child));
+        {
+            let mut g = self.abort.child.lock().unwrap_or_else(|e| e.into_inner());
+            *g = Some(child.clone());
+        }
+        if self.abort.stopped.load(Ordering::SeqCst) {
+            self.abort.kill();
+        }
         self.ext = Some(Ext {
             child,
             stdin,
@@ -502,7 +545,13 @@ impl<R: Read + Seek> AacStream<R> {
         let mut data = vec![0u8; loc.size as usize];
         self.src.read_exact(&mut data)?;
         let rate_index = RATES.iter().position(|r| *r == self.asc.rate).unwrap_or(4) as u8;
-        let mut framed = adts_header(self.asc.object, rate_index, self.asc.channel_config, data.len()).to_vec();
+        let Some(head) = adts_header(self.asc.object, rate_index, self.asc.channel_config, data.len()) else {
+            return Err(AacError::Decode(format!(
+                "a {}-byte packet does not fit an ADTS frame (at most 8184)",
+                data.len()
+            )));
+        };
+        let mut framed = head.to_vec();
         framed.extend_from_slice(&data);
         if let Some(e) = self.ext.as_mut() {
             if let Some(w) = e.stdin.as_mut() {
@@ -549,10 +598,7 @@ impl<R: Read + Seek> AacStream<R> {
                     e.left.extend_from_slice(&c);
                     continue;
                 }
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    self.ended = true;
-                    return Ok(None);
-                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => return self.ext_finished(),
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
             if !e.fed_all {
@@ -568,11 +614,29 @@ impl<R: Read + Seek> AacStream<R> {
             match e.rx.recv_timeout(wait) {
                 Ok(c) => e.left.extend_from_slice(&c),
                 Err(RecvTimeoutError::Timeout) if !e.fed_all => {}
-                Err(_) => {
+                Err(RecvTimeoutError::Timeout) => {
                     self.ended = true;
-                    return Ok(None);
+                    return Err(AacError::Decode("ffmpeg stopped answering".into()));
                 }
+                Err(RecvTimeoutError::Disconnected) => return self.ext_finished(),
             }
+        }
+    }
+
+    /// ffmpeg's output has closed: a clean end when it was told to stop or finished the stream, an error when it died first.
+    fn ext_finished(&mut self) -> Result<Option<(u64, usize)>, AacError> {
+        self.ended = true;
+        if self.abort.stopped.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        let e = self.ext.as_mut().expect("started");
+        let status = e.child.lock().unwrap_or_else(|x| x.into_inner()).wait();
+        match status {
+            Ok(s) if s.success() && e.fed_all => Ok(None),
+            Ok(s) => Err(AacError::Decode(format!(
+                "ffmpeg stopped before the end of the stream ({s})"
+            ))),
+            Err(x) => Err(AacError::Decode(format!("ffmpeg: {x}"))),
         }
     }
 }

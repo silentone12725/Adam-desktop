@@ -188,7 +188,7 @@ fn any_object_type_config_is_read() {
 
 #[test]
 fn an_adts_header_carries_profile_rate_channels_and_length() {
-    let h = adts_header(2, 4, 2, 100);
+    let h = adts_header(2, 4, 2, 100).unwrap();
     // sync, MPEG-4 without CRC, LC (profile 1), 44.1 kHz (4), stereo
     assert_eq!(h[0], 0xff);
     assert_eq!(h[1], 0xf1);
@@ -200,9 +200,9 @@ fn an_adts_header_carries_profile_rate_channels_and_length() {
     assert_eq!(h[5] & 0x1f, 0x1f);
     assert_eq!(h[6], 0xfc);
     // six channels set the high bit of the channel field
-    assert_eq!(adts_header(2, 3, 6, 1)[2] & 1, 1);
+    assert_eq!(adts_header(2, 3, 6, 1).unwrap()[2] & 1, 1);
     // a long packet uses the top length bits
-    let h = adts_header(2, 3, 2, 4000);
+    let h = adts_header(2, 3, 2, 4000).unwrap();
     assert_eq!(
         (usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5),
         4007
@@ -280,4 +280,166 @@ fn a_missing_ffmpeg_is_a_clear_error() {
     let r = s.read_block(&mut Vec::new());
     let msg = r.err().expect("must fail").to_string();
     assert!(msg.contains("needs ffmpeg"), "{msg}");
+}
+
+/// Reads an ADTS header back: (profile, rate index, channel config, frame length).
+fn read_adts(h: &[u8; 7]) -> (u8, u8, u8, usize) {
+    assert_eq!((h[0], h[1] & 0xf0), (0xff, 0xf0), "syncword");
+    let len = (usize::from(h[3] & 3) << 11) | (usize::from(h[4]) << 3) | usize::from(h[5] >> 5);
+    (h[2] >> 6, (h[2] >> 2) & 0xf, ((h[2] & 1) << 2) | (h[3] >> 6), len)
+}
+
+#[test]
+fn an_adts_header_reads_back_for_every_rate_index_channel_config_and_object() {
+    for object in 1..=4u8 {
+        for rate in 0..=12u8 {
+            for ch in 1..=7u8 {
+                let h = adts_header(object, rate, ch, 321).unwrap();
+                assert_eq!(
+                    read_adts(&h),
+                    (object - 1, rate, ch, 328),
+                    "object {object} rate {rate} ch {ch}"
+                );
+                assert_eq!((h[5] & 0x1f, h[6]), (0x1f, 0xfc), "buffer fullness and one raw block");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_adts_frame_length_is_thirteen_bits_and_a_packet_past_it_is_refused() {
+    // The largest frame is 8191 bytes: 7 of header and 8184 of packet.
+    let h = adts_header(2, 4, 2, 8184).unwrap();
+    assert_eq!(read_adts(&h).3, 8191);
+    assert_eq!(adts_header(2, 4, 2, 0).map(|h| read_adts(&h).3), Some(7));
+    // One byte more does not fit, and is not wrapped into a short length.
+    assert!(adts_header(2, 4, 2, 8185).is_none());
+    assert!(adts_header(2, 4, 2, 100_000).is_none());
+}
+
+/// A shell script standing in for ffmpeg.
+#[cfg(unix)]
+fn fake_ffmpeg(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("fake-ffmpeg");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// Runs `f` on another thread and fails the test rather than hang when it does not come back in time.
+#[cfg(unix)]
+fn within<T: Send + 'static>(what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(20))
+        .unwrap_or_else(|_| panic!("hung: {what}"))
+}
+
+#[cfg(unix)]
+fn pid_gone(pid: u32) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        if std::time::Instant::now() > end {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    true
+}
+
+#[cfg(unix)]
+#[test]
+fn ffmpeg_killed_in_the_middle_of_a_stream_is_an_error_not_a_hang() {
+    let Some(file) = ffmpeg_aac(3) else { return };
+    let dir = tempfile::tempdir().unwrap();
+    // Takes some input, then dies the way a crash or the OOM killer would end it.
+    let bin = fake_ffmpeg(dir.path(), "head -c 3000 > /dev/null\nkill -9 $$");
+    let r = within("a read after ffmpeg was killed", move || {
+        let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+        s.ffmpeg_bin = bin.into();
+        let mut buf = Vec::new();
+        loop {
+            match s.read_block(&mut buf) {
+                Ok(Some(_)) => buf.clear(),
+                other => return other.map(|o| o.map(|(_, n)| n)),
+            }
+        }
+    });
+    let msg = r.err().expect("a killed decoder is not a clean end").to_string();
+    assert!(msg.contains("ffmpeg stopped"), "{msg}");
+}
+
+#[cfg(unix)]
+#[test]
+fn ffmpeg_that_exits_cleanly_after_the_whole_stream_is_a_normal_end() {
+    let Some(file) = ffmpeg_aac(1) else { return };
+    let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+    let pcm = all_pcm(&mut s);
+    assert!(pcm.len() > 44_100, "{}", pcm.len());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_abort_unblocks_a_stream_stuck_feeding_ffmpeg_and_the_child_is_reaped() {
+    // About 160 kB of packets against a decoder that never reads its input: the feeding blocks on the full pipe.
+    let Some(file) = ffmpeg_aac(10) else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let pidfile = dir.path().join("pid");
+    let bin = fake_ffmpeg(
+        dir.path(),
+        &format!("echo $$ > '{}'\nexec sleep 300", pidfile.display()),
+    );
+    let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+    s.ffmpeg_bin = bin.into();
+    let abort = s.abort_handle();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let r = s.read_block(&mut Vec::new());
+        let _ = tx.send(());
+        (r, s)
+    });
+    // Wait until it is really blocked: the child is up and the read has not come back.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !pidfile.exists() {
+        assert!(std::time::Instant::now() < end, "ffmpeg never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(700)).is_err(),
+        "the read is blocked on the decoder"
+    );
+    let pid: u32 = std::fs::read_to_string(&pidfile).unwrap().trim().parse().unwrap();
+    abort();
+    rx.recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the abort unblocks the read");
+    let (r, s) = reader.join().unwrap();
+    assert!(matches!(r, Ok(None)), "an aborted stream just ends: {r:?}");
+    drop(s);
+    assert!(pid_gone(pid), "the child is reaped, not left as a process or zombie");
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_the_stream_kills_and_reaps_ffmpeg() {
+    let Some(file) = ffmpeg_aac(1) else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let pidfile = dir.path().join("pid");
+    let bin = fake_ffmpeg(
+        dir.path(),
+        &format!("echo $$ > '{}'\nexec sleep 300", pidfile.display()),
+    );
+    let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
+    s.ffmpeg_bin = bin.into();
+    s.abort_handle()(); // aborted before it ever started: the child is killed at once
+    assert!(matches!(s.read_block(&mut Vec::new()), Ok(None)));
+    let pid: u32 = std::fs::read_to_string(&pidfile)
+        .map(|t| t.trim().parse().unwrap())
+        .unwrap_or(0);
+    drop(s);
+    if pid != 0 {
+        assert!(pid_gone(pid));
+    }
 }
