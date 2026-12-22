@@ -9,6 +9,7 @@ mod i18n;
 mod icons;
 mod load;
 mod mpris;
+mod mv;
 mod prefs;
 mod sf_paths;
 mod social;
