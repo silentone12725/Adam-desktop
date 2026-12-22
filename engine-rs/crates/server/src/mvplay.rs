@@ -1,0 +1,544 @@
+//! Music-video playback for a native client: the sound goes through the same direct player as a song (decoded AAC), and the
+//! picture is decoded in software by FFmpeg into frames a UI polls with [`Mv::frame_at`] at the sound's position.
+//!
+//! ```text
+//! session audio stream -> LiveBuffer -> AacStream -> direct player (the clock)
+//! session video stream -> ffmpeg (H.264 -> yuv4mpeg, scaled) -> BGRA frames -> bounded queue <- frame_at(position)
+//! ```
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+use adam_core::context::{Canceller, Context};
+use adam_core::pipeline::{self, StreamKind};
+use adam_playback::OpenRequest;
+use adam_streams::aacstream::radio::LiveBuffer;
+
+use crate::engine::Engine;
+
+/// Frames kept ready ahead of the position (about two seconds at 30 fps).
+const QUEUE_FRAMES: usize = 60;
+
+/// One decoded picture, 8-bit BGRA, row after row.
+#[derive(Clone)]
+pub struct MvFrame {
+    pub width: u32,
+    pub height: u32,
+    /// When it is to be shown, in ms from the start of the video.
+    pub pts_ms: i64,
+    pub bgra: Arc<Vec<u8>>,
+}
+
+/// What a started video is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MvInfo {
+    pub session_id: String,
+    pub duration_ms: i64,
+}
+
+/// What to play.
+#[derive(Clone, Debug, Default)]
+pub struct MvRequest {
+    pub asset_id: String,
+    pub storefront: String,
+    pub token: String,
+    pub media_user_token: String,
+    /// The tallest picture decoded (0: 720). The stream asked of Apple is capped the same.
+    pub max_height: i32,
+}
+
+#[derive(Default)]
+struct Queue {
+    frames: VecDeque<MvFrame>,
+    done: bool,
+    err: Option<String>,
+    /// Bumped on each restart: a decoder of an older run must not write into the queue.
+    run: u64,
+}
+
+pub(crate) struct Shared {
+    q: Mutex<Queue>,
+    cv: Condvar,
+}
+
+/// A running video. Dropping it stops everything.
+pub struct Mv {
+    engine: Arc<Engine>,
+    info: MvInfo,
+    max_height: i32,
+    shared: Arc<Shared>,
+    cancel: Arc<Canceller>,
+    ctx: Context,
+    video: Mutex<Option<VideoRun>>,
+}
+
+struct VideoRun {
+    stop: Arc<AtomicBool>,
+    child: Arc<Mutex<Option<std::process::Child>>>,
+}
+
+impl VideoRun {
+    fn stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(c) = self.child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = c.kill();
+        }
+    }
+}
+
+fn ffmpeg() -> String {
+    std::env::var("ADAM_FFMPEG")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "ffmpeg".to_owned())
+}
+
+impl Mv {
+    /// Opens the video's session, starts its sound on the direct player and its picture in the decoder.
+    pub fn start(e: &Arc<Engine>, req: &MvRequest) -> Result<Mv, String> {
+        if !(e.direct.supported() && e.direct.enabled()) {
+            return Err("no direct audio output".into());
+        }
+        let pm = e.pm.clone().ok_or("playback unavailable")?;
+        if req.token.is_empty() || req.media_user_token.is_empty() {
+            return Err("not authenticated: a developer token and a Music-User-Token are needed".into());
+        }
+        e.set_token(&req.token);
+        e.set_music_user_token(&req.media_user_token);
+        let max_height = if req.max_height > 0 { req.max_height } else { 720 };
+        let (ctx, cancel) = e.shutdown_ctx.with_cancel();
+        let cancel = Arc::new(cancel);
+        let sess = pm
+            .open(
+                &ctx,
+                &OpenRequest {
+                    asset_id: req.asset_id.clone(),
+                    storefront: if req.storefront.is_empty() {
+                        e.storefront()
+                    } else {
+                        req.storefront.clone()
+                    },
+                    token: req.token.clone(),
+                    mut_: req.media_user_token.clone(),
+                    language: "en-US".into(),
+                    video: true,
+                    mv_max_height: max_height,
+                    ..Default::default()
+                },
+            )
+            .map_err(|err| format!("opening the video: {err}"))?;
+        if !sess.capabilities.video || !sess.capabilities.audio {
+            pm.release(&sess.id);
+            return Err("this video has no audio or no picture stream".into());
+        }
+        let id = sess.id.clone();
+
+        // The sound: the audio stream is written into a buffer the player reads while it arrives.
+        let buf = LiveBuffer::new(true);
+        {
+            let (pm, ctx, id, buf) = (pm.clone(), ctx.clone(), id.clone(), buf.clone());
+            std::thread::Builder::new()
+                .name("adam-mv-audio".into())
+                .spawn(move || {
+                    let mut w = buf.writer(ctx.clone());
+                    let r = pm.stream(&ctx, &id, StreamKind::Audio, &mut w);
+                    buf.finish(if ctx.err().is_some() {
+                        None
+                    } else {
+                        r.err().map(|e| e.to_string())
+                    });
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        let abort: adam_player::AbortFn = {
+            let (buf, cancel) = (buf.clone(), cancel.clone());
+            Arc::new(move || {
+                buf.finish(None);
+                cancel.cancel();
+            })
+        };
+        let track = e.direct.prepare("aac", Box::new(buf.reader()), abort).map_err(|r| {
+            cancel.cancel();
+            pm.release(&id);
+            format!("the video's sound: {r}")
+        })?;
+        if let Some(v) = &e.vlc {
+            e.vlc_gate.clear();
+            v.stop();
+        }
+        e.direct.begin_shared(&id, track, 0, sess.duration_ms).map_err(|r| {
+            cancel.cancel();
+            pm.release(&id);
+            format!("the audio output: {r}")
+        })?;
+
+        let mv = Mv {
+            engine: e.clone(),
+            info: MvInfo {
+                session_id: id,
+                duration_ms: sess.duration_ms,
+            },
+            max_height,
+            shared: Arc::new(Shared {
+                q: Mutex::new(Queue::default()),
+                cv: Condvar::new(),
+            }),
+            cancel,
+            ctx,
+            video: Mutex::new(None),
+        };
+        mv.restart_video(0);
+        Ok(mv)
+    }
+
+    pub fn info(&self) -> &MvInfo {
+        &self.info
+    }
+
+    /// The picture to show at `pos_ms` of the sound: the latest one due, or the first one while none is due yet. Frames
+    /// behind it are let go. `None` until the first frame has been decoded.
+    pub fn frame_at(&self, pos_ms: i64) -> Option<MvFrame> {
+        let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+        while q.frames.len() >= 2 && q.frames[1].pts_ms <= pos_ms {
+            q.frames.pop_front();
+            self.shared.cv.notify_all();
+        }
+        q.frames.front().cloned()
+    }
+
+    /// Why the picture stopped, when it ended with a failure.
+    pub fn error(&self) -> Option<String> {
+        self.shared.q.lock().unwrap_or_else(|e| e.into_inner()).err.clone()
+    }
+
+    /// Moves the picture to `pos_ms` (the sound is moved through the player; see [`Direct::seek`](crate::direct::Direct::seek)).
+    pub fn seek(&self, pos_ms: i64) {
+        self.restart_video(pos_ms.max(0));
+    }
+
+    /// Stops the sound, the picture and the session.
+    pub fn stop(&self) {
+        if let Some(v) = self.video.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            v.stop();
+        }
+        self.cancel.cancel();
+        self.engine.direct.stop();
+        if let Some(pm) = &self.engine.pm {
+            pm.release(&self.info.session_id);
+        }
+    }
+
+    fn restart_video(&self, start_ms: i64) {
+        let mut slot = self.video.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = slot.take() {
+            v.stop();
+        }
+        let run = {
+            let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            q.run += 1;
+            q.frames.clear();
+            q.done = false;
+            q.err = None;
+            q.run
+        };
+        self.shared.cv.notify_all();
+        let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+        *slot = Some(VideoRun {
+            stop: stop.clone(),
+            child: child.clone(),
+        });
+        let Some(pm) = self.engine.pm.clone() else { return };
+        let (ctx, id, max_h, shared) = (
+            self.ctx.clone(),
+            self.info.session_id.clone(),
+            self.max_height,
+            self.shared.clone(),
+        );
+        let feed = move |w: &mut dyn Write, set_base: &dyn Fn(i64)| -> Result<(), String> {
+            if start_ms <= 0 {
+                return pm.stream(&ctx, &id, StreamKind::Video, w).map_err(|e| e.to_string());
+            }
+            let sec = start_ms as f64 / 1000.0;
+            let mut c = ctx.clone();
+            let mut actual = sec;
+            if let Some(a) = pm.get_seek_start(&id, StreamKind::Video, sec) {
+                actual = a;
+                c = pipeline::context_with_actual_start(&c, a);
+                c = pipeline::context_with_seek_target(&c, sec);
+            }
+            set_base((actual * 1000.0) as i64);
+            pm.stream_from(&c, &id, StreamKind::Video, sec, w)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        let _ = std::thread::Builder::new().name("adam-mv-video".into()).spawn(move || {
+            let r = decode_video(feed, max_h, &shared, run, &stop, &child);
+            let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            if q.run == run {
+                q.done = true;
+                if let Err(e) = r
+                    && !stop.load(Ordering::SeqCst)
+                {
+                    q.err = Some(e);
+                }
+            }
+            shared.cv.notify_all();
+        });
+    }
+}
+
+impl Drop for Mv {
+    fn drop(&mut self) {
+        if let Some(v) = self.video.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            v.stop();
+        }
+        self.cancel.cancel();
+    }
+}
+
+/// Runs FFmpeg over the bytes `feed` writes (an fMP4 with H.264) and queues the frames it decodes. `feed` returns the video
+/// time (ms) its first frame belongs to through the second argument, before it writes.
+pub(crate) fn decode_video(
+    feed: impl FnOnce(&mut dyn Write, &dyn Fn(i64)) -> Result<(), String> + Send + 'static,
+    max_height: i32,
+    shared: &Arc<Shared>,
+    run: u64,
+    stop: &Arc<AtomicBool>,
+    child_slot: &Arc<Mutex<Option<std::process::Child>>>,
+) -> Result<(), String> {
+    let scale = format!("scale=-2:min({max_height}\\,ih)");
+    let mut child = Command::new(ffmpeg())
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-fflags",
+            "+genpts",
+            "-i",
+            "pipe:0",
+            "-map",
+            "0:v:0",
+        ])
+        .args([
+            "-vf",
+            &scale,
+            "-pix_fmt",
+            "yuv420p",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "yuv4mpegpipe",
+            "pipe:1",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        return Err("ffmpeg stdio".into());
+    };
+    *child_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+    let base = Arc::new(Mutex::new(0i64));
+    let feeder = {
+        let base = base.clone();
+        std::thread::spawn(move || {
+            let r = feed(&mut stdin, &|b| *base.lock().unwrap_or_else(|e| e.into_inner()) = b);
+            drop(stdin);
+            r
+        })
+    };
+    let r = read_frames(BufReader::with_capacity(1 << 20, stdout), shared, run, stop, &base);
+    if let Some(c) = child_slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let fed = feeder.join().unwrap_or_else(|_| Err("feeder panicked".into()));
+    r?;
+    if !stop.load(Ordering::SeqCst) {
+        fed?;
+    }
+    Ok(())
+}
+
+/// The frames of a yuv4mpeg stream, as BGRA, pushed on the queue while there is room.
+fn read_frames(
+    mut r: impl BufRead,
+    shared: &Arc<Shared>,
+    run: u64,
+    stop: &AtomicBool,
+    base_ms: &Arc<Mutex<i64>>,
+) -> Result<(), String> {
+    let mut head = String::new();
+    r.read_line(&mut head).map_err(|e| e.to_string())?;
+    if !head.starts_with("YUV4MPEG2") {
+        return Err("the picture decoder produced no video".into());
+    }
+    let (mut w, mut h, mut num, mut den) = (0usize, 0usize, 25f64, 1f64);
+    for t in head.split_whitespace().skip(1) {
+        let (k, v) = t.split_at(1);
+        match k {
+            "W" => w = v.parse().unwrap_or(0),
+            "H" => h = v.parse().unwrap_or(0),
+            "F" => {
+                if let Some((a, b)) = v.split_once(':') {
+                    num = a.parse().unwrap_or(25.0);
+                    den = b.parse().unwrap_or(1.0);
+                }
+            }
+            _ => {}
+        }
+    }
+    if w == 0 || h == 0 || num <= 0.0 {
+        return Err("the picture decoder reported no size".into());
+    }
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let mut yuv = vec![0u8; w * h + 2 * cw * ch];
+    let mut n = 0u64;
+    loop {
+        let mut line = String::new();
+        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            return Ok(());
+        }
+        if !line.starts_with("FRAME") {
+            return Err("the picture stream is damaged".into());
+        }
+        if r.read_exact(&mut yuv).is_err() {
+            return Ok(());
+        }
+        let pts = *base_ms.lock().unwrap_or_else(|e| e.into_inner()) + (n as f64 * 1000.0 * den / num) as i64;
+        n += 1;
+        let frame = MvFrame {
+            width: w as u32,
+            height: h as u32,
+            pts_ms: pts,
+            bgra: Arc::new(i420_to_bgra(&yuv, w, h)),
+        };
+        let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
+        while q.run == run && q.frames.len() >= QUEUE_FRAMES && !stop.load(Ordering::SeqCst) {
+            q = shared
+                .cv
+                .wait_timeout(q, Duration::from_millis(100))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        if q.run != run || stop.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        q.frames.push_back(frame);
+        shared.cv.notify_all();
+    }
+}
+
+/// Planar 4:2:0 to BGRA, BT.709 for HD pictures and BT.601 below, limited range.
+pub fn i420_to_bgra(yuv: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let (cw, ch) = (w.div_ceil(2), h.div_ceil(2));
+    let (yp, rest) = yuv.split_at(w * h);
+    let (up, vp) = rest.split_at(cw * ch);
+    // (V to R, U to G, V to G, U to B) in 8-bit fixed point
+    let (rv, gu, gv, bu) = if h >= 720 {
+        (459, 55, 136, 541)
+    } else {
+        (409, 100, 208, 516)
+    };
+    let mut out = vec![255u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let c = 298 * (i32::from(yp[y * w + x]) - 16);
+            let u = i32::from(up[(y / 2) * cw + x / 2]) - 128;
+            let v = i32::from(vp[(y / 2) * cw + x / 2]) - 128;
+            let o = (y * w + x) * 4;
+            out[o] = ((c + bu * u + 128) >> 8).clamp(0, 255) as u8;
+            out[o + 1] = ((c - gu * u - gv * v + 128) >> 8).clamp(0, 255) as u8;
+            out[o + 2] = ((c + rv * v + 128) >> 8).clamp(0, 255) as u8;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_convert_with_the_limited_range_matrix() {
+        // black, white, and a saturated red at 2x2 (SD matrix: height under 720)
+        let px = |y: u8, u: u8, v: u8| i420_to_bgra(&[y, y, y, y, u, v], 2, 2)[..4].to_vec();
+        assert_eq!(px(16, 128, 128), [0, 0, 0, 255]);
+        assert_eq!(px(235, 128, 128), [255, 255, 255, 255]);
+        let red = px(81, 90, 240);
+        assert!(red[2] > 240 && red[0] < 16 && red[1] < 16, "{red:?}");
+    }
+
+    /// A real H.264 clip through FFmpeg: size, count and times of the frames (skipped without FFmpeg).
+    #[test]
+    fn a_clip_decodes_to_timed_frames_at_the_asked_height() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.mp4");
+        let made = Command::new(ffmpeg())
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc=size=640x360:rate=25:duration=2",
+                "-c:v",
+                "libx264",
+            ])
+            .args([
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "frag_keyframe+empty_moov+default_base_moof",
+                "-y",
+            ])
+            .arg(&path)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("skipped: no ffmpeg with libx264");
+            return;
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let shared = Arc::new(Shared {
+            q: Mutex::new(Queue::default()),
+            cv: Condvar::new(),
+        });
+        let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+        let s2 = shared.clone();
+        let t = std::thread::spawn({
+            let (stop, child) = (stop.clone(), child.clone());
+            move || {
+                decode_video(
+                    move |w, base| {
+                        base(1_000);
+                        w.write_all(&bytes).map_err(|e| e.to_string())
+                    },
+                    180,
+                    &s2,
+                    0,
+                    &stop,
+                    &child,
+                )
+            }
+        });
+        t.join().unwrap().expect("decodes");
+        let q = shared.q.lock().unwrap();
+        assert_eq!(q.frames.len(), 50, "two seconds at 25 fps");
+        let (f0, f1, last) = (&q.frames[0], &q.frames[1], q.frames.back().unwrap());
+        assert_eq!((f0.width, f0.height), (320, 180), "scaled to the asked height");
+        assert_eq!(f0.bgra.len(), 320 * 180 * 4);
+        assert_eq!(
+            (f0.pts_ms, f1.pts_ms, last.pts_ms),
+            (1_000, 1_040, 2_960),
+            "times start at the feed's base"
+        );
+        assert!(f0.bgra.iter().step_by(4).any(|b| *b > 0), "a picture, not black");
+    }
+}

@@ -93,6 +93,11 @@ fn start_server() -> Result<Arc<ApiServer>> {
         bail!("this platform has no audio output layer");
     }
     srv.engine.direct.set_enabled(true);
+    // Lossless takes the sound card exclusively; a card PipeWire holds is asked to let go for this session and is given back
+    // on exit. `ADAM_NATIVE_PIPEWIRE=0` leaves PipeWire alone (a busy card then cannot play lossless).
+    srv.engine
+        .direct
+        .set_pipewire(std::env::var("ADAM_NATIVE_PIPEWIRE").as_deref() != Ok("0"));
     Ok(Arc::new(srv))
 }
 
@@ -114,6 +119,7 @@ pub fn shutdown() {
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
+    mv_stop();
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
     let _ = call("POST", "/api/v1/vlc/pause", None);
     let body = json!({
@@ -146,6 +152,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
 #[allow(dead_code)] // the radio page calls it once the UI starts stations from here
 pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
+    mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     if let Ok(mut cur) = SESSION.lock() {
         *cur = format!("radio:{station_id}");
@@ -164,6 +171,62 @@ pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str
     Ok(())
 }
 
+// ── music videos ──
+
+pub use adam_server::mvplay::{MvFrame, MvInfo};
+
+static MV: std::sync::Mutex<Option<adam_server::mvplay::Mv>> = std::sync::Mutex::new(None);
+
+/// Starts a music video: the sound plays like a song (clock, pause, resume, seek and volume work as for one) and the picture is
+/// decoded in software (FFmpeg, found as `$ADAM_FFMPEG` or `ffmpeg`) into frames that [`mv_frame`] hands out. `max_height` is
+/// the tallest picture decoded (0: 720).
+#[allow(dead_code)] // the music-video page calls it
+pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str, max_height: i32) -> Result<MvInfo> {
+    ensure()?;
+    mv_stop();
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    let srv = server()?;
+    let mv = adam_server::mvplay::Mv::start(
+        &srv.engine,
+        &adam_server::mvplay::MvRequest {
+            asset_id: asset_id.to_owned(),
+            storefront: storefront.to_owned(),
+            token: token.to_owned(),
+            media_user_token: user_token.to_owned(),
+            max_height,
+        },
+    )
+    .map_err(|e| anyhow!("{e}"))?;
+    let info = mv.info().clone();
+    if let Ok(mut cur) = SESSION.lock() {
+        cur.clone_from(&info.session_id);
+    }
+    *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    Ok(info)
+}
+
+/// The picture to show now, for the position the sound is at: poll it as often as the screen is drawn. `None` before the first
+/// frame is ready or when no video is playing.
+#[allow(dead_code)]
+pub fn mv_frame() -> Option<MvFrame> {
+    let pos = clock()?.pos_ms;
+    MV.lock().ok()?.as_ref()?.frame_at(pos)
+}
+
+/// Why the picture stopped, when it failed (the sound goes on).
+#[allow(dead_code)]
+pub fn mv_error() -> Option<String> {
+    MV.lock().ok()?.as_ref()?.error()
+}
+
+/// Stops the video (sound, picture, session).
+pub fn mv_stop() {
+    if let Some(mv) = MV.lock().ok().and_then(|mut m| m.take()) {
+        mv.stop();
+    }
+}
+
 pub fn set_volume(v: i64) {
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": v })));
 }
@@ -177,6 +240,7 @@ pub fn resume() {
 }
 
 pub fn stop() {
+    mv_stop();
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }
 
@@ -185,6 +249,9 @@ static SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// True when the engine accepted the seek.
 pub fn seek(pos_ms: i64) -> bool {
+    if let Some(mv) = MV.lock().ok().as_ref().and_then(|m| m.as_ref()) {
+        mv.seek(pos_ms);
+    }
     let id = SESSION.lock().map(|s| s.clone()).unwrap_or_default();
     call(
         "POST",

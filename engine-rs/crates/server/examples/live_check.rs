@@ -67,6 +67,52 @@ fn main() {
             );
             println!("radio -> {c} {}", out.trim());
         }
+        Some("mv") => {
+            let mv = adam_server::mvplay::Mv::start(
+                &srv.engine,
+                &adam_server::mvplay::MvRequest {
+                    asset_id: args[1].clone(),
+                    storefront: "us".into(),
+                    token: dev.clone(),
+                    media_user_token: user.clone(),
+                    max_height: 360,
+                },
+            )
+            .expect("mv start");
+            println!("mv session durationMs={}", mv.info().duration_ms);
+            for i in 0..10 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let (_, t) = call("GET", "/api/v1/vlc/time", None);
+                let pos = serde_json::from_str::<Value>(&t).unwrap()["posMs"]
+                    .as_i64()
+                    .unwrap_or(0);
+                let f = mv.frame_at(pos);
+                println!(
+                    "t+{}s pos={pos} frame={:?} err={:?}",
+                    i + 1,
+                    f.as_ref().map(|f| (
+                        f.width,
+                        f.height,
+                        f.pts_ms,
+                        f.bgra.iter().step_by(97).map(|b| u64::from(*b)).sum::<u64>()
+                            / (f.bgra.len() as u64 / 97).max(1)
+                    )),
+                    mv.error()
+                );
+                if i == 5 {
+                    let (c, _) = call(
+                        "POST",
+                        "/api/v1/vlc/seek",
+                        Some(json!({"posMs": 90000, "sessionId": mv.info().session_id})),
+                    );
+                    mv.seek(90000);
+                    println!("seek 90s -> {c}");
+                }
+            }
+            mv.stop();
+            srv.stop();
+            return;
+        }
         _ => panic!("song <id> | radio <station> [hash]"),
     }
     call("POST", "/api/v1/vlc/volume", Some(json!({"volume": 0})));
