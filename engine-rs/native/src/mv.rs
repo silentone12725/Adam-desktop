@@ -74,9 +74,13 @@ impl MvInfo {
 /// Only Apple's own video hosts are handed to ffmpeg.
 fn trusted(u: &str) -> bool {
     u.starts_with("https://")
-        && ["video-ssl.itunes.apple.com/", "mvod.itunes.apple.com/", "play-edge.itunes.apple.com/"]
-            .iter()
-            .any(|h| u["https://".len()..].starts_with(h))
+        && [
+            "video-ssl.itunes.apple.com/",
+            "mvod.itunes.apple.com/",
+            "play-edge.itunes.apple.com/",
+        ]
+        .iter()
+        .any(|h| u["https://".len()..].starts_with(h))
 }
 
 static INFO: Mutex<Option<HashMap<String, MvInfo>>> = Mutex::new(None);
@@ -227,7 +231,9 @@ fn run(weak: Weak<Inner>) {
                 None => break,
             }
         }
-        let Some((c, (w, h), _, n)) = child.as_mut() else { continue };
+        let Some((c, (w, h), _, n)) = child.as_mut() else {
+            continue;
+        };
         let (w, h) = (*w, *h);
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let ok = c.stdout.as_mut().is_some_and(|o| o.read_exact(&mut buf).is_ok());
@@ -240,7 +246,9 @@ fn run(weak: Weak<Inner>) {
             continue;
         }
         *n += 1;
-        let Some(pic) = RgbaImage::from_raw(w, h, buf) else { continue };
+        let Some(pic) = RgbaImage::from_raw(w, h, buf) else {
+            continue;
+        };
         let new = Arc::new(RenderImage::new(vec![Frame::new(pic)]));
         if let Some(old) = inner.frame.lock().unwrap().replace(new) {
             let mut r = inner.retired.lock().unwrap();

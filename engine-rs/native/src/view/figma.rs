@@ -2750,7 +2750,8 @@ impl App {
         }
         self.view_w = width - panel_w;
         self.view_h = f32::from(window.viewport_size().height) / scale();
-        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned);
+        // The video player takes the whole window, so the sidebar steps out of its way.
+        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned) && self.mv.is_none();
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)

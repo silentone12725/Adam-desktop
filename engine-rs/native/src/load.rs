@@ -631,7 +631,12 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             let d = &body["data"][0];
             let info = crate::mv::MvInfo::parse(d).context("no such music video")?;
             let mut sections = Vec::new();
-            let mut head = pages::list_page("head", &info.name, SectionKind::Shelf, &serde_json::json!({ "data": [d] }));
+            let mut head = pages::list_page(
+                "head",
+                &info.name,
+                SectionKind::Shelf,
+                &serde_json::json!({ "data": [d] }),
+            );
             if let Some(mut h) = head.sections.pop() {
                 h.id = "head".into();
                 sections.push(h);
@@ -1005,7 +1010,10 @@ pub fn station_more(id: &str) -> Result<Vec<adam_ampapi::pages::Item>> {
 
 /// The station hash of a live broadcast station (Apple Music 1 and the like), or None for a station that plays songs.
 pub fn live_station(id: &str) -> Option<String> {
-    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')) {
+    if !id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
         return None;
     }
     let (dev, user) = tokens()?;

@@ -1599,7 +1599,11 @@ impl App {
     /// notches that follow quickly push further each time (up to 2.5x), so a long spin covers a long page.
     fn wheel(&mut self, e: &gpui::ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         // The settings panel scrolls exactly like a page, on its own offset.
-        let handle = if self.settings.is_some() { self.settings_scroll.clone() } else { self.page_scroll.clone() };
+        let handle = if self.settings.is_some() {
+            self.settings_scroll.clone()
+        } else {
+            self.page_scroll.clone()
+        };
         let now = std::time::Instant::now();
         let max = handle.max_offset().y;
         let off = handle.offset();

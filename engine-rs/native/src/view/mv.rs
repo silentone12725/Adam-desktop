@@ -255,12 +255,21 @@ impl App {
             }
             v.frame()
         });
-        let shown = !mv.playing || mv.moved_at.elapsed() < IDLE || mv.drag.is_some();
+        let shown = std::env::var_os("ADAM_MV_OPEN").is_some_and(|v| v == "hold")
+            || !mv.playing
+            || mv.moved_at.elapsed() < IDLE
+            || mv.drag.is_some();
         let pos = mv.pos();
         let frac = pos as f32 / PREVIEW_MS as f32;
         let playing = mv.playing;
         let title = format!("{} \u{b7} {}", mv.info.name, mv.info.artist);
-        let pic = div().absolute().left(px(left)).top(px(top)).w(px(w)).h(px(h)).bg(rgb(0x000000));
+        let pic = div()
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .w(px(w))
+            .h(px(h))
+            .bg(rgb(0x000000));
         let pic = match (frame, still) {
             (Some(f), _) => pic.child(img(f).size_full().object_fit(ObjectFit::Fill)),
             (None, Some(p)) => pic.child(img(p).size_full().object_fit(ObjectFit::Cover)),
@@ -285,13 +294,7 @@ impl App {
                         .h(px(3.))
                         .rounded_full()
                         .bg(white(0.3))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(px((w * f).max(0.)))
-                                .rounded_full()
-                                .bg(white(0.85)),
-                        ),
+                        .child(div().h_full().w(px((w * f).max(0.))).rounded_full().bg(white(0.85))),
                 )
                 .child(
                     div()
@@ -311,7 +314,12 @@ impl App {
                 .top(px(0.))
                 .size(px(22.))
                 .cursor_pointer()
-                .child(svg().path(format!("icons/{name}.svg")).size(px(22.)).text_color(white(0.9)))
+                .child(
+                    svg()
+                        .path(format!("icons/{name}.svg"))
+                        .size(px(22.))
+                        .text_color(white(0.9)),
+                )
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |app, _, window, cx| {
                     match id {
@@ -353,16 +361,15 @@ impl App {
                     .child(clock_text(pos)),
             )
             .child(
-                track(35., 0., w - 60. - 35. - 40., frac, 12., "mv-scrub")
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|app, e: &MouseDownEvent, _, cx| {
-                            if let Some(m) = app.mv.as_mut() {
-                                m.drag = Some(Drag::Scrub);
-                            }
-                            app.mv_pointer(f32::from(e.position.x), cx);
-                        }),
-                    ),
+                track(35., 0., w - 60. - 35. - 40., frac, 12., "mv-scrub").on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|app, e: &MouseDownEvent, _, cx| {
+                        if let Some(m) = app.mv.as_mut() {
+                            m.drag = Some(Drag::Scrub);
+                        }
+                        app.mv_pointer(f32::from(e.position.x), cx);
+                    }),
+                ),
             )
             .child(
                 div()
@@ -385,17 +392,15 @@ impl App {
                     .top(px(34.))
                     .w_full()
                     .h(px(22.))
-                    .child(
-                        track(0., -0.5 - 4., 60., volume as f32 / 100., 8., "mv-vol").on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|app, e: &MouseDownEvent, _, cx| {
-                                if let Some(m) = app.mv.as_mut() {
-                                    m.drag = Some(Drag::Volume);
-                                }
-                                app.mv_pointer(f32::from(e.position.x), cx);
-                            }),
-                        ),
-                    )
+                    .child(track(0., -0.5, 60., volume as f32 / 100., 8., "mv-vol").on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|app, e: &MouseDownEvent, _, cx| {
+                            if let Some(m) = app.mv.as_mut() {
+                                m.drag = Some(Drag::Volume);
+                            }
+                            app.mv_pointer(f32::from(e.position.x), cx);
+                        }),
+                    ))
                     .child(btn("mv-back", "back10", (w - 60.) / 2. - 48., cx))
                     .child(btn("mv-play", play_name, (w - 60.) / 2. - 11., cx))
                     .child(btn("mv-fwd", "fwd10", (w - 60.) / 2. + 26., cx))
@@ -498,9 +503,17 @@ impl App {
 
     /// The page of one music video: the video card and the title beside it, then the shelves.
     pub(super) fn mv_body(&mut self, l: &Loaded, cx: &mut Context<Self>) -> Div {
-        let Source::MusicVideo(id, _) = &self.source else { return div() };
+        let Source::MusicVideo(id, _) = &self.source else {
+            return div();
+        };
         let info = crate::mv::info(id);
-        let head = l.page.sections.iter().find(|s| s.id == "head").and_then(|s| s.items.first()).cloned();
+        let head = l
+            .page
+            .sections
+            .iter()
+            .find(|s| s.id == "head")
+            .and_then(|s| s.items.first())
+            .cloned();
         let mut col = div().flex().flex_col().w_full().gap(px(26.)).pt(px(24.));
         if let (Some(info), Some(item)) = (info, head) {
             let glow = item
@@ -579,6 +592,17 @@ impl App {
             let card = card.on_click(cx.listener(move |app, _, _, cx| {
                 app.open_mv(open_info.clone(), Some(open_item.clone()), cx);
             }));
+            // `ADAM_MV_OPEN=1` opens the player as soon as the page shows (for checking it without a pointer).
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            if std::env::var_os("ADAM_MV_OPEN").is_some() && self.mv.is_none() {
+                ONCE.call_once(|| {
+                    let (i, it) = (info.clone(), item.clone());
+                    cx.spawn(async move |this, cx| {
+                        let _ = this.update(cx, |app, cx| app.open_mv(i, Some(it), cx));
+                    })
+                    .detach();
+                });
+            }
             let artist = info.artist.clone();
             let text = div()
                 .flex()
@@ -614,7 +638,15 @@ impl App {
                         .text_color(white(0.64))
                         .child(info.meta()),
                 );
-            col = col.child(div().flex().items_center().gap(px(20.)).pb(px(6.)).child(card).child(text));
+            col = col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(20.))
+                    .pb(px(6.))
+                    .child(card)
+                    .child(text),
+            );
         }
         for (i, sec) in l.page.sections.iter().enumerate().filter(|(_, s)| s.id != "head") {
             col = col.child(super::figma::shelf(self, l, i, sec, cx));
