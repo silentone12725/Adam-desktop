@@ -100,7 +100,11 @@ void hybris_commit_thread_stack(void)
     ULONG_PTR lo = 0, hi = 0;
     GetCurrentThreadStackLimits(&lo, &hi);
     volatile char *p = (volatile char *)((uintptr_t)__builtin_frame_address(0) & ~(uintptr_t)0xfff);
-    volatile char *stop = (volatile char *)lo + 4 * 0x1000;
+    /* A thread whose runtime asked for a stack guarantee (Rust does: SetThreadStackGuarantee) keeps that many bytes at the
+     * bottom for its own overflow handler, and touching into them raises a real stack overflow. Stay above them. */
+    ULONG guarantee = 0;
+    SetThreadStackGuarantee(&guarantee);
+    volatile char *stop = (volatile char *)lo + guarantee + 4 * 0x1000;
     while (p - 0x1000 > stop) {
         p -= 0x1000;
         (void)*p;
