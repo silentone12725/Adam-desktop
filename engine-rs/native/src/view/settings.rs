@@ -345,6 +345,7 @@ impl App {
             tabs = tabs.child(
                 div()
                     .id(("st-tab", i))
+                    .debug_selector(move || format!("st-tab-{i}"))
                     .h(px(30.))
                     .px(px(10.))
                     .flex()
@@ -538,6 +539,7 @@ impl App {
                         let step = |id: &'static str, text: &'static str, up: bool| {
                             div()
                                 .id((id, si * 100 + ri))
+                                .debug_selector(move || format!("{id}-{}", si * 100 + ri))
                                 .size(px(22.))
                                 .flex()
                                 .items_center()
@@ -648,6 +650,7 @@ impl App {
                         let button = |id: &'static str, text: &'static str| {
                             div()
                                 .id((id, si * 100 + ri))
+                                .debug_selector(move || format!("{id}-{}", si * 100 + ri))
                                 .h(px(24.))
                                 .px(px(12.))
                                 .flex()
@@ -664,6 +667,7 @@ impl App {
                                 .child(
                                     div()
                                         .id(("st-social-on", si * 100 + ri))
+                                        .debug_selector(move || format!("st-social-on-{}", si * 100 + ri))
                                         .w(px(38.))
                                         .h(px(22.))
                                         .rounded_full()
@@ -717,6 +721,7 @@ impl App {
                         let step = |id: &'static str, label: &'static str, up: bool| {
                             div()
                                 .id((id, si * 100 + ri))
+                                .debug_selector(move || format!("{id}-{}", si * 100 + ri))
                                 .size(px(22.))
                                 .flex()
                                 .items_center()
@@ -1242,6 +1247,63 @@ mod live_tests {
         });
         cx.run_until_parked();
         app.read_with(cx, |a, _| assert!(a.toast.is_some()));}
+
+    fn click_all_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(true, |_, p| {
+            if p.contains("auth.getSession") {
+                json(r#"{"session":{"key":"k","name":"daksh"}}"#)
+            } else if p.contains("auth.getToken") {
+                json(r#"{"token":"tok123456789012345"}"#)
+            } else if p.contains("validate-token") {
+                json(r#"{"valid":true,"user_name":"daksh"}"#)
+            } else {
+                crate::load::net_tests::rich("GET", p)
+            }
+        });
+        let _e = engine();
+        let (app, cx) = open(cx);
+        cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(2600.)));
+        // Connected to both services, so the switches and Disconnect show.
+        for _ in 0..2 {
+            app.update_in(cx, |a, _, cx| a.social_connect("lastfm", cx));
+            cx.run_until_parked();
+        }
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("good-token".into()));
+        app.update_in(cx, |a, _, cx| a.social_connect("listenbrainz", cx));
+        cx.run_until_parked();
+        for tab in 0..super::TABS.len() {
+            app.update_in(cx, |a, window, cx| {
+                a.settings = Some(0);
+                window.focus(&a.focus, cx);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            if let Some(b) = cx.debug_bounds(leak(&format!("st-tab-{tab}"))) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+            for id in ["st-social-on", "st-social-go", "cache-minus", "cache-plus", "stepper-minus", "stepper-plus"] {
+                for k in 0..700usize {
+                    if let Some(b) = cx.debug_bounds(leak(&format!("{id}-{k}"))) {
+                        cx.simulate_click(b.center(), gpui::Modifiers::none());
+                        cx.run_until_parked();
+                    }
+                }
+            }
+        }
+        for k in 0..700usize {
+            if let Some(b) = cx.debug_bounds(leak(&format!("st-social-off-{k}"))) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn every_button_in_the_settings_sheet_takes_a_click(cx: &mut TestAppContext) {
+        click_all_body(cx);
+    }
 
     #[gpui::test]
     fn the_cache_steps_clears_and_refreshes(cx: &mut TestAppContext) {
