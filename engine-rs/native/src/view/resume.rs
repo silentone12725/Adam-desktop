@@ -24,6 +24,15 @@ pub struct Saved {
 }
 
 fn file() -> std::path::PathBuf {
+    // Tests keep their own file, never the listener's.
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("adam-resume-test-{}", std::process::id())).join("resume.json");
+    #[cfg(not(test))]
+    file_real()
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn file_real() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(std::path::PathBuf::from))
@@ -73,9 +82,7 @@ pub fn enabled() -> bool {
 
 /// Forgets the saved session (Resume turned off, Reset all settings).
 pub fn forget() {
-    if !cfg!(test) {
-        let _ = std::fs::remove_file(file());
-    }
+    let _ = std::fs::remove_file(file());
 }
 
 impl App {
@@ -104,9 +111,6 @@ impl App {
 
     /// Saves the session on a background thread (the file is small, but the UI thread never waits for a disk).
     pub(super) fn save_resume(&self, cx: &mut Context<Self>) {
-        if cfg!(test) {
-            return;
-        }
         if let Some(s) = self.resume_snapshot() {
             cx.background_executor().spawn(async move { s.write_to(&file()) }).detach();
         }
@@ -114,9 +118,6 @@ impl App {
 
     /// Saves now, on the calling thread: the app is closing.
     pub(super) fn save_resume_now(&self) {
-        if cfg!(test) {
-            return;
-        }
         if let Some(s) = self.resume_snapshot() {
             s.write_to(&file());
         }
@@ -125,7 +126,7 @@ impl App {
     /// Puts back what the last run left: the queue and the song, paused at its position. Nothing starts playing; the
     /// first press of Play opens the song and seeks to the saved position.
     pub(super) fn restore_resume(&mut self, cx: &mut Context<Self>) {
-        if cfg!(test) || !enabled() || !self.signed_in {
+        if !enabled() || !self.signed_in {
             return;
         }
         let Some(s) = Saved::read_from(&file()) else { return };
@@ -260,5 +261,70 @@ mod tests {
         }
         .windowed();
         assert_eq!(s.pos, 2);
+    }
+}
+
+#[cfg(test)]
+mod app_tests {
+    use super::*;
+    use crate::view::render_tests::{item, open, playing_now};
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn a_session_is_saved_restored_started_and_forgotten(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        forget();
+        crate::prefs::set("resume", serde_json::Value::Bool(true));
+        let (app, cx) = open(cx);
+        // Nothing playing: nothing to save.
+        app.read_with(cx, |a, _| assert!(a.resume_snapshot().is_none()));
+        app.update_in(cx, |a, _, cx| {
+            a.queue = (0..5).map(|n| item("songs", n)).collect();
+            a.queue_pos = 2;
+            a.shuffle = true;
+            a.repeat = 1;
+            a.station = Some("ra.1".into());
+            a.now = Some(playing_now(2));
+            a.save_resume(cx);
+            a.save_resume_now();
+        });
+        cx.run_until_parked();
+        assert!(file().is_file(), "the session was written");
+        // A song that is not the queue's current one is not saved over it.
+        app.update_in(cx, |a, _, _| a.now = Some(playing_now(4)));
+        app.read_with(cx, |a, _| assert!(a.resume_snapshot().is_none()));
+        // A fresh app restores it, paused where it was left.
+        let (fresh, cx2) = (app.clone(), &mut *cx);
+        fresh.update_in(cx2, |a, _, cx| {
+            a.queue.clear();
+            a.now = None;
+            a.station = None;
+            a.signed_in = true;
+            a.restore_resume(cx);
+        });
+        cx2.run_until_parked();
+        fresh.read_with(cx2, |a, _| {
+            assert_eq!((a.queue.len(), a.queue_pos, a.repeat, a.shuffle), (5, 2, 1, true));
+            assert_eq!(a.station.as_deref(), Some("ra.1"));
+            assert!(a.now.as_ref().is_some_and(|n| !n.playing && n.id == "songs2"));
+            assert!(a.pending_seek.is_some());
+        });
+        // Play opens the restored song.
+        fresh.update_in(cx2, |a, _, cx| assert!(a.start_restored(cx)));
+        fresh.update_in(cx2, |a, _, cx| {
+            a.pending_seek = Some(("other".into(), 5));
+            assert!(!a.start_restored(cx), "a stale marker is dropped");
+            assert!(a.pending_seek.is_none());
+        });
+        // Off, or signed out, restores nothing; forgetting removes the file.
+        crate::prefs::set("resume", serde_json::Value::Bool(false));
+        fresh.update_in(cx2, |a, _, cx| {
+            a.queue.clear();
+            a.restore_resume(cx);
+            assert!(a.queue.is_empty());
+        });
+        forget();
+        assert!(!file().exists());
+        crate::prefs::remove("resume");
     }
 }
