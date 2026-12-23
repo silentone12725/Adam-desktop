@@ -85,7 +85,27 @@ impl Banner {
     }
 }
 
+/// The decoder program (a test points it at a script).
+fn ffmpeg() -> std::ffi::OsString {
+    #[cfg(test)]
+    if let Some(p) = TEST_FFMPEG.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return p.into();
+    }
+    "ffmpeg".into()
+}
+
+#[cfg(test)]
+static TEST_FFMPEG: Mutex<Option<PathBuf>> = Mutex::new(None);
+
 fn dir() -> PathBuf {
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("adam-banner-test-{}", std::process::id()));
+    #[cfg(not(test))]
+    dir_real()
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn dir_real() -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
@@ -104,7 +124,7 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     }
     std::fs::create_dir_all(dir()).ok()?;
     let part = file.with_extension("part.mp4");
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(ffmpeg());
     cmd.args(["-y", "-loglevel", "quiet", "-t", "40", "-i", url, "-an"]);
     match proxy {
         None => cmd.args(["-c", "copy"]),
@@ -133,7 +153,7 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
 }
 
 fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
-    Command::new("ffmpeg")
+    Command::new(ffmpeg())
         .args(["-loglevel", "quiet", "-re", "-stream_loop", "-1", "-i"])
         .arg(file)
         .args(["-an", "-vf"])
@@ -270,4 +290,108 @@ pub fn visible(within: Duration) -> Option<Vec<Seen>> {
     let mut out: Vec<Seen> = v.iter().filter(|s| s.at.elapsed() < within).cloned().collect();
     out.sort_by_key(|s| s.order);
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stand-in for ffmpeg: as a fetch it writes a small file, as a decoder it streams grey frames.
+    fn fake(dir: &std::path::Path, works: bool) -> PathBuf {
+        let f = dir.join(if works { "ffmpeg-ok" } else { "ffmpeg-bad" });
+        let body = if works {
+            "#!/bin/sh\nfor last; do :; done\ncase \"$*\" in\n*rawvideo*) exec cat /dev/zero;;\n*) head -c 20000 /dev/zero > \"$last\";;\nesac\n"
+        } else {
+            "#!/bin/sh\nexit 1\n"
+        };
+        std::fs::write(&f, body).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        f
+    }
+
+    fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
+        for _ in 0..200 {
+            if ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    static TURN: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_banner_decodes_frames_resizes_and_stops() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("adam-banner-fake-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        *TEST_FFMPEG.lock().unwrap() = Some(fake(&d, true));
+        assert!(Banner::start("https://example.com/x.m3u8", None).is_none(), "only Apple's video host is played");
+        let b = Banner::start("https://mvod.itunes.apple.com/a/b.m3u8", Some((64, 32))).unwrap();
+        assert_eq!(b.url(), "https://mvod.itunes.apple.com/a/b.m3u8");
+        assert!(b.frame().is_none() && b.seq() == 0, "nothing is decoded until a size is asked for");
+        b.want(100., 50.);
+        wait_for("a frame", || b.seq() >= 2);
+        assert!(b.frame().is_some());
+        // A new size makes the decoder restart once it holds.
+        b.want(200., 100.);
+        let before = b.seq();
+        wait_for("frames at the new size", || {
+            b.frame().is_some_and(|f| {
+                use gpui::RenderImage;
+                let _: &RenderImage = &f;
+                f.size(0).width.0 == 200
+            })
+        });
+        assert!(b.seq() > before);
+        assert!(!b.take_retired().is_empty(), "replaced frames are handed back");
+        // The size is clamped to what the decoder takes and kept even.
+        b.want(1.0, 1.0);
+        assert_eq!(*b.inner.want.lock().unwrap(), (64, 32));
+        b.want(99999., 99999.);
+        assert_eq!(*b.inner.want.lock().unwrap(), (MAX_W, MAX_W));
+        drop(b);
+        *TEST_FFMPEG.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_missing_or_failing_decoder_gives_up_quietly() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("adam-banner-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        *TEST_FFMPEG.lock().unwrap() = Some(fake(&d, false));
+        assert!(fetch("https://mvod.itunes.apple.com/bad.m3u8", None).is_none());
+        assert!(fetch("https://mvod.itunes.apple.com/bad.m3u8", Some((8, 8))).is_none());
+        *TEST_FFMPEG.lock().unwrap() = Some(d.join("nothing-here"));
+        assert!(fetch("https://mvod.itunes.apple.com/none.m3u8", None).is_none());
+        assert!(spawn(&d.join("nothing-here"), 8, 8).is_none());
+        let b = Banner::start("https://mvod.itunes.apple.com/none.m3u8", None).unwrap();
+        b.want(64., 32.);
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(b.frame().is_none());
+        *TEST_FFMPEG.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_cards_on_screen_are_the_ones_drawn_lately_in_drawing_order() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        SEEN.lock().unwrap().clear();
+        *LAST_DRAW.lock().unwrap() = None;
+        assert!(visible(Duration::from_secs(1)).is_none(), "never drawn");
+        drew();
+        report("b", "https://mvod.itunes.apple.com/b", None, (10., 10.));
+        report("a", "https://mvod.itunes.apple.com/a", Some((4, 4)), (20., 20.));
+        report("b", "https://mvod.itunes.apple.com/b", None, (30., 30.));
+        let v = visible(Duration::from_secs(1)).unwrap();
+        assert_eq!(v.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["a", "b"], "the last drawn comes last");
+        assert_eq!(v[1].size, (30., 30.), "a card seen again has its newest size");
+        assert_eq!(v[0].proxy, Some((4, 4)));
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(visible(Duration::from_millis(10)).is_none(), "an idle page keeps the last answer");
+        SEEN.lock().unwrap().clear();
+    }
 }
