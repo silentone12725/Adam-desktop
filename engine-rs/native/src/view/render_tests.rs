@@ -458,3 +458,91 @@ fn the_desktop_media_keys_drive_the_app(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 }
+
+/// The web-player layout (`--classic`) draws every page, the search bar, the sidebar and the player bar too.
+#[gpui::test]
+fn the_classic_layout_draws_every_page_and_the_player_bar(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.redesign = false;
+        cx.notify();
+    });
+    let head = |k: &str| Some(item(k, 0));
+    let pages: Vec<(Source, Page)> = vec![
+        (Source::Home, page_of("Home", None)),
+        (Source::Landing, page_of("Landing", None)),
+        (Source::Genres, page_of("Browse", None)),
+        (Source::Library("songs"), page_of("Songs", None)),
+        (Source::Library("albums"), page_of("Albums", None)),
+        (Source::Album("a".into()), page_of("Album", head("albums"))),
+        (Source::Artist("a".into()), page_of("Artist", head("artists"))),
+        (Source::Playlist("p".into(), "P".into()), page_of("Playlist", head("playlists"))),
+        (Source::Station("ra.1".into(), "S".into()), page_of("Station", head("stations"))),
+        (Source::MusicVideo("v".into(), "V".into()), page_of("Video", head("music-videos"))),
+        (Source::Search("term".into()), page_of("Search", None)),
+        (Source::LibrarySearch("term".into()), page_of("Search", None)),
+        (Source::New, page_of("", None)),
+        (Source::Radio, Page { kind: "t".into(), title: "Radio".into(), sections: vec![], next_offset: None, total: None }),
+    ];
+    for width in [1100., 560.] {
+        cx.simulate_resize(size(px(width), px(800.)));
+        for (src, page) in pages.clone() {
+            app.update_in(cx, |app, _, cx| ready(app, src.clone(), page, cx));
+            cx.run_until_parked();
+            cx.simulate_mouse_move(point(px(400.), px(300.)), None, Default::default());
+            cx.simulate_event(gpui::ScrollWheelEvent {
+                position: point(px(400.), px(300.)),
+                delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-300.))),
+                ..Default::default()
+            });
+            cx.run_until_parked();
+        }
+    }
+    // A loading and a failed page.
+    app.update_in(cx, |a, _, cx| {
+        a.state = State::Loading;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |a, _, cx| {
+        a.state = State::Failed("no".into());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // The search bar with hints and recent searches, the player bar with every panel and menu.
+    app.update_in(cx, |a, _, cx| {
+        a.hints_open = true;
+        a.queue = (0..4).map(|n| item("songs", n)).collect();
+        a.now = Some(playing_now(0));
+        a.lyrics = vec![crate::load::LyricLine { start: 0, end: 5000, words: vec![vec![crate::load::Syllable { start: 0, end: 5000, text: "hi".into() }]], ..Default::default() }];
+        ready(a, Source::Landing, page_of("Landing", None), cx);
+    });
+    cx.run_until_parked();
+    for panel in [1, 2, 0] {
+        for vol in [false, true] {
+            app.update_in(cx, |a, _, cx| {
+                a.panel = panel;
+                a.vol_open = vol;
+                a.acct_menu = vol;
+                a.shuffle = vol;
+                a.repeat = if vol { 2 } else { 1 };
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+    }
+    for kind in ["songs", "albums", "playlists", "library-songs"] {
+        app.update_in(cx, |a, _, cx| {
+            a.menu = Some((point(px(500.), px(300.)), item(kind, 3)));
+            cx.notify();
+        });
+        cx.run_until_parked();
+    }
+    app.update_in(cx, |a, _, cx| {
+        a.menu = None;
+        a.now.as_mut().unwrap().error = Some("broken".into());
+        a.now.as_mut().unwrap().loading = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+}
