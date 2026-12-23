@@ -2114,7 +2114,7 @@ impl App {
     }
 
     /// "Recently Searched": up to eight cards of what was last opened.
-    fn recent_block(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn recent_block(&self, cx: &mut Context<Self>, legacy: bool) -> Option<Div> {
         if self.recent.is_empty() {
             return None;
         }
@@ -2200,7 +2200,9 @@ impl App {
                     })),
             );
         }
-        Some(div().flex().flex_col().pl(px(40.)).mb(px(34.)).child(head).child(row))
+        // The old page insets its sections by 40 and spaces them itself; the current one lays them out in one column.
+        let block = div().flex().flex_col().child(head).child(row);
+        Some(if legacy { block.pl(px(40.)).mb(px(34.)) } else { block })
     }
 
     fn player_bar(&self) -> Div {
@@ -2743,7 +2745,7 @@ impl Render for App {
                     content = content.child(div().h(px(12.)));
                 }
                 if matches!(self.source, Source::Landing) {
-                    content = content.children(self.recent_block(cx));
+                    content = content.children(self.recent_block(cx, true));
                 }
                 if l.page.sections.is_empty() {
                     content = content.child(
