@@ -122,7 +122,12 @@ pub struct Tags {
     pub year: i32,
 }
 
-const FTYPS: [&[u8; 4]; 8] = [b"M4A ", b"M4B ", b"dash", b"mp41", b"mp42", b"isom", b"iso2", b"avc1"];
+/// The major brands the tagger opens: go-mp4tag's list, plus the ISO base-media brands `iso3` to `iso9`. Apple's streams now
+/// carry `iso5` (the fragmented-MP4 brand), which go-mp4tag refuses, so every audio download failed its tag step.
+const FTYPS: [&[u8; 4]; 14] = [
+    b"M4A ", b"M4B ", b"dash", b"mp41", b"mp42", b"isom", b"iso2", b"avc1", b"iso3", b"iso4", b"iso5", b"iso6", b"iso7",
+    b"iso8",
+];
 
 const CONTAINERS: [&str; 37] = [
     "moov", "udta", "meta", "ilst", "----", "(c)alb", "aART", "(c)art", "(c)nam", "(c)cmt", "(c)gen", "gnre", "(c)wrt",

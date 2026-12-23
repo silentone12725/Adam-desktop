@@ -321,7 +321,8 @@ pub fn request_body(t: &Track, s: &Settings, c: &Creds, lossless_ready: bool, gl
         },
         "mvMaxHeight": if t.video { s.mv_height() } else { 0 },
         "outputDir": s.dir.to_string_lossy(),
-        "filenameTemplate": s.template(),
+        // A video belongs to no album: its folder is the artist, not "2017 - ".
+        "filenameTemplate": if t.video { "{artist}/{title}".to_owned() } else { s.template() },
         "options": {
             "embedArtwork": s.embed_art,
             "artworkSize": s.art_size,
@@ -626,7 +627,8 @@ pub fn verify(path: &Path, expected_ms: i64) -> Result<(), String> {
             ));
         }
     }
-    if !facts.tagged {
+    // The engine tags songs, not videos: a music video has no tags to find.
+    if !facts.tagged && !matches!(ext.as_str(), "mp4" | "m4v") {
         return Err("the tags were not written".into());
     }
     Ok(())
@@ -1039,6 +1041,30 @@ mod tests {
         assert!(verify(&p, 1000).is_err());
         assert_eq!(verify(Path::new("/nonexistent/x.m4a"), 1).unwrap_err(), "the file is missing");
         assert_eq!(verify(&write_tmp("x.bin", b"abc"), 1), Ok(()), "an unknown container is left alone");
+    }
+
+    #[test]
+    fn a_music_video_needs_no_tags_but_a_song_does() {
+        // The engine tags songs and leaves videos alone: an untagged .mp4 or .m4v is a good download.
+        let p = write_tmp("clip.mp4", &mp4_file(200_000, false));
+        assert_eq!(verify(&p, 200_000), Ok(()));
+        let p = write_tmp("clip.m4v", &mp4_file(200_000, false));
+        assert_eq!(verify(&p, 200_000), Ok(()));
+        let p = write_tmp("song.m4a", &mp4_file(200_000, false));
+        assert!(verify(&p, 200_000).unwrap_err().contains("tags"));
+        // A video of the wrong length is still bad.
+        let p = write_tmp("short.mp4", &mp4_file(60_000, false));
+        assert!(verify(&p, 200_000).unwrap_err().contains("length"));
+    }
+
+    #[test]
+    fn a_video_is_filed_under_its_artist_not_an_empty_album() {
+        let s = Settings::load();
+        let t = Track { id: "9".into(), title: "Clip".into(), artist: "Band".into(), video: true, ..Default::default() };
+        let c = Creds { token: "d".into(), user_token: "m".into(), storefront: "in".into(), language: "en-US".into() };
+        let b = request_body(&t, &s, &c, true, true);
+        assert_eq!(b["filenameTemplate"], "{artist}/{title}");
+        assert_eq!(b["capabilities"]["video"], true);
     }
 
     #[test]
