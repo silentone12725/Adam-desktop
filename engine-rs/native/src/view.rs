@@ -17,9 +17,11 @@ mod downloads;
 mod figma;
 mod mini;
 mod mv;
+mod resume;
 mod settings;
 pub mod shell;
 mod signin;
+mod steppers;
 #[cfg(test)]
 mod tests;
 use signin::{SignIn, Step};
@@ -223,6 +225,10 @@ pub struct App {
     cache_info: Option<crate::engine::CacheInfo>,
     /// The tray, the mini player and the hidden-window state.
     desk: shell::Desk,
+    /// The music-video cache, as the Settings rows show it.
+    mv_cache: Option<crate::engine::MvCache>,
+    /// After Resume on launch: the restored song and where to seek once its first Play opens it.
+    pending_seek: Option<(String, i64)>,
 }
 
 /// Where the reports to Discord, Last.fm and ListenBrainz stand for the playing song.
@@ -302,7 +308,7 @@ fn song_id(item: &Item) -> Option<String> {
 
 /// Launch at login is on (an autostart entry exists).
 pub fn login_enabled() -> bool {
-    settings::login_entry().is_file()
+    crate::autostart::enabled()
 }
 
 fn recent_file() -> std::path::PathBuf {
@@ -474,12 +480,21 @@ impl App {
             social: None,
             cache_info: None,
             desk: Default::default(),
+            mv_cache: None,
+            pending_seek: None,
         }
     }
 
     pub fn new(source: Source, cx: &mut Context<Self>) -> App {
         let signed_in = load::signed_in();
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
+        app.restore_resume(cx);
+        // The session is saved as the app closes, whatever way it closes.
+        cx.on_app_quit(|app, _| {
+            app.save_resume_now();
+            async {}
+        })
+        .detach();
         app.refresh_account(cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
@@ -1593,6 +1608,15 @@ impl App {
                     }
                     app.lyrics = lyr;
                     app.lyrics_state = 2;
+                    // A restored song starts where it was left.
+                    if let Some((id, pos)) = app.pending_seek.take()
+                        && matches!(started, Some(Ok(())))
+                        && app.now.as_ref().is_some_and(|n| n.id == id)
+                        && pos > 1000
+                    {
+                        app.seek_to(pos, cx);
+                    }
+                    app.save_resume(cx);
                     cx.notify();
                     matches!(started, Some(Ok(())))
                 })
@@ -1600,6 +1624,7 @@ impl App {
             if !ok {
                 return;
             }
+            let mut ticks = 0u32;
             loop {
                 cx.background_executor().timer(Duration::from_millis(500)).await;
                 let (clock, quality) = cx
@@ -1612,6 +1637,10 @@ impl App {
                             return false;
                         }
                         app.quality = quality;
+                        ticks += 1;
+                        if ticks % 10 == 0 {
+                            app.save_resume(cx);
+                        }
                         if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
                             n.sync_to(c.pos_ms, c.playing);
                             if c.len_ms > 0 {
@@ -1835,10 +1864,15 @@ impl App {
         if n.loading {
             return;
         }
+        if self.start_restored(cx) {
+            return;
+        }
+        let Some(n) = self.now.as_mut() else { return };
         n.pos_ms = n.live_pos();
         n.pos_at = std::time::Instant::now();
         n.playing = !n.playing;
         let playing = n.playing;
+        self.save_resume(cx);
         cx.notify();
         cx.background_executor()
             .spawn(async move {

@@ -940,6 +940,21 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
     out.into_inner().expect("lock")
 }
 
+/// The file of one cover (the square shape cards use), downloaded when it is not cached yet. The file name is the one
+/// `fetch_art` gives it, so a cover a page already fetched is not fetched again.
+pub fn art_file(template: &str) -> Option<PathBuf> {
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut h = DefaultHasher::new();
+    (&template.to_owned(), &SQUARE).hash(&mut h);
+    let file = dir.join(format!("{:016x}.jpg", h.finish()));
+    if !file.exists() {
+        let client = Client::new(Duration::from_secs(20));
+        download(&client, &Context::background(), &art_url(template, SQUARE), &file).ok()?;
+    }
+    Some(file)
+}
+
 fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Path) -> Result<()> {
     use std::io::Read;
     let resp = client.get(ctx, url, &[("User-Agent", adam_ampapi::USER_AGENT)])?;

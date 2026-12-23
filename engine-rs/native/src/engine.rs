@@ -117,14 +117,14 @@ pub fn shutdown() {
 }
 
 /// The body of `POST /api/v1/playback`: Atmos is asked for only when the setting is on (the engine then renders it to
-/// binaural stereo for headphones).
-fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool) -> Value {
+/// binaural stereo for headphones), and lossless only when Lossless Audio is on (off: the engine opens AAC).
+fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool, lossless: bool) -> Value {
     json!({
         "assetId": asset_id,
         "storefront": storefront,
         "token": token,
         "mediaUserToken": user_token,
-        "capabilities": { "lossless": true, "hiRes": false, "video": false, "atmos": atmos },
+        "capabilities": { "lossless": lossless, "hiRes": false, "video": false, "atmos": atmos },
     })
 }
 
@@ -134,7 +134,14 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     mv_stop();
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
     let _ = call("POST", "/api/v1/vlc/pause", None);
-    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false));
+    let body = start_body(
+        asset_id,
+        storefront,
+        token,
+        user_token,
+        crate::prefs::get_bool("atmos", false),
+        crate::prefs::get_bool("lossless", true),
+    );
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
@@ -425,6 +432,39 @@ pub fn set_cache(limit_mb: i64, ttl_days: i64) -> bool {
     call("PUT", "/api/v1/cache/config", Some(&body)).is_ok()
 }
 
+/// The music-video cache: on or off, its capacity and what it holds (bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct MvCache {
+    pub enabled: bool,
+    pub max_bytes: i64,
+    pub used: i64,
+}
+
+fn parse_mv_cache(text: &str) -> Option<MvCache> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    Some(MvCache {
+        enabled: v["enabled"].as_bool()?,
+        max_bytes: v["maxBytes"].as_i64().unwrap_or(0),
+        used: v["sizeBytes"].as_i64().unwrap_or(0),
+    })
+}
+
+pub fn mv_cache() -> Option<MvCache> {
+    parse_mv_cache(&call("GET", "/api/v1/cache/mv", None).ok()?)
+}
+
+/// Turns the music-video cache on or off and/or sets its capacity (bytes).
+pub fn set_mv_cache(enabled: Option<bool>, max_bytes: Option<i64>) -> bool {
+    let mut body = json!({});
+    if let Some(e) = enabled {
+        body["enabled"] = json!(e);
+    }
+    if let Some(m) = max_bytes {
+        body["maxBytes"] = json!(m);
+    }
+    call("PUT", "/api/v1/cache/mv", Some(&body)).is_ok()
+}
+
 /// What the engine says about itself, for the Settings overview: (label, value) pairs.
 pub fn status_lines() -> Vec<(&'static str, String)> {
     let Some(v) = call("GET", "/api/v1/drm/status", None)
@@ -491,11 +531,24 @@ mod quality_tests {
 
     #[test]
     fn atmos_is_asked_for_only_when_the_setting_is_on() {
-        let off = start_body("1", "us", "d", "u", false);
+        let off = start_body("1", "us", "d", "u", false, true);
         assert_eq!(off["capabilities"]["atmos"], json!(false));
         assert_eq!(off["capabilities"]["lossless"], json!(true));
-        let on = start_body("1", "us", "d", "u", true);
+        let on = start_body("1", "us", "d", "u", true, true);
         assert_eq!(on["capabilities"]["atmos"], json!(true));
         assert_eq!((on["assetId"].as_str(), on["storefront"].as_str()), (Some("1"), Some("us")));
+    }
+
+    #[test]
+    fn lossless_is_asked_for_only_when_the_setting_is_on() {
+        assert_eq!(start_body("1", "us", "d", "u", false, false)["capabilities"]["lossless"], json!(false));
+        assert_eq!(start_body("1", "us", "d", "u", false, true)["capabilities"]["lossless"], json!(true));
+    }
+
+    #[test]
+    fn the_video_cache_answer_is_read() {
+        let m = parse_mv_cache(r#"{"enabled":true,"maxBytes":2147483648,"sizeBytes":1048576,"quality":"1080p"}"#).unwrap();
+        assert_eq!(m, MvCache { enabled: true, max_bytes: 2 << 30, used: 1 << 20 });
+        assert!(parse_mv_cache("nope").is_none());
     }
 }
