@@ -7,9 +7,10 @@
 //! The pure parts (ids, proof of work, the payload, the schedule) are tested here; the I/O is the machine id, the OS facts
 //! and the HTTP request, which goes through [`Transport`].
 //!
-//! This client sends the **minimal** level (no user id, no language, no install type, no speed probe): the Settings switch is
-//! on or off, and the least it can do is the most it asks for. The level is stored (`telemetry_level`) so a later release can
-//! offer both.
+//! Two levels, as in the Electron app: **minimal** (the OS and hardware, no user id, language, install type or speed probe)
+//! and **standard** ("Full" in the screens: minimal plus the per-OS-user id, install kind, interface language and a
+//! download-speed range measured weekly with `/v1/probe`). The Settings switch turns telemetry on at minimal; a second switch
+//! raises it to standard. The level is stored (`telemetry_level`).
 
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value, json};
@@ -183,6 +184,42 @@ pub struct Inputs {
     pub ram_bytes: u64,
     /// Settings in use, each already reduced to on or off.
     pub config: Vec<(&'static str, bool)>,
+    /// Standard level only: how the app was installed (`archive`, `dev`, ...).
+    pub install_kind: String,
+    /// Standard level only: the interface language tag.
+    pub language: String,
+    /// Standard level only: the measured download-speed range.
+    pub down_bucket: Option<String>,
+}
+
+/// How much a ping says. Minimal is standard without anything about the person.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Minimal,
+    Standard,
+}
+
+impl Level {
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Minimal => "minimal",
+            Level::Standard => "standard",
+        }
+    }
+}
+
+/// The download-speed ranges the collector accepts.
+pub fn bandwidth_bucket(mbps: f64) -> Option<&'static str> {
+    if !mbps.is_finite() || mbps <= 0.0 {
+        return None;
+    }
+    Some(match mbps {
+        m if m < 5.0 => "<5",
+        m if m < 25.0 => "5-25",
+        m if m < 100.0 => "25-100",
+        m if m < 500.0 => "100-500",
+        _ => "500+",
+    })
 }
 
 /// The settings reported, by the name the collector knows (`CONFIG_BOOLS` and `CONFIG_FLAGS` of telemetry.mjs).
@@ -214,7 +251,7 @@ fn ram_bucket(bytes: u64) -> Option<&'static str> {
 }
 
 /// The exact object that is sent (and what Settings could show): every field picked by name and checked by shape.
-pub fn build_ping(input: &Inputs, ids: &Ids) -> Value {
+pub fn build_ping(input: &Inputs, ids: &Ids, level: Level) -> Value {
     let put = |m: &mut Map<String, Value>, k: &str, v: Option<String>| {
         if let Some(v) = v {
             m.insert(k.into(), Value::String(v));
@@ -223,13 +260,19 @@ pub fn build_ping(input: &Inputs, ids: &Ids) -> Value {
     let mut ping = Map::new();
     ping.insert("schema".into(), json!(SCHEMA));
     ping.insert("consentVersion".into(), json!(CONSENT_VERSION));
-    ping.insert("level".into(), json!("minimal"));
+    ping.insert("level".into(), json!(level.name()));
     ping.insert("deviceId".into(), json!(ids.device_id));
+    if level == Level::Standard {
+        ping.insert("userId".into(), json!(ids.user_id));
+    }
     ping.insert("idSource".into(), json!(ids.id_source));
 
     let mut app = Map::new();
     put(&mut app, "version", ident(&input.version, 32));
     put(&mut app, "channel", ["nightly", "release", "dev", "unknown"].contains(&input.channel.as_str()).then(|| input.channel.clone()));
+    if level == Level::Standard {
+        put(&mut app, "installKind", ident(&input.install_kind, 24));
+    }
     ping.insert("app".into(), Value::Object(app));
 
     let mut os = Map::new();
@@ -271,6 +314,20 @@ pub fn build_ping(input: &Inputs, ids: &Ids) -> Value {
         }
     }
     ping.insert("config".into(), Value::Object(config));
+    if level == Level::Standard {
+        if let Some(b) = input.down_bucket.as_deref().filter(|b| ["<5", "5-25", "25-100", "100-500", "500+"].contains(b)) {
+            ping.insert("network".into(), json!({ "downMbps": b }));
+        }
+        let l = &input.language;
+        let ok = (2..=16).contains(&l.len())
+            && l.split(['-', '_']).count() <= 2
+            && l.split(['-', '_']).enumerate().all(|(i, p)| {
+                p.bytes().all(|b| b.is_ascii_alphanumeric()) && if i == 0 { (2..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphabetic()) } else { (2..=8).contains(&p.len()) }
+            });
+        if ok {
+            ping.insert("locale".into(), json!({ "language": l }));
+        }
+    }
     Value::Object(ping)
 }
 
@@ -315,6 +372,8 @@ pub fn collect() -> Inputs {
         version: option_env!("ADAM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")).to_owned(),
         channel: env("ADAM_CHANNEL").unwrap_or_else(|| if cfg!(debug_assertions) { "dev".into() } else { "nightly".into() }),
         arch: std::env::consts::ARCH.to_owned(),
+        install_kind: env("ADAM_INSTALL").unwrap_or_else(|| if cfg!(debug_assertions) { "dev".into() } else { "archive".into() }),
+        language: crate::load::lang().to_owned(),
         cores: std::thread::available_parallelism().map(|n| n.get() as u64).unwrap_or(0),
         ..Default::default()
     };
@@ -405,21 +464,40 @@ pub fn enabled() -> bool {
         && crate::prefs::get_str(VERSION_KEY).and_then(|v| v.parse::<u64>().ok()) == Some(CONSENT_VERSION)
 }
 
+/// The granted level, None when off.
+pub fn level() -> Option<Level> {
+    if !enabled() {
+        return None;
+    }
+    Some(if crate::prefs::get_str(LEVEL_KEY).is_some_and(|l| l == "standard") { Level::Standard } else { Level::Minimal })
+}
+
 /// Turns telemetry on (minimal level) or off. Off also asks the collector to forget this device.
 pub fn set_enabled(on: bool, t: &dyn Transport) {
-    if on {
-        crate::prefs::set(LEVEL_KEY, Value::String("minimal".into()));
-        crate::prefs::set(VERSION_KEY, Value::String(CONSENT_VERSION.to_string()));
-        crate::prefs::remove(LAST_KEY);
-    } else {
-        let was = enabled();
-        crate::prefs::remove(LEVEL_KEY);
-        crate::prefs::remove(VERSION_KEY);
-        crate::prefs::remove(LAST_KEY);
-        if was {
-            forget(t);
+    set_level(on.then_some(Level::Minimal), t);
+}
+
+/// Sets the level, or turns telemetry off with `None`. Leaving standard (for minimal or off) asks the collector to delete
+/// what it holds first, so a minimal ping cannot be tied to the user id that was sent before; off always asks.
+pub fn set_level(to: Option<Level>, t: &dyn Transport) {
+    let before = level();
+    if before == to {
+        return;
+    }
+    if before.is_some() && (to.is_none() || before == Some(Level::Standard)) {
+        forget(t);
+    }
+    match to {
+        Some(l) => {
+            crate::prefs::set(LEVEL_KEY, Value::String(l.name().into()));
+            crate::prefs::set(VERSION_KEY, Value::String(CONSENT_VERSION.to_string()));
+        }
+        None => {
+            crate::prefs::remove(LEVEL_KEY);
+            crate::prefs::remove(VERSION_KEY);
         }
     }
+    crate::prefs::remove(LAST_KEY);
 }
 
 /// The collector's address: `ADAM_TELEMETRY_URL`, else the project's for release builds, else none (nothing is sent).
@@ -447,6 +525,10 @@ fn now_secs() -> i64 {
 pub trait Transport {
     fn get(&self, url: &str) -> Result<(u16, String), String>;
     fn post(&self, url: &str, body: &str) -> Result<(u16, String), String>;
+    /// Downloads `url` and returns how many bytes arrived and how many seconds it took (the speed probe). Default: unavailable.
+    fn probe(&self, _url: &str) -> Result<(u64, f64), String> {
+        Err("no probe".into())
+    }
 }
 
 /// `curl`, as the rest of the app talks to Apple. Cross-site browsers cannot set `x-adam-telemetry`; the collector uses it to
@@ -478,6 +560,22 @@ impl Curl {
 }
 
 impl Transport for Curl {
+    fn probe(&self, url: &str) -> Result<(u64, f64), String> {
+        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+        let out = std::process::Command::new("curl")
+            .args(["-sS", "--max-time", "15", "--max-filesize", "1100000", "-o", null, "-w", "%{http_code} %{size_download} %{time_total}", "-H", "x-adam-telemetry: 1"])
+            .arg(url)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .map_err(|e| e.to_string())?;
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let mut f = text.split_whitespace();
+        let (code, bytes, secs) = (f.next(), f.next(), f.next());
+        match (code, bytes.and_then(|b| b.parse::<u64>().ok()), secs.and_then(|s| s.parse::<f64>().ok())) {
+            (Some("200"), Some(b), Some(s)) => Ok((b, s)),
+            _ => Err("probe failed".into()),
+        }
+    }
     fn get(&self, url: &str) -> Result<(u16, String), String> {
         self.run(url, None)
     }
@@ -506,6 +604,29 @@ pub fn forget(t: &dyn Transport) {
     let _ = t.post(&format!("{base}/v1/forget"), &body);
 }
 
+const PROBE_KEY: &str = "telemetry_probe_at";
+const BUCKET_KEY: &str = "telemetry_bucket";
+const PROBE_INTERVAL_SECS: i64 = 7 * 24 * 60 * 60;
+const PROBE_BYTES: u64 = 512 * 1024;
+
+/// The download-speed range: measured at most once a week (`/v1/probe`), the last one kept in between.
+fn speed_bucket(t: &dyn Transport, base: &str) -> Option<String> {
+    let last = crate::prefs::get_str(PROBE_KEY).and_then(|s| s.parse::<i64>().ok());
+    let kept = crate::prefs::get_str(BUCKET_KEY);
+    if !last.is_none_or(|l| now_secs() - l >= PROBE_INTERVAL_SECS || now_secs() < l) {
+        return kept;
+    }
+    match t.probe(&format!("{base}/v1/probe")) {
+        Ok((bytes, secs)) if bytes >= PROBE_BYTES / 2 && secs > 0.0 => {
+            let b = bandwidth_bucket(bytes as f64 * 8.0 / secs / 1e6)?;
+            crate::prefs::set(PROBE_KEY, Value::String(now_secs().to_string()));
+            crate::prefs::set(BUCKET_KEY, Value::String(b.into()));
+            Some(b.into())
+        }
+        _ => kept,
+    }
+}
+
 /// Sends one ping when the user said yes and one is due. Never panics; a failure waits for the next try.
 /// Returns true when a ping was accepted.
 pub fn maybe_ping(t: &dyn Transport) -> bool {
@@ -517,7 +638,12 @@ pub fn maybe_ping(t: &dyn Transport) -> bool {
         return false;
     }
     let Some(base) = endpoint() else { return false };
-    let ping = build_ping(&collect(), &ids());
+    let level = level().unwrap_or(Level::Minimal);
+    let mut input = collect();
+    if level == Level::Standard {
+        input.down_bucket = speed_bucket(t, &base);
+    }
+    let ping = build_ping(&input, &ids(), level);
     let Some(device) = ping["deviceId"].as_str().map(str::to_owned) else { return false };
     let challenge = match t.get(&format!("{base}/v1/challenge")) {
         Ok((200, body)) => serde_json::from_str::<Value>(&body).ok().and_then(|v| parse_challenge(&v)),
@@ -654,8 +780,11 @@ mod tests {
             cores: 16,
             ram_bytes: 31 << 30,
             config: vec![("discord", true), ("hideRadio", false), ("apiKey", true)],
+            install_kind: "archive".into(),
+            language: "de-DE".into(),
+            down_bucket: Some("25-100".into()),
         };
-        let p = build_ping(&input, &ids);
+        let p = build_ping(&input, &ids, Level::Minimal);
         assert_eq!(p["schema"], 1);
         assert_eq!(p["level"], "minimal");
         assert_eq!(p["memory"]["ramGB"], "32");
@@ -665,8 +794,38 @@ mod tests {
         assert!(p["config"].get("apiKey").is_none());
         // Minimal: no user id, no language, no network section.
         assert!(p.get("userId").is_none() && p.get("locale").is_none() && p.get("network").is_none());
+        assert!(p["app"].get("installKind").is_none());
         let text = p.to_string();
         assert!(!text.contains("0123456789abcdef0123456789abcdef"));
+
+        // Standard adds the user id, the install kind, the language and the speed range, and nothing else.
+        let s = build_ping(&input, &ids, Level::Standard);
+        assert_eq!(s["level"], "standard");
+        assert_eq!(s["userId"], json!(ids.user_id));
+        assert_eq!(s["app"]["installKind"], "archive");
+        assert_eq!(s["locale"]["language"], "de-DE");
+        assert_eq!(s["network"]["downMbps"], "25-100");
+        let mut keys: Vec<_> = s.as_object().unwrap().keys().cloned().collect();
+        let mut min: Vec<_> = p.as_object().unwrap().keys().cloned().collect();
+        min.extend(["userId".into(), "locale".into(), "network".into()]);
+        keys.sort();
+        min.sort();
+        assert_eq!(keys, min);
+        // A language or range that fails its shape is dropped.
+        let bad = Inputs { language: "en; DROP".into(), down_bucket: Some("fast".into()), ..input.clone() };
+        let b = build_ping(&bad, &ids, Level::Standard);
+        assert!(b.get("locale").is_none() && b.get("network").is_none());
+    }
+
+    #[test]
+    fn speed_ranges_match_the_collectors() {
+        assert_eq!(bandwidth_bucket(3.0), Some("<5"));
+        assert_eq!(bandwidth_bucket(5.0), Some("5-25"));
+        assert_eq!(bandwidth_bucket(99.9), Some("25-100"));
+        assert_eq!(bandwidth_bucket(100.0), Some("100-500"));
+        assert_eq!(bandwidth_bucket(900.0), Some("500+"));
+        assert_eq!(bandwidth_bucket(0.0), None);
+        assert_eq!(bandwidth_bucket(f64::NAN), None);
     }
 
     #[test]
@@ -682,7 +841,7 @@ mod tests {
             ram_bytes: 0,
             ..Default::default()
         };
-        let p = build_ping(&input, &ids);
+        let p = build_ping(&input, &ids, Level::Minimal);
         assert_eq!(p["app"], json!({}));
         assert_eq!(p["os"], json!({}));
         assert_eq!(p["cpu"], json!({}));

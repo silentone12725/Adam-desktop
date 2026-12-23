@@ -419,6 +419,18 @@ impl App {
         cx.notify();
     }
 
+    /// Raises telemetry to the standard level (turning it on if needed), or drops it back to minimal.
+    pub(super) fn set_telemetry_standard(&mut self, on: bool, cx: &mut Context<Self>) {
+        cx.background_executor()
+            .spawn(async move {
+                use crate::telemetry::Level;
+                crate::telemetry::set_level(Some(if on { Level::Standard } else { Level::Minimal }), &crate::telemetry::Curl);
+                crate::telemetry::maybe_ping(&crate::telemetry::Curl);
+            })
+            .detach();
+        cx.notify();
+    }
+
     /// The song playing, for the player bar's mini-player button to enable itself.
     #[allow(dead_code)]
     pub(super) fn current(&self) -> Option<&Now> {
