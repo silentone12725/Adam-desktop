@@ -923,6 +923,7 @@ impl App {
         let current = value.to_owned();
         div()
             .id(("dl-field", key))
+            .debug_selector(move || format!("dl-field-{which}"))
             .track_focus(&self.dl.focus)
             .w(px(260.))
             .h(px(26.))
@@ -1170,6 +1171,39 @@ mod net_tests {
             a.dl.open = false;
             cx.notify();
         });
+    }
+
+    fn typing_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = export_engine(Arc::new(std::sync::Mutex::new(Vec::new())));
+        let (app, cx) = open(cx);
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2400.)));
+        for tab in 0..super::super::settings::TABS.len() {
+            app.update_in(cx, |a, window, cx| {
+                a.settings = Some(tab);
+                window.focus(&a.focus, cx);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            for which in ["dl-field-dl-dir", "dl-field-dl-ffmpeg-path"] {
+                let Some(b) = cx.debug_bounds(which) else { continue };
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(" /tmp/x ".into()));
+                for k in ["a", "b", "backspace", "ctrl-v", "ctrl-a", "enter"] {
+                    cx.simulate_keystrokes(k);
+                }
+                cx.run_until_parked();
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.simulate_keystrokes("x escape");
+                cx.run_until_parked();
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn the_download_text_fields_take_typing(cx: &mut TestAppContext) {
+        typing_body(cx);
     }
 
     #[gpui::test]
