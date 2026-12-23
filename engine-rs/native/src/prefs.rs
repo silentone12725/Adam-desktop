@@ -19,6 +19,13 @@ pub fn config_dir() -> std::path::PathBuf {
     file().parent().map(std::path::Path::to_path_buf).unwrap_or_default()
 }
 
+/// Tests that change prefs other tests read take this first, so they take turns.
+#[cfg(test)]
+pub fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static L: Mutex<()> = Mutex::new(());
+    L.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn map() -> &'static Mutex<HashMap<String, Value>> {
     static M: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     M.get_or_init(|| {

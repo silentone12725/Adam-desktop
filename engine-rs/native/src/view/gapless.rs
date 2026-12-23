@@ -180,6 +180,7 @@ mod tests {
 
     #[test]
     fn the_fade_follows_the_settings() {
+        let _g = crate::prefs::test_lock();
         for k in ["crossfade", "gapless", "xf_stations", "crossfade_s"] { crate::prefs::set(k, serde_json::Value::Null); }
         let (a, b) = (song(Some("X")), song(Some("X")));
         assert_eq!(fade_ms(&a, &b, false), 0, "crossfade is off by default");
@@ -193,5 +194,92 @@ mod tests {
         crate::prefs::set("crossfade_s", serde_json::json!(30));
         assert_eq!(fade_ms(&a, &b, true), 12_000, "the length is kept to 12 s");
         for k in ["crossfade", "gapless", "xf_stations", "crossfade_s"] { crate::prefs::set(k, serde_json::Value::Null); }
+    }
+
+    // ---- the lead-in to the next song, on the headless platform ----
+
+    use super::super::App;
+    use gpui::TestAppContext;
+
+    fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut gpui::VisualTestContext) {
+        cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, false, "T".into(), cx))
+    }
+
+    fn queue(n: usize) -> Vec<Item> {
+        (0..n)
+            .map(|i| Item { id: format!("{}", 100 + i), kind: "songs".into(), name: format!("s{i}"), catalog_id: Some(format!("{}", 100 + i)), ..Item::default() })
+            .collect()
+    }
+
+    #[gpui::test]
+    fn the_next_song_is_known_unless_shuffle_or_repeat_one_hides_it(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, _| {
+            a.queue = queue(3);
+            a.queue_pos = 0;
+            assert_eq!(a.next_index(), Some(1));
+            a.queue_pos = 2;
+            assert_eq!(a.next_index(), None, "the last song has none");
+            a.repeat = 1;
+            assert_eq!(a.next_index(), Some(0), "repeat-all wraps");
+            a.repeat = 2;
+            assert_eq!(a.next_index(), None, "repeat-one plays the same song again");
+            a.repeat = 0;
+            a.shuffle = true;
+            a.queue_pos = 0;
+            assert_eq!(a.next_index(), None, "shuffle picks at random later");
+            a.shuffle = false;
+            a.queue.clear();
+            assert_eq!(a.next_index(), None);
+        });
+    }
+
+    #[gpui::test]
+    fn the_next_song_is_asked_for_only_near_the_end_and_a_refusal_is_remembered(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.queue = queue(3);
+            a.queue_pos = 0;
+            // Far from the end: nothing is asked.
+            a.gapless_tick(10_000, 200_000, cx);
+            assert!(!a.gapless.inflight);
+            // Just after the start of a short song is inside the lead, but the first 1.5 s are left alone.
+            a.gapless_tick(1_000, 20_000, cx);
+            assert!(!a.gapless.inflight);
+            // Unknown length: nothing.
+            a.gapless_tick(10_000, 0, cx);
+            assert!(!a.gapless.inflight);
+            // Near the end: the engine is asked (there is none in tests, so it says no).
+            a.gapless_tick(190_000, 200_000, cx);
+            assert!(a.gapless.inflight);
+            // Asked once, not on every reading.
+            a.gapless_tick(191_000, 200_000, cx);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            assert!(!a.gapless.inflight);
+            assert_eq!(a.gapless.refused, Some(1), "the refused song is not tried again");
+            assert!(a.gapless.loaded.is_none());
+            a.gapless_tick(195_000, 200_000, cx);
+            assert!(!a.gapless.inflight, "no second try");
+            // A new song starts the state over.
+            a.play_gen += 1;
+            a.gapless_tick(10_000, 200_000, cx);
+            assert_eq!(a.gapless.refused, None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_video_or_a_station_in_the_queue_is_not_preloaded(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            let mut q = queue(2);
+            q[1].kind = "music-videos".into();
+            a.queue = q;
+            a.queue_pos = 0;
+            a.gapless_tick(190_000, 200_000, cx);
+            assert!(!a.gapless.inflight);
+        });
     }
 }
