@@ -1,9 +1,11 @@
 //! Launch at login: an XDG autostart entry on Linux, the current user's `Run` key on Windows. Both start this binary and
 //! are removed again when the setting is turned off.
 
+#[cfg(any(not(windows), test))]
 use std::path::PathBuf;
 
 /// The Linux autostart file.
+#[cfg(any(not(windows), test))]
 pub fn desktop_entry() -> PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -13,6 +15,7 @@ pub fn desktop_entry() -> PathBuf {
 }
 
 /// The text of the Linux autostart file for `exe`.
+#[cfg(any(not(windows), test))]
 pub fn desktop_text(exe: &std::path::Path) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Adam\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
