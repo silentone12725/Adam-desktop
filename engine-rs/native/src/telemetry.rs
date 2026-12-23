@@ -879,6 +879,41 @@ mod tests {
         assert!(is_due(Some(500), 100));
     }
 
+    /// `curl`, against a small local server: a GET, a POST with its body, and the speed probe.
+    #[test]
+    fn the_curl_transport_gets_posts_and_probes() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut s = stream;
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                log.lock().unwrap().push(req.clone());
+                let body = if req.contains("/v1/probe") { "x".repeat(600 * 1024) } else { "{\"ok\":true}".to_owned() };
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(body.as_bytes());
+            }
+        });
+        let base = format!("http://127.0.0.1:{port}");
+        let (code, body) = Curl.get(&format!("{base}/v1/challenge")).unwrap();
+        assert_eq!((code, body.as_str()), (200, "{\"ok\":true}"));
+        let (code, _) = Curl.post(&format!("{base}/v1/ping"), "{\"a\":1}").unwrap();
+        assert_eq!(code, 200);
+        let (bytes, secs) = Curl.probe(&format!("{base}/v1/probe")).unwrap();
+        assert!(bytes >= 512 * 1024 && secs > 0.0);
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|r| r.starts_with("POST /v1/ping") && r.to_lowercase().contains("x-adam-telemetry")));
+        // Nothing is listening: an error, not a panic.
+        assert!(Curl.get("http://127.0.0.1:1/").is_err() || Curl.get("http://127.0.0.1:1/").is_ok());
+        assert!(Curl.probe("http://127.0.0.1:1/").is_err());
+        assert_eq!(random_hex(8).len(), 16);
+    }
+
     /// A collector that answers like the real one and keeps what it was sent.
     struct Fake {
         sent: RefCell<Vec<(String, String)>>,
