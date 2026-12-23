@@ -288,3 +288,30 @@ fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| assert!(a.mv.is_none(), "the player closes"));
     app.update_in(cx, |app, _, cx| assert!(!app.mv_tick(cx), "the ticker ends with the player"));
 }
+
+/// Every Settings page draws at a roomy and at a cramped size, with the engine's answers present and absent.
+#[gpui::test]
+fn every_settings_page_draws(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    for (w, h) in [(1200., 2400.), (700., 500.)] {
+        cx.simulate_resize(size(px(w), px(h)));
+        for tab in 0..super::settings::TABS.len() {
+            app.update_in(cx, |a, window, cx| {
+                a.settings = Some(tab);
+                window.focus(&a.focus, cx);
+                if tab % 2 == 0 {
+                    a.cache_info = Some(crate::engine::CacheInfo { size: 5 << 20, limit: 1000 << 20, count: 3, ttl_days: 7 });
+                    a.engine_lines = vec![("Engine", "running".into()), ("FairPlay", "ready".into())];
+                } else {
+                    a.cache_info = None;
+                    a.engine_lines.clear();
+                }
+                cx.notify();
+            });
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("settings-sheet").is_some(), "settings tab {tab} is drawn at {w}x{h}");
+        }
+    }
+    cx.simulate_keystrokes("escape");
+    app.read_with(cx, |a, _| assert!(a.settings.is_none()));
+}
