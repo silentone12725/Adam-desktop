@@ -1135,3 +1135,22 @@ mod partial {
         assert!(!c.dir().join("a-alac.m4a.tmp.resume").exists());
     }
 }
+
+/// A reader in the middle of the file must not move where the writer appends (on Windows a positional read moves the
+/// shared handle's cursor, which once made cached songs hold fragments in the wrong places).
+#[test]
+fn a_read_in_the_middle_does_not_move_the_writer() {
+    let (_d, c) = new_cache();
+    let sw = c.begin_streaming_put("a", "q").unwrap().unwrap();
+    let mut r = sw.new_reader();
+    sw.write(b"0123456789").unwrap();
+    r.seek(SeekFrom::Start(3)).unwrap();
+    let mut b = [0u8; 2];
+    std::io::Read::read_exact(&mut r, &mut b).unwrap();
+    assert_eq!(&b, b"34");
+    sw.write(b"abcdef").unwrap();
+    sw.commit().unwrap();
+    let mut got = Vec::new();
+    std::io::Read::read_to_end(&mut c.get("a", "q").expect("committed"), &mut got).unwrap();
+    assert_eq!(got, b"0123456789abcdef");
+}
