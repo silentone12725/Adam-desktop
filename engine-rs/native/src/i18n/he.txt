@@ -209,3 +209,9 @@
 208|פלט האודיו לא הצליח להשמיע זאת
 209|לא ניתן להתחבר ל-Apple Music. בדוק את החיבור
 210|לא ניתן להשמיע. נסה שוב
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

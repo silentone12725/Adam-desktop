@@ -8,6 +8,7 @@ mod banner;
 mod engine;
 mod i18n;
 mod icons;
+mod library_sync;
 mod load;
 mod mpris;
 mod mv;

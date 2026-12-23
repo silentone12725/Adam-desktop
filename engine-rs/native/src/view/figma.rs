@@ -4309,6 +4309,40 @@ impl App {
             .flex()
             .flex_col();
         if self.panel == 1 {
+            if crate::prefs::get_bool("history", true) {
+                let recent: Vec<Item> = super::history::recent().into_iter().filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id)).take(6).collect();
+                if !recent.is_empty() {
+                    body = body.child(
+                        div()
+                            .pt(px(4.))
+                            .pb(px(2.))
+                            .px(px(10.))
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(white(0.45))
+                            .child(crate::i18n::tr("Recently played").to_uppercase()),
+                    );
+                }
+                for (i, it) in recent.into_iter().enumerate() {
+                    let it2 = it.clone();
+                    body = body.child(
+                        div()
+                            .id(("history", i))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .px(px(10.))
+                            .py(px(7.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .opacity(0.7)
+                            .hover(|s| s.bg(tok(FILL_HOVER)))
+                            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(tok(LABEL)).truncate().child(it.name.clone()))
+                            .child(div().text_size(px(11.)).text_color(white(0.5)).truncate().child(it.subtitle.clone().unwrap_or_default()))
+                            .on_click(cx.listener(move |app, _, _, cx| app.start_track(&it2, cx))),
+                    );
+                }
+            }
             let upcoming: Vec<(usize, Item)> = self
                 .queue
                 .iter()

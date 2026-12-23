@@ -209,3 +209,9 @@
 208|Аудиовыход не смог воспроизвести это
 209|Не удаётся подключиться к Apple Music. Проверьте соединение
 210|Не удалось воспроизвести. Повторите попытку
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

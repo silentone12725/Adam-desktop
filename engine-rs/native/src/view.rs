@@ -14,6 +14,7 @@ use gpui::{
 };
 
 mod figma;
+mod history;
 mod mv;
 mod resume;
 mod settings;
@@ -220,6 +221,9 @@ pub struct App {
     cache_info: Option<crate::engine::CacheInfo>,
     /// The music-video cache, as the Settings rows show it.
     mv_cache: Option<crate::engine::MvCache>,
+    /// The engine's library store, as the Settings rows show it, and whether a sync is running.
+    library: Option<crate::engine::LibraryStatus>,
+    library_busy: bool,
     /// After Resume on launch: the restored song and where to seek once its first Play opens it.
     pending_seek: Option<(String, i64)>,
 }
@@ -467,6 +471,8 @@ impl App {
             social: None,
             cache_info: None,
             mv_cache: None,
+            library: None,
+            library_busy: false,
             pending_seek: None,
         }
     }
@@ -482,6 +488,7 @@ impl App {
         })
         .detach();
         app.refresh_account(cx);
+        app.start_library_sync(false, cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -1511,6 +1518,9 @@ impl App {
     }
 
     fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
+        if crate::prefs::get_bool("history", true) {
+            history::record(item);
+        }
         self.play_gen += 1;
         let gen_id = self.play_gen;
         self.lyrics.clear();

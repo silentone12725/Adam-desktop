@@ -209,3 +209,9 @@
 208|La sortida d'àudio no ha pogut reproduir això
 209|No es pot connectar amb Apple Music. Comprova la connexió
 210|No s'ha pogut reproduir. Torna-ho a provar
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played
