@@ -2243,6 +2243,7 @@ impl App {
             .child(
                 div()
                     .id("transport-shuffle")
+                    .debug_selector(|| "transport-shuffle".into())
                     .cursor_pointer()
                     .child(icon("shuffle", 15., if shuffle_on { accent } else { tok(LABEL) }))
                     .on_click(cx.listener(|app, _, _, cx| {
@@ -2253,6 +2254,7 @@ impl App {
             .child(
                 div()
                     .id("transport-prev")
+                    .debug_selector(|| "transport-prev".into())
                     .cursor_pointer()
                     .child(btn("prev", 16.))
                     .on_click(cx.listener(|app, _, _, cx| app.previous(cx))),
@@ -2267,6 +2269,7 @@ impl App {
             .child(
                 div()
                     .id("transport-next")
+                    .debug_selector(|| "transport-next".into())
                     .cursor_pointer()
                     .child(btn("next", 16.))
                     .on_click(cx.listener(|app, _, _, cx| app.skip(1, cx))),
@@ -2274,6 +2277,7 @@ impl App {
             .child(
                 div()
                     .id("transport-repeat")
+                    .debug_selector(|| "transport-repeat".into())
                     .cursor_pointer()
                     .relative()
                     .child(icon("repeat", 15., if repeat_mode > 0 { accent } else { tok(LABEL) }))
