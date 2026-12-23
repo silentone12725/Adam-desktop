@@ -2528,8 +2528,16 @@ fn opens(item: &Item) -> Option<Source> {
                 Some(Source::Playlist(id, item.name.clone()))
             } else if url.contains("/album/") && id.bytes().all(|b| b.is_ascii_digit()) {
                 Some(Source::Album(id))
+            } else if url.contains("/station/") && id.starts_with("ra.") {
+                Some(Source::Station(id, item.name.clone()))
+            } else if url.contains("/artist/") && id.bytes().all(|b| b.is_ascii_digit()) {
+                Some(Source::Artist(id))
+            } else if url.contains("/music-video/") && id.bytes().all(|b| b.is_ascii_digit()) {
+                Some(Source::MusicVideo(id, item.name.clone()))
             } else {
-                None
+                // A feature with no page of its own here (a DJ mix, a curator's room): what its name finds is the
+                // closest thing to open, as for the cards above, rather than a card that does nothing.
+                Some(Source::Search(item.name.clone()))
             }
         }
         _ => None,
