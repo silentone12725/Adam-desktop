@@ -222,7 +222,6 @@ fn video_info() -> crate::mv::MvInfo {
         year: "2024".into(),
         isrc: "XX1234567890".into(),
         duration_ms: 200_000,
-        preview: None,
     }
 }
 
@@ -243,20 +242,19 @@ fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("mv-card").is_some(), "the page draws the video card");
     assert!(cx.debug_bounds("mv-layer").is_none(), "the player is closed");
 
-    app.update_in(cx, |app, _, cx| app.open_mv(video_info(), None, cx));
+    // Without a video engine (as in tests) the player closes at once: there is no preview clip to play instead.
+    app.update_in(cx, |app, _, cx| app.open_mv(video_info(), cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.mv.is_none(), "no video to play: the player closes"));
+    // A player the engine is about to start covers the window.
+    app.update_in(cx, |app, _, cx| {
+        app.mv = Some(super::mv::tests::waiting(video_info(), 200_000, true));
+        cx.notify();
+    });
     cx.run_until_parked();
     let layer = cx.debug_bounds("mv-layer").expect("the player covers the window");
     let win = cx.update(|w, _| w.viewport_size());
     assert_eq!((layer.size.width, layer.size.height), (win.width, win.height));
-
-    // A click on the picture pauses it (and again resumes), the playing flag follows.
-    let playing = |app: &gpui::Entity<App>, cx: &mut VisualTestContext| app.read_with(cx, |a, _| a.mv.as_ref().map(|m| m.playing));
-    assert_eq!(playing(&app, cx), Some(true));
-    let pic = cx.debug_bounds("mv-pic").expect("the picture");
-    cx.simulate_click(pic.center(), Default::default());
-    assert_eq!(playing(&app, cx), Some(false), "a click pauses");
-    cx.simulate_click(pic.center(), Default::default());
-    assert_eq!(playing(&app, cx), Some(true), "and a second click plays");
 
     // Dragging along the scrubber and the volume moves the position and the level.
     app.update_in(cx, |app, _, cx| {
@@ -266,7 +264,7 @@ fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {
         m.drag = Some(super::mv::Drag::Scrub);
         app.mv_pointer((left + 65. + (w - 135.) / 2.) * crate::theme::scale(), cx);
         let pos = app.mv.as_ref().unwrap().pos();
-        assert!((pos - 15_000).abs() < 400, "halfway along the track is half of the 30 s preview, got {pos}");
+        assert!((pos - 100_000).abs() < 400, "halfway along the track is half of the video, got {pos}");
         app.mv.as_mut().unwrap().drag = Some(super::mv::Drag::Volume);
         app.mv_pointer((left + 30. + 30.) * crate::theme::scale(), cx);
         assert_eq!(app.volume, 50);

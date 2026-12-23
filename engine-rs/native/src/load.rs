@@ -1222,20 +1222,6 @@ pub fn lyrics(id: &str) -> Vec<LyricLine> {
     Vec::new()
 }
 
-/// The catalog song with this ISRC: the sound of a music video, which the engine plays like any song.
-pub fn song_for_isrc(isrc: &str) -> Option<String> {
-    if isrc.is_empty() || !isrc.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return None;
-    }
-    let (dev, user) = tokens()?;
-    let path = format!("/v1/catalog/{}/songs", storefront());
-    let body = api()
-        .get_raw(&Context::background(), &path, &[("filter[isrc]", isrc)], &dev, &user)
-        .ok()?;
-    let v: Value = serde_json::from_slice(&body).ok()?;
-    v["data"][0]["id"].as_str().map(str::to_owned)
-}
-
 /// "1:02.500", "12.5" or "1:02:03.0" in ms.
 fn ttml_time(t: &str) -> Option<i64> {
     let mut secs = 0.0_f64;
@@ -2002,7 +1988,7 @@ pub(crate) mod net_tests {
         assert!(!signed_in());
         assert!(playlists().is_empty());
         assert!(tokens().is_none() && fetch_account_name().is_none() && live_station("ra.live").is_none());
-        assert!(lyrics("1").is_empty() && song_for_isrc("US1").is_none() && !set_loved("1", true));
+        assert!(lyrics("1").is_empty() && !set_loved("1", true));
         assert!(station_more("ra.1").is_err() && amp_get("/v1/x").is_err());
     }
 
@@ -2026,9 +2012,6 @@ pub(crate) mod net_tests {
         assert_eq!(fetch_account_name().as_deref(), Some("Daksh"));
         assert_eq!(live_station("ra.live").as_deref(), Some("abc"));
         assert_eq!(live_station("ra.1"), None, "a station that is not live has no hash");
-        assert_eq!(song_for_isrc("US1").as_deref(), Some("999"));
-        assert_eq!(song_for_isrc("bad isrc!"), None);
-        assert_eq!(song_for_isrc(""), None);
         let l = lyrics("123");
         assert_eq!(l.len(), 1, "the plain lyrics are used when there are no syllables");
         assert!(set_loved("i.1", true) && set_loved("123", false));
