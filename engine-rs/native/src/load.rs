@@ -357,36 +357,47 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         }
     };
     let page = match source {
-        Source::Home => pages::recommendations_page(
-            "home",
-            "Home",
-            &get(
-                "/v1/me/recommendations",
-                &[
-                    ("name", "listen-now"),
-                    ("platform", "web"),
-                    ("format[resources]", "map"),
-                    ("timezone", "+00:00"),
-                    (
-                        "types",
-                        "albums,artists,library-albums,library-playlists,music-videos,playlists,songs,stations",
-                    ),
-                    ("l", lang()),
-                    ("limit", "30"),
-                    ("with", "library"),
-                    ("include[personal-recommendation]", "primary-content"),
-                    ("include[albums]", "artists"),
-                    ("include[library-playlists]", "catalog"),
-                    ("include[stations]", "radio-show"),
-                    (
-                        "extend",
-                        "plainEditorialNotes,plainEditorialCard,editorialVideo,editorialArtwork",
-                    ),
-                    ("displayFilter[kind]", HOME_KINDS),
-                ],
-                true,
-            )?,
-        ),
+        Source::Home => {
+            let tz = timezone_hours();
+            pages::recommendations_page(
+                "home",
+                "Home",
+                &get(
+                    "/v1/me/recommendations",
+                    &[
+                        ("name", "listen-now"),
+                        ("platform", "web"),
+                        ("format[resources]", "map"),
+                        ("timezone", &tz),
+                        ("l", lang()),
+                        ("limit", "30"),
+                        // As the Android app asks (`RecommendationHelper`): no `types` filter, so every kind of shelf Apple
+                        // has for this listener comes back, and the personal, social and generated sources are named.
+                        ("with", "library,friendsMix,social,generativePlaylist"),
+                        ("relate[editorial-items]", "contents"),
+                        ("relate[albums]", "artists"),
+                        ("relate[playlists]", "curator"),
+                        ("include[personal-recommendation]", "primary-content"),
+                        ("extend[personal-recommendation]", "canonicalKind"),
+                        ("include[albums]", "artists"),
+                        ("include[library-playlists]", "catalog"),
+                        ("include[stations]", "radio-show"),
+                        ("include[concerts]", "venues,artists"),
+                        ("extend[concerts]", "tickets,eventDataProviders"),
+                        ("extend[playlists]", "artistNames"),
+                        ("sparse", "library-playlists,library-albums"),
+                        ("omit[resource]", "autos"),
+                        ("displayFilter[card]", "musicSuperHero"),
+                        (
+                            "extend",
+                            "plainEditorialNotes,plainEditorialCard,editorialVideo,editorialArtwork",
+                        ),
+                        ("displayFilter[kind]", HOME_KINDS),
+                    ],
+                    true,
+                )?,
+            )
+        }
         Source::New => pages::browse_page(
             "New",
             &get(
@@ -862,7 +873,30 @@ fn prune_caches() {
     });
 }
 
-const HOME_KINDS: &str = "MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
+/// The listener's offset from UTC in whole hours with a sign, as the Android app sends it (`+5`, `-8`, `+0`).
+fn timezone_hours() -> String {
+    let off = std::process::Command::new("date")
+        .arg("+%z")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_owned());
+    parse_offset_hours(off.as_deref().unwrap_or(""))
+}
+
+fn parse_offset_hours(z: &str) -> String {
+    let (sign, digits) = match z.as_bytes().first() {
+        Some(b'+') => ('+', &z[1..]),
+        Some(b'-') => ('-', &z[1..]),
+        _ => return "+0".into(),
+    };
+    match digits.get(..2).and_then(|h| h.parse::<u32>().ok()) {
+        Some(h) => format!("{sign}{h}"),
+        None => "+0".into(),
+    }
+}
+
+const HOME_KINDS: &str = "MusicUpsellShelf,MusicSocialCardShelf,MusicConcertsEmptyShelf,MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
 
 fn cache_dir() -> PathBuf {
     // Tests keep their pictures and pages in a folder of their own, never in the listener's cache.
@@ -2055,5 +2089,18 @@ pub(crate) mod net_tests {
         let f = art_file("https://is1.example/{w}x{h}.jpg").unwrap();
         assert!(f.exists());
         assert!(art_file("https://is1.example/{w}x{h}.jpg").is_some());
+    }
+}
+
+#[cfg(test)]
+mod timezone_tests {
+    use super::parse_offset_hours;
+
+    #[test]
+    fn the_offset_is_whole_hours_with_a_sign() {
+        assert_eq!(parse_offset_hours("+0530"), "+5");
+        assert_eq!(parse_offset_hours("-0800"), "-8");
+        assert_eq!(parse_offset_hours("+0000"), "+0");
+        assert_eq!(parse_offset_hours(""), "+0");
     }
 }
