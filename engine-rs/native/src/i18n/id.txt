@@ -209,3 +209,9 @@
 208|Output audio tidak dapat memutar ini
 209|Tidak dapat terhubung ke Apple Music. Periksa koneksi Anda
 210|Tidak dapat memutar. Coba lagi
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

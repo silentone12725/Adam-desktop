@@ -410,6 +410,35 @@ pub struct CacheInfo {
     pub ttl_days: i64,
 }
 
+/// What the engine's library store holds: songs, albums, playlists, when it last synced, and whether it wants a sync.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LibraryStatus {
+    pub songs: i64,
+    pub albums: i64,
+    pub playlists: i64,
+    pub synced_at: String,
+    pub needs_sync: bool,
+}
+
+pub fn library_status() -> Option<LibraryStatus> {
+    let v: Value = serde_json::from_str(&call("GET", "/api/v1/library/status", None).ok()?).ok()?;
+    Some(LibraryStatus {
+        songs: v["songs"].as_i64()?,
+        albums: v["albums"].as_i64()?,
+        playlists: v["playlists"].as_i64()?,
+        synced_at: v["syncedAt"].as_str().unwrap_or_default().to_owned(),
+        needs_sync: v["needsSync"].as_bool().unwrap_or(true),
+    })
+}
+
+/// Hands the engine the signed-in tokens (its library fetches use them), then the synced library.
+pub fn library_ingest(dev: &str, user: &str, payload: &Value) -> Result<()> {
+    ensure()?;
+    call("POST", "/api/v1/library/token", Some(&json!({ "musicUserToken": user, "developerToken": dev })))?;
+    call("POST", "/api/v1/library/ingest", Some(payload))?;
+    Ok(())
+}
+
 pub fn cache_info() -> Option<CacheInfo> {
     let v: Value = serde_json::from_str(&call("GET", "/api/v1/cache/stats", None).ok()?).ok()?;
     let p = &v["persistent"];

@@ -209,3 +209,9 @@ Nothing to play here
 The audio output could not play this
 Can't reach Apple Music. Check your connection
 Couldn't play this. Try again
+Library cache
+Songs, albums and playlists kept on this computer
+Syncing…
+Couldn't sync the library. Try again
+Library synced
+Recently played

@@ -209,3 +209,9 @@
 208|Zvukový výstup to nedokázal prehrať
 209|Apple Music nie je dostupná. Skontrolujte pripojenie
 210|Nedá sa prehrať. Skúste to znova
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

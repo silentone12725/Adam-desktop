@@ -209,3 +209,9 @@
 208|Η έξοδος ήχου δεν μπόρεσε να το αναπαράγει
 209|Δεν είναι δυνατή η σύνδεση στο Apple Music. Ελέγξτε τη σύνδεσή σας
 210|Δεν ήταν δυνατή η αναπαραγωγή. Δοκιμάστε ξανά
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played
