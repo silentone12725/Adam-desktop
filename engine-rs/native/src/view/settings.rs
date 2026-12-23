@@ -29,7 +29,7 @@ fn wired(row: &Row) -> bool {
     match row {
         Toggle(id, ..) => matches!(
                 *id,
-                "login" | "reduce_motion" | "hide_radio" | "discord" | "minimised" | "tray" | "links" | "telemetry" | "miniart"
+                "login" | "reduce_motion" | "hide_radio" | "discord" | "minimised" | "tray" | "links" | "telemetry" | "telemetry_full" | "miniart"
             ),
         Value(label, _) => *label == "Interface scale",
         Info(..) | Live(_) => true,
@@ -276,7 +276,15 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             ("Identity", &[Value("Device model", "Pixel 7")]),
             (
                 "Privacy",
-                &[Toggle("telemetry", "Share anonymous usage statistics", "", false)],
+                &[
+                    Toggle("telemetry", "Share anonymous usage statistics", "", false),
+                    Toggle(
+                        "telemetry_full",
+                        "Standard level",
+                        "Also send a per-user id, the interface language, how Adam was installed and a download-speed range",
+                        false,
+                    ),
+                ],
             ),
             (
                 "Backup",
@@ -326,6 +334,7 @@ fn toggle_on(app: &App, id: &str, default: bool) -> bool {
             crate::prefs::get_bool(id, default)
         }
         "telemetry" => crate::telemetry::enabled(),
+        "telemetry_full" => crate::telemetry::level() == Some(crate::telemetry::Level::Standard),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
 }
@@ -839,6 +848,7 @@ impl App {
             }
             "links" => self.set_apple_links(!crate::prefs::get_bool("links", false), cx),
             "telemetry" => self.set_telemetry(!crate::telemetry::enabled(), cx),
+            "telemetry_full" => self.set_telemetry_standard(crate::telemetry::level() != Some(crate::telemetry::Level::Standard), cx),
             "reduce_motion" | "hide_radio" | "atmos" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
