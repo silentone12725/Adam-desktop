@@ -48,7 +48,7 @@ pub(super) fn item(kind: &str, n: usize) -> Item {
     }
 }
 
-fn section(id: &str, kind: SectionKind, title: &str, items: Vec<Item>) -> Section {
+pub(super) fn section(id: &str, kind: SectionKind, title: &str, items: Vec<Item>) -> Section {
     Section {
         id: id.into(),
         kind,
@@ -63,7 +63,7 @@ fn section(id: &str, kind: SectionKind, title: &str, items: Vec<Item>) -> Sectio
 }
 
 /// A page with one section of every layout, each holding items of the kinds that belong there.
-fn page_of(title: &str, head: Option<Item>) -> Page {
+pub(super) fn page_of(title: &str, head: Option<Item>) -> Page {
     let kinds = ["albums", "playlists", "artists", "stations", "music-videos", "curators", "songs"];
     let many = |k: &str| (0..8).map(|n| item(k, n)).collect::<Vec<_>>();
     let mut sections = Vec::new();
@@ -88,7 +88,7 @@ fn page_of(title: &str, head: Option<Item>) -> Page {
     }
 }
 
-fn ready(app: &mut App, source: Source, page: Page, cx: &mut gpui::Context<App>) {
+pub(super) fn ready(app: &mut App, source: Source, page: Page, cx: &mut gpui::Context<App>) {
     app.source = source;
     app.state = State::Ready(Arc::new(Loaded {
         page,

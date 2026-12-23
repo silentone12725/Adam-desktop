@@ -149,3 +149,64 @@ impl AssetSource for Assets {
         Ok(Vec::new())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names_in(text: &str, prefix: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(i) = rest.find(prefix) {
+            rest = &rest[i + prefix.len()..];
+            if let Some(end) = rest.find('"') {
+                let n = &rest[..end];
+                if !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+                    out.push(n.to_owned());
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_icon_the_shell_asks_for_exists_and_is_an_svg() {
+        let mut asked: Vec<String> = Vec::new();
+        for src in [
+            include_str!("view.rs"),
+            include_str!("view/figma.rs"),
+            include_str!("view/mini.rs"),
+            include_str!("view/mv.rs"),
+            include_str!("view/downloads.rs"),
+            include_str!("view/settings.rs"),
+            include_str!("view/shell.rs"),
+            include_str!("view/signin.rs"),
+        ] {
+            asked.extend(names_in(src, "icon(\""));
+            asked.extend(names_in(src, "download_icon(\""));
+        }
+        assert!(asked.len() > 20, "found the icon names ({})", asked.len());
+        for n in asked.iter().chain(["logo".to_owned(), "lossless".to_owned()].iter()) {
+            let bytes = Assets
+                .load(&format!("icons/{n}.svg"))
+                .unwrap()
+                .unwrap_or_else(|| panic!("icon {n} is missing"));
+            assert!(std::str::from_utf8(&bytes).unwrap().starts_with("<svg"), "{n}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_icon_and_a_foreign_path_load_nothing() {
+        assert!(Assets.load("icons/nope.svg").unwrap().is_none());
+        assert!(Assets.load("other/play.svg").unwrap().is_none());
+        assert!(Assets.load("icons/play.png").unwrap().is_none());
+        assert!(Assets.list("icons").unwrap().is_empty());
+    }
+
+    #[test]
+    fn all_the_declared_icons_load() {
+        for n in names_in(include_str!("icons.rs"), "        \"") {
+            let _ = Assets.load(&format!("icons/{n}.svg")).unwrap();
+        }
+    }
+}
