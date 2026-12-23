@@ -2,6 +2,62 @@
 
 Unreleased changes, one entry per nightly build, newest first. Each entry is also posted on its own in the nightly channel on Discord, separate from the download announcement. Add the new entry at the top before publishing a nightly.
 
+# Nightly: unreleased changes (2026-12-23, Rust engine)
+
+The native client (`adam-native`) with the in-process Rust engine, Linux and Windows. **No Electron and no Go engine in this build**: ALAC and AAC are decoded by the Rust players and played through ALSA (Linux) or WASAPI (Windows); there is no libvlc. DRM is on: `libdrm_client` and the Android runtime load when the engine first starts. Apple's FairPlay libraries cannot ship: run the included `fetch-fairplay-libs.sh` once (see `README.txt`); this build does not download them by itself. Packaged as a plain archive per platform, not an installer.
+
+### Windows sign-in: the TLS rewriter finding
+- **Finding:** signing in on Windows crashed right after the 2FA code (`read addr=0x28` in `libstoreservicescore.so`, a `mov rax, fs:0x28` canary load). The libhybris-win TLS rewriter patches every `fs:` load in Apple's Android libraries to read the guest TLS block, but its linear sweep loses sync in some functions and leaves a few raw (1 in storeservicescore, 2 in androidappmusic, 11 in medialibrarycore, 1 in libc); a raw load reads the Windows `fs` base, which is not the guest TLS. Only a fresh sign-in reaches that code.
+- **Fix:** a repair pass after the sweep rewrites the leftovers (storeservicescore 7185 patched, androidappmusic 3508, medialibrarycore 31938, libc 6, none raw; `ADAM_TLS_REWRITE_DEBUG=1` lists any left). The fixed `hybris-linker\q.so` is in this build, cross-built on Linux.
+- **Thread stacks:** the DRM layer commits a thread's stack pages before guest code runs (Android code opens 100 KB+ frames with no probes). It now stays above the thread's stack guarantee, so Rust threads no longer overflow on Windows.
+
+### Playback
+- ALAC lossless and AAC through the Rust engine, with a lossless badge and tooltip in the player bar; lossy audio uses the shared output (PipeWire, the default device, WASAPI shared) unless you name a device.
+- **A start-up gate:** when lossless, hi-res or Atmos is requested, playback waits (up to 90 seconds) while the DRM layer reports that it is starting. **It does not yet cover the first moments of launch**: in a test on Windows, the first song played right after the engine started still opened as AAC because the layer had not reported "starting" yet. Wait for the first lossless track until the log shows `FairPlay ready`, or press play again.
+- HE-AAC and other profiles decode through ffmpeg; Atmos plays on the direct player (binaural AAC or Cavern streaming WAV), with the Atmos setting saved; full music videos play natively (sound on the direct player, picture decoded in software); live radio stations play as the live broadcast, with a "Live" station page (Play/Pause follows the player, no empty track list) and the queue refilled with Apple's next songs.
+- Windows: system media transport controls (SMTC) show and control what is playing (play, pause, next, previous, seek, shuffle, repeat); WASAPI shared mode for lossy audio (lossless stays exclusive).
+- Player errors show a short message ("Can't reach Apple Music", "Couldn't play this", and so on) and never engine internals.
+
+### Interface
+- Inter, retuned to SF Pro's metrics, is bundled as the default face; SF Pro is used when installed or put in a `fonts` folder beside the app or in `~/.config/adam/fonts` (`ADAM_FONT=inter` forces Inter).
+- The account chip shows the name of your Apple Music profile (it reads "Account" until Apple answers); sheets such as Settings draw above the sidebar; Settings, Home, New, Radio, search suggestions, context menus and lyrics follow the web player; interface text in 32 languages; MPRIS on Linux, Discord Rich Presence, Last.fm and ListenBrainz.
+
+### Known limits and what is not verified
+- On Windows the DRM layer starts, FairPlay becomes ready and a lossless key is fetched; **audible lossless output has not been confirmed on real hardware**. The test VM's only audio device refuses exclusive mode, so `ADAM_WASAPI_SHARED=1` exists to send lossless through the system mixer for testing (not bit-perfect; do not use it for listening).
+- Live radio and Windows SMTC were run on the Windows VM; Windows media keys were not exercised.
+- Not code-signed. Windows needs `libdrm_client.dll`, `libhybris-core.dll`, `hybris-linker`, `android-stubs` and `ffmpeg` beside `adam-native.exe`, as packaged.
+
+---
+
+# Nightly: unreleased changes (2026-12-23, Go engine)
+
+Electron app with the Go engine, Linux and Windows. Changes since v1.6.0.
+
+### Windows sign-in: the TLS rewriter finding
+- **Finding:** signing in on Windows crashed the engine right after the 2FA code was accepted (`read addr=0x28` in `libstoreservicescore.so`, a `mov rax, fs:0x28` stack-canary load in `AccountFlagsResponse::getErrorCode`). The cause is in the libhybris-win TLS rewriter, which patches every `fs:` load in Apple's Android libraries so it reads the guest TLS block instead of the Windows thread block. Its linear sweep loses sync inside some functions and leaves a few loads raw (1 in storeservicescore, 2 in androidappmusic, 11 in medialibrarycore, 1 in libc), and a raw load reads the Windows `fs` base, which is not the guest TLS. Only a fresh sign-in reaches the account-creation code, which is why playback with an existing session never showed it.
+- **Fix:** a repair pass after the sweep rewrites the leftovers. With it the rewriter reports every load patched (storeservicescore 7185, androidappmusic 3508, medialibrarycore 31938, libc 6) and no raw ones; `ADAM_TLS_REWRITE_DEBUG=1` prints any that remain ("raw fs:[0x..] load left"). The fixed `hybris-linker\q.so` ships in this build and was cross-built on Linux.
+- **Thread stacks:** Android code opens frames of 100 KB and more without stack probes, so the DRM layer touches every stack page of a thread before guest code runs. It now stops above the thread's stack guarantee, so threads of a Rust host no longer overflow (found while testing the Rust engine on Windows).
+
+### Audio
+- **Atmos and AutoEQ:** the Atmos toggle with the Cavern licence popup and in-app install, the patched Cavern pipe server (it now streams), binaural rendering for every layout, per-output AutoEQ presets (Bluetooth or wired) with a master switch and fallback, a band editor and response graph, output detection on Windows (Core Audio), settings backup and restore, and an exact lossless EQ through FFmpeg. The saved EQ also applies to music-video audio.
+- **Lossless safety:** decrypted noise is refused and silent lossless playback is detected, instead of playing garbage or nothing. `alac-max` is a real cap, and the device library is asked for the hi-res playlist when the catalog master lacks the tier.
+- **Live radio:** live stations (Apple Music 1 and the rest) play through the engine's own radio route instead of Apple's web player: station assets, the rotating Widevine key per key line, output as ADTS AAC that libvlc opens at once.
+
+### Interface
+- Settings in tabbed pages with themed dropdowns, an EQ quick control and switch in the nav bar; light and dark appearance (default: match the system); a Dolby Atmos badge; sidebar glass; an artist page with a glass pane and one button style; theme presets list the built-ins first, then yours A to Z.
+- Lyrics: the now-playing badge redraws after the lyrics view reopens, the star keeps Apple's colours, and on Windows the close button sits below the drag strip.
+
+### Fixes
+- FairPlay library discovery works under Turkish locales (#21).
+- The engine no longer cuts idle event streams after 20 seconds.
+- Telemetry reports the integrated and discrete GPUs, the Windows edition, desktop and display server, and the window manager and blur path; the consent question is asked again (version 2). Still off until you answer.
+
+### Builds
+- Linux `.run` and the Windows installer both include the lossless/DRM runtime (cgo + `adamplay_backend`, libvlc). Windows engine cross-compiled on Linux with llvm-mingw.
+- **Not verified:** lossless playback and a full sign-in with this build on a real account. The Windows installer is not code-signed (SmartScreen: More info, Run anyway).
+
+---
+
 # Nightly: unreleased changes (2026-12-02)
 
 ### Device identity
