@@ -209,3 +209,9 @@
 208|ऑडियो आउटपुट इसे चला नहीं सका
 209|Apple Music से कनेक्ट नहीं हो सका। अपना कनेक्शन जाँचें
 210|इसे चला नहीं सके। फिर से कोशिश करें
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

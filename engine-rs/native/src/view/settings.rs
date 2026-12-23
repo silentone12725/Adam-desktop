@@ -46,10 +46,12 @@ fn wired(row: &Row) -> bool {
                 | "resume"
                 | "upsell"
                 | "mvcache"
+                | "libsync"
+                | "history"
         ),
         Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label),
         Info(..) | Live(_) | Dl(_) => true,
-        Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
+        Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings" | "Sync library" | "Clear history"),
     }
 }
 
@@ -223,12 +225,16 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
         &[
             (
                 "Library",
-                &[Toggle(
-                    "libsync",
-                    "Local library cache",
-                    "Syncs your songs and playlists for instant queue-building",
-                    true,
-                )],
+                &[
+                    Toggle(
+                        "libsync",
+                        "Local library cache",
+                        "Syncs your songs and playlists for instant queue-building",
+                        true,
+                    ),
+                    Live("library"),
+                    Action("Sync library", "Sync now"),
+                ],
             ),
             (
                 "Downloads",
@@ -309,7 +315,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => crate::autostart::enabled(),
-        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" => {
+        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" | "libsync" | "history" => {
             crate::prefs::get_bool(id, default)
         }
         "telemetry" => crate::telemetry::enabled(),
@@ -570,6 +576,25 @@ impl App {
                                 .into_any_element(),
                         )
                     })),
+                    Live("library") => line(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(13.)).child(crate::i18n::tr("Library cache")))
+                            .child(sub(&crate::i18n::tr("Songs, albums and playlists kept on this computer"))),
+                        div()
+                            .text_size(px(13.))
+                            .text_color(white(0.6))
+                            .child(if self.library_busy {
+                                crate::i18n::tr("Syncing…")
+                            } else {
+                                match &self.library {
+                                    Some(l) => format!("{} · {} · {}", l.songs, l.albums, l.playlists),
+                                    None => crate::i18n::tr("Engine not running"),
+                                }
+                            })
+                            .into_any_element(),
+                    ),
                     Live("cache-used") => line(
                         div()
                             .flex()
@@ -860,6 +885,13 @@ impl App {
             "links" => self.set_apple_links(!crate::prefs::get_bool("links", false), cx),
             "telemetry" => self.set_telemetry(!crate::telemetry::enabled(), cx),
             "telemetry_full" => self.set_telemetry_standard(crate::telemetry::level() != Some(crate::telemetry::Level::Standard), cx),
+            "libsync" | "history" => {
+                let now = !crate::prefs::get_bool(id, true);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+                if id == "libsync" && now {
+                    self.start_library_sync(true, cx);
+                }
+            }
             "mvcache" => {
                 let on = !self.mv_cache.map_or(true, |m| m.enabled);
                 cx.spawn(async move |this, cx| {
@@ -906,15 +938,54 @@ impl App {
     }
 
     /// Reads what the live rows show (engine status, song cache) off the UI thread.
+    /// Syncs the library into the engine's store in the background, when "Local library cache" is on and the user is signed in.
+    /// A launch (`force` false) syncs only when the engine asks for it.
+    pub(super) fn start_library_sync(&mut self, force: bool, cx: &mut Context<Self>) {
+        if self.library_busy || !self.signed_in || !crate::prefs::get_bool("libsync", true) {
+            return;
+        }
+        self.library_busy = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    if !force && !crate::library_sync::due(crate::engine::library_status().as_ref()) {
+                        return None;
+                    }
+                    Some(crate::library_sync::sync())
+                })
+                .await;
+            let status = cx.background_executor().spawn(async { crate::engine::library_status() }).await;
+            let _ = this.update(cx, |app, cx| {
+                app.library_busy = false;
+                app.library = status;
+                match result {
+                    Some(Err(e)) => {
+                        log::warn!("library sync failed: {e}");
+                        if force {
+                            app.show_toast(crate::i18n::tr("Couldn't sync the library. Try again"), cx);
+                        }
+                    }
+                    Some(Ok(_)) if force => app.show_toast(crate::i18n::tr("Library synced"), cx),
+                    _ => {}
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (lines, cache, mv) = cx
+            let (lines, cache, mv, library) = cx
                 .background_executor()
                 .spawn(async {
                     (
                         crate::engine::status_lines(),
                         crate::engine::cache_info(),
                         crate::engine::mv_cache(),
+                        crate::engine::library_status(),
                     )
                 })
                 .await;
@@ -922,6 +993,7 @@ impl App {
                 app.engine_lines = lines;
                 app.cache_info = cache;
                 app.mv_cache = mv;
+                app.library = library;
                 cx.notify();
             });
         })
@@ -985,6 +1057,11 @@ impl App {
                 })
                 .detach();
             }
+            "Clear history" => {
+                super::history::clear();
+                self.show_toast(crate::i18n::tr("Cleared"), cx);
+            }
+            "Sync library" => self.start_library_sync(true, cx),
             "Reset all settings" => {
                 crate::prefs::clear();
                 super::resume::forget();

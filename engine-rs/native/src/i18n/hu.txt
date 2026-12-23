@@ -209,3 +209,9 @@
 208|A hangkimenet nem tudta lejátszani
 209|Az Apple Music nem érhető el. Ellenőrizd a kapcsolatot
 210|Nem sikerült lejátszani. Próbáld újra
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

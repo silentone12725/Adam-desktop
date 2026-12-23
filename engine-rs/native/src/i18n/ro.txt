@@ -209,3 +209,9 @@
 208|Ieșirea audio nu a putut reda acest conținut
 209|Nu se poate conecta la Apple Music. Verifică conexiunea
 210|Nu s-a putut reda. Încearcă din nou
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

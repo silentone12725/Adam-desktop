@@ -209,3 +209,9 @@
 208|เอาต์พุตเสียงเล่นสิ่งนี้ไม่ได้
 209|เชื่อมต่อ Apple Music ไม่ได้ ตรวจสอบการเชื่อมต่อของคุณ
 210|เล่นไม่ได้ ลองอีกครั้ง
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

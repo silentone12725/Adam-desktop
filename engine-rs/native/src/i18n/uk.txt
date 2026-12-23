@@ -209,3 +209,9 @@
 208|Аудіовихід не зміг це відтворити
 209|Не вдається підключитися до Apple Music. Перевірте з'єднання
 210|Не вдалося відтворити. Спробуйте ще раз
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played
