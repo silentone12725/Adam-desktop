@@ -224,6 +224,9 @@ pub fn stream_mv_segment_direct(ctx: &Context, url: &str, w: &mut dyn Write) -> 
         let copied = copy_tee(&mut *body, w, tee.then_some(&mut cache_buf));
         drop(body);
         if let Err(e) = copied {
+            if tee {
+                kick_mv_segment_background(&disk_key, &fetch_url, &range_hdr);
+            }
             return Err(wrap("stream body", e.into()));
         }
         if tee {
@@ -239,6 +242,8 @@ pub fn stream_mv_segment_direct(ctx: &Context, url: &str, w: &mut dyn Write) -> 
 struct Prefetched {
     body: Option<Box<dyn Read + Send>>,
     disk_key: String,
+    /// The segment's own url (with its range), so an interrupted copy can be finished in the background.
+    url: String,
     err: Option<anyhow::Error>,
     done: Option<Sender<()>>,
 }
@@ -248,6 +253,7 @@ impl Prefetched {
         Prefetched {
             body: None,
             disk_key: String::new(),
+            url: String::new(),
             err: Some(e),
             done: None,
         }
@@ -269,6 +275,7 @@ fn prefetch_worker(ctx: Context, sem: Arc<Sem>, idx: usize, url: String, tx: Syn
         let _ = tx.send(Prefetched {
             body: Some(Box::new(Cursor::new(c))),
             disk_key: String::new(),
+            url: String::new(),
             err: None,
             done: None,
         });
@@ -317,6 +324,7 @@ fn prefetch_worker(ctx: Context, sem: Arc<Sem>, idx: usize, url: String, tx: Syn
     let _ = tx.send(Prefetched {
         body: Some(resp.body),
         disk_key,
+        url,
         err: None,
         done: Some(done_tx),
     });
@@ -421,6 +429,11 @@ pub fn download_mv_segments_streaming(
         let n = match copied {
             Ok(n) => n,
             Err(e) => {
+                // The player moved on (a seek or a stop) mid-segment: let this one finish for the next open.
+                if tee && !r.url.is_empty() {
+                    let (fetch_url, range_hdr) = split_range(&r.url);
+                    kick_mv_segment_background(&r.disk_key, &fetch_url, &range_hdr);
+                }
                 canceller.cancel();
                 return Err(wrap(format!("segment {idx} stream"), e.into()));
             }
