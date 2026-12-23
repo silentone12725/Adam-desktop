@@ -37,13 +37,18 @@ pub(crate) struct MvState {
     /// The picture's left edge and width on screen (design px), for pointer maths.
     pub(super) rect: (f32, f32),
     /// The video plays through the engine (sound and picture); false until the engine has opened it.
-    full: bool,
+    pub(super) full: bool,
     /// The length of the video.
     pub(super) duration: i64,
     /// The newest picture from the engine, its position, and the pictures it replaced (dropped on the next draw).
     full_img: Option<std::sync::Arc<RenderImage>>,
     full_pts: i64,
     full_retired: Vec<std::sync::Arc<RenderImage>>,
+    /// The engine has played this video (its clock said playing at least once), and has now said it ended.
+    seen_playing: bool,
+    ended: bool,
+    /// The player's generation when the video opened: a different one later means a song has started since.
+    gen0: usize,
 }
 
 impl MvState {
@@ -81,6 +86,9 @@ impl App {
             full_img: None,
             full_pts: -1,
             full_retired: Vec::new(),
+            seen_playing: false,
+            ended: false,
+            gen0: self.play_gen,
         });
         cx.notify();
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
@@ -134,6 +142,13 @@ impl App {
                         if (c.pos_ms - mv.pos()).abs() > 400 || c.playing != mv.playing {
                             mv.base_ms = c.pos_ms.clamp(0, mv.duration);
                             mv.base_at = Instant::now();
+                        }
+                        if c.playing && !c.ended {
+                            mv.seen_playing = true;
+                        }
+                        // An `ended` clock left over from the song before does not count: the video has to have played.
+                        if c.ended && mv.seen_playing {
+                            mv.ended = true;
                         }
                         mv.playing = c.playing && !c.ended;
                     }
@@ -189,6 +204,10 @@ impl App {
     pub(super) fn mv_tick(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(mv) = self.mv.as_mut() else { return false };
         let pos = mv.pos();
+        if mv.full && (mv.ended || (mv.playing && pos >= mv.duration)) {
+            self.mv_finished(cx);
+            return false;
+        }
         if mv.playing && pos >= mv.duration {
             mv.playing = false;
             let end = mv.duration;
@@ -199,6 +218,43 @@ impl App {
             cx.notify();
         }
         true
+    }
+
+    /// The video played to its end. A song waiting in the queue plays next; with nothing after it the player closes and
+    /// the video stays in the player bar (stopped), as a song that ended would.
+    fn mv_finished(&mut self, cx: &mut Context<Self>) {
+        let Some(mv) = self.mv.as_ref() else { return };
+        let (info, gen0) = (mv.info.clone(), mv.gen0);
+        self.close_mv(cx);
+        // A song already started on its own (the player bar saw the engine finish first): leave it playing.
+        if self.play_gen != gen0 {
+            return;
+        }
+        let rand = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
+        let next = !self.queue.is_empty()
+            && super::pick_next(self.queue.len(), self.queue_pos, 1, self.shuffle, self.repeat == 1, rand).is_some();
+        if next {
+            self.skip(1, cx);
+            return;
+        }
+        // The bar's poll loop belongs to the song before the video; end it and show the video instead.
+        self.play_gen += 1;
+        self.now = Some(super::Now {
+            id: info.id,
+            name: info.name,
+            subtitle: info.artist,
+            art: None,
+            playing: false,
+            pos_ms: 0,
+            seeking: None,
+            pos_at: Instant::now(),
+            len_ms: info.duration_ms,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
     }
 
     fn mv_toggle(&mut self, cx: &mut Context<Self>) {
@@ -346,6 +402,7 @@ impl App {
         let track = |x: f32, y: f32, w: f32, f: f32, knob: f32, id: &'static str| {
             div()
                 .id(id)
+                .debug_selector(move || id.into())
                 .absolute()
                 .left(px(x))
                 .top(px(y))
@@ -431,6 +488,8 @@ impl App {
                 track(35., 0., w - 60. - 35. - 40., frac, 12., "mv-scrub").on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|app, e: &MouseDownEvent, _, cx| {
+                        // The click must not reach the picture underneath, where it would pause the video.
+                        cx.stop_propagation();
                         if let Some(m) = app.mv.as_mut() {
                             m.drag = Some(Drag::Scrub);
                         }
@@ -462,6 +521,7 @@ impl App {
                     .child(track(0., -0.5, 60., volume as f32 / 100., 8., "mv-vol").on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|app, e: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
                             if let Some(m) = app.mv.as_mut() {
                                 m.drag = Some(Drag::Volume);
                             }
@@ -490,15 +550,6 @@ impl App {
             .bottom(px(134.))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .h(px(22.))
-                    .text_size(px(17.))
-                    .line_height(px(22.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(white(0.8))
-                    .child("PREVIEW"),
-            )
             .child(
                 div()
                     .h(px(32.))
@@ -744,6 +795,9 @@ pub(super) mod tests {
             full_img: None,
             full_pts: -1,
             full_retired: Vec::new(),
+            seen_playing: false,
+            ended: false,
+            gen0: 0,
         }
     }
 
@@ -829,6 +883,8 @@ mod app_tests {
             let m = a.mv.as_mut().unwrap();
             m.rect = (100., 800.);
             m.drag = Some(Drag::Scrub);
+            // The clicks above sent seeks: a drag starts a quarter second after the last one.
+            m.scrub_sent = Instant::now() - Duration::from_secs(1);
             a.mv_pointer(500., cx);
             assert!(a.mv.as_ref().unwrap().scrub_pending.is_none(), "the first position of a drag is sent at once");
             a.mv_pointer(520., cx);
@@ -898,6 +954,69 @@ mod app_tests {
             a.close_mv(cx);
         });
         cx.run_until_parked();
+    }
+
+    fn a_finished_video(a: &mut crate::view::App) {
+        let mut m = super::tests::waiting(info(), 200_000, true);
+        m.full = true;
+        m.seen_playing = true;
+        m.ended = true;
+        m.gen0 = a.play_gen;
+        a.mv = Some(m);
+    }
+
+    fn song(id: &str) -> adam_ampapi::pages::Item {
+        adam_ampapi::pages::Item { id: id.into(), kind: "songs".into(), name: id.into(), ..Default::default() }
+    }
+
+    fn the_end_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(false, |_, p| crate::load::net_tests::rich("GET", p));
+        let (app, cx) = open(cx);
+        // Nothing queued: the player closes and the video stays in the player bar, stopped.
+        app.update_in(cx, |a, _, cx| {
+            a.queue.clear();
+            a_finished_video(a);
+            assert!(!a.mv_tick(cx), "the ticker ends");
+            assert!(a.mv.is_none(), "the player closes at the end");
+            let n = a.now.as_ref().expect("the video is in the player bar");
+            assert_eq!((n.id.as_str(), n.name.as_str(), n.subtitle.as_str()), ("mv1", "Video", "Ann"));
+            assert!(!n.playing && n.len_ms == 200_000 && !n.loading);
+        });
+        // A song after it: the queue goes on.
+        app.update_in(cx, |a, _, cx| {
+            a.queue = vec![song("1"), song("2")];
+            a.queue_pos = 0;
+            a.shuffle = false;
+            a.repeat = 0;
+            a_finished_video(a);
+            assert!(!a.mv_tick(cx));
+            assert!(a.mv.is_none());
+            assert_eq!(a.queue_pos, 1, "the next song of the queue starts");
+        });
+        // The same at the end of the queue: nothing follows, the video stays in the bar.
+        app.update_in(cx, |a, _, cx| {
+            a.queue_pos = 1;
+            a_finished_video(a);
+            assert!(!a.mv_tick(cx));
+            assert_eq!(a.queue_pos, 1);
+            assert_eq!(a.now.as_ref().map(|n| n.id.as_str()), Some("mv1"));
+        });
+        // An `ended` reading from the song before is not the end of a video that has not played yet.
+        app.update_in(cx, |a, _, cx| {
+            a_finished_video(a);
+            a.mv.as_mut().unwrap().seen_playing = false;
+            a.mv.as_mut().unwrap().ended = false;
+            assert!(a.mv_tick(cx));
+            assert!(a.mv.is_some());
+            a.close_mv(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_end_of_a_video_goes_on_to_the_queue_or_closes_into_the_player_bar(cx: &mut TestAppContext) {
+        the_end_body(cx);
     }
 
     #[gpui::test]
