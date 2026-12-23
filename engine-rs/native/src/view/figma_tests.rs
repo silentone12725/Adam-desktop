@@ -367,3 +367,51 @@ fn window_focus(a: &mut super::App, w: &mut gpui::Window, cx: &mut gpui::Context
 fn the_side_panel_lists_history_and_the_songs_filter_takes_typing(cx: &mut TestAppContext) {
     panel_body(cx);
 }
+
+fn menu_rows_body(cx: &mut TestAppContext) {
+    use crate::engine::fake;
+    use crate::load::nettest;
+    let _l = crate::prefs::test_lock();
+    let _n = nettest::start(true, |_, p| crate::load::net_tests::rich("GET", p));
+    let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1300.), px(1000.)));
+    app.update_in(cx, |a, _, cx| {
+        a.signed_in = true;
+        a.playlists = vec![("p.1".into(), "Mine".into())];
+        a.queue = (0..3).map(|n| item("songs", n)).collect();
+        ready(a, Source::Landing, page_of("Landing", None), cx);
+    });
+    for (kind, library) in [("songs", false), ("albums", false), ("library-songs", true), ("stations", false), ("playlists", false), ("artists", false)] {
+        for sub in [false, true] {
+            app.update_in(cx, |a, _, cx| {
+                a.menu = Some((point(px(300.), px(100.)), item(kind, 1)));
+                a.menu_sub = sub;
+                let _ = library;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            for n in 0..24usize {
+                let tag: &'static str = Box::leak(format!("menu-row-{n}").into_boxed_str());
+                // The menu closes on a click, so it is opened again for each row.
+                app.update_in(cx, |a, _, cx| {
+                    a.menu = Some((point(px(300.), px(100.)), item(kind, 1)));
+                    a.menu_sub = sub;
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                if let Some(b) = cx.debug_bounds(tag) {
+                    cx.simulate_mouse_move(b.center(), None, gpui::Modifiers::none());
+                    cx.run_until_parked();
+                    cx.simulate_click(b.center(), gpui::Modifiers::none());
+                    cx.run_until_parked();
+                }
+            }
+        }
+    }
+}
+
+#[gpui::test]
+fn every_row_of_the_context_menu_answers_hover_and_click(cx: &mut TestAppContext) {
+    menu_rows_body(cx);
+}
