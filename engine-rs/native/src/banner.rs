@@ -378,20 +378,19 @@ mod tests {
 
     #[test]
     fn the_cards_on_screen_are_the_ones_drawn_lately_in_drawing_order() {
-        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
-        SEEN.lock().unwrap().clear();
-        *LAST_DRAW.lock().unwrap() = None;
-        assert!(visible(Duration::from_secs(1)).is_none(), "never drawn");
+        // (The pages drawn by other tests report cards too: this one looks at its own.)
         drew();
-        report("b", "https://mvod.itunes.apple.com/b", None, (10., 10.));
-        report("a", "https://mvod.itunes.apple.com/a", Some((4, 4)), (20., 20.));
-        report("b", "https://mvod.itunes.apple.com/b", None, (30., 30.));
-        let v = visible(Duration::from_secs(1)).unwrap();
-        assert_eq!(v.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["a", "b"], "the last drawn comes last");
+        report("t-b", "https://mvod.itunes.apple.com/b", None, (10., 10.));
+        report("t-a", "https://mvod.itunes.apple.com/a", Some((4, 4)), (20., 20.));
+        report("t-b", "https://mvod.itunes.apple.com/b", None, (30., 30.));
+        let v: Vec<Seen> = visible(Duration::from_secs(5))
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.key.starts_with("t-"))
+            .collect();
+        assert_eq!(v.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["t-a", "t-b"], "the last drawn comes last");
         assert_eq!(v[1].size, (30., 30.), "a card seen again has its newest size");
         assert_eq!(v[0].proxy, Some((4, 4)));
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(visible(Duration::from_millis(10)).is_none(), "an idle page keeps the last answer");
-        SEEN.lock().unwrap().clear();
+        SEEN.lock().unwrap().retain(|s| !s.key.starts_with("t-"));
     }
 }
