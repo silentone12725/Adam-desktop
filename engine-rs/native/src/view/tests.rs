@@ -740,7 +740,7 @@ fn shuffle_repeat_and_skip_buttons_work(cx: &mut TestAppContext) {
     click_on(cx, "transport-shuffle");
     app.read_with(cx, |a, _| assert!(a.shuffle, "shuffle turns on"));
     let mut seen = vec![0usize];
-    for _ in 0..8 {
+    for _ in 0..5 {
         click_on(cx, "transport-next");
         app.read_with(cx, |a, _| {
             let last = *seen.last().unwrap();
@@ -748,6 +748,12 @@ fn shuffle_repeat_and_skip_buttons_work(cx: &mut TestAppContext) {
             seen.push(a.queue_pos);
         });
     }
+    // All six heard once: with repeat off that is the end.
+    let mut heard = seen.clone();
+    heard.sort_unstable();
+    assert_eq!(heard, [0, 1, 2, 3, 4, 5]);
+    click_on(cx, "transport-next");
+    app.read_with(cx, |a, _| assert_eq!(a.queue_pos, *seen.last().unwrap()));
     // Previous walks back through the songs just heard.
     app.update_in(cx, |a, _, _| a.now.as_mut().unwrap().pos_ms = 0);
     click_on(cx, "transport-prev");

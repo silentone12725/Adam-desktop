@@ -5,6 +5,7 @@ use adam_ampapi::pages::Item;
 use gpui::Context;
 use serde::{Deserialize, Serialize};
 
+use super::session::{List, Session};
 use super::{App, Now};
 
 /// The most songs kept in the saved queue (a window around the playing one), so a library-sized queue stays a small file.
@@ -21,6 +22,9 @@ pub struct Saved {
     pub shuffle: bool,
     pub repeat: u8,
     pub station: Option<String>,
+    /// The other lists of the session, and where the queue above sits among them.
+    pub lists: Vec<List>,
+    pub at: usize,
 }
 
 fn file() -> std::path::PathBuf {
@@ -44,6 +48,12 @@ fn file_real() -> std::path::PathBuf {
 impl Saved {
     /// Cuts a long queue to a window around the playing song, moving `pos` with it.
     pub fn windowed(mut self) -> Saved {
+        // The other lists share the same budget, the oldest going first.
+        while self.lists.iter().map(|l| l.songs.len()).sum::<usize>() > MAX_QUEUE && self.lists.len() > 1 {
+            let drop = if self.at > 0 { 0 } else { self.lists.len() - 1 };
+            self.lists.remove(drop);
+            self.at = self.at.saturating_sub(1);
+        }
         if self.queue.is_empty() {
             self.pos = 0;
             return self;
@@ -104,6 +114,8 @@ impl App {
                 shuffle: self.shuffle,
                 repeat: self.repeat,
                 station: self.station.clone(),
+                lists: self.session.lists.clone(),
+                at: self.session.at,
             }
             .windowed(),
         )
@@ -136,6 +148,7 @@ impl App {
         self.shuffle = s.shuffle;
         self.repeat = s.repeat;
         self.station = s.station;
+        self.session = Session { at: s.at.min(s.lists.len().saturating_sub(1)), lists: s.lists };
         self.now = Some(Now {
             id: item.id.clone(),
             name: item.name.clone(),
@@ -211,6 +224,7 @@ mod tests {
             shuffle: true,
             repeat: 1,
             station: Some("ra.1".into()),
+            ..Saved::default()
         };
         s.write_to(&f);
         assert_eq!(Saved::read_from(&f), Some(s));

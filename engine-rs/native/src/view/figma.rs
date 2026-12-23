@@ -3114,8 +3114,10 @@ impl App {
 /// A click on a song row plays it.
 fn play_on(el: Div, item: &Item, n: usize, cx: &mut Context<App>) -> Stateful<Div> {
     let item = item.clone();
+    let pointed = item.clone();
     el.id(("song-row", n))
         .cursor_pointer()
+        .on_hover(cx.listener(move |app, on: &bool, _, cx| app.hover_song(&pointed, *on, cx)))
         .on_click(cx.listener(move |app, _, _, cx| app.play_item(&item, cx)))
 }
 

@@ -298,21 +298,10 @@ impl App {
         if self.play_gen != gen0 {
             return;
         }
-        let rand = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.subsec_nanos() as usize);
-        let next = !self.queue.is_empty()
-            && super::pick_next(
-                self.queue.len(),
-                self.queue_pos,
-                1,
-                self.shuffle,
-                self.repeat == 1,
-                rand,
-            )
-            .is_some();
-        if next {
-            self.skip(1, cx);
+        // Repeat-one plays the video again when it is the queue's entry; else whatever follows.
+        let again = self.repeat == 2 && self.queue.get(self.queue_pos).and_then(super::queue_rules::video_of).is_some_and(|v| v.0 == info.id);
+        if again || self.has_next() {
+            self.on_ended(cx);
             return;
         }
         // The bar's poll loop belongs to the song before the video; end it and show the video instead.

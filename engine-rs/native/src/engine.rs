@@ -376,6 +376,7 @@ pub fn preload(
         .as_str()
         .ok_or_else(|| anyhow!("no session id"))?
         .to_owned();
+    taken(&id);
     call(
         "POST",
         "/api/v1/vlc/load",
@@ -386,6 +387,40 @@ pub fn preload(
     }
     set_spatial(&QUEUED_SPATIAL, session["spatialAudio"].as_str().unwrap_or_default());
     Ok(id)
+}
+
+/// Songs opened ahead because the pointer rested on them: the request and the session it got, oldest first.
+static HOVERED: std::sync::Mutex<Vec<(Value, String)>> = std::sync::Mutex::new(Vec::new());
+const MAX_HOVERED: usize = 4;
+
+/// Opens the session of a song without playing it, so that a click finds the lookup and the key done (the engine hands
+/// the same session to the same request). Four are kept; the oldest is released.
+pub fn prepare(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
+    ensure()?;
+    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), quality_prefs());
+    if HOVERED.lock().is_ok_and(|h| h.iter().any(|(b, _)| *b == body)) {
+        return Ok(());
+    }
+    let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
+    let id = session["sessionId"].as_str().ok_or_else(|| anyhow!("no session id"))?.to_owned();
+    let old = {
+        let mut h = HOVERED.lock().map_err(|_| anyhow!("hover state"))?;
+        h.push((body, id));
+        (h.len() > MAX_HOVERED).then(|| h.remove(0).1)
+    };
+    // One that is playing, or waiting to, is not released just because it was also pointed at.
+    let in_use = |id: &str| [&SESSION, &QUEUED].iter().any(|s| s.lock().is_ok_and(|s| *s == id));
+    if let Some(old) = old.filter(|o| !in_use(o) && o.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
+        let _ = call("DELETE", &format!("/api/v1/playback/{old}"), None);
+    }
+    Ok(())
+}
+
+/// The player took this session over: it is no longer the hover list's to release.
+fn taken(id: &str) {
+    if let Ok(mut h) = HOVERED.lock() {
+        h.retain(|(_, s)| s != id);
+    }
 }
 
 /// The session queued behind the one playing, until it starts.
@@ -456,6 +491,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     if let Ok(mut q) = QUEUED.lock() {
         q.clear();
     }
+    taken(&id);
     call(
         "POST",
         "/api/v1/vlc/load",
@@ -684,6 +720,8 @@ pub struct Clock {
     pub len_ms: i64,
     pub playing: bool,
     pub ended: bool,
+    /// The stream broke: it is over, but not because it finished.
+    pub failed: bool,
     /// The queued track (see [`preload`]) began: it is the one playing now.
     pub adopted: bool,
 }
@@ -716,7 +754,8 @@ fn parse_clock(body: &str) -> Option<Clock> {
         pos_ms: v["posMs"].as_i64().unwrap_or(0),
         len_ms: v["lengthMs"].as_i64().unwrap_or(0),
         playing: state == "playing" || state == "buffering" || state == "opening",
-        ended: state == "ended" || state == "stopped",
+        ended: state == "ended" || state == "stopped" || state == "error",
+        failed: state == "error",
     })
 }
 
@@ -1117,6 +1156,22 @@ mod answer_tests {
 #[cfg(test)]
 mod fake_engine_tests {
     use super::*;
+
+    #[test]
+    fn pointing_at_songs_opens_each_once_and_keeps_four() {
+        let n = std::sync::atomic::AtomicUsize::new(0);
+        let _e = fake::install(move |_, _, _| {
+            let n = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Some((200, format!(r#"{{"sessionId":"hover-{n}"}}"#)))
+        });
+        for song in ["1", "1", "2", "3", "4", "5"] {
+            prepare(song, "us", "d", "u").unwrap();
+        }
+        let seen = fake::SEEN.lock().unwrap();
+        assert_eq!(seen.iter().filter(|(m, ..)| m == "POST").count(), 5, "the same song is opened once");
+        let released: Vec<&str> = seen.iter().filter(|(m, ..)| m == "DELETE").map(|(_, p, _)| p.as_str()).collect();
+        assert_eq!(released, ["/api/v1/playback/hover-0"]);
+    }
 
     /// A stand-in engine that answers the routes the app uses the way the real one does.
     fn engine() -> fake::Guard {

@@ -28,6 +28,8 @@ mod now_playing;
 mod gapless;
 mod mv;
 mod resume;
+mod session;
+mod queue_rules;
 mod settings;
 pub mod shell;
 mod signin;
@@ -214,6 +216,12 @@ pub struct App {
     /// The songs that play after this one (the list the song was started from), and where in it we are.
     queue: Vec<Item>,
     queue_pos: usize,
+    /// The other lists played, around the current one (`queue`).
+    session: session::Session,
+    /// The track reloaded after its stream broke, and how many times.
+    retried: Option<(String, u8)>,
+    /// The song row the pointer is on.
+    pointed: Option<String>,
     shuffle: bool,
     /// The queue positions played since shuffle began, so Previous can go back through them.
     shuffle_trail: Vec<usize>,
@@ -506,6 +514,9 @@ impl App {
             toast: None,
             queue: Vec::new(),
             queue_pos: 0,
+            session: session::Session::default(),
+            retried: None,
+            pointed: None,
             shuffle: false,
             shuffle_trail: Vec::new(),
             repeat: 0,
@@ -1148,7 +1159,10 @@ impl App {
     /// Plays `item` (a song, or the first track of an album or playlist) through the engine.
     /// Plays `item` and makes the list it sits in (on the page shown) the queue.
     fn play_item(&mut self, item: &Item, cx: &mut Context<Self>) {
-        self.fill_queue(item);
+        // An album or playlist fills the queue when its songs arrive; until then the queue stays.
+        if queue_rules::queueable(item) || item.kind == "stations" {
+            self.fill_queue(item);
+        }
         self.start_track(item, cx);
     }
 
@@ -1165,39 +1179,38 @@ impl App {
         if crate::prefs::get_bool("history", false) {
             history::record(first);
         }
-        self.queue = songs;
-        self.queue_pos = 0;
+        self.open_list(songs, 0, None);
     }
 
     /// The queue is the page's song list holding `item`, in the order shown; a lone item is its own queue.
     fn fill_queue(&mut self, item: &Item) {
-        self.queue = vec![item.clone()];
-        self.queue_pos = 0;
-        self.station = match &self.source {
+        let station = match &self.source {
             Source::Station(id, _) if item.kind.contains("song") => Some(id.clone()),
             _ => None,
         };
-        if !item.kind.contains("song") {
-            return;
+        let (songs, pos) = self.list_of(item);
+        self.open_list(songs, pos, station);
+    }
+
+    /// The list `item` sits in on the page shown and its place there.
+    fn list_of(&self, item: &Item) -> (Vec<Item>, usize) {
+        let alone = (vec![item.clone()], 0);
+        if !queue_rules::queueable(item) {
+            return alone;
         }
-        let State::Ready(l) = &self.state else { return };
-        for sec in &l.page.sections {
-            if !sec.items.iter().any(|i| i.id == item.id) {
-                continue;
-            }
-            let list: Vec<Item> = if matches!(self.source, Source::Library("songs")) {
-                figma::songs_view(&sec.items, &self.songs_q, self.songs_sort)
-                    .into_iter()
-                    .cloned()
-                    .collect()
-            } else {
-                sec.items.iter().filter(|i| i.kind.contains("song")).cloned().collect()
-            };
-            if let Some(pos) = list.iter().position(|i| i.id == item.id) {
-                self.queue = list;
-                self.queue_pos = pos;
-            }
-            return;
+        let State::Ready(l) = &self.state else { return alone };
+        let Some(sec) = l.page.sections.iter().find(|s| s.items.iter().any(|i| i.id == item.id)) else { return alone };
+        let list: Vec<Item> = if matches!(self.source, Source::Library("songs")) {
+            figma::songs_view(&sec.items, &self.songs_q, self.songs_sort)
+                .into_iter()
+                .cloned()
+                .collect()
+        } else {
+            sec.items.iter().filter(|i| queue_rules::queueable(i)).cloned().collect()
+        };
+        match list.iter().position(|i| i.id == item.id) {
+            Some(pos) => (list, pos),
+            None => alone,
         }
     }
 
@@ -1238,22 +1251,33 @@ impl App {
                 return;
             }
         }
-        // Shuffle: Previous walks back through what was played; Next draws a song other than this one.
         let rand = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos() as usize);
-        let back = if delta < 0 && self.shuffle { self.shuffle_trail.pop() } else { None };
-        let Some(next) = back
-            .filter(|b| *b < n)
-            .or_else(|| pick_next(n, self.queue_pos, delta, self.shuffle, self.repeat == 1, rand))
-        else {
-            return;
+        // Past either end of the list is the list played after or before it; repeat-all stays in this one.
+        let all_played = if self.shuffle {
+            (0..n).all(|i| i == self.queue_pos || self.shuffle_trail.contains(&i))
+        } else {
+            self.queue_pos + 1 >= n
         };
+        let past_end = delta > 0 && self.repeat != 1 && all_played;
+        let before_start = delta < 0 && self.queue_pos == 0 && self.shuffle_trail.is_empty();
+        if (past_end || before_start) && self.step_list(delta) {
+            let item = self.queue[self.queue_pos].clone();
+            self.start_track(&item, cx);
+            return;
+        }
+        // Shuffle: Previous walks back through what was played; Next draws one not played yet.
+        let next = if delta > 0 && self.shuffle {
+            queue_rules::shuffle_next(n, self.queue_pos, &mut self.shuffle_trail, self.repeat == 1, rand)
+        } else {
+            let back = if delta < 0 && self.shuffle { self.shuffle_trail.pop() } else { None };
+            back.filter(|b| *b < n)
+                .or_else(|| pick_next(n, self.queue_pos, delta, false, self.repeat == 1, rand))
+        };
+        let Some(next) = next else { return };
         if delta > 0 && self.shuffle {
             self.shuffle_trail.push(self.queue_pos);
-            if self.shuffle_trail.len() > 200 {
-                self.shuffle_trail.remove(0);
-            }
         }
         self.queue_pos = next;
         let item = self.queue[next].clone();
@@ -1327,7 +1351,7 @@ impl App {
                     .filter(|_| !n.id.is_empty()),
                 length_us: n.len_ms * 1000,
                 pos_us: n.live_pos() * 1000,
-                can_go_next: self.queue_pos + 1 < self.queue.len()
+                can_go_next: self.has_next()
                     || self.repeat == 1
                     || (self.shuffle && self.queue.len() > 1),
                 can_go_previous: true,
@@ -1432,14 +1456,14 @@ impl App {
             let songs: Vec<Item> = cx
                 .background_executor()
                 .spawn(async move {
-                    if item.kind.contains("song") {
+                    if queue_rules::queueable(&item) {
                         return vec![item];
                     }
                     let Some(t) = target else { return Vec::new() };
                     load::load(&t, 1)
                         .ok()
                         .and_then(|p| p.page.sections.into_iter().find(|s| s.id == "tracks"))
-                        .map(|s| s.items.into_iter().filter(|i| i.kind.contains("song")).collect())
+                        .map(|s| s.items.into_iter().filter(queue_rules::queueable).collect())
                         .unwrap_or_default()
                 })
                 .await;
@@ -1449,8 +1473,7 @@ impl App {
                     return;
                 }
                 if app.now.is_none() || app.queue.is_empty() {
-                    app.queue = songs.clone();
-                    app.queue_pos = 0;
+                    app.open_list(songs.clone(), 0, None);
                     let first = songs[0].clone();
                     app.start_track(&first, cx);
                     return;
@@ -1665,6 +1688,11 @@ impl App {
         if crate::prefs::get_bool("history", false) {
             history::record(item);
         }
+        if queue_rules::video_of(item).is_some() {
+            self.start_video(item, cx);
+            return;
+        }
+        self.close_mv(cx);
         self.play_gen += 1;
         let gen_id = self.play_gen;
         self.lyrics.clear();
@@ -1712,6 +1740,7 @@ impl App {
                         let page = load::load(&target?, 1).ok()?;
                         let songs = page.page.sections.iter().find(|s| s.id == "tracks")?.items.clone();
                         let first = songs.first()?;
+                        let video = queue_rules::video_of(first).is_some();
                         id = song_id(first);
                         // A track without a picture of its own takes the album's.
                         let picture = art(&page, first, false).or_else(|| {
@@ -1719,6 +1748,9 @@ impl App {
                             art(&page, head, false)
                         });
                         opened = Some((songs, picture));
+                        if video {
+                            return Some((Ok(()), Vec::new(), opened));
+                        }
                     }
                     let id = id.ok_or("this item has nothing to play").ok()?;
                     let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
@@ -1736,7 +1768,12 @@ impl App {
                         return false;
                     }
                     if let Some((songs, picture)) = opened {
+                        let first = songs.first().filter(|f| queue_rules::video_of(f).is_some()).cloned();
                         app.adopt_opened(songs, picture);
+                        if let Some(video) = first {
+                            app.start_video(&video, cx);
+                            return false;
+                        }
                     }
                     if let Some(n) = app.now.as_mut() {
                         n.loading = false;
@@ -1797,7 +1834,9 @@ impl App {
                             if c.ended {
                                 n.playing = false;
                                 app.social_tick();
-                                app.on_ended(cx);
+                                if !app.track_stopped(c.failed, c.pos_ms, c.len_ms, cx) {
+                                    app.on_ended(cx);
+                                }
                             } else {
                                 app.social_tick();
                             }
@@ -2031,6 +2070,10 @@ impl App {
             return;
         }
         if self.start_restored(cx) {
+            return;
+        }
+        if let Some(video) = self.closed_video() {
+            self.start_track(&video, cx);
             return;
         }
         let Some(n) = self.now.as_mut() else { return };

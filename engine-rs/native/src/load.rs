@@ -650,10 +650,25 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("limit", "100"),
                     ("include", "catalog"),
                 ];
-                pages::playlist_page(
-                    &get(&format!("/v1/me/library/albums/{id}"), &[("l", lang())], true)?,
-                    &get(&format!("/v1/me/library/albums/{id}/tracks"), &q, true)?,
-                )
+                let head = get(&format!("/v1/me/library/albums/{id}"), &[("l", lang()), ("include", "catalog")], true)?;
+                // The whole album as the catalog has it, as the Electron app queues it; a library album may hold only
+                // some of its songs. Without a catalog copy (an upload), the library's own list.
+                let catalog = head["data"][0]["relationships"]["catalog"]["data"][0]["id"]
+                    .as_str()
+                    .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()));
+                let whole = catalog.and_then(|c| {
+                    let path = format!("/v1/catalog/{sf}/albums/{c}/tracks");
+                    let first = get(&path, &[("l", lang())], false).ok().filter(|l| l["data"][0].is_object())?;
+                    Some(rest_of(first, |offset| get(&path, &with_offset(&[("l", lang())], offset), false)))
+                });
+                let tracks = match whole {
+                    Some(tracks) => tracks,
+                    None => {
+                        let path = format!("/v1/me/library/albums/{id}/tracks");
+                        rest_of(get(&path, &q, true)?, |offset| get(&path, &with_offset(&q, offset), true))
+                    }
+                };
+                pages::playlist_page(&head, &tracks)
             } else if id.starts_with("pl.") {
                 // Apple's own (catalog) playlist: one answer holds the playlist and its tracks.
                 let body = get(
@@ -665,7 +680,10 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ],
                     false,
                 )?;
-                let tracks = body["data"][0]["relationships"]["tracks"].clone();
+                let path = format!("/v1/catalog/{sf}/playlists/{id}/tracks");
+                let tracks = rest_of(body["data"][0]["relationships"]["tracks"].clone(), |offset| {
+                    get(&path, &with_offset(&[("l", lang())], offset), false)
+                });
                 pages::playlist_page(&body, &tracks)
             } else {
                 let q = [
@@ -674,10 +692,9 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("limit", "100"),
                     ("include", "catalog"),
                 ];
-                pages::playlist_page(
-                    &get(&format!("/v1/me/library/playlists/{id}"), &[("l", lang())], true)?,
-                    &get(&format!("/v1/me/library/playlists/{id}/tracks"), &q, true)?,
-                )
+                let path = format!("/v1/me/library/playlists/{id}/tracks");
+                let tracks = rest_of(get(&path, &q, true)?, |offset| get(&path, &with_offset(&q, offset), true));
+                pages::playlist_page(&get(&format!("/v1/me/library/playlists/{id}"), &[("l", lang())], true)?, &tracks)
             }
         }
         // An uploaded video (an interview, a show episode): the id is `u` and its number.
@@ -1243,6 +1260,32 @@ fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
         .context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer the station request");
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
+}
+
+/// The most songs of one playlist that are fetched.
+const MAX_PLAYLIST: usize = 2000;
+
+fn with_offset<'a>(query: &[(&'a str, &'a str)], offset: &'a str) -> Vec<(&'a str, &'a str)> {
+    let mut q = query.to_vec();
+    q.push(("offset", offset));
+    q
+}
+
+/// A track list with the pages after its first (Apple names one in `next`). A page that fails ends the list there.
+fn rest_of(mut list: Value, mut page: impl FnMut(&str) -> Result<Value>) -> Value {
+    while list["next"].is_string() {
+        let have = list["data"].as_array().map_or(0, Vec::len);
+        if have == 0 || have >= MAX_PLAYLIST {
+            break;
+        }
+        let Ok(mut more) = page(&have.to_string()) else { break };
+        let Some(data) = more["data"].as_array_mut().map(std::mem::take).filter(|d| !d.is_empty()) else { break };
+        if let Some(all) = list["data"].as_array_mut() {
+            all.extend(data);
+        }
+        list["next"] = more["next"].take();
+    }
+    list
 }
 
 /// One signed-in GET against Apple's Music API: `path_and_query` as Apple's `next` links give it (`/v1/me/library/songs?offset=100`).
@@ -2282,5 +2325,22 @@ mod uploaded_tests {
         assert_eq!(pick_uploaded_url(&only, 1080).as_deref(), Some("https://h/480"), "falls back down the list");
         assert!(pick_uploaded_url(&serde_json::json!({"sdVideo":"http://h/x"}), 720).is_none(), "only https");
         assert!(pick_uploaded_url(&serde_json::json!({}), 720).is_none());
+    }
+}
+
+#[cfg(test)]
+mod paging_tests {
+    use serde_json::json;
+
+    #[test]
+    fn a_long_playlist_is_read_to_its_end() {
+        let first = json!({ "data": [1, 2], "next": "x" });
+        let mut asked = Vec::new();
+        let all = super::rest_of(first, |offset| {
+            asked.push(offset.to_owned());
+            Ok(if offset == "2" { json!({ "data": [3], "next": "y" }) } else { json!({ "data": [4] }) })
+        });
+        assert_eq!(all["data"], json!([1, 2, 3, 4]));
+        assert_eq!(asked, ["2", "3"]);
     }
 }
