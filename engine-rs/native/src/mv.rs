@@ -172,8 +172,19 @@ impl Video {
     }
 }
 
+#[cfg(test)]
+pub(crate) static TEST_FFMPEG: Mutex<Option<String>> = Mutex::new(None);
+
+fn ffmpeg_program() -> String {
+    #[cfg(test)]
+    if let Some(p) = TEST_FFMPEG.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return p;
+    }
+    "ffmpeg".to_owned()
+}
+
 fn spawn(url: &str, from_ms: i64, w: u32, h: u32) -> Option<Child> {
-    Command::new("ffmpeg")
+    Command::new(ffmpeg_program())
         .args(["-loglevel", "quiet", "-ss"])
         .arg(format!("{:.3}", from_ms as f64 / 1000.))
         .args(["-re", "-i", url, "-an", "-vf"])
@@ -264,6 +275,52 @@ fn run(weak: Weak<Inner>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in ffmpeg that writes three grey frames of the size asked for, then ends.
+    #[cfg(unix)]
+    #[test]
+    fn the_decoder_follows_the_wanted_position_and_size() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("adam-fake-ffmpeg-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let exe = dir.join("ffmpeg");
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in fps=*) s=${a#*scale=}; s=${s%%:force*};; esac; done\nw=${s%%:*}; h=${s##*:}\nfor i in 1 2 3; do head -c $((w*h*4)) /dev/zero; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        *TEST_FFMPEG.lock().unwrap() = Some(exe.to_string_lossy().into_owned());
+        let v = Video::start("https://video-ssl.itunes.apple.com/a.m4v").expect("a trusted address");
+        assert!(Video::start("http://evil.example/a.m4v").is_none());
+        assert!(v.frame().is_none());
+        v.want(200., 100.);
+        v.set(0, true);
+        let t = Instant::now();
+        while v.seq() < 3 && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(v.seq() >= 3, "frames came");
+        assert!(v.frame().is_some());
+        // Moving far restarts it; a new size restarts it after the settle time; pausing stops it.
+        v.set(60_000, true);
+        v.want(300., 150.);
+        std::thread::sleep(Duration::from_millis(900));
+        v.set(60_000, false);
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = v.take_retired();
+        drop(v);
+        *TEST_FFMPEG.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&dir);
+        // A program that is not there ends the decoder quietly.
+        *TEST_FFMPEG.lock().unwrap() = Some("/nonexistent/ffmpeg".into());
+        let v = Video::start("https://video-ssl.itunes.apple.com/a.m4v").unwrap();
+        v.want(200., 100.);
+        v.set(0, true);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(v.frame().is_none());
+        *TEST_FFMPEG.lock().unwrap() = None;
+    }
 
     #[test]
     fn parses_a_catalog_video() {
