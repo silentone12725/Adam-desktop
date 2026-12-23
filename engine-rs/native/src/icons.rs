@@ -170,6 +170,27 @@ mod tests {
     }
 
     #[test]
+    fn every_drawn_icon_is_an_svg() {
+        let own = include_str!("icons.rs");
+        let mut n = 0;
+        for line in own.lines() {
+            let t = line.trim_start();
+            if let Some(rest) = t.strip_prefix('"')
+                && let Some(end) = rest.find("\" =>")
+            {
+                let name = &rest[..end];
+                if name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+                    let svg = source(name).unwrap_or_else(|| panic!("{name} draws nothing"));
+                    assert!(svg.starts_with("<svg"), "{name}");
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 40, "{n} icons drawn");
+        assert!(source("shelf-l").is_some());
+    }
+
+    #[test]
     fn every_icon_the_shell_asks_for_exists_and_is_an_svg() {
         let mut asked: Vec<String> = Vec::new();
         for src in [
