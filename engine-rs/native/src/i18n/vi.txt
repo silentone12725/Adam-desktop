@@ -209,3 +209,13 @@
 208|Đầu ra âm thanh không thể phát nội dung này
 209|Không thể kết nối với Apple Music. Hãy kiểm tra kết nối
 210|Không thể phát. Hãy thử lại
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

@@ -10,12 +10,13 @@
 //! that went away (`Failed`). Nothing falls back silently.
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use adam_alac::{PcmStream, SymphoniaDecoder};
 use adam_playback::Session;
-use adam_player::{AbortFn, Player, PlayerConfig, PlayerEvent, PlayerState, Track};
+use adam_player::{AbortFn, DspConfig, Player, PlayerConfig, PlayerEvent, PlayerState, Track};
 use adam_sink::{AudioOutputSink, status_label};
 use adam_vlc::Source;
 use serde_json::{Value, json};
@@ -36,17 +37,40 @@ pub trait SinkFactory: Send + Sync {
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
         self.make(false)
     }
+    /// Where the next sinks play and how: `device` is one of [`devices`](Self::devices) (`None` is the system's default),
+    /// `exclusive` asks lossless for the bit-perfect device (off: the system mixer). Sinks already open keep what they had.
+    fn configure(&self, _device: Option<String>, _exclusive: bool) {}
+    /// The output devices the user may choose: (id, name). The default device is not listed.
+    fn devices(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+}
+
+/// The user's choice of output, shared by a factory's sinks.
+#[derive(Debug, Clone)]
+pub struct OutputChoice {
+    pub device: Option<String>,
+    pub exclusive: bool,
+}
+
+impl Default for OutputChoice {
+    fn default() -> Self {
+        OutputChoice {
+            device: None,
+            exclusive: true,
+        }
+    }
 }
 
 /// The real device layer of this platform, `None` where there is none.
 pub fn platform_factory() -> Option<Arc<dyn SinkFactory>> {
     #[cfg(target_os = "linux")]
     {
-        Some(Arc::new(AlsaFactory))
+        Some(Arc::new(AlsaFactory::default()))
     }
     #[cfg(windows)]
     {
-        Some(Arc::new(WasapiFactory))
+        Some(Arc::new(WasapiFactory::default()))
     }
     #[cfg(not(any(target_os = "linux", windows)))]
     {
@@ -55,7 +79,10 @@ pub fn platform_factory() -> Option<Arc<dyn SinkFactory>> {
 }
 
 #[cfg(target_os = "linux")]
-struct AlsaFactory;
+#[derive(Default)]
+struct AlsaFactory {
+    choice: Mutex<OutputChoice>,
+}
 
 #[cfg(target_os = "linux")]
 impl SinkFactory for AlsaFactory {
@@ -64,18 +91,38 @@ impl SinkFactory for AlsaFactory {
     }
 
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
-        let cfg = adam_sink_alsa::AlsaConfig { device: None };
+        let c = self.choice.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // Direct output off: lossless goes through the system's shared output like any other program's sound.
+        if !c.exclusive {
+            return adam_sink_alsa::AlsaSink::system_shared().map(|s| Box::new(s) as Box<dyn AudioOutputSink>);
+        }
+        let cfg = adam_sink_alsa::AlsaConfig { device: c.device };
         adam_sink_alsa::AlsaSink::system(cfg, pipewire).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
-        adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device: None }, false)
+        let device = self.choice.lock().unwrap_or_else(|e| e.into_inner()).device.clone();
+        adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device }, false)
             .map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
+    }
+
+    fn configure(&self, device: Option<String>, exclusive: bool) {
+        *self.choice.lock().unwrap_or_else(|e| e.into_inner()) = OutputChoice { device, exclusive };
+    }
+
+    fn devices(&self) -> Vec<(String, String)> {
+        adam_sink_alsa::list_cards()
+            .into_iter()
+            .map(|(n, id)| (format!("hw:{n},0"), format!("{id} (card {n})")))
+            .collect()
     }
 }
 
 #[cfg(windows)]
-struct WasapiFactory;
+#[derive(Default)]
+struct WasapiFactory {
+    choice: Mutex<OutputChoice>,
+}
 
 #[cfg(windows)]
 impl SinkFactory for WasapiFactory {
@@ -86,19 +133,29 @@ impl SinkFactory for WasapiFactory {
     fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
         // Test switch for machines whose only audio device cannot do exclusive mode (a virtual machine's remote audio):
         // lossless then goes through the system mixer, which is no longer bit-perfect. Never set it for listening.
-        let shared = std::env::var("ADAM_WASAPI_SHARED").is_ok_and(|v| v == "1");
+        let c = self.choice.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let shared = !c.exclusive || std::env::var("ADAM_WASAPI_SHARED").is_ok_and(|v| v == "1");
         Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
+            device_id: c.device,
             shared,
-            ..Default::default()
         })))
     }
 
     /// Lossy audio goes through the system mixer: it converts any rate or layout and does not silence other applications.
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
+        let device_id = self.choice.lock().unwrap_or_else(|e| e.into_inner()).device.clone();
         Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
+            device_id,
             shared: true,
-            ..Default::default()
         })))
+    }
+
+    fn configure(&self, device: Option<String>, exclusive: bool) {
+        *self.choice.lock().unwrap_or_else(|e| e.into_inner()) = OutputChoice { device, exclusive };
+    }
+
+    fn devices(&self) -> Vec<(String, String)> {
+        adam_sink_wasapi::list_devices().unwrap_or_default()
     }
 }
 
@@ -136,6 +193,61 @@ struct Inner {
     lossless: bool,
     /// A session the direct path failed on: its next load goes to libvlc.
     bypass_session: Option<String>,
+    /// Tracks queued behind the one playing, in order: the player says when each starts.
+    pending: VecDeque<Pending>,
+    /// The output choice the cached players were made under.
+    out_ver: u64,
+}
+
+/// A track handed to the player after the current one.
+struct Pending {
+    ordinal: u64,
+    session: String,
+    length_ms: i64,
+    lossless: bool,
+}
+
+/// The audio processing the user chose: the equalizer, loudness normalisation.
+struct AudioState {
+    /// The equalizer from the EQ settings (flat when none is set).
+    eq: DspConfig,
+    eq_on: bool,
+    normalise: bool,
+}
+
+impl Default for AudioState {
+    fn default() -> Self {
+        AudioState {
+            eq: DspConfig::default(),
+            eq_on: true,
+            normalise: false,
+        }
+    }
+}
+
+/// The player's equalizer for AutoEQ / EqualizerAPO settings: the enabled bands of a known kind, with the preamp. The EQ is
+/// Off (flat) without an enabled band, as everywhere else in the engine.
+pub fn dsp_from_settings(s: &adam_dsp::autoeq::Settings) -> DspConfig {
+    use adam_player::{BandKind, EqBand, EqConfig};
+    let s = s.effective();
+    DspConfig {
+        eq: EqConfig {
+            preamp_db: s.preamp,
+            bands: s
+                .bands
+                .iter()
+                .filter(|b| b.enabled)
+                .filter_map(|b| {
+                    Some(EqBand {
+                        kind: BandKind::from_code(&b.kind)?,
+                        freq: b.freq,
+                        gain_db: b.gain,
+                        q: b.q,
+                    })
+                })
+                .collect(),
+        },
+    }
 }
 
 pub struct Direct {
@@ -144,6 +256,9 @@ pub struct Direct {
     pipewire: AtomicBool,
     /// The last volume the app set (percent), -1 before any: a player made later starts at it.
     volume: std::sync::atomic::AtomicI32,
+    /// Counts the changes of output device and mode, so cached players made under an older choice are replaced.
+    out_ver: AtomicU64,
+    audio: Mutex<AudioState>,
     inner: Arc<Mutex<Inner>>,
 }
 
@@ -201,6 +316,8 @@ impl Direct {
             enabled: AtomicBool::new(false),
             pipewire: AtomicBool::new(false),
             volume: std::sync::atomic::AtomicI32::new(-1),
+            out_ver: AtomicU64::new(0),
+            audio: Mutex::new(AudioState::default()),
             inner: Arc::default(),
         }
     }
@@ -229,6 +346,55 @@ impl Direct {
     /// Whether the sink may ask PipeWire to free a busy card for this session.
     pub fn set_pipewire(&self, on: bool) {
         self.pipewire.store(on, Ordering::SeqCst);
+    }
+
+    /// Chooses the output device (`None`: the system's default) and whether lossless takes it exclusively (bit-perfect) or
+    /// goes through the system mixer. The track playing is not interrupted; the next one opens the new choice.
+    pub fn set_output(&self, device: Option<String>, exclusive: bool) {
+        if let Some(f) = &self.factory {
+            f.configure(device, exclusive);
+        }
+        self.out_ver.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The devices the user can pick from: (id, name).
+    pub fn output_devices(&self) -> Vec<(String, String)> {
+        self.factory.as_ref().map(|f| f.devices()).unwrap_or_default()
+    }
+
+    fn audio(&self) -> std::sync::MutexGuard<'_, AudioState> {
+        self.audio.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The processing the players apply now, and gives it to every player there is.
+    fn push_audio(&self) {
+        let (dsp, normalise) = {
+            let a = self.audio();
+            (if a.eq_on { a.eq.clone() } else { DspConfig::default() }, a.normalise)
+        };
+        let g = self.lock();
+        for p in [&g.exclusive, &g.shared].into_iter().flatten() {
+            p.set_dsp(dsp.clone());
+            p.set_normalise(normalise);
+        }
+    }
+
+    /// The equalizer settings that play (the manual EQ or the output's preset). The track playing follows within a block.
+    pub fn set_eq(&self, s: &adam_dsp::autoeq::Settings) {
+        self.audio().eq = dsp_from_settings(s);
+        self.push_audio();
+    }
+
+    /// Turns the equalizer on or off without forgetting its settings.
+    pub fn set_eq_enabled(&self, on: bool) {
+        self.audio().eq_on = on;
+        self.push_audio();
+    }
+
+    /// Loudness normalisation (Sound Check): tracks that start from now on are measured and levelled.
+    pub fn set_normalise(&self, on: bool) {
+        self.audio().normalise = on;
+        self.push_audio();
     }
 
     /// Whether the direct player holds a track (playing, paused, or played to its end and not yet replaced).
@@ -316,6 +482,15 @@ impl Direct {
     /// device at a time: the other lets go of it first.
     fn player(&self, shared: bool) -> Result<Arc<Player>, String> {
         let mut g = self.lock();
+        // The output choice changed since these players were made: they are let go, the new ones open the new device.
+        let want = self.out_ver.load(Ordering::SeqCst);
+        if g.out_ver != want {
+            g.out_ver = want;
+            for p in [g.exclusive.take(), g.shared.take()].into_iter().flatten() {
+                p.stop();
+            }
+            g.player = None;
+        }
         let other = if shared { g.exclusive.clone() } else { g.shared.clone() };
         if let Some(o) = other {
             o.stop();
@@ -351,6 +526,21 @@ impl Direct {
                         }
                         match ev {
                             PlayerEvent::Finished => g.ended = true,
+                            // A queued track began (gapless or crossfaded): it owns the player from here.
+                            PlayerEvent::TrackStarted(o) => {
+                                if let Some(i) = g.pending.iter().position(|q| q.ordinal == o) {
+                                    g.pending.drain(..i);
+                                    if let Some(q) = g.pending.pop_front() {
+                                        g.owner = Some(q.session);
+                                        g.length_ms = q.length_ms;
+                                        g.lossless = q.lossless;
+                                        g.ended = false;
+                                        if let Some(p) = this.upgrade().and_then(|p| p.position()) {
+                                            g.rate = p.rate;
+                                        }
+                                    }
+                                }
+                            }
                             PlayerEvent::StateChanged(PlayerState::Failed(reason)) => {
                                 // The device went away or refused a write: this session's next load goes to libvlc.
                                 g.fallback_reason = Some(reason);
@@ -395,6 +585,7 @@ impl Direct {
         length_ms: i64,
     ) -> Result<(), String> {
         let player = self.player(shared)?;
+        self.push_audio();
         if let Ok(v) = u8::try_from(self.volume.load(Ordering::SeqCst)) {
             player.set_volume(v);
         }
@@ -403,6 +594,7 @@ impl Direct {
             let mut g = self.lock();
             g.owner = None;
             g.ended = false;
+            g.pending.clear();
         }
         if let Err(e) = player.play(track) {
             let reason = e.to_string();
@@ -425,6 +617,42 @@ impl Direct {
         if start_ms > 0 && rate > 0 {
             let _ = player.seek((start_ms as u64) * u64::from(rate) / 1000);
         }
+        Ok(())
+    }
+
+    /// Queues `track` behind the one playing, for gapless playback (or a crossfade of `crossfade_ms`): the player takes it at
+    /// the end of the current track without a gap. Only on the same output as the track playing; `Err` says why not and the
+    /// caller loads it the ordinary way when the current one ends.
+    pub fn queue_next(
+        &self,
+        session_id: &str,
+        track: Track,
+        length_ms: i64,
+        shared: bool,
+        crossfade_ms: u32,
+    ) -> Result<(), String> {
+        let p = {
+            let g = self.lock();
+            g.owner.as_ref().ok_or("nothing is playing")?;
+            let want = if shared { g.shared.clone() } else { g.exclusive.clone() };
+            let want = want.ok_or("the track playing is on the other output")?;
+            if !g.player.as_ref().is_some_and(|c| Arc::ptr_eq(c, &want)) {
+                return Err("the track playing is on the other output".into());
+            }
+            want
+        };
+        let ordinal = if crossfade_ms > 0 {
+            p.queue_next_crossfade(track, crossfade_ms)
+        } else {
+            p.queue_next(track)
+        }
+        .map_err(|e| e.to_string())?;
+        self.lock().pending.push_back(Pending {
+            ordinal,
+            session: session_id.to_owned(),
+            length_ms,
+            lossless: !shared,
+        });
         Ok(())
     }
 
@@ -455,6 +683,7 @@ impl Direct {
         p.stop();
         let mut g = self.lock();
         g.owner = None;
+        g.pending.clear();
         true
     }
 
@@ -487,7 +716,7 @@ impl Direct {
     /// The body of `GET /vlc/time` while the direct player holds the track.
     pub fn time(&self) -> Option<Value> {
         let g = self.lock();
-        g.owner.as_ref()?;
+        let session = g.owner.clone()?;
         let p = g.player.clone()?;
         let (ended, length_ms) = (g.ended, g.length_ms);
         drop(g);
@@ -501,7 +730,7 @@ impl Direct {
             (PlayerState::Failed(_), _) => "error",
         };
         Some(json!({
-            "posMs": pos_ms, "lengthMs": length_ms, "state": state,
+            "posMs": pos_ms, "lengthMs": length_ms, "state": state, "sessionId": session,
             "volume": p.volume(), "muted": false, "eof": ended,
         }))
     }
@@ -602,6 +831,7 @@ pub(crate) fn try_load(
     session_id: &str,
     sess: &Session,
     start_ms: i64,
+    queue: Option<u32>,
 ) -> Option<Response> {
     match e.direct.wants(session_id, &sess.codec, &sess.kind, &sess.spatial_audio) {
         Wants::No => return None,
@@ -612,7 +842,14 @@ pub(crate) fn try_load(
         Wants::Yes => {}
     }
     let pm = e.pm.clone()?;
+    // The EQ that plays now (the manual one or the output's preset), read fresh so a change made elsewhere is not missed.
+    if let Some(eq) = &e.autoeq {
+        e.direct.set_eq(&eq.active_now());
+    }
     if !sess.spatial_audio.is_empty() {
+        if queue.is_some() {
+            return Some(Response::error(409, "a spatial render cannot be queued"));
+        }
         return try_load_spatial(e, r, &pm, session_id, sess, start_ms);
     }
     let load_seq = e.vlc_loads.begin();
@@ -627,7 +864,8 @@ pub(crate) fn try_load(
             .is_some_and(|spw| spw.written() >= crate::gates::ALAC_START_BYTES);
         hold = !(cached || ahead);
     }
-    e.alac.foreground(session_id, hold);
+    // A track queued behind the one playing must not hold the playing track's own download back.
+    e.alac.foreground(session_id, hold && queue.is_none());
     let src = match crate::handlers::vlc::open_vlc_source(e, session_id, &sess.asset_id, &qualifier) {
         Ok(Some(s)) => s,
         Ok(None) => {
@@ -674,6 +912,7 @@ pub(crate) fn try_load(
         false,
         &|| release(&src),
         true,
+        queue,
     )
 }
 
@@ -692,6 +931,7 @@ fn apply_track(
     spatial: bool,
     release: &dyn Fn(),
     alac_queue: bool,
+    queue: Option<u32>,
 ) -> Option<Response> {
     enum Skip {
         Abandoned,
@@ -707,12 +947,23 @@ fn apply_track(
             return Err(Skip::Released);
         }
         // One player at a time: libvlc lets go before the device is opened for the direct one.
-        if let Some(v) = &e.vlc {
-            e.vlc_gate.clear();
-            v.stop();
+        if queue.is_none() {
+            if let Some(v) = &e.vlc {
+                e.vlc_gate.clear();
+                v.stop();
+            }
         }
         let t = track.take().expect("applied once");
-        let r = if spatial || sess.codec == "aac" {
+        let shared = spatial || sess.codec == "aac";
+        if let Some(xfade) = queue {
+            // Behind the track playing: no device call, no libvlc handover.
+            return e
+                .direct
+                .queue_next(session_id, t, sess.duration_ms, shared, xfade)
+                .map_err(Skip::Failed);
+        }
+        // One player at a time: libvlc lets go before the device is opened for the direct one.
+        let r = if shared {
             e.direct.begin_shared(session_id, t, start_ms, sess.duration_ms)
         } else {
             e.direct.begin(session_id, t, start_ms, sess.duration_ms)
@@ -737,6 +988,10 @@ fn apply_track(
             release();
             if alac_queue {
                 e.alac.done(session_id);
+            }
+            if queue.is_some() {
+                eprintln!("[direct] could not queue session={session_id}: {reason}");
+                return Some(Response::error(409, &format!("cannot queue: {reason}")));
             }
             eprintln!("[direct] falling back to libvlc for session={session_id}: {reason}");
             None
@@ -802,7 +1057,7 @@ fn try_load_spatial(
         }
     };
     apply_track(
-        e, r, pm, session_id, sess, start_ms, load_seq, track, true, &release, false,
+        e, r, pm, session_id, sess, start_ms, load_seq, track, true, &release, false, None,
     )
 }
 
@@ -851,6 +1106,82 @@ mod tests {
             assert!(Instant::now() < end, "timed out waiting for {what}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn eq_settings_become_the_players_equalizer_with_the_same_response() {
+        use adam_dsp::autoeq::{Band, Settings, band_response_db};
+        let band = |kind: &str, freq, gain, enabled| Band {
+            kind: kind.into(),
+            freq,
+            gain,
+            q: 1.0,
+            enabled,
+        };
+        let peak = band("PK", 1000.0, 6.0, true);
+        let s = Settings {
+            preamp: -3.0,
+            bands: vec![peak.clone(), band("PK", 100.0, 9.0, false), band("??", 50.0, 3.0, true)],
+        };
+        let cfg = dsp_from_settings(&s);
+        assert_eq!(cfg.eq.bands.len(), 1, "a disabled band and an unknown kind are left out");
+        assert_eq!(cfg.eq.preamp_db, -3.0);
+        // A 1 kHz tone comes out at the level the AutoEQ response says (plus the preamp).
+        let rate = 48_000u32;
+        let mut p = adam_player::Processor::new(&cfg, rate, 1);
+        let amp = 0.25 * f64::from(i32::MAX);
+        let mut x: Vec<i32> = (0..rate)
+            .map(|n| (amp * (2.0 * std::f64::consts::PI * 1000.0 * f64::from(n) / f64::from(rate)).sin()) as i32)
+            .collect();
+        p.process(&mut x, 1.0);
+        let rms = |v: &[i32]| (v.iter().map(|s| (f64::from(*s)).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        let got_db = 20.0 * (rms(&x[24_000..]) / (amp / 2f64.sqrt())).log10();
+        let want_db = band_response_db(&peak, 1000.0) - 3.0;
+        assert!((got_db - want_db).abs() < 0.15, "{got_db} dB, expected {want_db} dB");
+        // Without an enabled band the equalizer is off, whatever the preamp says.
+        let off = Settings {
+            preamp: -3.0,
+            bands: vec![band("PK", 1000.0, 6.0, false)],
+        };
+        assert!(dsp_from_settings(&off).eq.is_flat());
+    }
+
+    #[test]
+    fn a_track_queued_behind_the_playing_one_takes_over_without_a_gap() {
+        // The device only plays when told to, so the first track cannot end before the second is queued.
+        let sink = FakeSink::new().manual_clock(4_800);
+        let d = direct_with(&sink);
+        d.begin("s1", track(&d, stream(48_000, 30_000)), 0, 625).expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        d.queue_next("s2", track(&d, stream(48_000, 20_000)), 417, false, 0)
+            .expect("queued behind the first");
+        wait_until("the second track to take over", || {
+            sink.advance(2_400);
+            d.owns("s2")
+        });
+        wait_until("the end", || {
+            sink.advance(2_400);
+            d.time().is_some_and(|t| t["eof"] == json!(true))
+        });
+        let t = d.time().unwrap();
+        assert_eq!(t["lengthMs"].as_i64(), Some(417));
+        assert_eq!(t["sessionId"].as_str(), Some("s2"));
+        // Both tracks reached the device whole, one after the other.
+        sink.advance_all();
+        assert_eq!(sink.heard_frames(), 50_000);
+    }
+
+    #[test]
+    fn queueing_needs_a_track_playing_on_the_same_output() {
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        let t = track(&d, stream(48_000, 1000));
+        assert!(d.queue_next("s2", t, 21, false, 0).is_err(), "nothing plays yet");
+        d.begin("s1", track(&d, stream(48_000, 480_000)), 0, 10_000).expect("plays");
+        let t = track(&d, stream(48_000, 1000));
+        assert!(d.queue_next("s2", t, 21, true, 0).is_err(), "the playing track is on the other output");
+        assert!(d.owns("s1"));
+        d.stop();
     }
 
     #[test]

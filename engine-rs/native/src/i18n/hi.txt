@@ -209,3 +209,13 @@
 208|ऑडियो आउटपुट इसे चला नहीं सका
 209|Apple Music से कनेक्ट नहीं हो सका। अपना कनेक्शन जाँचें
 210|इसे चला नहीं सके। फिर से कोशिश करें
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

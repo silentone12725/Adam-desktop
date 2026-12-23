@@ -98,8 +98,109 @@ fn start_server() -> Result<Arc<ApiServer>> {
     srv.engine
         .direct
         .set_pipewire(std::env::var("ADAM_NATIVE_PIPEWIRE").as_deref() != Ok("0"));
+    apply_audio_to(&srv.engine);
     Ok(Arc::new(srv))
 }
+
+/// Gives the engine the audio choices saved in the prefs: the equalizer (and whether it is on), loudness normalisation, and
+/// the output device and mode. Takes effect on the next track (the equalizer and normalisation within a moment).
+fn apply_audio_to(e: &adam_server::engine::Engine) {
+    let d = &e.direct;
+    d.set_eq_enabled(crate::prefs::get_bool("eq", false));
+    d.set_normalise(crate::prefs::get_bool("soundcheck", false));
+    // `direct` off sends lossless through the system mixer instead of taking the card exclusively.
+    d.set_output(crate::prefs::get_str("output_device"), crate::prefs::get_bool("direct", true));
+    if let Some(eq) = &e.autoeq {
+        d.set_eq(&eq.active_now());
+    }
+}
+
+/// Re-reads the audio prefs into the running engine (a setting changed).
+pub fn apply_audio() {
+    if cfg!(test) {
+        return;
+    }
+    if let Ok(srv) = server() {
+        apply_audio_to(&srv.engine);
+    }
+}
+
+/// The output devices to choose from: (id, name). Empty where the platform lists none.
+pub fn output_devices() -> Vec<(String, String)> {
+    if cfg!(test) {
+        return Vec::new();
+    }
+    server().map(|s| s.engine.direct.output_devices()).unwrap_or_default()
+}
+
+/// Headphone models from AutoEQ matching `query`: (name, source, rig, form).
+pub fn eq_models(query: &str) -> Vec<(String, String, String, String)> {
+    let q: String = query
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-')
+        .collect();
+    let Ok(body) = call("GET", &format!("/api/v1/eq/models?limit=40&q={}", q.replace(' ', "%20")), None) else {
+        return Vec::new();
+    };
+    let v: Value = serde_json::from_str(&body).unwrap_or_default();
+    v["models"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|m| {
+                    let f = |k: &str| m[k].as_str().unwrap_or_default().to_owned();
+                    (f("name"), f("source"), f("rig"), f("form"))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Fetches the correction for a headphone from AutoEQ and makes it the equalizer.
+pub fn eq_apply(name: &str, source: &str, rig: &str, form: &str) -> Result<()> {
+    call(
+        "POST",
+        "/api/v1/eq/apply",
+        Some(&json!({ "name": name, "source": source, "rig": rig, "form": form })),
+    )?;
+    Ok(())
+}
+
+/// Removes the equalizer settings (no headphone correction).
+pub fn eq_clear() {
+    let _ = call("DELETE", "/api/v1/eq", None);
+}
+
+/// Loads the track behind the one playing so it follows without a gap (a crossfade of `crossfade_ms` when it is not 0).
+/// Returns the session the engine opened for it. Fails when the engine cannot queue it (the track plays on another output, or
+/// nothing plays): the caller then starts it the ordinary way when the current one ends.
+pub fn preload(
+    asset_id: &str,
+    storefront: &str,
+    token: &str,
+    user_token: &str,
+    crossfade_ms: u32,
+) -> Result<String> {
+    ensure()?;
+    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false));
+    let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
+    let id = session["sessionId"]
+        .as_str()
+        .ok_or_else(|| anyhow!("no session id"))?
+        .to_owned();
+    call(
+        "POST",
+        "/api/v1/vlc/load",
+        Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0, "queueNext": true, "crossfadeMs": crossfade_ms })),
+    )?;
+    if let Ok(mut q) = QUEUED.lock() {
+        q.clone_from(&id);
+    }
+    Ok(id)
+}
+
+/// The session queued behind the one playing, until it starts.
+static QUEUED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Starts the engine when it is not running yet (the first sign-in or play does it anyway).
 pub fn ensure() -> Result<()> {
@@ -142,6 +243,9 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         .to_owned();
     if let Ok(mut cur) = SESSION.lock() {
         cur.clone_from(&id);
+    }
+    if let Ok(mut q) = QUEUED.lock() {
+        q.clear();
     }
     call(
         "POST",
@@ -306,12 +410,29 @@ pub struct Clock {
     pub len_ms: i64,
     pub playing: bool,
     pub ended: bool,
+    /// The queued track (see [`preload`]) began: it is the one playing now.
+    pub adopted: bool,
 }
 
 pub fn clock() -> Option<Clock> {
     let v: Value = serde_json::from_str(&call("GET", "/api/v1/vlc/time", None).ok()?).ok()?;
     let state = v["state"].as_str().unwrap_or("");
+    // The player moved on to the track queued behind the last one: seeks name its session from here.
+    let mut adopted = false;
+    if let Some(sid) = v["sessionId"].as_str().filter(|s| !s.is_empty()) {
+        let queued = QUEUED.lock().map(|q| q.clone()).unwrap_or_default();
+        if sid == queued {
+            if let Ok(mut cur) = SESSION.lock() {
+                sid.clone_into(&mut cur);
+            }
+            if let Ok(mut q) = QUEUED.lock() {
+                q.clear();
+            }
+            adopted = true;
+        }
+    }
     Some(Clock {
+        adopted,
         pos_ms: v["posMs"].as_i64().unwrap_or(0),
         len_ms: v["lengthMs"].as_i64().unwrap_or(0),
         playing: state == "playing" || state == "buffering" || state == "opening",

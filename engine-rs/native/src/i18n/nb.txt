@@ -209,3 +209,13 @@
 208|Lydutgangen kunne ikke spille dette
 209|Får ikke kontakt med Apple Music. Sjekk tilkoblingen
 210|Kunne ikke spille av. Prøv igjen
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

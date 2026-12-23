@@ -209,3 +209,13 @@
 208|Audio izlaz nije mogao reproducirati ovo
 209|Nije moguće povezati se s Apple Musicom. Provjerite vezu
 210|Reprodukcija nije uspjela. Pokušajte ponovno
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

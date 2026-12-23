@@ -209,3 +209,13 @@
 208|เอาต์พุตเสียงเล่นสิ่งนี้ไม่ได้
 209|เชื่อมต่อ Apple Music ไม่ได้ ตรวจสอบการเชื่อมต่อของคุณ
 210|เล่นไม่ได้ ลองอีกครั้ง
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones
