@@ -1106,6 +1106,23 @@ fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
 }
 
+/// One signed-in GET against Apple's Music API: `path_and_query` as Apple's `next` links give it (`/v1/me/library/songs?offset=100`).
+pub fn amp_get(path_and_query: &str) -> Result<Value> {
+    anyhow::ensure!(path_and_query.starts_with("/v1/") && !path_and_query.contains(['\r', '\n', ' ']), "bad path");
+    let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
+    let out = std::process::Command::new("curl")
+        .args(["-sf", "--max-time", "30", "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args(["-H", "Origin: https://music.apple.com"])
+        .arg(format!("https://amp-api.music.apple.com{path_and_query}"))
+        .output()
+        .context("could not run curl")?;
+    anyhow::ensure!(out.status.success(), "Apple did not answer {path_and_query}");
+    serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
+}
+
 pub fn tokens() -> Option<(String, String)> {
     let user = session()?;
     let dev = dev_token(&Api::default(), &Context::background());

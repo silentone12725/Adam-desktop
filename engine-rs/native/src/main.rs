@@ -11,6 +11,7 @@ mod i18n;
 mod icons;
 mod instance;
 mod links;
+mod library_sync;
 mod load;
 mod mpris;
 mod mv;

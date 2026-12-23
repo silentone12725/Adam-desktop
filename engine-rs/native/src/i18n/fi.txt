@@ -209,3 +209,9 @@
 208|Äänilähtö ei voinut toistaa tätä
 209|Apple Musicia ei tavoiteta. Tarkista yhteytesi
 210|Toisto ei onnistunut. Yritä uudelleen
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

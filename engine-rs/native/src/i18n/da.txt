@@ -209,3 +209,9 @@
 208|Lydudgangen kunne ikke afspille dette
 209|Kan ikke få forbindelse til Apple Music. Tjek din forbindelse
 210|Kunne ikke afspille. Prøv igen
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

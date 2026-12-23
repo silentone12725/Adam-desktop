@@ -209,3 +209,9 @@
 208|Đầu ra âm thanh không thể phát nội dung này
 209|Không thể kết nối với Apple Music. Hãy kiểm tra kết nối
 210|Không thể phát. Hãy thử lại
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played

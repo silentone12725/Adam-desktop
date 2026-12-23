@@ -209,3 +209,9 @@
 208|音频输出无法播放此内容
 209|无法连接到 Apple Music。请检查网络连接
 210|无法播放。请重试
+211|Library cache
+212|Songs, albums and playlists kept on this computer
+213|Syncing…
+214|Couldn't sync the library. Try again
+215|Library synced
+216|Recently played
