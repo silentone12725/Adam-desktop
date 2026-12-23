@@ -9,6 +9,11 @@ use adam_lyrics::Lyrics;
 use anyhow::Result;
 
 pub trait ExportApi: Send + Sync {
+    /// The catalog record of an uploaded video (an interview, a show episode), as Apple's JSON. Apple answers it only to a
+    /// signed-in listener, so the user token goes with it.
+    fn uploaded_video(&self, _: &Context, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<Vec<u8>> {
+        Err(anyhow::anyhow!("uploaded videos are not supported by this client"))
+    }
     fn music_video(&self, ctx: &Context, sf: &str, id: &str, lang: &str, token: &str) -> Result<MusicVideoResp>;
     fn song(&self, ctx: &Context, sf: &str, id: &str, lang: &str, token: &str) -> Result<SongResp>;
     fn album(&self, ctx: &Context, sf: &str, id: &str, lang: &str, token: &str) -> Result<AlbumResp>;
@@ -57,6 +62,24 @@ impl AppleApi {
 }
 
 impl ExportApi for AppleApi {
+    fn uploaded_video(
+        &self,
+        ctx: &Context,
+        sf: &str,
+        id: &str,
+        lang: &str,
+        token: &str,
+        mut_: &str,
+    ) -> Result<Vec<u8>> {
+        self.api.get_raw(
+            ctx,
+            &format!("/v1/catalog/{sf}/uploaded-videos/{id}"),
+            &[("l", lang)],
+            token,
+            mut_,
+        )
+    }
+
     fn music_video(&self, ctx: &Context, sf: &str, id: &str, lang: &str, token: &str) -> Result<MusicVideoResp> {
         self.api.get_music_video_ctx(ctx, sf, id, lang, token)
     }

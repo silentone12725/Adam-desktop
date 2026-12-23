@@ -205,7 +205,15 @@ impl Manager {
             return;
         }
 
-        let ra = if req.capabilities.video {
+        let ra = if req.capabilities.video && uploaded_id(&req.asset_id).is_some() {
+            match self.fetch_uploaded_attrs(ctx, sf, &req.asset_id, lang, &req.token, &req.mut_) {
+                Ok((ra, _)) => ra,
+                Err(e) => {
+                    self.fail(id, &e);
+                    return;
+                }
+            }
+        } else if req.capabilities.video {
             match self.fetch_video_attrs(ctx, sf, &req.asset_id, lang, &req.token, &req.options) {
                 Ok(ra) => ra,
                 Err(e) => {
@@ -319,6 +327,120 @@ impl Manager {
     }
 
     // ── resolve ──
+
+    /// The record of an uploaded video: its metadata, and the address of the file that fits `req.mv_max_height`.
+    pub(crate) fn fetch_uploaded_attrs(
+        &self,
+        ctx: &Context,
+        sf: &str,
+        asset_id: &str,
+        lang: &str,
+        token: &str,
+        mut_: &str,
+    ) -> std::result::Result<(ResolvedAttrs, serde_json::Value), String> {
+        let n = uploaded_id(asset_id).ok_or("bad video id")?;
+        if mut_.is_empty() {
+            return Err("an uploaded video needs a signed-in account".into());
+        }
+        let body = self
+            .api
+            .uploaded_video(ctx, sf, n, lang, token, mut_)
+            .map_err(|e| format!("uploaded video {n} in {sf}: {e}"))?;
+        let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| format!("uploaded video {n}: {e}"))?;
+        let d = v["data"][0].clone();
+        let a = &d["attributes"];
+        let s = |k: &str| a[k].as_str().unwrap_or_default().to_owned();
+        if d.is_null() || s("name").is_empty() {
+            return Err(format!("uploaded video {n} in {sf} not found"));
+        }
+        let date = s("uploadDate");
+        let ra = ResolvedAttrs {
+            track_name: s("name"),
+            artist_name: s("artistName"),
+            artwork_url: a["artwork"]["url"].as_str().unwrap_or_default().to_owned(),
+            duration_ms: a["durationInMilliseconds"]
+                .as_i64()
+                .or_else(|| a["durationInMillis"].as_i64())
+                .unwrap_or(0),
+            release_date: date.chars().take(10).collect(),
+            ..Default::default()
+        };
+        Ok((ra, a["assetTokens"].clone()))
+    }
+
+    /// Copies an uploaded video's file to `tmp_path`, with the progress of the download.
+    fn download_uploaded(
+        self: &Arc<Self>,
+        ctx: &Context,
+        req: &ExportRequest,
+        id: &str,
+        sf: &str,
+        lang: &str,
+        tmp_path: &str,
+    ) -> Option<String> {
+        use adam_http::HttpStream;
+        // Fetched now (the address carries a key that runs out), and the best file that fits the height asked for.
+        let tokens = match self.fetch_uploaded_attrs(ctx, sf, &req.asset_id, lang, &req.token, &req.mut_) {
+            Ok((_, t)) => t,
+            Err(e) => {
+                self.fail(id, &e);
+                return None;
+            }
+        };
+        let h = req.mv_max_height;
+        let order: &[&str] = if h >= 1000 || h == 0 {
+            &["1080pHdVideo", "sd480pVideo", "sdVideo"]
+        } else if h >= 540 {
+            &["sd480pVideo", "sdVideo", "1080pHdVideo"]
+        } else {
+            &["sdVideo", "sd480pVideo", "1080pHdVideo"]
+        };
+        let Some(url) = order
+            .iter()
+            .find_map(|k| tokens[*k].as_str())
+            .filter(|u| u.starts_with("https://"))
+        else {
+            self.fail(id, "this video has no file to download");
+            return None;
+        };
+        let resp = match adam_http::Client::streaming().get_stream(ctx, url) {
+            Ok(r) if r.status == 200 => r,
+            Ok(r) => {
+                self.fail(id, &format!("the video file answered {}", r.status));
+                return None;
+            }
+            Err(e) => {
+                self.fail(id, &format!("the video file: {e}"));
+                return None;
+            }
+        };
+        if let Some(n) = resp.content_length {
+            self.with_job(id, |j| j.bytes_total = n as i64);
+        }
+        let f = match create_0644(Path::new(tmp_path), true) {
+            Ok(f) => f,
+            Err(e) => {
+                self.fail(id, &format!("create temp {tmp_path}: {e}"));
+                return None;
+            }
+        };
+        let mut pw = self.bw.writer(
+            ctx,
+            ProgressWriter {
+                w: f,
+                m: self.clone(),
+                id: id.to_owned(),
+            },
+        );
+        let r = io::copy(&mut { resp.body }, &mut pw);
+        drop(pw);
+        if let Err(e) = r {
+            let _ = fs::remove_file(tmp_path);
+            self.fail(id, &format!("download: {e}"));
+            return None;
+        }
+        Some(tmp_path.to_owned())
+    }
 
     /// `fetchVideoAttrs`: track metadata from the music-video API.
     pub(crate) fn fetch_video_attrs(
@@ -566,6 +688,10 @@ impl Manager {
         self.bw.start();
         let _stop = StopBw(self.clone());
 
+        // An uploaded video is one plain file: no session, no licence, nothing to mux.
+        if req.capabilities.video && uploaded_id(&req.asset_id).is_some() {
+            return self.download_uploaded(ctx, req, id, sf, lang, &tmp_path);
+        }
         let Some(pm) = self.playback.clone() else {
             self.fail(id, "open session: no playback manager");
             return None;
@@ -836,7 +962,7 @@ impl Manager {
 
         // ── lyrics, if requested ──
         let mut lrc = String::new();
-        if (opts.embed_lyrics || opts.save_lrc_sidecar) && meta.has_lyrics {
+        if (opts.embed_lyrics || opts.save_lrc_sidecar) && meta.has_lyrics && uploaded_id(&req.asset_id).is_none() {
             lrc = if req.capabilities.video {
                 self.fetch_mv_lyrics(ctx, sf, &req.asset_id, lang, &req.token, &req.mut_, &tmp_path, opts)
             } else {
@@ -1070,4 +1196,10 @@ pub(crate) fn export_audio_qualifier(c: &ExportCapabilities) -> String {
     } else {
         "aac".into()
     }
+}
+
+/// The number of an uploaded video's id (`u` and digits), the form the native client gives it.
+fn uploaded_id(asset_id: &str) -> Option<&str> {
+    let n = asset_id.strip_prefix('u')?;
+    (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(n)
 }
