@@ -15,6 +15,27 @@ use serde_json::Value;
 
 const SF: &str = "us";
 
+/// Apple's Music API root (a test points it at a local server).
+fn amp() -> String {
+    #[cfg(test)]
+    if let Some(b) = TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return b;
+    }
+    "https://amp-api.music.apple.com".to_owned()
+}
+
+#[cfg(test)]
+pub(crate) static TEST_BASE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// The catalog client, aimed at [`amp`].
+fn api() -> Api {
+    let mut a = Api::default();
+    let b = amp();
+    a.api_base.clone_from(&b);
+    a.amp_base_url = b;
+    a
+}
+
 /// The language Apple's text comes back in, from the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`), as a tag like
 /// `de-DE`. Anything that is not a plain `xx` or `xx-YY` tag (`C`, `POSIX`, empty) is English.
 pub fn lang() -> &'static str {
@@ -164,9 +185,15 @@ fn session() -> Option<Session> {
     ];
     // A checkout keeps its development session in `<repo>/drm/files`: look from the binary and the working
     // directory upward, so `cargo run` finds it without setting anything.
-    let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
-    for start in starts.into_iter().flatten() {
-        dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files"))));
+    // (Tests read only the folder they name: the developer's own session stays untouched.)
+    #[cfg(test)]
+    dirs.truncate(1);
+    #[cfg(not(test))]
+    {
+        let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
+        for start in starts.into_iter().flatten() {
+            dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files"))));
+        }
     }
     let dir = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file())?;
     let read = |n: &str| {
@@ -255,6 +282,17 @@ pub struct Loaded {
 /// Apple's developer token, scraped from the web player once (two page loads, one of them a large script) and then
 /// kept for the process and for six hours on disk. Without this every request paid for the scrape.
 fn dev_token(api: &Api, ctx: &Context) -> String {
+    #[cfg(test)]
+    {
+        let _ = (api, ctx);
+        return "eyJtest".to_owned();
+    }
+    #[cfg(not(test))]
+    dev_token_real(api, ctx)
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn dev_token_real(api: &Api, ctx: &Context) -> String {
     static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TOKEN
         .get_or_init(|| {
@@ -288,7 +326,7 @@ pub const EAGER_SECTIONS: usize = 3;
 
 /// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
-    let api = Api::default();
+    let api = api();
     let ctx = Context::background();
     let user = session();
     if source.needs_user() && user.is_none() {
@@ -761,7 +799,7 @@ pub fn set_loved(id: &str, loved: bool) -> bool {
         c.args(["-d", r#"{"type":"rating","attributes":{"value":1}}"#]);
     }
     let kind = if id.starts_with("i.") { "library-songs" } else { "songs" };
-    c.arg(format!("https://amp-api.music.apple.com/v1/me/ratings/{kind}/{id}"));
+    c.arg(format!("{}/v1/me/ratings/{kind}/{id}", amp()));
     c.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
@@ -827,6 +865,15 @@ fn prune_caches() {
 const HOME_KINDS: &str = "MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
 
 fn cache_dir() -> PathBuf {
+    // Tests keep their pictures and pages in a folder of their own, never in the listener's cache.
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("adam-native-test-{}", std::process::id())).join("art");
+    #[cfg(not(test))]
+    cache_dir_real()
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn cache_dir_real() -> PathBuf {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
@@ -958,6 +1005,8 @@ pub fn art_file(template: &str) -> Option<PathBuf> {
 
 fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Path) -> Result<()> {
     use std::io::Read;
+    #[cfg(test)]
+    let url = &nettest::local(url);
     let resp = client.get(ctx, url, &[("User-Agent", adam_ampapi::USER_AGENT)])?;
     anyhow::ensure!(resp.status == 200, "status {}", resp.status);
     let mut bytes = Vec::new();
@@ -971,7 +1020,7 @@ fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Pa
 /// The names of the user's library playlists (id, name), for the sidebar. Empty when signed out or on any failure.
 pub fn playlists() -> Vec<(String, String)> {
     let Some(user) = session() else { return Vec::new() };
-    let api = Api::default();
+    let api = api();
     let ctx = Context::background();
     let dev = dev_token(&api, &ctx);
     let Ok(body) = api.get_raw(
@@ -1017,8 +1066,8 @@ pub fn fetch_account_name() -> Option<String> {
         .args([
             "-H",
             "Origin: https://music.apple.com",
-            "https://amp-api.music.apple.com/v1/me/social-profile",
         ])
+        .arg(format!("{}/v1/me/social-profile", amp()))
         .output()
         .ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -1063,10 +1112,7 @@ pub fn live_station(id: &str) -> Option<String> {
         .arg("-H")
         .arg(format!("Music-User-Token: {user}"))
         .args(["-H", "Origin: https://music.apple.com"])
-        .arg(format!(
-            "https://amp-api.music.apple.com/v1/catalog/{}/stations/{id}",
-            storefront().to_lowercase()
-        ))
+        .arg(format!("{}/v1/catalog/{}/stations/{id}", amp(), storefront().to_lowercase()))
         .output()
         .ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -1100,7 +1146,7 @@ fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
             "-d",
             "{}",
         ])
-        .arg(format!("https://amp-api.music.apple.com{path}"))
+        .arg(format!("{}{path}", amp()))
         .output()
         .context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer the station request");
@@ -1117,7 +1163,7 @@ pub fn amp_get(path_and_query: &str) -> Result<Value> {
         .arg("-H")
         .arg(format!("Music-User-Token: {user}"))
         .args(["-H", "Origin: https://music.apple.com"])
-        .arg(format!("https://amp-api.music.apple.com{path_and_query}"))
+        .arg(format!("{}{path_and_query}", amp()))
         .output()
         .context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer {path_and_query}");
@@ -1126,7 +1172,7 @@ pub fn amp_get(path_and_query: &str) -> Result<Value> {
 
 pub fn tokens() -> Option<(String, String)> {
     let user = session()?;
-    let dev = dev_token(&Api::default(), &Context::background());
+    let dev = dev_token(&api(), &Context::background());
     (!dev.is_empty()).then_some((dev, user.token))
 }
 
@@ -1156,7 +1202,7 @@ pub struct LyricLine {
 /// The lyrics of a catalog song: word- or syllable-timed when Apple has them, else line-timed, else plain.
 pub fn lyrics(id: &str) -> Vec<LyricLine> {
     let Some((dev, user)) = tokens() else { return Vec::new() };
-    let api = Api::default();
+    let api = api();
     for kind in ["syllable-lyrics", "lyrics"] {
         let path = format!("/v1/catalog/{}/songs/{id}/{kind}", storefront());
         let Ok(body) = api.get_raw(&Context::background(), &path, &[], &dev, &user) else {
@@ -1183,7 +1229,7 @@ pub fn song_for_isrc(isrc: &str) -> Option<String> {
     }
     let (dev, user) = tokens()?;
     let path = format!("/v1/catalog/{}/songs", storefront());
-    let body = Api::default()
+    let body = api()
         .get_raw(&Context::background(), &path, &[("filter[isrc]", isrc)], &dev, &user)
         .ok()?;
     let v: Value = serde_json::from_slice(&body).ok()?;
@@ -1381,7 +1427,7 @@ pub struct Hints {
 
 /// `/v1/catalog/{sf}/search/suggestions` for `term`, as the web asks for it, plus 110 px covers for the top results.
 pub fn suggest(term: &str) -> Result<Hints> {
-    let api = Api::default();
+    let api = api();
     let ctx = Context::background();
     let sf = storefront();
     let dev = dev_token(&api, &ctx);
@@ -1671,4 +1717,356 @@ mod pure_tests {
         assert_eq!(p.title, "Radio");
         assert!(p.sections.iter().all(|s| s.display.as_deref() != Some("316")));
     }
+}
+
+/// A local stand-in for Apple's servers: tests start it, and every request this module makes (the catalog calls, the
+/// curl ones and the picture downloads) goes to it. A test takes the lock for its whole length.
+#[cfg(test)]
+pub(crate) mod nettest {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    static TURN: Mutex<()> = Mutex::new(());
+
+    pub type Handler = dyn Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync;
+
+    pub struct Net {
+        _turn: MutexGuard<'static, ()>,
+        pub base: String,
+        pub seen: Arc<Mutex<Vec<(String, String)>>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        dir: std::path::PathBuf,
+        signed_in: bool,
+    }
+
+    impl Drop for Net {
+        fn drop(&mut self) {
+            self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = std::net::TcpStream::connect(self.base.trim_start_matches("http://"));
+            *super::TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if self.signed_in {
+                // SAFETY: tests that read the environment hold the turn.
+                unsafe { std::env::remove_var("ADAM_DRM_FILES") };
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The path of `url` on the local server (a picture URL names Apple's CDN).
+    pub fn local(url: &str) -> String {
+        let Some(base) = super::TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return url.to_owned();
+        };
+        match url.split_once("://") {
+            Some((_, rest)) => format!("{base}{}", rest.find('/').map_or("/", |i| &rest[i..])),
+            None => url.to_owned(),
+        }
+    }
+
+    /// Starts the server; `signed_in` also gives the process an Apple session (a token and a storefront) to read.
+    pub fn start(signed_in: bool, h: impl Fn(&str, &str) -> (u16, Vec<u8>) + Send + Sync + 'static) -> Net {
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = std::fs::remove_dir_all(super::cache_dir().parent().map(|p| p.to_path_buf()).unwrap_or_default());
+        let l = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let base = format!("http://{}", l.local_addr().expect("addr"));
+        let h: Arc<Handler> = Arc::new(h);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (h2, seen2, stop2) = (h, seen.clone(), stop.clone());
+        std::thread::spawn(move || {
+            for conn in l.incoming() {
+                if stop2.load(std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                let Ok(mut c) = conn else { continue };
+                let (h, seen) = (h2.clone(), seen2.clone());
+                std::thread::spawn(move || {
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                        match c.read(&mut chunk) {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let head = String::from_utf8_lossy(&buf).into_owned();
+                    let mut first = head.lines().next().unwrap_or("").split(' ');
+                    let (method, path) = (first.next().unwrap_or("").to_owned(), first.next().unwrap_or("").to_owned());
+                    seen.lock().unwrap_or_else(|e| e.into_inner()).push((method.clone(), path.clone()));
+                    let (code, body) = h(&method, &path);
+                    let _ = write!(
+                        c,
+                        "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = c.write_all(&body);
+                });
+            }
+        });
+        *super::TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()) = Some(base.clone());
+        let dir = std::env::temp_dir().join(format!("adam-net-{}-{}", std::process::id(), base.rsplit(':').next().unwrap_or("0")));
+        if signed_in {
+            std::fs::create_dir_all(&dir).expect("dir");
+            std::fs::write(dir.join("MUSIC_TOKEN"), "user-token").expect("token");
+            std::fs::write(dir.join("STOREFRONT_ID"), "143441-1,29").expect("sf");
+            // SAFETY: tests that read the environment hold the turn.
+            unsafe { std::env::set_var("ADAM_DRM_FILES", &dir) };
+        }
+        Net { _turn: turn, base, seen, stop, dir, signed_in }
+    }
+
+    pub fn json(v: &str) -> (u16, Vec<u8>) {
+        (200, v.as_bytes().to_vec())
+    }
+}
+
+#[cfg(test)]
+mod net_tests {
+    use super::*;
+    use nettest::*;
+
+    fn pages(path: &str) -> (u16, Vec<u8>) {
+        const BROWSE: &str = include_str!("../../testdata/pages/browse.json");
+        const CHARTS: &str = include_str!("../../testdata/pages/charts.json");
+        const LANDING: &str = include_str!("../../testdata/pages/landing.json");
+        const SEARCH: &str = include_str!("../../testdata/pages/search.json");
+        const SUGGEST: &str = include_str!("../../testdata/pages/suggest.json");
+        if path.contains("/search/suggestions") {
+            json(SUGGEST)
+        } else if path.contains("/search") {
+            json(SEARCH)
+        } else if path.contains("/charts") {
+            json(CHARTS)
+        } else if path.contains("/groupings") {
+            json(BROWSE)
+        } else if path.contains("/recommendations") {
+            json(LANDING)
+        } else if path.ends_with(".jpg") || path.contains("image") {
+            (200, vec![0xff, 0xd8, 0xff, 0xd9])
+        } else {
+            json(r#"{"data":[]}"#)
+        }
+    }
+
+    fn song(id: &str, name: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","type":"songs","attributes":{{"name":"{name}","artistName":"Ann","albumName":"Alb","durationInMillis":180000,"trackNumber":1,"isrc":"US1","artwork":{{"url":"https://is1.example/{{w}}x{{h}}.jpg","width":600,"height":600}},"playParams":{{"id":"{id}","kind":"song"}}}}}}"#
+        )
+    }
+
+    fn lib_song(id: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","type":"library-songs","attributes":{{"name":"L{id}","artistName":"Ann","albumName":"Alb","durationInMillis":1000,"artwork":{{"url":"https://is1.example/{{w}}x{{h}}.jpg","width":600,"height":600}},"playParams":{{"id":"{id}","kind":"song","catalogId":"123"}}}}}}"#
+        )
+    }
+
+    fn album(id: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","type":"albums","attributes":{{"name":"Album {id}","artistName":"Ann","artwork":{{"url":"https://is1.example/{{w}}x{{h}}.jpg","width":600,"height":600}},"trackCount":2,"releaseDate":"2020-01-01","genreNames":["Pop"]}},"relationships":{{"tracks":{{"data":[{},{}]}},"artists":{{"data":[{{"id":"9","type":"artists","attributes":{{"name":"Ann"}}}}]}}}}}}"#,
+            song("11", "One"),
+            song("12", "Two")
+        )
+    }
+
+    fn data(items: &[String]) -> (u16, Vec<u8>) {
+        json(&format!(r#"{{"data":[{}]}}"#, items.join(",")))
+    }
+
+    /// Apple's answers for the paths the pages ask.
+    fn rich(m: &str, path: &str) -> (u16, Vec<u8>) {
+        let p = path.split('?').next().unwrap_or(path);
+        if m == "POST" && p.contains("/next-tracks/") {
+            return data(&[song("21", "Next A"), song("22", "Next B")]);
+        }
+        if p.contains("/music-videos/") {
+            return json(&format!(
+                r#"{{"data":[{{"id":"5","type":"music-videos","attributes":{{"name":"MV","artistName":"Ann","durationInMillis":200000,"genreNames":["Rock"],"releaseDate":"2019-05-05","isrc":"X","artwork":{{"url":"https://is1.example/{{w}}x{{h}}.jpg","width":1,"height":1}},"playParams":{{"id":"5","kind":"music-video"}}}},"views":{{"more-by-artist":{{"data":[{}]}},"more-in-genre":{{"data":[]}}}}}}]}}"#,
+                album("77")
+            ));
+        }
+        if p.ends_with("/stations/ra.live") {
+            return json(r#"{"data":[{"id":"ra.live","type":"stations","attributes":{"name":"Live","isLive":true,"playParams":{"id":"ra.live","kind":"radioStation","stationHash":"abc"}}}]}"#);
+        }
+        if p.contains("/stations/") {
+            return json(r#"{"data":[{"id":"ra.1","type":"stations","attributes":{"name":"Station","isLive":false,"playParams":{"id":"ra.1","kind":"radioStation"}}}]}"#);
+        }
+        if p.ends_with("/syllable-lyrics") {
+            return json(r#"{"data":[]}"#);
+        }
+        if p.ends_with("/lyrics") {
+            return json(r#"{"data":[{"attributes":{"ttml":"<tt><body><div><p begin=\"0.0\" end=\"2.0\">Hello</p></div></body></tt>"}}]}"#);
+        }
+        if p.ends_with("/catalog/us/songs") || p.ends_with("/catalog/us/songs/") {
+            return data(&[song("999", "ByIsrc")]);
+        }
+        if p == "/v1/me/social-profile" {
+            return json(r#"{"data":[{"attributes":{"name":" Daksh "}}]}"#);
+        }
+        if p == "/v1/me/library/playlists" {
+            return json(r#"{"data":[{"id":"p.1","type":"library-playlists","attributes":{"name":"Mix"}},{"id":"p.2","type":"library-playlists","attributes":{"name":"NoArt"}},{"id":"p.3","type":"library-playlists"}]}"#);
+        }
+        if p.ends_with("/tracks") && p.contains("/library/playlists/") {
+            return data(&[lib_song("i.1"), song("11", "One")]);
+        }
+        if p.contains("/library/playlists/") || p.contains("/library/albums/") {
+            return json(r#"{"data":[{"id":"p.1","type":"library-playlists","attributes":{"name":"Mix","artwork":{"url":"https://is1.example/{w}x{h}.jpg","width":1,"height":1}}}]}"#);
+        }
+        if p.starts_with("/v1/me/library/songs") {
+            return data(&[lib_song("i.1"), lib_song("i.2")]);
+        }
+        if p.starts_with("/v1/me/ratings") {
+            return json(r#"{"data":[{"id":"i.1","attributes":{"value":1}},{"id":"i.2","attributes":{"value":-1}}]}"#);
+        }
+        if p.starts_with("/v1/me/library/") {
+            return data(&[album("1"), album("2")]);
+        }
+        if p.contains("/playlists/") {
+            return json(&format!(
+                r#"{{"data":[{{"id":"pl.x","type":"playlists","attributes":{{"name":"Apple List"}},"relationships":{{"tracks":{{"data":[{}]}}}}}}]}}"#,
+                song("11", "One")
+            ));
+        }
+        if p.contains("/albums/") || p.contains("/artists/") {
+            return data(&[album("1")]);
+        }
+        if p.starts_with("/v1/me/history") || p.starts_with("/v1/me/recent") {
+            return data(&[album("1"), song("11", "One")]);
+        }
+        if p.ends_with("/genres") {
+            return json(r#"{"data":[{"id":"20","type":"genres","attributes":{"name":"Alternative"}}]}"#);
+        }
+        if p.contains("/rooms/") {
+            return data(&[album("3")]);
+        }
+        pages(path)
+    }
+
+    #[test]
+    fn every_page_source_loads_from_the_server() {
+        let _n = start(true, |m, p| rich(m, p));
+        let sources = [
+            Source::Home,
+            Source::New,
+            Source::Radio,
+            Source::Charts,
+            Source::Genre("20".into()),
+            Source::Genres,
+            Source::Landing,
+            Source::Search("abba".into()),
+            Source::LibrarySearch("abba".into()),
+            Source::Room("1".into(), "Room".into()),
+            Source::Library("recent"),
+            Source::Library("songs"),
+            Source::Library("albums"),
+            Source::Library("artists"),
+            Source::Library("playlists"),
+            Source::Library("music-videos"),
+            Source::LibraryHome,
+            Source::Album("1".into()),
+            Source::Artist("1".into()),
+            Source::Playlist("pl.x".into(), "P".into()),
+            Source::Playlist("p.x".into(), "P".into()),
+            Source::Playlist("l.x".into(), "P".into()),
+            Source::MusicVideo("5".into(), "V".into()),
+            Source::Station("ra.1".into(), "S".into()),
+            Source::History,
+        ];
+        for s in &sources {
+            let l = load(s, 3).unwrap_or_else(|e| panic!("{s:?}: {e}"));
+            assert!(!l.page.sections.is_empty() || matches!(s, Source::Genres | Source::Room(..) | Source::LibrarySearch(_)), "{s:?} has content");
+        }
+        let songs = load(&Source::Library("songs"), 1).unwrap();
+        assert!(songs.loved.contains("i.1") && !songs.loved.contains("i.2"), "favourites are the rating-1 songs");
+        let pl = load(&Source::Library("playlists"), 1).unwrap();
+        assert!(pl.page.sections.iter().flat_map(|s| &s.items).all(|i| i.artwork.is_some()), "a playlist with no picture borrows a cover");
+        let st = load(&Source::Station("ra.1".into(), String::new()), 1).unwrap();
+        assert!(st.page.sections.iter().flat_map(|s| &s.items).count() >= 2);
+    }
+
+    #[test]
+    fn a_page_asked_twice_is_served_from_the_cache() {
+        let n = start(true, |m, p| rich(m, p));
+        load(&Source::Genres, 0).unwrap();
+        let first = n.seen.lock().unwrap().len();
+        load(&Source::Genres, 0).unwrap();
+        assert_eq!(n.seen.lock().unwrap().len(), first, "the second answer comes from disk");
+    }
+
+    #[test]
+    fn a_signed_out_visitor_gets_public_pages_only() {
+        let _n = start(false, |m, p| rich(m, p));
+        assert!(load(&Source::Home, 0).is_err(), "Home wants the account");
+        assert!(load(&Source::Charts, 0).is_ok());
+        assert!(load(&Source::New, 0).is_ok());
+        assert!(!signed_in());
+        assert!(playlists().is_empty());
+        assert!(tokens().is_none() && fetch_account_name().is_none() && live_station("ra.live").is_none());
+        assert!(lyrics("1").is_empty() && song_for_isrc("US1").is_none() && !set_loved("1", true));
+        assert!(station_more("ra.1").is_err() && amp_get("/v1/x").is_err());
+    }
+
+    #[test]
+    fn a_failing_server_gives_an_error_or_the_old_copy() {
+        let n = start(true, |_, _| (500, b"no".to_vec()));
+        assert!(load(&Source::Charts, 0).is_err());
+        assert!(load(&Source::Home, 0).is_err());
+        drop(n);
+        let _n = start(true, |_, _| (200, b"not json".to_vec()));
+        assert!(load(&Source::Charts, 0).is_err());
+        assert!(amp_get("/v1/x").is_err());
+        assert!(suggest("x").is_err());
+    }
+
+    #[test]
+    fn the_account_calls_read_what_apple_answers() {
+        let _n = start(true, |m, p| rich(m, p));
+        assert!(signed_in());
+        assert_eq!(playlists(), vec![("p.1".into(), "Mix".into()), ("p.2".into(), "NoArt".into())]);
+        assert_eq!(fetch_account_name().as_deref(), Some("Daksh"));
+        assert_eq!(live_station("ra.live").as_deref(), Some("abc"));
+        assert_eq!(live_station("ra.1"), None, "a station that is not live has no hash");
+        assert_eq!(song_for_isrc("US1").as_deref(), Some("999"));
+        assert_eq!(song_for_isrc("bad isrc!"), None);
+        assert_eq!(song_for_isrc(""), None);
+        let l = lyrics("123");
+        assert_eq!(l.len(), 1, "the plain lyrics are used when there are no syllables");
+        assert!(set_loved("i.1", true) && set_loved("123", false));
+        assert!(amp_get("/v1/me/library/albums").is_ok());
+        assert!(amp_get("/etc/passwd").is_err() && amp_get("/v1/a b").is_err());
+        let more = station_more("ra.1").unwrap();
+        assert_eq!(more.len(), 2);
+        let (d, u) = tokens().unwrap();
+        assert_eq!((d.as_str(), u.as_str()), ("eyJtest", "user-token"));
+    }
+
+    #[test]
+    fn search_hints_come_with_pictures() {
+        let _n = start(false, |m, p| rich(m, p));
+        let h = suggest("abba").unwrap();
+        assert!(!h.terms.is_empty() || !h.top.is_empty());
+        for it in &h.top {
+            if let Some(a) = &it.artwork {
+                assert!(h.art.contains_key(&a.url), "a picture for every top hit");
+            }
+        }
+    }
+
+    #[test]
+    fn pictures_are_downloaded_once_and_reused() {
+        let n = start(false, |m, p| rich(m, p));
+        let page = load(&Source::New, 6).unwrap();
+        assert!(!page.art.is_empty());
+        let after = n.seen.lock().unwrap().len();
+        let again = more_art(&page.page, 0, 6);
+        assert_eq!(again.len(), page.art.len());
+        assert_eq!(n.seen.lock().unwrap().len(), after, "files on disk are not fetched again");
+        let f = art_file("https://is1.example/{w}x{h}.jpg").unwrap();
+        assert!(f.exists());
+        assert!(art_file("https://is1.example/{w}x{h}.jpg").is_some());
+        let bad = start_bad();
+        drop(bad);
+    }
+
+    fn start_bad() {}
 }
