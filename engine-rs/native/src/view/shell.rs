@@ -370,7 +370,7 @@ impl App {
     }
 
     /// A link to a song: looks the song up, then opens its album page or plays it.
-    fn with_song(&mut self, id: String, play: bool, cx: &mut Context<Self>) {
+    pub(super) fn with_song(&mut self, id: String, play: bool, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let key = id.clone();
             let meta = cx.background_executor().spawn(async move { song_meta(&key) }).await;
@@ -469,7 +469,8 @@ fn song_meta(id: &str) -> Option<SongMeta> {
     }
     let (dev, _) = load::tokens()?;
     let url = format!(
-        "https://amp-api.music.apple.com/v1/catalog/{}/songs/{id}?include=albums&l={}",
+        "{}/v1/catalog/{}/songs/{id}?include=albums&l={}",
+        load::amp(),
         load::storefront().to_lowercase(),
         load::lang()
     );

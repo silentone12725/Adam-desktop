@@ -286,3 +286,53 @@ fn a_seek_the_player_misses_is_reported_and_the_wheel_scrolls(cx: &mut TestAppCo
         a.set_volume_at(5., cx);
     });
 }
+
+fn recents_body(cx: &mut TestAppContext) {
+    let _net = nettest::start(true, |_, p| {
+        if p.contains("/songs/321") {
+            json(r#"{"data":[{"id":"321","attributes":{"name":"Linked","artistName":"Ann","durationInMillis":1000},"relationships":{"albums":{"data":[{"id":"alb9"}]}}}]}"#)
+        } else if p.contains("/songs/322") {
+            json(r#"{"data":[{"id":"322","attributes":{"name":"Orphan","artistName":"Ann"}}]}"#)
+        } else {
+            server(p)
+        }
+    });
+    let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    let page = super::render_tests::page_of("Landing", None);
+    app.update_in(cx, |a, _, cx| {
+        a.recent = vec![
+            super::Recent { term: "abba".into(), name: "ABBA".into(), subtitle: "Artist".into(), art: None },
+            super::Recent { term: "queen".into(), name: "Queen".into(), subtitle: "Band".into(), art: Some("/nonexistent.png".into()) },
+        ];
+        super::render_tests::ready(a, Source::Landing, page, cx);
+    });
+    cx.run_until_parked();
+    for tag in ["recent-0", "clear-recent"] {
+        if let Some(b) = cx.debug_bounds(tag) {
+            cx.simulate_click(b.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+        }
+    }
+    // Links to songs: play one, open another's album, an album-less one, and one that is not found.
+    app.update_in(cx, |a, _, cx| {
+        a.with_song("321".into(), false, cx);
+        a.with_song("322".into(), false, cx);
+        a.with_song("999".into(), false, cx);
+        a.with_song("321".into(), true, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.now.is_some(), "the linked song plays"));
+    // Create Station from the playing song; without one, nothing happens.
+    app.update_in(cx, |a, _, cx| {
+        a.create_station(cx);
+        a.now = None;
+        a.create_station(cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn recent_searches_song_links_and_create_station(cx: &mut TestAppContext) {
+    recents_body(cx);
+}
