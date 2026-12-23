@@ -26,6 +26,8 @@ pub mod shell;
 mod signin;
 mod steppers;
 #[cfg(test)]
+mod render_tests;
+#[cfg(test)]
 mod tests;
 use signin::{SignIn, Step};
 
@@ -127,7 +129,7 @@ pub struct App {
     /// The live player of Home's page-wide banner, and the frame count last drawn.
     banner: Option<crate::banner::Banner>,
     /// The open music-video player, if any.
-    mv: Option<mv::MvState>,
+    pub(super) mv: Option<mv::MvState>,
     banner_seen: u64,
     /// The station the queue came from: its songs are endless, so the queue is refilled before it runs out.
     station: Option<String>,

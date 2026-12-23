@@ -28,20 +28,20 @@ pub(super) enum Drag {
 pub(super) struct MvState {
     pub info: MvInfo,
     video: Option<Video>,
-    playing: bool,
+    pub(super) playing: bool,
     base_ms: i64,
     base_at: Instant,
     moved_at: Instant,
-    drag: Option<Drag>,
+    pub(super) drag: Option<Drag>,
     /// The catalog song the engine plays as this video's sound.
     song: Option<String>,
     seen: u64,
     /// The picture's left edge and width on screen (design px), for pointer maths.
-    rect: (f32, f32),
+    pub(super) rect: (f32, f32),
     /// The whole video plays through the engine (sound and picture) instead of the preview clip.
     full: bool,
     /// The length of what plays: the video's, or the preview's.
-    duration: i64,
+    pub(super) duration: i64,
     /// The newest picture from the engine, its position, and the pictures it replaced (dropped on the next draw).
     full_img: Option<std::sync::Arc<RenderImage>>,
     full_pts: i64,
@@ -49,7 +49,7 @@ pub(super) struct MvState {
 }
 
 impl MvState {
-    fn pos(&self) -> i64 {
+    pub(super) fn pos(&self) -> i64 {
         let p = if self.playing {
             self.base_ms + self.base_at.elapsed().as_millis() as i64
         } else {
@@ -58,7 +58,7 @@ impl MvState {
         p.clamp(0, self.duration)
     }
 
-    fn set_pos(&mut self, ms: i64) {
+    pub(super) fn set_pos(&mut self, ms: i64) {
         self.base_ms = ms.clamp(0, self.duration);
         self.base_at = Instant::now();
     }
@@ -225,7 +225,7 @@ impl App {
     }
 
     /// False once the player is closed (the ticker ends).
-    fn mv_tick(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn mv_tick(&mut self, cx: &mut Context<Self>) -> bool {
         let synced = self.mv.as_ref().and_then(|m| m.song.as_deref()).and_then(|s| {
             self.now
                 .as_ref()
@@ -340,7 +340,7 @@ impl App {
     }
 
     /// A pointer position (window px) along the scrubber's or volume's track.
-    fn mv_pointer(&mut self, x: f32, cx: &mut Context<Self>) {
+    pub(super) fn mv_pointer(&mut self, x: f32, cx: &mut Context<Self>) {
         let Some(mv) = self.mv.as_mut() else { return };
         let (left, w) = mv.rect;
         let x = x / scale();
@@ -600,10 +600,12 @@ impl App {
             .child(footer);
         let pic = pic
             .id("mv-pic")
+            .debug_selector(|| "mv-pic".into())
             .on_click(cx.listener(|app, _, _, cx| app.mv_toggle(cx)))
             .child(overlay);
         let close = div()
             .id("mv-close")
+            .debug_selector(|| "mv-close".into())
             .absolute()
             .left(px(19.))
             .top(px(19.))
@@ -621,6 +623,7 @@ impl App {
         Some(
             div()
                 .id("mv-layer")
+            .debug_selector(|| "mv-layer".into())
                 .absolute()
                 .left_0()
                 .top_0()
@@ -675,6 +678,7 @@ impl App {
             let still = super::art(l, &item, false);
             let card = div()
                 .id("mv-card")
+            .debug_selector(|| "mv-card".into())
                 .group("mv-card")
                 .relative()
                 .w(px(402.))
