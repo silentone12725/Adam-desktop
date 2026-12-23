@@ -523,4 +523,193 @@ mod tests {
         assert!(is_wrong_password_dialog(&["Retry".into(), "Cancel".into()]));
         assert!(!is_wrong_password_dialog(&["Text Message".into(), "Cancel".into()]));
     }
+
+    // ---- the sheet on the headless platform: typed with real key presses, steps driven by engine answers ----
+
+    use gpui::{TestAppContext, VisualTestContext};
+
+    fn sheet(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
+        let (app, cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, false, "Tester".into(), cx));
+        app.update_in(cx, |app, window, cx| app.open_signin(window, cx));
+        cx.run_until_parked();
+        (app, cx)
+    }
+
+    fn challenge(kind: &str, id: u64, buttons: &[&str]) -> Auth {
+        Auth {
+            state: "challenging".into(),
+            challenge: Some(Challenge {
+                id: Some(id),
+                kind: kind.into(),
+                title: String::new(),
+                description: String::new(),
+                buttons: buttons.iter().map(|b| b.to_string()).collect(),
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    fn typing_fills_the_form_and_enter_without_both_fields_only_moves_on(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        cx.simulate_keystrokes("t e s t");
+        cx.simulate_keystrokes("enter");
+        app.read_with(cx, |a, _| {
+            let s = a.signin.as_ref().unwrap();
+            assert_eq!((s.email.as_str(), s.field, s.busy), ("test", 1, false), "Enter moves to the password");
+        });
+        cx.simulate_keystrokes("p w");
+        cx.simulate_keystrokes("backspace");
+        cx.simulate_keystrokes("tab");
+        cx.simulate_keystrokes("x");
+        app.read_with(cx, |a, _| {
+            let s = a.signin.as_ref().unwrap();
+            assert_eq!((s.password.as_str(), s.email.as_str(), s.field), ("p", "testx", 0), "Tab goes back to the email");
+        });
+    }
+
+    #[gpui::test]
+    fn submitting_an_empty_form_says_what_is_missing(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| a.submit_signin(cx));
+        app.read_with(cx, |a, _| {
+            let s = a.signin.as_ref().unwrap();
+            assert!(s.error && !s.busy && !s.message.is_empty());
+        });
+        cx.run_until_parked();
+    }
+
+    /// With no engine (tests never reach one) a submitted sign-in comes back as a message in the form, not a hang.
+    #[gpui::test]
+    fn a_sign_in_the_engine_refuses_shows_its_error_and_stops_busy(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| {
+            let s = a.signin.as_mut().unwrap();
+            s.email = "someone@example.test".into();
+            s.password = "not-a-real-password".into();
+            a.submit_signin(cx);
+            assert!(a.signin.as_ref().unwrap().busy, "the sheet shows it is working");
+            // A second press while busy does nothing.
+            a.submit_signin(cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            let s = a.signin.as_ref().unwrap();
+            assert!(!s.busy && s.error && !s.message.is_empty(), "the failure is shown: {:?}", s.message);
+            assert_eq!(s.step, Step::Form);
+        });
+    }
+
+    #[gpui::test]
+    fn a_code_step_takes_digits_only_and_submits_at_six(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| {
+            let keep = a.on_auth(&challenge("two_factor", 1, &[]), cx);
+            assert!(keep);
+            assert_eq!(a.signin.as_ref().unwrap().step, Step::Code);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("1 x 2 3");
+        cx.simulate_keystrokes("backspace");
+        app.read_with(cx, |a, _| assert_eq!(a.signin.as_ref().unwrap().code, "12"));
+        cx.simulate_keystrokes("3 4 5 6");
+        // The sixth digit sends the code; the engine is not there, so the sheet reports it and unlocks.
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            let s = a.signin.as_ref().unwrap();
+            assert!(!s.busy && s.error, "a code that could not be sent is reported");
+        });
+    }
+
+    #[gpui::test]
+    fn the_engines_answers_move_the_sheet_between_its_steps(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| {
+            // A dialog with buttons.
+            assert!(a.on_auth(&challenge("dialog_choice", 5, &["Text Message", "Cancel"]), cx));
+            let s = a.signin.as_ref().unwrap();
+            assert_eq!(s.step, Step::Choice);
+            assert_eq!(s.buttons, ["Text Message", "Cancel"]);
+            assert!(!s.wrong_password_dialog);
+            assert_eq!(s.choice_title, "Recovery Options");
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            // Apple's "check your account information" dialog.
+            a.signin.as_mut().unwrap().dismissed.clear();
+            assert!(a.on_auth(&challenge("dialog_choice", 6, &["Retry", "Cancel"]), cx));
+            assert!(a.signin.as_ref().unwrap().wrong_password_dialog);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            // A new code challenge after one was submitted means the code was wrong.
+            let s = a.signin.as_mut().unwrap();
+            s.step = Step::Code;
+            s.challenge_id = Some(1);
+            s.submitted_id = Some(1);
+            s.busy = true;
+            assert!(a.on_auth(&challenge("two_factor", 2, &[]), cx));
+            let s = a.signin.as_ref().unwrap();
+            assert!(!s.busy && s.error && s.code.is_empty());
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            // The sign-in failed while the sheet was waiting: back to the form with Apple's words and a link.
+            let s = a.signin.as_mut().unwrap();
+            s.step = Step::Form;
+            s.busy = true;
+            let f = Auth {
+                state: "failed".into(),
+                failure: Some(("Apple said no".into(), Some("https://iforgot.apple.com".into()))),
+                ..Default::default()
+            };
+            assert!(!a.on_auth(&f, cx));
+            let s = a.signin.as_ref().unwrap();
+            assert_eq!((s.message.as_str(), s.fix_url.as_deref()), ("Apple said no", Some("https://iforgot.apple.com")));
+            assert!(!s.busy);
+            // A stale failure with nothing submitted is ignored and watching goes on.
+            assert!(a.on_auth(&f, cx));
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            // The challenge ended while the code was being asked for.
+            let s = a.signin.as_mut().unwrap();
+            s.step = Step::Code;
+            s.challenge_id = Some(9);
+            let f = Auth { state: "failed".into(), ..challenge("two_factor", 9, &[]) };
+            assert!(!a.on_auth(&f, cx));
+            assert_eq!(a.signin.as_ref().unwrap().step, Step::Form);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn escape_closes_the_sheet_and_dismisses_its_challenge(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.on_auth(&challenge("two_factor", 4, &[]), cx);
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        app.read_with(cx, |a, _| assert!(a.signin.is_none()));
+    }
+
+    #[gpui::test]
+    fn a_dialog_button_the_engine_cannot_take_is_reported(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.on_auth(&challenge("dialog_choice", 5, &["Retry", "Cancel"]), cx);
+            a.signin_choice(0, cx);
+            assert!(a.signin.as_ref().unwrap().busy);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            let s = a.signin.as_ref().unwrap();
+            assert!(!s.busy && s.error, "the send failed, so the buttons come back");
+            a.signin_special("__resend__", "Resending…", cx);
+            assert!(a.signin.as_ref().unwrap().busy);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert!(a.signin.as_ref().unwrap().error));
+    }
 }
