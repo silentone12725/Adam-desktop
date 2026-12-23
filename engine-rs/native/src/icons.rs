@@ -110,6 +110,7 @@ fn source(name: &str) -> Option<String> {
         "open" => icon(r#"<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>"#),
         "trash" => icon(r#"<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/>"#),
         "addpl" => icon(r#"<path d="M4 7h10M4 12h7M4 17h7M17 12v7M13.5 15.5h7"/>"#),
+        "stationwave" => icon(r#"<circle cx="12" cy="12" r="1.8"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>"#),
         "nextq" => icon(r#"<path d="M4 6h10M4 11h7M4 16h16M4 20h16M16 8l4 3-4 3z"/>"#),
         "lastq" => icon(r#"<path d="M4 6h16M4 11h10M4 16h7M4 20h16M16 14l4 3-4 3z"/>"#),
         "thumbdown" => icon(r#"<path d="M9 14V5H5v9zM9 14l3 5a2 2 0 0 0 2-2v-3h5l-1-8H9"/>"#),

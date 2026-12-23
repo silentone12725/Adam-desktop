@@ -346,7 +346,7 @@ impl App {
     }
 
     /// Opens the page of `source` and starts what is on it, the way a tile's play button does.
-    fn play_source(&mut self, source: Source, cx: &mut Context<Self>) {
+    pub(super) fn play_source(&mut self, source: Source, cx: &mut Context<Self>) {
         let item = |kind: &str, id: &str, name: &str| Item {
             id: id.to_owned(),
             kind: kind.to_owned(),
