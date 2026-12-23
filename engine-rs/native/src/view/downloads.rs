@@ -177,8 +177,12 @@ struct Queued {
 }
 
 fn track_of(it: &Item, art_px: i64) -> Option<Track> {
-    let video = it.kind.contains("music-video");
-    let id = if video {
+    let uploaded = it.kind == "uploaded-videos";
+    let video = it.kind.contains("music-video") || uploaded;
+    let id = if uploaded {
+        // An interview or show episode: the engine knows it as `u` and its number.
+        Some(it.id.clone()).filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit())).map(|i| format!("u{i}"))
+    } else if video {
         // A library video is a copy of a catalog one: its catalog id is the one the engine fetches.
         [it.catalog_id.as_deref().unwrap_or_default(), it.id.as_str()]
             .into_iter()
@@ -212,7 +216,7 @@ fn queue_item(item: &Item) -> Result<Queued, String> {
     let mut q = Queued { jobs: Vec::new(), expect: Vec::new(), bodies: Vec::new(), batch: None };
     let mut tracks: Vec<Track> = Vec::new();
     let mut batch_info: Option<(String, bool, Option<String>)> = None;
-    if item.kind.contains("song") || item.kind.contains("music-video") {
+    if item.kind.contains("song") || item.kind.contains("music-video") || item.kind == "uploaded-videos" {
         tracks.push(track_of(item, 600).ok_or_else(|| "This song cannot be downloaded".to_owned())?);
     } else if let Some(src @ (Source::Album(_) | Source::Playlist(..))) = opens(item) {
         let playlist = matches!(src, Source::Playlist(..));
@@ -1086,6 +1090,13 @@ mod track_tests {
         assert!(track_of(&video("i.abc", Some("i.other")), 600).is_none());
         let catalog = Item { kind: "music-videos".into(), ..video("123", None) };
         assert_eq!(track_of(&catalog, 600).map(|t| (t.id, t.video)), Some(("123".into(), true)));
+    }
+
+    #[test]
+    fn an_uploaded_video_downloads_as_u_and_its_number() {
+        let up = Item { id: "6848282925".into(), kind: "uploaded-videos".into(), name: "Rocket Hour".into(), ..Default::default() };
+        assert_eq!(track_of(&up, 600).map(|t| (t.id, t.video)), Some(("u6848282925".into(), true)));
+        assert!(track_of(&Item { id: "x".into(), ..up }, 600).is_none());
     }
 }
 
