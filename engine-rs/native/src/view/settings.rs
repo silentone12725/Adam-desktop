@@ -30,10 +30,24 @@ use Row::*;
 fn wired(row: &Row) -> bool {
     match row {
         Toggle(id, ..) => matches!(
-                *id,
-                "login" | "reduce_motion" | "hide_radio" | "discord" | "minimised" | "tray" | "links" | "telemetry" | "telemetry_full" | "miniart"
-            ),
-        Value(label, _) => *label == "Interface scale",
+            *id,
+            "login"
+                | "reduce_motion"
+                | "hide_radio"
+                | "discord"
+                | "minimised"
+                | "tray"
+                | "links"
+                | "telemetry"
+                | "telemetry_full"
+                | "miniart"
+                | "lossless"
+                | "atmos"
+                | "resume"
+                | "upsell"
+                | "mvcache"
+        ),
+        Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label),
         Info(..) | Live(_) | Dl(_) => true,
         Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
     }
@@ -291,43 +305,16 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     ),
 ];
 
-/// Launch at login: an XDG autostart entry that starts this binary.
-pub fn login_entry() -> std::path::PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("autostart").join("adam-native.desktop")
-}
-
-fn set_login(on: bool) {
-    let f = login_entry();
-    if !on {
-        let _ = std::fs::remove_file(f);
-        return;
-    }
-    let Ok(exe) = std::env::current_exe() else { return };
-    if let Some(d) = f.parent() {
-        let _ = std::fs::create_dir_all(d);
-    }
-    let _ = std::fs::write(
-        f,
-        format!(
-            "[Desktop Entry]\nType=Application\nName=Adam\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
-            exe.display()
-        ),
-    );
-}
-
 /// A toggle's current state: the saved choice for the live ones, the session's for the rest.
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
-        "login" => login_entry().is_file(),
-        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" => {
+        "login" => crate::autostart::enabled(),
+        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" => {
             crate::prefs::get_bool(id, default)
         }
         "telemetry" => crate::telemetry::enabled(),
         "telemetry_full" => crate::telemetry::level() == Some(crate::telemetry::Level::Standard),
+        "mvcache" => app.mv_cache.map_or(default, |m| m.enabled),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
 }
@@ -524,6 +511,33 @@ impl App {
                                 .child(div().text_size(px(13.)).child(crate::i18n::tr("Interface scale")))
                                 .child(sub("Ctrl +  /  Ctrl -  /  Ctrl 0")),
                             seg.into_any_element(),
+                        )
+                    }
+                    Value(label, _) if super::steppers::is_stepper(label) => {
+                        let label: &'static str = label;
+                        let step = |id: &'static str, text: &'static str, up: bool| {
+                            div()
+                                .id((id, si * 100 + ri))
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(text)
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_value(label, up, cx)))
+                        };
+                        line(
+                            div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(step("stepper-minus", "−", false))
+                                .child(div().w(px(84.)).flex().justify_center().child(self.stepper_value(label)))
+                                .child(step("stepper-plus", "+", true))
+                                .into_any_element(),
                         )
                     }
                     Value(label, v) => line(
@@ -824,7 +838,7 @@ impl App {
     /// Flips a live toggle (the others never get here: their rows are covered).
     fn flip_setting(&mut self, id: &'static str, cx: &mut Context<Self>) {
         match id {
-            "login" => set_login(!login_entry().is_file()),
+            "login" => crate::autostart::set(!crate::autostart::enabled()),
             "discord" => {
                 let now = !crate::prefs::get_bool("discord", true);
                 crate::prefs::set("discord", serde_json::Value::Bool(now));
@@ -846,7 +860,36 @@ impl App {
             "links" => self.set_apple_links(!crate::prefs::get_bool("links", false), cx),
             "telemetry" => self.set_telemetry(!crate::telemetry::enabled(), cx),
             "telemetry_full" => self.set_telemetry_standard(crate::telemetry::level() != Some(crate::telemetry::Level::Standard), cx),
-            "reduce_motion" | "hide_radio" | "atmos" => {
+            "mvcache" => {
+                let on = !self.mv_cache.map_or(true, |m| m.enabled);
+                cx.spawn(async move |this, cx| {
+                    let ok = cx
+                        .background_executor()
+                        .spawn(async move { crate::engine::set_mv_cache(Some(on), None) })
+                        .await;
+                    let _ = this.update(cx, |app, cx| {
+                        if !ok {
+                            app.show_toast(crate::i18n::tr("The engine did not accept that"), cx);
+                        }
+                        app.refresh_settings(cx);
+                    });
+                })
+                .detach();
+            }
+            "lossless" => {
+                let now = !crate::prefs::get_bool(id, true);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+            }
+            "resume" => {
+                let now = !crate::prefs::get_bool(id, false);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+                if now {
+                    self.save_resume(cx);
+                } else {
+                    super::resume::forget();
+                }
+            }
+            "reduce_motion" | "hide_radio" | "atmos" | "upsell" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "reduce_motion" && now {
@@ -865,13 +908,20 @@ impl App {
     /// Reads what the live rows show (engine status, song cache) off the UI thread.
     pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let (lines, cache) = cx
+            let (lines, cache, mv) = cx
                 .background_executor()
-                .spawn(async { (crate::engine::status_lines(), crate::engine::cache_info()) })
+                .spawn(async {
+                    (
+                        crate::engine::status_lines(),
+                        crate::engine::cache_info(),
+                        crate::engine::mv_cache(),
+                    )
+                })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.engine_lines = lines;
                 app.cache_info = cache;
+                app.mv_cache = mv;
                 cx.notify();
             });
         })
@@ -937,8 +987,9 @@ impl App {
             }
             "Reset all settings" => {
                 crate::prefs::clear();
+                super::resume::forget();
                 save_scale(1.0);
-                set_login(false);
+                crate::autostart::set(false);
                 self.toggles.clear();
                 self.players.clear();
                 self.show_toast(crate::i18n::tr("Settings reset"), cx);

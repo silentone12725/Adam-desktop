@@ -1631,8 +1631,8 @@ impl App {
                 .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
         };
         glass(18.)
-            .bg(rgba(0x30303080))
-            .backdrop_blur(px(28.))
+            .bg(rgba(0x30303000 | (super::steppers::sidebar_alpha() * 255.).round() as u32))
+            .backdrop_blur(px(super::steppers::glass_blur()))
             .backdrop_saturate(1.6)
             .occlude()
             .w(px(197.))
@@ -2792,7 +2792,11 @@ impl App {
                         content = content.child(shelf(self, &l, 0, a, cx));
                     }
                 } else {
+                    let hide = super::steppers::hide_upsell();
                     for (i, s) in l.page.sections.iter().enumerate() {
+                        if hide && super::steppers::is_upsell(s) {
+                            continue;
+                        }
                         content = content.child(shelf(self, &l, i, s, cx));
                     }
                 }

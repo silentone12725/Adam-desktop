@@ -37,6 +37,10 @@ pub fn get_bool(key: &str, default: bool) -> bool {
     map().lock().ok().and_then(|m| m.get(key)?.as_bool()).unwrap_or(default)
 }
 
+pub fn get_f64(key: &str) -> Option<f64> {
+    map().lock().ok().and_then(|m| m.get(key)?.as_f64())
+}
+
 pub fn get_str(key: &str) -> Option<String> {
     map()
         .lock()
