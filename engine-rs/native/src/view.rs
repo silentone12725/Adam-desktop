@@ -28,6 +28,8 @@ mod steppers;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
+mod size_tests;
+#[cfg(test)]
 mod net_tests;
 #[cfg(test)]
 mod figma_tests;
@@ -159,9 +161,10 @@ pub struct App {
     live: bool,
     /// Counts keystrokes, so only the last one of a burst searches.
     typing: usize,
-    /// The search box's dropdown: what Apple suggests for the term in `hints_for`, and the highlighted row.
+    /// The search box's dropdown: what Apple suggests, and the highlighted row.
     hints: Option<Arc<load::Hints>>,
-    hints_for: String,
+    /// The keystroke whose answer is on show; older answers are ignored.
+    hints_shown: usize,
     hint_sel: Option<usize>,
     hints_open: bool,
     /// The context menu: where it was opened and for which item.
@@ -454,7 +457,7 @@ impl App {
             live: false,
             typing: 0,
             hints: None,
-            hints_for: String::new(),
+            hints_shown: 0,
             hint_sel: None,
             hints_open: false,
             menu: None,
@@ -589,7 +592,7 @@ impl App {
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
         self.live = false;
         self.rows.clear();
-        self.hints_open = false;
+        self.drop_hints();
         self.sync_search_controls(&source);
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
@@ -1645,9 +1648,9 @@ impl App {
                 .background_executor()
                 .spawn(async move {
                     if item.kind == "stations" {
-                        if let Some(hash) = load::live_station(&item.id) {
+                        if let Some((hash, drm)) = load::stream_station(&item.id) {
                             let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
-                            let r = crate::engine::radio(&item.id, &hash, &dev, &user).map_err(|e| e.to_string());
+                            let r = crate::engine::radio(&item.id, &hash, drm, &dev, &user).map_err(|e| e.to_string());
                             return Some((r, Vec::new()));
                         }
                     }
@@ -1975,15 +1978,17 @@ impl App {
             .detach();
     }
 
+    /// As the web search box: 100 ms after the last keystroke it asks, and every answer newer than the one on show
+    /// replaces it, so the list keeps up while the typing goes on.
     fn live_search(&mut self, cx: &mut Context<Self>) {
+        let term = self.query.trim().to_owned();
+        if term.is_empty() || (self.library_scope && self.signed_in) {
+            self.drop_hints();
+        }
         self.typing += 1;
         let tick = self.typing;
-        let term = self.query.trim().to_owned();
-        if term.chars().count() < 2 || (self.library_scope && self.signed_in) {
-            self.hints_open = false;
-        }
         cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(200)).await;
+            cx.background_executor().timer(Duration::from_millis(100)).await;
             let alive = this
                 .update(cx, |app, cx| {
                     if app.typing != tick {
@@ -1994,28 +1999,54 @@ impl App {
                         app.live = true;
                         app.fetch(Source::Landing, cx);
                     }
-                    term.chars().count() >= 2 && !(app.library_scope && app.signed_in)
+                    !term.is_empty() && !(app.library_scope && app.signed_in)
                 })
                 .unwrap_or(false);
             if !alive {
                 return;
             }
-            let t = term.clone();
-            let got = cx.background_executor().spawn(async move { load::suggest(&t) }).await;
+            let got = cx.background_executor().spawn(async move { load::suggest(&term) }).await;
+            let Ok(h) = got else { return };
+            let top = h.top.clone();
+            let shown = this.update(cx, |app, cx| {
+                if app.hints_shown >= tick {
+                    return false;
+                }
+                app.hints = Some(Arc::new(h));
+                app.hints_shown = tick;
+                app.hint_sel = None;
+                app.hints_open = true;
+                cx.notify();
+                true
+            });
+            if !shown.unwrap_or(false) {
+                return;
+            }
+            let art = cx.background_executor().spawn(async move { load::suggest_art(&top) }).await;
             let _ = this.update(cx, |app, cx| {
-                if app.typing != tick {
+                if app.hints_shown != tick {
                     return;
                 }
-                if let Ok(h) = got {
-                    app.hints = Some(Arc::new(h));
-                    app.hints_for = term;
-                    app.hint_sel = None;
-                    app.hints_open = true;
+                if let Some(h) = app.hints.take() {
+                    let mut all = h.art.clone();
+                    all.extend(art);
+                    app.hints = Some(Arc::new(load::Hints {
+                        terms: h.terms.clone(),
+                        top: h.top.clone(),
+                        art: all,
+                    }));
                     cx.notify();
                 }
             });
         })
         .detach();
+    }
+
+    /// Closes the dropdown and ignores the answers still on their way.
+    fn drop_hints(&mut self) {
+        self.typing += 1;
+        self.hints_shown = self.typing;
+        self.hints_open = false;
     }
 
     /// The rows of the dropdown: the text completions, then the best matches.
@@ -2026,8 +2057,7 @@ impl App {
     /// Opens the row `i` of the dropdown: a completion searches for it, a match opens its page.
     fn pick_hint(&mut self, i: usize, cx: &mut Context<Self>) {
         let Some(h) = self.hints.clone() else { return };
-        self.hints_open = false;
-        self.typing += 1;
+        self.drop_hints();
         if let Some(t) = h.terms.get(i) {
             self.query = t.term.clone();
             self.library_scope = false;
@@ -2138,7 +2168,7 @@ impl App {
                     })),
             );
         // The cards are as wide as the category bricks below them, in the same columns, as on the web.
-        let side = self.sidebar_open && (self.view_w >= figma::NARROW || self.sidebar_pinned);
+        let side = figma::side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
         let avail = self.view_w - if side { 213. } else { 0. } - 72. - 24.;
         let (cols, gap) = figma::brick_columns(self.view_w, self.panel != 0);
         let card_w = ((avail - gap * (cols - 1.)) / cols).floor().max(200.);

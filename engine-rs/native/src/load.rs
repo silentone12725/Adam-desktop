@@ -29,7 +29,11 @@ pub(crate) static TEST_BASE: std::sync::Mutex<Option<String>> = std::sync::Mutex
 
 /// The catalog client, aimed at [`amp`].
 fn api() -> Api {
-    let mut a = Api::default();
+    // One client for every call, so the connection to Apple stays open (a new one costs a TLS handshake, on every
+    // keystroke of the search box).
+    static HTTP: std::sync::OnceLock<Arc<Client>> = std::sync::OnceLock::new();
+    let http = HTTP.get_or_init(|| Arc::new(Client::new(Duration::from_secs(30))));
+    let mut a = Api::new(http.clone());
     let b = amp();
     a.api_base.clone_from(&b);
     a.amp_base_url = b;
@@ -745,8 +749,19 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &dev,
                 mut_,
                 &format!("/v1/me/stations/next-tracks/{id}?limit=10&l={}", lang()),
-            )?;
-            pages::playlist_page(&head, &next)
+            );
+            // A streamed station (an episode, a broadcaster) has no songs to queue, and its page is complete without.
+            let streamed = head["data"][0]["attributes"]["playParams"]["format"].as_str() == Some("stream");
+            let next = if streamed { next.unwrap_or_default() } else { next? };
+            let mut page = pages::playlist_page(&head, &next);
+            // A recording (a radio episode) is streamed like a live station and is not one.
+            if streamed
+                && head["data"][0]["attributes"]["isLive"].as_bool() != Some(true)
+                && let Some(h) = page.sections.iter_mut().find(|s| s.id == "head")
+            {
+                h.subtitle = Some(EPISODE.into());
+            }
+            page
         }
         Source::History => {
             let q = [("l", lang()), ("limit", "10"), ("platform", "web")];
@@ -1147,8 +1162,12 @@ pub fn station_more(id: &str) -> Result<Vec<adam_ampapi::pages::Item>> {
         .collect())
 }
 
-/// The station hash of a live broadcast station (Apple Music 1 and the like), or None for a station that plays songs.
-pub fn live_station(id: &str) -> Option<String> {
+/// The head subtitle of a recorded episode's page, which the view reads instead of showing.
+pub const EPISODE: &str = "episode";
+
+/// What a streamed station (live radio, a radio episode, an outside broadcaster) is played with: its station hash, and
+/// whether the stream is encrypted. None for a station that plays songs.
+pub fn stream_station(id: &str) -> Option<(String, bool)> {
     if !id
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
@@ -1167,10 +1186,11 @@ pub fn live_station(id: &str) -> Option<String> {
         .ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let a = &v["data"][0]["attributes"];
-    if a["isLive"].as_bool() != Some(true) {
+    let play = &a["playParams"];
+    if a["isLive"].as_bool() != Some(true) && play["format"].as_str() != Some("stream") {
         return None;
     }
-    a["playParams"]["stationHash"].as_str().map(str::to_owned)
+    Some((play["stationHash"].as_str()?.to_owned(), play["hasDrm"].as_bool() != Some(false)))
 }
 
 /// The country code of the listener's storefront, for the engine's playback requests.
@@ -1502,7 +1522,8 @@ pub struct Hints {
     pub art: HashMap<String, PathBuf>,
 }
 
-/// `/v1/catalog/{sf}/search/suggestions` for `term`, as the web asks for it, plus 110 px covers for the top results.
+/// `/v1/catalog/{sf}/search/suggestions` for `term`, as the web asks for it, with the covers already on disk; the rest
+/// come from [`suggest_art`], so the words are not held back for the pictures.
 pub fn suggest(term: &str) -> Result<Hints> {
     let api = api();
     let ctx = Context::background();
@@ -1528,29 +1549,49 @@ pub fn suggest(term: &str) -> Result<Hints> {
     let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
     let found = pages::suggestions(&v);
     let dir = cache_dir();
+    let art = found
+        .top
+        .iter()
+        .filter_map(|i| {
+            let url = &i.artwork.as_ref()?.url;
+            let file = hint_art_file(&dir, url);
+            file.exists().then(|| (url.clone(), file))
+        })
+        .collect();
+    Ok(Hints {
+        terms: found.terms,
+        top: found.top,
+        art,
+    })
+}
+
+fn hint_art_file(dir: &std::path::Path, url: &str) -> PathBuf {
+    let mut h = DefaultHasher::new();
+    (url, "110x110").hash(&mut h);
+    dir.join(format!("{:016x}.jpg", h.finish()))
+}
+
+/// The 110 px covers of the top results, downloaded together.
+pub fn suggest_art(top: &[adam_ampapi::pages::Item]) -> HashMap<String, PathBuf> {
+    static HTTP: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    let client = HTTP.get_or_init(|| Client::new(Duration::from_secs(20)));
+    let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let client: Arc<dyn HttpGet> = Arc::new(Client::new(Duration::from_secs(20)));
     let art = std::sync::Mutex::new(HashMap::new());
     std::thread::scope(|sc| {
-        for item in &found.top {
+        for item in top {
             let Some(a) = &item.artwork else { continue };
-            let (client, art, dir) = (&client, &art, &dir);
+            let (art, dir) = (&art, &dir);
             sc.spawn(move || {
-                let mut h = DefaultHasher::new();
-                (&a.url, "110x110").hash(&mut h);
-                let file = dir.join(format!("{:016x}.jpg", h.finish()));
+                let file = hint_art_file(dir, &a.url);
                 let ctx = Context::background();
-                if file.exists() || download(&**client, &ctx, &art_url(&a.url, "110x110"), &file).is_ok() {
+                if file.exists() || download(client, &ctx, &art_url(&a.url, "110x110"), &file).is_ok() {
                     art.lock().expect("lock").insert(a.url.clone(), file);
                 }
             });
         }
     });
-    Ok(Hints {
-        terms: found.terms,
-        top: found.top,
-        art: art.into_inner().expect("lock"),
-    })
+    art.into_inner().expect("lock")
 }
 
 /// Apple's radio grouping as a page: the live stations first under "On Air Now" (the hero element above them,
@@ -1779,7 +1820,7 @@ mod pure_tests {
                 continue;
             }
             assert!(station_more(bad).is_err(), "{bad:?}");
-            assert!(live_station(bad).is_none(), "{bad:?}");
+            assert!(stream_station(bad).is_none(), "{bad:?}");
         }
     }
 
@@ -2078,7 +2119,7 @@ pub(crate) mod net_tests {
         assert!(load(&Source::New, 0).is_ok());
         assert!(!signed_in());
         assert!(playlists().is_empty());
-        assert!(tokens().is_none() && fetch_account_name().is_none() && live_station("ra.live").is_none());
+        assert!(tokens().is_none() && fetch_account_name().is_none() && stream_station("ra.live").is_none());
         assert!(lyrics("1").is_empty() && !set_loved("1", true));
         assert!(station_more("ra.1").is_err() && amp_get("/v1/x").is_err());
     }
@@ -2101,8 +2142,8 @@ pub(crate) mod net_tests {
         assert!(signed_in());
         assert_eq!(playlists(), vec![("p.1".into(), "Mix".into()), ("p.2".into(), "NoArt".into())]);
         assert_eq!(fetch_account_name().as_deref(), Some("Daksh"));
-        assert_eq!(live_station("ra.live").as_deref(), Some("abc"));
-        assert_eq!(live_station("ra.1"), None, "a station that is not live has no hash");
+        assert_eq!(stream_station("ra.live"), Some(("abc".to_owned(), true)));
+        assert_eq!(stream_station("ra.1"), None, "a station that is not live has no hash");
         let l = lyrics("123");
         assert_eq!(l.len(), 1, "the plain lyrics are used when there are no syllables");
         assert!(set_loved("i.1", true) && set_loved("123", false));
@@ -2117,7 +2158,8 @@ pub(crate) mod net_tests {
     #[test]
     fn search_hints_come_with_pictures() {
         let _n = start(false, |m, p| rich(m, p));
-        let h = suggest("abba").unwrap();
+        let mut h = suggest("abba").unwrap();
+        h.art.extend(suggest_art(&h.top));
         assert!(!h.terms.is_empty() || !h.top.is_empty());
         for it in &h.top {
             if let Some(a) = &it.artwork {

@@ -153,9 +153,10 @@ pub fn fetch_radio_assets(
     station_hash: &str,
     token: &str,
     mut_: &str,
+    drm: bool,
 ) -> Result<RadioAssets> {
     let mut q = format!(
-        "format=stream&hasDrm=true&id={}&kind=radioStation&mediaType=0&keyFormat=web",
+        "format=stream&hasDrm={drm}&id={}&kind=radioStation&mediaType=0&keyFormat=web",
         escape(station_id)
     );
     if !station_hash.is_empty() {
@@ -367,7 +368,7 @@ impl RadioStream {
         mut_: &str,
     ) -> Result<Arc<RadioStream>> {
         let (ctx, cancel) = parent.with_cancel();
-        let assets = fetch_radio_assets(&*http, &ctx, station_id, station_hash, token, mut_)?;
+        let assets = fetch_radio_assets(&*http, &ctx, station_id, station_hash, token, mut_, true)?;
         if assets.playlist_url.is_empty() || assets.key_server_url.is_empty() {
             bail!("radio assets: no stream for {station_id}");
         }
@@ -494,9 +495,15 @@ fn run(
         if segs.is_empty() {
             bail!("radio: empty playlist");
         }
+        // A list with an end is a recording (a radio episode): all of it, once.
+        let ended = text.lines().any(|l| l.trim() == "#EXT-X-ENDLIST");
         if !started {
-            // A few segments behind the live edge, so playback has something to chew on.
-            next = segs[segs.len().saturating_sub(3)].seq;
+            // Live: a few segments behind the edge, so playback has something to chew on.
+            next = if ended {
+                segs[0].seq
+            } else {
+                segs[segs.len().saturating_sub(3)].seq
+            };
             started = true;
         }
         let from = next;
@@ -523,6 +530,9 @@ fn run(
             .map_err(|e| anyhow!("radio decrypt: {e}"))?;
             wrote_hdr = true;
             next = sg.seq + 1;
+        }
+        if ended {
+            break;
         }
         let _ = ctx.sleep(POLL);
     }
@@ -646,8 +656,14 @@ mod tests {
 
     #[test]
     fn references_resolve_against_the_playlist_and_unparsable_ones_pass_through() {
-        assert_eq!(resolve("https://cdn.example/a/b.m3u8", "seg1.m4s"), "https://cdn.example/a/seg1.m4s");
-        assert_eq!(resolve("https://cdn.example/a/b.m3u8", "/z/s.m4s"), "https://cdn.example/z/s.m4s");
+        assert_eq!(
+            resolve("https://cdn.example/a/b.m3u8", "seg1.m4s"),
+            "https://cdn.example/a/seg1.m4s"
+        );
+        assert_eq!(
+            resolve("https://cdn.example/a/b.m3u8", "/z/s.m4s"),
+            "https://cdn.example/z/s.m4s"
+        );
         assert_eq!(resolve("https://cdn.example/a/", "https://other/x"), "https://other/x");
     }
 

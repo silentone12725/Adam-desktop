@@ -313,7 +313,10 @@ fn prefetch_worker(ctx: Context, sem: Arc<Sem>, idx: usize, url: String, tx: Syn
     }
     let Some(resp) = resp else {
         let e = last_err.unwrap_or_else(|| anyhow!("all retries exhausted"));
-        eprintln!("[dl] mv#{idx} prefetch error: {e}");
+        // A download cancelled by a seek or a close is expected.
+        if ctx.err().is_none() {
+            eprintln!("[dl] mv#{idx} prefetch error: {e}");
+        }
         sem.release();
         let _ = tx.send(Prefetched::failed(e));
         return;

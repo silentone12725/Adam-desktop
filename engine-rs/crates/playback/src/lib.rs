@@ -418,9 +418,11 @@ impl Manager {
         };
         let (mut w, _guard) = self.begin_stream(ctx, Some(&sess), kind, dst);
         let r = pipeline::run(ctx, stream, &mut w);
+        // A reader that went away (a seek, a new quality, the player closing) is how most streams end, not a failure.
+        let failed = r.as_ref().err().filter(|e| !reader_gone(e));
         eprintln!(
             "[playback] Stream END: session={session_id} err={}",
-            r.as_ref().err().map_or("<nil>".to_string(), |e| e.to_string())
+            failed.map_or("<nil>".to_string(), |e| e.to_string())
         );
         r
     }
@@ -805,6 +807,12 @@ pub(crate) fn open_tracks(ctx: &Context, asset_id: &str, tracks: &[Track]) -> Re
                 .expect("every open succeeded")
         })
         .collect())
+}
+
+/// Whether a stream ended only because whoever was reading it closed it.
+fn reader_gone(e: &anyhow::Error) -> bool {
+    e.chain()
+        .any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe))
 }
 
 #[cfg(test)]

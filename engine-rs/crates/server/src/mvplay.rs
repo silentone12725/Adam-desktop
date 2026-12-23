@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -19,9 +19,16 @@ use adam_playback::OpenRequest;
 use adam_streams::aacstream::radio::LiveBuffer;
 
 use crate::engine::Engine;
+use crate::mvbuf::{Buffer, Filler, Progress, Times};
 
 /// Frames kept ready ahead of the position (about two seconds at 30 fps).
 const QUEUE_FRAMES: usize = 60;
+/// Electron's thresholds for the picture downloaded ahead of the sound: what it takes to start (`MV_START_LEAD`), what is
+/// too little to go on with (`BUF_LOW`), what it takes to go on again (`BUF_HIGH`), and after a seek (`SEEK_PRE_BUF`).
+const START_LEAD_MS: i64 = 3_000;
+const LOW_LEAD_MS: i64 = 2_000;
+const HIGH_LEAD_MS: i64 = 10_000;
+const SEEK_LEAD_MS: i64 = 400;
 
 /// One decoded picture, 8-bit BGRA, row after row.
 #[derive(Clone)]
@@ -63,6 +70,7 @@ struct Queue {
 pub(crate) struct Shared {
     q: Mutex<Queue>,
     cv: Condvar,
+    progress: Progress,
 }
 
 /// A running video. Dropping it stops everything.
@@ -74,12 +82,86 @@ pub struct Mv {
     cancel: Arc<Canceller>,
     ctx: Context,
     video: Mutex<Option<VideoRun>>,
+    hold: Arc<Hold>,
     /// An uploaded video's file: both streams come from it through FFmpeg and no session is open.
     /// An uploaded video: its file, and the picture track when it has one.
     url: Option<(
         Arc<crate::progressive::RangeFile>,
         Option<Arc<crate::progressive::Track>>,
     )>,
+}
+
+/// Why the sound is paused: the viewer asked, or it waits for the picture.
+#[derive(Default)]
+struct Hold {
+    user: AtomicBool,
+    buffering: AtomicBool,
+    stopped: AtomicBool,
+    /// The lead it takes to go on from the wait there is now.
+    want_ms: AtomicI64,
+    /// The lead has reached the low mark since the sound last stopped, so falling below it counts. A seek goes on with
+    /// much less than that, and must not be stopped again at once.
+    armed: AtomicBool,
+}
+
+/// What to do with the sound: `Some(true)` hold it, `Some(false)` let it go. `lead_ms` is the download past the sound
+/// (`None`: it is all here); a decoded frame for the present moment is needed too.
+fn gate(q: &Queue, pos_ms: i64, lead_ms: Option<i64>, buffering: bool, want_ms: i64, armed: bool) -> Option<bool> {
+    let low = if armed { LOW_LEAD_MS } else { SEEK_LEAD_MS / 2 };
+    let last = q.frames.back().map(|f| f.pts_ms);
+    let over = q.done || q.err.is_some();
+    let drawn = over || last.is_some_and(|p| p >= pos_ms);
+    if buffering {
+        (over || (drawn && lead_ms.is_none_or(|l| l >= want_ms))).then_some(false)
+    } else {
+        (!over && (!drawn || lead_ms.is_some_and(|l| l < low))).then_some(true)
+    }
+}
+
+/// Keeps the sound with the picture, by Electron's rules.
+fn run_gate(engine: &Engine, id: &str, shared: &Shared, hold: &Hold) {
+    while !hold.stopped.load(Ordering::SeqCst) && engine.direct.owns(id) {
+        if let Some(t) = engine.direct.time() {
+            let pos = t["posMs"].as_i64().unwrap_or(0);
+            let progress = &shared.progress;
+            progress.pos_ms.store(pos, Ordering::SeqCst);
+            let lead =
+                (!progress.complete.load(Ordering::SeqCst)).then(|| progress.end_ms.load(Ordering::SeqCst) - pos);
+            let buffering = hold.buffering.load(Ordering::SeqCst);
+            let want = hold.want_ms.load(Ordering::SeqCst);
+            if !buffering && lead.is_none_or(|l| l >= LOW_LEAD_MS) {
+                hold.armed.store(true, Ordering::SeqCst);
+            }
+            let change = gate(
+                &shared.q.lock().unwrap_or_else(|e| e.into_inner()),
+                pos,
+                lead,
+                buffering,
+                want,
+                hold.armed.load(Ordering::SeqCst),
+            );
+            match change {
+                Some(true) if !hold.user.load(Ordering::SeqCst) => {
+                    hold.want_ms.store(HIGH_LEAD_MS, Ordering::SeqCst);
+                    hold.armed.store(false, Ordering::SeqCst);
+                    hold.buffering.store(true, Ordering::SeqCst);
+                    engine.direct.pause();
+                }
+                Some(false) => {
+                    hold.buffering.store(false, Ordering::SeqCst);
+                    if !hold.user.load(Ordering::SeqCst) {
+                        engine.direct.resume();
+                    }
+                }
+                // A seek or a track still opening can start the sound again while it waits.
+                None if buffering && t["state"] == "playing" => {
+                    engine.direct.pause();
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 struct VideoRun {
@@ -192,13 +274,17 @@ impl Mv {
             shared: Arc::new(Shared {
                 q: Mutex::new(Queue::default()),
                 cv: Condvar::new(),
+                progress: Progress::default(),
             }),
             cancel,
             ctx,
             video: Mutex::new(None),
+            hold: Arc::default(),
             url: None,
         };
         mv.restart_video(0);
+        mv.hold.want_ms.store(START_LEAD_MS, Ordering::SeqCst);
+        mv.start_gate()?;
         Ok(mv)
     }
 
@@ -255,14 +341,47 @@ impl Mv {
             shared: Arc::new(Shared {
                 q: Mutex::new(Queue::default()),
                 cv: Condvar::new(),
+                progress: Progress::default(),
             }),
             cancel,
             ctx,
             video: Mutex::new(None),
+            hold: Arc::default(),
             url: Some((file, video)),
         };
         mv.restart_video(0);
+        mv.hold.want_ms.store(START_LEAD_MS, Ordering::SeqCst);
+        mv.start_gate()?;
         Ok(mv)
+    }
+
+    fn start_gate(&self) -> Result<(), String> {
+        let (engine, shared, hold, id) = (
+            self.engine.clone(),
+            self.shared.clone(),
+            self.hold.clone(),
+            self.info.session_id.clone(),
+        );
+        std::thread::Builder::new()
+            .name("adam-mv-gate".into())
+            .spawn(move || run_gate(&engine, &id, &shared, &hold))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The viewer's pause or play. While the picture is still being waited for, play only takes effect once it is there.
+    pub fn set_paused(&self, paused: bool) {
+        self.hold.user.store(paused, Ordering::SeqCst);
+        if paused {
+            self.engine.direct.pause();
+        } else if !self.hold.buffering.load(Ordering::SeqCst) {
+            self.engine.direct.resume();
+        }
+    }
+
+    /// True while the sound is held for the picture (and the viewer has not paused).
+    pub fn waiting(&self) -> bool {
+        self.hold.buffering.load(Ordering::SeqCst) && !self.hold.user.load(Ordering::SeqCst)
     }
 
     pub fn info(&self) -> &MvInfo {
@@ -277,7 +396,12 @@ impl Mv {
             q.frames.pop_front();
             self.shared.cv.notify_all();
         }
-        q.frames.front().cloned()
+        // While it waits, what is still catching up to the sound is not shown: the last picture stays up.
+        let waiting = self.hold.buffering.load(Ordering::SeqCst);
+        q.frames
+            .front()
+            .filter(|f| !waiting || f.pts_ms >= pos_ms - 100)
+            .cloned()
     }
 
     /// Why the picture stopped, when it ended with a failure.
@@ -292,6 +416,7 @@ impl Mv {
 
     /// Stops the sound, the picture and the session.
     pub fn stop(&self) {
+        self.hold.stopped.store(true, Ordering::SeqCst);
         if let Some(v) = self.video.lock().unwrap_or_else(|e| e.into_inner()).take() {
             v.stop();
         }
@@ -318,6 +443,14 @@ impl Mv {
             q.run
         };
         self.shared.cv.notify_all();
+        self.hold.want_ms.store(SEEK_LEAD_MS, Ordering::SeqCst);
+        self.hold.armed.store(false, Ordering::SeqCst);
+        self.hold.buffering.store(true, Ordering::SeqCst);
+        self.engine.direct.pause();
+        self.shared.progress.pos_ms.store(start_ms, Ordering::SeqCst);
+        self.shared.progress.from_ms.store(start_ms, Ordering::SeqCst);
+        self.shared.progress.end_ms.store(start_ms, Ordering::SeqCst);
+        self.shared.progress.complete.store(false, Ordering::SeqCst);
         let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
         *slot = Some(VideoRun {
             stop: stop.clone(),
@@ -328,6 +461,9 @@ impl Mv {
         if let Some((file, video)) = url {
             if let Some(video) = video {
                 self.restart_url_video(file, video, start_ms, run, stop, child);
+            } else {
+                // Sound only: there is no picture to wait for.
+                self.shared.q.lock().unwrap_or_else(|e| e.into_inner()).done = true;
             }
             return;
         }
@@ -408,6 +544,7 @@ impl Mv {
 
 impl Drop for Mv {
     fn drop(&mut self) {
+        self.hold.stopped.store(true, Ordering::SeqCst);
         if let Some(v) = self.video.lock().unwrap_or_else(|e| e.into_inner()).take() {
             v.stop();
         }
@@ -460,11 +597,33 @@ pub(crate) fn decode_video(
     };
     *child_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
     let base = Arc::new(Mutex::new(0i64));
-    let feeder = {
-        let base = base.clone();
+    // The download fills the buffer as fast as it arrives; the decoder is fed from it at its own pace.
+    let buffer = Arc::new(Buffer::default());
+    let pump = {
+        let (buffer, stop) = (buffer.clone(), stop.clone());
         std::thread::spawn(move || {
-            let r = feed(&mut stdin, &|b| *base.lock().unwrap_or_else(|e| e.into_inner()) = b);
+            buffer.pump(&mut stdin, &stop);
             drop(stdin);
+        })
+    };
+    let feeder = {
+        let (base, buffer, shared, stop) = (base.clone(), buffer.clone(), shared.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let mut filler = Filler {
+                buffer: &buffer,
+                progress: &shared.progress,
+                stop: &stop,
+                base_ms: &base,
+                times: Times::default(),
+            };
+            let r = feed(&mut filler, &|b| {
+                *base.lock().unwrap_or_else(|e| e.into_inner()) = b;
+                shared.progress.end_ms.store(b, Ordering::SeqCst);
+            });
+            if r.is_ok() && !stop.load(Ordering::SeqCst) {
+                shared.progress.complete.store(true, Ordering::SeqCst);
+            }
+            buffer.close();
             r
         })
     };
@@ -474,6 +633,7 @@ pub(crate) fn decode_video(
         let _ = c.wait();
     }
     let fed = feeder.join().unwrap_or_else(|_| Err("feeder panicked".into()));
+    let _ = pump.join();
     r?;
     if !stop.load(Ordering::SeqCst) {
         fed?;
@@ -528,6 +688,10 @@ fn read_frames(
         }
         let pts = *base_ms.lock().unwrap_or_else(|e| e.into_inner()) + (n as f64 * 1000.0 * den / num) as i64;
         n += 1;
+        // The segment starts before the time asked for: those pictures are decoded but never shown, so not converted.
+        if pts + 100 < shared.progress.from_ms.load(Ordering::SeqCst) {
+            continue;
+        }
         let frame = MvFrame {
             width: w as u32,
             height: h as u32,
@@ -624,6 +788,7 @@ mod tests {
         let shared = Arc::new(Shared {
             q: Mutex::new(Queue::default()),
             cv: Condvar::new(),
+            progress: Progress::default(),
         });
         let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
         let s2 = shared.clone();
@@ -681,12 +846,40 @@ mod tests {
             shared: Arc::new(Shared {
                 q: Mutex::new(q),
                 cv: Condvar::new(),
+                progress: Progress::default(),
             }),
             cancel: Arc::new(cancel),
             ctx,
             video: Mutex::new(None),
+            hold: Arc::default(),
             url: None,
         }
+    }
+
+    #[test]
+    fn the_sound_follows_electrons_buffering_rules() {
+        let mut q = Queue::default();
+        // Nothing decoded: hold, whatever is downloaded.
+        assert_eq!(gate(&q, 0, Some(5_000), false, 0, true), Some(true));
+        assert_eq!(gate(&q, 0, Some(5_000), true, START_LEAD_MS, true), None);
+        q.frames.push_back(frame(0));
+        // A start needs its lead; then it plays until the lead runs low.
+        assert_eq!(gate(&q, 0, Some(2_900), true, START_LEAD_MS, true), None);
+        assert_eq!(gate(&q, 0, Some(3_000), true, START_LEAD_MS, true), Some(false));
+        assert_eq!(gate(&q, 0, Some(LOW_LEAD_MS), false, 0, true), None);
+        assert_eq!(gate(&q, 0, Some(LOW_LEAD_MS - 1), false, 0, true), Some(true));
+        // After running low it takes the high mark, after a seek very little.
+        assert_eq!(gate(&q, 0, Some(9_000), true, HIGH_LEAD_MS, true), None);
+        assert_eq!(gate(&q, 0, Some(SEEK_LEAD_MS), true, SEEK_LEAD_MS, true), Some(false));
+        // Just after a seek the lead is small and growing: only running dry stops it.
+        assert_eq!(gate(&q, 0, Some(500), false, 0, false), None);
+        assert_eq!(gate(&q, 0, Some(100), false, 0, false), Some(true));
+        // All downloaded: no lead to wait for, only the frame.
+        assert_eq!(gate(&q, 0, None, true, HIGH_LEAD_MS, true), Some(false));
+        assert_eq!(gate(&q, 40, None, false, 0, true), Some(true));
+        // The last frames of the video are not waited behind.
+        q.done = true;
+        assert_eq!(gate(&q, 40, Some(0), false, 0, true), None);
     }
 
     #[test]

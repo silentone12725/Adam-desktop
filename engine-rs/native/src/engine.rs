@@ -335,10 +335,9 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     Ok(())
 }
 
-/// Starts a live station (Apple Music 1 and the other live stations; `station_hash` is the id the station page carries,
-/// empty for a station without one). The audio is the station's Widevine AAC stream, decoded in this process.
-#[allow(dead_code)] // the radio page calls it once the UI starts stations from here
-pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str) -> Result<()> {
+/// Starts a streamed station: live radio, a radio episode, or (with `drm` false) an outside broadcaster's. `station_hash`
+/// is the id the station's page carries.
+pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
@@ -351,6 +350,7 @@ pub fn radio(station_id: &str, station_hash: &str, token: &str, user_token: &str
         Some(&json!({
             "stationId": station_id,
             "stationHash": station_hash,
+            "drm": drm,
             "token": token,
             "mediaUserToken": user_token,
         })),
@@ -451,11 +451,27 @@ pub fn set_volume(v: i64) {
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": v })));
 }
 
+/// True while a video holds its sound for the picture.
+pub fn mv_waiting() -> bool {
+    MV.lock().ok().and_then(|m| m.as_ref().map(adam_server::mvplay::Mv::waiting)).unwrap_or(false)
+}
+
+/// The viewer's pause or play of a video; false when no video is up.
+fn mv_paused(paused: bool) -> bool {
+    MV.lock().ok().and_then(|m| m.as_ref().map(|mv| mv.set_paused(paused))).is_some()
+}
+
 pub fn pause() {
+    if mv_paused(true) {
+        return;
+    }
     let _ = call("POST", "/api/v1/vlc/pause", None);
 }
 
 pub fn resume() {
+    if mv_paused(false) {
+        return;
+    }
     let _ = call("POST", "/api/v1/vlc/resume", None);
 }
 
@@ -976,7 +992,7 @@ mod fake_engine_tests {
     #[test]
     fn a_live_station_is_started_by_id_and_hash() {
         let _e = engine();
-        radio("ra.1", "hash", "dev", "user").unwrap();
+        radio("ra.1", "hash", true, "dev", "user").unwrap();
         assert_eq!(*SESSION.lock().unwrap(), "radio:ra.1");
         let b = fake::SEEN.lock().unwrap().iter().find(|(_, p, _)| p == "/api/v1/radio/play").and_then(|x| x.2.clone()).unwrap();
         assert_eq!((b["stationId"].as_str(), b["stationHash"].as_str()), (Some("ra.1"), Some("hash")));
@@ -1027,7 +1043,7 @@ mod fake_engine_tests {
     fn an_engine_that_refuses_is_reported() {
         let _e = fake::install(|_, _, _| Some((500, "boom".into())));
         assert!(start("1", "us", "d", "u").is_err());
-        assert!(radio("ra.1", "", "d", "u").is_err());
+        assert!(radio("ra.1", "", true, "d", "u").is_err());
         assert!(preload("1", "us", "d", "u", 0).is_err());
         assert!(auth().is_none() && clock().is_none());
         assert!(!seek(1));

@@ -41,9 +41,8 @@ pub(crate) struct MvState {
     pub(super) full: bool,
     /// The length of the video.
     pub(super) duration: i64,
-    /// The newest picture from the engine, its position, and the pictures it replaced (dropped on the next draw).
+    /// The newest picture from the engine and the pictures it replaced (dropped on the next draw).
     full_img: Option<std::sync::Arc<RenderImage>>,
-    full_pts: i64,
     full_retired: Vec<std::sync::Arc<RenderImage>>,
     /// The engine has played this video (its clock said playing at least once), and has now said it ended.
     seen_playing: bool,
@@ -52,6 +51,8 @@ pub(crate) struct MvState {
     gen0: usize,
     /// The quality menu is open.
     pub(super) menu: bool,
+    /// The engine holds the sound until there is picture to show.
+    waiting: bool,
     /// The video is being restarted at another quality: the clock of the session it replaces says nothing about the end.
     hold: bool,
 }
@@ -68,6 +69,31 @@ const QUALITIES: [(&str, i32); 3] = [("1080p", 1080), ("720p", 720), ("480p", 48
 fn quality_label() -> &'static str {
     let q = mv_quality();
     QUALITIES.iter().find(|(_, h)| *h == q).map_or("1080p", |(n, _)| n)
+}
+
+/// Electron's loading spinner: a faint ring with a white arc going round once in three quarters of a second.
+fn spinner(x: f32, y: f32) -> Div {
+    let part = |name: &'static str, colour| {
+        svg()
+            .path(name)
+            .absolute()
+            .left_0()
+            .top_0()
+            .size(px(44.))
+            .text_color(colour)
+    };
+    div()
+        .debug_selector(|| "mv-spinner".into())
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .size(px(44.))
+        .child(part("icons/spinner-ring.svg", white(0.2)))
+        .child(part("icons/spinner-arc.svg", white(1.0)).with_animation(
+            "mv-spin",
+            Animation::new(Duration::from_millis(750)).repeat(),
+            |s, t| s.with_transformation(gpui::Transformation::rotate(gpui::percentage(t))),
+        ))
 }
 
 impl MvState {
@@ -103,13 +129,13 @@ impl App {
             full: false,
             duration: duration_ms,
             full_img: None,
-            full_pts: -1,
             full_retired: Vec::new(),
             seen_playing: false,
             ended: false,
             gen0: self.play_gen,
             menu: false,
             hold: false,
+            waiting: true,
         });
         cx.notify();
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
@@ -156,11 +182,25 @@ impl App {
         mv.set_pos(0);
         let id = id.to_owned();
         cx.spawn(async move |this, cx| {
+            let mut last_pts = -1;
             loop {
-                let (frame, clock) = cx
+                // A new picture is turned into an image here, off the UI thread.
+                let (frame, clock, waiting) = cx
                     .background_executor()
-                    .spawn(async { (crate::engine::mv_frame(), crate::engine::clock()) })
+                    .spawn(async move {
+                        let frame = crate::engine::mv_frame()
+                            .filter(|f| f.pts_ms != last_pts)
+                            .and_then(|f| {
+                                let pic = image::RgbaImage::from_raw(f.width, f.height, f.bgra.as_ref().clone())?;
+                                let image = RenderImage::new(vec![image::Frame::new(pic)]);
+                                Some((f.pts_ms, std::sync::Arc::new(image)))
+                            });
+                        (frame, crate::engine::clock(), crate::engine::mv_waiting())
+                    })
                     .await;
+                if let Some((pts, _)) = &frame {
+                    last_pts = *pts;
+                }
                 let alive = this.update(cx, |app, cx| {
                     let Some(mv) = app.mv.as_mut().filter(|m| m.full && m.info.id == id) else {
                         return false;
@@ -179,25 +219,25 @@ impl App {
                         }
                         mv.playing = c.playing && !c.ended;
                     }
-                    if let Some(f) = frame.filter(|f| f.pts_ms != mv.full_pts) {
-                        let bgra = f.bgra.as_ref().clone();
-                        if let Some(pic) = image::RgbaImage::from_raw(f.width, f.height, bgra) {
-                            let new = std::sync::Arc::new(RenderImage::new(vec![image::Frame::new(pic)]));
-                            if let Some(old) = mv.full_img.replace(new) {
-                                if mv.full_retired.len() < 8 {
-                                    mv.full_retired.push(old);
-                                }
+                    if mv.waiting != waiting {
+                        mv.waiting = waiting;
+                        cx.notify();
+                    }
+                    if let Some((_, new)) = frame {
+                        if let Some(old) = mv.full_img.replace(new) {
+                            if mv.full_retired.len() < 8 {
+                                mv.full_retired.push(old);
                             }
-                            mv.full_pts = f.pts_ms;
-                            cx.notify();
                         }
+                        cx.notify();
                     }
                     true
                 });
                 if !matches!(alive, Ok(true)) {
                     return;
                 }
-                cx.background_executor().timer(Duration::from_millis(30)).await;
+                // Short, so a frame is shown within a few milliseconds of its time.
+                cx.background_executor().timer(Duration::from_millis(8)).await;
             }
         })
         .detach();
@@ -320,7 +360,9 @@ impl App {
                     .detach();
                 }
             } else {
-                let pause = mv.playing;
+                // Waiting for the picture counts as playing: the button then pauses.
+                let pause = mv.playing || mv.waiting;
+                mv.waiting = false;
                 mv.base_ms = mv.pos();
                 mv.base_at = Instant::now();
                 mv.playing = !pause;
@@ -444,47 +486,36 @@ impl App {
             f32::from(window.viewport_size().width) / s,
             f32::from(window.viewport_size().height) / s,
         );
-        let still = match &self.state {
-            super::State::Ready(l) => l
-                .page
-                .sections
-                .iter()
-                .find(|x| x.id == "head")
-                .and_then(|h| h.items.first())
-                .and_then(|i| super::art(l, i, false)),
-            _ => None,
-        };
         let volume = if self.muted { 0 } else { self.volume };
         let mv = self.mv.as_mut()?;
         for old in std::mem::take(&mut mv.full_retired) {
             let _ = window.drop_image(old);
         }
-        // The 16:9 picture, as wide as the window allows, centred.
-        let w = vw_all.min(vh_all * 16. / 9.).floor();
-        let h = (w * 9. / 16.).floor();
-        let left = ((vw_all - w) / 2.).floor();
-        let top = ((vh_all - h) / 2.).floor();
-        mv.rect = (left, w);
+        // The picture has the whole window and keeps its own shape inside it, so the bars are only ever where that shape
+        // and the window's differ; the controls go by the window too.
+        let (w, h) = (vw_all, vh_all);
+        mv.rect = (0., w);
         let frame = mv.full_img.clone();
-        let shown = !mv.playing || mv.moved_at.elapsed() < IDLE || mv.drag.is_some();
+        let shown = (!mv.playing && !mv.waiting) || mv.moved_at.elapsed() < IDLE || mv.drag.is_some();
+        let loading = !mv.full || mv.waiting || frame.is_none();
         let pos = mv.pos();
         let duration = mv.duration;
         let frac = pos as f32 / duration.max(1) as f32;
         let playing = mv.playing;
         let menu_open = mv.menu;
-        let title = format!("{} \u{b7} {}", mv.info.name, mv.info.artist);
+        let (title, artist) = (mv.info.name.clone(), mv.info.artist.clone());
         let pic = div()
             .absolute()
-            .left(px(left))
-            .top(px(top))
-            .w(px(w))
-            .h(px(h))
+            .left_0()
+            .top_0()
+            .size_full()
             .bg(rgb(0x000000));
-        let pic = match (frame, still) {
-            (Some(f), _) => pic.child(img(f).size_full().object_fit(ObjectFit::Fill)),
-            (None, Some(p)) => pic.child(img(p).size_full().object_fit(ObjectFit::Cover)),
-            _ => pic,
+        // The picture keeps its own shape, with black around it; while there is none to play, a spinner.
+        let pic = match frame {
+            Some(f) => pic.child(img(f).size_full().object_fit(ObjectFit::Contain)),
+            None => pic,
         };
+        let pic = pic.children(loading.then(|| spinner((w - 44.) / 2., (h - 44.) / 2.)));
         let fade = if shown { 1.0 } else { 0.0 };
         let track = |x: f32, y: f32, w: f32, f: f32, knob: f32, id: &'static str| {
             div()
@@ -520,6 +551,7 @@ impl App {
         let btn = |id: &'static str, name: &'static str, x: f32, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .debug_selector(move || id.into())
                 .absolute()
                 .left(px(x))
                 .top(px(0.))
@@ -556,7 +588,7 @@ impl App {
             .left(px(30.))
             .bottom(px(0.))
             .w(px(w - 60.))
-            .h(px(55.))
+            .h(px(58.))
             // the scrubber row
             .child(
                 div()
@@ -569,6 +601,7 @@ impl App {
                     .pt(px(4.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(white(0.8))
+                    .whitespace_nowrap()
                     .child(clock_text(pos)),
             )
             .child(
@@ -595,6 +628,9 @@ impl App {
                     .pt(px(4.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(white(0.8))
+                    .whitespace_nowrap()
+                    .flex()
+                    .justify_end()
                     .child(format!("-{}", clock_text(duration - pos))),
             )
             // the buttons row
@@ -621,10 +657,11 @@ impl App {
                     .child(
                         div()
                             .id("mv-quality")
+                            .debug_selector(|| "mv-quality".into())
                             .absolute()
-                            .left(px(w - 60. - 22. - 64.))
+                            .left(px(w - 60. - 22. - 48.))
                             .top(px(0.))
-                            .w(px(56.))
+                            .w(px(44.))
                             .h(px(22.))
                             .rounded(px(8.))
                             .flex()
@@ -700,15 +737,25 @@ impl App {
                 linear_color_stop(rgba(0x00000000), 0.),
                 linear_color_stop(rgba(0x000000a6), 1.),
             ));
-        let info = div().absolute().left(px(30.)).bottom(px(134.)).flex().flex_col().child(
+        // The song in small type over the artist in large, just above the scrubber, as in the web player.
+        let line = |selector: &'static str, size: f32, height: f32, text: String| {
             div()
-                .h(px(32.))
-                .text_size(px(26.))
-                .line_height(px(32.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(white(0.85))
-                .child(title),
-        );
+                .debug_selector(move || selector.into())
+                .w(px(w - 60.))
+                .h(px(height))
+                .truncate()
+                .text_size(px(size))
+                .line_height(px(height))
+                .child(text)
+        };
+        let info = div()
+            .absolute()
+            .left(px(30.))
+            .bottom(px(78.))
+            .flex()
+            .flex_col()
+            .child(line("mv-player-title", 16., 22., title).font_weight(FontWeight::SEMIBOLD).text_color(white(0.72)))
+            .child(line("mv-player-artist", 24., 30., artist).font_weight(FontWeight::BOLD).text_color(white(0.88)));
         let overlay = div()
             .absolute()
             .left_0()
@@ -800,23 +847,23 @@ impl App {
             let mut tint = rgba((glow << 8) | 0xff);
             tint.a = 0.3;
             let still = super::art(l, &item, false);
-            let card = div()
+            let mut card = div()
                 .id("mv-card")
                 .debug_selector(|| "mv-card".into())
                 .group("mv-card")
                 .relative()
                 .w(px(402.))
-                .h(px(226.))
+                .max_w_full()
                 .flex_none()
                 .cursor_pointer()
                 .child(
                     // the glow behind the card (the web draws a blurred copy of the picture at 30 %)
                     div()
                         .absolute()
-                        .left(px(24.))
-                        .top(px(27.))
-                        .w(px(353.))
-                        .h(px(199.))
+                        .left(relative(24. / 402.))
+                        .top(relative(27. / 226.))
+                        .w(relative(353. / 402.))
+                        .h(relative(199. / 226.))
                         .rounded(px(7.))
                         .bg(tint)
                         .shadow(vec![BoxShadow {
@@ -864,6 +911,8 @@ impl App {
                                 ),
                         ),
                 );
+            // Narrower than its usual width, the card gets shorter with it.
+            card.style().aspect_ratio = Some(402. / 226.);
             let open_info = info.clone();
             let card = card.on_click(cx.listener(move |app, _, _, cx| {
                 app.open_mv(open_info.clone(), cx);
@@ -872,10 +921,12 @@ impl App {
             let text = div()
                 .flex()
                 .flex_col()
+                .flex_grow(1.)
+                .flex_basis(px(240.))
                 .min_w_0()
                 .child(
                     div()
-                        .h(px(34.))
+                        .debug_selector(|| "mv-title".into())
                         .text_size(px(26.))
                         .line_height(px(34.))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -885,7 +936,7 @@ impl App {
                 .child(
                     div()
                         .id("mv-artist")
-                        .h(px(32.))
+                        .debug_selector(|| "mv-artist".into())
                         .text_size(px(26.))
                         .line_height(px(32.))
                         .text_color(rgb(0xffffff))
@@ -896,7 +947,6 @@ impl App {
                 .child(
                     div()
                         .mt(px(3.))
-                        .h(px(14.))
                         .text_size(px(11.))
                         .line_height(px(14.))
                         .font_weight(FontWeight::SEMIBOLD)
@@ -906,6 +956,8 @@ impl App {
             col = col.child(
                 div()
                     .flex()
+                    // too narrow for both, the text goes under the card
+                    .flex_wrap()
                     .items_center()
                     .gap(px(20.))
                     .pb(px(6.))
@@ -947,13 +999,13 @@ pub(super) mod tests {
             full: true,
             duration,
             full_img: None,
-            full_pts: -1,
             full_retired: Vec::new(),
             seen_playing: false,
             ended: false,
             gen0: 0,
             menu: false,
             hold: false,
+            waiting: false,
         }
     }
 

@@ -421,7 +421,8 @@ fn the_search_controls_follow_the_results_on_show(cx: &mut TestAppContext) {
 #[test]
 #[ignore = "asks Apple"]
 fn apple_suggests_for_a_term() {
-    let h = crate::load::suggest("ranj").expect("suggestions");
+    let mut h = crate::load::suggest("ranj").expect("suggestions");
+    h.art.extend(crate::load::suggest_art(&h.top));
     assert!(!h.terms.is_empty(), "no completions");
     assert!(!h.top.is_empty(), "no best matches");
     eprintln!(
@@ -468,7 +469,6 @@ fn the_dropdown_picks_with_keys_and_clicks(cx: &mut TestAppContext) {
             top: vec![song],
             art: Default::default(),
         }));
-        app.hints_for = "ran".into();
         app.hints_open = true;
         window.focus(&app.focus, cx);
     });

@@ -225,6 +225,29 @@ fn video_info() -> crate::mv::MvInfo {
     }
 }
 
+/// A title and artist long enough to wrap push the lines below down instead of drawing over each other.
+#[gpui::test]
+fn a_long_music_video_title_does_not_overlap_the_artist(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let mut info = video_info();
+    info.name = "Kesariya (From \"Brahmastra\") ".repeat(6);
+    info.artist = "Pritam, Arijit Singh & Amitabh Bhattacharya, ".repeat(5);
+    crate::mv::remember(info);
+    app.update_in(cx, |app, _, cx| {
+        ready(
+            app,
+            Source::MusicVideo("v1".into(), "A Video".into()),
+            page_of("A Video", Some(item("music-videos", 0))),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let title = cx.debug_bounds("mv-title").expect("the title is drawn");
+    let artist = cx.debug_bounds("mv-artist").expect("the artist is drawn");
+    assert!(title.size.height > crate::theme::px(34.), "the title wraps: {title:?}");
+    assert!(artist.top() >= title.bottom(), "{title:?} {artist:?}");
+}
+
 /// The music-video page shows its video card; opening the player covers the window, and the controls work.
 #[gpui::test]
 fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {

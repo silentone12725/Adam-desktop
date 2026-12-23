@@ -563,7 +563,7 @@ pub(super) const NARROW: f32 = 900.;
 /// fits beside it. The pill shrinks (down to 150 px) before the toggle is dropped, so the two never overlap.
 fn search_top_layout(app: &App, window: &Window) -> (f32, bool, bool) {
     let width = f32::from(window.viewport_size().width) / scale();
-    let side = app.sidebar_open && (width >= NARROW || app.sidebar_pinned);
+    let side = side_shown(app.sidebar_open, app.sidebar_pinned, width);
     search_bar_room(width, side, app.signed_in)
 }
 
@@ -630,6 +630,14 @@ const TIME_W: f32 = 52.;
 const YEAR_W: f32 = 48.;
 /// The bottom strip the player bar covers: menus end above it.
 const BAR_RESERVE: f32 = 80.;
+/// The narrowest window that still shows a pinned sidebar.
+const PINNED_MIN: f32 = 520.;
+
+/// Whether the sidebar takes a column of the window: a narrow window hides it unless it is pinned, and one too narrow
+/// for it and the player bar side by side hides it even then.
+pub(super) fn side_shown(open: bool, pinned: bool, width: f32) -> bool {
+    open && (width >= NARROW || (pinned && width >= PINNED_MIN))
+}
 const ACTIONS_W: f32 = 50.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
@@ -968,13 +976,13 @@ fn hero_card_r(
 
 /// Width available to a page's content, as the shelves lay themselves out.
 fn content_w(app: &App) -> f32 {
-    let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+    let side = side_shown(app.sidebar_open, app.sidebar_pinned, app.view_w);
     (app.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.)
 }
 
 /// Where the page's content starts from the window's left edge: its padding, plus the floating sidebar.
 fn lead_w(app: &App) -> f32 {
-    let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+    let side = side_shown(app.sidebar_open, app.sidebar_pinned, app.view_w);
     36. + if side { 213. } else { 0. }
 }
 
@@ -1239,7 +1247,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             block.child(col)
         }
         SectionKind::Bricks => {
-            let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+            let side = side_shown(app.sidebar_open, app.sidebar_pinned, app.view_w);
             let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
             let (cols, gap) = brick_columns(app.view_w, app.panel != 0);
             let cw = ((avail - gap * (cols - 1.)) / cols).floor().max(120.);
@@ -1348,7 +1356,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
         // Grids (library lists, genres, search groups) are a matrix of covers that wraps, never a sideways row.
         SectionKind::Grid if !library && !matches!(app.source, Source::Home | Source::New | Source::Radio) => {
             // Columns of at least 160 px that share the whole width of the page.
-            let side = app.sidebar_open && (app.view_w >= NARROW || app.sidebar_pinned);
+            let side = side_shown(app.sidebar_open, app.sidebar_pinned, app.view_w);
             let avail = app.view_w - if side { 213. } else { 0. } - 72. - 24.;
             let video = s.items.first().is_some_and(|i| i.kind.ends_with("videos"));
             let least = if video { 240. } else { 160. };
@@ -1662,8 +1670,8 @@ impl App {
             .child(icon("panel", 18., white(0.6)))
             .on_click(cx.listener(|app, _, window, cx| {
                 // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
-                let shown = app.sidebar_open
-                    && ((f32::from(window.viewport_size().width) / scale()) >= NARROW || app.sidebar_pinned);
+                let width = f32::from(window.viewport_size().width) / scale();
+                let shown = side_shown(app.sidebar_open, app.sidebar_pinned, width);
                 app.sidebar_pinned = !shown;
                 app.sidebar_open = !shown || (f32::from(window.viewport_size().width) / scale()) < NARROW;
                 cx.notify();
@@ -1927,7 +1935,7 @@ impl App {
     fn hint_panel(&self, pill_w: f32, window: &Window, cx: &mut Context<Self>) -> Option<gpui::Deferred> {
         let h = self.hints.clone()?;
         let term = self.query.trim();
-        if !self.hints_open || !self.focus.is_focused(window) || self.hints_for != term || self.hint_count() == 0 {
+        if !self.hints_open || !self.focus.is_focused(window) || term.is_empty() || self.hint_count() == 0 {
             return None;
         }
         let max_h = (f32::from(window.viewport_size().height) / scale() - 130.).max(160.);
@@ -2080,7 +2088,7 @@ impl App {
                     .backdrop_saturate(2.1)
                     .occlude()
                     .on_mouse_down_out(cx.listener(|app, _, _, cx| {
-                        app.hints_open = false;
+                        app.drop_hints();
                         cx.notify();
                     }))
                     .children(rows),
@@ -2144,7 +2152,6 @@ impl App {
                         });
                     }
                     "enter" => {
-                        app.typing += 1;
                         match app.hint_sel.filter(|_| shown) {
                             Some(i) => app.pick_hint(i, cx),
                             None => app.submit(cx),
@@ -2154,7 +2161,7 @@ impl App {
                         app.query.pop();
                     }
                     // The first Escape closes the dropdown, the next one empties the box.
-                    "escape" if shown => app.hints_open = false,
+                    "escape" if shown => app.drop_hints(),
                     "escape" => app.query.clear(),
                     "v" if k.modifiers.control || k.modifiers.platform => {
                         if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
@@ -2746,7 +2753,7 @@ impl App {
                     return self.finish_figma(page, pg, window, cx);
                 }
                 if matches!(self.source, Source::Library("songs")) {
-                    let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+                    let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
                     let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
@@ -2853,7 +2860,7 @@ impl App {
         self.view_w = width - panel_w;
         self.view_h = f32::from(window.viewport_size().height) / scale();
         // The video player takes the whole window, so the sidebar steps out of its way.
-        let show_side = self.sidebar_open && (width >= NARROW || self.sidebar_pinned) && self.mv.is_none();
+        let show_side = side_shown(self.sidebar_open, self.sidebar_pinned, width) && self.mv.is_none();
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
@@ -2975,7 +2982,7 @@ impl App {
             root
         };
         let root = if self.dl.open {
-            root.child(self.downloads_layer(cx))
+            root.child(self.downloads_layer(window, cx))
         } else {
             root
         };
@@ -3946,7 +3953,7 @@ impl App {
                         .text_color(white(0.6))
                         .child(if live_station { String::new() } else { h.subtitle.clone().unwrap_or_default() }),
                 );
-            if live_station {
+            if live_station && h.subtitle.as_deref() != Some(crate::load::EPISODE) {
                 text = text.child(
                     div()
                         .flex()
@@ -4042,7 +4049,7 @@ impl App {
         if let Some(t) = tracks.filter(|_| !live_station) {
             let mut list = div().relative().flex().flex_col().w_full();
             if playlist {
-                let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+                let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
                 let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                 list = list.child(table_head(cols));
                 for (n, i) in t.items.iter().enumerate() {
@@ -4253,7 +4260,7 @@ fn sk_rows(n: usize, row_h: f32) -> Div {
 impl App {
     /// The grey shape of the page being loaded, laid out like the page itself.
     fn skeleton(&self) -> impl IntoElement {
-        let side = self.sidebar_open && (self.view_w >= NARROW || self.sidebar_pinned);
+        let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
         let avail = (self.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.);
         let grid = |least: f32, ratio: f32, rows: usize, round: bool| {
             let cols = ((avail + 20.) / (least + 20.)).floor().max(1.);

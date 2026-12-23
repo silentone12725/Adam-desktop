@@ -121,6 +121,12 @@ fn source(name: &str) -> Option<String> {
         "pause" => solid(
             r#"<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>"#,
         ),
+        "spinner-ring" => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="none" stroke="black" stroke-width="3"/></svg>"#.into()
+        }
+        "spinner-arc" => {
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="none" stroke="black" stroke-width="3" stroke-dasharray="24 96" stroke-linecap="round"/></svg>"#.into()
+        }
         "check" => icon(r#"<path d="M5 12.5l4.5 4.5L19 7"/>"#),
         "plus" => icon(r#"<path d="M12 5v14M5 12h14"/>"#),
         "rows" => icon(r#"<path d="M4 7h16M4 12h16M4 17h16"/>"#),

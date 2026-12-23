@@ -5,7 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use adam_streams::aacstream::radio::{LiveReader, RadioStream};
+use adam_streams::aacstream::radio::{LiveReader, RadioStream, fetch_radio_assets};
 use adam_vlc::Source;
 use serde::Deserialize;
 
@@ -62,6 +62,8 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
         token: String,
         #[serde(rename = "mediaUserToken")]
         media_user_token: String,
+        /// False for an outside broadcaster's station: its stream is in the clear, at its own address.
+        drm: Option<bool>,
     }
     let direct = e.direct.supported() && e.direct.enabled();
     if e.vlc.is_none() && !direct {
@@ -90,6 +92,18 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
     };
     let load_seq = e.vlc_loads.begin();
     let http: Arc<dyn adam_http::HttpClient> = Arc::new(adam_http::Client::new(Duration::from_secs(30)));
+    if req.drm == Some(false) {
+        return play_clear(
+            e,
+            r,
+            &*http,
+            &req.station_id,
+            &req.station_hash,
+            &token,
+            &mut_,
+            load_seq,
+        );
+    }
     // The stream outlives this request, so it hangs on the engine's own context, not the request's.
     let stream = match RadioStream::start(&e.shutdown_ctx, http, &req.station_id, &req.station_hash, &token, &mut_) {
         Ok(s) => s,
@@ -155,6 +169,67 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
     }
 }
 
+/// The web addresses of a `.pls` playlist, in its order.
+fn pls_entries(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| l.trim().strip_prefix("File")?.split_once('='))
+        .map(|(_, u)| u.trim().to_owned())
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+        .collect()
+}
+
+/// An outside broadcaster: Apple only says where the stream is, and libvlc plays it from there.
+#[allow(clippy::too_many_arguments)]
+fn play_clear(
+    e: &Arc<Engine>,
+    r: &Request,
+    http: &dyn adam_http::HttpClient,
+    station_id: &str,
+    station_hash: &str,
+    token: &str,
+    mut_: &str,
+    load_seq: u64,
+) -> Response {
+    let url = match fetch_radio_assets(http, &r.ctx, station_id, station_hash, token, mut_, false) {
+        Ok(a) => a.playlist_url,
+        Err(err) => return Response::error(502, &err.to_string()),
+    };
+    // Only a web address: libvlc would open local files and devices too.
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Response::error(502, "the station has no stream");
+    }
+    // Some broadcasters hand out a playlist file, which the player does not follow.
+    let mut urls = vec![url.clone()];
+    if url.split('?').next().is_some_and(|path| path.ends_with(".pls")) {
+        let mut text = String::new();
+        match http.get(&r.ctx, &url, &[]) {
+            Ok(a) if a.status == 200 => {
+                let _ = a.body.take(64 << 10).read_to_string(&mut text);
+            }
+            _ => return Response::error(502, "the station's playlist could not be read"),
+        }
+        urls = pls_entries(&text);
+        if urls.is_empty() {
+            return Response::error(502, "the station's playlist is empty");
+        }
+    }
+    let applied = e.vlc_loads.run_if_current(load_seq, || {
+        let Some(p) = &e.vlc else {
+            return Err("libvlc not available".to_owned());
+        };
+        e.direct.stop_for_vlc();
+        p.set_equalizer(None);
+        p.load_list(urls)?;
+        e.vlc_gate.clear();
+        Ok(())
+    });
+    match applied {
+        Some(Ok(())) => Response::new(200),
+        Some(Err(msg)) => Response::error(500, &msg),
+        None => Response::error(409, "superseded by a newer load"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +247,12 @@ mod tests {
         fn make(&self, _pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
             Ok(Box::new(FakeSink::new()))
         }
+    }
+
+    #[test]
+    fn a_playlist_gives_its_web_addresses_in_order() {
+        let pls = "[playlist]\r\nFile1=https://a/logo.aac\r\nTitle1=Logo\r\nFile2 = x\r\nFile2=http://b/live\r\nFile3=file:///etc/passwd\r\n";
+        assert_eq!(pls_entries(pls), ["https://a/logo.aac", "http://b/live"]);
     }
 
     fn call(e: Engine, body: &str) -> u16 {

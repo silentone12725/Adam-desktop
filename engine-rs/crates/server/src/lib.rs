@@ -22,6 +22,7 @@ pub mod lifecycle;
 mod live_tests;
 pub mod livebuf;
 pub mod logcolor;
+pub(crate) mod mvbuf;
 pub mod mvplay;
 pub mod progressive;
 pub mod nosecretlog;

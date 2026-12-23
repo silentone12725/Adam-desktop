@@ -55,7 +55,8 @@ pub fn warm_license_pool(ctx: &Context) {
     if let Ok(mut resp) = license_client().get(&ctx, "https://play.itunes.apple.com/", &[]) {
         let mut sink = Vec::new();
         let _ = resp.body.read_to_end(&mut sink);
-        eprintln!("[drm] license pool warmed status={}", resp.status);
+        // Any answer will do (the root has no page, so it is a 404): the point is the open connection.
+        adam_core::vlog!("[drm] license pool warmed status={}", resp.status);
     }
 }
 
