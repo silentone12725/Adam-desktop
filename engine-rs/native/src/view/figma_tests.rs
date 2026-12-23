@@ -284,6 +284,10 @@ fn panel_body(cx: &mut TestAppContext) {
         ready(a, Source::Landing, page_of("Landing", None), cx);
     });
     cx.run_until_parked();
+    crate::prefs::set("history", serde_json::Value::Bool(true));
+    app.update_in(cx, |_, _, cx| cx.notify());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("history-0").is_some(), "the history is listed");
     for tag in ["history-0", "history-1", "queue-2"] {
         if let Some(b) = cx.debug_bounds(tag) {
             cx.simulate_click(b.center(), gpui::Modifiers::none());

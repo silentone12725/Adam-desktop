@@ -4386,6 +4386,7 @@ impl App {
                     body = body.child(
                         div()
                             .id(("history", i))
+                            .debug_selector(move || format!("history-{i}"))
                             .flex()
                             .flex_col()
                             .gap(px(2.))
