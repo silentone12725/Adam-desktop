@@ -54,6 +54,7 @@ pub(super) fn fade_seconds() -> i64 {
 fn step_button(id: &'static str, label: &'static str) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(move || id.to_string())
         .size(px(22.))
         .flex()
         .items_center()
@@ -337,7 +338,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::{step_in, toggle_default};
+    use super::{Picker, fade_seconds, step_in, toggle_default};
 
     #[test]
     fn the_stepper_stops_at_both_ends() {
@@ -354,5 +355,120 @@ mod tests {
         assert_eq!(toggle_default("gapless"), Some(true));
         assert_eq!(toggle_default("eq"), Some(false));
         assert_eq!(toggle_default("resume"), None);
+    }
+
+    // ---- the Audio settings page on the headless platform ----
+
+    use gpui::{KeyDownEvent, Keystroke, TestAppContext};
+
+    use super::super::App;
+
+    fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut gpui::VisualTestContext) {
+        cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, true, "T".into(), cx))
+    }
+
+    fn key(k: &str) -> KeyDownEvent {
+        KeyDownEvent {
+            keystroke: Keystroke { key: k.into(), key_char: (k.chars().count() == 1).then(|| k.to_string()), ..Default::default() },
+            is_held: false,
+            prefer_character_input: false,
+        }
+    }
+
+    #[gpui::test]
+    fn the_headphone_search_takes_typing_and_closes_with_escape(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            assert!(!a.hp_key(&key("a"), cx), "with no search open a key is not taken");
+            a.hp = Some(Picker::default());
+            assert!(a.hp_key(&key("h"), cx));
+            assert!(a.hp_key(&key("d"), cx));
+            assert_eq!(a.hp.as_ref().unwrap().query, "hd");
+            assert!(a.hp.as_ref().unwrap().busy, "typing starts a lookup");
+            assert!(a.hp_key(&key("backspace"), cx));
+            assert_eq!(a.hp.as_ref().unwrap().query, "h");
+            assert!(a.hp_key(&key("enter"), cx));
+            assert!(a.hp_key(&key("backspace"), cx));
+            assert!(!a.hp.as_ref().unwrap().busy, "an empty box searches for nothing");
+            assert!(a.hp_key(&key("escape"), cx));
+            assert!(a.hp.is_none());
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn choosing_a_headphone_or_none_changes_the_saved_correction(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = open(cx);
+        crate::prefs::set("eq", true.into());
+        crate::prefs::set("eq_model", "Old".into());
+        app.update_in(cx, |a, _, cx| {
+            a.hp = Some(Picker { found: vec![("HD 650".into(), "oratory1990".into(), "GRAS".into(), "over-ear".into())], ..Default::default() });
+            // The engine is not there to load it: the choice is refused and the old one stays.
+            a.hp_choose(Some(0), cx);
+            assert!(a.hp.is_none());
+        });
+        cx.run_until_parked();
+        assert_eq!(crate::prefs::get_str("eq_model").as_deref(), Some("Old"));
+        app.update_in(cx, |a, _, cx| a.hp_choose(None, cx));
+        cx.run_until_parked();
+        assert!(crate::prefs::get_str("eq_model").is_none() && !crate::prefs::get_bool("eq", true), "No correction clears it");
+    }
+
+    #[gpui::test]
+    fn the_output_device_steps_through_the_systems_list_and_back_to_default(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = open(cx);
+        crate::prefs::remove("output_device");
+        app.update_in(cx, |a, _, cx| {
+            a.audio_devices = vec![("hw:0".into(), "Card 0".into()), ("hw:1".into(), "Card 1".into())];
+            a.step_device(true, cx);
+            assert_eq!(crate::prefs::get_str("output_device").as_deref(), Some("hw:0"));
+            a.step_device(true, cx);
+            a.step_device(true, cx);
+            assert_eq!(crate::prefs::get_str("output_device").as_deref(), Some("hw:1"), "stops at the last");
+            a.step_device(false, cx);
+            a.step_device(false, cx);
+            a.step_device(false, cx);
+            assert!(crate::prefs::get_str("output_device").is_none(), "back to System default");
+        });
+    }
+
+    #[gpui::test]
+    fn the_audio_toggles_flip_their_saved_choice_and_the_stepper_rows_move_it(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = open(cx);
+        crate::prefs::remove("direct");
+        crate::prefs::remove("crossfade_s");
+        crate::prefs::remove("crossfade");
+        app.update_in(cx, |a, _, cx| {
+            a.flip_audio("direct", cx);
+            assert!(!crate::prefs::get_bool("direct", true), "Direct output starts on, so one flip turns it off");
+            a.flip_audio("direct", cx);
+            assert!(crate::prefs::get_bool("direct", false));
+            a.flip_audio("not-a-toggle", cx);
+            assert_eq!(fade_seconds(), 6);
+            a.settings = Some(1);
+            a.refresh_audio(cx);
+            cx.notify();
+        });
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2600.)));
+        cx.run_until_parked();
+        // The Audio page draws its stepper rows (they sit below the fold of the sheet, so they are drawn but not clicked).
+        for id in ["xf-on", "xf-off", "xf-less", "xf-more", "dev-prev", "dev-next"] {
+            assert!(cx.debug_bounds(id).is_some(), "{id} is laid out");
+        }
+        // What the rows do, through the same setter their clicks use.
+        app.update_in(cx, |a, _, cx| {
+            a.set_audio_pref("crossfade", true.into(), cx);
+            a.set_audio_pref("crossfade_s", (fade_seconds() + 3).clamp(1, 12).into(), cx);
+            assert_eq!(fade_seconds(), 9);
+            a.set_audio_pref("crossfade_s", 99.into(), cx);
+            assert_eq!(fade_seconds(), 12, "the length is held to 12 s");
+        });
+        crate::prefs::remove("crossfade_s");
+        crate::prefs::remove("crossfade");
+        crate::prefs::remove("direct");
+        crate::prefs::remove("output_device");
     }
 }
