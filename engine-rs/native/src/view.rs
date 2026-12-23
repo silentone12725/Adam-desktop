@@ -2815,3 +2815,47 @@ mod queue_tests {
         assert_eq!(s(&item("music-videos", "123", None)), None);
     }
 }
+
+#[cfg(test)]
+mod song_id_tests {
+    use super::*;
+
+    fn item() -> Item {
+        Item { id: "i.abc".into(), kind: "library-songs".into(), name: "s".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn a_songs_catalog_id_is_found_where_apple_puts_it() {
+        let mut i = item();
+        assert_eq!(song_id(&i), None, "a library-only song has no catalog id");
+        i.catalog_id = Some("123".into());
+        assert_eq!(song_id(&i), Some("123".into()));
+        i.play = Some(serde_json::json!({"catalogId": "456", "id": "789"}));
+        assert_eq!(song_id(&i), Some("456".into()), "the play parameters win");
+        i.play = Some(serde_json::json!({"id": "789"}));
+        i.catalog_id = None;
+        assert_eq!(song_id(&i), Some("789".into()));
+        i.play = Some(serde_json::json!({"id": "i.notdigits"}));
+        assert_eq!(song_id(&i), None, "only digits are a catalog id");
+    }
+
+    #[test]
+    fn a_picture_is_taken_from_the_loaded_files() {
+        let item = Item {
+            artwork: Some(adam_ampapi::pages::Artwork { url: "u".into(), width: 1, height: 1, bg_color: None }),
+            hero_artwork: Some(adam_ampapi::pages::Artwork { url: "h".into(), width: 1, height: 1, bg_color: None }),
+            ..Default::default()
+        };
+        let mut art_map = std::collections::HashMap::new();
+        art_map.insert("u".to_owned(), std::path::PathBuf::from("/a"));
+        art_map.insert("h".to_owned(), std::path::PathBuf::from("/b"));
+        let l = Loaded {
+            page: adam_ampapi::pages::Page { kind: "x".into(), title: "x".into(), sections: vec![], next_offset: None, total: None },
+            art: art_map,
+            loved: Default::default(),
+        };
+        assert_eq!(art(&l, &item, false), Some("/a".into()));
+        assert_eq!(art(&l, &item, true), Some("/b".into()), "a hero banner uses the wide picture");
+        assert_eq!(art(&l, &Item::default(), false), None);
+    }
+}

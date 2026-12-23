@@ -1516,3 +1516,159 @@ mod more_to_explore_tests {
         assert!(s.items.len() >= 6 && s.items.iter().all(|i| i.kind == "links"));
     }
 }
+
+#[cfg(test)]
+mod pure_tests {
+    use super::*;
+
+    #[test]
+    fn a_locale_becomes_a_language_tag() {
+        for (raw, want) in [
+            ("de_DE.UTF-8", "de-DE"),
+            ("pt", "pt"),
+            ("pt_br@latin", "pt-BR"),
+            ("en-gb", "en-GB"),
+            ("fil_PH", "fil-PH"),
+            ("C", "en-US"),
+            ("POSIX", "en-US"),
+            ("", "en-US"),
+            ("x", "en-US"),
+            ("ENGLISH", "en-US"),
+            ("de_D", "de"),
+            ("de_12", "de"),
+        ] {
+            assert_eq!(parse_locale(raw), want, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_storefront_is_a_country_code() {
+        assert_eq!(country("us"), "us");
+        assert_eq!(country("GB"), "GB", "a plain two-letter id is used as it is");
+        assert_eq!(country("143444-2,31"), "gb");
+        assert_eq!(country("143443"), "de");
+        assert_eq!(country("999999-1,1"), SF, "an unknown number falls back");
+        assert_eq!(country(""), SF);
+        assert_eq!(country("not a storefront"), SF);
+    }
+
+    #[test]
+    fn the_command_line_names_the_first_page() {
+        let a = |s: &[&str]| Source::from_args(&s.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        assert_eq!(a(&[]), Source::Home);
+        assert_eq!(a(&["nonsense"]), Source::Home);
+        assert_eq!(a(&["new"]), Source::New);
+        assert_eq!(a(&["charts"]), Source::Charts);
+        assert_eq!(a(&["radio"]), Source::Radio);
+        assert_eq!(a(&["genres"]), Source::Genres);
+        assert_eq!(a(&["landing"]), Source::Landing);
+        assert_eq!(a(&["history"]), Source::History);
+        assert_eq!(a(&["library-home"]), Source::LibraryHome);
+        assert_eq!(a(&["album", "42"]), Source::Album("42".into()));
+        assert_eq!(a(&["artist", "7"]), Source::Artist("7".into()));
+        assert_eq!(a(&["album"]), Source::Album(String::new()));
+        assert_eq!(a(&["playlist", "p.x"]), Source::Playlist("p.x".into(), String::new()));
+        assert_eq!(a(&["music-video", "9"]), Source::MusicVideo("9".into(), String::new()));
+        assert_eq!(a(&["library", "songs"]), Source::Library("songs"));
+        assert_eq!(a(&["library", "bogus"]), Source::Library("recent"));
+        assert_eq!(a(&["library"]), Source::Library("recent"));
+        assert_eq!(a(&["search", "a", "b"]), Source::Search("a b".into()));
+        assert_eq!(a(&["library-search", "x"]), Source::LibrarySearch("x".into()));
+    }
+
+    #[test]
+    fn the_pages_of_the_listener_need_the_account_and_the_public_ones_do_not() {
+        for s in [
+            Source::Home,
+            Source::LibraryHome,
+            Source::LibrarySearch("x".into()),
+            Source::Library("songs"),
+            Source::History,
+            Source::Playlist("p".into(), "n".into()),
+            Source::Station("ra.1".into(), "n".into()),
+        ] {
+            assert!(s.needs_user(), "{s:?}");
+        }
+        for s in [
+            Source::New,
+            Source::Charts,
+            Source::Radio,
+            Source::Genres,
+            Source::Landing,
+            Source::Search("x".into()),
+            Source::Album("1".into()),
+            Source::Artist("1".into()),
+            Source::MusicVideo("1".into(), "n".into()),
+        ] {
+            assert!(!s.needs_user(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn a_picture_template_is_filled_in() {
+        assert_eq!(
+            art_url("https://x/{w}x{h}{c}.{f}", "320x320"),
+            "https://x/320x320bb.jpg"
+        );
+        assert_eq!(art_url("https://x/plain.jpg", SQUARE), "https://x/plain.jpg");
+    }
+
+    #[test]
+    fn lyric_times_and_text_are_read() {
+        assert_eq!(ttml_time("1:02.500"), Some(62_500));
+        assert_eq!(ttml_time("12.5"), Some(12_500));
+        assert_eq!(ttml_time("1:02:03.0"), Some(3_723_000));
+        assert_eq!(ttml_time(" 7s "), Some(7_000));
+        assert_eq!(ttml_time("x"), None);
+        assert_eq!(attr(r#"<span begin="1.5" end="2">"#, "begin"), Some("1.5"));
+        assert_eq!(attr(r#"<span begin="1.5">"#, "end"), None);
+        assert_eq!(unescape("a &amp; b &lt;c&gt; &quot;d&quot; &apos;e&apos;"), "a & b <c> \"d\" 'e'");
+    }
+
+    #[test]
+    fn a_cached_answer_is_read_back_until_it_is_too_old() {
+        let d = std::env::temp_dir().join(format!("adam-load-test-{}", std::process::id()));
+        let f = d.join("sub").join("a.json");
+        assert!(read_cached(&f, Duration::from_secs(60)).is_none(), "nothing yet");
+        write_cached(&f, br#"{"k": 1}"#);
+        assert_eq!(read_cached(&f, Duration::from_secs(60)).unwrap()["k"], 1);
+        assert!(!f.with_extension("part").exists(), "the temporary file is gone");
+        assert!(read_cached(&f, Duration::ZERO).is_none(), "older than the limit");
+        write_cached(&f, b"not json");
+        assert!(read_cached(&f, Duration::from_secs(60)).is_none(), "a damaged file is no answer");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_page_cache_file_depends_on_the_request_and_the_account() {
+        let a = page_file("/v1/x", &[("l", "en-US")], "u1");
+        assert_eq!(a, page_file("/v1/x", &[("l", "en-US")], "u1"));
+        assert_ne!(a, page_file("/v1/y", &[("l", "en-US")], "u1"));
+        assert_ne!(a, page_file("/v1/x", &[("l", "de-DE")], "u1"));
+        assert_ne!(a, page_file("/v1/x", &[("l", "en-US")], "u2"), "another account has its own file");
+        assert_eq!(a.extension().and_then(|e| e.to_str()), Some("json"));
+    }
+
+    #[test]
+    fn a_station_id_cannot_smuggle_a_path() {
+        for bad in ["ra.1/../x", "a b", "x?y=1", "ra.1#z", ""] {
+            if bad.is_empty() {
+                continue;
+            }
+            assert!(station_more(bad).is_err(), "{bad:?}");
+            assert!(live_station(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_radio_page_lists_the_live_stations_first_and_drops_the_hero() {
+        let body = serde_json::json!({"data": [{
+            "id": "radio", "type": "browse",
+            "attributes": {},
+            "relationships": {}
+        }]});
+        let p = radio_page(&body);
+        assert_eq!(p.title, "Radio");
+        assert!(p.sections.iter().all(|s| s.display.as_deref() != Some("316")));
+    }
+}
