@@ -115,7 +115,7 @@ fn coefficients(b: &EqBand, rate: f64) -> Option<Coef> {
 
 /// Direct form II transposed state of one filter on one channel.
 #[derive(Debug, Clone, Copy, Default)]
-struct State {
+pub struct State {
     z1: f64,
     z2: f64,
 }
@@ -161,6 +161,17 @@ impl Processor {
     /// True when processing would leave every sample as it is (so the sink thread skips it).
     pub fn eq_is_identity(&self) -> bool {
         self.coefs.is_empty() && self.preamp == 1.0
+    }
+
+    /// The filters' memory now, to put back with [`Processor::restore`].
+    pub fn save(&self) -> Vec<State> {
+        self.states.clone()
+    }
+
+    /// Puts back what [`Processor::save`] took: used when the sink takes only part of a processed chunk, so the rest is
+    /// not run through the filters twice.
+    pub fn restore(&mut self, saved: Vec<State>) {
+        self.states = saved;
     }
 
     /// Clears the filters' memory (after a seek or a new track, so old audio does not ring into the new).
@@ -327,18 +338,15 @@ mod tests {
         let input = sine(rate, freq, 1.0, 0.25);
         let mut out = input.clone();
         p.process(&mut out, 1.0);
-        let rms = |v: &[i32]| (v.iter().map(|s| (f64::from(*s) / 2_147_483_648.0).powi(2)).sum::<f64>() / v.len() as f64).sqrt();
+        let rms = |v: &[i32]| {
+            (v.iter().map(|s| (f64::from(*s) / 2_147_483_648.0).powi(2)).sum::<f64>() / v.len() as f64).sqrt()
+        };
         let h = input.len() / 2;
         20.0 * (rms(&out[h..]) / rms(&input[h..])).log10()
     }
 
     fn band(kind: BandKind, freq: f64, gain_db: f64, q: f64) -> EqBand {
-        EqBand {
-            kind,
-            freq,
-            gain_db,
-            q,
-        }
+        EqBand { kind, freq, gain_db, q }
     }
 
     fn cfg(preamp_db: f64, bands: Vec<EqBand>) -> DspConfig {
@@ -425,7 +433,10 @@ mod tests {
         let mono = sine(48000, 1000.0, 0.5, 0.25);
         let mut st: Vec<i32> = mono.iter().flat_map(|s| [*s, 0]).collect();
         p.process(&mut st, 1.0);
-        assert!(st.iter().skip(1).step_by(2).all(|s| *s == 0), "the silent channel stays silent");
+        assert!(
+            st.iter().skip(1).step_by(2).all(|s| *s == 0),
+            "the silent channel stays silent"
+        );
         assert!(st.iter().step_by(2).any(|s| s.abs() > 1 << 28));
     }
 
@@ -433,7 +444,10 @@ mod tests {
     fn a_band_above_nyquist_or_with_no_q_is_ignored() {
         let c = cfg(
             0.0,
-            vec![band(BandKind::Peak, 30000.0, 6.0, 1.0), band(BandKind::Peak, 1000.0, 6.0, 0.0)],
+            vec![
+                band(BandKind::Peak, 30000.0, 6.0, 1.0),
+                band(BandKind::Peak, 1000.0, 6.0, 0.0),
+            ],
         );
         assert!(Processor::new(&c, 44100, 2).eq_is_identity());
     }

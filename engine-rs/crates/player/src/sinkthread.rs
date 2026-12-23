@@ -260,7 +260,17 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
             }
             Act::Item(Item::Block { epoch, data }) => {
                 if let Some(o) = &open {
-                    write_block(&sh, &mut sink, o.fmt, o.dup, epoch, data, period_frames, &mut scratch, &mut dsp);
+                    write_block(
+                        &sh,
+                        &mut sink,
+                        o.fmt,
+                        o.dup,
+                        epoch,
+                        data,
+                        period_frames,
+                        &mut scratch,
+                        &mut dsp,
+                    );
                 }
             }
         }
@@ -325,10 +335,12 @@ fn write_block<S: AudioOutputSink>(
         scratch.extend_from_slice(&data[off..chunk_end]);
         // The equalizer and the track's gain come first, so the volume sits on top of them. Both are skipped, and the
         // samples left exactly as decoded, when the equalizer is flat and the gain is unity.
+        let mut saved = None;
         if dsp.gain != 1.0 || !dsp.cfg.eq.is_flat() {
             let p = dsp
                 .proc
                 .get_or_insert_with(|| crate::dsp::Processor::new(&dsp.cfg, fmt.rate, fmt.channels));
+            saved = Some(p.save());
             p.process(scratch, dsp.gain);
         }
         VolumeCurve::new(volume).apply(scratch);
@@ -344,6 +356,15 @@ fn write_block<S: AudioOutputSink>(
         match sink.write(scratch) {
             Ok(n) => {
                 let n = n.min(offered);
+                // The sink took only part of the chunk: the rest is offered again from the unprocessed data, so the
+                // filters must end where they stand after the part taken, not after the whole chunk.
+                if n < offered
+                    && let (Some(s), Some(p)) = (saved, dsp.proc.as_mut())
+                {
+                    p.restore(s);
+                    let mut part = data[off..off + n * ch].to_vec();
+                    p.process(&mut part, dsp.gain);
+                }
                 let d = sink.delay_frames();
                 let mut g = sh.lock();
                 if g.epoch != epoch {
