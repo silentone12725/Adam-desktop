@@ -205,7 +205,7 @@ fn create(e: &Engine, r: &Request) -> Response {
     // a lossless session that cannot decrypt.
     // At launch the DRM layer takes a few seconds to come up; wait for it rather than fall back to AAC.
     if req.capabilities.lossless || req.capabilities.hi_res || req.capabilities.atmos {
-        e.wait_drm_ready(std::time::Duration::from_secs(3), std::time::Duration::from_secs(90));
+        e.wait_drm_ready(std::time::Duration::from_secs(30), std::time::Duration::from_secs(90));
     }
     let caps = &mut req.capabilities;
     let (l, h, a, dropped) = clamp_quality(caps.lossless, caps.hi_res, caps.atmos, &e.drm_capabilities());
