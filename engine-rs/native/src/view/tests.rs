@@ -699,3 +699,109 @@ fn the_download_settings_rows_change_the_saved_choices(cx: &mut TestAppContext) 
     app.update(cx, |app, cx| app.dl_flip("dl-embed-art", cx));
     assert!(crate::prefs::get_bool("dl-embed-art", false));
 }
+
+fn song(n: usize) -> adam_ampapi::pages::Item {
+    adam_ampapi::pages::Item {
+        id: format!("{}", 1000 + n),
+        kind: "songs".into(),
+        name: format!("Song {n}"),
+        ..Default::default()
+    }
+}
+
+fn click_on(cx: &mut VisualTestContext, sel: &'static str) {
+    let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel} is laid out"));
+    cx.simulate_click(b.center(), Default::default());
+    cx.run_until_parked();
+}
+
+/// The player bar's shuffle, previous, next and repeat buttons, clicked for real.
+#[gpui::test]
+fn shuffle_repeat_and_skip_buttons_work(cx: &mut TestAppContext) {
+    crate::prefs::set("history", serde_json::Value::Bool(false));
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, _, cx| {
+        app.queue = (0..6).map(song).collect();
+        app.queue_pos = 0;
+        app.now = Some(super::Now {
+            id: "1000".into(),
+            name: "Song 0".into(),
+            subtitle: String::new(),
+            art: None,
+            playing: true,
+            pos_ms: 0,
+            seeking: None,
+            pos_at: std::time::Instant::now(),
+            len_ms: 200_000,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    click_on(cx, "transport-shuffle");
+    app.read_with(cx, |a, _| assert!(a.shuffle, "shuffle turns on"));
+    let mut seen = vec![0usize];
+    for _ in 0..8 {
+        click_on(cx, "transport-next");
+        app.read_with(cx, |a, _| {
+            let last = *seen.last().unwrap();
+            assert_ne!(a.queue_pos, last, "shuffle never repeats the song that was playing");
+            seen.push(a.queue_pos);
+        });
+    }
+    // Previous walks back through the songs just heard.
+    app.update_in(cx, |a, _, _| a.now.as_mut().unwrap().pos_ms = 0);
+    click_on(cx, "transport-prev");
+    app.read_with(cx, |a, _| assert_eq!(a.queue_pos, seen[seen.len() - 2], "Previous goes back to the earlier song"));
+    click_on(cx, "transport-shuffle");
+    app.read_with(cx, |a, _| assert!(!a.shuffle, "shuffle turns off"));
+
+    for want in [1u8, 2, 0] {
+        click_on(cx, "transport-repeat");
+        app.read_with(cx, |a, _| assert_eq!(a.repeat, want, "repeat cycles off, all, one"));
+    }
+    // Repeat-all wraps from the last song to the first; without it the last song is the end.
+    app.update_in(cx, |a, _, _| {
+        a.queue_pos = 5;
+        a.repeat = 1;
+    });
+    click_on(cx, "transport-next");
+    app.read_with(cx, |a, _| assert_eq!(a.queue_pos, 0));
+    app.update_in(cx, |a, _, _| {
+        a.queue_pos = 5;
+        a.repeat = 0;
+    });
+    click_on(cx, "transport-next");
+    app.read_with(cx, |a, _| assert_eq!(a.queue_pos, 5));
+}
+
+/// Create Station in the player bar opens and plays the station of the song that is playing.
+#[gpui::test]
+fn the_create_station_button_starts_a_station(cx: &mut TestAppContext) {
+    crate::prefs::set("history", serde_json::Value::Bool(false));
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, _, cx| {
+        app.queue = vec![song(7)];
+        app.now = Some(super::Now {
+            id: "1007".into(),
+            name: "Song 7".into(),
+            subtitle: String::new(),
+            art: None,
+            playing: true,
+            pos_ms: 0,
+            seeking: None,
+            pos_at: std::time::Instant::now(),
+            len_ms: 200_000,
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click_on(cx, "bar-station");
+    app.read_with(cx, |a, _| {
+        assert_eq!(a.source, Source::Station("ra.1007".into(), "Song 7 Station".into()));
+    });
+}
