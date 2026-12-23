@@ -282,4 +282,44 @@ mod tests {
             assert!(!a.gapless.inflight);
         });
     }
+
+    fn adopt_body(cx: &mut TestAppContext) {
+        use crate::engine::fake;
+        use crate::load::nettest::{self, json};
+        let _g = crate::prefs::test_lock();
+        let _n = nettest::start(true, |_, p| if p.contains("lyrics") { json(r#"{"data":[]}"#) } else { crate::load::net_tests::rich("GET", p) });
+        let _e = fake::install(|m, p, _| match (m, p) {
+            ("POST", "/api/v1/playback") => Some((200, r#"{"sessionId":"s9"}"#.into())),
+            _ => Some((200, "{}".into())),
+        });
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.signed_in = true;
+            a.queue = queue(4);
+            a.queue_pos = 0;
+            a.now = Some(super::super::render_tests::playing_now(0));
+            // Near the end the engine takes the next song behind this one.
+            a.gapless_tick(190_000, 200_000, cx);
+        });
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| {
+            assert!(a.gapless.loaded.is_some(), "the engine holds the next song");
+            // The queue changed meanwhile: the song is found where it went.
+            let moved = a.queue.remove(1);
+            a.queue.push(moved);
+            a.gapless_adopt(cx);
+            assert_eq!(a.queue_pos, 3);
+            assert!(a.now.as_ref().is_some_and(|n| n.playing));
+            // Nothing held: nothing happens; a song that is gone from the queue is not adopted.
+            a.gapless_adopt(cx);
+            a.gapless.loaded = Some((9, "nope".into()));
+            a.gapless_adopt(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_song_the_engine_moved_on_to_is_shown_as_playing(cx: &mut TestAppContext) {
+        adopt_body(cx);
+    }
 }

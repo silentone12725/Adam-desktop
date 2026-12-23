@@ -4360,6 +4360,7 @@ impl App {
         let title = crate::i18n::tr(if self.panel == 1 { "Up next" } else { "Lyrics" });
         let mut body = div()
             .id(("panel-body", self.panel as usize))
+            .debug_selector(|| "panel-body".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
