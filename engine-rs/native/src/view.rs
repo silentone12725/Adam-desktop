@@ -36,6 +36,7 @@ mod tests;
 use signin::{SignIn, Step};
 
 use crate::load::{self, Loaded, Source};
+use crate::activity;
 use crate::social;
 
 const BLACK: u32 = 0x000000;
@@ -260,6 +261,9 @@ struct SocialState {
     played_ms: i64,
     started_unix: i64,
     at: std::time::Instant,
+    len_ms: i64,
+    /// Where the song was last seen, for the play-activity end event.
+    pos_ms: i64,
 }
 
 /// What the player bar shows.
@@ -1451,8 +1455,16 @@ impl App {
             .clone()
             .filter(|n| !n.loading && n.error.is_none() && n.len_ms > 0)
         else {
-            if self.social.take().is_some() && crate::prefs::get_bool("discord", true) {
-                social::discord_clear();
+            if let Some(prev) = self.social.take() {
+                activity::ended(
+                    &activity::Play { id: prev.id.clone(), duration_ms: prev.len_ms },
+                    0,
+                    prev.pos_ms,
+                    activity::EndReason::Paused,
+                );
+                if crate::prefs::get_bool("discord", true) {
+                    social::discord_clear();
+                }
             }
             return;
         };
@@ -1469,6 +1481,7 @@ impl App {
                 if st.playing {
                     st.played_ms += dt.min(2000);
                 }
+                st.pos_ms = pos;
                 if st.playing != n.playing {
                     st.playing = n.playing;
                     if discord {
@@ -1481,7 +1494,24 @@ impl App {
                 }
             }
             _ => {
+                // The song before this one ended: report where, and whether it ran out or was left.
+                if let Some(prev) = self.social.take() {
+                    let why = if prev.len_ms > 0 && prev.pos_ms + 3000 >= prev.len_ms {
+                        activity::EndReason::NaturalEnd
+                    } else {
+                        activity::EndReason::Skipped
+                    };
+                    activity::ended(
+                        &activity::Play { id: prev.id.clone(), duration_ms: prev.len_ms },
+                        0,
+                        prev.pos_ms,
+                        why,
+                    );
+                }
+                activity::started(&activity::Play { id: n.id.clone(), duration_ms: n.len_ms }, pos);
                 self.social = Some(SocialState {
+                    len_ms: n.len_ms,
+                    pos_ms: pos,
                     id: n.id.clone(),
                     playing: n.playing,
                     scrobbled: false,

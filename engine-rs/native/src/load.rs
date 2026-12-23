@@ -1124,6 +1124,13 @@ pub fn live_station(id: &str) -> Option<String> {
 }
 
 /// The country code of the listener's storefront, for the engine's playback requests.
+/// The signed-in account's numeric storefront id (`143441`), as the play-activity service wants it.
+pub fn storefront_numeric() -> Option<String> {
+    let sf = session()?.storefront;
+    let num = sf.split(['-', ',']).next()?.trim().to_owned();
+    (!num.is_empty() && num.bytes().all(|b| b.is_ascii_digit())).then_some(num)
+}
+
 pub fn storefront() -> String {
     session()
         .map(|s| country(&s.storefront).to_owned())
