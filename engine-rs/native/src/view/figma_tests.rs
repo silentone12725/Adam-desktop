@@ -266,3 +266,60 @@ fn home_heroes_the_sign_in_sheet_and_the_menu_draw(cx: &mut TestAppContext) {
         }
     }
 }
+
+fn panel_body(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    super::history::clear();
+    for n in 0..4 {
+        super::history::record(&item("songs", 40 + n));
+    }
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1300.), px(900.)));
+    app.update_in(cx, |a, _, cx| {
+        a.queue = (0..6).map(|n| item("songs", n)).collect();
+        a.queue_pos = 1;
+        a.now = Some(playing_now(1));
+        a.panel = 1;
+        ready(a, Source::Landing, page_of("Landing", None), cx);
+    });
+    cx.run_until_parked();
+    for tag in ["history-0", "history-1", "queue-2"] {
+        if let Some(b) = cx.debug_bounds(tag) {
+            cx.simulate_click(b.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+        }
+    }
+    // Nothing playing: "No upcoming songs".
+    app.update_in(cx, |a, _, cx| {
+        a.now = None;
+        crate::prefs::set("history", serde_json::Value::Bool(false));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    crate::prefs::remove("history");
+    super::history::clear();
+    // Typing in the songs table's filter box.
+    let mut page = tracks_page("albums", "Album");
+    page.sections[1].items.iter_mut().for_each(|i| i.kind = "songs".into());
+    app.update_in(cx, |a, w, cx| {
+        a.panel = 0;
+        ready(a, Source::Album("a".into()), page, cx);
+        window_focus(a, w, cx);
+    });
+    cx.run_until_parked();
+    for k in ["a", "b", "backspace", "escape"] {
+        cx.simulate_keystrokes(k);
+    }
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted\nsecond".into()));
+    cx.simulate_keystrokes("ctrl-v");
+    cx.run_until_parked();
+}
+
+fn window_focus(a: &mut super::App, w: &mut gpui::Window, cx: &mut gpui::Context<super::App>) {
+    w.focus(&a.songs_focus, cx);
+}
+
+#[gpui::test]
+fn the_side_panel_lists_history_and_the_songs_filter_takes_typing(cx: &mut TestAppContext) {
+    panel_body(cx);
+}

@@ -7,6 +7,15 @@ use adam_ampapi::pages::Item;
 const MAX: usize = 50;
 
 fn file() -> std::path::PathBuf {
+    // Tests keep their own file, never the listener's.
+    #[cfg(test)]
+    return std::env::temp_dir().join(format!("adam-history-test-{}", std::process::id())).join("history.json");
+    #[cfg(not(test))]
+    file_real()
+}
+
+#[cfg_attr(test, allow(dead_code))]
+fn file_real() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(std::path::PathBuf::from))

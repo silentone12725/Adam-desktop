@@ -376,6 +376,42 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_headphone_picker_draws_in_each_state_and_takes_clicks(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = open(cx);
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2400.)));
+        let hit = |n: &str| (n.to_owned(), "oratory1990".to_owned(), "GRAS".to_owned(), "over-ear".to_owned());
+        let states = [
+            Picker { query: "hd".into(), found: vec![hit("HD 650"), hit("HD 600")], ..Default::default() },
+            Picker { query: "hd".into(), busy: true, ..Default::default() },
+            Picker { query: "zzz".into(), ..Default::default() },
+            Picker::default(),
+        ];
+        for p in states {
+            for tab in 0..super::super::settings::TABS.len() {
+                app.update_in(cx, |a, window, cx| {
+                    a.settings = Some(tab);
+                    window.focus(&a.focus, cx);
+                    cx.notify();
+                });
+                cx.run_until_parked();
+            }
+            let _ = &p;
+            app.update_in(cx, |a, _, cx| {
+                a.hp = Some(Picker { query: p.query.clone(), found: p.found.clone(), busy: p.busy, seq: 0 });
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+        for tag in ["hp-hit-0", "hp-none", "hp-change"] {
+            if let Some(b) = cx.debug_bounds(tag) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+    }
+
+    #[gpui::test]
     fn the_headphone_search_takes_typing_and_closes_with_escape(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);
         app.update_in(cx, |a, _, cx| {

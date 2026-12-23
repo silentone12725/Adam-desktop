@@ -16,7 +16,7 @@ use serde_json::Value;
 const SF: &str = "us";
 
 /// Apple's Music API root (a test points it at a local server).
-fn amp() -> String {
+pub(crate) fn amp() -> String {
     #[cfg(test)]
     if let Some(b) = TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return b;
