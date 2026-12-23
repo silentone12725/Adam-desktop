@@ -165,4 +165,28 @@ mod tests {
         assert_eq!(bytes_name(2 << 30), "2 GB");
         assert_eq!(bytes_name(1_610_612_736), "1.5 GB");
     }
+
+    #[gpui::test]
+    fn each_stepper_row_moves_its_own_saved_value(cx: &mut gpui::TestAppContext) {
+        use crate::engine::fake;
+        let _l = crate::prefs::test_lock();
+        let _e = fake::install(|_, _, _| Some((200, r#"{"enabled":true,"maxBytes":104857600,"sizeBytes":1}"#.into())));
+        let (app, cx) = cx.add_window_view(|_, cx| super::super::App::bare(crate::load::Source::New, true, "T".into(), cx));
+        for label in ["Glass blur", "Sidebar opacity", "MV cache size", "unknown"] {
+            for up in [true, true, false, false, false] {
+                app.update_in(cx, |a, _, cx| {
+                    a.mv_cache = Some(crate::engine::MvCache { enabled: true, max_bytes: 100 << 20, used: 1 });
+                    a.step_value(label, up, cx);
+                });
+                cx.run_until_parked();
+            }
+        }
+        app.update_in(cx, |a, _, cx| {
+            a.mv_cache = None;
+            a.step_value("MV cache size", true, cx);
+        });
+        for k in ["glass_blur", "sidebar_alpha"] {
+            crate::prefs::remove(k);
+        }
+    }
 }

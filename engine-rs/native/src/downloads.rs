@@ -1190,3 +1190,44 @@ mod tests {
         assert!(!may_remove(Path::new("/nonexistent/f.m4a"), Path::new("/nonexistent")));
     }
 }
+
+#[cfg(all(test, unix))]
+mod motion_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn script(dir: &Path, name: &str, body: &str) -> String {
+        let p = dir.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn the_animated_cover_is_saved_once_and_failures_leave_nothing() {
+        let root = std::env::temp_dir().join(format!("adam-motion-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        // The last argument is the file to write.
+        let good = script(&root, "good", "for a; do out=$a; done; echo data > \"$out\"");
+        let empty = script(&root, "empty", "for a; do out=$a; done; : > \"$out\"");
+        let bad = script(&root, "bad", "exit 3");
+        let url = "https://example.com/a.m3u8";
+        assert!(download_motion(&good, "http://x/a", &root.join("f0")).is_err(), "only https");
+        assert!(download_motion("/nonexistent/ffmpeg", url, &root.join("f1")).is_err());
+        assert!(download_motion(&bad, url, &root.join("f2")).is_err());
+        assert!(download_motion(&empty, url, &root.join("f3")).is_err());
+        assert!(!root.join("f3/.AnimatedArtwork.part.mp4").exists(), "the part file is removed");
+        let out = download_motion(&good, url, &root.join("f4")).unwrap();
+        assert!(out.is_file());
+        // A second call finds it and does not run FFmpeg again.
+        assert_eq!(download_motion(&bad, url, &root.join("f4")).unwrap(), out);
+        // A file this job just wrote may be removed, one outside the folder may not.
+        assert!(may_remove(&out, &root));
+        assert!(!may_remove(&out, &root.join("elsewhere")));
+        assert!(!may_remove(&root.join("missing"), &root));
+        assert_eq!(ffmpeg_exe("  /bin/ff  "), "/bin/ff");
+        assert!(!ffmpeg_exe("").is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
