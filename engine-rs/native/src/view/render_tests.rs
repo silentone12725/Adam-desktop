@@ -315,3 +315,146 @@ fn every_settings_page_draws(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     app.read_with(cx, |a, _| assert!(a.settings.is_none()));
 }
+
+fn playing_now(n: usize) -> super::Now {
+    super::Now {
+        id: format!("songs{n}"),
+        name: format!("songs {n}"),
+        subtitle: "Artist".into(),
+        art: None,
+        playing: true,
+        pos_ms: 60_000,
+        seeking: None,
+        pos_at: std::time::Instant::now(),
+        len_ms: 200_000,
+        loading: false,
+        error: None,
+    }
+}
+
+#[gpui::test]
+fn play_next_and_play_last_put_songs_in_the_right_place(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.queue = (0..3).map(|n| item("songs", n)).collect();
+        a.queue_pos = 1;
+        a.now = Some(playing_now(1));
+        a.enqueue(&item("songs", 8), true, cx);
+        a.enqueue(&item("songs", 9), false, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        let ids: Vec<_> = a.queue.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(ids, ["songs 0", "songs 1", "songs 8", "songs 2", "songs 9"], "Next goes behind the playing song, Last at the end");
+        assert!(a.toast.is_some(), "the user is told");
+    });
+    // Nothing to add: a kind with no page to open.
+    app.update_in(cx, |a, _, cx| {
+        a.toast = None;
+        a.enqueue(&item("links", 1), false, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.toast.is_some()));
+    // With nothing playing the song starts a queue of its own.
+    app.update_in(cx, |a, _, cx| {
+        a.now = None;
+        a.queue.clear();
+        a.enqueue(&item("songs", 5), false, cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        assert_eq!(a.queue.len(), 1);
+        assert_eq!(a.now.as_ref().map(|n| n.name.as_str()), Some("songs 5"));
+    });
+}
+
+#[gpui::test]
+fn pause_resume_mute_volume_and_toasts_behave(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(playing_now(0));
+        a.toggle_play(cx);
+        assert!(!a.now.as_ref().unwrap().playing, "paused");
+        a.toggle_play(cx);
+        assert!(a.now.as_ref().unwrap().playing, "playing again");
+        // A song still opening ignores the button.
+        a.now.as_mut().unwrap().loading = true;
+        a.toggle_play(cx);
+        assert!(a.now.as_ref().unwrap().playing);
+        a.now = None;
+        a.toggle_play(cx);
+
+        a.volume = 70;
+        a.toggle_mute(cx);
+        assert!(a.muted);
+        a.toggle_mute(cx);
+        assert!(!a.muted && a.volume == 70);
+
+        a.show_toast("hello".into(), cx);
+        assert_eq!(a.toast.as_deref(), Some("hello"));
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(std::time::Duration::from_secs(3));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.toast.is_none(), "a toast goes away by itself"));
+}
+
+#[gpui::test]
+fn a_song_that_ends_repeats_or_moves_on(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.queue = (0..3).map(|n| item("songs", n)).collect();
+        a.queue_pos = 0;
+        a.now = Some(playing_now(0));
+        a.repeat = 2;
+        a.on_ended(cx);
+        assert_eq!(a.queue_pos, 0, "repeat-one plays it again");
+        a.repeat = 0;
+        a.on_ended(cx);
+        assert_eq!(a.queue_pos, 1, "otherwise the next one");
+        // The next song is opening (a seek waits until it plays), then it plays.
+        assert!(a.now.as_ref().unwrap().loading);
+        a.seek_to(5, cx);
+        a.now = Some(playing_now(1));
+        a.seek_to(90_000, cx);
+        assert_eq!(a.now.as_ref().unwrap().pos_ms, 90_000, "a seek moves the clock at once");
+        // Nothing playing: a seek does nothing.
+        a.now = None;
+        a.seek_to(5, cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn the_desktop_media_keys_drive_the_app(cx: &mut TestAppContext) {
+    use crate::mpris::Cmd;
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.queue = (0..4).map(|n| item("songs", n)).collect();
+        a.queue_pos = 1;
+        a.now = Some(playing_now(1));
+        a.on_mpris(Cmd::Pause, cx);
+        assert!(!a.now.as_ref().unwrap().playing);
+        a.on_mpris(Cmd::Play, cx);
+        assert!(a.now.as_ref().unwrap().playing);
+        a.on_mpris(Cmd::Next, cx);
+        assert_eq!(a.queue_pos, 2);
+        a.now = Some(playing_now(2));
+        a.now.as_mut().unwrap().pos_ms = 100;
+        a.on_mpris(Cmd::Previous, cx);
+        assert_eq!(a.queue_pos, 1);
+        a.on_mpris(Cmd::SetShuffle(true), cx);
+        assert!(a.shuffle);
+        a.on_mpris(Cmd::SetLoop("Playlist".into()), cx);
+        assert_eq!(a.repeat, 1);
+        a.on_mpris(Cmd::SetLoop("Track".into()), cx);
+        assert_eq!(a.repeat, 2);
+        a.on_mpris(Cmd::SetLoop("None".into()), cx);
+        assert_eq!(a.repeat, 0);
+        a.on_mpris(Cmd::Stop, cx);
+        a.publish_mpris();
+        let s = a.mpris_snapshot();
+        assert!(s.shuffle);
+    });
+    cx.run_until_parked();
+}
