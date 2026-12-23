@@ -200,8 +200,12 @@ impl App {
                 let _ = w.update(cx, |_, window, _| window.activate_window());
             }
             None => {
+                // Opened once this update is over: opening reads the app, which is being updated right now.
                 let app = cx.entity();
-                open_main(&app, cx);
+                cx.spawn(async move |_, cx| {
+                    let _ = cx.update(|cx| open_main(&app, cx));
+                })
+                .detach();
             }
         }
     }
@@ -514,6 +518,19 @@ mod tests {
     fn open(cx: &mut TestAppContext) -> (Entity<App>, &mut VisualTestContext) {
         crate::prefs::set("history", Value::Bool(false));
         cx.add_window_view(|_, cx| App::bare(Source::New, true, "Tester".into(), cx))
+    }
+
+    /// Showing the window from inside an update of the app (a tray click does) used to panic: opening it read the app.
+    #[gpui::test]
+    fn showing_a_hidden_window_from_an_update_opens_it(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        let before = cx.update(|_, cx| cx.windows().len());
+        app.update_in(cx, |a, _, cx| {
+            a.desk.window = None;
+            a.show_main(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| cx.windows().len()), before + 1, "a window opened");
     }
 
     fn song(n: usize) -> Item {

@@ -25,7 +25,7 @@ pub(super) enum Drag {
     Volume,
 }
 
-pub(super) struct MvState {
+pub(crate) struct MvState {
     pub info: MvInfo,
     video: Option<Video>,
     pub(super) playing: bool,

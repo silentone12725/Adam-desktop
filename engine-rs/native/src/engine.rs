@@ -814,7 +814,8 @@ mod answer_tests {
 
     #[test]
     fn the_queued_track_is_adopted_when_the_player_reaches_it() {
-        // Tests share these two cells with nothing else that runs in this process.
+        // These two cells are shared with the tests that use the stand-in engine: take a turn.
+        let _t = fake::none();
         *QUEUED.lock().unwrap() = "next-session".into();
         let c = parse_clock(r#"{"state":"playing","sessionId":"other"}"#).unwrap();
         assert!(!c.adopted);
