@@ -176,3 +176,113 @@ fn a_favourite_is_undone_when_apple_refuses(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| assert_eq!(a.loved.get("i.2"), Some(&true)));
 }
 
+
+#[gpui::test]
+fn the_account_name_signing_in_and_out_and_searching_as_you_type(cx: &mut TestAppContext) {
+    let _net = nettest::start(true, |_, p| {
+        if p == "/v1/me/social-profile" {
+            json(r#"{"data":[{"attributes":{"name":"Daksh"}}]}"#)
+        } else {
+            crate::load::net_tests::rich("GET", p)
+        }
+    });
+    let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.signed_in = true;
+        a.finish_signin(cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| {
+        assert_eq!(a.account, "Daksh");
+        assert!(a.signed_in);
+        assert!(!a.playlists.is_empty(), "the sidebar's playlists came");
+    });
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(playing_now(0));
+        a.source = Source::LibraryHome;
+        a.sign_out(cx);
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.now.is_none() && a.playlists.is_empty()));
+    // Typing a term asks for hints once the typing pauses; a short term closes them; a stale tick is dropped.
+    app.update_in(cx, |a, _, cx| {
+        a.signed_in = false;
+        a.query = "abba".into();
+        a.live_search(cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.hints.is_some() && a.hints_open, "hints arrived"));
+    app.update_in(cx, |a, _, cx| {
+        a.query = "ab".into();
+        a.live_search(cx);
+        a.query = "x".into();
+        a.live_search(cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(!a.hints_open));
+    // An emptied box on a search page goes back to the categories.
+    app.update_in(cx, |a, _, cx| {
+        a.source = Source::Search("abba".into());
+        a.query.clear();
+        a.live_search(cx);
+    });
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert_eq!(a.source, Source::Landing));
+}
+
+#[gpui::test]
+fn a_seek_the_player_misses_is_reported_and_the_wheel_scrolls(cx: &mut TestAppContext) {
+    let _net = nettest::start(true, |_, p| server(p));
+    // The engine takes the seek but the clock never gets there.
+    let _e = fake::install(|m, p, _| match (m, p) {
+        ("GET", "/api/v1/vlc/time") => Some((200, r#"{"state":"playing","posMs":0,"lengthMs":100000}"#.into())),
+        _ => Some((200, "{}".into())),
+    });
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(playing_now(0));
+        a.seek_to(50_000, cx);
+        a.now.as_mut().unwrap().loading = true;
+        a.seek_to(1, cx);
+    });
+    let mut told = false;
+    for _ in 0..12 {
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        told |= app.read_with(cx, |a, _| a.toast.is_some());
+    }
+    assert!(told, "the miss is announced");
+    // A tall page: mouse notches and trackpad pixels scroll it.
+    let page = super::render_tests::page_of("Tall", None);
+    app.update_in(cx, |a, _, cx| super::render_tests::ready(a, Source::New, page, cx));
+    cx.run_until_parked();
+    let at = gpui::point(gpui::px(500.), gpui::px(300.));
+    for (delta, times) in [
+        (gpui::ScrollDelta::Lines(gpui::point(0., -3.)), 4),
+        (gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-80.))), 4),
+        (gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(40.))), 2),
+    ] {
+        for _ in 0..times {
+            cx.simulate_event(gpui::ScrollEvent { position: at, delta, ..Default::default() });
+            cx.executor().advance_clock(Duration::from_millis(20));
+        }
+        for _ in 0..10 {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+        }
+    }
+    // The volume slider and mute follow the pointer.
+    app.update_in(cx, |a, _, cx| {
+        a.vol_bar = gpui::Bounds { origin: gpui::point(gpui::px(0.), gpui::px(100.)), size: gpui::size(gpui::px(10.), gpui::px(100.)) };
+        a.set_volume_at(150., cx);
+        assert_eq!(a.volume, 50);
+        a.set_volume_at(500., cx);
+        assert!(a.muted);
+        a.vol_bar = Default::default();
+        a.set_volume_at(5., cx);
+    });
+}
