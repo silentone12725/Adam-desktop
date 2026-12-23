@@ -120,6 +120,7 @@ impl Render for MiniPlayer {
         let button = |id: &'static str, name: &'static str, size: f32, colour: Rgba| {
             div()
                 .id(id)
+                .debug_selector(move || id.to_string())
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -203,6 +204,7 @@ impl Render for MiniPlayer {
             .child(
                 div()
                     .id("mini-bar")
+                    .debug_selector(|| "mini-bar".into())
                     .w(px(BAR_W))
                     .h(px(16.))
                     .cursor_pointer()
@@ -293,7 +295,12 @@ impl Render for MiniPlayer {
             .flex()
             .flex_col()
             // The card is the handle: dragging anywhere that is not a control moves the window.
-            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| window.start_window_move());
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
+                // The test platform has no window to move.
+                if !cfg!(test) {
+                    window.start_window_move();
+                }
+            });
         if let Some(t) = s.tint {
             // The cover's colour glows from the top-left corner, as the radial tint of the web version.
             let c: gpui::Hsla = rgba((t << 8) | 0x99).into();
@@ -363,5 +370,92 @@ mod tests {
         assert_eq!(seek_at(W, 200_000), Some(200_000));
         assert_eq!(seek_at(0., 200_000), Some(0));
         assert_eq!(seek_at(100., 0), None);
+    }
+
+    // ---- the window on the headless platform: every control reaches the app it belongs to ----
+
+    use gpui::{TestAppContext, point};
+
+    fn song(n: usize) -> adam_ampapi::pages::Item {
+        adam_ampapi::pages::Item {
+            id: format!("{}", 100 + n),
+            kind: "songs".into(),
+            name: format!("Song {n}"),
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    fn the_mini_players_buttons_drive_the_main_app(cx: &mut TestAppContext) {
+        crate::prefs::set("history", serde_json::Value::Bool(false));
+        let (app, main_cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, true, "T".into(), cx));
+        app.update_in(main_cx, |a, _, cx| {
+            a.queue = (0..4).map(song).collect();
+            a.queue_pos = 1;
+            a.now = Some(super::super::Now {
+                id: "101".into(),
+                name: "Song 1".into(),
+                subtitle: "Artist".into(),
+                art: None,
+                playing: true,
+                pos_ms: 500,
+                seeking: None,
+                pos_at: std::time::Instant::now(),
+                len_ms: 200_000,
+                loading: false,
+                error: None,
+            });
+            cx.notify();
+        });
+        let weak = app.downgrade();
+        let state = app.read_with(main_cx, |a, _| MiniState {
+            title: "Song 1".into(),
+            artist: "Artist".into(),
+            playing: true,
+            len_ms: 200_000,
+            pos_ms: 50_000,
+            loved: Some(false),
+            volume: a.volume,
+            ..Default::default()
+        });
+        let (mini, cx) = cx.add_window_view(move |_, _| MiniPlayer::new(weak, state));
+        cx.run_until_parked();
+        let click = |cx: &mut gpui::VisualTestContext, sel: &'static str| {
+            let b = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{sel} is drawn"));
+            cx.simulate_click(b.center(), Default::default());
+            cx.run_until_parked();
+        };
+        click(cx, "mini-shuffle");
+        assert!(app.read_with(cx, |a, _| a.shuffle), "shuffle turns on in the main app");
+        click(cx, "mini-shuffle");
+        assert!(!app.read_with(cx, |a, _| a.shuffle));
+        for want in [1u8, 2, 0] {
+            click(cx, "mini-repeat");
+            assert_eq!(app.read_with(cx, |a, _| a.repeat), want);
+        }
+        click(cx, "mini-next");
+        assert_eq!(app.read_with(cx, |a, _| a.queue_pos), 2, "Next plays the following song");
+        click(cx, "mini-prev");
+        assert_eq!(app.read_with(cx, |a, _| a.queue_pos), 1, "Previous (within 3 s of the start) plays the one before");
+        click(cx, "mini-vol");
+        assert!(app.read_with(cx, |a, _| a.muted), "the speaker mutes");
+        click(cx, "mini-vol");
+        assert!(!app.read_with(cx, |a, _| a.muted));
+        click(cx, "mini-play");
+        // A click along the bar seeks to that fraction of the song.
+        let bar = cx.debug_bounds("mini-bar").expect("the bar");
+        cx.simulate_click(point(bar.origin.x + bar.size.width / 2., bar.center().y), Default::default());
+        cx.run_until_parked();
+        // New state arrives from the app: idle, then a song again; both draw.
+        mini.update_in(cx, |m, _, cx| {
+            m.s = MiniState { idle: true, ..Default::default() };
+            cx.notify();
+        });
+        cx.run_until_parked();
+        mini.update_in(cx, |m, _, cx| {
+            m.s = MiniState { title: "T".into(), tint: Some(0x336699), muted: true, shuffle: true, repeat: 2, loved: Some(true), ..Default::default() };
+            cx.notify();
+        });
+        cx.run_until_parked();
     }
 }
