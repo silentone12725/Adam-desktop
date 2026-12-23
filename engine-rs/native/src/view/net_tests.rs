@@ -395,6 +395,10 @@ fn every_kind_of_tile_knows_where_it_opens() {
         e.badge = badge.map(str::to_owned);
         assert_eq!(opens(&e).is_some(), want, "{url}");
     }
+    // A card with no link at all (the Megamix DJ mix) opens a search on its title.
+    let mut mix = mk("editorial-elements", "Our 2026 Megamix: curated by our editors", "1");
+    mix.url = None;
+    assert_eq!(opens(&mix), Some(Source::Search("Our 2026 Megamix".into())));
     assert!(super::album_of_url("https://x/album/n/abc").is_none());
 }
 

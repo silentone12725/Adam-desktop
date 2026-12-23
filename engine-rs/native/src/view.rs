@@ -2518,7 +2518,10 @@ fn opens(item: &Item) -> Option<Source> {
         }
         // A hero card on the New page links to the page of what it features.
         "editorial-elements" => {
-            let url = item.url.as_deref()?;
+            // A card with no link of its own (a DJ mix): what its title finds is the closest thing to open.
+            let Some(url) = item.url.as_deref() else {
+                return Some(Source::Search(item.name.split(':').next().unwrap_or(&item.name).trim().to_owned()));
+            };
             let id = url.rsplit('/').next()?.split('?').next()?.to_owned();
             // A legacy store room has no API: what its badge names is the closest thing to open.
             if url.contains("viewMultiRoom") {
