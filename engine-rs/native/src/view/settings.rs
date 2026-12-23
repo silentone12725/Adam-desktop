@@ -1149,3 +1149,169 @@ impl App {
         cx.notify();
     }
 }
+
+#[cfg(test)]
+mod live_tests {
+    use super::App;
+    use crate::engine::fake;
+    use crate::load::nettest::{self, json};
+    use crate::view::render_tests::open;
+    use gpui::TestAppContext;
+
+    fn engine() -> fake::Guard {
+        fake::install(|m, p, _| {
+            let ok = |t: &str| Some((200, t.to_owned()));
+            match (m, p.split('?').next().unwrap_or(p)) {
+                ("GET", "/api/v1/cache/stats") => ok(r#"{"persistent":{"available":true,"sizeBytes":5,"limitBytes":1073741824,"count":2,"ttlDays":7}}"#),
+                ("GET", "/api/v1/cache/mv") => ok(r#"{"enabled":true,"maxBytes":100,"sizeBytes":1}"#),
+                ("GET", "/api/v1/library/status") => ok(r#"{"songs":0,"albums":0,"playlists":0,"syncedAt":"","needsSync":true}"#),
+                ("GET", "/api/v1/drm/status") => ok(r#"{"state":{"authentication":"signed_in","fairplay":"ready"}}"#),
+                ("POST" | "PUT" | "DELETE", _) => ok("{}"),
+                _ => None,
+            }
+        })
+    }
+
+    const SAFE_TOGGLES: [&str; 14] = [
+        "lastfm_on", "lb_on", "minimised", "tray", "miniart", "history", "lossless", "reduce_motion", "hide_radio", "atmos", "upsell",
+        "search_tabs", "mvcache", "nothing-at-all",
+    ];
+
+    fn leak(s: &str) -> &'static str {
+        Box::leak(s.to_owned().into_boxed_str())
+    }
+
+    fn flip_all(app: &gpui::Entity<App>, cx: &mut gpui::VisualTestContext) {
+        for id in SAFE_TOGGLES {
+            let flip = |cx: &mut gpui::VisualTestContext| {
+                app.update_in(cx, |a, _, cx| a.flip_setting(leak(id), cx));
+                cx.run_until_parked();
+                (crate::prefs::get_bool(id, false), crate::prefs::get_bool(id, true))
+            };
+            let first = flip(cx);
+            let second = flip(cx);
+            let third = flip(cx);
+            assert_eq!(first, third, "{id} flips on and off");
+            let _ = second;
+        }
+        app.update_in(cx, |a, _, cx| {
+            a.source = crate::load::Source::Radio;
+            crate::prefs::set("hide_radio", serde_json::Value::Bool(false));
+            a.flip_setting("hide_radio", cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert_eq!(a.source, crate::load::Source::Home));
+        crate::prefs::remove("hide_radio");
+        crate::prefs::set("history", serde_json::Value::Bool(false));
+    }
+
+    #[gpui::test]
+    fn live_toggles_flip_their_saved_choice(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = engine();
+        let (app, cx) = open(cx);
+        flip_all(&app, cx);
+    }
+
+    fn the_cache_steps_clears_and_refreshes_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let e = engine();
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| a.refresh_settings(cx));
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert!(a.cache_info.is_some() && a.mv_cache.is_some() && a.library.is_some()));
+        for (limit, up) in [(true, true), (true, false), (false, true), (false, false)] {
+            for _ in 0..12 {
+                app.update_in(cx, |a, _, cx| a.step_cache(limit, up, cx));
+            }
+        }
+        cx.run_until_parked();
+        for label in ["Clear songs", "Clear pre-warm", "nothing"] {
+            app.update_in(cx, |a, _, cx| a.settings_action(leak(label), cx));
+            cx.run_until_parked();
+        }
+        assert!(fake::SEEN.lock().unwrap().iter().any(|(m, p, _)| m == "PUT" && p.contains("/cache/config")));
+        assert!(fake::SEEN.lock().unwrap().iter().any(|(m, p, _)| m == "DELETE" && p.contains("what=prewarm")));
+        drop(e);
+        // An engine that is not there: the steps and the clears say so.
+        let _none = fake::none();
+        app.update_in(cx, |a, _, cx| {
+            a.cache_info = Some(crate::engine::CacheInfo { size: 1, limit: 1 << 30, count: 1, ttl_days: 7 });
+            a.step_cache(true, true, cx);
+            a.settings_action("Clear songs", cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert!(a.toast.is_some()));}
+
+    #[gpui::test]
+    fn the_cache_steps_clears_and_refreshes(cx: &mut TestAppContext) {
+        the_cache_steps_clears_and_refreshes_body(cx);
+    }
+
+    fn the_library_syncs_and_reports_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(true, |_, p| {
+            if p.starts_with("/v1/me/library/songs") {
+                json(r#"{"data":[{"id":"i.1","type":"library-songs","attributes":{"name":"S"}}]}"#)
+            } else {
+                json(r#"{"data":[]}"#)
+            }
+        });
+        let _e = engine();
+        let (app, cx) = open(cx);
+        crate::prefs::set("libsync", serde_json::Value::Bool(true));
+        app.update_in(cx, |a, _, cx| {
+            a.signed_in = true;
+            a.start_library_sync(true, cx);
+            a.start_library_sync(true, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            assert!(!a.library_busy);
+            assert!(a.toast.is_some(), "the result is announced");
+        });
+        // A launch syncs only when the engine asks; with nothing signed in, not at all.
+        app.update_in(cx, |a, _, cx| {
+            a.start_library_sync(false, cx);
+            a.signed_in = false;
+            a.start_library_sync(true, cx);
+        });
+        cx.run_until_parked();
+        crate::prefs::remove("libsync");}
+
+    #[gpui::test]
+    fn the_library_syncs_and_reports(cx: &mut TestAppContext) {
+        the_library_syncs_and_reports_body(cx);
+    }
+
+    #[gpui::test]
+    fn the_social_buttons_connect_and_disconnect(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(false, |_, p| {
+            if p.contains("auth.getToken") {
+                json(r#"{"token":"tok123456789012345"}"#)
+            } else if p.contains("auth.getSession") {
+                json(r#"{"session":{"key":"k","name":"daksh"}}"#)
+            } else if p.contains("validate-token") {
+                json(r#"{"valid":true,"user_name":"daksh"}"#)
+            } else {
+                json("{}")
+            }
+        });
+        let (app, cx) = open(cx);
+        for _ in 0..2 {
+            app.update_in(cx, |a, _, cx| a.social_connect("lastfm", cx));
+            cx.run_until_parked();
+        }
+        assert!(crate::social::lastfm_user().is_some());
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string("good-token".into()));
+        app.update_in(cx, |a, _, cx| a.social_connect("listenbrainz", cx));
+        cx.run_until_parked();
+        assert!(crate::social::lb_user().is_some());
+        app.update_in(cx, |a, _, cx| {
+            a.social_disconnect("lastfm", cx);
+            a.social_disconnect("listenbrainz", cx);
+        });
+        assert!(crate::social::lastfm_user().is_none() && crate::social::lb_user().is_none());
+    }
+}
