@@ -219,3 +219,13 @@
 218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
 219|Music Video
 220|Station
+221|On
+222|Close
+223|Change
+224|Search headphones…
+225|No matches
+226|No correction
+227|Searching…
+228|{} s
+229|Could not load that headphone
+230|Corrects the sound for your headphones

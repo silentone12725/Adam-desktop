@@ -107,6 +107,9 @@ impl Player {
                 needs_seek: false,
                 touched: false,
                 next_expected: 0,
+                total: info.total_frames,
+                gain: None,
+                xfade_ms: 0,
             },
             t.abort,
         )
@@ -154,7 +157,18 @@ impl Player {
 
     /// Queues the track that plays after the current one. Same format: gapless, no device call between them. Different:
     /// the explicit drain, `FormatChanging`, `Paused`, reopen sequence.
-    pub fn queue_next(&self, track: Track) -> Result<(), PlayerError> {
+    pub fn queue_next(&self, track: Track) -> Result<u64, PlayerError> {
+        self.queue_after(track, 0)
+    }
+
+    /// [`queue_next`](Self::queue_next) with a crossfade: the end of the current track and the start of this one overlap
+    /// over `crossfade_ms` (equal-power), when both are the same rate and channel count and their lengths are known;
+    /// otherwise they play gapless. Only a track reaching its natural end fades: a seek or a new `play` cuts at once.
+    pub fn queue_next_crossfade(&self, track: Track, crossfade_ms: u32) -> Result<u64, PlayerError> {
+        self.queue_after(track, crossfade_ms.min(12_000))
+    }
+
+    fn queue_after(&self, track: Track, xfade_ms: u32) -> Result<u64, PlayerError> {
         let mut g = self.sh.lock();
         if !matches!(
             g.state,
@@ -167,10 +181,26 @@ impl Player {
         if end_consumed {
             return Err(PlayerError::TooLate);
         }
-        let (slot, _) = Self::slot(&mut g, track);
+        let (mut slot, _) = Self::slot(&mut g, track);
+        slot.xfade_ms = xfade_ms;
+        let ordinal = slot.ordinal;
         g.dec_cmds.push_back(DecCmd::Queue(slot));
         self.sh.cv.notify_all();
-        Ok(())
+        Ok(ordinal)
+    }
+
+    /// Sets the equalizer. Takes effect within a block or two; no effect on the samples when it is flat.
+    pub fn set_dsp(&self, cfg: crate::dsp::DspConfig) {
+        let mut g = self.sh.lock();
+        if g.dsp != cfg {
+            g.dsp = cfg;
+            g.dsp_ver += 1;
+        }
+    }
+
+    /// Loudness normalisation (Sound Check): each track starting from now on is measured and played at -16 LUFS.
+    pub fn set_normalise(&self, on: bool) {
+        self.sh.lock().normalise = on;
     }
 
     fn take_aborts(&self) -> Vec<crate::source::AbortFn> {
