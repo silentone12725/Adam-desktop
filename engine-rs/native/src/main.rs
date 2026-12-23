@@ -36,7 +36,7 @@ fn main() {
     // `--register-links [apple]`: makes the system hand `adam://` (and with `apple`, Apple Music) links to this program.
     if args.first().map(String::as_str) == Some("--register-links") {
         let apple = args.get(1).map(String::as_str) == Some("apple");
-        match links::register(apple) {
+        match links::register(if apple { &links::APPLE_SCHEMES } else { &[] }) {
             Ok(note) => println!("{note}"),
             Err(e) => {
                 eprintln!("{e}");

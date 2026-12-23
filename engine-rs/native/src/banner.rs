@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use adam_core::context::Context;
+use adam_http::{Client, HttpGet};
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
 
@@ -113,7 +115,50 @@ fn dir_real() -> PathBuf {
     base.join("adam-native").join("banner")
 }
 
-/// The loop as a local mp4: the video track copied once out of the HLS playlist.
+/// The smallest H.264 rendition of a master playlist that covers `w` x `h`, else the largest; `None` for a playlist that
+/// is not a master.
+fn rendition(master: &str, w: u32, h: u32) -> Option<&str> {
+    let mut all = Vec::new();
+    let mut lines = master.lines();
+    while let Some(line) = lines.next() {
+        let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") else { continue };
+        let size = attrs.split("RESOLUTION=").nth(1).and_then(|r| r.split(',').next()?.split_once('x'));
+        let uri = lines.next().map(str::trim);
+        if let (Some((rw, rh)), Some(uri)) = (size, uri)
+            && attrs.contains("avc1")
+            && uri.starts_with("https://mvod.itunes.apple.com/")
+            && let (Ok(rw), Ok(rh)) = (rw.parse::<u32>(), rh.trim().parse::<u32>())
+        {
+            all.push((rw, rh, uri));
+        }
+    }
+    let area = |r: &(u32, u32, &str)| u64::from(r.0) * u64::from(r.1);
+    all.iter()
+        .filter(|r| r.0 >= w && r.1 >= h)
+        .min_by_key(|r| area(r))
+        .or_else(|| all.iter().max_by_key(|r| area(r)))
+        .map(|r| r.2)
+}
+
+/// The rendition of `url` to copy for a card drawn at `size`.
+fn pick(url: &str, (w, h): (u32, u32)) -> Option<String> {
+    // Tests run a stand-in decoder and no network.
+    if cfg!(test) {
+        return None;
+    }
+    static HTTP: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    let http = HTTP.get_or_init(|| Client::new(Duration::from_secs(10)));
+    let res = http.get(&Context::background(), url, &[]).ok()?;
+    if res.status != 200 {
+        return None;
+    }
+    let mut body = String::new();
+    res.body.take(1 << 20).read_to_string(&mut body).ok()?;
+    rendition(&body, w, h).map(str::to_owned)
+}
+
+/// The loop as a local mp4: the video track copied once out of the HLS playlist. A card takes the rendition of its own
+/// size, so nothing larger is downloaded or re-encoded; without one the whole loop is re-encoded at the card's size.
 fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
@@ -125,8 +170,9 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     std::fs::create_dir_all(dir()).ok()?;
     let part = file.with_extension("part.mp4");
     let mut cmd = Command::new(ffmpeg());
-    cmd.args(["-y", "-loglevel", "quiet", "-t", "40", "-i", url, "-an"]);
-    match proxy {
+    let chosen = proxy.and_then(|size| pick(url, size));
+    cmd.args(["-y", "-loglevel", "quiet", "-t", "40", "-i", chosen.as_deref().unwrap_or(url), "-an"]);
+    match proxy.filter(|_| chosen.is_none()) {
         None => cmd.args(["-c", "copy"]),
         Some((w, h)) => cmd
             .arg("-vf")
@@ -168,8 +214,23 @@ fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
         .ok()
 }
 
+/// [`fetch`], tried again after a short and then a longer wait; `None` once nobody wants it or it keeps failing.
+fn fetch_retrying(weak: &Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
+    for wait in [2, 6, 20, 0] {
+        if let Some(file) = fetch(url, proxy) {
+            return Some(file);
+        }
+        for _ in 0..wait * 10 {
+            weak.upgrade()?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        weak.upgrade()?;
+    }
+    None
+}
+
 fn run(weak: Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) {
-    let Some(file) = fetch(url, proxy) else { return };
+    let Some(file) = fetch_retrying(&weak, url, proxy) else { return };
     let mut child: Option<(Child, (u32, u32))> = None;
     let mut changed_at: Option<Instant> = None;
     loop {
@@ -374,6 +435,19 @@ mod tests {
         assert!(b.frame().is_none());
         *TEST_FFMPEG.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_card_takes_the_smallest_h264_rendition_that_covers_it() {
+        let v = |codec: &str, size: &str| {
+            format!("#EXT-X-STREAM-INF:CODECS=\"{codec}\",RESOLUTION={size},X=1\nhttps://mvod.itunes.apple.com/{codec}-{size}\n")
+        };
+        let master = [v("avc1", "768x768"), v("hvc1", "600x600"), v("avc1", "360x360"), v("avc1", "1080x1080")].concat();
+        let end = |w| rendition(&master, w, w).map(|u| u.rsplit('/').next().unwrap());
+        assert_eq!(end(600), Some("avc1-768x768"));
+        assert_eq!(end(300), Some("avc1-360x360"));
+        assert_eq!(end(4000), Some("avc1-1080x1080"));
+        assert_eq!(rendition("#EXTM3U\n#EXTINF:4,\nseg.mp4\n", 1, 1), None);
     }
 
     #[test]

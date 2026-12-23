@@ -3,13 +3,13 @@
 //! glass player pill. Sizes, colours and type come from the file's design context; data is the same pages the
 //! classic layout draws.
 
-use super::Step;
 use crate::theme::*;
 use adam_ampapi::pages::{Item, Section, SectionKind};
 use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, rgb, rgba, svg,
 };
+use gpui::prelude::FluentBuilder;
 use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
@@ -17,22 +17,43 @@ use std::time::Duration;
 use super::{App, State, art, clock, opens, song_row};
 use crate::load::{Loaded, Source};
 
-const WINDOW: u32 = 0x171717;
 
+/// Text and marks on the interface: white on the dark look, black on the light one.
 pub(super) fn white(a: f32) -> Rgba {
-    let mut c = rgba(0xffffffff);
-    c.a = a;
-    c
+    ink(a)
 }
 
 /// A glass surface: translucent grey, a hairline edge, a soft drop shadow.
 fn glass(radius: f32) -> Div {
     div()
         .rounded(px(radius))
-        .bg(rgba(0x30303099))
+        .bg(surface(0x30303099))
+        .backdrop_blur(px(24.))
+        .backdrop_saturate(1.6)
         .border_1()
         .border_color(tok(SEPARATOR))
         .shadow_md()
+}
+
+/// The Play button: white with a dark mark whatever the page or the look.
+fn play_pill(glyph: &'static str, label: &'static str) -> Div {
+    div()
+        .h(px(32.))
+        .px(px(18.))
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .rounded(px(40.))
+        .bg(rgb(0xffffff))
+        .shadow_md()
+        .child(icon(glyph, 14., rgb(0x1d1d1f)))
+        .child(
+            div()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(0x1d1d1f))
+                .child(crate::i18n::tr(label)),
+        )
 }
 
 /// The tooltip of the lossless badge, as in the web app: "Lossless" or "Hi-Res Lossless" (above 48 kHz), then
@@ -53,7 +74,24 @@ pub(super) fn quality_text(q: &crate::engine::Quality) -> (String, String) {
     )
 }
 
-fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
+/// The badge for how the song reaches the speakers: its mark, name and detail. Atmos wins over lossless (the
+/// binaural render is what is heard); plain AAC has none.
+pub(super) fn badge_of(q: &crate::engine::Quality) -> Option<(&'static str, String, String)> {
+    if !q.spatial.is_empty() {
+        let detail = match q.spatial.as_str() {
+            "binaural-lossless" => "Spatial Audio · Lossless Binaural",
+            "binaural" | "binaural-player" => "Spatial Audio · Binaural",
+            _ => "Spatial Audio",
+        };
+        return Some(("atmos", "Dolby Atmos".to_owned(), detail.to_owned()));
+    }
+    q.lossless.then(|| {
+        let (heading, detail) = quality_text(q);
+        ("lossless", heading, detail)
+    })
+}
+
+pub(super) fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
     svg()
         .path(format!("icons/{name}.svg"))
         .size(px(size))
@@ -77,16 +115,21 @@ struct Live {
 
 /// The live state of a card (none for a card Apple does not animate, or with animations reduced).
 fn live_of(app: &App, item: &Item, tall: bool) -> Option<Live> {
+    let url = if tall { &item.motion } else { &item.motion_square };
+    let key = format!("{}:{}", if tall { "t" } else { "s" }, item.id);
+    live_url(app, key, url.as_ref(), if tall { (540, 720) } else { (600, 600) })
+}
+
+fn live_url(app: &App, key: String, url: Option<&String>, proxy: (u32, u32)) -> Option<Live> {
     if crate::prefs::get_bool("reduce_motion", false) {
         return None;
     }
-    let url = if tall { &item.motion } else { &item.motion_square }.clone()?;
-    let key = format!("{}:{}", if tall { "t" } else { "s" }, item.id);
+    let url = url?.clone();
     let frame = app.players.get(&key).and_then(|b| b.frame());
     Some(Live {
         key,
         url,
-        proxy: if tall { (540, 720) } else { (600, 600) },
+        proxy,
         frame,
     })
 }
@@ -142,7 +185,7 @@ fn tile_sized(
         .h(px(h))
         .flex_none()
         .overflow_hidden()
-        .bg(rgb(0x1d1d1f));
+        .bg(surface(0x1d1d1fff));
     // Artists are drawn as circles.
     let cover = if item.kind.ends_with("artists") {
         cover.rounded_full()
@@ -440,7 +483,7 @@ fn library_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(rgb(0x2a2a2c));
+        .bg(surface(0x2a2a2cff));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(30.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -531,28 +574,6 @@ fn search_pill(label: &'static str) -> Div {
         .gap(px(8.))
         .child(icon("search", 13., white(0.6)))
         .child(div().text_size(px(12.)).text_color(white(0.4)).child(label))
-}
-
-/// A tint in the album's own colour that fades out downward.
-fn tint(hex: Option<&str>, height: f32) -> Div {
-    let v = hex
-        .and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
-        .unwrap_or(0x3a3a3c);
-    let mut top = rgba((v << 8) | 0xff);
-    top.a = 0.55;
-    let mut bottom = rgba((v << 8) | 0xff);
-    bottom.a = 0.0;
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .h(px(height))
-        .bg(linear_gradient(
-            180.,
-            linear_color_stop(top, 0.),
-            linear_color_stop(bottom, 1.),
-        ))
 }
 
 /// Column name and width; 0 means the column shares the leftover width.
@@ -699,7 +720,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(rgb(0x2a2a2c));
+        .bg(surface(0x2a2a2cff));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(34.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -753,7 +774,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
         .child(icon(
             if loved { "star_fill" } else { "star" },
             17.,
-            if loved { rgb(0xfc3c44).into() } else { white(0.6) },
+            if loved { crate::theme::accent().into() } else { white(0.6) },
         ))
         .on_click(cx.listener(move |app, _, _, cx| {
             cx.stop_propagation();
@@ -781,7 +802,7 @@ fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
         .items_center()
         .border_b_1()
         .border_color(white(0.06))
-        .hover(|s| s.bg(rgba(0xffffff08)))
+        .hover(|s| s.bg(surface(0xffffff08)))
         .child(
             div()
                 .w(px(34.))
@@ -825,7 +846,7 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(rgb(0x2a2a2c));
+        .bg(surface(0x2a2a2cff));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(36.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -891,7 +912,7 @@ fn hero_card_r(
         .h(px(h))
         .rounded(px(R_GROUP))
         .overflow_hidden()
-        .bg(rgb(0x1d1d1f));
+        .bg(surface(0x1d1d1fff));
     if let Some(f) = frame {
         pic = pic.child(img(f).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
     } else if let Some(p) = art(loaded, item, true) {
@@ -1044,7 +1065,7 @@ fn hrow(
                     cx.notify();
                 })
             })
-            .bg(rgba(0x28282880))
+            .bg(surface(0x28282880))
             .backdrop_blur(px(40.))
             .backdrop_saturate(1.8)
             .border_1()
@@ -1052,7 +1073,7 @@ fn hrow(
             .shadow_md()
             .occlude()
             .cursor_pointer()
-            .hover(|s| s.bg(rgba(0x58585890)))
+            .hover(|s| s.bg(surface(0x58585890)))
             .child({
                 // One glyph, pointing left; the right arrow turns it half way round.
                 let glyph = svg()
@@ -1163,7 +1184,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                 .text_size(px(18.))
                 .font_weight(FontWeight::BOLD)
                 .font_family(super::font())
-                .text_color(rgb(0xffffff))
+                .text_color(ink(1.))
                 .child(crate::i18n::tr(title)),
         );
         if s.has_more {
@@ -1230,7 +1251,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                             .bg(white(0.06))
                             .cursor_pointer()
                             .text_size(px(15.))
-                            .text_color(rgb(0xffffff))
+                            .text_color(ink(1.))
                             .child(crate::i18n::tr(&i.name))
                             .child(icon("chev", 14., white(0.5)))
                             .on_click(cx.listener(move |app, _, _, cx| {
@@ -1470,8 +1491,8 @@ impl App {
             .py(px(10.))
             .rounded(px(6.))
             .cursor_pointer()
-            .bg(if active { rgba(0x7676801f) } else { rgba(0x00000000) })
-            .hover(|s| s.bg(rgba(0x76768024)))
+            .bg(if active { surface(0x7676801f) } else { rgba(0x00000000) })
+            .hover(|s| s.bg(surface(0x76768024)))
             .child(div().w(px(22.)).flex().justify_center().child(icon(
                 glyph,
                 15.,
@@ -1539,7 +1560,7 @@ impl App {
                         .w(px(104.))
                         .h(px(19.5))
                         .flex_none()
-                        .text_color(rgb(0xffffff)),
+                        .text_color(ink(1.)),
                 ),
             )
             .child(self.side_item(
@@ -1646,8 +1667,15 @@ impl App {
                 .child(crate::i18n::tr("Sign In"))
                 .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
         };
+        let alpha = super::steppers::sidebar_alpha();
+        let side = match (crate::theme::var("--adam-nav-bg"), self.page_shades()) {
+            (Some(c), _) => c,
+            (None, Some(s)) => Rgba { a: alpha, ..s.side },
+            (None, None) => surface(0x30303000 | (alpha * 255.).round() as u32),
+        };
         glass(18.)
-            .bg(rgba(0x30303000 | (super::steppers::sidebar_alpha() * 255.).round() as u32))
+            .bg(side)
+            .when_some(crate::theme::var("--adam-nav-border"), |d, c| d.border_color(c))
             .backdrop_blur(px(super::steppers::glass_blur()))
             .backdrop_saturate(1.6)
             .occlude()
@@ -1656,18 +1684,21 @@ impl App {
             .child(list.child(account))
     }
 
-    /// The button that shows or hides the sidebar.
-    fn sidebar_toggle(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        div()
-            .id("fig-toggle")
-            .size(px(32.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_full()
-            .cursor_pointer()
-            .hover(|s| s.bg(tok(FILL_ROW)))
-            .child(icon("panel", 18., white(0.6)))
+    /// The bar's first buttons: show or hide the sidebar, and the mini player.
+    fn sidebar_toggle(&self, cx: &mut Context<Self>) -> Div {
+        let round = |id: &'static str| {
+            glass(40.)
+                .id(id)
+                .debug_selector(move || id.to_string())
+                .size(px(32.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(surface(0x48484aaa)))
+        };
+        let toggle = round("fig-toggle")
+            .child(icon("panel", 17., white(0.7)))
             .on_click(cx.listener(|app, _, window, cx| {
                 // Below 900 px the sidebar starts hidden; the button flips whatever is showing now.
                 let width = f32::from(window.viewport_size().width) / scale();
@@ -1675,7 +1706,35 @@ impl App {
                 app.sidebar_pinned = !shown;
                 app.sidebar_open = !shown || (f32::from(window.viewport_size().width) / scale()) < NARROW;
                 cx.notify();
-            }))
+            }));
+        let mini = round("fig-mini")
+            .child(icon("mini", 17., white(0.7)))
+            .on_click(cx.listener(|app, _, _, cx| app.toggle_mini(cx)));
+        div().flex().flex_none().gap(px(8.)).child(toggle).child(mini)
+    }
+
+    /// The quick EQ switch beside back and forward: shown when asked for in Settings and an equalizer is set up.
+    fn eq_button(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if !crate::prefs::get_bool("showEqButton", false) || !crate::prefs::get_bool("eq_setup", false) {
+            return None;
+        }
+        let on = crate::prefs::get_bool("eq", false);
+        Some(
+            div()
+                .id("eq-quick-bar")
+                .debug_selector(|| "eq-quick-bar".into())
+                .h(px(32.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .rounded_full()
+                .bg(if on { crate::theme::accent().into() } else { white(0.1) })
+                .cursor_pointer()
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("EQ")
+                .on_click(cx.listener(move |app, _, _, cx| app.set_eq_on(!on, cx))),
+        )
     }
 
     fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
@@ -1708,7 +1767,8 @@ impl App {
             .px(px(14.))
             .gap(px(12.))
             .child(toggle)
-            .child(nav);
+            .child(nav)
+            .children(self.eq_button(cx));
         bar
     }
 
@@ -1779,7 +1839,7 @@ impl App {
             .items_center()
             .gap(px(6.))
             .cursor_pointer()
-            .bg(if open { rgba(0x5c5c60cc) } else { rgba(0x30303099) })
+            .bg(if open { surface(0x5c5c60cc) } else { surface(0x30303099) })
             .child(icon("sort", 14., tok(LABEL)))
             .child(icon("chevdown", 11., white(0.6)))
             .on_click(cx.listener(|app, _, _, cx| {
@@ -2080,7 +2140,7 @@ impl App {
                     .overflow_y_scroll()
                     .py(px(6.))
                     .rounded(px(9.))
-                    .bg(rgba(0x28282899))
+                    .bg(surface(0x28282899))
                     .border_1()
                     .border_color(white(0.14))
                     .shadow_lg()
@@ -2242,7 +2302,7 @@ impl App {
     fn glass_player(&self, main_w: f32, cx: &mut Context<Self>) -> Div {
         let btn = |name: &'static str, size: f32| icon(name, size, tok(LABEL));
         let playing = self.now.as_ref().is_some_and(|n| n.playing);
-        let accent: Rgba = rgb(0xfc3c44);
+        let accent: Rgba = crate::theme::accent();
         let (shuffle_on, repeat_mode) = (self.shuffle, self.repeat);
         let transport = div()
             .flex()
@@ -2270,9 +2330,17 @@ impl App {
             .child(
                 div()
                     .id("transport-play")
+                    .debug_selector(|| "transport-play".into())
+                    .size(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(rgb(0xffffff))
+                    .shadow_sm()
                     .cursor_pointer()
                     .on_click(cx.listener(|app, _, _, cx| app.toggle_play(cx)))
-                    .child(btn(if playing { "pause" } else { "play" }, 20.)),
+                    .child(icon(if playing { "pause" } else { "play" }, 16., rgb(0x1d1d1f))),
             )
             .child(
                 div()
@@ -2331,6 +2399,11 @@ impl App {
             Some(p) => cover.child(img(p).size(px(24.)).object_fit(ObjectFit::Cover)),
             None => cover,
         };
+        let cover = cover
+            .id("bar-cover")
+            .debug_selector(|| "bar-cover".into())
+            .cursor_pointer()
+            .on_click(cx.listener(|app, _, _, cx| app.open_now_playing(cx)));
         let hover = self.bar_hover && self.now.as_ref().is_some_and(|n| n.len_ms > 0);
         let (elapsed, remaining) = match &self.now {
             Some(n) => (
@@ -2395,8 +2468,7 @@ impl App {
                         } else {
                             top.child(name)
                         };
-                        let lossless = self.quality.as_ref().filter(|q| q.lossless).map(quality_text);
-                        let badge = lossless.map(|(heading, detail)| {
+                        let badge = self.quality.as_ref().and_then(badge_of).map(|(mark, heading, detail)| {
                             let tip = self.quality_hover.then(|| {
                                 div()
                                     .absolute()
@@ -2405,7 +2477,7 @@ impl App {
                                     .px(px(12.))
                                     .py(px(8.))
                                     .rounded(px(10.))
-                                    .bg(rgba(0x303030f2))
+                                    .bg(surface(0x303030f2))
                                     .border_1()
                                     .border_color(white(0.12))
                                     .flex()
@@ -2434,7 +2506,7 @@ impl App {
                                 }))
                                 .child(
                                     svg()
-                                        .path("icons/lossless.svg")
+                                        .path(format!("icons/{mark}.svg"))
                                         .w(px(17.))
                                         .h(px(11.))
                                         .text_color(white(0.6)),
@@ -2507,23 +2579,7 @@ impl App {
                     .child(icon("dots", 14., white(0.6)))
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| {
-                            let Some(n) = app.now.clone() else { return };
-                            let item = match app.queue.get(app.queue_pos) {
-                                Some(q) if q.id == n.id => q.clone(),
-                                _ => Item {
-                                    id: n.id.clone(),
-                                    kind: "songs".into(),
-                                    name: n.name.clone(),
-                                    subtitle: Some(n.subtitle.clone()),
-                                    ..Item::default()
-                                },
-                            };
-                            app.menu = Some((e.position, item));
-                            app.menu_bar = true;
-                            app.menu_sub = false;
-                            cx.notify();
-                        }),
+                        cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| app.open_playing_menu(e.position, cx)),
                     ),
             )
             .child(
@@ -2562,7 +2618,7 @@ impl App {
                     .h(px(150.))
                     .py(px(12.))
                     .rounded(px(18.))
-                    .bg(rgba(0x303030f2))
+                    .bg(surface(0x303030f2))
                     .border_1()
                     .border_color(white(0.12))
                     .flex()
@@ -2667,7 +2723,7 @@ impl App {
                 // Real frosted glass: the page scrolling underneath is blurred live (Sonora's GPUI fork); the controls
                 // and text sit above it and stay sharp.
                 glass(30.)
-                    .bg(rgba(0x30303073))
+                    .bg(surface(0x30303073))
                     .border_color(white(0.14))
                     .shadow_lg()
                     .backdrop_blur(px(14.))
@@ -2689,6 +2745,9 @@ impl App {
 
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.win_scale = window.scale_factor();
+        // The page's insets and shelf widths are worked out from this while it is built, so it is this frame's size.
+        self.view_w = f32::from(window.viewport_size().width) / scale();
+        self.view_h = f32::from(window.viewport_size().height) / scale();
         crate::banner::drew();
         if let Some(b) = &self.banner {
             for old in b.take_retired() {
@@ -2713,7 +2772,7 @@ impl App {
         let mut pg = div().w_full().flex().flex_col().pl(px(lead_w(self))).pr(px(36.));
         match &self.state {
             State::Loading => pg = pg.child(self.skeleton()),
-            State::Failed(e) => pg = pg.child(div().pt(px(24.)).text_color(rgb(0xfc3c44)).child(e.clone())),
+            State::Failed(e) => pg = pg.child(div().pt(px(24.)).text_color(crate::theme::accent()).child(e.clone())),
             State::Ready(l) => {
                 let l = l.clone();
                 let searching = matches!(
@@ -2805,7 +2864,7 @@ impl App {
                             .text_size(px(34.))
                             .font_weight(FontWeight::BOLD)
                             .font_family(super::font())
-                            .text_color(rgb(0xffffff))
+                            .text_color(ink(1.))
                             .child(crate::i18n::tr(&l.page.title)),
                     );
                 }
@@ -2819,15 +2878,11 @@ impl App {
                         content = content.child(shelf(self, &l, 0, a, cx));
                     }
                 } else {
-                    let hide = super::steppers::hide_upsell();
                     let tabbed = matches!(self.source, Source::Search(_)) && crate::prefs::get_bool("search_tabs", false);
                     if tabbed && !l.page.sections.is_empty() {
                         content = content.child(search_tabs(self, &l, cx));
                     } else {
                         for (i, s) in l.page.sections.iter().enumerate() {
-                            if hide && super::steppers::is_upsell(s) {
-                                continue;
-                            }
                             content = content.child(shelf(self, &l, i, s, cx));
                         }
                     }
@@ -2853,12 +2908,15 @@ impl App {
         if self.bar_hover && self.now.as_ref().is_some_and(|n| n.playing) {
             window.request_animation_frame();
         }
-        if self.panel == 2 && (self.lyric_moving || self.now.as_ref().is_some_and(|n| n.playing)) {
+        let full = self.np.open && self.mv.is_none() && self.now.is_some();
+        if full && !crate::prefs::get_bool("reduce_motion", false) {
+            // The background drifts, playing or paused.
+            window.request_animation_frame();
+        }
+        if (full || self.panel == 2) && (self.lyric_moving || self.now.as_ref().is_some_and(|n| n.playing)) {
             // The lyrics are lit syllable by syllable, so they redraw every frame while the song plays.
             window.request_animation_frame();
         }
-        self.view_w = width - panel_w;
-        self.view_h = f32::from(window.viewport_size().height) / scale();
         // The video player takes the whole window, so the sidebar steps out of its way.
         let show_side = side_shown(self.sidebar_open, self.sidebar_pinned, width) && self.mv.is_none();
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
@@ -2916,16 +2974,22 @@ impl App {
             .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .child(circle)
             .child(self.downloads_button(cx));
+        crate::theme::set_light(match crate::prefs::get_str("appearance").as_deref() {
+            Some("light") => true,
+            Some("system") => matches!(window.appearance(), gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight),
+            _ => false,
+        });
+        let shades = self.page_shades();
         let mut root = div()
             .flex()
             .flex_row()
             .size_full()
             .rounded(px(R_SHEET))
             .overflow_hidden()
-            .bg(rgb(WINDOW))
+            .bg(shades.map(|s| s.page).or_else(|| crate::theme::var("--adam-fallback-bg")).unwrap_or_else(|| surface(0x171717ff)))
             .font_family(super::font())
             .text_size(px(13.))
-            .text_color(rgb(0xffffff));
+            .text_color(ink(1.));
         if show_side {
             root = root.child(
                 div()
@@ -2943,11 +3007,15 @@ impl App {
             .relative()
             .track_focus(&self.shell)
             .child(main)
-            .children((self.panel > 0).then(|| self.side_panel(cx)))
-            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+            // The full view covers the panel, and the two share the lyrics' scroll position.
+            .children((self.panel > 0 && !full).then(|| self.side_panel(cx)))
+            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, window, cx| {
                 let k = &ev.keystroke;
                 if k.key == "escape" && app.signin.is_none() && app.mv.is_some() {
                     app.close_mv(cx);
+                } else if k.key == "escape" && app.signin.is_none() && app.np.open && app.menu.is_none() && app.settings.is_none() {
+                    app.np.open = false;
+                    cx.notify();
                 } else if k.key == "escape" && app.signin.is_none() {
                     if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu)
                         || std::mem::take(&mut app.dl.open)
@@ -2966,13 +3034,22 @@ impl App {
                     };
                     save_scale(v);
                     app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
+                } else if window.focused(cx).as_ref() == Some(&app.shell) && app.hotkey(ev, cx) {
+                    cx.stop_propagation();
                 } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
                     app.settings = Some(app.settings.unwrap_or(0));
                     app.refresh_settings(cx);
                     cx.notify();
                 }
             }));
+        let root = if full {
+            root.child(gpui::deferred(self.now_playing_layer(window, cx)).with_priority(4))
+        } else {
+            root
+        };
         let root = match self.menu_layer(cx) {
+            // Over the full view, which is itself lifted above the page.
+            Some(m) if full => root.child(gpui::deferred(m).with_priority(5)),
             Some(m) => root.child(m),
             None => root,
         };
@@ -2994,6 +3071,11 @@ impl App {
         let root = match self.settings_layer(cx) {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
+            None => root,
+        };
+        // The open Settings dropdown floats above the sheet.
+        let root = match self.drop_layer(cx) {
+            Some(l) => root.child(gpui::deferred(l).with_priority(6)),
             None => root,
         };
         let root = match self.toast.clone() {
@@ -3052,484 +3134,6 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
 }
 
 impl App {
-    /// The Apple Account sheet over a dimmed window (the earlier account sheet's flow and layout).
-    fn signin_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        use super::signin::CODE_LENGTH;
-        let s = self.signin.as_ref()?;
-        let accent = rgb(0xfc3c44);
-        let icon_tile = div()
-            .size(px(56.))
-            .rounded(px(12.5))
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(rgb(0xfb5c74), 0.),
-                linear_color_stop(rgb(0xfa233b), 1.),
-            ))
-            .child(icon("songs", 28., rgb(0xffffff)));
-        let (title, sub) = match s.step {
-            Step::Form => (
-                crate::i18n::tr("Sign in with your Apple Account"),
-                crate::i18n::tr(
-                    "Lossless and Hi-Res Lossless use Apple\u{2019}s FairPlay, which needs its own sign-in.",
-                ),
-            ),
-            Step::Code => (
-                crate::i18n::tr("Enter Verification Code"),
-                crate::i18n::tr("A verification code was sent to your other devices. Enter it to continue."),
-            ),
-            Step::Choice => (
-                crate::i18n::tr(&s.choice_title),
-                if s.wrong_password_dialog {
-                    crate::i18n::tr("Your Apple Account or password was not accepted.")
-                } else {
-                    crate::i18n::tr("Choose how to receive your verification code.")
-                },
-            ),
-        };
-        let mut body = div()
-            .p(px(22.))
-            .pb(px(14.))
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(4.))
-            .child(div().mb(px(8.)).child(icon_tile))
-            .child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0xffffff))
-                    .child(title.to_owned()),
-            )
-            .child(
-                div()
-                    .max_w(px(300.))
-                    .mb(px(12.))
-                    .text_size(px(12.))
-                    .text_center()
-                    .text_color(tok(LABEL_2))
-                    .child(sub.to_owned()),
-            );
-        let dim = tok(LABEL_3);
-        match s.step {
-            Step::Form => {
-                let row =
-                    |id: &'static str, label: String, value: String, active: bool, n: usize, cx: &mut Context<Self>| {
-                        let empty = value.is_empty();
-                        div()
-                            .id(id)
-                            .h(px(32.))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .text_size(px(13.))
-                            .text_color(if empty { dim } else { tok(LABEL) })
-                            .cursor_text()
-                            .overflow_hidden()
-                            .child(if active {
-                                if empty {
-                                    format!("\u{2502}{label}")
-                                } else {
-                                    format!("{value}\u{2502}")
-                                }
-                            } else if empty {
-                                label.to_owned()
-                            } else {
-                                value
-                            })
-                            .on_click(cx.listener(move |app, _, window, cx| {
-                                if let Some(s) = app.signin.as_mut() {
-                                    s.field = n;
-                                }
-                                window.focus(&app.focus, cx);
-                                cx.notify();
-                            }))
-                    };
-                let masked = if s.show_password {
-                    s.password.clone()
-                } else {
-                    "\u{2022}".repeat(s.password.chars().count())
-                };
-                let eye = div()
-                    .id("si-eye")
-                    .size(px(24.))
-                    .rounded(px(R_CONTROL))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .text_size(px(11.))
-                    .text_color(if s.show_password { accent } else { white(0.5) })
-                    .child(crate::i18n::tr(if s.show_password { "Hide" } else { "Show" }))
-                    .on_click(cx.listener(|app, _, _, cx| {
-                        if let Some(s) = app.signin.as_mut() {
-                            s.show_password = !s.show_password;
-                        }
-                        cx.notify();
-                    }));
-                body = body.child(
-                    div()
-                        .w_full()
-                        .rounded(px(R_CONTROL))
-                        .bg(tok(WELL))
-                        .border_1()
-                        .border_color(white(0.14))
-                        .overflow_hidden()
-                        .child(row(
-                            "si-mail",
-                            crate::i18n::tr("Email or Phone Number"),
-                            s.email.clone(),
-                            !s.busy && s.field == 0,
-                            0,
-                            cx,
-                        ))
-                        .child(div().h(px(1.)).bg(white(0.12)))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .pr(px(4.))
-                                .child(div().flex_1().min_w_0().child(row(
-                                    "si-pass",
-                                    crate::i18n::tr("Password"),
-                                    masked,
-                                    !s.busy && s.field == 1,
-                                    1,
-                                    cx,
-                                )))
-                                .child(eye),
-                        ),
-                );
-                body = body.child(
-                    div()
-                        .w_full()
-                        .pt(px(8.))
-                        .text_size(px(11.))
-                        .text_color(tok(LABEL_3))
-                        .child(crate::i18n::tr(
-                            "Your password is sent only to Apple and is not kept on this computer.",
-                        )),
-                );
-            }
-            Step::Code => {
-                let mut digits = div().flex().items_center().justify_center().gap(px(7.));
-                let typed: Vec<char> = s.code.chars().collect();
-                for i in 0..CODE_LENGTH {
-                    if i == CODE_LENGTH / 2 {
-                        digits = digits.child(div().w(px(8.)).h(px(1.)).bg(white(0.25)).mx(px(2.)));
-                    }
-                    let current = !s.busy && i == typed.len().min(CODE_LENGTH - 1);
-                    digits = digits.child(
-                        div()
-                            .w(px(38.))
-                            .h(px(46.))
-                            .rounded(px(R_CONTROL))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .bg(tok(WELL))
-                            .border_1()
-                            .border_color(if current { white(0.5) } else { white(0.14) })
-                            .text_size(px(22.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(0xffffff))
-                            .opacity(if s.busy { 0.55 } else { 1. })
-                            .child(typed.get(i).map(|c| c.to_string()).unwrap_or_default()),
-                    );
-                }
-                body = body.child(digits);
-                let link = |id: &'static str, label: String| {
-                    div()
-                        .id(id)
-                        .text_size(px(12.))
-                        .text_color(white(0.55))
-                        .underline()
-                        .cursor_pointer()
-                        .hover(|s| s.text_color(white(0.8)))
-                        .child(label)
-                };
-                body =
-                    body.child(
-                        div()
-                            .pt(px(10.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(12.))
-                            .text_color(white(0.5))
-                            .child(link("si-resend", crate::i18n::tr("Resend code")).on_click(
-                                cx.listener(|app, _, _, cx| app.signin_special("__resend__", "Resending…", cx)),
-                            ))
-                            .child("\u{00b7}")
-                            .child(
-                                link("si-cant", crate::i18n::tr("Can\u{2019}t get to your devices?")).on_click(
-                                    cx.listener(|app, _, _, cx| {
-                                        if let Some(s) = app.signin.as_mut() {
-                                            if !s.busy {
-                                                s.phone_options = !s.phone_options;
-                                            }
-                                        }
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    );
-                if s.phone_options {
-                    body = body.child(
-                        div()
-                            .w_full()
-                            .mt(px(8.))
-                            .p(px(8.))
-                            .rounded(px(8.))
-                            .bg(white(0.06))
-                            .flex()
-                            .flex_col()
-                            .gap(px(6.))
-                            .child(
-                                div()
-                                    .id("si-sms")
-                                    .h(px(34.))
-                                    .px(px(10.))
-                                    .flex()
-                                    .items_center()
-                                    .rounded(px(R_CONTROL))
-                                    .text_size(px(13.))
-                                    .bg(white(0.14))
-                                    .cursor_pointer()
-                                    .child(crate::i18n::tr("Text me a verification code"))
-                                    .on_click(cx.listener(|app, _, _, cx| {
-                                        app.signin_special("__cant_devices__", "Sending SMS…", cx)
-                                    })),
-                            ),
-                    );
-                }
-                body = body.child(
-                    div()
-                        .w_full()
-                        .pt(px(10.))
-                        .text_size(px(11.))
-                        .text_color(tok(LABEL_3))
-                        .child(crate::i18n::tr("No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad.")),
-                );
-            }
-            Step::Choice => {
-                let mut list = div().w_full().flex().flex_col().gap(px(6.));
-                for (i, label) in s.buttons.iter().enumerate() {
-                    list = list.child(
-                        div()
-                            .id(("si-choice", i))
-                            .h(px(36.))
-                            .px(px(12.))
-                            .flex()
-                            .items_center()
-                            .rounded(px(8.))
-                            .bg(white(0.14))
-                            .text_size(px(13.))
-                            .cursor_pointer()
-                            .opacity(if s.busy { 0.55 } else { 1. })
-                            .child(label.clone())
-                            .on_click(cx.listener(move |app, _, _, cx| app.signin_choice(i, cx))),
-                    );
-                }
-                body = body.child(list);
-            }
-        }
-        if !s.message.is_empty() {
-            let mut msg = div()
-                .w_full()
-                .pt(px(8.))
-                .text_size(px(12.))
-                .text_color(if s.error { tok(DESTRUCTIVE) } else { tok(LABEL_2) })
-                .child(s.message.clone());
-            if let Some(url) = s.fix_url.clone() {
-                let host = url.split('/').nth(2).unwrap_or("the page").to_owned();
-                msg = msg.child(
-                    div()
-                        .id("si-fix")
-                        .mt(px(4.))
-                        .text_color(rgb(0xff9a94))
-                        .underline()
-                        .cursor_pointer()
-                        .child(format!("Open {host}"))
-                        .on_click(cx.listener(move |_, _, _, _| {
-                            let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
-                        })),
-                );
-            }
-            body = body.child(msg);
-        }
-        let primary_label = if s.busy {
-            crate::i18n::tr(s.busy_label)
-        } else if s.step == Step::Code {
-            crate::i18n::tr("Continue")
-        } else {
-            crate::i18n::tr("Sign In")
-        };
-        let can_go = !s.busy
-            && match s.step {
-                Step::Form => !s.email.trim().is_empty() && !s.password.is_empty(),
-                Step::Code => s.code_ready(),
-                Step::Choice => false,
-            };
-        let button = |id: &'static str, label: String, primary: bool, enabled: bool| {
-            div()
-                .id(id)
-                .min_w(px(76.))
-                .h(px(24.))
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(R_CONTROL))
-                .text_size(px(13.))
-                .text_color(rgb(0xffffff))
-                .bg(if primary { accent } else { white(0.14) })
-                .opacity(if enabled { 1. } else { 0.45 })
-                .cursor_pointer()
-                .child(label)
-        };
-        let bar = div()
-            .flex()
-            .justify_end()
-            .gap(px(8.))
-            .px(px(16.))
-            .py(px(12.))
-            .border_t_1()
-            .border_color(white(0.08))
-            .bg(white(0.02))
-            .child(
-                button(
-                    "si-cancel",
-                    if s.step == Step::Choice {
-                        crate::i18n::tr("Cancel Sign-In")
-                    } else {
-                        crate::i18n::tr("Cancel")
-                    },
-                    false,
-                    true,
-                )
-                .on_click(cx.listener(|app, _, _, cx| app.close_signin(cx))),
-            )
-            .children((s.step != Step::Choice).then(|| {
-                button("si-go", primary_label, true, can_go)
-                    .on_click(cx.listener(|app, _, _, cx| app.submit_signin(cx)))
-            }));
-        let card = div()
-            .w(px(380.))
-            .max_w(relative(0.92))
-            .flex()
-            .flex_col()
-            .rounded(px(R_SHEET))
-            .overflow_hidden()
-            .bg(tok(SHEET))
-            .border_1()
-            .border_color(white(0.1))
-            .shadow_lg()
-            .text_color(tok(LABEL))
-            .child(body)
-            .child(bar)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
-        Some(
-            div()
-                .id("signin-away")
-                .absolute()
-                .size_full()
-                .occlude()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x00000052))
-                .track_focus(&self.focus)
-                .on_scroll(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
-                    let k = &ev.keystroke;
-                    let Some(s) = app.signin.as_mut() else { return };
-                    if k.key == "escape" {
-                        return app.close_signin(cx);
-                    }
-                    if s.busy {
-                        return;
-                    }
-                    match s.step {
-                        Step::Choice => {}
-                        Step::Code => match k.key.as_str() {
-                            "enter" => return app.submit_signin(cx),
-                            "backspace" => {
-                                s.code.pop();
-                            }
-                            "v" if k.modifiers.control || k.modifiers.platform => {
-                                if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                                    s.code = t.chars().filter(char::is_ascii_digit).take(CODE_LENGTH).collect();
-                                }
-                                if s.code_ready() {
-                                    return app.submit_signin(cx);
-                                }
-                            }
-                            _ if !k.modifiers.control && !k.modifiers.platform => {
-                                if let Some(c) = k
-                                    .key_char
-                                    .as_ref()
-                                    .and_then(|c| c.chars().next())
-                                    .filter(char::is_ascii_digit)
-                                {
-                                    if s.code.chars().count() < CODE_LENGTH {
-                                        s.code.push(c);
-                                    }
-                                    if s.code_ready() {
-                                        return app.submit_signin(cx);
-                                    }
-                                }
-                            }
-                            _ => {}
-                        },
-                        Step::Form => {
-                            let ready_enter = !s.email.trim().is_empty() && !s.password.is_empty();
-                            match k.key.as_str() {
-                                "enter" if ready_enter => return app.submit_signin(cx),
-                                "enter" => s.field = 1,
-                                "tab" => s.field = 1 - s.field.min(1),
-                                "backspace" => {
-                                    if s.field == 0 {
-                                        s.email.pop();
-                                    } else {
-                                        s.password.pop();
-                                    }
-                                }
-                                "v" if k.modifiers.control || k.modifiers.platform => {
-                                    if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                                        let t = t.lines().next().unwrap_or("").trim().to_owned();
-                                        if s.field == 0 {
-                                            s.email.push_str(&t);
-                                        } else {
-                                            s.password.push_str(&t);
-                                        }
-                                    }
-                                }
-                                _ if !k.modifiers.control && !k.modifiers.platform => {
-                                    if let Some(c) = &k.key_char {
-                                        if s.field == 0 {
-                                            s.email.push_str(c);
-                                        } else {
-                                            s.password.push_str(c);
-                                        }
-                                    }
-                                }
-                                _ => {}
-                            }
-                            if !s.message.is_empty() && s.error {
-                                s.message.clear();
-                            }
-                        }
-                    }
-                    cx.notify();
-                }))
-                .child(card),
-        )
-    }
-
     /// The account circle's popover: who is signed in, and Sign In / Sign Out.
     fn account_layer(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = |id: &'static str, label: String| {
@@ -3645,7 +3249,7 @@ impl App {
                 .justify_between()
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(tok(LABEL)))
                 .on_click(cx.listener(|app, _, _, cx| {
                     app.menu = None;
                     app.menu_sub = false;
@@ -3721,7 +3325,7 @@ impl App {
                 .gap(px(8.))
                 .rounded(px(R_CONTROL))
                 .cursor_pointer()
-                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(rgb(0xffffff)))
+                .hover(|s| s.bg(tok(MENU_HOVER)).backdrop_blur(px(12.)).text_color(tok(LABEL)))
                 .child(
                     div()
                         .w(px(16.))
@@ -3905,6 +3509,21 @@ impl App {
 }
 
 impl App {
+    /// The shades of the album, playlist or station on screen, from its artwork (Settings → Album art theming).
+    pub(super) fn page_shades(&self) -> Option<crate::theme::Shades> {
+        if !crate::prefs::get_bool("arttheme", true) || !matches!(self.source, Source::Album(_) | Source::Playlist(..) | Source::Station(..)) {
+            return None;
+        }
+        let State::Ready(l) = &self.state else { return None };
+        let head = l.page.sections.iter().find(|s| s.id == "head")?;
+        let art = head.items.first()?.artwork.as_ref()?.bg_color.as_deref()?;
+        let mut shades = crate::theme::shades(art)?;
+        if let Some(c) = crate::theme::var("--adam-art-page-bg") {
+            shades.page = c;
+        }
+        Some(shades)
+    }
+
     fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
         let head = l.page.sections.iter().find(|s| s.id == "head");
         let tracks = l.page.sections.iter().find(|s| s.id == "tracks");
@@ -3913,13 +3532,12 @@ impl App {
         let mut col = div().relative().flex().flex_col().gap(px(24.)).w_full().pt(px(10.));
         if let Some(h) = head {
             let it = &h.items[0];
-            col = col.child(tint(it.artwork.as_ref().and_then(|a| a.bg_color.as_deref()), 420.));
             let cover = div()
                 .size(px(200.))
                 .flex_none()
                 .rounded(px(R_CONTROL))
                 .overflow_hidden()
-                .bg(rgb(0x1d1d1f))
+                .bg(surface(0x1d1d1fff))
                 .shadow_md();
             // Apple's animated cover plays live while the header is on screen.
             let live = live_of(self, it, false);
@@ -3943,7 +3561,7 @@ impl App {
                         .text_size(px(28.))
                         .line_height(px(34.))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xffffff))
+                        .text_color(ink(1.))
                         .child(it.name.clone()),
                 )
                 .child(
@@ -3961,8 +3579,8 @@ impl App {
                         .gap(px(6.))
                         .text_size(px(13.))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xfc3c44))
-                        .child(div().size(px(8.)).rounded_full().bg(rgb(0xfc3c44)))
+                        .text_color(crate::theme::accent())
+                        .child(div().size(px(8.)).rounded_full().bg(crate::theme::accent()))
                         .child(crate::i18n::tr("Live")),
                 );
             }
@@ -4013,9 +3631,13 @@ impl App {
                                 });
                             let pill = if live_station {
                                 let (glyph, label) = if on_air { ("pause", "Pause") } else { ("play", "Play") };
-                                action_pill(&[(glyph, Some(label))], None, cx)
+                                div().child(play_pill(glyph, label))
                             } else {
-                                action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx)
+                                div()
+                                    .flex()
+                                    .gap(px(8.))
+                                    .child(play_pill("play", "Play"))
+                                    .child(action_pill(&[("shuffle", None)], None, cx))
                             };
                             pill.id("album-play")
                                 .cursor_pointer()
@@ -4095,9 +3717,19 @@ impl App {
                 .h(px(380.))
                 .rounded(px(14.))
                 .overflow_hidden()
-                .bg(rgb(0x1d1d1f));
-            let hero = match art(l, it, true) {
+                .bg(surface(0x1d1d1fff));
+            let live = live_url(self, format!("w:{}", it.id), it.motion_wide.as_ref(), (1280, 720));
+            let probe = live.as_ref().map(visibility_probe);
+            let picture: Option<gpui::ImageSource> = live
+                .and_then(|l| l.frame)
+                .map(Into::into)
+                .or_else(|| art(l, it, true).map(Into::into));
+            let hero = match picture {
                 Some(p) => hero.child(img(p).w_full().h(px(380.)).object_fit(ObjectFit::Cover)),
+                None => hero,
+            };
+            let hero = match probe {
+                Some(p) => hero.child(p),
                 None => hero,
             };
             let fade = div()
@@ -4108,8 +3740,8 @@ impl App {
                 .h(px(160.))
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(rgba(0x17171700), 0.),
-                    linear_color_stop(rgba(0x171717ff), 1.),
+                    linear_color_stop(surface(0x17171700), 0.),
+                    linear_color_stop(surface(0x171717ff), 1.),
                 ));
             let name = div()
                 .absolute()
@@ -4123,7 +3755,7 @@ impl App {
                     div()
                         .text_size(px(28.))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xffffff))
+                        .text_color(ink(1.))
                         .child(it.name.clone()),
                 )
                 .child(action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx))
@@ -4139,7 +3771,7 @@ impl App {
                 div()
                     .text_size(px(18.))
                     .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(0xffffff))
+                    .text_color(ink(1.))
                     .pb(px(8.))
                     .child(crate::i18n::tr("Top Songs")),
             );
@@ -4167,7 +3799,7 @@ impl App {
                             div()
                                 .text_size(px(18.))
                                 .font_weight(FontWeight::BOLD)
-                                .text_color(rgb(0xffffff))
+                                .text_color(ink(1.))
                                 .child(crate::i18n::tr(title)),
                         )
                         .child(row),
@@ -4184,7 +3816,7 @@ impl App {
                         .gap(px(4.))
                         .text_size(px(18.))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xffffff))
+                        .text_color(ink(1.))
                         .child(crate::i18n::tr(&sec.title.clone().unwrap_or_default()))
                         .child(icon("chev", 14., white(0.5))),
                 );
@@ -4375,7 +4007,7 @@ impl App {
             .flex()
             .flex_col();
         if self.panel == 1 {
-            if crate::prefs::get_bool("history", true) {
+            if crate::prefs::get_bool("history", false) {
                 let recent: Vec<Item> = super::history::recent().into_iter().filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id)).take(6).collect();
                 if !recent.is_empty() {
                     body = body.child(
@@ -4461,7 +4093,7 @@ impl App {
                 );
             }
         } else {
-            body = self.lyrics_body(body, cx);
+            body = self.lyrics_body(body, LyricLook::PANEL, cx);
         }
         div()
             .absolute()
@@ -4475,7 +4107,7 @@ impl App {
                 div()
                     .size_full()
                     .rounded(px(14.))
-                    .bg(rgba(0x30303066))
+                    .bg(surface(0x30303066))
                     .border_1()
                     .border_color(white(0.14))
                     .shadow_lg()
@@ -4490,7 +4122,7 @@ impl App {
                         div()
                             .text_size(px(17.))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0xffffff))
+                            .text_color(ink(1.))
                             .child(title),
                     )
                     .child(body),
@@ -4507,7 +4139,8 @@ enum LyricRow {
 impl App {
     /// The lyrics, drawn like the web player: big bold lines, the line being sung lit word by word (each syllable
     /// fills as it is sung), the others dimmed and blurred by distance, three dots in the silent stretches.
-    fn lyrics_body(&mut self, body: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn lyrics_body(&mut self, body: Stateful<Div>, look: LyricLook, cx: &mut Context<Self>) -> Stateful<Div> {
+        let tone = look.tone;
         let now_ms = self.now.as_ref().map_or(0, |n| n.live_pos());
         self.lyric_moving = false;
         if self.lyrics.is_empty() {
@@ -4520,7 +4153,7 @@ impl App {
                 div()
                     .pt(px(24.))
                     .text_size(px(13.))
-                    .text_color(white(0.5))
+                    .text_color(tone(0.5))
                     .child(crate::i18n::tr(msg)),
             );
         }
@@ -4564,8 +4197,10 @@ impl App {
                     .filter_map(|i| self.lyric_scroll.bounds_for_item(i))
                     .map(|b| f32::from(b.bottom_right().y) - f32::from(view.origin.y))
                     .fold(0., f32::max);
-                let max_scroll = (content_h - view_h).max(0.);
-                let target = -(row_top - 0.18 * view_h).clamp(0., max_scroll);
+                // The full view lets the last lines come up to the reading height; the panel stops at its end.
+                let keep = if look.full { look.anchor * view_h + 80. } else { view_h };
+                let max_scroll = (content_h - keep).max(0.);
+                let target = -(row_top - look.anchor * view_h).clamp(0., max_scroll);
                 let mut off = self.lyric_scroll.offset();
                 let have = f32::from(off.y);
                 if (target - have).abs() > 0.5 {
@@ -4580,7 +4215,7 @@ impl App {
         let t = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0., |d| d.as_secs_f32());
-        let mut body = body.track_scroll(&self.lyric_scroll).pt(px(8.)).pb(px(220.));
+        let mut body = body.track_scroll(&self.lyric_scroll).pt(px(look.pad_top)).pb(px(look.pad_bottom));
         for (ri, row) in rows.iter().enumerate() {
             match row {
                 LyricRow::Gap(a, b) => {
@@ -4611,7 +4246,7 @@ impl App {
                                 div()
                                     .size(px(9. * breath * (0.7 + 0.3 * open)))
                                     .rounded_full()
-                                    .bg(white((0.28 + 0.62 * fill) * open)),
+                                    .bg(tone((0.28 + 0.62 * fill) * open)),
                             );
                         }
                     }
@@ -4624,7 +4259,7 @@ impl App {
                     let mut el = div()
                         .id(("lyric", ri))
                         .w_full()
-                        .py(px(if active { 12. } else { 9. }))
+                        .py(px(look.size * if active { 0.55 } else { 0.41 }))
                         .flex()
                         .flex_col()
                         .cursor_pointer();
@@ -4635,13 +4270,29 @@ impl App {
                     if line.right {
                         el = el.items_end();
                     }
-                    let main = lyric_words(&line.words, now_ms, synced, active, 22., line.right);
+                    let main = lyric_words(&line.words, now_ms, synced, active, look.size, line.right, tone);
                     el = el.child(main);
                     if !line.bg.is_empty() {
                         el = el.child(
                             div()
                                 .pt(px(2.))
-                                .child(lyric_words(&line.bg, now_ms, synced, active, 16., line.right)),
+                                .child(lyric_words(&line.bg, now_ms, synced, active, look.size * 0.73, line.right, tone)),
+                        );
+                    }
+                    for extra in [
+                        line.pronunciation.filter(|_| look.pronounce),
+                        line.translation.filter(|_| look.translate),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    {
+                        el = el.child(
+                            div()
+                                .pt(px(look.size * 0.12))
+                                .text_size(px(look.size * 0.46))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(tone(if active || !synced { 0.82 } else { 0.7 }))
+                                .child(extra),
                         );
                     }
                     let start = line.start;
@@ -4654,7 +4305,11 @@ impl App {
                     let wrapped = if !synced || active {
                         div().child(el)
                     } else {
-                        div().opacity(0.55).child(div().blur(px(2.)).child(el))
+                        // The full view also fades the lines the further they are from the one being sung.
+                        let away = cur_row.map_or(1, |c| ri.abs_diff(c)).saturating_sub(1) as f32;
+                        let fade = if look.full { (0.5 - 0.09 * away).max(0.16) } else { 0.55 };
+                        // The blur and the glow grow with the text, so large lyrics look like the panel's.
+                        div().opacity(fade).child(div().blur(px(2. * look.size / LyricLook::PANEL.size)).child(el))
                     };
                     body = body.child(wrapped);
                 }
@@ -4664,15 +4319,73 @@ impl App {
     }
 }
 
+/// Characters a line may break between, written without spaces.
+fn unspaced(c: char) -> bool {
+    matches!(c, '\u{3040}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}' | '\u{3000}'..='\u{303f}' | '\u{0e00}'..='\u{0e7f}')
+}
+
+/// The words with every long run of unspaced writing cut into pieces the line can break between, each keeping its share
+/// of the time (line-timed lyrics give a whole line as one syllable).
+fn breakable(words: &[crate::load::Word]) -> Vec<crate::load::Word> {
+    const PIECE: usize = 4;
+    words
+        .iter()
+        .map(|word| {
+            word.iter()
+                .flat_map(|syl| {
+                    let chars: Vec<char> = syl.text.chars().collect();
+                    if chars.len() <= PIECE * 2 || !chars.iter().any(|c| unspaced(*c)) {
+                        return vec![syl.clone()];
+                    }
+                    let n = chars.len() as i64;
+                    let at = |i: usize| syl.start + (syl.end - syl.start) * i as i64 / n;
+                    chars
+                        .chunks(PIECE)
+                        .enumerate()
+                        .map(|(k, c)| crate::load::Syllable {
+                            start: at(k * PIECE),
+                            end: at(k * PIECE + c.len()),
+                            text: c.iter().collect(),
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod breakable_tests {
+    use super::breakable;
+    use crate::load::Syllable;
+
+    #[test]
+    fn a_long_unspaced_line_is_cut_and_keeps_its_time() {
+        let syl = |text: &str| vec![vec![Syllable { start: 1_000, end: 2_300, text: text.into() }]];
+        let cut = breakable(&syl("誰かのこと愛したこともないんです"));
+        let pieces = &cut[0];
+        assert!(pieces.len() > 1 && pieces.iter().all(|s| s.text.chars().count() <= 4));
+        assert_eq!(pieces.iter().map(|s| s.text.as_str()).collect::<String>(), "誰かのこと愛したこともないんです");
+        assert_eq!((pieces[0].start, pieces.last().unwrap().end), (1_000, 2_300));
+        assert!(pieces.windows(2).all(|w| w[0].end == w[1].start));
+        // Short ones and spaced scripts are left alone.
+        for text in ["愛だ", "unbelievably"] {
+            assert_eq!(breakable(&syl(text)), syl(text));
+        }
+    }
+}
+
 /// The words of a line. While the line is sung each syllable is lit as far as the song has got through it.
-fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: bool, size: f32, right: bool) -> Div {
+fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: bool, size: f32, right: bool, lit: fn(f32) -> Rgba) -> Div {
     let mut line = div().flex().flex_row().flex_wrap().gap_x(px(size * 0.26));
+    let words = breakable(words);
     if right {
         line = line.justify_end();
     }
-    let lit = |a: f32| white(a);
-    for word in words {
-        let mut w = div().flex().flex_row().flex_none();
+    let grow = (size / LyricLook::PANEL.size).max(1.);
+    for word in &words {
+        // A "word" wider than the line (Japanese and Chinese are written without spaces) breaks between syllables.
+        let mut w = div().flex().flex_row().flex_wrap().flex_none().max_w_full();
         for syl in word {
             let text = |c: Rgba| {
                 div()
@@ -4727,7 +4440,7 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                     let mut cell = div()
                         .relative()
                         .flex_none()
-                        .top(px(-2. * (lp * 2.).min(1.) - 0.6 * flare))
+                        .top(px((-2. * (lp * 2.).min(1.) - 0.6 * flare) * grow))
                         .child(glyph(lit(0.38)));
                     if flare > 0.02 {
                         cell = cell.child(
@@ -4736,7 +4449,7 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                                 .top_0()
                                 .left_0()
                                 .opacity(0.85 * flare)
-                                .blur(px(3. + 4. * flare))
+                                .blur(px((3. + 4. * flare) * grow))
                                 .child(glyph(lit(1.))),
                         );
                     }
@@ -4757,7 +4470,7 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                 w = w.child(row);
                 continue;
             }
-            let lift = if synced && active { -2. * (p * 3.).min(1.) } else { 0. };
+            let lift = if synced && active { -2. * grow * (p * 3.).min(1.) } else { 0. };
             let mut cell = div().relative().flex_none().top(px(lift)).child(text(base));
             if synced && active && p > 0. && p < 1. {
                 // The soft leading edge of the sweep.
@@ -4790,6 +4503,34 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
         line = line.child(w);
     }
     line
+}
+
+/// How the lyrics are drawn: in the side panel, or in the full Now Playing view.
+#[derive(Clone, Copy)]
+pub(super) struct LyricLook {
+    pub size: f32,
+    /// How far down the view the line being sung sits.
+    pub anchor: f32,
+    pub pad_top: f32,
+    pub pad_bottom: f32,
+    pub full: bool,
+    pub translate: bool,
+    pub pronounce: bool,
+    /// White at a strength; the panel follows the look (light or dark), the full view is always dark.
+    pub tone: fn(f32) -> Rgba,
+}
+
+impl LyricLook {
+    pub(super) const PANEL: LyricLook = LyricLook {
+        size: 22.,
+        anchor: 0.18,
+        pad_top: 8.,
+        pad_bottom: 220.,
+        full: false,
+        translate: false,
+        pronounce: false,
+        tone: white,
+    };
 }
 
 /// m:ss, or h:mm:ss past an hour.
@@ -4859,7 +4600,7 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).text_color(rgb(0xffffff)).truncate().child(item.name.clone()))
+                .child(div().text_size(px(14.)).text_color(ink(1.)).truncate().child(item.name.clone()))
                 .child(div().text_size(px(12.)).text_color(white(0.55)).truncate().child(sub)),
         )
         .on_click(cx.listener(move |app, _, _, cx| {
@@ -4885,9 +4626,9 @@ fn search_tabs(app: &mut App, loaded: &Loaded, cx: &mut Context<App>) -> Div {
                 .cursor_pointer()
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(if on { rgb(0xfc3c44) } else { white(0.6).into() })
+                .text_color(if on { crate::theme::accent() } else { white(0.6).into() })
                 .border_b_2()
-                .border_color(if on { gpui::Hsla::from(rgb(0xfc3c44)) } else { gpui::transparent_black() })
+                .border_color(if on { gpui::Hsla::from(crate::theme::accent()) } else { gpui::transparent_black() })
                 .child(crate::i18n::tr(s.title.as_deref().unwrap_or("")))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.search_tab = i;

@@ -369,36 +369,3 @@ fn an_mv_audio_stream_defers_its_headers_until_the_first_byte() {
         }
     }
 }
-
-#[test]
-fn delete_playback_only_stops_the_owning_vlc_session() {
-    for owner in ["released", "newer", ""] {
-        let mut e = crate::engine::Engine::bare(20025);
-        e.pm = Some(adam_playback::Manager::new_with_provider(Arc::new(song(""))));
-        e.vlc = Some(Arc::new(adam_vlc::Player::closed(80)));
-        let e = Arc::new(e);
-        let mut app = crate::app::App::new(20025);
-        crate::handlers::register_all(&e, &mut app.mux, None);
-        e.vlc_gate.set(owner);
-        let pending = e.vlc_loads.begin();
-        let resp = app.handle(crate::app::test_request(
-            "DELETE",
-            "/api/v1/playback/released",
-            "127.0.0.1",
-        ));
-        assert_eq!(resp.status, 204, "owner={owner}");
-        assert!(
-            !e.vlc_gate.owns("released"),
-            "released session still owns native playback"
-        );
-        if owner == "newer" {
-            assert!(e.vlc_gate.owns("newer"), "a late DELETE cleared the newer player");
-        }
-        // An unrelated pending load is not cancelled by the DELETE.
-        let ran = e.vlc_loads.run_if_current::<()>(pending, || Ok(()));
-        assert!(
-            matches!(ran, Some(Ok(()))),
-            "DELETE cancelled an unrelated pending load"
-        );
-    }
-}

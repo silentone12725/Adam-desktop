@@ -13,7 +13,7 @@ use adam_core::pipeline::Source;
 use std::path::Path;
 
 use crate::cavern::{self, CavernSource, Layout};
-use crate::ffmpeg::{BinauralSource, Env};
+use crate::ffmpeg::{BedSource, BinauralSource, Env};
 
 /// Which renderer an Atmos stream gets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,8 @@ pub enum Mode {
     Lossy,
     /// Cavern JOC rendered to a speaker layout: lossless multichannel PCM for a receiver or speakers, not for headphones.
     Speakers(Layout),
+    /// FFmpeg decode of the bed, placed around the head by the player itself.
+    Bed,
 }
 
 impl Mode {
@@ -32,6 +34,7 @@ impl Mode {
         match self {
             Mode::Lossless => "binaural-lossless",
             Mode::Lossy => "binaural",
+            Mode::Bed => "binaural-player",
             Mode::Speakers(Layout::S51) => "speakers-5.1",
             Mode::Speakers(Layout::S71) => "speakers-7.1",
             Mode::Speakers(Layout::S712) => "speakers-7.1.2",
@@ -67,6 +70,7 @@ pub fn wrap(mode: Mode, inner: Arc<dyn Source>) -> Arc<dyn Source> {
         Mode::Lossless => Arc::new(CavernSource::new(inner)),
         Mode::Speakers(l) => Arc::new(CavernSource::new(inner).with_layout(l)),
         Mode::Lossy => Arc::new(BinauralSource::new(inner)),
+        Mode::Bed => Arc::new(BedSource::new(inner)),
     }
 }
 

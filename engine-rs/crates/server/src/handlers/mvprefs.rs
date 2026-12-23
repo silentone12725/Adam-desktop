@@ -6,12 +6,14 @@ use std::sync::{Mutex, Once};
 
 use adam_streams::aacstream::cache::{
     DEFAULT_MV_CACHE_MAX_BYTES, clear_mv_cache, mv_cache_enabled, mv_cache_max_bytes, mv_cache_total_bytes,
-    set_mv_cache_max_bytes,
+    expire_mv_cache, set_mv_cache_max_bytes,
 };
 use serde::{Deserialize, Serialize};
 
 /// The last user-requested capacity, re-applied when the cache is enabled again after a disable.
 static PREF_MAX_BYTES: AtomicI64 = AtomicI64::new(0);
+/// Videos not replayed for this many days are dropped at the next start (0: never).
+static PREF_TTL_DAYS: AtomicI64 = AtomicI64::new(0);
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 static INIT: Once = Once::new();
 
@@ -21,6 +23,8 @@ struct Prefs {
     enabled: bool,
     #[serde(default, rename = "maxBytes")]
     max_bytes: i64,
+    #[serde(default, rename = "ttlDays")]
+    ttl_days: i64,
 }
 
 fn prefs_path() -> PathBuf {
@@ -45,6 +49,8 @@ fn load_from(path: &std::path::Path) {
     } else if p.max_bytes > 0 {
         set_mv_cache_max_bytes(p.max_bytes);
     }
+    PREF_TTL_DAYS.store(p.ttl_days.max(0), Ordering::SeqCst);
+    expire_mv_cache(p.ttl_days);
 }
 
 /// Applies the saved preferences, once.
@@ -66,6 +72,7 @@ fn save_to(path: &std::path::Path) {
     let p = Prefs {
         enabled: mv_cache_enabled(),
         max_bytes: PREF_MAX_BYTES.load(Ordering::SeqCst),
+        ttl_days: PREF_TTL_DAYS.load(Ordering::SeqCst),
     };
     let Ok(data) = serde_json::to_vec(&p) else { return };
     if let Some(dir) = path.parent() {
@@ -103,6 +110,19 @@ pub fn get_info() -> (bool, i64, i64, String) {
         mv_cache_total_bytes(),
         adam_core::mvlabel::get(),
     )
+}
+
+pub fn ttl_days() -> i64 {
+    init();
+    PREF_TTL_DAYS.load(Ordering::SeqCst)
+}
+
+/// Sets the expiry, drops what it already covers, and persists.
+pub fn set_ttl_days(days: i64) {
+    init();
+    PREF_TTL_DAYS.store(days.max(0), Ordering::SeqCst);
+    expire_mv_cache(days);
+    save();
 }
 
 pub fn clear() -> std::io::Result<()> {

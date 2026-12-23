@@ -137,8 +137,6 @@ pub struct Manager {
     pub(crate) cache: Option<Arc<dyn AudioCache>>,
     pub(crate) api: Arc<dyn ExportApi>,
     pub(crate) artwork: Arc<dyn HttpGet>,
-    /// Where to look for VLC; `None` is `PATH` (a test points it elsewhere).
-    pub(crate) vlc_search_path: Option<std::ffi::OsString>,
     pub(crate) bw: Arc<BwController>,
     /// A test seam: when set, the worker runs this instead of `execute`.
     pub(crate) run: Mutex<Option<RunFn>>,
@@ -180,7 +178,6 @@ impl Manager {
             sink: ev,
             playback: pm,
             cache: opts.cache,
-            vlc_search_path: None,
             api: opts.api.unwrap_or_else(AppleApi::shared),
             artwork: opts.artwork.unwrap_or_else(|| Arc::new(artwork_client())),
             bw: BwController::new(stats, opts.floor_bps as f64),

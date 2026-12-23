@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::manager::ERR_FFMPEG_UNAVAILABLE;
 use crate::tagger::TrackMeta;
-use crate::tools::{Tool, check_tool_executable, look_path, look_path_in, valid_tool_path};
+use crate::tools::{Tool, check_tool_executable, look_path, valid_tool_path};
 
 /// `errFFmpegUnavailable`, as a type so callers can tell it from a failed run.
 #[derive(Debug)]
@@ -39,52 +39,12 @@ pub fn sanitize_meta(v: &str) -> String {
         .collect()
 }
 
-/// `findVLC`: the explicit path, then `cvlc` (headless), then `vlc`, whichever is found first.
-pub fn find_vlc(explicit: &str) -> Option<String> {
-    find_vlc_in(explicit, std::env::var_os("PATH").as_deref())
-}
-
-/// [`find_vlc`] with the search path given (tests).
-pub fn find_vlc_in(explicit: &str, path: Option<&std::ffi::OsStr>) -> Option<String> {
-    [explicit, "cvlc", "vlc"]
-        .into_iter()
-        .filter(|c| !c.is_empty())
-        .find(|c| look_path_in(c, path).is_some())
-        .map(str::to_owned)
-}
-
 fn args(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| (*s).to_owned()).collect()
 }
 
 fn run_tool(ctx: &Context, path: &str, args: &[String]) -> std::io::Result<()> {
     Tool::new(ctx, path, args).inherit_output().run()
-}
-
-/// `runVLCToFLAC`: VLC's own MP4 demuxer reads Apple's identical-tfdt fMP4 without dropping fragments, unlike FFmpeg's.
-/// The FLAC it writes has `STREAMINFO.total_samples` 0, which [`tag_flac`] fixes by re-encoding.
-pub fn run_vlc_to_flac(ctx: &Context, vlc_path: &str, src: &str, dst: &str) -> Result<()> {
-    // Escape the sout special characters in the destination: the backslash itself first, ',' which separates options,
-    // '{' and '}' which delimit the block, ':' and '#' which separate modules, and the quotes.
-    let mut escaped = String::with_capacity(dst.len());
-    for c in dst.chars() {
-        if matches!(c, '\\' | ',' | '{' | '}' | ':' | '#' | '"' | '\'') {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    let sout = format!("#transcode{{acodec=flac,channels=2}}:std{{access=file,mux=raw,dst={escaped}}}");
-    let a = args(&[
-        "--intf",
-        "dummy",
-        "--no-video",
-        "--sout",
-        &sout,
-        "--play-and-exit",
-        "-q",
-        src,
-    ]);
-    run_tool(ctx, vlc_path, &a).map_err(|e| anyhow!("vlc transcode: {e}"))
 }
 
 /// The `-metadata` flags both FLAC encoders add, in Go's order.
@@ -142,37 +102,6 @@ fn meta_args(meta: &TrackMeta) -> Vec<String> {
         tag("barcode", sanitize_meta(&meta.upc));
     }
     a
-}
-
-/// `tagFLAC`: encodes `src` (WAV or the raw FLAC from VLC) to FLAC with the tags and an optional cover. Re-encoding, not
-/// a copy, is what makes FFmpeg write a correct `STREAMINFO.total_samples`.
-pub fn tag_flac(ctx: &Context, ffmpeg: &str, src: &str, art: &str, dst: &str, meta: &TrackMeta) -> Result<()> {
-    look_ffmpeg(ffmpeg)?;
-    let mut a = args(&["-i", src]);
-    if art.is_empty() {
-        a.extend(args(&["-map", "0:a", "-c:a", "flac", "-compression_level", "8"]));
-    } else {
-        a.extend(args(&[
-            "-i",
-            art,
-            "-map",
-            "0:a",
-            "-map",
-            "1:v",
-            "-c:a",
-            "flac",
-            "-compression_level",
-            "8",
-            "-c:v",
-            "copy",
-            "-disposition:v",
-            "attached_pic",
-        ]));
-    }
-    a.extend(args(&["-map_metadata", "-1"]));
-    a.extend(meta_args(meta));
-    a.extend(args(&["-f", "flac", "-y", dst]));
-    run_tool(ctx, ffmpeg, &a).map_err(|e| anyhow!("ffmpeg tag flac: {e}"))
 }
 
 /// `muxVideoAudio`: a video-only and an audio-only fMP4 into one MP4 with `-c copy`.

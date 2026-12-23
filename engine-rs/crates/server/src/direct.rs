@@ -5,7 +5,7 @@
 //! until the app switches it on (`PUT /api/v1/audio/output`), and with it off the libvlc path is exactly what it was: each
 //! route asks [`Direct`] first, and an idle `Direct` answers `None`.
 //!
-//! Anything that keeps the direct path from playing a track falls back to libvlc for that track, with the reason reported by
+//! Anything that keeps the direct path from playing a track fails that load, with the reason reported by
 //! `GET /api/v1/audio/output`: a DSP-processed session, no cache file to read, a device that refuses the exact format, a device
 //! that went away (`Failed`). Nothing falls back silently.
 
@@ -18,7 +18,8 @@ use adam_alac::{PcmStream, SymphoniaDecoder};
 use adam_playback::Session;
 use adam_player::{AbortFn, DspConfig, Player, PlayerConfig, PlayerEvent, PlayerState, Track};
 use adam_sink::{AudioOutputSink, status_label};
-use adam_vlc::Source;
+use crate::handlers::vlc::{AwaitErr, VLC_SOURCE_WAIT, await_vlc_source};
+use crate::source::Source;
 use serde_json::{Value, json};
 
 use crate::app::{Request, Response};
@@ -78,6 +79,25 @@ pub fn platform_factory() -> Option<Arc<dyn SinkFactory>> {
     }
 }
 
+/// How a device id that names an output of the desktop's mixer starts.
+#[cfg(target_os = "linux")]
+const PIPEWIRE_DEVICE: &str = "pipewire:NODE=";
+
+/// `pactl -f json list sinks` as (device id, name).
+#[cfg(target_os = "linux")]
+fn mixer_outputs(json: &[u8]) -> Vec<(String, String)> {
+    let v: Value = serde_json::from_slice(json).unwrap_or_default();
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let node = s["name"].as_str().filter(|n| !n.contains(['"', '\\']))?;
+            let name = s["description"].as_str().unwrap_or(node);
+            Some((format!("{PIPEWIRE_DEVICE}\"{node}\""), name.to_owned()))
+        })
+        .collect()
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Default)]
 struct AlsaFactory {
@@ -92,16 +112,25 @@ impl SinkFactory for AlsaFactory {
 
     fn make(&self, pipewire: bool) -> Result<Box<dyn AudioOutputSink>, String> {
         let c = self.choice.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // An output of the desktop's mixer (Bluetooth, HDMI, speakers): shared, on the one chosen.
+        if let Some(node) = c.device.as_ref().filter(|d| d.starts_with(PIPEWIRE_DEVICE)) {
+            return adam_sink_alsa::AlsaSink::shared_on(node.clone()).map(|s| Box::new(s) as Box<dyn AudioOutputSink>);
+        }
         // Direct output off: lossless goes through the system's shared output like any other program's sound.
         if !c.exclusive {
             return adam_sink_alsa::AlsaSink::system_shared().map(|s| Box::new(s) as Box<dyn AudioOutputSink>);
         }
         let cfg = adam_sink_alsa::AlsaConfig { device: c.device };
-        adam_sink_alsa::AlsaSink::system(cfg, pipewire).map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
+        adam_sink_alsa::AlsaSink::system(cfg, pipewire)
+            .and_then(adam_sink_alsa::AlsaSink::or_shared)
+            .map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
 
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
         let device = self.choice.lock().unwrap_or_else(|e| e.into_inner()).device.clone();
+        if let Some(node) = device.as_ref().filter(|d| d.starts_with(PIPEWIRE_DEVICE)) {
+            return adam_sink_alsa::AlsaSink::shared_on(node.clone()).map(|s| Box::new(s) as Box<dyn AudioOutputSink>);
+        }
         adam_sink_alsa::AlsaSink::system_lossy(adam_sink_alsa::AlsaConfig { device }, false)
             .map(|s| Box::new(s) as Box<dyn AudioOutputSink>)
     }
@@ -111,10 +140,18 @@ impl SinkFactory for AlsaFactory {
     }
 
     fn devices(&self) -> Vec<(String, String)> {
-        adam_sink_alsa::list_cards()
+        let cards = adam_sink_alsa::playback_cards()
             .into_iter()
-            .map(|(n, id)| (format!("hw:{n},0"), format!("{id} (card {n})")))
-            .collect()
+            .map(|(n, id)| (format!("hw:{n},0"), format!("{id} (bit-perfect)")));
+        // The mixer's outputs by name; none where `pactl` is missing.
+        let sinks = std::process::Command::new("pactl")
+            .args(["-f", "json", "list", "sinks"])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| mixer_outputs(&o.stdout))
+            .unwrap_or_default();
+        sinks.into_iter().chain(cards).collect()
     }
 }
 
@@ -171,7 +208,7 @@ pub enum Wants {
 
 /// The renders the engine makes of an Atmos track: AAC fMP4 (`binaural`) or a streaming WAV (`binaural-lossless`, `speakers-*`).
 pub fn is_spatial_render(mode: &str) -> bool {
-    matches!(mode, "binaural" | "binaural-lossless") || mode.starts_with("speakers-")
+    matches!(mode, "binaural" | "binaural-lossless" | "binaural-player") || mode.starts_with("speakers-")
 }
 
 /// What the status route and the fallbacks need to remember.
@@ -191,8 +228,6 @@ struct Inner {
     dsp_bypassed: bool,
     /// The track is lossless (the exclusive path); false for AAC, radio and video sound.
     lossless: bool,
-    /// A session the direct path failed on: its next load goes to libvlc.
-    bypass_session: Option<String>,
     /// Tracks queued behind the one playing, in order: the player says when each starts.
     pending: VecDeque<Pending>,
     /// The output choice the cached players were made under.
@@ -402,8 +437,13 @@ impl Direct {
         self.lock().owner.is_some()
     }
 
+    /// The playback session whose track the direct player holds.
+    pub fn owner(&self) -> Option<String> {
+        self.lock().owner.clone()
+    }
+
     /// Does this session go to the direct player?
-    pub fn wants(&self, session_id: &str, codec: &str, kind: &str, spatial_audio: &str) -> Wants {
+    pub fn wants(&self, codec: &str, kind: &str, spatial_audio: &str) -> Wants {
         if !self.supported() || !self.enabled() || kind != "song" {
             return Wants::No;
         }
@@ -412,13 +452,10 @@ impl Direct {
                 return Wants::No;
             }
         } else if !is_spatial_render(spatial_audio) {
-            // EQ, Atmos and binaural all process the audio, and a render this player does not know how to read stays with libvlc.
+            // EQ, Atmos and binaural all process the audio, and a render this player does not know how to read cannot be played.
             return Wants::Bypass(format!(
                 "{spatial_audio} spatial audio is not a render the direct player reads"
             ));
-        }
-        if self.lock().bypass_session.as_deref() == Some(session_id) {
-            return Wants::Bypass("the direct player failed on this track".into());
         }
         Wants::Yes
     }
@@ -456,6 +493,13 @@ impl Direct {
             return self.prepare("aac", reader, abort);
         }
         let stream = crate::wavstream::WavStream::open(reader).map_err(|e| format!("reading the render: {e}"))?;
+        if mode == "binaural-player" {
+            return Ok(match adam_player::Binaural::new(stream, &crate::hrirs::for_rate(48_000)) {
+                Ok(bed) => Track::new(bed).with_abort(abort),
+                // Neither 5.1 nor 7.1: played as it is.
+                Err(stream) => Track::new(stream).with_abort(abort),
+            });
+        }
         Ok(Track::new(stream).with_abort(abort))
     }
 
@@ -542,13 +586,9 @@ impl Direct {
                                 }
                             }
                             PlayerEvent::StateChanged(PlayerState::Failed(reason)) => {
-                                // The device went away or refused a write: this session's next load goes to libvlc.
+                                // The device went away or refused a write: the track is no longer ours.
                                 g.fallback_reason = Some(reason);
-                                // Only when a track was owned: a failure at load time has already marked its session, and
-                                // this event, arriving after, must not clear that.
-                                if let Some(owner) = g.owner.take() {
-                                    g.bypass_session = Some(owner);
-                                }
+                                g.owner = None;
                             }
                             _ => {}
                         }
@@ -566,7 +606,7 @@ impl Direct {
     }
 
     /// Plays `track` for `session_id`, opening the device. `Err` is the reason it could not (device busy, format refused...):
-    /// the caller falls back to libvlc.
+    /// the load fails with it.
     pub fn begin(&self, session_id: &str, track: Track, start_ms: i64, length_ms: i64) -> Result<(), String> {
         self.begin_on(false, session_id, track, start_ms, length_ms)
     }
@@ -600,7 +640,6 @@ impl Direct {
             let reason = e.to_string();
             let mut g = self.lock();
             g.fallback_reason = Some(reason.clone());
-            g.bypass_session = Some(session_id.to_owned());
             return Err(reason);
         }
         let rate = player.position().map_or(0, |p| p.rate);
@@ -612,7 +651,6 @@ impl Direct {
             g.length_ms = length_ms;
             g.fallback_reason = None;
             g.dsp_bypassed = false;
-            g.bypass_session = None;
         }
         if start_ms > 0 && rate > 0 {
             let _ = player.seek((start_ms as u64) * u64::from(rate) / 1000);
@@ -685,11 +723,6 @@ impl Direct {
         g.owner = None;
         g.pending.clear();
         true
-    }
-
-    /// Before a libvlc load: if the direct player holds a track, it lets go of it (and of the device).
-    pub fn stop_for_vlc(&self) {
-        self.stop();
     }
 
     pub fn owns(&self, session_id: &str) -> bool {
@@ -823,8 +856,8 @@ pub(crate) fn seek(e: &Engine, session_id: &str, pos_ms: i64) -> Option<Response
     })
 }
 
-/// A `vlc/load` for a track the direct player may take. `Some` is the answer to send; `None` means libvlc loads it (switch off,
-/// not a lossless track, or the direct path could not play it, in which case the reason is on the status route).
+/// A `vlc/load` for a track the direct player may take. `Some` is the answer to send; `None` means it did not (switch off,
+/// or a track it cannot read, with the reason on the status route).
 pub(crate) fn try_load(
     e: &Arc<Engine>,
     r: &Request,
@@ -833,7 +866,7 @@ pub(crate) fn try_load(
     start_ms: i64,
     queue: Option<u32>,
 ) -> Option<Response> {
-    match e.direct.wants(session_id, &sess.codec, &sess.kind, &sess.spatial_audio) {
+    match e.direct.wants(&sess.codec, &sess.kind, &sess.spatial_audio) {
         Wants::No => return None,
         Wants::Bypass(reason) => {
             e.direct.note_bypass(&reason);
@@ -854,7 +887,7 @@ pub(crate) fn try_load(
     }
     let load_seq = e.vlc_loads.begin();
     let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
-    // The same priority as libvlc's load: this session's download goes first (nothing to hold back when it is already well
+    // This session's download goes first (nothing to hold back when it is already well
     // ahead or finished).
     let mut hold = true;
     if let Some(dc) = &e.disk_cache {
@@ -866,17 +899,18 @@ pub(crate) fn try_load(
     }
     // A track queued behind the one playing must not hold the playing track's own download back.
     e.alac.foreground(session_id, hold && queue.is_none());
-    let src = match crate::handlers::vlc::open_vlc_source(e, session_id, &sess.asset_id, &qualifier) {
-        Ok(Some(s)) => s,
-        Ok(None) => {
-            e.alac.done(session_id);
-            e.direct.note_fallback("no cache file to read the track from");
-            return None;
-        }
+    // Waits out a pre-warm download that holds the track.
+    let src = match await_vlc_source(e, &r.ctx, session_id, &sess.asset_id, &qualifier, VLC_SOURCE_WAIT) {
+        Ok(s) => s,
         Err(err) => {
             e.alac.done(session_id);
-            e.direct.note_fallback(&format!("opening the track: {err}"));
-            return None;
+            let code = match err {
+                AwaitErr::NoDiskCache => 503,
+                AwaitErr::Timeout => 504,
+                AwaitErr::Canceled => 408,
+                AwaitErr::Io(_) => 500,
+            };
+            return Some(Response::error(code, &format!("opening the track: {err}")));
         }
     };
     let src: Arc<dyn Source> = Arc::from(src);
@@ -946,23 +980,15 @@ fn apply_track(
         if pm.get_session(session_id).is_none() {
             return Err(Skip::Released);
         }
-        // One player at a time: libvlc lets go before the device is opened for the direct one.
-        if queue.is_none() {
-            if let Some(v) = &e.vlc {
-                e.vlc_gate.clear();
-                v.stop();
-            }
-        }
         let t = track.take().expect("applied once");
         let shared = spatial || sess.codec == "aac";
         if let Some(xfade) = queue {
-            // Behind the track playing: no device call, no libvlc handover.
+            // Behind the track playing: no device call.
             return e
                 .direct
                 .queue_next(session_id, t, sess.duration_ms, shared, xfade)
                 .map_err(Skip::Failed);
         }
-        // One player at a time: libvlc lets go before the device is opened for the direct one.
         let r = if shared {
             e.direct.begin_shared(session_id, t, start_ms, sess.duration_ms)
         } else {
@@ -983,7 +1009,7 @@ fn apply_track(
             release();
             Some(Response::error(404, "playback session released during load"))
         }
-        // The direct path could not play it: libvlc will, from a source of its own.
+        // The player could not take it.
         Some(Err(Skip::Failed(reason))) => {
             release();
             if alac_queue {
@@ -993,8 +1019,8 @@ fn apply_track(
                 eprintln!("[direct] could not queue session={session_id}: {reason}");
                 return Some(Response::error(409, &format!("cannot queue: {reason}")));
             }
-            eprintln!("[direct] falling back to libvlc for session={session_id}: {reason}");
-            None
+            eprintln!("[direct] could not play session={session_id}: {reason}");
+            Some(Response::error(500, &reason))
         }
         Some(Ok(())) => Some(Response::new(200)),
     }
@@ -1049,11 +1075,7 @@ fn try_load_spatial(
         Err(reason) => {
             release();
             e.direct.note_fallback(&reason);
-            // Without libvlc there is nothing to fall back to: the reason is the answer.
-            return e
-                .vlc
-                .is_none()
-                .then(|| Response::error(502, &format!("the Atmos render failed: {reason}")));
+            return Some(Response::error(502, &format!("the Atmos render failed: {reason}")));
         }
     };
     apply_track(
@@ -1063,6 +1085,14 @@ fn try_load_spatial(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_mixers_outputs_are_listed_with_their_names() {
+        let json = br#"[{"name":"bluez_output.AA_BB.1","description":"Buds"},{"name":"a\"b"}]"#;
+        let want = ("pipewire:NODE=\"bluez_output.AA_BB.1\"".to_owned(), "Buds".to_owned());
+        assert_eq!(super::mixer_outputs(json), [want]);
+    }
+
     use super::*;
     use adam_alac::fixture::{BuildOpts, PacketSet, build_fmp4};
     use adam_sink::{FakeSink, SinkError};
@@ -1352,43 +1382,43 @@ mod tests {
         assert!(!reason.is_empty());
         assert!(!d.is_active());
         assert_eq!(d.status()["fallback_reason"], json!(reason));
-        // The same session goes to libvlc from now on; another one is still welcome.
-        assert!(matches!(d.wants("s9", "alac", "song", ""), Wants::Bypass(_)));
-        assert_eq!(d.wants("s10", "alac", "song", ""), Wants::Yes);
+        // It may be asked for again (the device may be back), as may another.
+        assert_eq!(d.wants("alac", "song", ""), Wants::Yes);
+        assert_eq!(d.wants("alac", "song", ""), Wants::Yes);
     }
 
     #[test]
     fn only_lossless_songs_with_the_switch_on_and_no_dsp_go_to_the_direct_player() {
         let sink = FakeSink::new();
         let d = Direct::new(Some(Arc::new(FakeFactory(sink.clone()))));
-        assert_eq!(d.wants("s", "alac", "song", ""), Wants::No, "off by default");
+        assert_eq!(d.wants("alac", "song", ""), Wants::No, "off by default");
         d.set_enabled(true);
-        assert_eq!(d.wants("s", "alac", "song", ""), Wants::Yes);
+        assert_eq!(d.wants("alac", "song", ""), Wants::Yes);
         assert_eq!(
-            d.wants("s", "aac", "song", ""),
+            d.wants("aac", "song", ""),
             Wants::Yes,
             "AAC is decoded by the player too"
         );
-        assert_eq!(d.wants("s", "ec3", "song", ""), Wants::No, "Atmos is not decoded here");
-        assert_eq!(d.wants("s", "alac", "mv", ""), Wants::No);
-        for mode in ["binaural", "binaural-lossless", "speakers-51", "speakers-71"] {
+        assert_eq!(d.wants("ec3", "song", ""), Wants::No, "Atmos is not decoded here");
+        assert_eq!(d.wants("alac", "mv", ""), Wants::No);
+        for mode in ["binaural", "binaural-lossless", "binaural-player", "speakers-51", "speakers-71"] {
             assert_eq!(
-                d.wants("s", "aac", "song", mode),
+                d.wants("aac", "song", mode),
                 Wants::Yes,
                 "{mode} renders play natively"
             );
             assert_eq!(
-                d.wants("s", "atmos", "song", mode),
+                d.wants("atmos", "song", mode),
                 Wants::Yes,
                 "{mode} renders play natively"
             );
         }
         assert!(
-            matches!(d.wants("s", "alac", "song", "hologram"), Wants::Bypass(_)),
-            "a render this player does not know stays with libvlc"
+            matches!(d.wants("alac", "song", "hologram"), Wants::Bypass(_)),
+            "a render this player does not know cannot be played"
         );
-        assert_eq!(d.wants("s", "atmos", "mv", "binaural"), Wants::No);
-        assert_eq!(Direct::unsupported().wants("s", "alac", "song", ""), Wants::No);
+        assert_eq!(d.wants("atmos", "mv", "binaural"), Wants::No);
+        assert_eq!(Direct::unsupported().wants("alac", "song", ""), Wants::No);
         assert_eq!(Direct::unsupported().status()["supported"], json!(false));
     }
 
@@ -1474,6 +1504,37 @@ mod tests {
 
     fn spatial_direct(sink: &FakeSink) -> Direct {
         direct_with(sink)
+    }
+
+    /// The bed as FFmpeg decodes it (a float WAV of six channels) comes out of the player's renderer as stereo.
+    #[test]
+    fn a_decoded_bed_is_rendered_to_stereo_by_the_player() {
+        let Some(wav) = ffmpeg_out(&[
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=330:sample_rate=48000:duration=1",
+            "-ac",
+            "6",
+            "-c:a",
+            "pcm_f32le",
+            "-f",
+            "wav",
+            "-",
+        ]) else {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        };
+        let d = spatial_direct(&FakeSink::new());
+        let abort: AbortFn = Arc::new(|| {});
+        let mut track = d
+            .prepare_spatial("binaural-player", Box::new(Cursor::new(wav)), abort)
+            .unwrap();
+        assert_eq!(track.source.format().channels, 2);
+        let mut out = Vec::new();
+        while track.source.read_block(&mut out).unwrap().is_some() {}
+        assert_eq!(out.len(), 48_000 * 2);
+        assert!(out.iter().any(|s| s.unsigned_abs() > 1 << 24), "it is heard");
     }
 
     /// The FFmpeg binaural render is AAC fMP4: a 5.1 E-AC-3 bed folded to stereo here the way the stage does (skipped without

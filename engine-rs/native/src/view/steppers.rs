@@ -13,22 +13,15 @@ const DEFAULT_BLUR: f32 = 28.;
 pub const OPACITY_STEPS: [f32; 6] = [0.2, 0.35, 0.5, 0.65, 0.8, 1.0];
 const DEFAULT_OPACITY: f32 = 0.5;
 
+/// How many animated covers may play at once. Each is a decoder of its own.
+pub const LIVE_STEPS: [usize; 7] = [2, 4, 6, 8, 12, 16, 24];
+const DEFAULT_LIVE: usize = 16;
+
 /// The music-video cache capacity steps (bytes).
 pub const MV_STEPS: [i64; 6] = [256 << 20, 512 << 20, 1 << 30, 2 << 30, 5 << 30, 10 << 30];
 
-/// A marketing (upsell or announcement) shelf: a banner section with no items. Page headers are banners too, but carry
-/// the item they introduce.
-pub fn is_upsell(s: &adam_ampapi::pages::Section) -> bool {
-    s.kind == adam_ampapi::pages::SectionKind::Banner && s.items.is_empty()
-}
-
-/// Whether Settings → Hide upsell banners is on.
-pub fn hide_upsell() -> bool {
-    crate::prefs::get_bool("upsell", false)
-}
-
 pub fn is_stepper(label: &str) -> bool {
-    matches!(label, "Glass blur" | "Sidebar opacity" | "Capacity limit")
+    matches!(label, "Glass blur" | "Sidebar opacity" | "Capacity limit" | "Animated covers")
 }
 
 /// The blur radius of the sidebar's glass.
@@ -39,6 +32,11 @@ pub fn glass_blur() -> f32 {
 /// The alpha of the sidebar's background colour.
 pub fn sidebar_alpha() -> f32 {
     crate::prefs::get_f64("sidebar_alpha").map_or(DEFAULT_OPACITY, |v| v.clamp(0., 1.) as f32)
+}
+
+/// The most animated covers playing at once.
+pub fn max_live() -> usize {
+    crate::prefs::get_f64("max_live").map_or(DEFAULT_LIVE, |v| (v as usize).clamp(1, 24))
 }
 
 /// The step after (`up`) or before `cur` in an ascending list; the ends stay put and a value between steps moves to the
@@ -79,6 +77,7 @@ impl App {
         match label {
             "Glass blur" => blur_name(glass_blur()),
             "Sidebar opacity" => opacity_name(crate::prefs::get_f64("sidebar_alpha")),
+            "Animated covers" => max_live().to_string(),
             _ => self.mv_cache.map_or_else(|| crate::i18n::tr("Engine not running"), |m| bytes_name(m.max_bytes)),
         }
     }
@@ -92,6 +91,9 @@ impl App {
             }
             "Sidebar opacity" => {
                 crate::prefs::set("sidebar_alpha", serde_json::json!(next_step(&OPACITY_STEPS, sidebar_alpha(), up)));
+            }
+            "Animated covers" => {
+                crate::prefs::set("max_live", serde_json::json!(next_step(&LIVE_STEPS, max_live(), up)));
             }
             _ => {
                 let Some(m) = self.mv_cache else { return };
@@ -141,25 +143,6 @@ mod tests {
     }
 
     #[test]
-    fn only_item_less_banners_are_upsell() {
-        use adam_ampapi::pages::{Item, Section, SectionKind};
-        let sec = |kind, items| Section {
-            id: "x".into(),
-            kind,
-            title: Some("Try it".into()),
-            subtitle: None,
-            display: None,
-            role: None,
-            items,
-            has_more: false,
-            next_offset: None,
-        };
-        assert!(is_upsell(&sec(SectionKind::Banner, vec![])));
-        assert!(!is_upsell(&sec(SectionKind::Banner, vec![Item::default()])));
-        assert!(!is_upsell(&sec(SectionKind::Shelf, vec![])));
-    }
-
-    #[test]
     fn capacities_read_in_mb_and_gb() {
         assert_eq!(bytes_name(512 << 20), "512 MB");
         assert_eq!(bytes_name(2 << 30), "2 GB");
@@ -172,10 +155,10 @@ mod tests {
         let _l = crate::prefs::test_lock();
         let _e = fake::install(|_, _, _| Some((200, r#"{"enabled":true,"maxBytes":104857600,"sizeBytes":1}"#.into())));
         let (app, cx) = cx.add_window_view(|_, cx| super::super::App::bare(crate::load::Source::New, true, "T".into(), cx));
-        for label in ["Glass blur", "Sidebar opacity", "MV cache size", "unknown"] {
+        for label in ["Glass blur", "Sidebar opacity", "Animated covers", "MV cache size", "unknown"] {
             for up in [true, true, false, false, false] {
                 app.update_in(cx, |a, _, cx| {
-                    a.mv_cache = Some(crate::engine::MvCache { enabled: true, max_bytes: 100 << 20, used: 1 });
+                    a.mv_cache = Some(crate::engine::MvCache { enabled: true, max_bytes: 100 << 20, used: 1, ttl_days: 0 });
                     a.step_value(label, up, cx);
                 });
                 cx.run_until_parked();
@@ -185,7 +168,8 @@ mod tests {
             a.mv_cache = None;
             a.step_value("MV cache size", true, cx);
         });
-        for k in ["glass_blur", "sidebar_alpha"] {
+        assert_eq!(max_live(), 8, "up stops at the top, down three times reaches 8");
+        for k in ["glass_blur", "sidebar_alpha", "max_live"] {
             crate::prefs::remove(k);
         }
     }

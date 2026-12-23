@@ -18,8 +18,7 @@ use adam_playback::{Manager as Playback, OpenRequest};
 use anyhow::{Result, anyhow};
 
 use crate::api::ExportApi;
-use crate::ffmpeg::{FFmpegUnavailable, find_vlc_in};
-use crate::ffmpeg_tests::{art_server, write_file};
+use crate::ffmpeg_tests::write_file;
 #[cfg(unix)]
 use crate::ffmpeg_tests::{fake_tool, read_log};
 use crate::job::*;
@@ -766,236 +765,21 @@ fn a_lyrics_sidecar_is_written_next_to_the_file() {
     assert_eq!(h.phase(), Phase::Done, "{}", h.job().error);
 }
 
-#[cfg(unix)]
 #[test]
-fn post_process_converts_to_flac_or_keeps_the_m4a() {
-    let d = tempfile::tempdir().unwrap();
-    let (ff, _) = fake_tool(d.path(), "ffmpeg", false);
-    let empty = tempfile::tempdir().unwrap();
+fn a_conversion_that_cannot_run_still_delivers_the_m4a() {
     let h = new_pp(None);
-    let m = &h.m;
-    // No VLC anywhere: the manager looks nowhere.
-    let m2 = Manager::new(
-        None,
-        None,
-        Options {
-            output_roots: vec![s(&h.root)],
-            ..Default::default()
-        },
-    );
-    m2.stop();
-    drop(m2);
-    let _ = (m, &empty);
     let out = h.root.join("out");
     fs::create_dir_all(&out).unwrap();
     let (tmp, fin) = (h.root.join("x.tmp"), out.join("Song.flac"));
-    write_file(&tmp, "alac");
-    let mut req = flac_req(&ff, "");
+    write_file(&tmp, "not an mp4");
+    let mut req = ExportRequest { asset_id: "42".into(), ..Default::default() };
     req.options.convert_to_flac = true;
-    // Run through a manager whose VLC search path is empty.
-    let bare = {
-        let mut b = Manager::bare(
-            None,
-            None,
-            Options {
-                output_roots: vec![s(&h.root)],
-                ..Default::default()
-            },
-        );
-        b.vlc_search_path = Some(empty.path().into());
-        Arc::new(b)
-    };
-    let (_, ctx) = insert_job(&bare, "j", "42", Phase::Downloading);
-    bare.run_post_process(&ctx, &req, "j", &TrackMeta::default(), &s(&tmp), &s(&fin));
-    let j = bare.get("j").unwrap();
-    assert!(
-        j.phase == Phase::Done && j.output == s(&fin) && content(&fin) == "alac",
-        "{:?} {} {}",
-        j.phase,
-        j.output,
-        j.error
-    );
-
-    // A conversion that cannot run still delivers the m4a, under the m4a name.
-    let fd = tempfile::tempdir().unwrap();
-    let (bad, _) = fake_tool(fd.path(), "ffmpeg", true);
-    let mut req2 = flac_req(&bad, "");
-    req2.options.convert_to_flac = true;
-    let out2 = h.root.join("out2");
-    fs::create_dir_all(&out2).unwrap();
-    let (tmp2, fin2) = (h.root.join("y.tmp"), out2.join("Song.flac"));
-    write_file(&tmp2, "alac");
-    insert_job(&bare, "k", "42", Phase::Downloading);
-    let (_, ctx2) = insert_job(&bare, "k", "42", Phase::Downloading);
-    bare.run_post_process(&ctx2, &req2, "k", &TrackMeta::default(), &s(&tmp2), &s(&fin2));
-    let j = bare.get("k").unwrap();
-    assert!(
-        j.phase == Phase::Done && j.output == s(&out2.join("Song.m4a")),
-        "fallback: {:?} {} {}",
-        j.phase,
-        j.output,
-        j.error
-    );
-}
-
-fn flac_req(ff: &str, vlc: &str) -> ExportRequest {
-    let mut r = ExportRequest {
-        asset_id: "42".into(),
-        ..Default::default()
-    };
-    r.options.ffmpeg_path = ff.into();
-    r.options.vlc_path = vlc.into();
-    r.capabilities.lossless = true;
-    r
-}
-
-fn flac_manager(search: &Path) -> Manager {
-    let mut m = Manager::bare(None, None, Options::default());
-    m.vlc_search_path = Some(search.into());
-    m
-}
-
-#[cfg(unix)]
-#[test]
-fn flac_conversion_with_ffmpeg_only() {
-    let d = tempfile::tempdir().unwrap();
-    let (ff, _) = fake_tool(d.path(), "ffmpeg", false);
-    let empty = tempfile::tempdir().unwrap(); // no VLC anywhere
-    let m = flac_manager(empty.path());
-    let w = tempfile::tempdir().unwrap();
-    let (tmp, fin) = (w.path().join("x.tmp"), w.path().join("x.flac"));
-    write_file(&tmp, "alac");
-    let (got_tmp, got_final) = m.convert_flac(&bg(), &flac_req(&ff, ""), &TrackMeta::default(), &s(&tmp), &s(&fin));
-    assert!(
-        got_tmp == format!("{}.flac", s(&tmp)) && got_final == s(&fin) && content(&got_tmp) == "alac",
-        "{got_tmp} {got_final}"
-    );
-    assert!(gone(&tmp), "the original is removed once converted");
-
-    write_file(&tmp, "alac");
-    let mut req = flac_req(&ff, "");
-    req.options.keep_original = true;
-    let (got_tmp, _) = m.convert_flac(&bg(), &req, &TrackMeta::default(), &s(&tmp), &s(&fin));
-    assert!(
-        !gone(&tmp) && got_tmp == format!("{}.flac", s(&tmp)),
-        "keep_original must keep the source"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn flac_conversion_falls_back_to_m4a_when_ffmpeg_fails() {
-    let d = tempfile::tempdir().unwrap();
-    let (ff, _) = fake_tool(d.path(), "ffmpeg", true);
-    let empty = tempfile::tempdir().unwrap();
-    let m = flac_manager(empty.path());
-    let w = tempfile::tempdir().unwrap();
-    let (tmp, fin) = (w.path().join("x.tmp"), w.path().join("x.flac"));
-    write_file(&tmp, "alac");
-    let (got_tmp, got_final) = m.convert_flac(&bg(), &flac_req(&ff, ""), &TrackMeta::default(), &s(&tmp), &s(&fin));
-    assert!(
-        got_tmp == s(&tmp) && got_final == s(&w.path().join("x.m4a")),
-        "a failed conversion keeps the m4a: {got_tmp} {got_final}"
-    );
-    assert_eq!(content(&tmp), "alac", "the source must be untouched");
-}
-
-#[cfg(unix)]
-#[test]
-fn flac_conversion_through_vlc_then_tag() {
-    let d = tempfile::tempdir().unwrap();
-    let (ff, log) = fake_tool(d.path(), "ffmpeg", false);
-    let vdir = tempfile::tempdir().unwrap();
-    let vlc = vdir.path().join("vlc");
-    crate::ffmpeg_tests::install_script(
-        &vlc,
-        "#!/bin/sh\nfor a; do\n  case \"$a\" in\n    '#transcode'*) d=\"${a##*dst=}\"; d=\"${d%\\}}\"; printf rawflac > \"$d\" ;;\n  esac\ndone\n",
-    )
-    .unwrap();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut fs::metadata(&vlc).unwrap().permissions(), 0o755);
-    fs::set_permissions(&vlc, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    let empty = tempfile::tempdir().unwrap();
-    let m = flac_manager(empty.path());
-    let w = tempfile::tempdir().unwrap();
-    let (tmp, fin) = (w.path().join("x.tmp"), w.path().join("x.flac"));
-    write_file(&tmp, "alac");
-    let req = flac_req(&ff, &s(&vlc));
-    let meta = TrackMeta {
-        title: "T".into(),
-        ..Default::default()
-    };
-    let (got_tmp, _) = m.convert_flac(&bg(), &req, &meta, &s(&tmp), &s(&fin));
-    assert!(
-        got_tmp == format!("{}.flac", s(&tmp)) && content(&got_tmp) == "rawflac",
-        "VLC decode then ffmpeg tag: {got_tmp} {}",
-        read_log(&log)
-    );
-    assert!(
-        gone(&tmp) && gone(format!("{}.flac.raw.flac", s(&tmp))),
-        "source and raw intermediate must be removed"
-    );
-
-    // ffmpeg tagging fails both with and without art: the raw VLC output is kept as the result.
-    let fd = tempfile::tempdir().unwrap();
-    let (bad, _) = fake_tool(fd.path(), "ffmpeg", true);
-    write_file(&tmp, "alac");
-    let (got_tmp, _) = m.convert_flac(
-        &bg(),
-        &flac_req(&bad, &s(&vlc)),
-        &TrackMeta::default(),
-        &s(&tmp),
-        &s(&fin),
-    );
-    assert_eq!(
-        content(&got_tmp),
-        "rawflac",
-        "with tagging unavailable the raw FLAC is kept"
-    );
-}
-
-#[test]
-fn flac_artwork_is_downloaded_next_to_the_raw_file() {
-    let m = Manager::bare(None, None, Options::default());
-    let d = tempfile::tempdir().unwrap();
-    let raw = s(&d.path().join("raw.flac"));
-    let (u, _) = art_server(200, "image/jpeg", b"JPEG".to_vec());
-    let meta = TrackMeta {
-        artwork_url: u,
-        ..Default::default()
-    };
-    let mut req = ExportRequest::default();
-    assert_eq!(
-        m.download_artwork_to_temp(&bg(), &req, &meta, &raw),
-        "",
-        "artwork not requested"
-    );
-    req.options.embed_artwork = true;
-    assert_eq!(
-        m.download_artwork_to_temp(&bg(), &req, &TrackMeta::default(), &raw),
-        "",
-        "no artwork URL"
-    );
-    let got = m.download_artwork_to_temp(&bg(), &req, &meta, &raw);
-    assert!(got == format!("{raw}.art.jpg") && content(&got) == "JPEG", "{got}");
-    let (ctx, c) = bg().with_cancel();
-    c.cancel();
-    let (bad, _) = art_server(500, "text/plain", vec![]);
-    let meta = TrackMeta {
-        artwork_url: bad,
-        ..Default::default()
-    };
-    assert_eq!(
-        m.download_artwork_to_temp(&ctx, &req, &meta, &raw),
-        "",
-        "a failed download gives no file"
-    );
-}
-
-#[test]
-fn flac_conversion_helpers_find_vlc_only_on_the_search_path() {
-    let empty = tempfile::tempdir().unwrap();
-    assert!(find_vlc_in("", Some(empty.path().as_os_str())).is_none());
-    let _ = FFmpegUnavailable;
+    req.capabilities.lossless = true;
+    let m = Arc::new(Manager::bare(None, None, Options { output_roots: vec![s(&h.root)], ..Default::default() }));
+    let (_, ctx) = insert_job(&m, "k", "42", Phase::Downloading);
+    m.run_post_process(&ctx, &req, "k", &TrackMeta::default(), &s(&tmp), &s(&fin));
+    let j = m.get("k").unwrap();
+    assert!(j.phase == Phase::Done && j.output == s(&out.join("Song.m4a")), "{:?} {} {}", j.phase, j.output, j.error);
 }
 
 // ── execute, end to end with a fake provider ──

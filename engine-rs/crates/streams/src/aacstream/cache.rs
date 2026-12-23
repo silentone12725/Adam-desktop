@@ -449,6 +449,26 @@ pub fn clear_segment_cache() -> std::io::Result<()> {
     segment_cache().clear()
 }
 
+/// Deletes the music-video cache files not written or replayed for `days` days (0 keeps everything) and reindexes.
+pub fn expire_mv_cache(days: i64) {
+    if days <= 0 {
+        return;
+    }
+    let cache = mv_segment_cache();
+    let old = Duration::from_secs(days as u64 * 86_400);
+    let dir = {
+        let mut g = cache.lock();
+        g.reset();
+        cache.directory()
+    };
+    walk(&dir, &mut |path, meta| {
+        if meta.modified().is_ok_and(|m| m.elapsed().is_ok_and(|e| e > old)) {
+            let _ = fs::remove_file(path);
+        }
+    });
+    cache.warm_from_disk();
+}
+
 /// `ClearMVCache`: deletes the MV segment cache files, the decrypted track files, and resets the index.
 pub fn clear_mv_cache() -> std::io::Result<()> {
     mv_segment_cache().clear()?;

@@ -248,7 +248,10 @@ impl Render for MiniPlayer {
                     .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.previous(cx)))),
             )
             .child(
-                button("mini-play", if s.playing { "pause" } else { "play" }, 28., white(0.92))
+                button("mini-play", if s.playing { "pause" } else { "play" }, 28., rgb(0x1d1d1f).into())
+                    .rounded_full()
+                    .bg(rgb(0xffffff))
+                    .hover(|s| s.bg(rgb(0xe8e8ea)))
                     .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.toggle_play(cx)))),
             )
             .child(

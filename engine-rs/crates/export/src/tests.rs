@@ -1828,3 +1828,13 @@ fn a_path_component_is_limited_in_bytes_on_a_character_boundary() {
         "short names are untouched"
     );
 }
+
+#[test]
+fn an_empty_bracketed_field_leaves_no_brackets() {
+    let v = tv(|v| {
+        v.title = "Song".into();
+        v.quality = "AAC".into();
+    });
+    let t = FilenameTemplate::from("{title} ({tag}) [{quality}] [{genre}]");
+    assert_eq!(render_template(&t, &v), "Song [AAC]");
+}

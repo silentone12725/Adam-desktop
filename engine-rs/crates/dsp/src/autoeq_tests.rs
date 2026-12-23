@@ -498,50 +498,6 @@ fn incomplete_frequency_responses_are_rejected() {
     );
 }
 
-#[test]
-fn the_vlc_equalizer_follows_the_parametric_response_at_its_bands() {
-    let band = |kind: &str, freq, gain, q| Band {
-        kind: kind.into(),
-        freq,
-        gain,
-        q,
-        enabled: true,
-    };
-    assert_eq!(Settings::default().vlc_equalizer(), None);
-    let s = Settings {
-        preamp: -3.0,
-        bands: vec![
-            band("PK", 1000.0, 6.0, 1.0),
-            band("LSC", 105.0, 4.0, 0.7),
-            band("HSC", 10000.0, -5.0, 0.7),
-        ],
-    };
-    let (pre, amps) = s.vlc_equalizer().unwrap();
-    assert_eq!(pre, -3.0);
-    assert!(
-        (amps[5] - 6.0).abs() < 0.8,
-        "the peak centre carries its gain: {}",
-        amps[5]
-    );
-    assert!(
-        amps[0] > 3.0 && amps[0] < 4.2,
-        "the low shelf lifts the bottom: {}",
-        amps[0]
-    );
-    assert!(
-        amps[9] < -4.0 && amps[9] > -5.2,
-        "the high shelf cuts the top: {}",
-        amps[9]
-    );
-    assert!(amps[3].abs() < 3.0, "far from the filters it is near flat: {}", amps[3]);
-    let mut off = s.clone();
-    off.bands.iter_mut().for_each(|b| b.enabled = false);
-    assert_eq!(off.vlc_equalizer(), None);
-    let mut big = s;
-    big.bands = vec![band("PK", 1000.0, 40.0, 5.0)];
-    assert!(big.vlc_equalizer().unwrap().1[5] <= 20.0, "held to libvlc's range");
-}
-
 static WARM_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(()); // the progress is process-wide
 
 const INDEX: &str = r#"{"HD 600":[{"form":"over-ear","rig":"GRAS","source":"oratory1990"}],"IEM":[{"form":"in-ear","rig":null,"source":"src"}]}"#;

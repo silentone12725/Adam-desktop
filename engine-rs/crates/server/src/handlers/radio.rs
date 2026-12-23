@@ -1,54 +1,21 @@
 //! `POST /api/v1/radio/play` (`handlers_radio.go`): a live station (Widevine CMAF AAC) in the player. It leaves the lossless
 //! path alone: the stream is its own source, and a stop goes through `/vlc/stop` like any other track.
 
-use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::{Arc, Mutex};
+use std::io::Read;
+use std::sync::Arc;
 use std::time::Duration;
 
-use adam_streams::aacstream::radio::{LiveReader, RadioStream, fetch_radio_assets};
-use adam_vlc::Source;
+use adam_streams::aacstream::radio::{RadioStream, fetch_radio_assets};
 use serde::Deserialize;
 
 use crate::app::{Handler, Request, Response};
 use crate::engine::Engine;
+use crate::netstream::NetStream;
 use crate::router::Mux;
 
 pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     let e = e.clone();
     mux.handle("POST /api/v1/radio/play", Arc::new(move |r| play(&e, &r)));
-}
-
-/// The live stream as a libvlc source (used when the direct player is off or fails).
-struct LiveSource {
-    reader: Mutex<LiveReader>,
-    stream: Arc<RadioStream>,
-}
-
-impl Source for LiveSource {
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        self.reader.lock().unwrap_or_else(|e| e.into_inner()).read(buf)
-    }
-
-    fn seek(&self, offset: u64) -> io::Result<()> {
-        // A live stream cannot move: libvlc asks for the position it is at.
-        self.reader
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .seek(SeekFrom::Start(offset))
-            .map(|_| ())
-    }
-
-    fn size(&self) -> i64 {
-        -1
-    }
-
-    fn abort(&self) {
-        self.stream.abort();
-    }
-
-    fn close(&self) {
-        self.stream.abort();
-    }
 }
 
 fn play(e: &Arc<Engine>, r: &Request) -> Response {
@@ -66,8 +33,8 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
         drm: Option<bool>,
     }
     let direct = e.direct.supported() && e.direct.enabled();
-    if e.vlc.is_none() && !direct {
-        return Response::error(503, "libvlc not available");
+    if !direct {
+        return Response::error(503, "no audio player");
     }
     let bad = || Response::error(400, "stationId required");
     if r.body.len() > 8 << 10 {
@@ -109,45 +76,25 @@ fn play(e: &Arc<Engine>, r: &Request) -> Response {
         Ok(s) => s,
         Err(err) => return Response::error(502, &err.to_string()),
     };
-    // The direct player reads the first segment's init (a few seconds' wait) before it takes the track.
-    let mut track = None;
-    if direct {
-        let abort: adam_player::AbortFn = {
-            let s = stream.clone();
-            Arc::new(move || s.abort())
-        };
-        match e.direct.prepare("aac", Box::new(stream.reader()), abort) {
-            Ok(t) => track = Some(t),
-            Err(reason) => e.direct.note_fallback(&format!("radio: {reason}")),
+    // The player reads the first segment's init (a few seconds' wait) before it takes the track.
+    let abort: adam_player::AbortFn = {
+        let s = stream.clone();
+        Arc::new(move || s.abort())
+    };
+    let mut track = match e.direct.prepare("aac", Box::new(stream.reader()), abort) {
+        Ok(t) => Some(t),
+        Err(reason) => {
+            stream.abort();
+            return Response::error(502, &format!("radio: {reason}"));
         }
-    }
+    };
     let session = format!("radio:{}", req.station_id);
     let applied = e.vlc_loads.run_if_current(load_seq, || {
         if r.ctx.err().is_some() {
             return Err("request abandoned".to_owned());
         }
-        if let Some(t) = track.take() {
-            if let Some(v) = &e.vlc {
-                e.vlc_gate.clear();
-                v.stop();
-            }
-            match e.direct.begin_shared(&session, t, 0, 0) {
-                Ok(()) => return Ok(()),
-                Err(reason) => eprintln!("[radio] the direct player could not take it ({reason})"),
-            }
-        }
-        let Some(p) = &e.vlc else {
-            return Err("no player could take the station".to_owned());
-        };
-        e.direct.stop_for_vlc();
-        p.set_equalizer(None);
-        let src = LiveSource {
-            reader: Mutex::new(stream.reader()),
-            stream: stream.clone(),
-        };
-        p.load_source(Box::new(src))?;
-        e.vlc_gate.clear();
-        Ok(())
+        let t = track.take().expect("applied once");
+        e.direct.begin_shared(&session, t, 0, 0)
     });
     match applied {
         Some(Ok(())) => {
@@ -178,7 +125,7 @@ fn pls_entries(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// An outside broadcaster: Apple only says where the stream is, and libvlc plays it from there.
+/// An outside broadcaster: Apple only says where the stream is; FFmpeg reads it for the player.
 #[allow(clippy::too_many_arguments)]
 fn play_clear(
     e: &Arc<Engine>,
@@ -194,7 +141,7 @@ fn play_clear(
         Ok(a) => a.playlist_url,
         Err(err) => return Response::error(502, &err.to_string()),
     };
-    // Only a web address: libvlc would open local files and devices too.
+    // Only a web address: never a local file or device.
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Response::error(502, "the station has no stream");
     }
@@ -213,20 +160,40 @@ fn play_clear(
             return Response::error(502, "the station's playlist is empty");
         }
     }
+    let Some(ffmpeg) = adam_dsp::ffmpeg::Env::system().ffmpeg_path() else {
+        return Response::error(500, "install FFmpeg to play this station");
+    };
+    let stream = match NetStream::open(&ffmpeg, urls) {
+        Ok(s) => s,
+        Err(msg) => return Response::error(502, &msg),
+    };
+    let stop = stream.stopper();
+    let abort: adam_player::AbortFn = {
+        let stop = stop.clone();
+        Arc::new(move || stop())
+    };
+    let mut track = match e.direct.prepare_spatial("broadcast", Box::new(stream), abort) {
+        Ok(t) => Some(t),
+        Err(reason) => {
+            stop();
+            return Response::error(502, &format!("radio: {reason}"));
+        }
+    };
+    let session = format!("radio:{station_id}");
     let applied = e.vlc_loads.run_if_current(load_seq, || {
-        let Some(p) = &e.vlc else {
-            return Err("libvlc not available".to_owned());
-        };
-        e.direct.stop_for_vlc();
-        p.set_equalizer(None);
-        p.load_list(urls)?;
-        e.vlc_gate.clear();
-        Ok(())
+        let t = track.take().expect("applied once");
+        e.direct.begin_shared(&session, t, 0, 0)
     });
     match applied {
         Some(Ok(())) => Response::new(200),
-        Some(Err(msg)) => Response::error(500, &msg),
-        None => Response::error(409, "superseded by a newer load"),
+        Some(Err(msg)) => {
+            stop();
+            Response::error(500, &msg)
+        }
+        None => {
+            stop();
+            Response::error(409, "superseded by a newer load")
+        }
     }
 }
 

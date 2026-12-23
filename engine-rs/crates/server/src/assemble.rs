@@ -369,12 +369,9 @@ impl ApiServer {
             e.with_network_in_place();
             e.autoeq = Some(Arc::new(adam_dsp::autoeq::AutoEq::new()));
             e.spatial_dir = Some(adam_appdir::config());
-            e.vlc = adam_vlc::Player::new().ok().map(Arc::new);
             e.direct = Arc::new(crate::direct::Direct::new(crate::direct::platform_factory()));
-            // Lossless playback follows the saved EQ from the first track.
-            if let (Some(v), Some(eq)) = (&e.vlc, &e.autoeq) {
-                v.set_equalizer(eq.active_now().vlc_equalizer());
-            }
+            // The engine's own player answers the playback routes wherever the platform has an audio output.
+            e.direct.set_enabled(e.direct.supported());
             // Fill this machine's AutoEQ preset cache in the background, a couple of minutes after start so playback is not
             // competed with. Resumable and polite (one request at a time); ADAM_AUTOEQ_WARM=0 turns it off.
             if let Some(eq) = e.autoeq.clone()
@@ -400,9 +397,9 @@ impl ApiServer {
         crate::handlers::register_all(&engine, &mut mux, fonts);
         app.mux = mux;
         eprintln!(
-            "INFO engine setup total={:?} libvlc={}",
+            "INFO engine setup total={:?} player={}",
             setup_start.elapsed(),
-            engine.vlc.is_some()
+            engine.direct.supported()
         );
         let (drm_ready, _) = *flags.lock().unwrap_or_else(|x| x.into_inner());
         let session_dir = session_dir_out.lock().unwrap_or_else(|x| x.into_inner()).clone();
@@ -511,17 +508,22 @@ impl ApiServer {
     /// Answers a request in this process, through the same guard and routes as the loopback server, for a client that embeds
     /// the engine. `target` is the path with its query. Returns the status and the body (a streamed body is read to its end).
     pub fn call(&self, method: &str, target: &str, body: Option<&[u8]>) -> (u16, Vec<u8>) {
+        self.call_with(method, target, None, body)
+    }
+
+    /// [`ApiServer::call`] with one more request header (the identity routes want their change token).
+    pub fn call_with(&self, method: &str, target: &str, header: Option<(&str, &str)>, body: Option<&[u8]>) -> (u16, Vec<u8>) {
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         let req = crate::app::Request {
             method: method.to_owned(),
             path: path.to_owned(),
             raw_query: query.to_owned(),
             host: format!("127.0.0.1:{}", self.engine.port),
-            headers: if body.is_some() {
-                vec![("content-type".to_owned(), "application/json".to_owned())]
-            } else {
-                Vec::new()
-            },
+            headers: body
+                .map(|_| ("content-type".to_owned(), "application/json".to_owned()))
+                .into_iter()
+                .chain(header.map(|(k, v)| (k.to_owned(), v.to_owned())))
+                .collect(),
             body: body.map(<[u8]>::to_vec).unwrap_or_default(),
             params: Vec::new(),
             ctx: Context::background(),
@@ -543,11 +545,7 @@ impl ApiServer {
     /// session.
     pub fn stop(&self) {
         let e = &self.engine;
-        // Stop VLC at once so audio cuts off before the rest of the shutdown sequence.
-        if let Some(v) = &e.vlc {
-            v.close();
-        }
-        // The direct player too: the device is released and, on Linux, a card PipeWire freed is given back.
+        // The player first, so audio cuts off at once: the device is released and, on Linux, a card PipeWire freed is given back.
         e.direct.shutdown();
         // End the background work.
         e.shutdown_stop();

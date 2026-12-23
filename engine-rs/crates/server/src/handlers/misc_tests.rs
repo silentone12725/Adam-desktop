@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use adam_vlc::Source;
+use crate::source::Source;
 
 use crate::engine::Engine;
 use crate::handlers::vlc::{AwaitErr, await_vlc_source, open_vlc_source};

@@ -23,7 +23,17 @@ pub struct SignIn {
     pub email: String,
     pub password: String,
     pub show_password: bool,
-    pub code: String,
+    /// One box per digit, and the box being typed in.
+    pub code: [Option<char>; CODE_LENGTH],
+    pub cursor: usize,
+    /// The account signed in before: the sheet opens asking for its password.
+    pub known_email: String,
+    pub remember: bool,
+    /// "Model (Android N)", shown under the form once the engine says.
+    pub device: String,
+    /// Counts wrong codes (each shakes the boxes) and reveals (each hides again on its own).
+    pub shakes: usize,
+    pub reveals: usize,
     /// 0 = email, 1 = password.
     pub field: usize,
     pub step: Step,
@@ -51,7 +61,13 @@ impl SignIn {
             email: String::new(),
             password: String::new(),
             show_password: false,
-            code: String::new(),
+            code: [None; CODE_LENGTH],
+            cursor: 0,
+            known_email: String::new(),
+            remember: false,
+            device: String::new(),
+            shakes: 0,
+            reveals: 0,
             field: 0,
             step: Step::Form,
             busy: false,
@@ -76,7 +92,25 @@ impl SignIn {
     }
 
     pub fn code_ready(&self) -> bool {
-        self.code.chars().count() == CODE_LENGTH
+        self.code.iter().all(Option::is_some)
+    }
+
+    pub fn code_text(&self) -> String {
+        self.code.iter().flatten().collect()
+    }
+
+    pub fn clear_code(&mut self) {
+        self.code = [None; CODE_LENGTH];
+        self.cursor = 0;
+    }
+
+    /// Digits typed or pasted into the current box spread over it and the ones after.
+    pub fn spread(&mut self, text: &str) {
+        let digits: Vec<char> = text.chars().filter(char::is_ascii_digit).take(CODE_LENGTH).collect();
+        for (slot, d) in self.code.iter_mut().skip(self.cursor).zip(&digits) {
+            *slot = Some(*d);
+        }
+        self.cursor = (self.cursor + digits.len()).min(CODE_LENGTH - 1);
     }
 }
 
@@ -143,10 +177,307 @@ fn is_wrong_password_dialog(buttons: &[String]) -> bool {
         && buttons.iter().any(|b| b.eq_ignore_ascii_case("cancel"))
 }
 
+const REVEAL: Duration = Duration::from_secs(8);
+
+/// Whether the password can be kept: in the desktop keyring, never in a file of our own.
+pub fn keyring_available() -> bool {
+    keyring::available()
+}
+
+/// Drops the remembered account and its password.
+pub(super) fn forget_saved() {
+    if let Some(email) = crate::prefs::get_str("apple_id") {
+        keyring::clear(&email);
+    }
+    crate::prefs::remove("apple_id");
+    crate::prefs::remove("apple_id_verified");
+}
+
+/// The desktop keyring (libsecret) through `secret-tool`; the password goes in on stdin, never on a command line.
+#[cfg(not(test))]
+mod keyring {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    fn tool(args: &[&str], email: &str) -> Command {
+        let mut c = Command::new("secret-tool");
+        c.args(args).args(["application", "adam-native", "account", email]).stderr(Stdio::null());
+        c
+    }
+
+    pub fn available() -> bool {
+        static FOUND: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+            cfg!(target_os = "linux")
+                && std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("secret-tool").is_file()))
+        });
+        *FOUND
+    }
+
+    pub fn store(email: &str, password: &str) -> bool {
+        if !available() {
+            return false;
+        }
+        let Ok(mut child) = tool(&["store", "--label=Adam Apple Account"], email).stdin(Stdio::piped()).spawn() else {
+            return false;
+        };
+        let wrote = child.stdin.take().is_some_and(|mut i| i.write_all(password.as_bytes()).is_ok());
+        child.wait().is_ok_and(|s| s.success()) && wrote
+    }
+
+    pub fn lookup(email: &str) -> Option<String> {
+        let out = tool(&["lookup"], email).output().ok().filter(|o| o.status.success())?;
+        String::from_utf8(out.stdout).ok().filter(|p| !p.is_empty())
+    }
+
+    pub fn clear(email: &str) {
+        if available() {
+            let _ = tool(&["clear"], email).status();
+        }
+    }
+}
+
+/// Tests never touch the real keyring.
+#[cfg(test)]
+mod keyring {
+    use std::sync::Mutex;
+
+    static SAVED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+    pub fn available() -> bool {
+        true
+    }
+
+    pub fn store(email: &str, password: &str) -> bool {
+        SAVED.lock().unwrap().push((email.into(), password.into()));
+        true
+    }
+
+    pub fn lookup(email: &str) -> Option<String> {
+        SAVED.lock().unwrap().iter().find(|s| s.0 == email).map(|s| s.1.clone())
+    }
+
+    pub fn clear(email: &str) {
+        SAVED.lock().unwrap().retain(|s| s.0 != email);
+    }
+}
+
+/// A session is there or on its way: a fresh sign-in would ask Apple for another code.
+fn has_session(v: &serde_json::Value) -> bool {
+    let st = &v["state"];
+    st["fairplay"] == "ready"
+        || st["session"] == "valid"
+        || ["signing_in", "challenging", "signed_in"].iter().any(|a| st["authentication"] == *a)
+}
+
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    SignedIn,
+    NeedsCode,
+    Rejected,
+    /// The failure was not about the password, which is kept for another day.
+    Kept,
+}
+
+/// What a status says about a sign-in nobody started; `None` while it is still going.
+fn unattended_outcome(v: &serde_json::Value) -> Option<Outcome> {
+    let auth = v["state"]["authentication"].as_str().unwrap_or("");
+    let said = v["message"].as_str().unwrap_or("");
+    if auth == "signed_in" || v["state"]["fairplay"] == "ready" {
+        Some(Outcome::SignedIn)
+    } else if auth == "challenging" || (auth == "signed_out" && said.to_ascii_lowercase().contains("cancel")) {
+        Some(Outcome::NeedsCode)
+    } else if auth == "failed" {
+        let kind = v["failure"]["kind"].as_str().unwrap_or("");
+        Some(if kind == "setup" || kind == "timeout" || said.contains("FairPlay setup: ") {
+            Outcome::Kept
+        } else {
+            Outcome::Rejected
+        })
+    } else {
+        None
+    }
+}
+
 impl App {
     pub(super) fn open_signin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.signin = Some(SignIn::new());
+        let mut s = SignIn::new();
+        s.known_email = crate::prefs::get_str("apple_id").unwrap_or_default();
+        if !s.known_email.is_empty() {
+            s.email = s.known_email.clone();
+            s.field = 1;
+        }
+        self.signin = Some(s);
+        self.signin_pending = None;
         window.focus(&self.focus, cx);
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let id = cx.background_executor().spawn(async { engine::identity() }).await;
+            let _ = this.update(cx, |app, cx| {
+                if let (Some(s), Some(id)) = (app.signin.as_mut(), id)
+                    && !id.model.is_empty()
+                {
+                    s.device = format!("{} (Android {})", id.model, id.release);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The eye: shows the password, which hides itself again after a while.
+    pub(super) fn signin_reveal(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.signin.as_mut() else { return };
+        s.show_password = !s.show_password;
+        s.reveals += 1;
+        let at = s.reveals;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REVEAL).await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(s) = app.signin.as_mut()
+                    && s.reveals == at
+                {
+                    s.show_password = false;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// "Change…" beside the device: the sheet closes and Settings opens where the model is chosen.
+    pub(super) fn signin_change_device(&mut self, cx: &mut Context<Self>) {
+        self.signin = None;
+        self.signin_gen += 1;
+        self.settings = super::settings::TABS.iter().position(|t| t.0 == "System and Data");
+        self.refresh_settings(cx);
+        cx.notify();
+    }
+
+    /// Apple accepted the sign-in: the email is kept to pre-fill the form, the password only when asked.
+    fn keep_signin(&mut self) {
+        let Some((email, password, remember)) = self.signin_pending.take() else { return };
+        forget_saved();
+        crate::prefs::set("apple_id", email.clone().into());
+        if remember && keyring::store(&email, &password) {
+            crate::prefs::set("apple_id_verified", true.into());
+        }
+    }
+
+    /// At launch: signs in again with the remembered password when the engine has no session.
+    pub(super) fn sign_in_again(&mut self, cx: &mut Context<Self>) {
+        if !crate::prefs::get_bool("apple_id_verified", false) {
+            return;
+        }
+        let Some(email) = crate::prefs::get_str("apple_id") else { return };
+        cx.spawn(async move |this, cx| {
+            // A moment for the engine to restore a session of its own.
+            cx.background_executor().timer(Duration::from_millis(3500)).await;
+            let Some(password) = keyring::lookup(&email) else { return };
+            let Some(before) = cx.background_executor().spawn(async { engine::drm_status() }).await else { return };
+            if has_session(&before) {
+                return;
+            }
+            let account = email.clone();
+            let sent = cx
+                .background_executor()
+                .spawn(async move { engine::sign_in_unattended(&account, &password).map_err(|e| e.to_string()) })
+                .await;
+            if let Err(e) = sent {
+                if e.contains("HTTP 400") {
+                    forget_saved();
+                }
+                return;
+            }
+            for _ in 0..240 {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let Some(now) = cx.background_executor().spawn(async { engine::drm_status() }).await else { continue };
+                // What was reported before the engine took this attempt says nothing about it.
+                if now["timestamp"] == before["timestamp"] && !before["timestamp"].is_null() {
+                    continue;
+                }
+                match unattended_outcome(&now) {
+                    None => continue,
+                    Some(Outcome::SignedIn) => {
+                        let _ = this.update(cx, |app, cx| app.finish_signin(cx));
+                    }
+                    Some(Outcome::NeedsCode) => {
+                        // It would ask again at every launch: the password goes, the email stays for the form.
+                        keyring::clear(&email);
+                        crate::prefs::remove("apple_id_verified");
+                    }
+                    Some(Outcome::Rejected) => forget_saved(),
+                    Some(Outcome::Kept) => {}
+                }
+                return;
+            }
+        })
+        .detach();
+    }
+
+    pub(super) fn signin_key(&mut self, ev: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        let command = k.modifiers.control || k.modifiers.platform;
+        let pasted = (command && k.key == "v").then(|| cx.read_from_clipboard().and_then(|i| i.text()).unwrap_or_default());
+        let Some(s) = self.signin.as_mut() else { return };
+        if k.key == "escape" {
+            return self.close_signin(cx);
+        }
+        if s.busy {
+            return;
+        }
+        let typed = k.key_char.as_ref().and_then(|c| c.chars().next()).filter(|c| !command && !c.is_control());
+        match s.step {
+            Step::Choice => {}
+            Step::Code => {
+                let full = s.code_ready();
+                match k.key.as_str() {
+                    "enter" => return self.submit_signin(cx),
+                    "backspace" => {
+                        if s.code[s.cursor].is_none() && s.cursor > 0 {
+                            s.cursor -= 1;
+                        }
+                        s.code[s.cursor] = None;
+                    }
+                    "left" => s.cursor = s.cursor.saturating_sub(1),
+                    "right" => s.cursor = (s.cursor + 1).min(CODE_LENGTH - 1),
+                    _ => {
+                        let pasting = pasted.is_some();
+                        let text = pasted.or_else(|| typed.filter(char::is_ascii_digit).map(String::from));
+                        let Some(text) = text else { return };
+                        s.spread(&text);
+                        // The sixth digit sends the code.
+                        if s.code_ready() && (!full || pasting) {
+                            cx.notify();
+                            return self.submit_signin(cx);
+                        }
+                    }
+                }
+            }
+            Step::Form => {
+                let ready = !s.email.trim().is_empty() && !s.password.is_empty();
+                match k.key.as_str() {
+                    "enter" if ready => return self.submit_signin(cx),
+                    "enter" => s.field = 1,
+                    "tab" => s.field = 1 - s.field.min(1),
+                    key => {
+                        let field = if s.field == 0 { &mut s.email } else { &mut s.password };
+                        if key == "backspace" {
+                            field.pop();
+                        } else if let Some(t) = pasted {
+                            field.push_str(t.lines().next().unwrap_or("").trim());
+                        } else if let Some(c) = typed {
+                            field.push(c);
+                        } else {
+                            return;
+                        }
+                        s.message.clear();
+                        s.error = false;
+                        s.fix_url = None;
+                    }
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -159,6 +490,7 @@ impl App {
             }
         }
         self.signin = None;
+        self.signin_pending = None;
         self.signin_gen += 1;
         if running {
             cx.background_executor()
@@ -177,7 +509,7 @@ impl App {
         match s.step {
             Step::Form => {
                 if s.email.trim().is_empty() || s.password.is_empty() {
-                    s.say("Enter your Apple ID and password.", true);
+                    s.say("Enter your Apple Account and password.", true);
                     cx.notify();
                     return;
                 }
@@ -186,6 +518,7 @@ impl App {
                 s.busy_label = "Signing In…";
                 s.show_password = false;
                 let (email, password) = (s.email.trim().to_owned(), s.password.clone());
+                self.signin_pending = Some((email.clone(), password.clone(), s.remember));
                 self.signin_gen += 1;
                 let gen_id = self.signin_gen;
                 cx.spawn(async move |this, cx| {
@@ -216,7 +549,7 @@ impl App {
                 if !s.code_ready() {
                     return;
                 }
-                let code = s.code.clone();
+                let code = s.code_text();
                 s.say("", false);
                 s.busy = true;
                 s.busy_label = "Verifying…";
@@ -250,9 +583,9 @@ impl App {
                     s.busy = false;
                     s.say(
                         if is_code {
-                            "Could not send the code. Try again."
+                            "Couldn’t send your code. Please try again."
                         } else {
-                            "Could not send. Try again."
+                            "Couldn’t send that. Please try again."
                         },
                         true,
                     );
@@ -314,7 +647,7 @@ impl App {
                 if !ok {
                     s.submitted_id = None;
                     s.busy = false;
-                    s.say("Could not send. Try again.", true);
+                    s.say("Couldn’t send that. Please try again.", true);
                 } else if retry {
                     if let Some(id) = answered {
                         s.dismissed.insert(id);
@@ -356,7 +689,7 @@ impl App {
                     if let Some(s) = app.signin.as_mut() {
                         s.step = Step::Form;
                         s.busy = false;
-                        s.say("The sign-in timed out. Try again.", true);
+                        s.say("Signing in took too long. Please try again.", true);
                     }
                     cx.notify();
                 });
@@ -382,7 +715,7 @@ impl App {
                 s.step = Step::Code;
                 s.busy = false;
                 s.submitted_id = None;
-                s.code.clear();
+                s.clear_code();
                 s.phone_options = false;
                 s.password.clear();
                 s.say("", false);
@@ -403,11 +736,13 @@ impl App {
             Action::Retry => {
                 s.submitted_id = None;
                 s.busy = false;
-                s.code.clear();
-                s.say("Incorrect code. Enter the new code sent to your devices.", true);
+                s.clear_code();
+                s.shakes += 1;
+                s.say("That code wasn’t right. Enter the new one sent to your devices.", true);
             }
             Action::Close => {
                 self.signin = None;
+                self.keep_signin();
                 self.finish_signin(cx);
                 return false;
             }
@@ -419,7 +754,7 @@ impl App {
                     .as_ref()
                     .map(|f| f.0.clone())
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| "The sign-in ended before the code was accepted. Sign in again.".into());
+                    .unwrap_or_else(|| "Sign-in ended before your code was accepted. Please sign in again.".into());
                 s.say(text, true);
                 s.fix_url = a.failure.as_ref().and_then(|f| f.1.clone());
                 cx.notify();
@@ -437,7 +772,7 @@ impl App {
                     .as_ref()
                     .map(|f| f.0.clone())
                     .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| "Could not sign in. Check your Apple Account and password.".into());
+                    .unwrap_or_else(|| "Couldn’t sign in. Check your Apple Account and password.".into());
                 s.say(text, true);
                 s.fix_url = a.failure.as_ref().and_then(|f| f.1.clone());
                 cx.notify();
@@ -518,6 +853,31 @@ mod tests {
     }
 
     #[test]
+    fn digits_spread_from_the_box_being_typed_in() {
+        let mut s = SignIn::new();
+        s.cursor = 4;
+        s.spread("9x8 7");
+        assert_eq!((s.code_text(), s.cursor, s.code_ready()), ("98".to_owned(), 5, false));
+        s.cursor = 0;
+        s.spread("123456789");
+        assert_eq!((s.code_text(), s.code_ready()), ("123456".to_owned(), true));
+    }
+
+    #[test]
+    fn an_unattended_sign_in_keeps_or_drops_the_password_by_how_it_ends() {
+        let v = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+        let of = |text: &str| unattended_outcome(&v(text));
+        assert_eq!(of(r#"{"state":{"authentication":"signing_in"}}"#), None);
+        assert_eq!(of(r#"{"state":{"authentication":"signed_in"}}"#), Some(Outcome::SignedIn));
+        assert_eq!(of(r#"{"state":{"authentication":"challenging"}}"#), Some(Outcome::NeedsCode));
+        assert_eq!(of(r#"{"state":{"authentication":"signed_out"},"message":"Cancelled"}"#), Some(Outcome::NeedsCode));
+        assert_eq!(of(r#"{"state":{"authentication":"failed"}}"#), Some(Outcome::Rejected));
+        assert_eq!(of(r#"{"state":{"authentication":"failed"},"failure":{"kind":"timeout"}}"#), Some(Outcome::Kept));
+        assert!(has_session(&v(r#"{"state":{"session":"valid"}}"#)));
+        assert!(!has_session(&v(r#"{"state":{"authentication":"signed_out"}}"#)));
+    }
+
+    #[test]
     fn the_wrong_password_dialog_is_retry_and_cancel() {
         assert!(is_wrong_password_dialog(&["Retry".into(), "Cancel".into()]));
         assert!(!is_wrong_password_dialog(&["Text Message".into(), "Cancel".into()]));
@@ -529,7 +889,12 @@ mod tests {
 
     fn sheet(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
         let (app, cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, false, "Tester".into(), cx));
-        app.update_in(cx, |app, window, cx| app.open_signin(window, cx));
+        app.update_in(cx, |app, window, cx| {
+            app.open_signin(window, cx);
+            // Prefs are shared by every test in the process: an address another one signed in with is not ours.
+            let s = app.signin.as_mut().unwrap();
+            (s.email, s.known_email, s.field) = (String::new(), String::new(), 0);
+        });
         cx.run_until_parked();
         (app, cx)
     }
@@ -610,7 +975,7 @@ mod tests {
         cx.run_until_parked();
         cx.simulate_keystrokes("1 x 2 3");
         cx.simulate_keystrokes("backspace");
-        app.read_with(cx, |a, _| assert_eq!(a.signin.as_ref().unwrap().code, "12"));
+        app.read_with(cx, |a, _| assert_eq!(a.signin.as_ref().unwrap().code_text(), "12"));
         cx.simulate_keystrokes("3 4 5 6");
         // The sixth digit sends the code; the engine is not there, so the sheet reports it and unlocks.
         cx.run_until_parked();
@@ -649,7 +1014,7 @@ mod tests {
             s.busy = true;
             assert!(a.on_auth(&challenge("two_factor", 2, &[]), cx));
             let s = a.signin.as_ref().unwrap();
-            assert!(!s.busy && s.error && s.code.is_empty());
+            assert!(!s.busy && s.error && s.code_text().is_empty() && s.shakes == 1);
         });
         cx.run_until_parked();
         app.update_in(cx, |a, _, cx| {
@@ -768,7 +1133,7 @@ mod flow_tests {
         app.update_in(cx, |a, _, cx| {
             a.submit_signin(cx);
             if let Some(s) = a.signin.as_mut() {
-                s.code = "123456".into();
+                s.spread("123456");
             }
             a.submit_signin(cx);
         });

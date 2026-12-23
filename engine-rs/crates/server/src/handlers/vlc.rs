@@ -1,4 +1,5 @@
-//! `handlers_vlc.go`: the libvlc-backed playback control endpoints.
+//! `handlers_vlc.go`: the playback control endpoints. The routes keep their `vlc` names; the engine's own player
+//! answers them.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -6,14 +7,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use adam_diskcache::{AbortHandle, StreamingReader};
-use adam_vlc::Source;
 use serde::Deserialize;
 use serde_json::json;
 
 use super::playback::start_cache_download;
 use crate::app::{Handler, Request, Response};
 use crate::engine::Engine;
-use crate::gates::{ALAC_START_BYTES, playback_cache_qualifier};
+use crate::source::Source;
 use crate::router::Mux;
 
 fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
@@ -38,8 +38,13 @@ pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     }
 }
 
-fn no_vlc() -> Response {
-    Response::error(503, "libvlc not available")
+/// Whether there is a player: the platform has an audio output and it has not been switched off.
+fn has_player(e: &Engine) -> bool {
+    e.direct.supported() && e.direct.enabled()
+}
+
+fn no_player() -> Response {
+    Response::error(503, "no audio player")
 }
 
 fn decode<T: for<'de> Deserialize<'de>>(r: &Request) -> Result<T, Response> {
@@ -47,15 +52,6 @@ fn decode<T: for<'de> Deserialize<'de>>(r: &Request) -> Result<T, Response> {
         return Err(Response::error(400, "invalid JSON: http: request body too large"));
     }
     crate::jsonin::from_slice(&r.body).map_err(|e| Response::error(400, &format!("invalid JSON: {e}")))
-}
-
-/// Why a load did not reach the player.
-enum LoadErr {
-    /// The request was cancelled before it reached the player.
-    Abandoned,
-    /// The playback session was released during the load.
-    Released,
-    Player(String),
 }
 
 fn load(e: &Arc<Engine>, r: &Request) -> Response {
@@ -73,10 +69,12 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         queue_next: bool,
         #[serde(rename = "crossfadeMs")]
         crossfade_ms: u32,
+        /// Choose the crossfade's length from how the playing track ends (`crossfadeMs` when that cannot be read).
+        #[serde(rename = "crossfadeAdaptive")]
+        crossfade_adaptive: bool,
     }
-    let player = e.vlc.clone();
-    if player.is_none() && !e.direct.enabled() {
-        return no_vlc();
+    if !has_player(e) {
+        return no_player();
     }
     let req: Req = match decode(r) {
         Ok(v) => v,
@@ -94,195 +92,39 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
     if req.start_ms < 0 || (sess.duration_ms > 0 && req.start_ms > sess.duration_ms) {
         return Response::error(400, "startMs outside track duration");
     }
-    // The opt-in direct player gets the first look at a lossless track; anything it cannot or may not play comes back here.
-    let queue = req.queue_next.then_some(req.crossfade_ms);
+    let mut queue = req.queue_next.then_some(req.crossfade_ms);
+    if queue.is_some_and(|ms| ms > 0) && req.crossfade_adaptive {
+        queue = crate::xfade::ending_ms(e).or(queue);
+    }
     if let Some(resp) = crate::direct::try_load(e, r, &req.session_id, &sess, req.start_ms, queue) {
         return resp;
     }
     if queue.is_some() {
-        // Only the direct player can take a track behind the one playing; the caller loads it the ordinary way at the end.
-        return Response::error(409, "the track cannot be queued: it plays on libvlc");
+        // Only a track the player can take behind the one playing; the caller loads it the ordinary way at the end.
+        return Response::error(409, "the track cannot be queued");
     }
-    let Some(player) = player else { return no_vlc() };
-    e.direct.stop_for_vlc();
-    let load_seq = e.vlc_loads.begin();
-    let qualifier = playback_cache_qualifier(&sess.codec, sess.sample_rate);
-    // The player is about to wait on this session's bytes: let its download go first. Nothing to protect when the file is
-    // cached or the download is already well ahead.
-    let mut hold = true;
-    if let Some(dc) = &e.disk_cache {
-        let cached = dc.path(&sess.asset_id, &qualifier).is_some();
-        let ahead = dc
-            .get_streaming(&sess.asset_id, &qualifier)
-            .is_some_and(|spw| spw.written() >= ALAC_START_BYTES);
-        hold = !(cached || ahead);
-    }
-    e.alac.foreground(&req.session_id, hold);
-    let mut src: Option<Box<dyn Source>> =
-        match await_vlc_source(e, &r.ctx, &req.session_id, &sess.asset_id, &qualifier, VLC_SOURCE_WAIT) {
-            Ok(s) => Some(s),
-            Err(err) => {
-                e.alac.done(&req.session_id);
-                let code = match err {
-                    AwaitErr::NoDiskCache => 503,
-                    AwaitErr::Timeout => 504,
-                    AwaitErr::Canceled => 408,
-                    AwaitErr::Io(_) => 500,
-                };
-                return Response::error(code, &err.to_string());
-            }
-        };
-    // A newer load, or a caller that has gone away, makes this one stale: it must not replace what is playing. The source it
-    // opened is only released.
-    let loaded = e.vlc_loads.run_if_current(load_seq, || {
-        if r.ctx.err().is_some() {
-            return Err(LoadErr::Abandoned);
-        }
-        if pm.get_session(&req.session_id).is_none() {
-            return Err(LoadErr::Released);
-        }
-        let s = src.take().expect("a load has a source");
-        adam_core::vlog!(
-            "[vlc] load in-process session={} startMs={}",
-            req.session_id,
-            req.start_ms
-        );
-        let (play, exact) = exact_eq_source(e, s);
-        if exact.is_some() {
-            player.set_equalizer(None); // the exact chain does the EQ: libvlc's own must stay flat
-        } else {
-            // a track after an exact one goes back to the ten-band approximation
-            player.set_equalizer(super::eq::active_now(e).vlc_equalizer());
-        }
-        let res = player.load_source(play);
-        if res.is_err()
-            && let Some(x) = &exact
-        {
-            x.close(); // the player did not take it
-        }
-        res.map_err(LoadErr::Player)?;
-        *e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner()) = exact;
-        e.vlc_gate.set(&req.session_id);
-        if req.start_ms > 0 {
-            player.set_time(req.start_ms);
-        }
-        Ok(())
-    });
-    let release_src = |src: &mut Option<Box<dyn Source>>| {
-        if let Some(s) = src.take() {
-            s.abort();
-            s.close();
-        }
-    };
-    match loaded {
-        None => {
-            release_src(&mut src);
-            eprintln!("[vlc] load session={} superseded by a newer load", req.session_id);
-            Response::error(409, "superseded by a newer load")
-        }
-        Some(Err(LoadErr::Abandoned)) => {
-            release_src(&mut src);
-            Response::new(200)
-        }
-        Some(Err(LoadErr::Released)) => {
-            release_src(&mut src);
-            Response::error(404, "playback session released during load")
-        }
-        // The player never took the track: do not keep the other downloads parked for it.
-        Some(Err(LoadErr::Player(msg))) => {
-            e.alac.done(&req.session_id);
-            Response::error(500, &msg)
-        }
-        Some(Ok(())) => Response::new(200),
-    }
+    let why = e.direct.status()["fallback_reason"].as_str().map(str::to_owned);
+    Response::error(500, why.as_deref().unwrap_or("the player cannot play this track"))
 }
 
-/// Wraps a committed lossless file so FFmpeg applies the parametric EQ at full precision instead of libvlc's ten fixed
-/// bands. Used only when an EQ is active, the track is a finished cache file, FFmpeg is installed and the file is mono or
-/// stereo; anything else keeps the plain source and the approximation. `ADAM_EXACT_EQ=0` turns it off.
-fn exact_eq_source(e: &Arc<Engine>, src: Box<dyn Source>) -> (Box<dyn Source>, Option<Arc<crate::eqplay::Shared>>) {
-    use crate::eqplay::{ExactSource, Shared};
-    if std::env::var("ADAM_EXACT_EQ").as_deref() == Ok("0") {
-        return (src, None);
-    }
-    let Some(path) = src.file_path().map(std::path::Path::to_owned) else {
-        return (src, None);
-    };
-    let chain = super::eq::active_now(e).ffmpeg_chain();
-    if chain.is_empty() {
-        return (src, None);
-    }
-    let Some(ff) = adam_dsp::ffmpeg::Env::system().ffmpeg_path() else {
-        return (src, None);
-    };
-    let weak = Arc::downgrade(e);
-    let slot: Arc<Mutex<Option<std::sync::Weak<crate::eqplay::Shared>>>> = Arc::new(Mutex::new(None));
-    let slot2 = slot.clone();
-    let on_close = Box::new(move || {
-        // forget this track as the playing one, unless a newer one already replaced it
-        if let Some(e) = weak.upgrade()
-            && let Some(me) = slot2
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .take()
-                .and_then(|w| w.upgrade())
-        {
-            let mut g = e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner());
-            if g.as_ref().is_some_and(|cur| Arc::ptr_eq(cur, &me)) {
-                *g = None;
-            }
-        }
-    });
-    match Shared::new(&ff, &path, &chain, Some(on_close)) {
-        Ok(x) => {
-            *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::downgrade(&x));
-            src.close(); // the file is re-read through FFmpeg
-            (Box::new(ExactSource(x.clone())), Some(x))
-        }
-        Err(err) => {
-            eprintln!("[vlc] exact EQ unavailable for this track, using the ten-band approximation: {err}");
-            (src, None)
-        }
-    }
+/// What a route answers when nothing is loaded.
+fn idle(e: &Engine, answer: Response) -> Response {
+    if has_player(e) { answer } else { no_player() }
 }
 
 fn pause(e: &Arc<Engine>, _: &Request) -> Response {
-    if let Some(resp) = crate::direct::pause(e) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    p.pause();
-    Response::new(200)
+    crate::direct::pause(e).unwrap_or_else(|| idle(e, Response::new(200)))
 }
 
 fn resume(e: &Arc<Engine>, _: &Request) -> Response {
-    if let Some(resp) = crate::direct::resume(e) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    p.resume();
-    Response::new(200)
+    crate::direct::resume(e).unwrap_or_else(|| idle(e, Response::new(200)))
 }
 
 fn time(e: &Arc<Engine>, _: &Request) -> Response {
-    if let Some(resp) = crate::direct::time(e) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    let (pos_ms, length_ms, state) = p.time();
-    let (volume, muted) = p.volume();
-    let mut resp = json!({
-        "posMs": pos_ms, "lengthMs": length_ms, "state": state,
-        "volume": volume, "muted": muted,
-        // eof: the source ended cleanly, so an "ended" state is the real end of the data, not a failed read.
-        "eof": p.source_ended(),
-    });
-    // audioPlayed: audio blocks libvlc's output has played. It stands still while posMs advances when the stream decodes
-    // to noise, so the page can tell a silent track from a playing one.
-    if let Some((_, played, _)) = p.audio_stats() {
-        resp["audioPlayed"] = json!(played);
-    }
-    Response::json(200, &resp)
+    crate::direct::time(e).unwrap_or_else(|| {
+        let none = json!({"posMs": 0, "lengthMs": 0, "state": "stopped", "volume": 100, "muted": false, "eof": false});
+        idle(e, Response::json(200, &none))
+    })
 }
 
 fn seek(e: &Arc<Engine>, r: &Request) -> Response {
@@ -294,41 +136,19 @@ fn seek(e: &Arc<Engine>, r: &Request) -> Response {
         #[serde(rename = "sessionId")]
         session_id: String,
     }
-    if e.vlc.is_none() && !e.direct.is_active() {
-        return no_vlc();
+    if !has_player(e) && !e.direct.is_active() {
+        return no_player();
     }
     let req: Req = match decode(r) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if let Some(resp) = crate::direct::seek(e, &req.session_id, req.pos_ms) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    eprintln!("[vlc seek] API recv posMs={} sessionId={}", req.pos_ms, req.session_id);
-    let owned = e.vlc_loads.with_player(|| {
-        let owned = e.vlc_gate.owns(&req.session_id);
-        if owned {
-            p.set_time(req.pos_ms);
-        }
-        owned
-    });
-    if !owned {
-        return Response::error(409, "session does not own the player");
-    }
-    Response::json(200, &json!({"actualStartMs": req.pos_ms}))
+    crate::direct::seek(e, &req.session_id, req.pos_ms)
+        .unwrap_or_else(|| Response::error(409, "session does not own the player"))
 }
 
 fn stop(e: &Arc<Engine>, _: &Request) -> Response {
-    if let Some(resp) = crate::direct::stop(e) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    e.vlc_loads.stop(|| {
-        e.vlc_gate.clear();
-        p.stop();
-    });
-    Response::new(200)
+    crate::direct::stop(e).unwrap_or_else(|| idle(e, Response::new(200)))
 }
 
 fn volume(e: &Arc<Engine>, r: &Request) -> Response {
@@ -337,19 +157,18 @@ fn volume(e: &Arc<Engine>, r: &Request) -> Response {
     struct Req {
         volume: i32,
     }
-    if e.vlc.is_none() && !e.direct.is_active() {
-        return no_vlc();
+    if !has_player(e) && !e.direct.is_active() {
+        return no_player();
     }
     let req: Req = match decode(r) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    if let Some(resp) = crate::direct::volume(e, req.volume) {
-        return resp;
-    }
-    let Some(p) = &e.vlc else { return no_vlc() };
-    p.set_volume(req.volume);
-    Response::new(200)
+    // Kept for the next track when nothing is playing.
+    crate::direct::volume(e, req.volume).unwrap_or_else(|| {
+        e.direct.set_volume(req.volume);
+        Response::new(200)
+    })
 }
 
 /// Why [`await_vlc_source`] has no source to give.
@@ -377,8 +196,7 @@ pub(crate) const VLC_SOURCE_WAIT: std::time::Duration = std::time::Duration::fro
 
 /// `awaitVLCSource`: [`open_vlc_source`] for a caller that must end up with a source. The one case that has none to give at
 /// once is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then
-/// the committed file is opened) or to give the key up (then a download of its own starts). The engine's port only speaks
-/// TLS, so there is no loopback URL to hand libvlc instead.
+/// the committed file is opened) or to give the key up (then a download of its own starts). 
 pub(crate) fn await_vlc_source(
     e: &Arc<Engine>,
     ctx: &adam_core::context::Context,
@@ -406,7 +224,7 @@ pub(crate) fn await_vlc_source(
     }
 }
 
-/// `openVLCSource`: a libvlc callback source for the session's audio: the committed cache file, a reader on the in-progress
+/// `openVLCSource`: a player source for the session's audio: the committed cache file, a reader on the in-progress
 /// download, or a freshly started download. `None` when no cache reader can be had (no disk cache, or a pre-warm download
 /// holds the key); see [`await_vlc_source`].
 pub(crate) fn open_vlc_source(
@@ -642,7 +460,7 @@ mod tests {
     }
 
     #[test]
-    fn without_libvlc_every_route_is_unavailable() {
+    fn without_a_player_every_route_is_unavailable() {
         for (m, p) in [
             ("POST", "/api/v1/vlc/load"),
             ("POST", "/api/v1/vlc/pause"),
@@ -653,13 +471,26 @@ mod tests {
             ("POST", "/api/v1/vlc/volume"),
         ] {
             let r = call(Engine::bare(20025), m, p, "{}");
-            assert_eq!((r.status, r.bytes()), (503, &b"libvlc not available\n"[..]), "{p}");
+            assert_eq!((r.status, r.bytes()), (503, &b"no audio player\n"[..]), "{p}");
+        }
+    }
+
+    struct Fake;
+
+    impl crate::direct::SinkFactory for Fake {
+        fn name(&self) -> &'static str {
+            "fake"
+        }
+
+        fn make(&self, _: bool) -> Result<Box<dyn adam_sink::AudioOutputSink>, String> {
+            Ok(Box::new(adam_sink::FakeSink::new()))
         }
     }
 
     fn with_player() -> Engine {
         let mut e = Engine::bare(20025);
-        e.vlc = Some(Arc::new(adam_vlc::Player::closed(80)));
+        e.direct = Arc::new(crate::direct::Direct::new(Some(Arc::new(Fake))));
+        e.direct.set_enabled(true);
         e
     }
 
@@ -685,12 +516,14 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_player_reports_its_time() {
+    fn an_idle_player_answers_as_stopped() {
         let r = call(with_player(), "GET", "/api/v1/vlc/time", "");
         assert_eq!(r.status, 200);
         let v: serde_json::Value = serde_json::from_slice(r.bytes()).expect("json");
-        assert_eq!(v["posMs"], 0);
-        assert_eq!(v["eof"], false);
+        assert_eq!((v["posMs"].as_i64(), v["state"].as_str()), (Some(0), Some("stopped")));
+        for p in ["pause", "resume", "stop"] {
+            assert_eq!(call(with_player(), "POST", &format!("/api/v1/vlc/{p}"), "").status, 200, "{p}");
+        }
     }
 
     #[test]

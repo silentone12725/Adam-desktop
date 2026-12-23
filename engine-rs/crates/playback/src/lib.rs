@@ -51,6 +51,8 @@ pub struct OpenRequest {
     pub lossless: bool,
     pub hi_res: bool,
     pub atmos: bool,
+    /// See `media::OpenRequest::player_renders`.
+    pub player_renders: bool,
     pub video: bool,
     pub mv_max_height: i32,
     pub mv_audio_priorities: Vec<String>,
@@ -328,6 +330,7 @@ impl Manager {
                 lossless: req.lossless,
                 hi_res: req.hi_res,
                 atmos: req.atmos,
+                player_renders: req.player_renders,
                 video: req.video,
                 mv_max_height: req.mv_max_height,
                 mv_audio_priorities: req.mv_audio_priorities.clone(),
@@ -734,8 +737,15 @@ impl Drop for StreamGuard<'_> {
 /// `openKey`: the fields that decide whether two opens would give the same kind of session.
 fn open_key(req: &OpenRequest) -> String {
     format!(
-        "{}:{}:{}:{}:{}:{}:{}",
-        req.asset_id, req.storefront, req.lossless, req.hi_res, req.atmos, req.video, req.mv_max_height
+        "{}:{}:{}:{}:{}:{}:{}:{}",
+        req.asset_id,
+        req.storefront,
+        req.lossless,
+        req.hi_res,
+        req.atmos,
+        req.video,
+        req.mv_max_height,
+        req.player_renders
     )
 }
 
@@ -811,8 +821,11 @@ pub(crate) fn open_tracks(ctx: &Context, asset_id: &str, tracks: &[Track]) -> Re
 
 /// Whether a stream ended only because whoever was reading it closed it.
 fn reader_gone(e: &anyhow::Error) -> bool {
-    e.chain()
-        .any(|c| c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe))
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
+            // Stopping cancels the fetches in flight, whose error reaches here as this text.
+            || c.to_string().ends_with("context canceled")
+    })
 }
 
 #[cfg(test)]

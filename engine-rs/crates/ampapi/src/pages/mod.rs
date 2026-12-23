@@ -74,6 +74,9 @@ pub struct Item {
     pub genre: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub year: Option<String>,
+    /// For a song: its disc and track numbers on its album.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub track: Option<(i64, i64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -278,7 +281,10 @@ fn item(res: &Value) -> Option<Item> {
     let motion = ["motionTallVideo3x4", "motionDetailTall"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
-    let motion_wide = owned(attrs, &["editorialVideo", "motionWideVideo21x9", "video"]);
+    // Albums and shelves name their wide loop one way, artists another.
+    let motion_wide = ["motionWideVideo21x9", "motionArtistWide16x9", "motionArtistFullscreen16x9"]
+        .iter()
+        .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
@@ -295,6 +301,10 @@ fn item(res: &Value) -> Option<Item> {
         album: owned(attrs, &["albumName"]),
         genre,
         year,
+        track: attrs
+            .get("trackNumber")
+            .and_then(Value::as_i64)
+            .map(|n| (attrs.get("discNumber").and_then(Value::as_i64).unwrap_or(1), n)),
         explicit: str_at(attrs, &["contentRating"]) == Some("explicit"),
         duration_ms: attrs.get("durationInMillis").and_then(Value::as_i64),
         play: attrs.get("playParams").cloned(),

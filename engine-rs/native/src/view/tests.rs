@@ -584,12 +584,6 @@ fn settings_rows_work_or_are_disabled(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    // A row that is not built yet takes the click and changes nothing.
-    let b = cx.debug_bounds("st-toggle-upsell").expect("the row is laid out");
-    cx.simulate_click(b.center(), Default::default());
-    app.read_with(cx, |app, _| {
-        assert!(app.toggles.is_empty(), "a disabled toggle changed state")
-    });
     // A live row changes the saved choice, and Hide Radio takes Radio out of the sidebar.
     let b = cx
         .debug_bounds("st-toggle-hide_radio")
@@ -694,11 +688,10 @@ fn the_download_settings_rows_change_the_saved_choices(cx: &mut TestAppContext) 
     assert!(cx.debug_bounds("dl-toggle-dl-embed-art").is_some());
     app.update(cx, |app, cx| {
         app.dl_flip("dl-embed-art", cx);
-        app.dl_step("dl-art-size", true, cx);
         app.dl_step("dl-retry-after", false, cx);
     });
     assert!(!crate::prefs::get_bool("dl-embed-art", true));
-    assert_eq!(crate::downloads::Settings::load().art_size, 3000);
+    assert_eq!(crate::downloads::Settings::load().art_size, 1200);
     assert_eq!(crate::downloads::Settings::load().retry_secs, 15);
     app.update(cx, |app, cx| app.dl_flip("dl-embed-art", cx));
     assert!(crate::prefs::get_bool("dl-embed-art", false));

@@ -36,6 +36,62 @@ pub(crate) fn call(method: &str, path: &str, body: Option<&Value>) -> Result<Str
     }
 }
 
+/// The device identity Apple sign-in presents, and the presets it can be changed to.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Identity {
+    pub profile: String,
+    pub model: String,
+    /// The Android version it reports.
+    pub release: String,
+    /// (profile, model)
+    pub presets: Vec<(String, String)>,
+    pub locked: bool,
+    token: String,
+}
+
+fn parse_identity(text: &str) -> Option<Identity> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    Some(Identity {
+        profile: s(&v["active"]["profile"]),
+        model: s(&v["active"]["model"]),
+        release: s(&v["active"]["release"]),
+        presets: v["presets"].as_array().into_iter().flatten().map(|p| (s(&p["profile"]), s(&p["model"]))).collect(),
+        locked: v["locked"].as_bool().unwrap_or(false),
+        token: s(&v["token"]),
+    })
+}
+
+pub fn identity() -> Option<Identity> {
+    ensure().ok()?;
+    parse_identity(&call("GET", "/api/v1/drm/identity", None).ok()?)
+}
+
+/// Changes the device identity to the preset `profile`.
+pub fn identity_apply(profile: &str, of: &Identity) -> Result<()> {
+    let body = json!({ "kind": "preset", "value": profile });
+    #[cfg(test)]
+    {
+        let _ = &of.token;
+        call("POST", "/api/v1/drm/identity/apply", Some(&body))?;
+    }
+    #[cfg(not(test))]
+    {
+        let bytes = body.to_string().into_bytes();
+        let (code, out) = server()?.call_with(
+            "POST",
+            "/api/v1/drm/identity/apply",
+            Some(("x-adam-identity-token", &of.token)),
+            Some(&bytes),
+        );
+        if !(200..300).contains(&code) {
+            let v: Value = serde_json::from_slice(&out).unwrap_or_default();
+            bail!("{}", v["error"].as_str().unwrap_or("the device model was not changed"));
+        }
+    }
+    Ok(())
+}
+
 /// A stand-in engine for tests: a handler answers each request (`None`: the engine is not there). Tests that set one hold
 /// [`fake::lock`], so they take turns and never see each other's answers.
 #[cfg(test)]
@@ -165,6 +221,7 @@ fn start_server() -> Result<Arc<ApiServer>> {
         .direct
         .set_pipewire(std::env::var("ADAM_NATIVE_PIPEWIRE").as_deref() != Ok("0"));
     apply_audio_to(&srv.engine);
+    restore_cache(&srv.engine);
     Ok(Arc::new(srv))
 }
 
@@ -223,11 +280,11 @@ pub fn eq_models(query: &str) -> Vec<(String, String, String, String)> {
 }
 
 /// Fetches the correction for a headphone from AutoEQ and makes it the equalizer.
-pub fn eq_apply(name: &str, source: &str, rig: &str, form: &str) -> Result<()> {
+pub fn eq_apply(name: &str, source: &str, rig: &str, form: &str, target: &str) -> Result<()> {
     call(
         "POST",
         "/api/v1/eq/apply",
-        Some(&json!({ "name": name, "source": source, "rig": rig, "form": form })),
+        Some(&json!({ "name": name, "source": source, "rig": rig, "form": form, "target": target })),
     )?;
     Ok(())
 }
@@ -235,6 +292,70 @@ pub fn eq_apply(name: &str, source: &str, rig: &str, form: &str) -> Result<()> {
 /// Removes the equalizer settings (no headphone correction).
 pub fn eq_clear() {
     let _ = call("DELETE", "/api/v1/eq", None);
+}
+
+/// A band of the stored equalizer.
+#[derive(Clone, Debug, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct EqBand {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub freq: f64,
+    pub gain: f64,
+    pub q: f64,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, serde::Deserialize, Default)]
+#[serde(default)]
+pub struct EqState {
+    pub preamp: f64,
+    pub bands: Vec<EqBand>,
+}
+
+pub fn eq_state() -> Option<EqState> {
+    serde_json::from_str(&call("GET", "/api/v1/eq", None).ok()?).ok()
+}
+
+/// The target curves AutoEQ offers, by name.
+pub fn eq_targets() -> Vec<String> {
+    let Ok(body) = call("GET", "/api/v1/eq/targets", None) else { return Vec::new() };
+    let v: Value = serde_json::from_str(&body).unwrap_or_default();
+    let list = v.as_array().or_else(|| v["targets"].as_array()).cloned().unwrap_or_default();
+    list.iter()
+        .filter_map(|t| t.as_str().or_else(|| t["name"].as_str()).or_else(|| t["label"].as_str()))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The stored equalizer as an EqualizerAPO text file.
+pub fn eq_export() -> Result<String> {
+    call("GET", "/api/v1/eq/export", None)
+}
+
+/// Makes an EqualizerAPO text file the equalizer.
+pub fn eq_import(text: Vec<u8>) -> Result<()> {
+    #[cfg(test)]
+    {
+        fake::answer("POST", "/api/v1/eq/import", Some(&Value::String(String::from_utf8_lossy(&text).into_owned())))?;
+        return Ok(());
+    }
+    #[cfg(not(test))]
+    {
+        let (code, out) = server()?.call("POST", "/api/v1/eq/import", Some(&text));
+        if !(200..300).contains(&code) {
+            bail!("{}", String::from_utf8_lossy(&out).trim());
+        }
+        Ok(())
+    }
+}
+
+/// How long Apple's audio analysis says `asset_id` takes to fade out, in ms; `None` when it has none for it.
+pub fn analysis_fade_ms(asset_id: &str, storefront: &str) -> Option<u32> {
+    let text = call("GET", &format!("/api/v1/audioanalysis/{asset_id}?sf={storefront}"), None).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    let len = v["fadeOut"]["endMs"].as_i64()? - v["fadeOut"]["startMs"].as_i64()?;
+    (len > 0).then(|| len.clamp(1000, 12_000) as u32)
 }
 
 /// Loads the track behind the one playing so it follows without a gap (a crossfade of `crossfade_ms` when it is not 0).
@@ -246,9 +367,10 @@ pub fn preload(
     token: &str,
     user_token: &str,
     crossfade_ms: u32,
+    adaptive: bool,
 ) -> Result<String> {
     ensure()?;
-    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), crate::prefs::get_bool("lossless", true));
+    let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), quality_prefs());
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
@@ -257,11 +379,12 @@ pub fn preload(
     call(
         "POST",
         "/api/v1/vlc/load",
-        Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0, "queueNext": true, "crossfadeMs": crossfade_ms })),
+        Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0, "queueNext": true, "crossfadeMs": crossfade_ms, "crossfadeAdaptive": adaptive })),
     )?;
     if let Ok(mut q) = QUEUED.lock() {
         q.clone_from(&id);
     }
+    set_spatial(&QUEUED_SPATIAL, session["spatialAudio"].as_str().unwrap_or_default());
     Ok(id)
 }
 
@@ -290,14 +413,21 @@ pub fn shutdown() {
 
 /// The body of `POST /api/v1/playback`: Atmos is asked for only when the setting is on (the engine then renders it to
 /// binaural stereo for headphones), and lossless only when Lossless Audio is on (off: the engine opens AAC).
-fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool, lossless: bool) -> Value {
+fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool, (lossless, hi_res): (bool, bool)) -> Value {
     json!({
         "assetId": asset_id,
         "storefront": storefront,
         "token": token,
         "mediaUserToken": user_token,
-        "capabilities": { "lossless": lossless, "hiRes": false, "video": false, "atmos": atmos },
+        "capabilities": { "lossless": lossless, "hiRes": hi_res, "video": false, "atmos": atmos },
     })
+}
+
+/// What Settings asks to stream, as (lossless, hi-res): Lossless Audio off, or the High Quality choice, is AAC.
+pub(crate) fn quality_prefs() -> (bool, bool) {
+    let choice = crate::prefs::get_str("streaming_quality").unwrap_or_else(|| "lossless".into());
+    let lossless = crate::prefs::get_bool("lossless", true) && choice != "high-quality";
+    (lossless, lossless && choice == "hi-res-lossless")
 }
 
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
@@ -312,7 +442,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         token,
         user_token,
         crate::prefs::get_bool("atmos", false),
-        crate::prefs::get_bool("lossless", true),
+        quality_prefs(),
     );
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
@@ -322,6 +452,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     if let Ok(mut cur) = SESSION.lock() {
         cur.clone_from(&id);
     }
+    set_spatial(&SPATIAL, session["spatialAudio"].as_str().unwrap_or_default());
     if let Ok(mut q) = QUEUED.lock() {
         q.clear();
     }
@@ -344,6 +475,7 @@ pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_
     if let Ok(mut cur) = SESSION.lock() {
         *cur = format!("radio:{station_id}");
     }
+    set_spatial(&SPATIAL, "");
     call(
         "POST",
         "/api/v1/radio/play",
@@ -508,10 +640,24 @@ pub struct Quality {
     /// Opened exclusively (no mixer or resampler between the player and the card).
     pub exclusive: bool,
     pub device: String,
+    /// The engine's `spatialAudio` for the session ("binaural-player", "binaural", "binaural-lossless", "speakers-…"); empty for stereo.
+    pub spatial: String,
+}
+
+/// `spatialAudio` of the session playing, and of the one queued behind it.
+static SPATIAL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static QUEUED_SPATIAL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn set_spatial(slot: &std::sync::Mutex<String>, value: &str) {
+    if let Ok(mut s) = slot.lock() {
+        value.clone_into(&mut s);
+    }
 }
 
 pub fn quality() -> Option<Quality> {
-    parse_quality(&call("GET", "/api/v1/audio/output", None).ok()?)
+    let mut q = parse_quality(&call("GET", "/api/v1/audio/output", None).ok()?)?;
+    q.spatial = SPATIAL.lock().map(|s| s.clone()).unwrap_or_default();
+    Some(q)
 }
 
 /// The engine's `GET /audio/output` answer as a [`Quality`]; `None` while nothing plays.
@@ -528,6 +674,7 @@ fn parse_quality(body: &str) -> Option<Quality> {
         channels: n["channels"].as_u64().unwrap_or(0) as u32,
         exclusive: n["exclusive"].as_bool().unwrap_or(false),
         device: n["device"].as_str().unwrap_or_default().to_owned(),
+        spatial: String::new(),
     })
 }
 
@@ -560,6 +707,8 @@ fn parse_clock(body: &str) -> Option<Clock> {
                 q.clear();
             }
             adopted = true;
+            let next = QUEUED_SPATIAL.lock().map(|s| s.clone()).unwrap_or_default();
+            set_spatial(&SPATIAL, &next);
         }
     }
     Some(Clock {
@@ -636,6 +785,20 @@ pub fn sign_in(email: &str, password: &str) -> Result<()> {
     Ok(())
 }
 
+/// The sign-in status as the engine words it, for what [`auth`] leaves out.
+pub fn drm_status() -> Option<Value> {
+    ensure().ok()?;
+    serde_json::from_str(&call("GET", "/api/v1/drm/status", None).ok()?).ok()
+}
+
+/// A sign-in nobody started: the engine ends it without a prompt if Apple wants a code.
+pub fn sign_in_unattended(email: &str, password: &str) -> Result<()> {
+    ensure()?;
+    let body = json!({ "email": email, "password": password, "unattended": true });
+    call("POST", "/api/v1/drm/authenticate", Some(&body))?;
+    Ok(())
+}
+
 /// Answers the prompt Apple is waiting on (the six-digit code).
 pub fn answer(reply: &str) -> Result<()> {
     call("POST", "/api/v1/drm/challenge", Some(&json!({ "reply": reply })))?;
@@ -707,7 +870,34 @@ pub fn clear_cache(what: &str) -> bool {
 /// Sets the song cache's size limit (MB, 0 = default) and expiry (days, 0 = never).
 pub fn set_cache(limit_mb: i64, ttl_days: i64) -> bool {
     let body = json!({ "persistLimitMB": limit_mb, "persistTTLDays": ttl_days });
-    call("PUT", "/api/v1/cache/config", Some(&body)).is_ok()
+    let ok = call("PUT", "/api/v1/cache/config", Some(&body)).is_ok();
+    // The engine holds these in memory only: they are kept here and handed back at each start.
+    if ok {
+        crate::prefs::set("cache_limit_mb", limit_mb.into());
+        crate::prefs::set("cache_ttl_days", ttl_days.into());
+    }
+    ok
+}
+
+/// The song cache's saved limit and expiry, given to a fresh engine.
+fn restore_cache(e: &adam_server::engine::Engine) {
+    let (mb, days) = (crate::prefs::get_i64("cache_limit_mb", 0), crate::prefs::get_i64("cache_ttl_days", 0));
+    if mb == 0 && days == 0 {
+        return;
+    }
+    if let Some(s) = &e.scheduler
+        && let Ok(cfg) = serde_json::from_value(json!({ "persistLimitMB": mb, "persistTTLDays": days }))
+    {
+        s.set_cache_config(cfg);
+    }
+    if let Some(dc) = &e.disk_cache {
+        dc.set_config(mb, days);
+    }
+}
+
+/// Signs out and forgets this device: the next sign-in comes from a new one and asks for a code.
+pub fn forget_device() -> bool {
+    ensure().is_ok() && call("POST", "/api/v1/drm/forget-device", None).is_ok()
 }
 
 /// The music-video cache: on or off, its capacity and what it holds (bytes).
@@ -716,6 +906,7 @@ pub struct MvCache {
     pub enabled: bool,
     pub max_bytes: i64,
     pub used: i64,
+    pub ttl_days: i64,
 }
 
 fn parse_mv_cache(text: &str) -> Option<MvCache> {
@@ -724,11 +915,22 @@ fn parse_mv_cache(text: &str) -> Option<MvCache> {
         enabled: v["enabled"].as_bool()?,
         max_bytes: v["maxBytes"].as_i64().unwrap_or(0),
         used: v["sizeBytes"].as_i64().unwrap_or(0),
+        ttl_days: v["ttlDays"].as_i64().unwrap_or(0),
     })
 }
 
 pub fn mv_cache() -> Option<MvCache> {
     parse_mv_cache(&call("GET", "/api/v1/cache/mv", None).ok()?)
+}
+
+/// Sets how many days a cached video is kept without being replayed (0 = never drop it).
+pub fn set_mv_cache_ttl(days: i64) -> bool {
+    call("PUT", "/api/v1/cache/mv", Some(&json!({ "ttlDays": days }))).is_ok()
+}
+
+/// Empties the music-video cache.
+pub fn clear_mv_cache() -> bool {
+    call("DELETE", "/api/v1/cache/mv", None).is_ok()
 }
 
 /// Turns the music-video cache on or off and/or sets its capacity (bytes).
@@ -753,7 +955,7 @@ pub fn status_lines() -> Vec<(&'static str, String)> {
     };
     let text = |x: &Value| {
         let s = x.as_str().unwrap_or("").to_owned();
-        if s.is_empty() { "unknown".to_owned() } else { s }
+        if s.is_empty() { "unknown".to_owned() } else { s.replace('_', " ") }
     };
     vec![
         ("Engine", "running".to_owned()),
@@ -789,7 +991,8 @@ mod quality_tests {
                 bits: 24,
                 channels: 2,
                 exclusive: true,
-                device: "hw:1,0".into()
+                device: "hw:1,0".into(),
+                spatial: String::new(),
             }
         );
     }
@@ -809,24 +1012,24 @@ mod quality_tests {
 
     #[test]
     fn atmos_is_asked_for_only_when_the_setting_is_on() {
-        let off = start_body("1", "us", "d", "u", false, true);
+        let off = start_body("1", "us", "d", "u", false, (true, false));
         assert_eq!(off["capabilities"]["atmos"], json!(false));
         assert_eq!(off["capabilities"]["lossless"], json!(true));
-        let on = start_body("1", "us", "d", "u", true, true);
+        let on = start_body("1", "us", "d", "u", true, (true, false));
         assert_eq!(on["capabilities"]["atmos"], json!(true));
         assert_eq!((on["assetId"].as_str(), on["storefront"].as_str()), (Some("1"), Some("us")));
     }
 
     #[test]
     fn lossless_is_asked_for_only_when_the_setting_is_on() {
-        assert_eq!(start_body("1", "us", "d", "u", false, false)["capabilities"]["lossless"], json!(false));
-        assert_eq!(start_body("1", "us", "d", "u", false, true)["capabilities"]["lossless"], json!(true));
+        assert_eq!(start_body("1", "us", "d", "u", false, (false, false))["capabilities"]["lossless"], json!(false));
+        assert_eq!(start_body("1", "us", "d", "u", false, (true, false))["capabilities"]["lossless"], json!(true));
     }
 
     #[test]
     fn the_video_cache_answer_is_read() {
         let m = parse_mv_cache(r#"{"enabled":true,"maxBytes":2147483648,"sizeBytes":1048576,"quality":"1080p"}"#).unwrap();
-        assert_eq!(m, MvCache { enabled: true, max_bytes: 2 << 30, used: 1 << 20 });
+        assert_eq!(m, MvCache { enabled: true, max_bytes: 2 << 30, used: 1 << 20, ttl_days: 0 });
         assert!(parse_mv_cache("nope").is_none());
     }
 }
@@ -981,7 +1184,7 @@ mod fake_engine_tests {
     #[test]
     fn the_next_song_is_queued_behind_the_one_playing() {
         let _e = engine();
-        let id = preload("456", "us", "dev", "user", 6000).unwrap();
+        let id = preload("456", "us", "dev", "user", 6000, false).unwrap();
         assert_eq!(id, "sess-1");
         assert_eq!(*QUEUED.lock().unwrap(), "sess-1");
         let load = fake::SEEN.lock().unwrap().iter().rev().find(|(_, p, _)| p == "/api/v1/vlc/load").and_then(|x| x.2.clone()).unwrap();
@@ -1034,7 +1237,7 @@ mod fake_engine_tests {
         assert_eq!(found, vec![("HD 650".into(), "oratory1990".into(), "GRAS".into(), "over-ear".into())]);
         let path = fake::SEEN.lock().unwrap().iter().find(|(_, p, _)| p.starts_with("/api/v1/eq/models")).map(|x| x.1.clone()).unwrap();
         assert!(path.contains("q=hd%20%20650%20%20more"), "only letters, digits, spaces and dashes are sent: {path}");
-        assert!(eq_apply("HD 650", "oratory1990", "GRAS", "over-ear").is_ok());
+        assert!(eq_apply("HD 650", "oratory1990", "GRAS", "over-ear", "").is_ok());
         eq_clear();
         assert_eq!(sent("/api/v1/eq"), 3);
     }
@@ -1044,7 +1247,7 @@ mod fake_engine_tests {
         let _e = fake::install(|_, _, _| Some((500, "boom".into())));
         assert!(start("1", "us", "d", "u").is_err());
         assert!(radio("ra.1", "", true, "d", "u").is_err());
-        assert!(preload("1", "us", "d", "u", 0).is_err());
+        assert!(preload("1", "us", "d", "u", 0, false).is_err());
         assert!(auth().is_none() && clock().is_none());
         assert!(!seek(1));
     }
@@ -1053,6 +1256,6 @@ mod fake_engine_tests {
     fn an_answer_without_a_session_id_is_an_error() {
         let _e = fake::install(|_, p, _| (p == "/api/v1/playback").then(|| (200, "{}".to_owned())).or(Some((200, "{}".into()))));
         assert!(start("1", "us", "d", "u").is_err());
-        assert!(preload("1", "us", "d", "u", 0).is_err());
+        assert!(preload("1", "us", "d", "u", 0, false).is_err());
     }
 }

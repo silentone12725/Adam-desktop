@@ -26,8 +26,6 @@ Rust one passes the same tests and the lossless path is verified).
 | `streams` | `utils/aacstream` (including the Widevine cdm) |
 | `drm-sys` | FFI to `drm/libdrm_client` |
 | `drm` | `core/drm` |
-| `vlc-sys` | FFI to libvlc |
-| `vlc` | `core/vlc` |
 | `playback` | `core/playback` |
 | `prefetch` | `core/prefetch` |
 | `export` | `core/export` |
@@ -49,7 +47,7 @@ cargo run -p adam-server -- --api 20030
 
 ## Rules
 
-- No `unsafe` outside the `*-sys` crates (`drm-sys`, `vlc-sys`); the workspace lint is `forbid`.
+- No `unsafe` outside the `*-sys` crates (`drm-sys`); the workspace lint is `forbid`.
 - ALAC/lossless behaviour must be byte-identical to the Go engine.
 - Dependencies are added only when code uses them. Do not copy code from other Rust projects.
 - `engine-rs/target/` is never committed.
@@ -59,5 +57,5 @@ cargo run -p adam-server -- --api 20030
 The media pipeline is blocking: sources and stages use `std::io::Read`/`Write` on OS threads joined by
 in-memory pipes (`adam_core::pipe`), the way the Go engine uses goroutines and `io.Pipe`. Cancellation,
 deadlines and context values travel in `adam_core::context::Context`. Only the HTTP server layer is
-async; it hands work to these threads. This keeps libvlc and FairPlay FFI calls (which block) simple and
+async; it hands work to these threads. This keeps FairPlay FFI calls (which block) simple and
 lets the Rust code follow the Go code line by line.

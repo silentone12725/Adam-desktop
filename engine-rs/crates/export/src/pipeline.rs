@@ -16,6 +16,7 @@ use adam_playback::{Class, OpenRequest, with_class};
 use anyhow::{Error, Result, anyhow};
 
 use crate::ffmpeg::*;
+use crate::flac::alac_to_flac;
 use crate::fs::{ensure_dir, go_clean, move_no_clobber, overwrite_path};
 use crate::job::*;
 use crate::manager::{Manager, ProgressWriter, WorkItem};
@@ -289,6 +290,9 @@ impl Manager {
             isrc: ra.isrc.clone(),
             song_id: req.asset_id.clone(),
             url_artist: slugify(&ra.artist_name),
+            record_label: ra.record_label.clone(),
+            copyright: ra.copyright.clone(),
+            upc: ra.upc.clone(),
             codec: codec.to_owned(),
             ext: ext.to_owned(),
         };
@@ -996,7 +1000,7 @@ impl Manager {
 
         // ── format conversion (optional) ──
         if opts.convert_to_flac && req.capabilities.lossless && !req.capabilities.video {
-            (tmp_path, final_path) = self.convert_flac(ctx, req, meta, &tmp_path, &final_path);
+            (tmp_path, final_path) = self.convert_flac(ctx, req, meta, &lrc, &tmp_path, &final_path);
         }
 
         // ── move the temp file into place ──
@@ -1073,101 +1077,38 @@ impl Manager {
         }
     }
 
-    /// `convertFLAC`: converts the ALAC fMP4 at `tmp_path` to FLAC and returns the updated temp and final paths. VLC
-    /// decodes and FFmpeg tags when VLC is there; otherwise FFmpeg does both.
+    /// Converts the ALAC download at `tmp_path` to FLAC (decoded and encoded here: no FFmpeg, no VLC) and returns the
+    /// temp and final paths to move into place. A conversion that fails keeps the m4a.
     pub(crate) fn convert_flac(
         &self,
         ctx: &Context,
         req: &ExportRequest,
         meta: &TrackMeta,
+        lyrics: &str,
         tmp_path: &str,
         final_path: &str,
     ) -> (String, String) {
-        let (mut tmp_path, mut final_path) = (tmp_path.to_owned(), final_path.to_owned());
         let flac_tmp = format!("{tmp_path}.flac");
-        let ff = or_default(&req.options.ffmpeg_path, "ffmpeg");
-        let asset = &req.asset_id;
-        let rm = |p: &str| {
-            let _ = fs::remove_file(p);
-        };
-        let mut converted = false;
-        let env_path = std::env::var_os("PATH");
-        let search = self.vlc_search_path.as_deref().or(env_path.as_deref());
-        if let Some(vlc) = find_vlc_in(&req.options.vlc_path, search) {
-            let raw = format!("{flac_tmp}.raw.flac");
-            match run_vlc_to_flac(ctx, &vlc, &tmp_path, &raw) {
-                Err(e) => {
-                    eprintln!("export {asset}: vlc transcode failed: {e} — trying ffmpeg");
-                    rm(&raw);
+        let opts = &req.options;
+        let art = (opts.embed_artwork && !meta.artwork_url.is_empty())
+            .then(|| download_artwork_bytes(self.artwork.as_ref(), ctx, &meta.artwork_url, opts.artwork_size).ok())
+            .flatten()
+            .map(|(bytes, _)| bytes);
+        let lyrics = if opts.embed_lyrics { lyrics } else { "" };
+        match alac_to_flac(ctx, Path::new(tmp_path), Path::new(&flac_tmp), meta, lyrics, art.as_deref()) {
+            Ok(()) => {
+                if !opts.keep_original {
+                    let _ = fs::remove_file(tmp_path);
                 }
-                Ok(()) => {
-                    let art = self.download_artwork_to_temp(ctx, req, meta, &raw);
-                    match tag_flac(ctx, ff, &raw, &art, &flac_tmp, meta) {
-                        Err(e) => {
-                            eprintln!("export {asset}: flac tag failed: {e} — retrying without art");
-                            rm(&flac_tmp);
-                            match tag_flac(ctx, ff, &raw, "", &flac_tmp, meta) {
-                                Err(e2) => {
-                                    eprintln!("export {asset}: flac tag failed (no art): {e2} — keeping raw");
-                                    if fs::rename(&raw, &flac_tmp).is_err() {
-                                        rm(&raw);
-                                    }
-                                }
-                                Ok(()) => rm(&raw),
-                            }
-                        }
-                        Ok(()) => rm(&raw),
-                    }
-                    if !art.is_empty() {
-                        rm(&art);
-                    }
-                    if !req.options.keep_original {
-                        rm(&tmp_path);
-                    }
-                    tmp_path = flac_tmp.clone();
-                    converted = true;
-                }
+                (flac_tmp, final_path.to_owned())
+            }
+            Err(e) => {
+                eprintln!("export {}: flac conversion failed: {e} — keeping .m4a", req.asset_id);
+                let _ = fs::remove_file(&flac_tmp);
+                let kept = format!("{}.m4a", final_path.strip_suffix(".flac").unwrap_or(final_path));
+                (tmp_path.to_owned(), kept)
             }
         }
-        if !converted {
-            match run_ffmpeg(ctx, ff, &tmp_path, "", &flac_tmp, meta) {
-                Err(e) => {
-                    eprintln!("export {asset}: flac conversion failed: {e} — keeping .m4a");
-                    rm(&flac_tmp); // ffmpeg -y may have left a partial file
-                    final_path = format!("{}.m4a", final_path.strip_suffix(".flac").unwrap_or(&final_path));
-                }
-                Ok(()) => {
-                    if !req.options.keep_original {
-                        rm(&tmp_path);
-                    }
-                    tmp_path = flac_tmp;
-                }
-            }
-        }
-        (tmp_path, final_path)
-    }
-
-    /// `downloadArtworkToTemp`: the artwork in a temp file next to `raw_flac`; empty when skipped or failed.
-    pub(crate) fn download_artwork_to_temp(
-        &self,
-        ctx: &Context,
-        req: &ExportRequest,
-        meta: &TrackMeta,
-        raw_flac: &str,
-    ) -> String {
-        if !req.options.embed_artwork || meta.artwork_url.is_empty() {
-            return String::new();
-        }
-        let art_tmp = format!("{raw_flac}.art.jpg");
-        let Ok((bytes, _)) =
-            download_artwork_bytes(self.artwork.as_ref(), ctx, &meta.artwork_url, req.options.artwork_size)
-        else {
-            return String::new();
-        };
-        if fs::write(&art_tmp, bytes).is_err() {
-            return String::new();
-        }
-        art_tmp
     }
 }
 

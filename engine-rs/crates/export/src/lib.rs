@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod ffmpeg;
+mod flac;
 pub mod fs;
 pub mod job;
 pub mod manager;

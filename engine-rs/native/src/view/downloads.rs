@@ -39,9 +39,6 @@ pub struct Dl {
     /// The text field being edited in Settings: which row and the text.
     edit: Option<(&'static str, String)>,
     focus: FocusHandle,
-    /// What the engine says of the FFmpeg path in use: path, usable, text.
-    ffmpeg: Option<(String, bool, String)>,
-    probing: bool,
 }
 
 impl Dl {
@@ -60,8 +57,6 @@ impl Dl {
             polling: false,
             edit: None,
             focus: cx.focus_handle(),
-            ffmpeg: None,
-            probing: false,
         }
     }
 
@@ -276,6 +271,21 @@ fn request_for(t: &Track, s: &Settings, c: &dl::Creds, ready: bool, global: bool
     dl::request_body(t, s, c, ready, global)
 }
 
+/// Why the typed cover size cannot be used, if it cannot.
+fn art_problem(w: &str, h: &str) -> Option<String> {
+    let ok = |s: &str| s.parse::<i64>().ok().filter(|v| dl::ART_RANGE.contains(v));
+    match (ok(w), ok(h)) {
+        (Some(a), Some(b)) if a == b => None,
+        (Some(_), Some(_)) => Some(crate::i18n::tr("Artwork is square: width and height must match")),
+        _ => Some(crate::i18n::tr("Enter a size from 100 to 10000")),
+    }
+}
+
+/// The Quality dropdown's choices: the saved value and its name.
+pub(super) fn quality_choices() -> Vec<(String, String)> {
+    dl::QUALITIES.iter().map(|(v, l)| ((*v).to_owned(), crate::i18n::tr(l))).collect()
+}
+
 impl App {
     /// The entry point of every download button and menu row.
     pub(super) fn download_item(&mut self, item: &Item, cx: &mut Context<Self>) {
@@ -382,7 +392,7 @@ impl App {
             }
         }
         for n in next {
-            let (dir, ff) = (s.dir.clone(), dl::ffmpeg_exe(&s.ffmpeg_path));
+            let (dir, ff) = (s.dir.clone(), dl::ffmpeg_exe());
             std::thread::spawn(move || match n {
                 Next::WriteM3u8 { name, entries } => match dl::write_m3u8(&dir, &name, &entries) {
                     Ok(f) => log::info!("playlist file {}", f.display()),
@@ -429,25 +439,6 @@ impl App {
             }
         });
         cx.notify();
-    }
-
-    /// Looks at the FFmpeg path in use (its answer shows under the FFmpeg path row).
-    pub(super) fn dl_probe(&mut self, cx: &mut Context<Self>) {
-        if self.dl.probing {
-            return;
-        }
-        self.dl.probing = true;
-        let path = Settings::load().ffmpeg_path;
-        cx.spawn(async move |this, cx| {
-            let p = path.clone();
-            let (ok, text) = cx.background_executor().spawn(async move { dl::probe_ffmpeg(&p) }).await;
-            let _ = this.update(cx, |app, cx| {
-                app.dl.probing = false;
-                app.dl.ffmpeg = Some((path, ok, text));
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     // ───────────────────────────── the button and the panel ─────────────────────────────
@@ -808,37 +799,23 @@ impl App {
         let tr = |t: &str| crate::i18n::tr(t);
         match id {
             "dl-playlist" => (
-                left("Playlist metadata", Some(tr("Writes a .m3u8 file for a downloaded playlist"))),
-                self.dl_stepper(id, key, tr(if s.playlist_m3u8 { "M3U8" } else { "None" }), cx),
-            ),
-            "dl-track" => (
-                left("Track filename", Some(dl::preview(&s))),
-                self.dl_stepper(id, key, dl::preset_label(&dl::TRACK_PRESETS, &s.track_tpl).to_owned(), cx),
-            ),
-            "dl-album" => (
-                left("Album folder", None),
-                self.dl_stepper(id, key, dl::preset_label(&dl::ALBUM_PRESETS, &s.album_tpl).to_owned(), cx),
+                left("Playlist metadata", Some(tr("Save an .m3u8 playlist file with downloaded playlists"))),
+                self.dl_toggle(id, key, s.playlist_m3u8, cx),
             ),
             "dl-quality" => (
-                left("Quality", Some(tr("Lossless needs a signed-in account"))),
-                self.dl_stepper(id, key, dl::preset_label(&dl::QUALITIES, &s.quality).to_owned(), cx),
+                left("Quality", Some(tr("Sign in to download in lossless"))),
+                {
+                    let (choices, current) = self.drop_choices("dd-dlquality");
+                    self.drop_button("dd-dlquality", &choices, &current, cx)
+                },
             ),
             "dl-ffmpeg" => (
-                left("Convert with FFmpeg", Some(tr("Converts downloaded files to FLAC with FFmpeg"))),
+                left("Convert to FLAC", Some(tr("Save lossless downloads as FLAC files"))),
                 self.dl_toggle(id, key, s.convert, cx),
             ),
-            "dl-ffmpeg-path" => {
-                let status = match &self.dl.ffmpeg {
-                    Some((p, ok, t)) if *p == s.ffmpeg_path => {
-                        if *ok { t.clone() } else { format!("\u{26a0} {t}") }
-                    }
-                    _ => tr("Checking\u{2026}"),
-                };
-                (left("FFmpeg path", Some(status)), self.dl_field("dl-ffmpeg-path", key, &s.ffmpeg_path, "System PATH", cx))
-            }
-            "dl-embed-art" => (left("Embed artwork", None), self.dl_toggle(id, key, s.embed_art, cx)),
+            "dl-embed-art" => (left("Embed artwork", Some(tr("Store the cover art inside each file"))), self.dl_toggle(id, key, s.embed_art, cx)),
             "dl-motion" => (
-                left("Download animated artwork", Some(tr("Save the motion cover as a video file"))),
+                left("Download animated artwork", Some(tr("Also save animated cover art as a video beside the song"))),
                 self.dl_toggle(id, key, s.motion_art, cx),
             ),
             "dl-mv" => (
@@ -851,24 +828,31 @@ impl App {
                 ),
             ),
             "dl-art-size" => (
-                left("Artwork size", None),
-                self.dl_stepper(id, key, format!("{0} \u{d7} {0}", s.art_size), cx),
+                left("Artwork size", Some(tr("Size of the saved cover art, in pixels"))),
+                self.art_size_inputs(key, s.art_size, cx),
             ),
-            "dl-lyrics" => (left("Embed lyrics", None), self.dl_toggle(id, key, s.embed_lyrics, cx)),
+            "dl-lyrics" => (left("Embed lyrics", Some(tr("Store lyrics inside each file"))), self.dl_toggle(id, key, s.embed_lyrics, cx)),
             "dl-timed" => (
-                left("Timed lyrics (SYLT)", Some(tr("Word-timed lyrics, and a .lrc file beside the song"))),
+                left("Timed lyrics (SYLT)", Some(tr("Embed word-by-word lyrics and save a matching .lrc file"))),
                 self.dl_toggle(id, key, s.timed_lyrics, cx),
             ),
-            "dl-retry" => (left("Retry on fail", None), self.dl_toggle(id, key, s.retry, cx)),
+            "dl-retry" => (left("Retry on fail", Some(tr("Try again automatically if a download fails"))), self.dl_toggle(id, key, s.retry, cx)),
             "dl-retry-after" => (
-                left("Retry after", None),
+                left("Retry after", Some(tr("Delay before a failed download is retried"))),
                 self.dl_stepper(id, key, format!("{} s", s.retry_secs), cx),
             ),
             _ => {
                 let shown = s.dir.to_string_lossy().into_owned();
+                let browse = self.browse_button("dl-browse", key, "dl-dir", cx);
                 (
-                    left("Download folder", Some(tr("Inside your home folder"))),
-                    self.dl_field("dl-dir", key, &shown, "", cx),
+                    left("Download folder", Some(tr("Choose a folder within your home folder"))),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(self.dl_field("dl-dir", key, &shown, "", cx))
+                        .child(browse)
+                        .into_any_element(),
                 )
             }
         }
@@ -884,7 +868,7 @@ impl App {
             .p(px(2.))
             .flex()
             .items_center()
-            .bg(if on { rgb(0xfc3c44).into() } else { rgba(0xffffff33) })
+            .bg(if on { rgb(0xfc3c44).into() } else { crate::theme::ink(0.2) })
             .cursor_pointer()
             .child(div().size(px(18.)).rounded_full().bg(rgb(0xffffff)).ml(px(if on { 16. } else { 0. })))
             .on_click(cx.listener(move |app, _, _, cx| app.dl_flip(id, cx)))
@@ -924,8 +908,8 @@ impl App {
             .into_any_element()
     }
 
-    /// A one-line text field (FFmpeg path, download folder): click to edit, Enter to keep, Esc to drop the edit.
-    fn dl_field(&self, which: &'static str, key: usize, value: &str, empty: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// A one-line text field (the download folder): click to edit, Enter to keep, Esc to drop the edit.
+    fn dl_field(&self, which: &'static str, _key: usize, value: &str, empty: &str, cx: &mut Context<Self>) -> AnyElement {
         let editing = self.dl.edit.as_ref().filter(|(w, _)| *w == which).map(|(_, t)| t.clone());
         let shown = match &editing {
             Some(t) => format!("{t}\u{2502}"),
@@ -934,10 +918,10 @@ impl App {
         };
         let current = value.to_owned();
         div()
-            .id(("dl-field", key))
+            .id(which)
             .debug_selector(move || format!("dl-field-{which}"))
             .track_focus(&self.dl.focus)
-            .w(px(260.))
+            .w(px(if which.starts_with("dl-art") { 64. } else { 260. }))
             .h(px(26.))
             .px(px(8.))
             .flex()
@@ -965,7 +949,6 @@ impl App {
                 match k.key.as_str() {
                     "enter" => {
                         app.dl.edit = None;
-                        app.dl_probe(cx);
                         cx.notify();
                         return;
                     }
@@ -984,7 +967,9 @@ impl App {
                         }
                     }
                     _ if !k.modifiers.control && !k.modifiers.platform => {
-                        if let Some(c) = &k.key_char {
+                        // The size boxes take digits only, and no more than the range needs.
+                        let digits = which.starts_with("dl-art");
+                        if let Some(c) = k.key_char.as_ref().filter(|c| !digits || (text.len() < 5 && c.bytes().all(|b| b.is_ascii_digit()))) {
                             text.push_str(c);
                         }
                     }
@@ -997,11 +982,81 @@ impl App {
             .into_any_element()
     }
 
+    /// Width × height of the cover. Apple's covers are square, so the size is taken only once the two agree.
+    fn art_size_inputs(&self, key: usize, size: i64, cx: &mut Context<Self>) -> AnyElement {
+        let typed = |k: &str| crate::prefs::get_str(k).unwrap_or_else(|| size.to_string());
+        let (w, h) = (typed("dl-art-w"), typed("dl-art-h"));
+        let problem = art_problem(&w, &h);
+        div()
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .child(self.dl_field("dl-art-w", key, &w, "", cx))
+                    .child(div().text_color(white(0.5)).child("\u{d7}"))
+                    .child(self.dl_field("dl-art-h", key, &h, "", cx)),
+            )
+            .children(problem.map(|p| {
+                div().debug_selector(|| "dl-art-problem".into()).text_size(px(11.)).text_color(rgb(0xff6b6b)).child(p)
+            }))
+            .into_any_element()
+    }
+
+    fn browse_button(&self, name: &'static str, key: usize, which: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id((name, key))
+            .debug_selector(move || name.into())
+            .size(px(26.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .bg(white(0.14))
+            .cursor_pointer()
+            .hover(|s| s.bg(white(0.22)))
+            .child(svg().path("icons/folder.svg").size(px(15.)).flex_none().text_color(white(0.8)))
+            .on_click(cx.listener(move |app, _, _, cx| app.dl_browse(which, cx)))
+            .into_any_element()
+    }
+
+    /// Picks the download folder with the system's chooser.
+    fn dl_browse(&mut self, which: &'static str, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.first().cloned() else { return };
+            let _ = this.update(cx, |app, cx| {
+                let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+                let allowed = home.is_some_and(|h| path.starts_with(h));
+                if allowed {
+                    app.dl.edit = None;
+                    app.dl_save_text(which, &path.to_string_lossy());
+                    cx.notify();
+                } else {
+                    app.show_toast(crate::i18n::tr("Choose a folder inside your home folder"), cx);
+                }
+            });
+        })
+        .detach();
+    }
+
     fn dl_save_text(&mut self, which: &str, text: &str) {
-        let (pref, v) = match which {
-            "dl-ffmpeg-path" => ("ffmpeg-path", text.trim().to_owned()),
-            _ => ("download-dir", text.trim().to_owned()),
-        };
+        if let "dl-art-w" | "dl-art-h" = which {
+            crate::prefs::set(which, json!(text));
+            let typed = |k: &str| crate::prefs::get_str(k).unwrap_or_else(|| Settings::load().art_size.to_string());
+            let (w, h) = (typed("dl-art-w"), typed("dl-art-h"));
+            if art_problem(&w, &h).is_none() {
+                crate::prefs::set("dl-artwork-size", json!(w));
+            }
+            return;
+        }
+        let (pref, v) = ("download-dir", text.trim().to_owned());
         if v.is_empty() {
             crate::prefs::remove(pref);
         } else {
@@ -1010,6 +1065,12 @@ impl App {
     }
 
     pub(super) fn dl_flip(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if id == "dl-playlist" {
+            let on = Settings::load().playlist_m3u8;
+            crate::prefs::set("dl-playlist-meta", json!(if on { "none" } else { "m3u8" }));
+            cx.notify();
+            return;
+        }
         let (pref, default) = match id {
             "dl-ffmpeg" => ("dl-ffmpeg-enabled", false),
             "dl-embed-art" => ("dl-embed-art", true),
@@ -1019,9 +1080,6 @@ impl App {
             _ => ("retry-on-fail", true),
         };
         crate::prefs::set(pref, json!(!crate::prefs::get_bool(pref, default)));
-        if id == "dl-ffmpeg" {
-            self.dl_probe(cx);
-        }
         cx.notify();
     }
 
@@ -1033,29 +1091,9 @@ impl App {
             vals[dl::step_index(vals.len(), i, up)].clone()
         };
         match id {
-            "dl-playlist" => {
-                let v = pick(vec!["m3u8".into(), "none".into()], if s.playlist_m3u8 { "m3u8" } else { "none" });
-                crate::prefs::set("dl-playlist-meta", json!(v));
-            }
-            "dl-track" => {
-                let v = pick(dl::TRACK_PRESETS.iter().map(|(t, _)| (*t).to_owned()).collect(), &s.track_tpl);
-                crate::prefs::set("dl-filename-track", json!(v));
-            }
-            "dl-album" => {
-                let v = pick(dl::ALBUM_PRESETS.iter().map(|(t, _)| (*t).to_owned()).collect(), &s.album_tpl);
-                crate::prefs::set("dl-dirname-album", json!(v));
-            }
-            "dl-quality" => {
-                let v = pick(dl::QUALITIES.iter().map(|(t, _)| (*t).to_owned()).collect(), &s.quality);
-                crate::prefs::set("dl-quality", json!(v));
-            }
             "dl-mv" => {
                 let v = pick(dl::MV_RES.iter().map(|(t, ..)| (*t).to_owned()).collect(), &s.mv_res);
                 crate::prefs::set("dl-mv-quality", json!(v));
-            }
-            "dl-art-size" => {
-                let v = pick(dl::ART_SIZES.iter().map(|n| n.to_string()).collect(), &s.art_size.to_string());
-                crate::prefs::set("dl-artwork-size", json!(v));
             }
             _ => {
                 let v = pick(dl::RETRY_SECS.iter().map(|n| n.to_string()).collect(), &s.retry_secs.to_string());
@@ -1195,11 +1233,8 @@ mod net_tests {
             a.dl_retry(id.clone(), cx);
             a.dl_cancel(id, cx);
             a.dl_retry("nope".into(), cx);
-            a.dl_probe(cx);
-            a.dl_probe(cx);
         });
         cx.run_until_parked();
-        app.read_with(cx, |a, _| assert!(a.dl.ffmpeg.as_ref().is_some_and(|f| f.1), "FFmpeg was found"));
         app.update_in(cx, |a, _, cx| a.dl_clear_done(cx));
         cx.run_until_parked();
         app.read_with(cx, |a, _| assert!(a.dl.jobs.iter().all(|j| !j.phase.is_terminal())));
@@ -1222,10 +1257,10 @@ mod net_tests {
                 cx.notify();
             });
             cx.run_until_parked();
-            for which in ["dl-field-dl-dir", "dl-field-dl-ffmpeg-path"] {
+            for which in ["dl-field-dl-dir"] {
                 let Some(b) = cx.debug_bounds(which) else { continue };
                 let _ = b;
-                let name: &'static str = if which.ends_with("dir") { "dl-dir" } else { "dl-ffmpeg-path" };
+                let name: &'static str = "dl-dir";
                 app.update_in(cx, |a, window, cx| {
                     a.dl.edit = Some((name, String::new()));
                     window.focus(&a.dl.focus, cx);
@@ -1257,12 +1292,19 @@ mod net_tests {
         let _l = crate::prefs::test_lock();
         let _e = export_engine(Arc::new(std::sync::Mutex::new(Vec::new())));
         let (app, cx) = open(cx);
-        for id in ["dl-playlist", "dl-track", "dl-album", "dl-quality", "dl-mv", "dl-art-size", "dl-retry-after"] {
+        for folder in [false, true] {
+            app.update_in(cx, |a, _, cx| {
+                a.edit_name(folder, |n| n.add("genre"), cx);
+                a.edit_name(folder, |n| n.tap(0, !folder), cx);
+                a.edit_name(folder, |n| n.next_separator(1, folder), cx);
+            });
+        }
+        for id in ["dl-mv", "dl-retry-after"] {
             for up in [true, false, true] {
                 app.update_in(cx, |a, _, cx| a.dl_step(id, up, cx));
             }
         }
-        for id in ["dl-ffmpeg", "dl-embed-art", "dl-motion", "dl-lyrics", "dl-timed", "dl-retry"] {
+        for id in ["dl-playlist", "dl-ffmpeg", "dl-embed-art", "dl-motion", "dl-lyrics", "dl-timed", "dl-retry"] {
             app.update_in(cx, |a, _, cx| {
                 a.dl_flip(id, cx);
                 a.dl_flip(id, cx);
@@ -1270,12 +1312,11 @@ mod net_tests {
         }
         cx.run_until_parked();
         // Every row draws, with the editing state of both text fields.
-        let ids = ["dl-playlist", "dl-track", "dl-album", "dl-quality", "dl-ffmpeg", "dl-ffmpeg-path", "dl-embed-art", "dl-motion", "dl-mv", "dl-art-size", "dl-lyrics", "dl-timed", "dl-retry", "dl-retry-after", "dl-dir"];
-        for edit in [None, Some(("dl-ffmpeg-path", "/usr/bin/ff".to_owned())), Some(("dl-dir", "~/Music".to_owned()))] {
+        let ids = ["dl-playlist", "dl-quality", "dl-ffmpeg", "dl-embed-art", "dl-motion", "dl-mv", "dl-art-size", "dl-lyrics", "dl-timed", "dl-retry", "dl-retry-after", "dl-dir"];
+        for edit in [None, Some(("dl-dir", "~/Music".to_owned()))] {
             for tab in 0..super::super::settings::TABS.len() {
                 app.update_in(cx, |a, _, cx| {
                     a.dl.edit = edit.clone();
-                    a.dl.ffmpeg = Some(("".into(), tab % 2 == 0, "7.0".into()));
                     a.settings = Some(tab);
                     cx.notify();
                 });
@@ -1289,12 +1330,17 @@ mod net_tests {
             let _ = window;
         });
         app.update_in(cx, |a, _, _| {
-            a.dl_save_text("dl-ffmpeg-path", " /bin/ffmpeg ");
             a.dl_save_text("dl-dir", "");
         });
-        assert_eq!(crate::prefs::get_str("ffmpeg-path").as_deref(), Some("/bin/ffmpeg"));
         assert!(crate::prefs::get_str("download-dir").is_none());
-        crate::prefs::remove("ffmpeg-path");
     }
 
+
+#[test]
+fn a_cover_size_is_square_and_in_range() {
+    assert!(art_problem("1200", "1200").is_none());
+    assert!(art_problem("1200", "900").is_some());
+    assert!(art_problem("50", "50").is_some());
+    assert!(art_problem("", "1200").is_some());
+}
 }

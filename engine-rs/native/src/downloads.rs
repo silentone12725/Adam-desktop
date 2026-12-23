@@ -39,8 +39,8 @@ pub const MV_RES: [(&str, &str, i32); 5] = [
     ("720p", "720p", 720),
     ("480p", "480p", 480),
 ];
-/// Cover sizes in pixels.
-pub const ART_SIZES: [i64; 3] = [600, 1200, 3000];
+/// The cover sizes (square, in pixels) a download may ask for.
+pub const ART_RANGE: std::ops::RangeInclusive<i64> = 100..=10_000;
 /// Seconds before a failed download is tried again.
 pub const RETRY_SECS: [i64; 4] = [15, 30, 60, 300];
 /// A download that fails again and again stops after this many automatic tries.
@@ -55,7 +55,6 @@ pub struct Settings {
     pub track_tpl: String,
     pub album_tpl: String,
     pub convert: bool,
-    pub ffmpeg_path: String,
     pub embed_art: bool,
     pub art_size: i64,
     pub motion_art: bool,
@@ -92,10 +91,9 @@ impl Settings {
             track_tpl: crate::prefs::get_str("dl-filename-track").unwrap_or_else(|| TRACK_PRESETS[0].0.into()),
             album_tpl: crate::prefs::get_str("dl-dirname-album").unwrap_or_else(|| ALBUM_PRESETS[0].0.into()),
             convert: crate::prefs::get_bool("dl-ffmpeg-enabled", false),
-            ffmpeg_path: crate::prefs::get_str("ffmpeg-path").unwrap_or_default(),
             embed_art: crate::prefs::get_bool("dl-embed-art", true),
             art_size: Some(pref_int("dl-artwork-size", 1200))
-                .filter(|s| ART_SIZES.contains(s))
+                .filter(|s| ART_RANGE.contains(s))
                 .unwrap_or(1200),
             motion_art: crate::prefs::get_bool("dl-motion-art", false),
             mv_res: crate::prefs::get_str("dl-mv-quality")
@@ -128,33 +126,16 @@ impl Settings {
 
     /// The path template under the download folder: album folder, then track file.
     pub fn template(&self) -> String {
+        if self.album_tpl.is_empty() {
+            return self.track_tpl.clone();
+        }
         format!("{}/{}", self.album_tpl, self.track_tpl)
     }
-}
-
-/// The track template's label for a saved template (a template that is not a preset is shown as itself).
-pub fn preset_label<'a>(presets: &'a [(&'a str, &'a str)], tpl: &'a str) -> &'a str {
-    presets.iter().find(|(t, _)| *t == tpl).map_or(tpl, |(_, l)| l)
 }
 
 /// Where the preset after (or before) `current` is, wrapping nowhere: the last one stays last.
 pub fn step_index(len: usize, current: usize, up: bool) -> usize {
     if up { (current + 1).min(len - 1) } else { current.saturating_sub(1) }
-}
-
-/// A sample path for the Settings preview, from a made-up track.
-pub fn preview(s: &Settings) -> String {
-    let fill = |t: &str| {
-        t.replace("{album_artist}", "Artist")
-            .replace("{artist}", "Artist")
-            .replace("{album}", "Album")
-            .replace("{title}", "Title")
-            .replace("{year}", "2024")
-            .replace("{track_number:02d}", "01")
-            .replace("{track_number}", "1")
-    };
-    let ext = if s.convert { "flac" } else { "m4a" };
-    format!("{}/{}.{ext}", fill(&s.album_tpl), fill(&s.track_tpl))
 }
 
 // ───────────────────────────── jobs ─────────────────────────────
@@ -332,7 +313,6 @@ pub fn request_body(t: &Track, s: &Settings, c: &Creds, lossless_ready: bool, gl
             "saveLrcSidecar": s.embed_lyrics && sidecar,
             "overwritePolicy": "skip",
             "convertToFlac": s.convert,
-            "ffmpegPath": s.ffmpeg_path,
             "keepOriginal": false,
             "explicitChoice": "[E]",
             "cleanChoice": "",
@@ -370,41 +350,6 @@ pub fn retry(id: &str) -> Result<Job> {
     let text = call("POST", &format!("/api/v1/export/{id}/retry"), Some(&json!({})))?;
     let v: Value = serde_json::from_str(&text)?;
     Job::from_json(&v).ok_or_else(|| anyhow!("the engine did not return a job"))
-}
-
-/// What the engine finds of FFmpeg (the path may be empty for the system one): `(usable, text)`.
-pub fn probe_ffmpeg(path: &str) -> (bool, String) {
-    let q: String = path
-        .bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'/' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect();
-    let Ok(text) = call("GET", &format!("/api/v1/tools?ffmpegPath={q}"), None) else {
-        return (false, "Engine not running".into());
-    };
-    let v: Value = serde_json::from_str(&text).unwrap_or_default();
-    ffmpeg_status(&v["ffmpeg"])
-}
-
-/// The words for the engine's FFmpeg report (`available`, `version`, `error`, `encoders`).
-pub fn ffmpeg_status(f: &Value) -> (bool, String) {
-    if f["available"].as_bool() != Some(true) {
-        let e = f["error"].as_str().unwrap_or("");
-        return (
-            false,
-            if e.is_empty() || e == "not found" { "Not found".into() } else { format!("Not working: {e}") },
-        );
-    }
-    let enc = &f["encoders"];
-    let can = enc.is_null() || enc["aac"].as_bool() == Some(true) || enc["flac"].as_bool() == Some(true);
-    let version = f["version"].as_str().filter(|v| !v.is_empty()).unwrap_or("Available");
-    if can {
-        (true, version.to_owned())
-    } else {
-        (false, "No AAC or FLAC encoder".into())
-    }
 }
 
 // ───────────────────────────── retry ─────────────────────────────
@@ -737,11 +682,8 @@ pub fn write_m3u8(folder: &Path, name: &str, entries: &[M3uEntry]) -> Result<Pat
     Ok(file)
 }
 
-/// The FFmpeg to run: the chosen path, `ADAM_FFMPEG`, else the system's.
-pub fn ffmpeg_exe(chosen: &str) -> String {
-    if !chosen.trim().is_empty() {
-        return chosen.trim().to_owned();
-    }
+/// The FFmpeg to run: `ADAM_FFMPEG`, else the system's.
+pub fn ffmpeg_exe() -> String {
     std::env::var("ADAM_FFMPEG").ok().filter(|p| !p.is_empty()).unwrap_or_else(|| "ffmpeg".into())
 }
 
@@ -848,18 +790,6 @@ mod tests {
         assert_eq!(step_index(3, 0, false), 0);
         assert_eq!(step_index(3, 0, true), 1);
         assert_eq!(step_index(3, 2, true), 2);
-        assert_eq!(preset_label(&TRACK_PRESETS, "{title}"), "Title only");
-        assert_eq!(preset_label(&TRACK_PRESETS, "{x}"), "{x}");
-    }
-
-    #[test]
-    fn the_preview_shows_a_sample_path() {
-        let mut s = Settings::load();
-        assert_eq!(preview(&s), "Artist/2024 - Album/01 - Title.m4a");
-        s.convert = true;
-        s.album_tpl = "{album}".into();
-        s.track_tpl = "{artist} - {title}".into();
-        assert_eq!(preview(&s), "Album/Artist - Title.flac");
     }
 
     #[test]
@@ -1196,19 +1126,6 @@ mod tests {
     }
 
     #[test]
-    fn ffmpeg_reports_are_put_in_words() {
-        let ok = json!({"available": true, "version": "ffmpeg 6.1", "encoders": {"aac": true, "flac": true}});
-        assert_eq!(ffmpeg_status(&ok), (true, "ffmpeg 6.1".into()));
-        let none = json!({"available": false, "error": "not found"});
-        assert_eq!(ffmpeg_status(&none), (false, "Not found".into()));
-        let broken = json!({"available": false, "error": "exec format error"});
-        assert!(ffmpeg_status(&broken).1.starts_with("Not working"));
-        let noenc = json!({"available": true, "version": "v", "encoders": {"aac": false, "flac": false}});
-        assert!(!ffmpeg_status(&noenc).0);
-        assert_eq!(ffmpeg_exe("  /opt/ff "), "/opt/ff");
-    }
-
-    #[test]
     fn only_a_fresh_file_in_the_download_folder_may_be_removed() {
         let p = write_tmp("fresh.m4a", b"x");
         assert!(may_remove(&p, p.parent().unwrap()));
@@ -1252,8 +1169,7 @@ mod motion_tests {
         assert!(may_remove(&out, &root));
         assert!(!may_remove(&out, &root.join("elsewhere")));
         assert!(!may_remove(&root.join("missing"), &root));
-        assert_eq!(ffmpeg_exe("  /bin/ff  "), "/bin/ff");
-        assert!(!ffmpeg_exe("").is_empty());
+        assert!(!ffmpeg_exe().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

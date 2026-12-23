@@ -48,16 +48,44 @@ pub fn parse_cards(text: &str) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// `ADAM_ALSA_DEVICE`, else the first card, else `hw:0,0`.
+/// `ADAM_ALSA_DEVICE`, else the first card with a playback device 0, else the first card, else `hw:0,0`.
 pub fn default_device() -> String {
     if let Ok(d) = std::env::var("ADAM_ALSA_DEVICE")
         && !d.is_empty()
     {
         return d;
     }
+    // A graphics card's HDMI outputs often come first and start at device 3: `hw:0,0` would not open.
+    std::fs::read_to_string("/proc/asound/pcm")
+        .ok()
+        .and_then(|t| first_playback_card(&t))
+        .or_else(|| list_cards().first().map(|(n, _)| *n))
+        .map_or_else(|| "hw:0,0".to_owned(), |n| format!("hw:{n},0"))
+}
+
+/// The lowest card in `/proc/asound/pcm` (`01-00: HDA Analog (*) :  : playback 1 : capture 1`) that plays on device 0.
+fn first_playback_card(pcm: &str) -> Option<u32> {
+    pcm.lines()
+        .filter_map(|l| {
+            let (id, rest) = l.split_once(':')?;
+            let (card, device) = id.trim().split_once('-')?;
+            (device.parse() == Ok(0u32) && rest.contains(": playback ")).then(|| card.parse().ok())?
+        })
+        .min()
+}
+
+/// The cards that have a playback device 0, the one a `hw:N,0` name opens.
+pub fn playback_cards() -> Vec<(u32, String)> {
+    let pcm = std::fs::read_to_string("/proc/asound/pcm").unwrap_or_default();
     list_cards()
-        .first()
-        .map_or_else(|| "hw:0,0".to_owned(), |(n, _)| format!("hw:{n},0"))
+        .into_iter()
+        .filter(|(n, _)| plays_on_device_0(&pcm, *n))
+        .collect()
+}
+
+fn plays_on_device_0(pcm: &str, card: u32) -> bool {
+    let id = format!("{card:02}-00:");
+    pcm.lines().any(|l| l.starts_with(&id) && l.contains(": playback "))
 }
 
 /// The card number a `hw:` name points at: `hw:2,0` directly, `hw:CARD=DAC,DEV=0` through the card list. `None` for any name
@@ -130,11 +158,16 @@ impl AlsaSink {
     /// A sink on the system's shared output (`ADAM_ALSA_SHARED_DEVICE`, else `default`, which is PipeWire or PulseAudio on a
     /// desktop): it mixes with other programs and may resample. For lossy audio, where bit-perfect output has no meaning.
     pub fn system_shared() -> Result<AlsaSink, String> {
-        let lib = LibAsound::load()?;
         let device = std::env::var("ADAM_ALSA_SHARED_DEVICE")
             .ok()
             .filter(|d| !d.is_empty())
             .unwrap_or_else(|| "default".to_owned());
+        Self::shared_on(device)
+    }
+
+    /// A shared sink on one named output of the system's mixer (`pipewire:NODE="…"`).
+    pub fn shared_on(device: String) -> Result<AlsaSink, String> {
+        let lib = LibAsound::load()?;
         let mut s = AlsaSink::with_parts(
             AlsaConfig { device: Some(device) },
             Box::new(AlsaOpener::new(lib)),
@@ -159,6 +192,13 @@ impl AlsaSink {
         let mut s = Self::system(cfg, release_pipewire)?;
         s.lossy_fallback = Some(shared.device.clone());
         Ok(s)
+    }
+
+    /// Lets an exclusive sink play on the shared output when the card cannot take a stream (busy, or a rate or layout it
+    /// refuses). What was negotiated says which of the two is playing.
+    pub fn or_shared(mut self) -> Result<AlsaSink, String> {
+        self.lossy_fallback = Some(Self::system_shared()?.device.clone());
+        Ok(self)
     }
 
     /// Gives back anything PipeWire was asked to release: the engine calls this on the way out (and `close` does too).
@@ -378,6 +418,16 @@ mod tests {
     use adam_sink::Container;
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn the_default_card_is_the_first_that_plays_on_device_0() {
+        let pcm = "00-03: HDMI 0 : HDMI 0 : playback 1\n\
+                   01-00: HDA Analog (*) :  : playback 1 : capture 1\n\
+                   01-31: Deep Buffer (*) :  : playback 1\n";
+        assert_eq!(first_playback_card(pcm), Some(1));
+        assert!(plays_on_device_0(pcm, 1) && !plays_on_device_0(pcm, 0));
+        assert_eq!(first_playback_card("00-00: Mic :  : capture 1\n"), None);
+    }
 
     type Log = Arc<Mutex<Vec<String>>>;
 

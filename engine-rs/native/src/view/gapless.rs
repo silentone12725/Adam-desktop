@@ -23,20 +23,29 @@ pub(super) struct Gapless {
 
 /// The crossfade the user asked for, in ms, between `cur` and `next` (0: none, play them gaplessly).
 pub(super) fn fade_ms(cur: &Item, next: &Item, station: bool) -> u32 {
-    if !crate::prefs::get_bool("crossfade", false) {
+    let mode = super::audio_settings::xf_mode();
+    if mode == "off" {
         return 0;
     }
     // Crossfade autoplay & stations: off, a station's songs run into each other.
-    if station && !crate::prefs::get_bool("xf_stations", false) {
+    if station && !crate::prefs::get_bool("xf_stations", true) {
         return 0;
     }
     // Keep albums gapless: the tracks of one album are not faded into each other.
-    let same_album = !station && cur.album.is_some() && cur.album == next.album;
+    // Only the track that follows on the same album and disc, as on Android (`areSequentialItems`).
+    let same_album = !station
+        && cur.album.is_some()
+        && cur.album == next.album
+        && matches!((cur.track, next.track), (Some((d, t)), Some((e, u))) if d == e && u == t + 1);
     if same_album && crate::prefs::get_bool("gapless", true) {
         return 0;
     }
-    let secs = crate::prefs::get_i64("crossfade_s", 6).clamp(1, 12);
-    (secs * 1000) as u32
+    // The automatic modes start from a length of their own; the track's analysis may give a better one.
+    match mode.as_str() {
+        "auto" => 6000,
+        "adaptive" => 10_000,
+        _ => (super::audio_settings::fade_seconds() * 1000) as u32,
+    }
 }
 
 impl App {
@@ -81,6 +90,9 @@ impl App {
             return;
         }
         let Some(song) = song_id(&item) else { return };
+        let mode = super::audio_settings::xf_mode();
+        // The fade belongs to the song that is ending.
+        let ending = song_id(&cur);
         self.gapless.inflight = true;
         let gen_id = self.play_gen;
         let item_id = item.id.clone();
@@ -89,7 +101,13 @@ impl App {
                 .background_executor()
                 .spawn(async move {
                     let (dev, user) = load::tokens().ok_or_else(|| "sign in first".to_owned())?;
-                    crate::engine::preload(&song, &load::storefront(), &dev, &user, fade).map_err(|e| e.to_string())
+                    let analysis = (fade > 0 && mode != "manual")
+                        .then(|| ending.and_then(|id| crate::engine::analysis_fade_ms(&id, &load::storefront())))
+                        .flatten();
+                    let adaptive = fade > 0 && mode == "adaptive" && analysis.is_none();
+                    // Without an analysis, Adaptive asks the engine to read the ending; 6 s when it cannot.
+                    let fade = analysis.unwrap_or(if adaptive { 6000 } else { fade });
+                    crate::engine::preload(&song, &load::storefront(), &dev, &user, fade, adaptive).map_err(|e| e.to_string())
                 })
                 .await;
             let _ = this.update(cx, |app, _| {
@@ -168,12 +186,13 @@ mod tests {
     use super::fade_ms;
     use adam_ampapi::pages::Item;
 
-    fn song(album: Option<&str>) -> Item {
+    fn song(album: Option<&str>, n: i64) -> Item {
         Item {
             id: "1".into(),
             kind: "songs".into(),
             name: "s".into(),
             album: album.map(str::to_owned),
+            track: Some((1, n)),
             ..Item::default()
         }
     }
@@ -182,14 +201,17 @@ mod tests {
     fn the_fade_follows_the_settings() {
         let _g = crate::prefs::test_lock();
         for k in ["crossfade", "gapless", "xf_stations", "crossfade_s"] { crate::prefs::set(k, serde_json::Value::Null); }
-        let (a, b) = (song(Some("X")), song(Some("X")));
+        let (a, b) = (song(Some("X"), 1), song(Some("X"), 2));
+        crate::prefs::remove("xf_mode");
         assert_eq!(fade_ms(&a, &b, false), 0, "crossfade is off by default");
         crate::prefs::set("crossfade", serde_json::json!(true));
         assert_eq!(fade_ms(&a, &b, false), 0, "the tracks of an album stay gapless");
-        assert_eq!(fade_ms(&a, &song(Some("Y")), false), 6000, "another album: the default 6 s");
+        assert_eq!(fade_ms(&a, &song(Some("X"), 5), false), 6000, "not the next track of the album");
+        assert_eq!(fade_ms(&a, &song(Some("Y"), 2), false), 6000, "another album: the default 6 s");
         crate::prefs::set("gapless", serde_json::json!(false));
         assert_eq!(fade_ms(&a, &b, false), 6000, "gapless albums off: faded too");
-        assert_eq!(fade_ms(&a, &b, true), 0, "a station is not crossfaded unless asked");
+        crate::prefs::set("xf_stations", serde_json::json!(false));
+        assert_eq!(fade_ms(&a, &b, true), 0, "a station is not crossfaded when that is off");
         crate::prefs::set("xf_stations", serde_json::json!(true));
         crate::prefs::set("crossfade_s", serde_json::json!(30));
         assert_eq!(fade_ms(&a, &b, true), 12_000, "the length is kept to 12 s");

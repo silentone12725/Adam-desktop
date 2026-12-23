@@ -32,7 +32,6 @@ adam-lyrics = { path = "../lyrics" }
 adam-playback = { path = "../playback" }
 adam-prefetch = { path = "../prefetch" }
 adam-streams = { path = "../streams" }
-adam-vlc = { path = "../vlc" }
 adam-alac = { path = "../alac" }
 adam-aac = { path = "../aac" }
 adam-player = { path = "../player" }

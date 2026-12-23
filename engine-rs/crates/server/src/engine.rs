@@ -15,11 +15,10 @@ use adam_http::HttpGet;
 use adam_library::Store;
 use adam_lyrics::Lyrics;
 use adam_prefetch::Scheduler;
-use adam_vlc::Player;
 
 use crate::breaker::CircuitBreaker;
 use crate::events::{EpochManager, EventBus};
-use crate::gates::{AlacGate, LoadOrder, VlcGate};
+use crate::gates::{AlacGate, LoadOrder};
 use crate::handlers::identity::IdentityApi;
 use crate::lifecycle::Lifecycle;
 
@@ -37,8 +36,6 @@ pub struct Engine {
     pub disk_cache: Option<Cache>,
     /// What resolving a song came to, kept so a replay starts without the lookups (`None`: `ADAM_NO_FAST_START=1`).
     pub fast_start: Option<Arc<adam_apple::FastStart>>,
-    /// `None` when libvlc is not available.
-    pub vlc: Option<Arc<Player>>,
     /// The opt-in direct-output player (off until the app switches it on).
     pub direct: Arc<crate::direct::Direct>,
     /// `None` when the library store is not initialised.
@@ -63,12 +60,8 @@ pub struct Engine {
     pub pm: Option<Arc<adam_playback::Manager>>,
     /// Foreground-first scheduling of ALAC cache downloads.
     pub alac: Arc<AlacGate>,
-    /// Which playback session owns the libvlc player.
-    pub vlc_gate: VlcGate,
     /// `/vlc/load` requests in arrival order.
     pub vlc_loads: LoadOrder,
-    /// The track playing through the exact EQ, if any (see `eqplay`).
-    pub(crate) vlc_exact: Mutex<Option<Arc<crate::eqplay::Shared>>>,
     /// Asset ids of music videos whose faststart file was written with caching disabled, to be removed at release.
     pub mv_ephemeral: Mutex<HashSet<String>>,
     /// Segmented-video producers by playback session id.
@@ -102,7 +95,6 @@ impl Engine {
             scheduler: None,
             disk_cache: None,
             fast_start: None,
-            vlc: None,
             direct: Arc::new(crate::direct::Direct::unsupported()),
             lib_store: None,
             amp: None,
@@ -116,9 +108,7 @@ impl Engine {
             identity: IdentityApi::default(),
             pm: None,
             alac: Arc::new(AlacGate::new()),
-            vlc_gate: VlcGate::default(),
             vlc_loads: LoadOrder::default(),
-            vlc_exact: Mutex::new(None),
             mv_ephemeral: Mutex::new(HashSet::new()),
             artwork_http: None,
             cached_token: Mutex::new(String::new()),

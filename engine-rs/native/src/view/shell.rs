@@ -397,42 +397,49 @@ impl App {
         .detach();
     }
 
-    /// The Settings switch for Apple Music links: claims or releases the schemes with the operating system.
-    pub(super) fn set_apple_links(&mut self, on: bool, cx: &mut Context<Self>) {
-        crate::prefs::set("links", Value::Bool(on));
+    /// Switches one link scheme on or off and hands the new list to the system.
+    pub(super) fn set_link(&mut self, scheme: &str, on: bool, cx: &mut Context<Self>) {
+        // The first change writes down what the old single switch had claimed, so it does not change the others.
+        for s in links::claimed() {
+            crate::prefs::set(&format!("link_{s}"), Value::Bool(true));
+        }
+        crate::prefs::remove("links");
+        crate::prefs::set(&format!("link_{scheme}"), Value::Bool(on));
         cx.spawn(async move |this, cx| {
-            let r = cx.background_executor().spawn(async move { links::register(on) }).await;
-            let _ = this.update(cx, |app, cx| match r {
-                Ok(note) => app.show_toast(note, cx),
-                Err(e) => app.show_toast(format!("Could not change link handling: {e}"), cx),
+            let (r, active) =
+                cx.background_executor().spawn(async move { (links::register(&links::claimed()), links::active()) }).await;
+            let _ = this.update(cx, |app, cx| {
+                app.link_active = active;
+                if let Err(e) = r {
+                    app.show_toast(format!("Could not change link handling: {e}"), cx);
+                }
+                cx.notify();
             });
         })
         .detach();
-    }
-
-    /// The Settings switch for telemetry.
-    pub(super) fn set_telemetry(&mut self, on: bool, cx: &mut Context<Self>) {
-        cx.background_executor()
-            .spawn(async move {
-                crate::telemetry::set_enabled(on, &crate::telemetry::Curl);
-                if on {
-                    crate::telemetry::maybe_ping(&crate::telemetry::Curl);
-                }
-            })
-            .detach();
         cx.notify();
     }
 
-    /// Raises telemetry to the standard level (turning it on if needed), or drops it back to minimal.
-    pub(super) fn set_telemetry_standard(&mut self, on: bool, cx: &mut Context<Self>) {
-        cx.background_executor()
-            .spawn(async move {
-                use crate::telemetry::Level;
-                crate::telemetry::set_level(Some(if on { Level::Standard } else { Level::Minimal }), &crate::telemetry::Curl);
-                crate::telemetry::maybe_ping(&crate::telemetry::Curl);
-            })
-            .detach();
-        cx.notify();
+    /// The Settings choice for telemetry: `off`, `basic` or `standard`.
+    pub(super) fn set_telemetry_level(&mut self, level: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .spawn(async move {
+                    use crate::telemetry::Level;
+                    let to = match level.as_str() {
+                        "basic" => Some(Level::Minimal),
+                        "standard" => Some(Level::Standard),
+                        _ => None,
+                    };
+                    crate::telemetry::set_level(to, &crate::telemetry::Curl);
+                    if to.is_some() {
+                        crate::telemetry::maybe_ping(&crate::telemetry::Curl);
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     /// The song playing, for the player bar's mini-player button to enable itself.

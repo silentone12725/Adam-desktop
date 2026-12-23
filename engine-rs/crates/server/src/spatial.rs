@@ -14,10 +14,19 @@ impl SpatialRenderer for DspSpatial {
         spatial::mode().map(|m| match m {
             Mode::Lossless => SpatialKind::Lossless,
             Mode::Lossy => SpatialKind::Lossy,
+            Mode::Bed => SpatialKind::Bed,
             Mode::Speakers(l) => SpatialKind::Speakers {
                 channels: u32::from(l.channels()),
                 label: Mode::Speakers(l).label(),
             },
+        })
+    }
+
+    fn kind_for_player(&self) -> Option<SpatialKind> {
+        // FFmpeg's own binaural render is replaced by the player's: it only has to decode.
+        self.kind().map(|k| match k {
+            SpatialKind::Lossy => SpatialKind::Bed,
+            k => k,
         })
     }
 
@@ -27,6 +36,7 @@ impl SpatialRenderer for DspSpatial {
         let mode = match kind {
             SpatialKind::Lossless => Mode::Lossless,
             SpatialKind::Lossy => Mode::Lossy,
+            SpatialKind::Bed => Mode::Bed,
             SpatialKind::Speakers { label, .. } => adam_dsp::cavern::Layout::ALL
                 .into_iter()
                 .map(Mode::Speakers)

@@ -38,21 +38,18 @@ fn wired(row: &Row) -> bool {
                 | "discord"
                 | "minimised"
                 | "tray"
-                | "links"
-                | "telemetry"
-                | "telemetry_full"
+                | "arttheme"
                 | "miniart"
                 | "lossless"
                 | "atmos"
                 | "resume"
-                | "upsell"
                 | "mvcache"
                 | "libsync"
                 | "history"
-        ),
+        ) || id.starts_with("link_"),
         Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label) || super::audio_settings::wired_value(label),
         Info(..) | Live(_) | Dl(_) => true,
-        Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings" | "Sync library" | "Clear history"),
+        Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Clear videos" | "Reset all settings" | "Sync library" | "Clear history" | "Custom CSS" | "Remove custom CSS" | "Export settings" | "Import settings"),
     }
 }
 
@@ -72,25 +69,26 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Toggle(
                         "login",
                         "Launch at login",
-                        "Start Adam when you sign in to your computer",
+                        "Open Adam automatically when you log in to this computer",
                         false,
                     ),
                     Toggle(
                         "minimised",
                         "Start minimised",
-                        "Open to the tray without showing the window",
+                        "Launch quietly in the system tray, without opening a window",
                         false,
                     ),
                     Toggle(
                         "tray",
                         "Keep running in the tray",
-                        "Closing the window leaves music playing",
+                        "Keep the music playing after you close the window",
                         true,
                     ),
                 ],
             ),
+            ("Keyboard Shortcuts", &[Live("keys")]),
             (
-                "Keyboard Shortcuts",
+                "Fixed Shortcuts",
                 &[
                     Info("Settings", "Ctrl+,"),
                     Info("Zoom in / out / reset", "Ctrl+  /  Ctrl-  /  Ctrl 0"),
@@ -103,7 +101,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 &[Toggle(
                     "discord",
                     "Discord Rich Presence",
-                    "Show what you are listening to",
+                    "Show what you’re listening to on your Discord profile",
                     true,
                 )],
             ),
@@ -115,54 +113,43 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Audio Quality",
                 &[
-                    Value("Streaming", "Lossless (ALAC up to 24-bit / 48 kHz)"),
-                    Toggle("lossless", "Lossless Audio", "Needs a signed-in Apple Account", true),
+                    Toggle("lossless", "Lossless Audio", "Play songs in Apple Lossless (ALAC) whenever available", true),
+                    Value("Streaming", ""),
                     Toggle(
                         "atmos",
                         "Spatial Audio (Atmos)",
-                        "Binaural rendering for headphones",
+                        "Hear Dolby Atmos tracks in 3D sound on your headphones",
                         false,
                     ),
                 ],
             ),
-            (
-                "Equalizer",
-                &[
-                    Toggle(
-                        "eq",
-                        "Headphone correction (AutoEQ)",
-                        "Corrects the sound for your headphones",
-                        false,
-                    ),
-                    Value("Headphones", "None"),
-                ],
-            ),
+            ("Equalizer (AutoEQ)", &[Live("eq")]),
             (
                 "Outputs",
                 &[
                     Value("Output device", "System default"),
-                    Toggle("direct", "Direct output", "Bypass the system mixer", true),
+                    Toggle("direct", "Direct output", "Send audio straight to your device, bypassing the system mixer", true),
                 ],
             ),
             (
                 "Playback",
                 &[
-                    Toggle("resume", "Resume on launch", "Pick up where you left off", false),
+                    Toggle("resume", "Resume on launch", "Pick up your queue where you left off when Adam opens", false),
                     Toggle(
                         "soundcheck",
                         "Loudness Normalisation",
-                        "Match loudness between tracks",
+                        "Play every track at a similar volume (experimental)",
                         false,
                     ),
-                    Value("Crossfade", "Off"),
-                    Value("Duration", "6 s"),
+                    Value("Crossfade", ""),
+                    Value("Duration", ""),
                     Toggle(
                         "gapless",
                         "Keep albums gapless",
-                        "Skip the crossfade between album tracks",
+                        "Play consecutive tracks from an album without crossfading",
                         true,
                     ),
-                    Toggle("xf_stations", "Crossfade autoplay & stations", "", false),
+                    Toggle("xf_stations", "Crossfade autoplay & stations", "Load the next suggested track in time to crossfade into it", true),
                 ],
             ),
             (
@@ -178,8 +165,11 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Video Cache",
                 &[
-                    Toggle("mvcache", "Cache MV segments", "Replays start instantly", true),
+                    Toggle("mvcache", "Cache MV segments", "Keep watched videos on disk so they replay instantly", true),
+                    Live("mv-used"),
                     Value("Capacity limit", "2 GB"),
+                    Live("mv-ttl"),
+                    Action("Clear videos", "Clear"),
                 ],
             ),
         ],
@@ -192,32 +182,31 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 &[
                     Value("Interface scale", ""),
                     Value("Glass blur", "Medium"),
-                    Value("Background blur", "Off"),
                     Value("Sidebar opacity", "Auto"),
                     Toggle(
                         "reduce_motion",
                         "Reduce animations",
-                        "Stop the animated artwork on cards",
+                        "Show still artwork and tone down motion",
                         false,
                     ),
-                    Toggle("upsell", "Hide upsell banners", "", false),
-                    Toggle("hide_radio", "Hide Radio", "Remove Radio from the sidebar", false),
-                    Toggle("search_tabs", "Search results in tabs", "Top Results, Artists, Albums, Songs as separate tabs, as in the phone app", false),
+                    Value("Animated covers", ""),
+                    Toggle("hide_radio", "Hide Radio", "Don’t show Radio in the sidebar", false),
+                    Toggle("search_tabs", "Search results in tabs", "Split results into Top Results, Artists, Albums and Songs tabs, like on iPhone", false),
                 ],
             ),
             (
                 "Theme",
                 &[
-                    Value("Appearance", "Dark"),
+                    Value("Appearance", ""),
                     Toggle(
                         "arttheme",
                         "Album art theming",
-                        "Colour album and playlist pages with a palette from their artwork",
+                        "Tint album and playlist pages with colours from their artwork",
                         true,
                     ),
-                    Toggle("miniart", "Mini player album art theming", "", true),
-                    Value("Accent", "#fc3c44"),
+                    Toggle("miniart", "Mini player album art theming", "Tint the mini player to match the current album artwork", true),
                     Action("Custom CSS", "Import…"),
+                    Action("Remove custom CSS", "Remove"),
                 ],
             ),
         ],
@@ -231,7 +220,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Toggle(
                         "libsync",
                         "Local library cache",
-                        "Syncs your songs and playlists for instant queue-building",
+                        "Keep a copy of your library on this computer so queues load instantly",
                         true,
                     ),
                     Live("library"),
@@ -242,11 +231,9 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Downloads",
                 &[
                     Dl("dl-playlist"),
-                    Dl("dl-track"),
-                    Dl("dl-album"),
+                    Live("names"),
                     Dl("dl-quality"),
                     Dl("dl-ffmpeg"),
-                    Dl("dl-ffmpeg-path"),
                     Dl("dl-embed-art"),
                     Dl("dl-motion"),
                     Dl("dl-mv"),
@@ -264,8 +251,8 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Toggle(
                         "history",
                         "Show in Up Next panel",
-                        "Display recently played tracks above the queue",
-                        true,
+                        "Show recently played songs above what’s up next",
+                        false,
                     ),
                     Action("Clear history", "Clear"),
                 ],
@@ -275,30 +262,52 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     ),
     (
         "Links",
-        &[(
-            "Links",
-            &[Toggle(
-                "links",
-                "Open Apple Music links in Adam",
-                "adam:// and music.apple.com",
-                false,
-            )],
-        )],
+        &[
+            (
+                "Apple Music links",
+                &[
+                    Info("adam:// links always work", "Turn one on to open those links with Adam"),
+                    Toggle("link_music", "music://", "Includes the “Open in Music” button on music.apple.com", false),
+                    Toggle("link_musics", "musics://", "Secure variant of music://", false),
+                    Toggle("link_itms", "itms://", "Older Apple Music and iTunes Store links", false),
+                    Toggle("link_itmss", "itmss://", "Secure variant of itms://", false),
+                    Toggle("link_itunes", "itunes://", "iTunes links", false),
+                ],
+            ),
+            (
+                "iTunes Store and library links",
+                &[
+                    Toggle("link_itals", "itals://", "iTunes library link", false),
+                    Toggle("link_italss", "italss://", "Secure variant of itals://", false),
+                    Toggle("link_itvls", "itvls://", "iTunes video link", false),
+                    Toggle("link_itvlss", "itvlss://", "Secure variant of itvls://", false),
+                ],
+            ),
+            (
+                "Radio",
+                &[
+                    Toggle("link_itsradio", "itsradio://", "iTunes Radio station links", false),
+                    Toggle("link_itunesradio", "itunesradio://", "iTunes Radio station links", false),
+                ],
+            ),
+            (
+                "Other",
+                &[
+                    Toggle("link_daap", "daap://", "Shared iTunes libraries on your network. Adam can only show a notice", false),
+                    Toggle("link_itpc", "itpc://", "Podcast subscriptions. Adam can only show a notice", false),
+                ],
+            ),
+        ],
     ),
     (
         "System and Data",
         &[
-            ("Identity", &[Value("Device model", "Pixel 7")]),
+            ("Identity", &[Value("Device model", ""), Live("forget")]),
             (
                 "Privacy",
                 &[
-                    Toggle("telemetry", "Share anonymous usage statistics", "", false),
-                    Toggle(
-                        "telemetry_full",
-                        "Standard level",
-                        "Also send a per-user id, the interface language, how Adam was installed and a download-speed range",
-                        false,
-                    ),
+                    Value("Usage statistics", ""),
+                    Info("What is sent", "Basic shares an anonymous device ID and the app version. Standard also shares a per-user ID, your interface language, how Adam was installed and an approximate download speed."),
                 ],
             ),
             (
@@ -313,15 +322,23 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
     ),
 ];
 
+/// A row's name with what it does under it.
+fn label_cell(label: &str, hint: &str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .child(div().text_size(px(13.)).child(crate::i18n::tr(label)))
+        .children((!hint.is_empty()).then(|| div().text_size(px(11.)).text_color(white(0.5)).child(crate::i18n::tr(hint))))
+}
+
 /// A toggle's current state: the saved choice for the live ones, the session's for the rest.
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => crate::autostart::enabled(),
-        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" | "libsync" | "history" => {
+        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "arttheme" | "miniart" | "lossless" | "resume" | "libsync" | "history" => {
             crate::prefs::get_bool(id, default)
         }
-        "telemetry" => crate::telemetry::enabled(),
-        "telemetry_full" => crate::telemetry::level() == Some(crate::telemetry::Level::Standard),
+        _ if id.starts_with("link_") => crate::links::claimed().contains(&&id[5..]),
         _ if super::audio_settings::wired_toggle(id) => crate::prefs::get_bool(id, default),
         "mvcache" => app.mv_cache.map_or(default, |m| m.enabled),
         _ => app.toggles.get(id).copied().unwrap_or(default),
@@ -337,6 +354,35 @@ fn megabytes(b: i64) -> String {
 }
 
 impl App {
+    /// What the rows that are not switches do.
+    fn hint(&self, label: &str) -> &'static str {
+        match label {
+            "Streaming" if !self.signed_in => "Sign in to stream in lossless. Until then, songs play in AAC",
+            "Animated covers" => "How many moving covers play at once. Fewer uses less processor",
+            "Output device" => "Choose where your music plays",
+            "Clear songs" => "Remove songs saved for quick replay",
+            "Clear pre-warm" => "Remove songs loaded in advance",
+            "Clear videos" => "Remove saved music video data",
+            "Sync library" => "Download your songs and playlists again",
+            "Clear history" => "Erase your recently played list",
+            "Custom CSS" => "Start from the adam-custom.example.css template",
+            "Remove custom CSS" => "Return to Adam’s standard appearance",
+            "Export settings" => "Back up your settings to a file",
+            "Import settings" => "Restore settings from a backup file",
+            "Reset all settings" => "Return every setting to its original value",
+            "Crossfade" => "Blend one song into the next. Adaptive tunes the fade to each track",
+            "Duration" => "Length of the fade when crossfade is set to Manual",
+            "Appearance" => "Choose Light or Dark, or match your system",
+            "Glass blur" => "How strongly artwork behind the sidebar is blurred",
+            "Sidebar opacity" => "How solid the sidebar background appears",
+            "Capacity limit" => "When the cache is full, the oldest videos are removed first",
+            "Device model" if self.signed_in => "To change this, sign out first",
+            "Device model" => "The device Apple sees when you sign in",
+            "Usage statistics" => "Help improve Adam by sharing anonymous usage data",
+            _ => "",
+        }
+    }
+
     pub(super) fn settings_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let tab = self.settings?;
         let accent = rgb(0xfc3c44);
@@ -361,6 +407,7 @@ impl App {
                         app.scroll_target = None;
                         app.scroll_vel = 0.;
                         app.settings = Some(i);
+                        app.forget_armed = false;
                         app.refresh_settings(cx);
                         cx.notify();
                     })),
@@ -402,8 +449,9 @@ impl App {
                     .gap(px(12.))
                     .border_b_1()
                     .border_color(white(0.06))
-                    .child(left)
-                    .child(right)
+                    // The text takes the room there is and wraps in it, so it never runs past the card.
+                    .child(left.flex_1().min_w_0())
+                    .child(div().flex_none().child(right))
             };
             if *title == "Engine Account" {
                 let (who, action) = if self.signed_in {
@@ -445,6 +493,13 @@ impl App {
                         .text_color(white(0.5))
                         .children((!s.is_empty()).then(|| s.to_owned()))
                 };
+                // The length is the user's to set only for a manual crossfade.
+                if matches!(row, Value("Duration", _)) && super::audio_settings::xf_mode() != "manual" {
+                    continue;
+                }
+                if matches!(row, Action("Remove custom CSS", _)) && crate::prefs::get_str("custom_css").is_none() {
+                    continue;
+                }
                 let live = wired(row);
                 let el: Div = match row {
                     Toggle(id, label, s, default) => {
@@ -455,7 +510,11 @@ impl App {
                                 .flex()
                                 .flex_col()
                                 .child(div().text_size(px(13.)).child(crate::i18n::tr(label)))
-                                .child(sub(&crate::i18n::tr(s))),
+                                .child(sub(&{
+                                    let s = crate::i18n::tr(s);
+                                    let on = id.strip_prefix("link_").is_some_and(|l| self.link_active.contains(&l));
+                                    if on { format!("{s} · {}", crate::i18n::tr("active")) } else { s }
+                                })),
                             div()
                                 .id(("st-toggle", si * 100 + ri))
                                 .debug_selector(move || format!("st-toggle-{id}"))
@@ -465,7 +524,7 @@ impl App {
                                 .p(px(2.))
                                 .flex()
                                 .items_center()
-                                .bg(if on { accent } else { rgba(0xffffff33) })
+                                .bg(if on { accent } else { white(0.2) })
                                 .cursor_pointer()
                                 .child(div().size(px(18.)).rounded_full().bg(rgb(0xffffff)).ml(px(if on {
                                     16.
@@ -523,15 +582,8 @@ impl App {
                             seg.into_any_element(),
                         )
                     }
-                    Value("Headphones", _) => {
-                        let row = line(
-                            div().text_size(px(13.)).child(crate::i18n::tr("Headphones")),
-                            self.audio_value_control("Headphones", cx),
-                        );
-                        self.headphones_block(row, cx)
-                    }
                     Value(label, _) if super::audio_settings::wired_value(label) => line(
-                        div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                        label_cell(label, self.hint(label)),
                         self.audio_value_control(label, cx),
                     ),
                     Value(label, _) if super::steppers::is_stepper(label) => {
@@ -551,7 +603,7 @@ impl App {
                                 .on_click(cx.listener(move |app, _, _, cx| app.step_value(label, up, cx)))
                         };
                         line(
-                            div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                            label_cell(label, self.hint(label)),
                             div()
                                 .flex()
                                 .items_center()
@@ -570,21 +622,56 @@ impl App {
                             .child(crate::i18n::tr(v))
                             .into_any_element(),
                     ),
+                    // The explanation goes under its label: beside it, a long one squeezed the label to a letter wide.
                     Info(label, v) => line(
-                        div().text_size(px(13.)).child(crate::i18n::tr(label)),
                         div()
-                            .text_size(px(13.))
-                            .text_color(white(0.6))
-                            .child(crate::i18n::tr(v))
-                            .into_any_element(),
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(13.)).child(crate::i18n::tr(label)))
+                            .child(div().text_size(px(11.)).text_color(white(0.5)).child(crate::i18n::tr(v))),
+                        div().into_any_element(),
                     ),
                     Dl(id) => {
                         let (l, r) = self.dl_row(id, si * 100 + ri, cx);
                         line(l, r)
                     }
+                    Live("forget") => {
+                        let armed = self.forget_armed;
+                        line(
+                            label_cell(
+                                "Forget this device",
+                                if armed {
+                                    "You’ll need a verification code next time you sign in. Click again to confirm."
+                                } else {
+                                    "Apple will see this computer as a new device"
+                                },
+                            ),
+                            div()
+                                .id("st-forget")
+                                .debug_selector(|| "st-forget".into())
+                                .h(px(24.))
+                                .px(px(12.))
+                                .flex()
+                                .items_center()
+                                .rounded(px(R_CONTROL))
+                                .text_size(px(13.))
+                                .bg(if armed { accent } else { white(0.14) })
+                                .cursor_pointer()
+                                .child(crate::i18n::tr(if armed { "Forget Device" } else { "Forget This Device\u{2026}" }))
+                                .on_click(cx.listener(|app, _, _, cx| {
+                                    let armed = app.forget_armed;
+                                    app.forget_armed = !armed;
+                                    if armed {
+                                        app.leave_account(true, cx);
+                                    }
+                                    cx.notify();
+                                }))
+                                .into_any_element(),
+                        )
+                    }
                     Live("engine") => div().flex().flex_col().children(self.engine_lines.iter().map(|(k, v)| {
                         line(
-                            div().text_size(px(13.)).child(crate::i18n::tr(k)),
+                            label_cell(k, if *k == "Session" { "Your active authorisation with Apple’s servers" } else { "" }),
                             div()
                                 .text_size(px(13.))
                                 .text_color(white(0.6))
@@ -592,12 +679,58 @@ impl App {
                                 .into_any_element(),
                         )
                     })),
+                    Live("eq") => self.eq_block(cx),
+                    Live("names") => self.names_block(cx),
+                    Live("keys") => self.keys_block(cx),
+                    Live("mv-used") => line(
+                        label_cell("Video cache used", "Space used by saved music videos"),
+                        div()
+                            .text_size(px(13.))
+                            .text_color(white(0.6))
+                            .child(match &self.mv_cache {
+                                Some(m) => format!("{} / {}", megabytes(m.used), megabytes(m.max_bytes)),
+                                None => crate::i18n::tr("Engine not running"),
+                            })
+                            .into_any_element(),
+                    ),
+                    Live("mv-ttl") => {
+                        let days = self.mv_cache.map_or(0, |m| m.ttl_days);
+                        let step = |id: &'static str, label: &'static str, up: bool| {
+                            div()
+                                .id(id)
+                                .debug_selector(move || id.to_string())
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(5.))
+                                .bg(white(0.14))
+                                .cursor_pointer()
+                                .child(label)
+                                .on_click(cx.listener(move |app, _, _, cx| app.step_mv_ttl(up, cx)))
+                        };
+                        line(
+                            label_cell("Expiry", "Videos you haven’t watched in this long are removed"),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(step("mv-ttl-less", "−", false))
+                                .child(div().w(px(64.)).flex().justify_center().child(if days == 0 {
+                                    crate::i18n::tr("Never")
+                                } else {
+                                    format!("{days} d")
+                                }))
+                                .child(step("mv-ttl-more", "+", true))
+                                .into_any_element(),
+                        )
+                    }
                     Live("library") => line(
                         div()
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(13.)).child(crate::i18n::tr("Library cache")))
-                            .child(sub(&crate::i18n::tr("Songs, albums and playlists kept on this computer"))),
+                            .child(sub(&crate::i18n::tr("Songs, albums and playlists saved on this computer"))),
                         div()
                             .text_size(px(13.))
                             .text_color(white(0.6))
@@ -616,7 +749,7 @@ impl App {
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(13.)).child(crate::i18n::tr("Song cache used")))
-                            .child(sub(&crate::i18n::tr("Frequently played songs cached to disk"))),
+                            .child(sub(&crate::i18n::tr("Songs you play often, saved for faster playback"))),
                         div()
                             .text_size(px(13.))
                             .text_color(white(0.6))
@@ -674,7 +807,7 @@ impl App {
                                         .p(px(2.))
                                         .flex()
                                         .items_center()
-                                        .bg(if on { accent } else { rgba(0xffffff33) })
+                                        .bg(if on { accent } else { white(0.2) })
                                         .cursor_pointer()
                                         .child(div().size(px(18.)).rounded_full().bg(rgb(0xffffff)).ml(px(if on {
                                             16.
@@ -733,11 +866,11 @@ impl App {
                                 .on_click(cx.listener(move |app, _, _, cx| app.step_cache(limit, up, cx)))
                         };
                         line(
-                            div().text_size(px(13.)).child(crate::i18n::tr(if limit {
-                                "Cache size limit"
+                            if limit {
+                                label_cell("Cache size limit", "The most disk space cached songs can use")
                             } else {
-                                "Expiry"
-                            })),
+                                label_cell("Expiry", "Songs you haven’t played in this long are removed")
+                            },
                             div()
                                 .flex()
                                 .items_center()
@@ -751,7 +884,7 @@ impl App {
                     Action(label, btn) => {
                         let label_s: &'static str = label;
                         line(
-                            div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                            label_cell(label, self.hint(label)),
                             div()
                                 .id(("st-action", si * 100 + ri))
                                 .h(px(24.))
@@ -863,7 +996,25 @@ impl App {
                 .bg(rgba(0x00000066))
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
-                    if app.hp_key(ev, cx) {
+                    // A shortcut being reassigned takes the next key; Esc leaves it as it was.
+                    if let Some(id) = app.key_capture {
+                        if ev.keystroke.key == "escape" {
+                            app.key_capture = None;
+                        } else if let Some(key) = super::keys::key_name(&ev.keystroke) {
+                            super::keys::bind(id, &key);
+                            app.key_capture = None;
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
+                    if app.eq_key(ev, cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if ev.keystroke.key == "escape" && app.drop.open.take().is_some() {
+                        cx.stop_propagation();
+                        cx.notify();
                         return;
                     }
                     if ev.keystroke.key == "escape" {
@@ -908,11 +1059,16 @@ impl App {
                 let now = !crate::prefs::get_bool(id, default);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
             }
-            "links" => self.set_apple_links(!crate::prefs::get_bool("links", false), cx),
-            "telemetry" => self.set_telemetry(!crate::telemetry::enabled(), cx),
-            "telemetry_full" => self.set_telemetry_standard(crate::telemetry::level() != Some(crate::telemetry::Level::Standard), cx),
+            _ if id.starts_with("link_") => {
+                let scheme = &id[5..];
+                self.set_link(scheme, !crate::links::claimed().contains(&scheme), cx);
+            }
+            "arttheme" => {
+                crate::prefs::set(id, (!crate::prefs::get_bool(id, true)).into());
+            }
             "libsync" | "history" => {
-                let now = !crate::prefs::get_bool(id, true);
+                // History is recorded only once it is asked for; the library cache is on unless turned off.
+                let now = !crate::prefs::get_bool(id, id == "libsync");
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "libsync" && now {
                     self.start_library_sync(true, cx);
@@ -947,7 +1103,7 @@ impl App {
                     super::resume::forget();
                 }
             }
-            "reduce_motion" | "hide_radio" | "atmos" | "upsell" | "search_tabs" => {
+            "reduce_motion" | "hide_radio" | "atmos" | "search_tabs" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "reduce_motion" && now {
@@ -1004,6 +1160,8 @@ impl App {
 
     pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_audio(cx);
+        self.refresh_eq(cx);
+        self.refresh_system(cx);
         cx.spawn(async move |this, cx| {
             let (lines, cache, mv, library) = cx
                 .background_executor()
@@ -1060,6 +1218,114 @@ impl App {
         .detach();
     }
 
+    /// Moves the video cache's expiry one step and tells the engine.
+    fn step_mv_ttl(&mut self, up: bool, cx: &mut Context<Self>) {
+        let cur = self.mv_cache.map_or(0, |m| m.ttl_days);
+        let i = TTLS_DAYS.iter().position(|v| *v >= cur).unwrap_or(TTLS_DAYS.len() - 1);
+        let days = TTLS_DAYS[if up { (i + 1).min(TTLS_DAYS.len() - 1) } else { i.saturating_sub(1) }];
+        cx.spawn(async move |this, cx| {
+            let ok = cx.background_executor().spawn(async move { crate::engine::set_mv_cache_ttl(days) }).await;
+            let _ = this.update(cx, |app, cx| {
+                if !ok {
+                    app.show_toast(crate::i18n::tr("The engine did not accept that"), cx);
+                }
+                app.refresh_settings(cx);
+            });
+        })
+        .detach();
+    }
+
+    /// The Keyboard Shortcuts card: the switch, a key to change per action, and the way back to the defaults.
+    fn keys_block(&self, cx: &mut Context<Self>) -> Div {
+        let on = super::keys::enabled();
+        let row = || {
+            div()
+                .min_h(px(44.))
+                .px(px(14.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap(px(12.))
+                .border_b_1()
+                .border_color(white(0.06))
+        };
+        let button = |id: ElementId, text: String| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .min_w(px(92.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(R_CONTROL))
+                .bg(white(0.14))
+                .cursor_pointer()
+                .text_size(px(13.))
+                .child(text)
+        };
+        let switch = div()
+            .id("keys-on")
+            .debug_selector(|| "keys-on".into())
+            .w(px(38.))
+            .h(px(22.))
+            .rounded_full()
+            .p(px(2.))
+            .flex()
+            .items_center()
+            .bg(if on { rgb(0xfc3c44) } else { white(0.2) })
+            .cursor_pointer()
+            .child(div().size(px(18.)).rounded_full().bg(rgb(0xffffff)).ml(px(if on { 16. } else { 0. })))
+            .on_click(cx.listener(move |_, _, _, cx| {
+                crate::prefs::set("hotkeys", (!on).into());
+                cx.notify();
+            }));
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                row()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(div().text_size(px(13.)).child(crate::i18n::tr("Keyboard Shortcuts")))
+                            .child(div().text_size(px(11.)).text_color(white(0.5)).child(crate::i18n::tr(
+                                "Control playback with the keyboard when the window is focused",
+                            ))),
+                    )
+                    .child(switch),
+            )
+            .children(super::keys::ACTIONS.iter().map(|(id, label, _)| {
+                let id: &'static str = id;
+                let waiting = self.key_capture == Some(id);
+                let shown = if waiting {
+                    "…".to_owned()
+                } else {
+                    super::keys::shown(&super::keys::binding(id))
+                };
+                row().child(div().text_size(px(13.)).child(crate::i18n::tr(label))).child(
+                    button(ElementId::from(id), shown)
+                        .debug_selector(move || format!("key-{id}"))
+                        .when(waiting, |d| d.bg(rgb(0xfc3c44)))
+                        .on_click(cx.listener(move |app, _, window, cx| {
+                            app.key_capture = Some(id);
+                            window.focus(&app.focus, cx);
+                            cx.notify();
+                        })),
+                )
+            }))
+            .child(row().child(
+                button("keys-reset".into(), crate::i18n::tr("Reset"))
+                    .debug_selector(|| "keys-reset".into())
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        super::keys::reset();
+                        app.key_capture = None;
+                        cx.notify();
+                    })),
+            ))
+    }
+
     /// The buttons that work: empty a cache, reset the app's own choices.
     fn settings_action(&mut self, label: &'static str, cx: &mut Context<Self>) {
         match label {
@@ -1084,12 +1350,31 @@ impl App {
                 })
                 .detach();
             }
+            "Clear videos" => {
+                cx.spawn(async move |this, cx| {
+                    let ok = cx.background_executor().spawn(async { crate::engine::clear_mv_cache() }).await;
+                    let _ = this.update(cx, |app, cx| {
+                        app.show_toast(crate::i18n::tr(if ok { "Cleared" } else { "The engine is not running" }), cx);
+                        app.refresh_settings(cx);
+                    });
+                })
+                .detach();
+            }
+            "Custom CSS" => self.import_css(cx),
+            "Remove custom CSS" => {
+                crate::prefs::remove("custom_css");
+                crate::theme::set_css("");
+                cx.notify();
+            }
+            "Export settings" => self.export_settings(cx),
+            "Import settings" => self.import_settings(cx),
             "Clear history" => {
                 super::history::clear();
                 self.show_toast(crate::i18n::tr("Cleared"), cx);
             }
             "Sync library" => self.start_library_sync(true, cx),
             "Reset all settings" => {
+                super::signin::forget_saved();
                 crate::prefs::clear();
                 super::resume::forget();
                 save_scale(1.0);
@@ -1180,8 +1465,8 @@ mod live_tests {
         })
     }
 
-    const SAFE_TOGGLES: [&str; 14] = [
-        "lastfm_on", "lb_on", "minimised", "tray", "miniart", "history", "lossless", "reduce_motion", "hide_radio", "atmos", "upsell",
+    const SAFE_TOGGLES: [&str; 13] = [
+        "lastfm_on", "lb_on", "minimised", "tray", "miniart", "history", "lossless", "reduce_motion", "hide_radio", "atmos",
         "search_tabs", "mvcache", "nothing-at-all",
     ];
 

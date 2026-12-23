@@ -321,16 +321,20 @@ impl AudioOutputSink for FakeSink {
             return Ok(0);
         }
         // Block for space in manual mode: the device is the clock.
+        // Like a device's write, the wait ends: the caller gets 0 back and can look at what it has been asked to do (a
+        // pause, say) before it offers the frames again.
         if let Some(cap) = g.manual_capacity {
-            loop {
-                if g.opened.is_none() {
-                    return Err(SinkError::Invalidated);
-                }
-                let queued = (g.queued.len() / ch) as u64;
-                if queued < cap {
-                    break;
-                }
-                g = cv.wait(g).unwrap_or_else(|e| e.into_inner());
+            g = cv
+                .wait_timeout_while(g, std::time::Duration::from_millis(200), |s| {
+                    s.opened.is_some() && (s.queued.len() / ch) as u64 >= cap
+                })
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+            if g.opened.is_none() {
+                return Err(SinkError::Invalidated);
+            }
+            if (g.queued.len() / ch) as u64 >= cap {
+                return Ok(0);
             }
         }
         let mut n = offered;

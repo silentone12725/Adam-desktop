@@ -7,18 +7,18 @@ Search...
 Loading…
 Not playing
 Sign in with your Apple Account
-Lossless and Hi-Res Lossless use Apple’s FairPlay, which needs its own sign-in.
+To play Lossless and Hi-Res Lossless, sign in once more for Apple’s FairPlay protection.
 Enter Verification Code
-A verification code was sent to your other devices. Enter it to continue.
-Your Apple Account or password was not accepted.
-Choose how to receive your verification code.
+Enter the verification code sent to your other devices.
+Your Apple Account or password is incorrect.
+How would you like to get your verification code?
 Email or Phone Number
 Password
-Your password is sent only to Apple and is not kept on this computer.
+Your password goes only to Apple and isn’t saved on this computer.
 Resend code
 Can’t get to your devices?
 Text me a verification code
-No code? Apple shows it on your other devices signed in to this Apple Account, and a code can also be read in Settings > your name > Sign-In & Security on an iPhone or iPad.
+Didn’t get a code? Check your other devices signed in to this account, or on an iPhone or iPad open Settings > your name > Sign-In & Security.
 Continue
 Cancel Sign-In
 Cancel
@@ -35,25 +35,25 @@ Signed in as {}
 Not signed in
 Interface scale {}%
 Interface scale
-Enter your Apple ID and password.
+Enter your Apple Account and password.
 Signing In…
 Verifying…
 Sending…
-Could not send. Try again.
+Couldn’t send that. Please try again.
 Check your Apple Account and password, then try again.
-The sign-in timed out. Try again.
-Incorrect code. Enter the new code sent to your devices.
-The sign-in ended before the code was accepted. Sign in again.
-Could not sign in. Check your Apple Account and password.
+Signing in took too long. Please try again.
+That code wasn’t right. Enter the new one sent to your devices.
+Sign-in ended before your code was accepted. Please sign in again.
+Couldn’t sign in. Check your Apple Account and password.
 Overview
 Engine Account
 Engine Status
 Session
 Startup
 Launch at login
-Start Adam when you sign in to your computer
+Open Adam automatically when you log in to this computer
 Keep running in the tray
-Closing the window leaves music playing
+Keep the music playing after you close the window
 Keyboard Shortcuts
 Play / Pause
 Next
@@ -65,7 +65,7 @@ Streaming quality
 Lossless playback
 Needs a signed-in Apple Account
 Dolby Atmos spatial audio
-Binaural rendering for headphones
+Hear Dolby Atmos tracks in 3D sound on your headphones
 Equalizer
 Headphone correction (AutoEQ)
 Applies to the binaural path only
@@ -74,7 +74,7 @@ Outputs
 Output device
 System default
 Direct output
-Bypass the system mixer
+Send audio straight to your device, bypassing the system mixer
 Playback
 Crossfade
 Off
@@ -185,7 +185,7 @@ Playlist
 Activity
 On Air Now
 Song cache used
-Frequently played songs cached to disk
+Songs you play often, saved for faster playback
 Engine not running
 Never
 The engine did not accept that
@@ -210,13 +210,13 @@ The audio output could not play this
 Can't reach Apple Music. Check your connection
 Couldn't play this. Try again
 Library cache
-Songs, albums and playlists kept on this computer
+Songs, albums and playlists saved on this computer
 Syncing…
 Couldn't sync the library. Try again
 Library synced
 Recently played
 Search results in tabs
-Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
+Split results into Top Results, Artists, Albums and Songs tabs, like on iPhone
 Music Video
 Station
 On
@@ -231,3 +231,5 @@ Could not load that headphone
 Corrects the sound for your headphones
 Start Station
 There is no station for that
+Video cache used
+active

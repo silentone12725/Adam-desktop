@@ -11,12 +11,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+adam-alac = { path = "../alac" }
 adam-ampapi = { path = "../ampapi" }
 adam-core = { path = "../core" }
 adam-http = { path = "../http" }
 adam-lyrics = { path = "../lyrics" }
 adam-playback = { path = "../playback" }
 anyhow = "1.0.105"
+flacenc = { version = "0.5.1", default-features = false }
 getrandom = { version = "0.4", features = ["sys_rng"] }
 regex = "1"
 rustix = { version = "1", features = ["fs", "process"] }
@@ -26,5 +28,6 @@ tempfile = "3"
 time = { version = "0.3", features = ["serde-well-known"] }
 
 [dev-dependencies]
+adam-alac = { path = "../alac", features = ["fixtures"] }
 adam-diskcache = { path = "../diskcache" }
 base64 = "0.22"

@@ -178,7 +178,7 @@ if ($EngineExe) {
     } finally { Pop-Location }
 }
 
-# The Rust engine travels beside the Go one while both are supported: it opens libdrm_client.dll and libvlc at run time
+# The Rust engine travels beside the Go one while both are supported: it opens libdrm_client.dll at run time
 # (nothing is linked), so a plain `cargo build --release -p adam-server` on Windows is all it takes.
 if ($RustEngineExe) {
     if (-not (Test-Path $RustEngineExe)) { throw "-RustEngineExe: $RustEngineExe not found" }

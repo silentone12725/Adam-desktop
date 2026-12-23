@@ -254,10 +254,6 @@ impl Mv {
             pm.release(&id);
             format!("the video's sound: {r}")
         })?;
-        if let Some(v) = &e.vlc {
-            e.vlc_gate.clear();
-            v.stop();
-        }
         e.direct.begin_shared(&id, track, 0, sess.duration_ms).map_err(|r| {
             cancel.cancel();
             pm.release(&id);
@@ -323,10 +319,6 @@ impl Mv {
             cancel.cancel();
             format!("the video's sound: {r}")
         })?;
-        if let Some(v) = &e.vlc {
-            e.vlc_gate.clear();
-            v.stop();
-        }
         e.direct.begin_shared(&id, track, 0, duration_ms).map_err(|r| {
             cancel.cancel();
             format!("the audio output: {r}")

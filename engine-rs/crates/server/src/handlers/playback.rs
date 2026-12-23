@@ -250,6 +250,7 @@ fn create(e: &Engine, r: &Request) -> Response {
                     hi_res: caps.hi_res,
                     video: caps.video,
                     atmos: caps.atmos,
+                    player_renders: e.direct.supported() && e.direct.enabled(),
                     language: lang(r),
                     mv_max_height: req.mv_max_height,
                     ..Default::default()
@@ -612,12 +613,6 @@ fn delete(e: &Arc<Engine>, r: &Request) -> Response {
     // Recheck session liveness in the load critical section before attaching media.
     e.vlc_loads.with_player(|| {
         pm.release(id);
-        if let Some(v) = &e.vlc
-            && e.vlc_gate.owns(id)
-        {
-            e.vlc_gate.clear();
-            v.stop();
-        }
     });
     e.events.emit("playback.deleted", &json!({"sessionId": id}));
     Response::new(204)
