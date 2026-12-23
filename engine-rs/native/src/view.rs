@@ -2517,12 +2517,19 @@ fn opens(item: &Item) -> Option<Source> {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
         }
         // A hero card on the New page links to the page of what it features.
-        "editorial-elements" => {
+        "editorial-elements" | "editorial-items" => {
             // A card with no link of its own (a DJ mix): what its title finds is the closest thing to open.
             let Some(url) = item.url.as_deref() else {
                 return Some(Source::Search(item.name.split(':').next().unwrap_or(&item.name).trim().to_owned()));
             };
             let id = url.rsplit('/').next()?.split('?').next()?.to_owned();
+            // The search landing's bricks: the charts, and (not offered here) concerts.
+            if url.contains("viewTop") {
+                return Some(Source::Charts);
+            }
+            if url.ends_with("/concerts") {
+                return None;
+            }
             // A legacy store room has no API: what its badge names is the closest thing to open.
             if url.contains("viewMultiRoom") {
                 return item.badge.clone().map(|b| Source::Search(b.to_lowercase()));

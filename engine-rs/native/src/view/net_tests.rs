@@ -418,3 +418,31 @@ fn new_app_body(cx: &mut TestAppContext) {
 fn the_app_starts_from_a_source_with_a_session(cx: &mut TestAppContext) {
     new_app_body(cx);
 }
+
+/// Every card a fixture page draws opens something, except the few that are deliberately plain.
+#[test]
+fn every_card_of_the_fixture_pages_opens_something() {
+    use adam_ampapi::pages;
+    let read = |n: &str| -> serde_json::Value {
+        let p = format!("{}/../testdata/pages/{n}.json", env!("CARGO_MANIFEST_DIR"));
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    };
+    let pages = [
+        pages::browse_page("New", &read("browse")),
+        pages::charts_page("Charts", &read("charts")),
+        pages::recommendations_page("search.landing", "Search", &read("landing")),
+        pages::search_page("search", "x", &read("search")),
+    ];
+    let mut dead = std::collections::BTreeMap::<String, usize>::new();
+    for page in &pages {
+        for s in &page.sections {
+            for i in &s.items {
+                // Concerts have no page in this client, by design (as in "More to Explore").
+                if super::opens(i).is_none() && i.name != "Concerts" {
+                    *dead.entry(format!("{} ({:?})", i.kind, s.kind)).or_default() += 1;
+                }
+            }
+        }
+    }
+    assert!(dead.is_empty(), "cards that open nothing: {dead:?}");
+}
