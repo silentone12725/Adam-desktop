@@ -205,7 +205,7 @@ fn the_account_name_signing_in_and_out_and_searching_as_you_type(cx: &mut TestAp
     });
     cx.run_until_parked();
     app.read_with(cx, |a, _| assert!(a.now.is_none() && a.playlists.is_empty()));
-    // Typing a term asks for hints once the typing pauses; a short term closes them; a stale tick is dropped.
+    // Typing a term asks for hints once the typing pauses; emptying the box closes them, and a late answer stays out.
     app.update_in(cx, |a, _, cx| {
         a.signed_in = false;
         a.query = "abba".into();
@@ -217,7 +217,7 @@ fn the_account_name_signing_in_and_out_and_searching_as_you_type(cx: &mut TestAp
     app.update_in(cx, |a, _, cx| {
         a.query = "ab".into();
         a.live_search(cx);
-        a.query = "x".into();
+        a.query.clear();
         a.live_search(cx);
     });
     cx.executor().advance_clock(Duration::from_millis(300));

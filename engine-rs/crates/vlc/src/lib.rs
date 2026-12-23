@@ -118,6 +118,8 @@ struct Inner {
     load_gen: u64,
     /// Non-empty while a `load_source` media is attached.
     cur: Option<Attached>,
+    /// What [`Player::load_list`] still has to play after the loaded one.
+    next: std::collections::VecDeque<String>,
 }
 
 /// `Player`: a single-track libvlc player. Only one track plays at a time; a load replaces the current media. Safe for
@@ -151,6 +153,7 @@ impl Player {
                 volume,
                 load_gen: 0,
                 cur: None,
+                next: Default::default(),
             })),
         }
     }
@@ -176,6 +179,41 @@ impl Player {
         g.detach();
         g.mp.as_ref().expect("checked").set_media(Some(&media));
         g.play()
+    }
+
+    /// Plays `urls` one after another (a broadcaster's playlist: jingle, announcements, then the stream and its
+    /// backups), moving on when one ends or cannot be played. Another load or a stop ends the list.
+    pub fn load_list(&self, urls: Vec<String>) -> Result<(), String> {
+        let mut urls = std::collections::VecDeque::from(urls);
+        let first = urls.pop_front().ok_or("vlc: nothing to play")?;
+        self.load(&first)?;
+        let my_gen = {
+            let mut g = self.lock();
+            g.next = urls;
+            g.load_gen
+        };
+        let inner = self.inner.clone();
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(100));
+                let mut g = inner.lock().unwrap_or_else(|e| e.into_inner());
+                if g.load_gen != my_gen || g.next.is_empty() {
+                    return;
+                }
+                if !g.mp.as_ref().is_some_and(|mp| matches!(mp.state().name(), "ended" | "error")) {
+                    continue;
+                }
+                let url = g.next.pop_front().expect("not empty");
+                eprintln!("[vlc] playlist: next entry ({} after it)", g.next.len());
+                if let (Some(inst), Some(mp)) = (&g.inst, &g.mp)
+                    && let Some(media) = inst.media_new_location(&url)
+                {
+                    mp.set_media(Some(&media));
+                    mp.play();
+                }
+            }
+        });
+        Ok(())
     }
 
     /// `LoadSource`: stops any current playback and plays `src` through libvlc's read and seek callbacks. The player takes
@@ -246,7 +284,12 @@ impl Player {
         let g = self.lock();
         match &g.mp {
             None => (0, 0, "stopped"),
-            Some(mp) => (mp.time(), mp.length(), mp.state().name()),
+            Some(mp) => {
+                let state = mp.state().name();
+                // Between two entries of a list it has not ended.
+                let between = !g.next.is_empty() && matches!(state, "ended" | "error");
+                (mp.time(), mp.length(), if between { "opening" } else { state })
+            }
         }
     }
 
@@ -300,6 +343,7 @@ impl Player {
         if g.mp.is_some() {
             g.detach();
             g.mp.as_ref().expect("checked").stop();
+            g.next.clear();
             g.load_gen += 1; // cancels delayed seeks even if no new track follows
         }
     }
@@ -351,6 +395,7 @@ impl Inner {
 
     fn play(&mut self) -> Result<(), String> {
         self.load_gen += 1;
+        self.next.clear();
         let ret = self.mp.as_ref().expect("checked").play();
         if ret != 0 {
             return Err(format!("vlc: play failed (ret {ret})"));

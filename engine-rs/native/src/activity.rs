@@ -15,11 +15,8 @@ const URL: &str = "https://universal-activity-service.itunes.apple.com/play";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndReason {
     Paused = 3,
-    ChangedItem = 5,
     NaturalEnd = 7,
     Skipped = 2,
-    Previous = 14,
-    Exited = 17,
 }
 
 /// What is playing, as the activity service wants to know it.

@@ -504,7 +504,12 @@ impl App {
     }
 
     /// The queue panel, under the button, over everything but a sheet.
-    pub(super) fn downloads_layer(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn downloads_layer(&self, window: &gpui::Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        // The card keeps its usual size unless the window has no room for it.
+        let view = window.viewport_size();
+        let s = crate::theme::scale();
+        let card_w = PANEL_W.min(f32::from(view.width) / s - 28.);
+        let card_h = PANEL_H.min(f32::from(view.height) / s - 60.);
         let terminal = self.dl.jobs.iter().filter(|j| j.phase.is_terminal()).count();
         let active = self.dl.active();
         let count = if active > 0 {
@@ -594,8 +599,8 @@ impl App {
             .absolute()
             .top(px(52.))
             .right(px(14.))
-            .w(px(PANEL_W))
-            .h(px(PANEL_H))
+            .w(px(card_w))
+            .h(px(card_h))
             .flex()
             .flex_col()
             .overflow_hidden()
