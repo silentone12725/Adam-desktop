@@ -1,0 +1,497 @@
+//! The parts of the app that live outside the main window: the tray icon, the mini player, links handed over by the operating
+//! system (from a second launch, or the `adam://` scheme), and the window being hidden while the app keeps playing.
+//!
+//! The main window is hidden by really closing it: GPUI has no hide, and a minimised window may be ignored by the compositor
+//! (Hyprland does). The app itself is a view that lives on in `Keep`, and is shown again in a new window. Closing the window
+//! then quits the app unless the tray is there to bring it back.
+
+use std::time::Duration;
+
+use gpui::{
+    AnyWindowHandle, App as GpuiApp, Bounds, Context, Entity, Global, Pixels, WeakEntity, WindowBackgroundAppearance,
+    WindowBounds, WindowDecorations, WindowHandle, WindowKind, WindowOptions, point, px as px_raw, size,
+};
+use gpui::prelude::*;
+use serde_json::Value;
+
+use super::mini::{self, MiniPlayer, MiniState};
+use super::{App, Now};
+use crate::instance::{self, Msg};
+use crate::links::{self, Action};
+use crate::load::{self, Source};
+use crate::tray::{Tray, TrayCmd, TrayState};
+use adam_ampapi::pages::Item;
+
+/// Keeps the app alive while no window shows it.
+struct Keep(#[allow(dead_code)] Entity<App>);
+impl Global for Keep {}
+
+/// What the app holds of the tray, the extra windows and the hidden state.
+#[derive(Default)]
+pub struct Desk {
+    tray: Option<Tray>,
+    tray_rx: Option<std::sync::mpsc::Receiver<TrayCmd>>,
+    inst_rx: Option<std::sync::mpsc::Receiver<Msg>>,
+    /// The main window, while it is shown.
+    window: Option<AnyWindowHandle>,
+    /// Where the main window was when it was hidden.
+    bounds: Option<Bounds<Pixels>>,
+    mini: Option<WindowHandle<MiniPlayer>>,
+    /// The main window was hidden to make room for the mini player, so closing the mini player brings it back.
+    hid_for_mini: bool,
+    last_tray: TrayState,
+    last_mini: MiniState,
+    /// The cover whose colour `tint` is.
+    tint_of: Option<std::path::PathBuf>,
+    tint: Option<u32>,
+}
+
+/// Whether closing the window should hide it to the tray: the setting is on and there is a tray to bring it back from.
+pub fn keeps_in_tray(has_tray: bool) -> bool {
+    has_tray && crate::prefs::get_bool("tray", true)
+}
+
+fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_background: WindowBackgroundAppearance::Transparent,
+        ..Default::default()
+    }
+}
+
+/// Opens the main window on `app` (the first time, and each time it is shown again after being hidden).
+pub fn open_main(app: &Entity<App>, cx: &mut GpuiApp) {
+    let bounds = app
+        .read(cx)
+        .desk
+        .bounds
+        .unwrap_or_else(|| Bounds::centered(None, size(px_raw(1280.), px_raw(800.)), cx));
+    let entity = app.clone();
+    let weak = app.downgrade();
+    let opened = cx.open_window(main_options(bounds), move |window, cx| {
+        entity.update(cx, |a, cx| {
+            a.focus_shell(window, cx);
+            a.desk.window = Some(window.window_handle());
+        });
+        window.on_window_should_close(cx, move |window, cx| {
+            let Some(app) = weak.upgrade() else { return true };
+            let has_tray = app.read(cx).desk.tray.is_some();
+            if keeps_in_tray(has_tray) {
+                let b = window.bounds();
+                app.update(cx, |a, cx| {
+                    a.desk.bounds = Some(b);
+                    a.desk.window = None;
+                    cx.notify();
+                });
+            } else {
+                cx.quit();
+            }
+            true
+        });
+        entity
+    });
+    opened.detach_and_log_err(cx);
+    cx.activate(true);
+}
+
+/// The whole app, started: the view, the tray, the listener for other launches, and the first window (unless the user asked
+/// to start minimised and there is a tray to bring it from).
+pub fn launch(start: Source, cx: &mut GpuiApp, links: Vec<String>) {
+    let app = cx.new(|cx| App::new(start, cx));
+    cx.set_global(Keep(app.clone()));
+    app.update(cx, |a, cx| a.start_desk(cx));
+    let hidden = links.is_empty() && crate::prefs::get_bool("minimised", false) && app.read(cx).desk.tray.is_some();
+    app.update(cx, |a, cx| {
+        for l in &links {
+            a.open_link(l, cx);
+        }
+    });
+    if hidden {
+        // Hidden from the start: the tray, or a second launch, shows it.
+        return;
+    }
+    open_main(&app, cx);
+}
+
+impl App {
+    /// Starts the tray and the listener, and the loop that serves them.
+    fn start_desk(&mut self, cx: &mut Context<Self>) {
+        if std::env::var_os("ADAM_NO_TRAY").is_none() {
+            if let Some((t, rx)) = Tray::start() {
+                self.desk.tray = Some(t);
+                self.desk.tray_rx = Some(rx);
+            }
+        }
+        self.desk.inst_rx = instance::listen();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(120)).await;
+                if this.update(cx, |app, cx| app.desk_tick(cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn desk_tick(&mut self, cx: &mut Context<Self>) {
+        let mut tray = Vec::new();
+        if let Some(rx) = &self.desk.tray_rx {
+            while let Ok(c) = rx.try_recv() {
+                tray.push(c);
+            }
+        }
+        for c in tray {
+            self.on_tray(c, cx);
+        }
+        let mut msgs = Vec::new();
+        if let Some(rx) = &self.desk.inst_rx {
+            while let Ok(m) = rx.try_recv() {
+                msgs.push(m);
+            }
+        }
+        for m in msgs {
+            match m {
+                Msg::Show => self.show_main(cx),
+                Msg::Link(url) => {
+                    self.show_main(cx);
+                    self.open_link(&url, cx);
+                }
+            }
+        }
+        self.sync_tray();
+        self.sync_mini(cx);
+    }
+
+    fn on_tray(&mut self, c: TrayCmd, cx: &mut Context<Self>) {
+        match c {
+            TrayCmd::Toggle => {
+                if self.desk.window.is_some() { self.hide_main(cx) } else { self.show_main(cx) }
+            }
+            TrayCmd::PlayPause => self.toggle_play(cx),
+            TrayCmd::Next => self.skip(1, cx),
+            TrayCmd::Previous => self.previous(cx),
+            TrayCmd::Quit => cx.quit(),
+        }
+    }
+
+    /// Tells the tray what its menu and tooltip should say, when that changed.
+    fn sync_tray(&mut self) {
+        let Some(t) = &self.desk.tray else { return };
+        let state = TrayState {
+            playing: self.now.as_ref().is_some_and(|n| n.playing),
+            window_hidden: self.desk.window.is_none(),
+            tooltip: self
+                .now
+                .as_ref()
+                .map(|n| if n.subtitle.is_empty() { n.name.clone() } else { format!("{} \u{2014} {}", n.name, n.subtitle) })
+                .unwrap_or_default(),
+        };
+        if state != self.desk.last_tray {
+            t.set_state(state.clone());
+            self.desk.last_tray = state;
+        }
+    }
+
+    /// Shows the main window, or raises it when it is already there. Leaves mini mode.
+    pub fn show_main(&mut self, cx: &mut Context<Self>) {
+        match self.desk.window {
+            Some(w) => {
+                let _ = w.update(cx, |_, window, _| window.activate_window());
+            }
+            None => {
+                let app = cx.entity();
+                open_main(&app, cx);
+            }
+        }
+    }
+
+    fn hide_main(&mut self, cx: &mut Context<Self>) {
+        if let Some(w) = self.desk.window.take() {
+            let _ = w.update(cx, |_, window, _| {
+                self.desk.bounds = Some(window.bounds());
+                window.remove_window();
+            });
+            cx.notify();
+        }
+    }
+
+    // ---- The mini player ----------------------------------------------------------------------------------------------
+
+    /// The player bar's mini-player button: opens the mini player (hiding the main window, as Apple's does), or closes it.
+    pub(super) fn toggle_mini(&mut self, cx: &mut Context<Self>) {
+        if self.desk.mini.is_some() { self.leave_mini(cx) } else { self.enter_mini(cx) }
+    }
+
+    fn enter_mini(&mut self, cx: &mut Context<Self>) {
+        if let Some(m) = self.desk.mini {
+            let _ = m.update(cx, |_, window, _| window.activate_window());
+            return;
+        }
+        let state = self.mini_state();
+        let weak: WeakEntity<App> = cx.weak_entity();
+        let (w, h) = (mini::W, mini::H);
+        let origin = self
+            .desk
+            .bounds
+            .map(|b| point(b.origin.x + b.size.width - px_raw(w) - px_raw(24.), b.origin.y + px_raw(24.)))
+            .unwrap_or_else(|| point(px_raw(80.), px_raw(80.)));
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds { origin, size: size(px_raw(w), px_raw(h)) })),
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            is_resizable: false,
+            is_minimizable: false,
+            window_decorations: Some(WindowDecorations::Client),
+            window_background: WindowBackgroundAppearance::Transparent,
+            app_id: Some("adam-native-mini".into()),
+            ..Default::default()
+        };
+        let init = state.clone();
+        // A mini window that cannot open leaves the main window as it was.
+        let opened = cx.open_window(options, move |window, cx| {
+            let handle = window.window_handle().downcast::<MiniPlayer>();
+            let app = weak.clone();
+            let view = cx.new(|_| MiniPlayer::new(weak, init));
+            app.update(cx, |a, _| a.desk.mini = handle).ok();
+            view
+        });
+        opened.detach_and_log_err(cx);
+        self.desk.last_mini = MiniState::default();
+        self.desk.hid_for_mini = self.desk.window.is_some();
+        self.hide_main(cx);
+    }
+
+    /// Closes the mini player and brings the main window back.
+    pub(super) fn leave_mini(&mut self, cx: &mut Context<Self>) {
+        if let Some(m) = self.desk.mini.take() {
+            let _ = m.update(cx, |_, window, _| window.remove_window());
+        }
+        if std::mem::take(&mut self.desk.hid_for_mini) {
+            self.show_main(cx);
+        }
+    }
+
+    fn mini_state(&mut self) -> MiniState {
+        let art_theme = crate::prefs::get_bool("miniart", true);
+        let Some(n) = self.now.clone() else {
+            return MiniState { idle: true, volume: self.volume, muted: self.muted, ..Default::default() };
+        };
+        let tint = if art_theme { self.tint_for(n.art.as_deref()) } else { None };
+        MiniState {
+            idle: false,
+            title: n.name.clone(),
+            artist: n.subtitle.split(" \u{2014} ").next().unwrap_or("").to_owned(),
+            art: n.art.clone(),
+            playing: n.playing,
+            pos_ms: n.live_pos(),
+            len_ms: n.len_ms,
+            loved: Some(self.loved.get(&n.id).copied().unwrap_or(false)),
+            shuffle: self.shuffle,
+            repeat: self.repeat,
+            volume: self.volume,
+            muted: self.muted,
+            tint,
+        }
+    }
+
+    /// The cover's colour, worked out once per cover.
+    fn tint_for(&mut self, art: Option<&std::path::Path>) -> Option<u32> {
+        let art = art?;
+        if self.desk.tint_of.as_deref() != Some(art) {
+            self.desk.tint = mini::tint_of(art);
+            self.desk.tint_of = Some(art.to_path_buf());
+        }
+        self.desk.tint
+    }
+
+    /// Pushes the player's state to the mini window when it changed (the position moves by seconds, not frames).
+    fn sync_mini(&mut self, cx: &mut Context<Self>) {
+        let Some(m) = self.desk.mini else { return };
+        let mut s = self.mini_state();
+        s.pos_ms -= s.pos_ms % 250;
+        if s == self.desk.last_mini {
+            return;
+        }
+        self.desk.last_mini = s.clone();
+        // A mini window the user closed by other means is gone: forget it and bring the main window back.
+        if m.update(cx, |mini, _, cx| {
+            mini.s = s;
+            cx.notify();
+        })
+        .is_err()
+        {
+            self.desk.mini = None;
+            if std::mem::take(&mut self.desk.hid_for_mini) {
+                self.show_main(cx);
+            }
+        }
+    }
+
+    // ---- Links --------------------------------------------------------------------------------------------------------
+
+    /// Does what a link says: shows the page, or starts the song, album, playlist or station.
+    pub fn open_link(&mut self, raw: &str, cx: &mut Context<Self>) {
+        let Some(action) = links::resolve(raw) else {
+            self.show_toast("That link is not one Adam can open".into(), cx);
+            return;
+        };
+        match action {
+            Action::Open(source) => self.open(source, cx),
+            Action::Play(source) => self.play_source(source, cx),
+            Action::Refuse(why) => self.show_toast(why.into(), cx),
+            Action::OpenSong(id) => self.with_song(id, false, cx),
+            Action::PlaySong(id) => self.with_song(id, true, cx),
+        }
+    }
+
+    /// Opens the page of `source` and starts what is on it, the way a tile's play button does.
+    fn play_source(&mut self, source: Source, cx: &mut Context<Self>) {
+        let item = |kind: &str, id: &str, name: &str| Item {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+            ..Default::default()
+        };
+        let played = match &source {
+            Source::Album(id) => Some(item("albums", id, "")),
+            Source::Playlist(id, name) => Some(item("playlists", id, name)),
+            Source::Station(id, name) => Some(item("stations", id, name)),
+            _ => None,
+        };
+        self.open(source, cx);
+        if let Some(i) = played {
+            self.play_item(&i, cx);
+        }
+    }
+
+    /// A link to a song: looks the song up, then opens its album page or plays it.
+    fn with_song(&mut self, id: String, play: bool, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let key = id.clone();
+            let meta = cx.background_executor().spawn(async move { song_meta(&key) }).await;
+            let _ = this.update(cx, |app, cx| match meta {
+                Some(m) if play => {
+                    let item = Item {
+                        id: id.clone(),
+                        kind: "songs".into(),
+                        name: m.name,
+                        subtitle: Some(m.artist),
+                        duration_ms: m.duration_ms,
+                        catalog_id: Some(id),
+                        ..Default::default()
+                    };
+                    app.play_item(&item, cx);
+                }
+                Some(m) => match m.album_id {
+                    Some(a) => app.open(Source::Album(a), cx),
+                    None => app.show_toast("That song has no album page".into(), cx),
+                },
+                None => app.show_toast("Could not find that song".into(), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The Settings switch for Apple Music links: claims or releases the schemes with the operating system.
+    pub(super) fn set_apple_links(&mut self, on: bool, cx: &mut Context<Self>) {
+        crate::prefs::set("links", Value::Bool(on));
+        cx.spawn(async move |this, cx| {
+            let r = cx.background_executor().spawn(async move { links::register(on) }).await;
+            let _ = this.update(cx, |app, cx| match r {
+                Ok(note) => app.show_toast(note, cx),
+                Err(e) => app.show_toast(format!("Could not change link handling: {e}"), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The Settings switch for telemetry.
+    pub(super) fn set_telemetry(&mut self, on: bool, cx: &mut Context<Self>) {
+        cx.background_executor()
+            .spawn(async move {
+                crate::telemetry::set_enabled(on, &crate::telemetry::Curl);
+                if on {
+                    crate::telemetry::maybe_ping(&crate::telemetry::Curl);
+                }
+            })
+            .detach();
+        cx.notify();
+    }
+
+    /// The song playing, for the player bar's mini-player button to enable itself.
+    #[allow(dead_code)]
+    pub(super) fn current(&self) -> Option<&Now> {
+        self.now.as_ref()
+    }
+}
+
+/// What a song link needs from the catalog.
+#[derive(Debug, PartialEq)]
+pub struct SongMeta {
+    pub name: String,
+    pub artist: String,
+    pub album_id: Option<String>,
+    pub duration_ms: Option<i64>,
+}
+
+/// Reads a catalog song's answer (`/v1/catalog/{sf}/songs/{id}?include=albums`).
+pub fn parse_song(v: &Value) -> Option<SongMeta> {
+    let d = v["data"].get(0)?;
+    let a = &d["attributes"];
+    Some(SongMeta {
+        name: a["name"].as_str()?.to_owned(),
+        artist: a["artistName"].as_str().unwrap_or("").to_owned(),
+        album_id: d["relationships"]["albums"]["data"][0]["id"].as_str().map(str::to_owned),
+        duration_ms: a["durationInMillis"].as_i64(),
+    })
+}
+
+fn song_meta(id: &str) -> Option<SongMeta> {
+    if !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (dev, _) = load::tokens()?;
+    let url = format!(
+        "https://amp-api.music.apple.com/v1/catalog/{}/songs/{id}?include=albums&l={}",
+        load::storefront().to_lowercase(),
+        load::lang()
+    );
+    let out = std::process::Command::new("curl")
+        .args(["-sf", "--max-time", "15", "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .args(["-H", "Origin: https://music.apple.com"])
+        .arg(url)
+        .output()
+        .ok()?;
+    parse_song(&serde_json::from_slice(&out.stdout).ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_answer_gives_its_name_artist_and_album() {
+        let v = serde_json::json!({"data": [{
+            "id": "1", "attributes": {"name": "Song", "artistName": "Band", "durationInMillis": 201000},
+            "relationships": {"albums": {"data": [{"id": "999"}]}}
+        }]});
+        assert_eq!(
+            parse_song(&v),
+            Some(SongMeta { name: "Song".into(), artist: "Band".into(), album_id: Some("999".into()), duration_ms: Some(201000) })
+        );
+        assert_eq!(parse_song(&serde_json::json!({"data": []})), None);
+        assert_eq!(parse_song(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn a_song_id_must_be_digits() {
+        assert_eq!(song_meta("../x"), None);
+    }
+
+    #[test]
+    fn closing_hides_to_the_tray_only_when_there_is_one() {
+        assert!(!keeps_in_tray(false));
+    }
+}

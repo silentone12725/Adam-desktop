@@ -7,16 +7,20 @@ mod banner;
 mod engine;
 mod i18n;
 mod icons;
+mod instance;
+mod links;
 mod load;
 mod mpris;
 mod mv;
 mod prefs;
 mod sf_paths;
 mod social;
+mod telemetry;
 mod theme;
+mod tray;
 mod view;
 
-use gpui::{App, Bounds, WindowBackgroundAppearance, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::App;
 use gpui_platform::application;
 
 fn main() {
@@ -25,26 +29,38 @@ fn main() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `--register-links [apple]`: makes the system hand `adam://` (and with `apple`, Apple Music) links to this program.
+    if args.first().map(String::as_str) == Some("--register-links") {
+        let apple = args.get(1).map(String::as_str) == Some("apple");
+        match links::register(apple) {
+            Ok(note) => println!("{note}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    // A link given on the command line (what the system does with a registered scheme) goes to the running app, if any.
+    let link_args: Vec<instance::Msg> =
+        args.iter().filter(|a| links::is_link(a)).map(|a| instance::Msg::Link(a.clone())).collect();
+    let forwarded = if link_args.is_empty() { vec![instance::Msg::Show] } else { link_args.clone() };
+    if instance::forward(&forwarded) {
+        return;
+    }
     let start = load::Source::from_args(&args);
     theme::load_scale();
-    application().with_assets(icons::Assets).run(move |cx: &mut App| {
-        view::load_fonts(cx);
-        let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_background: WindowBackgroundAppearance::Transparent,
-                ..Default::default()
-            },
-            move |window, cx| {
-                let app = cx.new(|cx| view::App::new(start, cx));
-                app.update(cx, |app, cx| app.focus_shell(window, cx));
-                app
-            },
-        )
-        .detach_and_log_err(cx);
-        cx.activate(true);
-    });
+    application()
+        .with_assets(icons::Assets)
+        .with_quit_mode(gpui::QuitMode::Explicit)
+        .run(move |cx: &mut App| {
+            view::load_fonts(cx);
+            view::shell::launch(start, cx, link_args.into_iter().filter_map(|m| match m {
+                instance::Msg::Link(u) => Some(u),
+                instance::Msg::Show => None,
+            }).collect());
+        });
+    instance::cleanup();
     // The window is closed: the sound card and the Apple session's lock go back before the process ends.
     engine::shutdown();
 }
