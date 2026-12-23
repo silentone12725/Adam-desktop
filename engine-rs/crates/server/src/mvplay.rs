@@ -75,7 +75,11 @@ pub struct Mv {
     ctx: Context,
     video: Mutex<Option<VideoRun>>,
     /// An uploaded video's file: both streams come from it through FFmpeg and no session is open.
-    url: Option<String>,
+    /// An uploaded video: its file, and the picture track when it has one.
+    url: Option<(
+        Arc<crate::progressive::RangeFile>,
+        Option<Arc<crate::progressive::Track>>,
+    )>,
 }
 
 struct VideoRun {
@@ -198,8 +202,9 @@ impl Mv {
         Ok(mv)
     }
 
-    /// Plays an uploaded video (Apple serves these as plain files, no licence): FFmpeg re-encodes the file's sound to the AAC the
-    /// direct player reads, and a second one hands the picture to the decoder, so seeking is a restart of that one at the time.
+    /// Plays an uploaded video (Apple serves these as plain files, no licence). The file's index gives where each sample lies, so
+    /// the sound reaches the direct player and the picture the decoder as fragments read by range (`progressive`), with no FFmpeg
+    /// copy between; seeking restarts the picture from the group of pictures at the time.
     pub fn start_url(e: &Arc<Engine>, url: &str, duration_ms: i64, max_height: i32) -> Result<Mv, String> {
         if !(e.direct.supported() && e.direct.enabled()) {
             return Err("no direct audio output".into());
@@ -216,33 +221,19 @@ impl Mv {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_nanos())
         );
-        let buf = LiveBuffer::new(true);
-        let audio_child: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
-        {
-            let (ctx, buf, url, slot) = (ctx.clone(), buf.clone(), url.to_owned(), audio_child.clone());
-            std::thread::Builder::new()
-                .name("adam-uv-audio".into())
-                .spawn(move || {
-                    let r = pump_ffmpeg(
-                        &uv_audio_args(&url),
-                        &slot,
-                        &mut buf.writer(ctx.clone()),
-                    );
-                    buf.finish(if ctx.err().is_some() { None } else { r.err() });
-                })
-                .map_err(|e| e.to_string())?;
-        }
+        // The file's own index says where every sample lies; the sound and the picture are read from it by range, no FFmpeg between.
+        let file =
+            crate::progressive::HttpRange::open(url, &ctx).map(|h| crate::progressive::RangeFile::new(Box::new(h)))?;
+        let tracks = crate::progressive::open_tracks(&file)?;
+        let pick = |k| tracks.iter().find(|t| t.kind == k).cloned();
+        let audio = pick(crate::progressive::Kind::Audio).ok_or("the video has no sound")?;
+        let video = pick(crate::progressive::Kind::Video);
         let abort: adam_player::AbortFn = {
-            let (buf, cancel, slot) = (buf.clone(), cancel.clone(), audio_child.clone());
-            Arc::new(move || {
-                buf.finish(None);
-                cancel.cancel();
-                if let Some(c) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    let _ = c.kill();
-                }
-            })
+            let cancel = cancel.clone();
+            Arc::new(move || cancel.cancel())
         };
-        let track = e.direct.prepare("aac", Box::new(buf.reader()), abort).map_err(|r| {
+        let reader = crate::progressive::FragReader::new(file.clone(), audio);
+        let track = e.direct.prepare("aac", Box::new(reader), abort).map_err(|r| {
             cancel.cancel();
             format!("the video's sound: {r}")
         })?;
@@ -268,7 +259,7 @@ impl Mv {
             cancel,
             ctx,
             video: Mutex::new(None),
-            url: Some(url.to_owned()),
+            url: Some((file, video)),
         };
         mv.restart_video(0);
         Ok(mv)
@@ -334,8 +325,10 @@ impl Mv {
         });
         let url = self.url.clone();
         // An uploaded video has no session: its picture is read from its file.
-        if let Some(url) = url {
-            self.restart_url_video(&url, start_ms, run, stop, child);
+        if let Some((file, video)) = url {
+            if let Some(video) = video {
+                self.restart_url_video(file, video, start_ms, run, stop, child);
+            }
             return;
         }
         let Some(pm) = self.engine.pm.clone() else { return };
@@ -379,20 +372,23 @@ impl Mv {
 }
 
 impl Mv {
-    fn restart_url_video(&self, url: &str, start_ms: i64, run: u64, stop: Arc<AtomicBool>, child: Arc<Mutex<Option<std::process::Child>>>) {
-        let (url, max_h, shared) = (url.to_owned(), self.max_height, self.shared.clone());
+    fn restart_url_video(
+        &self,
+        file: Arc<crate::progressive::RangeFile>,
+        video: Arc<crate::progressive::Track>,
+        start_ms: i64,
+        run: u64,
+        stop: Arc<AtomicBool>,
+        child: Arc<Mutex<Option<std::process::Child>>>,
+    ) {
+        let (max_h, shared, flag) = (self.max_height, self.shared.clone(), stop.clone());
+        // From the group of pictures at or before the time; the frames before it are let go as the sound catches up.
         let feed = move |w: &mut dyn Write, set_base: &dyn Fn(i64)| -> Result<(), String> {
-            set_base(start_ms.max(0));
-            let secs = format!("{:.3}", start_ms.max(0) as f64 / 1000.0);
-            let slot = Arc::new(Mutex::new(None));
-            pump_ffmpeg(
-                &[
-                    "-ss", &secs, "-i", &url, "-an", "-c:v", "copy", "-flush_packets", "1", "-f", "mp4", "-movflags",
-                    "+frag_keyframe+empty_moov+default_base_moof", "pipe:1",
-                ],
-                &slot,
-                w,
-            )
+            let mut r = crate::progressive::FragReader::new(file, video);
+            let from = r.fragment_at(start_ms.max(0));
+            set_base(r.fragment_ms(from));
+            r.write_from(from, w, &|| flag.load(Ordering::SeqCst))
+                .map_err(|e| e.to_string())
         };
         let _ = std::thread::Builder::new().name("adam-uv-video".into()).spawn(move || {
             let r = decode_video(feed, max_h, &shared, run, &stop, &child);
@@ -408,44 +404,6 @@ impl Mv {
             shared.cv.notify_all();
         });
     }
-}
-
-/// FFmpeg's arguments for the sound of an uploaded video: the file's AAC copied out as fragmented MP4, a fragment every half
-/// second. (Copied audio has no key frames to cut at, so without `-frag_duration` the whole file is one fragment that cannot be
-/// played before it is complete.)
-fn uv_audio_args(input: &str) -> Vec<&str> {
-    vec![
-        "-i", input, "-vn", "-c:a", "copy", "-flush_packets", "1", "-frag_duration", "500000", "-f", "mp4", "-movflags",
-        "+empty_moov+default_base_moof", "pipe:1",
-    ]
-}
-
-/// Runs FFmpeg with `args` and copies its standard output into `out`; the process is kept in `slot` so it can be killed, and is
-/// killed when `out` stops taking bytes.
-fn pump_ffmpeg(
-    args: &[&str],
-    slot: &Arc<Mutex<Option<std::process::Child>>>,
-    out: &mut dyn Write,
-) -> Result<(), String> {
-    let mut child = Command::new(ffmpeg())
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| format!("ffmpeg: {e}"))?;
-    let Some(mut stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        return Err("ffmpeg stdio".into());
-    };
-    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
-    let r = std::io::copy(&mut stdout, out).map(|_| ()).map_err(|e| e.to_string());
-    if let Some(mut c) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = c.kill();
-        let _ = c.wait();
-    }
-    r
 }
 
 impl Drop for Mv {
@@ -771,41 +729,5 @@ mod tests {
         let out = i420_to_bgra(&yuv, 3, 3);
         assert_eq!(out.len(), 36);
         assert!(out.chunks(4).all(|p| p == [0, 0, 0, 255]));
-    }
-}
-
-#[cfg(test)]
-mod uploaded_audio_tests {
-    use super::*;
-    use adam_player::PcmSource;
-
-    /// The sound of an uploaded video reaches the AAC reader fragment by fragment: the reader has audio long before FFmpeg is done.
-    #[test]
-    fn the_sound_of_a_file_plays_through_the_live_buffer() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("in.m4a");
-        let made = Command::new(ffmpeg())
-            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=4:sample_rate=48000"])
-            .args(["-c:a", "aac", "-b:a", "128k"])
-            .arg(&src)
-            .status();
-        if !made.is_ok_and(|s| s.success()) {
-            eprintln!("skipped: no ffmpeg with aac");
-            return;
-        }
-        let ctx = Context::background();
-        let buf = LiveBuffer::new(true);
-        let (b2, c2, input) = (buf.clone(), ctx.clone(), src.to_string_lossy().into_owned());
-        let t = std::thread::spawn(move || {
-            let r = pump_ffmpeg(&uv_audio_args(&input), &Arc::new(Mutex::new(None)), &mut b2.writer(c2));
-            b2.finish(r.err());
-        });
-        let mut s = adam_aac::AacStream::open(buf.reader()).expect("opens");
-        let (mut frames, mut block) = (0u64, Vec::new());
-        while let Ok(Some((_, f))) = s.read_block(&mut block) {
-            frames += f as u64;
-        }
-        t.join().unwrap();
-        assert!((180_000..=196_000).contains(&frames), "{frames} frames of 4 s at 48 kHz");
     }
 }
