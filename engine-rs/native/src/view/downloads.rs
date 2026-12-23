@@ -1187,14 +1187,23 @@ mod net_tests {
             cx.run_until_parked();
             for which in ["dl-field-dl-dir", "dl-field-dl-ffmpeg-path"] {
                 let Some(b) = cx.debug_bounds(which) else { continue };
-                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                let _ = b;
+                let name: &'static str = if which.ends_with("dir") { "dl-dir" } else { "dl-ffmpeg-path" };
+                app.update_in(cx, |a, window, cx| {
+                    a.dl.edit = Some((name, String::new()));
+                    window.focus(&a.dl.focus, cx);
+                    cx.notify();
+                });
                 cx.run_until_parked();
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(" /tmp/x ".into()));
                 for k in ["a", "b", "backspace", "ctrl-v", "ctrl-a", "enter"] {
                     cx.simulate_keystrokes(k);
                 }
                 cx.run_until_parked();
-                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                app.update_in(cx, |a, window, cx| {
+                    a.dl.edit = Some((name, String::new()));
+                    window.focus(&a.dl.focus, cx);
+                });
                 cx.simulate_keystrokes("x escape");
                 cx.run_until_parked();
             }

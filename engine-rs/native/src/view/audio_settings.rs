@@ -412,6 +412,43 @@ mod tests {
     }
 
     #[gpui::test]
+    fn typing_a_headphone_name_finds_models_and_choosing_one_applies_it(cx: &mut TestAppContext) {
+        use crate::engine::fake;
+        let _g = crate::prefs::test_lock();
+        let _e = fake::install(|m, p, _| match (m, p.split('?').next().unwrap_or(p)) {
+            ("GET", "/api/v1/eq/models") => Some((
+                200,
+                r#"{"models":[{"name":"HD 650","source":"oratory1990","rig":"GRAS","form":"over-ear"},{"name":"HD 600","source":"crinacle","rig":"GRAS","form":"over-ear"}]}"#.into(),
+            )),
+            _ => Some((200, "{}".into())),
+        });
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.hp = Some(Picker::default());
+            for k in ["h", "d", " "] {
+                a.hp_key(&key(k), cx);
+            }
+        });
+        for _ in 0..4 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(300));
+            cx.run_until_parked();
+        }
+        app.read_with(cx, |a, _| assert_eq!(a.hp.as_ref().unwrap().found.len(), 2));
+        // A newer key makes the older lookup stale.
+        app.update_in(cx, |a, _, cx| {
+            a.hp_key(&key("6"), cx);
+            a.hp_key(&key("5"), cx);
+        });
+        cx.executor().advance_clock(std::time::Duration::from_millis(300));
+        cx.run_until_parked();
+        app.update_in(cx, |a, _, cx| a.hp_choose(Some(1), cx));
+        cx.run_until_parked();
+        assert_eq!(crate::prefs::get_str("eq_model").as_deref(), Some("HD 600"));
+        crate::prefs::remove("eq_model");
+        crate::prefs::set("eq", false.into());
+    }
+
+    #[gpui::test]
     fn the_headphone_search_takes_typing_and_closes_with_escape(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);
         app.update_in(cx, |a, _, cx| {
