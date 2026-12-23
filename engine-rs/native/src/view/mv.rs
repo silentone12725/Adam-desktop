@@ -13,6 +13,7 @@ use crate::load::{Loaded, Source};
 use crate::mv::{MvInfo, clock_text};
 use crate::theme::px;
 use crate::theme::scale;
+use crate::theme::{MENU_GLASS, MENU_HOVER, SEPARATOR, tok};
 
 /// How long the controls stay after the pointer last moved.
 const IDLE: Duration = Duration::from_millis(2800);
@@ -49,6 +50,20 @@ pub(crate) struct MvState {
     ended: bool,
     /// The player's generation when the video opened: a different one later means a song has started since.
     gen0: usize,
+    /// The quality menu is open.
+    pub(super) menu: bool,
+}
+
+/// The tallest picture to play, from Settings or the player's menu: 1080, 720 or 480.
+pub(crate) fn mv_quality() -> i32 {
+    crate::prefs::get_f64("mv_quality").map_or(1080, |v| v as i32).clamp(360, 2160)
+}
+
+const QUALITIES: [(&str, i32); 3] = [("1080p", 1080), ("720p", 720), ("480p", 480)];
+
+fn quality_label() -> &'static str {
+    let q = mv_quality();
+    QUALITIES.iter().find(|(_, h)| *h == q).map_or("1080p", |(n, _)| n)
 }
 
 impl MvState {
@@ -89,6 +104,7 @@ impl App {
             seen_playing: false,
             ended: false,
             gen0: self.play_gen,
+            menu: false,
         });
         cx.notify();
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
@@ -100,7 +116,7 @@ impl App {
                     .background_executor()
                     .spawn({
                         let id = id.clone();
-                        async move { crate::mv::MvInfo::start(&id, &dev, &user, 720) }
+                        async move { crate::mv::MvInfo::start(&id, &dev, &user, mv_quality()) }
                     })
                     .await;
                 let _ = this.update(cx, |app, cx| match started {
@@ -271,7 +287,7 @@ impl App {
                             .background_executor()
                             .spawn({
                                 let id = id.clone();
-                                async move { crate::mv::MvInfo::start(&id, &dev, &user, 720) }
+                                async move { crate::mv::MvInfo::start(&id, &dev, &user, mv_quality()) }
                             })
                             .await;
                         let _ = this.update(cx, |app, cx| {
@@ -301,6 +317,41 @@ impl App {
             return;
         }
         // Not started yet (the engine is still opening the video): nothing to pause or resume.
+    }
+
+    /// Plays the video again at the quality just chosen, from where it was.
+    fn mv_requality(&mut self, height: i32, cx: &mut Context<Self>) {
+        crate::prefs::set("mv_quality", serde_json::json!(height));
+        let Some(mv) = self.mv.as_mut() else { return };
+        mv.menu = false;
+        let (id, at) = (mv.info.id.clone(), mv.pos());
+        if !mv.full {
+            cx.notify();
+            return;
+        }
+        let Some((dev, user)) = crate::load::tokens() else { return };
+        cx.spawn(async move |this, cx| {
+            let started = cx
+                .background_executor()
+                .spawn({
+                    let id = id.clone();
+                    async move {
+                        let r = crate::mv::MvInfo::start(&id, &dev, &user, height);
+                        if r.is_ok() {
+                            let _ = crate::engine::seek(at);
+                        }
+                        r
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                if started.is_err() {
+                    app.close_mv(cx);
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn mv_seek(&mut self, ms: i64, cx: &mut Context<Self>) {
@@ -385,6 +436,7 @@ impl App {
         let duration = mv.duration;
         let frac = pos as f32 / duration.max(1) as f32;
         let playing = mv.playing;
+        let menu_open = mv.menu;
         let title = format!("{} \u{b7} {}", mv.info.name, mv.info.artist);
         let pic = div()
             .absolute()
@@ -531,6 +583,71 @@ impl App {
                     .child(btn("mv-back", "back10", (w - 60.) / 2. - 48., cx))
                     .child(btn("mv-play", play_name, (w - 60.) / 2. - 11., cx))
                     .child(btn("mv-fwd", "fwd10", (w - 60.) / 2. + 26., cx))
+                    .child(
+                        div()
+                            .id("mv-quality")
+                            .absolute()
+                            .left(px(w - 60. - 22. - 64.))
+                            .top(px(0.))
+                            .w(px(56.))
+                            .h(px(22.))
+                            .rounded(px(8.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(white(0.9))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(white(0.1)))
+                            .child(quality_label())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|app, _, _, cx| {
+                                if let Some(m) = app.mv.as_mut() {
+                                    m.menu = !m.menu;
+                                    m.moved_at = Instant::now();
+                                }
+                                cx.notify();
+                            })),
+                    )
+                    .children(menu_open.then(|| {
+                        let current = mv_quality();
+                        div()
+                            .id("mv-quality-menu")
+                            .debug_selector(|| "mv-quality-menu".into())
+                            .absolute()
+                            .left(px(w - 60. - 22. - 64. - 47.))
+                            .bottom(px(30.))
+                            .w(px(150.))
+                            .py(px(5.))
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .rounded(px(12.))
+                            // Glass: translucent over a live blur of the picture.
+                            .bg(tok(MENU_GLASS))
+                            .backdrop_blur(px(32.))
+                            .backdrop_saturate(1.8)
+                            .border_1()
+                            .border_color(tok(SEPARATOR))
+                            .shadow_lg()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .children(QUALITIES.iter().map(|&(name, h)| {
+                                div()
+                                    .id(name)
+                                    .h(px(28.))
+                                    .pr(px(14.))
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(13.))
+                                    .text_color(white(0.92))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(tok(MENU_HOVER)))
+                                    .child(div().w(px(32.)).pl(px(10.)).child(if h == current { "\u{2713}" } else { "" }))
+                                    .child(name)
+                                    .on_click(cx.listener(move |app, _, _, cx| app.mv_requality(h, cx)))
+                            }))
+                    }))
                     .child(btn("mv-fs", "fs-enter", w - 60. - 22., cx)),
             );
         let scrim = div()
@@ -798,6 +915,7 @@ pub(super) mod tests {
             seen_playing: false,
             ended: false,
             gen0: 0,
+            menu: false,
         }
     }
 

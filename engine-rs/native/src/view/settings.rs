@@ -800,7 +800,10 @@ impl App {
             .flex_col()
             .rounded(px(R_SHEET))
             .overflow_hidden()
-            .bg(rgba(0x232325f7))
+            // Glass: a translucent fill over a live blur of the page, as in the Downloads panel.
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(40.))
+            .backdrop_saturate(1.8)
             .border_1()
             .border_color(white(0.1))
             .shadow_lg()
