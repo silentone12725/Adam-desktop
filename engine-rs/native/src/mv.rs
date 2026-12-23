@@ -42,6 +42,31 @@ impl MvInfo {
         })
     }
 
+    /// Reads a catalog `uploaded-videos` resource (an interview, a show episode). Its id is kept as `u` and the number, which is
+    /// how the page and the player tell it from a music video.
+    pub fn parse_uploaded(res: &Value) -> Option<MvInfo> {
+        let a = res.get("attributes")?;
+        let s = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+        Some(MvInfo {
+            id: format!("u{}", res.get("id")?.as_str()?),
+            name: s("name"),
+            artist: s("artistName"),
+            genre: String::new(),
+            year: s("uploadDate").chars().take(4).collect(),
+            isrc: String::new(),
+            duration_ms: a["durationInMilliseconds"].as_i64().or_else(|| a["durationInMillis"].as_i64()).unwrap_or(0),
+        })
+    }
+
+    /// Starts the video in the engine: a music video through its session, an uploaded one from its file.
+    pub fn start(id: &str, token: &str, user_token: &str, max_height: i32) -> anyhow::Result<crate::engine::MvInfo> {
+        if let Some(n) = id.strip_prefix('u') {
+            let (url, known) = (crate::load::uploaded_video_url(n, max_height)?, info(id).map_or(0, |i| i.duration_ms));
+            return crate::engine::uv_start(&url, known, max_height);
+        }
+        crate::engine::mv_start(id, &crate::load::storefront(), token, user_token, max_height)
+    }
+
     /// "POP · 2022", the small line under the artist.
     pub fn meta(&self) -> String {
         [self.genre.as_str(), self.year.as_str()]
@@ -84,6 +109,14 @@ mod tests {
             "releaseDate":"2022-10-21","isrc":"X","durationInMillis":309422}});
         let i = MvInfo::parse(&v).unwrap();
         assert_eq!(i.meta(), "POP \u{b7} 2022");
+    }
+
+    #[test]
+    fn parses_an_uploaded_video() {
+        let v: Value = serde_json::json!({"id":"68","attributes":{"name":"Rocket Hour","artistName":"Haute",
+            "uploadDate":"2026-12-16T10:00:00Z","durationInMilliseconds":333323}});
+        let i = MvInfo::parse_uploaded(&v).unwrap();
+        assert_eq!((i.id.as_str(), i.duration_ms, i.year.as_str()), ("u68", 333323, "2026"));
     }
 
     #[test]

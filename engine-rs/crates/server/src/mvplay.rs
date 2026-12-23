@@ -74,6 +74,8 @@ pub struct Mv {
     cancel: Arc<Canceller>,
     ctx: Context,
     video: Mutex<Option<VideoRun>>,
+    /// An uploaded video's file: both streams come from it through FFmpeg and no session is open.
+    url: Option<String>,
 }
 
 struct VideoRun {
@@ -190,6 +192,86 @@ impl Mv {
             cancel,
             ctx,
             video: Mutex::new(None),
+            url: None,
+        };
+        mv.restart_video(0);
+        Ok(mv)
+    }
+
+    /// Plays an uploaded video (Apple serves these as plain files, no licence): FFmpeg re-encodes the file's sound to the AAC the
+    /// direct player reads, and a second one hands the picture to the decoder, so seeking is a restart of that one at the time.
+    pub fn start_url(e: &Arc<Engine>, url: &str, duration_ms: i64, max_height: i32) -> Result<Mv, String> {
+        if !(e.direct.supported() && e.direct.enabled()) {
+            return Err("no direct audio output".into());
+        }
+        if !url.starts_with("https://") {
+            return Err("not a video address".into());
+        }
+        let max_height = if max_height > 0 { max_height } else { 720 };
+        let (ctx, cancel) = e.shutdown_ctx.with_cancel();
+        let cancel = Arc::new(cancel);
+        let id = format!(
+            "uv-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        );
+        let buf = LiveBuffer::new(true);
+        let audio_child: Arc<Mutex<Option<std::process::Child>>> = Arc::new(Mutex::new(None));
+        {
+            let (ctx, buf, url, slot) = (ctx.clone(), buf.clone(), url.to_owned(), audio_child.clone());
+            std::thread::Builder::new()
+                .name("adam-uv-audio".into())
+                .spawn(move || {
+                    let r = pump_ffmpeg(
+                        &[
+                            "-i", &url, "-vn", "-c:a", "aac", "-b:a", "192k", "-f", "mp4", "-movflags",
+                            "+frag_keyframe+empty_moov+default_base_moof", "pipe:1",
+                        ],
+                        &slot,
+                        &mut buf.writer(ctx.clone()),
+                    );
+                    buf.finish(if ctx.err().is_some() { None } else { r.err() });
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        let abort: adam_player::AbortFn = {
+            let (buf, cancel, slot) = (buf.clone(), cancel.clone(), audio_child.clone());
+            Arc::new(move || {
+                buf.finish(None);
+                cancel.cancel();
+                if let Some(c) = slot.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                    let _ = c.kill();
+                }
+            })
+        };
+        let track = e.direct.prepare("aac", Box::new(buf.reader()), abort).map_err(|r| {
+            cancel.cancel();
+            format!("the video's sound: {r}")
+        })?;
+        if let Some(v) = &e.vlc {
+            e.vlc_gate.clear();
+            v.stop();
+        }
+        e.direct.begin_shared(&id, track, 0, duration_ms).map_err(|r| {
+            cancel.cancel();
+            format!("the audio output: {r}")
+        })?;
+        let mv = Mv {
+            engine: e.clone(),
+            info: MvInfo {
+                session_id: id,
+                duration_ms,
+            },
+            max_height,
+            shared: Arc::new(Shared {
+                q: Mutex::new(Queue::default()),
+                cv: Condvar::new(),
+            }),
+            cancel,
+            ctx,
+            video: Mutex::new(None),
+            url: Some(url.to_owned()),
         };
         mv.restart_video(0);
         Ok(mv)
@@ -227,7 +309,9 @@ impl Mv {
         }
         self.cancel.cancel();
         self.engine.direct.stop();
-        if let Some(pm) = &self.engine.pm {
+        if self.url.is_none()
+            && let Some(pm) = &self.engine.pm
+        {
             pm.release(&self.info.session_id);
         }
     }
@@ -251,6 +335,12 @@ impl Mv {
             stop: stop.clone(),
             child: child.clone(),
         });
+        let url = self.url.clone();
+        // An uploaded video has no session: its picture is read from its file.
+        if let Some(url) = url {
+            self.restart_url_video(&url, start_ms, run, stop, child);
+            return;
+        }
         let Some(pm) = self.engine.pm.clone() else { return };
         let (ctx, id, max_h, shared) = (
             self.ctx.clone(),
@@ -289,6 +379,66 @@ impl Mv {
             shared.cv.notify_all();
         });
     }
+}
+
+impl Mv {
+    fn restart_url_video(&self, url: &str, start_ms: i64, run: u64, stop: Arc<AtomicBool>, child: Arc<Mutex<Option<std::process::Child>>>) {
+        let (url, max_h, shared) = (url.to_owned(), self.max_height, self.shared.clone());
+        let feed = move |w: &mut dyn Write, set_base: &dyn Fn(i64)| -> Result<(), String> {
+            set_base(start_ms.max(0));
+            let secs = format!("{:.3}", start_ms.max(0) as f64 / 1000.0);
+            let slot = Arc::new(Mutex::new(None));
+            pump_ffmpeg(
+                &[
+                    "-ss", &secs, "-i", &url, "-an", "-c:v", "copy", "-f", "mp4", "-movflags",
+                    "+frag_keyframe+empty_moov+default_base_moof", "pipe:1",
+                ],
+                &slot,
+                w,
+            )
+        };
+        let _ = std::thread::Builder::new().name("adam-uv-video".into()).spawn(move || {
+            let r = decode_video(feed, max_h, &shared, run, &stop, &child);
+            let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            if q.run == run {
+                q.done = true;
+                if let Err(e) = r
+                    && !stop.load(Ordering::SeqCst)
+                {
+                    q.err = Some(e);
+                }
+            }
+            shared.cv.notify_all();
+        });
+    }
+}
+
+/// Runs FFmpeg with `args` and copies its standard output into `out`; the process is kept in `slot` so it can be killed, and is
+/// killed when `out` stops taking bytes.
+fn pump_ffmpeg(
+    args: &[&str],
+    slot: &Arc<Mutex<Option<std::process::Child>>>,
+    out: &mut dyn Write,
+) -> Result<(), String> {
+    let mut child = Command::new(ffmpeg())
+        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("ffmpeg: {e}"))?;
+    let Some(mut stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        return Err("ffmpeg stdio".into());
+    };
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+    let r = std::io::copy(&mut stdout, out).map(|_| ()).map_err(|e| e.to_string());
+    if let Some(mut c) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    r
 }
 
 impl Drop for Mv {

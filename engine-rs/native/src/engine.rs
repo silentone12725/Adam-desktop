@@ -402,6 +402,30 @@ pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str,
     }
 }
 
+/// Starts an uploaded video from its file address (see [`mv_start`] for the rest): `duration_ms` is the length the page knows.
+pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> {
+    ensure()?;
+    mv_stop();
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    #[cfg(test)]
+    {
+        let _ = (url, duration_ms, max_height);
+        bail!("no video engine in tests");
+    }
+    #[cfg(not(test))]
+    {
+        let srv = server()?;
+        let mv = adam_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height).map_err(|e| anyhow!("{e}"))?;
+        let info = mv.info().clone();
+        if let Ok(mut cur) = SESSION.lock() {
+            cur.clone_from(&info.session_id);
+        }
+        *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+        Ok(info)
+    }
+}
+
 /// The picture to show now, for the position the sound is at: poll it as often as the screen is drawn. `None` before the first
 /// frame is ready or when no video is playing.
 #[allow(dead_code)]

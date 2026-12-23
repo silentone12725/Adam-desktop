@@ -100,7 +100,7 @@ impl App {
                     .background_executor()
                     .spawn({
                         let id = id.clone();
-                        async move { crate::engine::mv_start(&id, &crate::load::storefront(), &dev, &user, 720) }
+                        async move { crate::mv::MvInfo::start(&id, &dev, &user, 720) }
                     })
                     .await;
                 let _ = this.update(cx, |app, cx| match started {
@@ -271,7 +271,7 @@ impl App {
                             .background_executor()
                             .spawn({
                                 let id = id.clone();
-                                async move { crate::engine::mv_start(&id, &crate::load::storefront(), &dev, &user, 720) }
+                                async move { crate::mv::MvInfo::start(&id, &dev, &user, 720) }
                             })
                             .await;
                         let _ = this.update(cx, |app, cx| {

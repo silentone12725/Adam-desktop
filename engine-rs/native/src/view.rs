@@ -2549,6 +2549,10 @@ fn opens(item: &Item) -> Option<Source> {
                 None => Source::Search(item.name.clone()),
             },
         ),
+        // An uploaded video (an interview, a show episode) has a page and a player of its own.
+        "uploaded-videos" if item.id.bytes().all(|b| b.is_ascii_digit()) && !item.id.is_empty() => {
+            Some(Source::MusicVideo(format!("u{}", item.id), item.name.clone()))
+        }
         // These have no page of their own here: open what the name finds.
         "apple-curators" | "curators" | "music-videos" | "uploaded-videos" => {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
@@ -2878,6 +2882,14 @@ mod queue_tests {
 #[cfg(test)]
 mod library_video_tests {
     use super::*;
+
+    #[test]
+    fn an_uploaded_video_opens_its_own_page() {
+        let it = Item { id: "6848282925".into(), kind: "uploaded-videos".into(), name: "Rocket Hour".into(), ..Default::default() };
+        assert_eq!(opens(&it), Some(Source::MusicVideo("u6848282925".into(), "Rocket Hour".into())));
+        let bad = Item { id: "x".into(), ..it };
+        assert_eq!(opens(&bad), Some(Source::Search("Rocket Hour".into())));
+    }
 
     #[test]
     fn a_library_video_opens_its_catalog_video_or_else_a_search() {
