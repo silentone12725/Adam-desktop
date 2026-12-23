@@ -651,3 +651,51 @@ fn playback_errors_never_show_engine_internals() {
         assert!(!m.contains("engine") && !m.contains("/api/") && !m.contains("HTTP") && !m.contains("drm"), "{m}");
     }
 }
+
+#[gpui::test]
+fn the_downloads_panel_has_a_fixed_height_and_closes_with_escape(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1000.), px(700.)));
+    // Empty or crowded, the panel is the same size.
+    let mut heights = Vec::new();
+    for n in [0, 3, 40] {
+        app.update_in(cx, |app, window, cx| {
+            app.dl.test_fill(n);
+            app.dl.open = true;
+            window.focus(&app.shell, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        heights.push(cx.debug_bounds("dl-card").expect("the panel is laid out").size.height);
+    }
+    assert!(heights.windows(2).all(|w| w[0] == w[1]), "{heights:?}");
+    // The button sits left of the account circle, and Escape closes the panel.
+    let b = cx.debug_bounds("dl-btn").expect("the button is laid out");
+    assert!(b.right() < px(1000. - 14. - 32.) + px(1.), "{b:?}");
+    cx.simulate_keystrokes("escape");
+    app.read_with(cx, |app, _| assert!(!app.dl.open));
+}
+
+#[gpui::test]
+fn the_download_settings_rows_change_the_saved_choices(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1400.), px(1800.)));
+    app.update_in(cx, |app, window, cx| {
+        app.settings = Some(3);
+        window.focus(&app.focus, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Every Downloads row is built (the sheet scrolls, so it is the handlers that are driven here).
+    assert!(cx.debug_bounds("dl-toggle-dl-embed-art").is_some());
+    app.update(cx, |app, cx| {
+        app.dl_flip("dl-embed-art", cx);
+        app.dl_step("dl-art-size", true, cx);
+        app.dl_step("dl-retry-after", false, cx);
+    });
+    assert!(!crate::prefs::get_bool("dl-embed-art", true));
+    assert_eq!(crate::downloads::Settings::load().art_size, 3000);
+    assert_eq!(crate::downloads::Settings::load().retry_secs, 15);
+    app.update(cx, |app, cx| app.dl_flip("dl-embed-art", cx));
+    assert!(crate::prefs::get_bool("dl-embed-art", false));
+}

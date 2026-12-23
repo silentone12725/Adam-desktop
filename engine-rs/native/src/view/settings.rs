@@ -21,6 +21,8 @@ pub enum Row {
     Action(&'static str, &'static str),
     /// Rows filled from the engine: `engine`, `cache-used`, `cache-limit`, `cache-ttl`.
     Live(&'static str),
+    /// A Downloads row, drawn by `view/downloads.rs`.
+    Dl(&'static str),
 }
 use Row::*;
 
@@ -32,7 +34,7 @@ fn wired(row: &Row) -> bool {
                 "login" | "reduce_motion" | "hide_radio" | "discord" | "minimised" | "tray" | "links" | "telemetry" | "telemetry_full" | "miniart"
             ),
         Value(label, _) => *label == "Interface scale",
-        Info(..) | Live(_) => true,
+        Info(..) | Live(_) | Dl(_) => true,
         Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
     }
 }
@@ -217,30 +219,21 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
             (
                 "Downloads",
                 &[
-                    Value("Playlist metadata", "M3U8"),
-                    Value("Track filename", "{track_number:02d} - {title}"),
-                    Value("Album folder", "{album_artist}/{album}"),
-                    Value("Quality", "Lossless (ALAC up to 24-bit / 48 kHz)"),
-                    Toggle(
-                        "ffmpeg",
-                        "Convert with FFmpeg",
-                        "Re-encode downloaded files with FFmpeg",
-                        false,
-                    ),
-                    Value("FFmpeg path", "System PATH"),
-                    Toggle("embedart", "Embed artwork", "", true),
-                    Toggle(
-                        "motionart",
-                        "Download animated artwork",
-                        "Save the motion cover as a video file",
-                        false,
-                    ),
-                    Value("Resolution", "Best Available"),
-                    Value("Artwork size", "1200 × 1200"),
-                    Toggle("embedlyrics", "Embed lyrics", "", false),
-                    Toggle("sylt", "Timed lyrics (SYLT)", "", false),
-                    Toggle("retry", "Retry on fail", "", true),
-                    Value("Retry after", "5 s"),
+                    Dl("dl-playlist"),
+                    Dl("dl-track"),
+                    Dl("dl-album"),
+                    Dl("dl-quality"),
+                    Dl("dl-ffmpeg"),
+                    Dl("dl-ffmpeg-path"),
+                    Dl("dl-embed-art"),
+                    Dl("dl-motion"),
+                    Dl("dl-mv"),
+                    Dl("dl-art-size"),
+                    Dl("dl-lyrics"),
+                    Dl("dl-timed"),
+                    Dl("dl-retry"),
+                    Dl("dl-retry-after"),
+                    Dl("dl-folder"),
                 ],
             ),
             (
@@ -549,6 +542,10 @@ impl App {
                             .child(crate::i18n::tr(v))
                             .into_any_element(),
                     ),
+                    Dl(id) => {
+                        let (l, r) = self.dl_row(id, si * 100 + ri, cx);
+                        line(l, r)
+                    }
                     Live("engine") => div().flex().flex_col().children(self.engine_lines.iter().map(|(k, v)| {
                         line(
                             div().text_size(px(13.)).child(crate::i18n::tr(k)),
