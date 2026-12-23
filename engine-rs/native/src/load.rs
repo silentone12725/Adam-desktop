@@ -675,6 +675,23 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 )
             }
         }
+        // An uploaded video (an interview, a show episode): the id is `u` and its number.
+        Source::MusicVideo(id, _) if id.starts_with('u') => {
+            let n = &id[1..];
+            anyhow::ensure!(!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()), "bad video id");
+            let body = get(&format!("/v1/catalog/{sf}/uploaded-videos/{n}"), &[("l", lang())], false)?;
+            let d = &body["data"][0];
+            let info = crate::mv::MvInfo::parse_uploaded(d).context("no such video")?;
+            let mut head = pages::list_page("head", &info.name, SectionKind::Shelf, &serde_json::json!({ "data": [d] }));
+            let mut sections = Vec::new();
+            if let Some(mut h) = head.sections.pop() {
+                h.id = "head".into();
+                sections.push(h);
+            }
+            let title = info.name.clone();
+            crate::mv::remember(info);
+            pages::stack_page("music-video", &title, sections)
+        }
         Source::MusicVideo(id, _) => {
             anyhow::ensure!(
                 !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
@@ -1208,6 +1225,40 @@ pub fn amp_get(path_and_query: &str) -> Result<Value> {
         .context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer {path_and_query}");
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
+}
+
+/// The address of an uploaded video's file, fetched fresh (the address carries a key that runs out) and the best quality that
+/// fits `max_height`: the 1080p file from 1000 up, the 720-wide one from 540, else the 480p one.
+pub fn uploaded_video_url(id: &str, max_height: i32) -> Result<String> {
+    anyhow::ensure!(!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()), "bad video id");
+    let api = api();
+    let ctx = Context::background();
+    let dev = dev_token(&api, &ctx);
+    let user = session();
+    let sf = match &user {
+        Some(u) => country(&u.storefront).to_owned(),
+        None => locale_storefront(),
+    };
+    // Apple answers an uploaded video only to a signed-in listener (the web player sends its user token too).
+    let mut_ = user.as_ref().map_or("", |u| u.token.as_str());
+    let body = api.get_raw(&ctx, &format!("/v1/catalog/{sf}/uploaded-videos/{id}"), &[("l", lang())], &dev, mut_)?;
+    let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
+    pick_uploaded_url(&v["data"][0]["attributes"]["assetTokens"], max_height).context("this video has no file to play")
+}
+
+fn pick_uploaded_url(tokens: &Value, max_height: i32) -> Option<String> {
+    let order: &[&str] = if max_height >= 1000 {
+        &["1080pHdVideo", "sd480pVideo", "sdVideo"]
+    } else if max_height >= 540 {
+        &["sd480pVideo", "sdVideo", "1080pHdVideo"]
+    } else {
+        &["sdVideo", "sd480pVideo", "1080pHdVideo"]
+    };
+    order
+        .iter()
+        .find_map(|k| tokens.get(*k)?.as_str())
+        .filter(|u| u.starts_with("https://"))
+        .map(str::to_owned)
 }
 
 pub fn tokens() -> Option<(String, String)> {
@@ -2101,5 +2152,22 @@ mod timezone_tests {
         assert_eq!(parse_offset_hours("-0800"), "-8");
         assert_eq!(parse_offset_hours("+0000"), "+0");
         assert_eq!(parse_offset_hours(""), "+0");
+    }
+}
+
+#[cfg(test)]
+mod uploaded_tests {
+    use super::*;
+
+    #[test]
+    fn the_quality_follows_the_height_asked() {
+        let t = serde_json::json!({"1080pHdVideo":"https://h/1080","sd480pVideo":"https://h/720","sdVideo":"https://h/480"});
+        assert_eq!(pick_uploaded_url(&t, 1080).as_deref(), Some("https://h/1080"));
+        assert_eq!(pick_uploaded_url(&t, 720).as_deref(), Some("https://h/720"));
+        assert_eq!(pick_uploaded_url(&t, 360).as_deref(), Some("https://h/480"));
+        let only = serde_json::json!({"sdVideo":"https://h/480"});
+        assert_eq!(pick_uploaded_url(&only, 1080).as_deref(), Some("https://h/480"), "falls back down the list");
+        assert!(pick_uploaded_url(&serde_json::json!({"sdVideo":"http://h/x"}), 720).is_none(), "only https");
+        assert!(pick_uploaded_url(&serde_json::json!({}), 720).is_none());
     }
 }
