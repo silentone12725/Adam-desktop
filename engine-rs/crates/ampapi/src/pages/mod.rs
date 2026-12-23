@@ -6,12 +6,12 @@
 //! shelf kinds are the ones the web player draws: `display.kind` of a personal recommendation, and the numeric
 //! `editorialElementKind` of the editorial tree. A kind this module does not know is left out, as the web player does.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A picture: Apple's URL holds `{w}` and `{h}` for the size wanted.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Artwork {
     pub url: String,
     pub width: i64,
@@ -21,8 +21,8 @@ pub struct Artwork {
 }
 
 /// One thing in a section: an album, song, playlist, artist, station, video, curator or editorial item.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Item {
     pub id: String,
     /// Apple's resource type: `albums`, `songs`, `playlists`, `library-albums`, ...

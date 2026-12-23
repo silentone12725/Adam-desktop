@@ -24,6 +24,7 @@ image = { version = "0.25", default-features = false }
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
