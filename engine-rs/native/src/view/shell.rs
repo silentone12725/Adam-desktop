@@ -506,4 +506,110 @@ mod tests {
     fn closing_hides_to_the_tray_only_when_there_is_one() {
         assert!(!keeps_in_tray(false));
     }
+
+    // ---- on the headless platform ----
+
+    use gpui::{TestAppContext, VisualTestContext};
+
+    fn open(cx: &mut TestAppContext) -> (Entity<App>, &mut VisualTestContext) {
+        crate::prefs::set("history", Value::Bool(false));
+        cx.add_window_view(|_, cx| App::bare(Source::New, true, "Tester".into(), cx))
+    }
+
+    fn song(n: usize) -> Item {
+        Item { id: format!("{}", 100 + n), kind: "songs".into(), name: format!("Song {n}"), ..Default::default() }
+    }
+
+    fn playing(n: usize) -> Now {
+        Now {
+            id: format!("{}", 100 + n),
+            name: format!("Song {n}"),
+            subtitle: "Artist \u{2014} Album".into(),
+            art: None,
+            playing: true,
+            pos_ms: 12_000,
+            seeking: None,
+            pos_at: std::time::Instant::now(),
+            len_ms: 200_000,
+            loading: false,
+            error: None,
+        }
+    }
+
+    #[gpui::test]
+    fn a_link_the_app_cannot_open_says_so_in_a_toast(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| a.open_link("daap://host", cx));
+        app.read_with(cx, |a, _| assert!(a.toast.is_some(), "a refused link shows why"));
+        app.update_in(cx, |a, _, cx| {
+            a.toast = None;
+            a.open_link("not a link at all", cx);
+        });
+        app.read_with(cx, |a, _| assert!(a.toast.is_some(), "so does one that is not a link"));
+    }
+
+    #[gpui::test]
+    fn the_tray_commands_drive_the_player(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.queue = (0..3).map(song).collect();
+            a.queue_pos = 1;
+            a.now = Some(playing(1));
+            a.on_tray(TrayCmd::Next, cx);
+            assert_eq!(a.queue_pos, 2, "Next in the tray plays the next song");
+            a.now = Some(playing(2));
+            a.now.as_mut().unwrap().pos_ms = 500;
+            a.on_tray(TrayCmd::Previous, cx);
+            assert_eq!(a.queue_pos, 1, "Previous goes back");
+            a.on_tray(TrayCmd::PlayPause, cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn what_the_tray_sends_is_handled_on_the_next_tick(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        let (tray_tx, tray_rx) = std::sync::mpsc::channel();
+        app.update_in(cx, |a, _, cx| {
+            a.queue = (0..3).map(song).collect();
+            a.queue_pos = 0;
+            a.now = Some(playing(0));
+            a.desk.tray_rx = Some(tray_rx);
+            tray_tx.send(TrayCmd::Next).unwrap();
+            a.desk_tick(cx);
+            assert_eq!(a.queue_pos, 1, "the tray command ran");
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_mini_player_opens_follows_the_player_and_closes(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            // Nothing is playing yet: the mini player shows its idle state.
+            let idle = a.mini_state();
+            assert!(idle.idle && idle.title.is_empty());
+            a.shuffle = true;
+            a.repeat = 1;
+            a.volume = 40;
+            a.queue = (0..2).map(song).collect();
+            a.now = Some(playing(0));
+            let s = a.mini_state();
+            assert_eq!((s.title.as_str(), s.artist.as_str()), ("Song 0", "Artist"), "the artist is cut before the album");
+            assert!(s.playing && s.shuffle && s.repeat == 1 && s.volume == 40 && !s.idle);
+            assert_eq!(s.len_ms, 200_000);
+            a.toggle_mini(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.update(|_, cx| cx.windows().len()), 2, "the mini window opened beside the main one");
+        // Without a window to hide, the main window is not recorded as hidden for it.
+        app.read_with(cx, |a, _| assert!(!a.desk.hid_for_mini));
+        // With no mini handle to update, syncing and leaving are harmless.
+        app.update_in(cx, |a, _, cx| {
+            a.now.as_mut().unwrap().playing = false;
+            a.sync_mini(cx);
+            a.leave_mini(cx);
+        });
+        cx.run_until_parked();
+    }
 }
