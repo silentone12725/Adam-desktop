@@ -18,17 +18,72 @@ static SERVER: OnceLock<std::result::Result<Arc<ApiServer>, String>> = OnceLock:
 /// One request to the engine, answered in this process.
 pub(crate) fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
     // Tests must never reach a real engine (they would change the volume and position of whatever is playing).
-    if cfg!(test) {
-        bail!("no engine in tests: {method} {path}");
+    #[cfg(test)]
+    {
+        return fake::answer(method, path, body);
     }
+    #[cfg(not(test))]
     let srv = server()?;
-    let bytes = body.map(|b| b.to_string().into_bytes());
-    let (code, out) = srv.call(method, path, bytes.as_deref());
-    let text = String::from_utf8_lossy(&out).into_owned();
-    if !(200..300).contains(&code) {
-        bail!("engine {path}: HTTP {code} {}", text.trim());
+    #[cfg(not(test))]
+    {
+        let bytes = body.map(|b| b.to_string().into_bytes());
+        let (code, out) = srv.call(method, path, bytes.as_deref());
+        let text = String::from_utf8_lossy(&out).into_owned();
+        if !(200..300).contains(&code) {
+            bail!("engine {path}: HTTP {code} {}", text.trim());
+        }
+        Ok(text)
     }
-    Ok(text)
+}
+
+/// A stand-in engine for tests: a handler answers each request (`None`: the engine is not there). Tests that set one hold
+/// [`fake::lock`], so they take turns and never see each other's answers.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    pub type Handler = Box<dyn Fn(&str, &str, Option<&Value>) -> Option<(u16, String)> + Send>;
+    static H: Mutex<Option<Handler>> = Mutex::new(None);
+    static TURN: Mutex<()> = Mutex::new(());
+    /// Every request the handler saw: method, path and body.
+    pub static SEEN: Mutex<Vec<(String, String, Option<Value>)>> = Mutex::new(Vec::new());
+
+    pub struct Guard(#[allow(dead_code)] MutexGuard<'static, ()>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            *H.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            SEEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+    }
+
+    /// Takes a turn and installs `h` until the guard is dropped.
+    pub fn install(h: impl Fn(&str, &str, Option<&Value>) -> Option<(u16, String)> + Send + 'static) -> Guard {
+        let g = Guard(TURN.lock().unwrap_or_else(|e| e.into_inner()));
+        *H.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(h));
+        g
+    }
+
+    /// Takes a turn with no engine at all.
+    pub fn none() -> Guard {
+        let g = Guard(TURN.lock().unwrap_or_else(|e| e.into_inner()));
+        *H.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        g
+    }
+
+    pub fn present() -> bool {
+        H.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    pub(super) fn answer(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
+        SEEN.lock().unwrap_or_else(|e| e.into_inner()).push((method.into(), path.into(), body.cloned()));
+        let r = H.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|h| h(method, path, body));
+        match r {
+            Some((code, text)) if (200..300).contains(&code) => Ok(text),
+            Some((code, text)) => bail!("engine {path}: HTTP {code} {}", text.trim()),
+            None => bail!("no engine in tests: {method} {path}"),
+        }
+    }
 }
 
 /// The directory that holds `libdrm_client.so` (and the `hybris-linker` next to it): `$ADAM_DRM_DIR`, the binary's own
@@ -204,9 +259,14 @@ static QUEUED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 /// Starts the engine when it is not running yet (the first sign-in or play does it anyway).
 pub fn ensure() -> Result<()> {
-    if cfg!(test) {
+    #[cfg(test)]
+    {
+        if fake::present() {
+            return Ok(());
+        }
         bail!("no engine in tests");
     }
+    #[cfg(not(test))]
     server().map(|_| ())
 }
 
@@ -301,25 +361,34 @@ pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str,
     ensure()?;
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
-    let srv = server()?;
-    let mv = adam_server::mvplay::Mv::start(
-        &srv.engine,
-        &adam_server::mvplay::MvRequest {
-            asset_id: asset_id.to_owned(),
-            storefront: storefront.to_owned(),
-            token: token.to_owned(),
-            media_user_token: user_token.to_owned(),
-            max_height,
-        },
-    )
-    .map_err(|e| anyhow!("{e}"))?;
-    let info = mv.info().clone();
-    if let Ok(mut cur) = SESSION.lock() {
-        cur.clone_from(&info.session_id);
+    // The picture decoder is the real engine's: tests have no stand-in for it.
+    #[cfg(test)]
+    {
+        let _ = (asset_id, storefront, token, user_token, max_height);
+        bail!("no video engine in tests");
     }
-    *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
-    Ok(info)
+    #[cfg(not(test))]
+    {
+        let srv = server()?;
+        let mv = adam_server::mvplay::Mv::start(
+            &srv.engine,
+            &adam_server::mvplay::MvRequest {
+                asset_id: asset_id.to_owned(),
+                storefront: storefront.to_owned(),
+                token: token.to_owned(),
+                media_user_token: user_token.to_owned(),
+                max_height,
+            },
+        )
+        .map_err(|e| anyhow!("{e}"))?;
+        let info = mv.info().clone();
+        if let Ok(mut cur) = SESSION.lock() {
+            cur.clone_from(&info.session_id);
+        }
+        *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+        Ok(info)
+    }
 }
 
 /// The picture to show now, for the position the sound is at: poll it as often as the screen is drawn. `None` before the first
@@ -773,6 +842,7 @@ mod answer_tests {
     /// With no engine behind it (tests never reach one) every request fails the way a stopped engine does.
     #[test]
     fn a_missing_engine_answers_with_failures_not_panics() {
+        let _e = fake::none();
         assert!(call("GET", "/api/v1/x", None).is_err());
         assert!(!seek(1000));
         assert!(clock().is_none() && quality().is_none() && auth().is_none());
@@ -786,5 +856,151 @@ mod answer_tests {
         set_volume(50);
         mv_stop();
         assert!(mv_frame().is_none());
+    }
+}
+
+#[cfg(test)]
+mod fake_engine_tests {
+    use super::*;
+
+    /// A stand-in engine that answers the routes the app uses the way the real one does.
+    fn engine() -> fake::Guard {
+        fake::install(|m, p, body| {
+            let ok = |t: &str| Some((200, t.to_owned()));
+            match (m, p.split('?').next().unwrap_or(p)) {
+                ("POST", "/api/v1/playback") => ok(r#"{"sessionId":"sess-1","codec":"aac"}"#),
+                ("POST", "/api/v1/vlc/load") => ok("{}"),
+                ("POST", "/api/v1/vlc/pause" | "/api/v1/vlc/resume" | "/api/v1/vlc/stop" | "/api/v1/vlc/volume") => ok("{}"),
+                ("POST", "/api/v1/vlc/seek") => {
+                    let sid = body.and_then(|b| b["sessionId"].as_str()).unwrap_or("");
+                    if sid == "sess-1" { ok("{}") } else { Some((409, "wrong session".into())) }
+                }
+                ("GET", "/api/v1/vlc/time") => ok(r#"{"state":"playing","posMs":4000,"lengthMs":90000,"sessionId":"sess-1"}"#),
+                ("GET", "/api/v1/audio/output") => ok(r#"{"active":true,"lossless":false,"negotiated":{"rate":44100,"bits":16,"channels":2}}"#),
+                ("POST", "/api/v1/radio/play") => ok("{}"),
+                ("GET", "/api/v1/drm/status") => ok(r#"{"state":{"authentication":"signed_in","fairplay":"ready"},"capabilities":{"cbcs":true}}"#),
+                ("POST", "/api/v1/drm/authenticate" | "/api/v1/drm/challenge" | "/api/v1/drm/authenticate/cancel" | "/api/v1/drm/logout") => ok("{}"),
+                ("GET", "/api/v1/library/status") => ok(r#"{"songs":10,"albums":3,"playlists":2,"syncedAt":"now","needsSync":false}"#),
+                ("POST", "/api/v1/library/token" | "/api/v1/library/ingest") => ok("{}"),
+                ("GET", "/api/v1/cache/stats") => ok(r#"{"persistent":{"available":true,"sizeBytes":5,"limitBytes":10,"count":2,"ttlDays":7}}"#),
+                ("DELETE", "/api/v1/cache/playback") | ("PUT", "/api/v1/cache/config" | "/api/v1/cache/mv") => ok("{}"),
+                ("GET", "/api/v1/cache/mv") => ok(r#"{"enabled":true,"maxBytes":100,"sizeBytes":1}"#),
+                ("GET", "/api/v1/eq/models") => ok(r#"{"models":[{"name":"HD 650","source":"oratory1990","rig":"GRAS","form":"over-ear"}]}"#),
+                ("POST", "/api/v1/eq/apply") | ("DELETE", "/api/v1/eq") => ok("{}"),
+                _ => None,
+            }
+        })
+    }
+
+    fn sent(path: &str) -> usize {
+        fake::SEEN.lock().unwrap().iter().filter(|(_, p, _)| p.starts_with(path)).count()
+    }
+
+    #[test]
+    fn a_song_is_opened_loaded_and_the_session_remembered() {
+        let _e = engine();
+        start("123", "us", "dev", "user").unwrap();
+        assert_eq!(sent("/api/v1/playback"), 1);
+        assert_eq!(sent("/api/v1/vlc/load"), 1);
+        assert_eq!(*SESSION.lock().unwrap(), "sess-1");
+        let body = fake::SEEN.lock().unwrap().iter().find(|(_, p, _)| p == "/api/v1/playback").and_then(|x| x.2.clone()).unwrap();
+        assert_eq!(body["assetId"], "123");
+        assert_eq!(body["mediaUserToken"], "user");
+        // A seek now names the session, the engine takes it.
+        assert!(seek(1000));
+        let c = clock().unwrap();
+        assert_eq!((c.pos_ms, c.len_ms, c.playing), (4000, 90_000, true));
+        assert!(quality().is_some());
+        pause();
+        resume();
+        set_volume(40);
+        stop();
+        assert!(sent("/api/v1/vlc/pause") >= 2 && sent("/api/v1/vlc/stop") == 1);
+    }
+
+    #[test]
+    fn a_seek_for_another_session_is_refused() {
+        let _e = engine();
+        *SESSION.lock().unwrap() = "old".into();
+        assert!(!seek(5));
+        *SESSION.lock().unwrap() = String::new();
+    }
+
+    #[test]
+    fn the_next_song_is_queued_behind_the_one_playing() {
+        let _e = engine();
+        let id = preload("456", "us", "dev", "user", 6000).unwrap();
+        assert_eq!(id, "sess-1");
+        assert_eq!(*QUEUED.lock().unwrap(), "sess-1");
+        let load = fake::SEEN.lock().unwrap().iter().rev().find(|(_, p, _)| p == "/api/v1/vlc/load").and_then(|x| x.2.clone()).unwrap();
+        assert_eq!((load["queueNext"].clone(), load["crossfadeMs"].clone()), (json!(true), json!(6000)));
+        QUEUED.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_live_station_is_started_by_id_and_hash() {
+        let _e = engine();
+        radio("ra.1", "hash", "dev", "user").unwrap();
+        assert_eq!(*SESSION.lock().unwrap(), "radio:ra.1");
+        let b = fake::SEEN.lock().unwrap().iter().find(|(_, p, _)| p == "/api/v1/radio/play").and_then(|x| x.2.clone()).unwrap();
+        assert_eq!((b["stationId"].as_str(), b["stationHash"].as_str()), (Some("ra.1"), Some("hash")));
+        SESSION.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_video_cannot_start_without_the_real_engine() {
+        let _e = engine();
+        assert!(mv_start("1", "us", "d", "u", 720).is_err());
+        assert!(mv_frame().is_none() && mv_error().is_none());
+        mv_stop();
+    }
+
+    #[test]
+    fn the_sign_in_and_library_and_cache_routes_answer() {
+        let _e = engine();
+        assert!(sign_in("a@example.test", "pw").is_ok());
+        assert!(answer("123456").is_ok());
+        cancel_sign_in();
+        sign_out();
+        let a = auth().unwrap();
+        assert!(a.ready && a.state == "signed_in");
+        assert_eq!(library_status().unwrap().songs, 10);
+        assert!(library_ingest("d", "u", &json!({"songs": []})).is_ok());
+        let c = cache_info().unwrap();
+        assert_eq!((c.size, c.limit, c.count, c.ttl_days), (5, 10, 2, 7));
+        assert!(clear_cache("prewarm") && set_cache(100, 7));
+        assert_eq!(mv_cache().unwrap().max_bytes, 100);
+        assert!(set_mv_cache(Some(false), Some(5)));
+        let lines = status_lines();
+        assert!(lines.contains(&("Lossless", "available".to_owned())) && lines.contains(&("FairPlay", "ready".to_owned())));
+    }
+
+    #[test]
+    fn headphones_are_searched_applied_and_cleared() {
+        let _e = engine();
+        let found = eq_models("hd  650 & more");
+        assert_eq!(found, vec![("HD 650".into(), "oratory1990".into(), "GRAS".into(), "over-ear".into())]);
+        let path = fake::SEEN.lock().unwrap().iter().find(|(_, p, _)| p.starts_with("/api/v1/eq/models")).map(|x| x.1.clone()).unwrap();
+        assert!(path.contains("q=hd%20%20650%20%20more"), "only letters, digits, spaces and dashes are sent: {path}");
+        assert!(eq_apply("HD 650", "oratory1990", "GRAS", "over-ear").is_ok());
+        eq_clear();
+        assert_eq!(sent("/api/v1/eq"), 3);
+    }
+
+    #[test]
+    fn an_engine_that_refuses_is_reported() {
+        let _e = fake::install(|_, _, _| Some((500, "boom".into())));
+        assert!(start("1", "us", "d", "u").is_err());
+        assert!(radio("ra.1", "", "d", "u").is_err());
+        assert!(preload("1", "us", "d", "u", 0).is_err());
+        assert!(auth().is_none() && clock().is_none());
+        assert!(!seek(1));
+    }
+
+    #[test]
+    fn an_answer_without_a_session_id_is_an_error() {
+        let _e = fake::install(|_, p, _| (p == "/api/v1/playback").then(|| (200, "{}".to_owned())).or(Some((200, "{}".into()))));
+        assert!(start("1", "us", "d", "u").is_err());
+        assert!(preload("1", "us", "d", "u", 0).is_err());
     }
 }
