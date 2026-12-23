@@ -385,8 +385,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                         ("include[concerts]", "venues,artists"),
                         ("extend[concerts]", "tickets,eventDataProviders"),
                         ("extend[playlists]", "artistNames"),
-                        ("sparse", "library-playlists,library-albums"),
-                        ("omit[resource]", "autos"),
+                            ("omit[resource]", "autos"),
                         ("displayFilter[card]", "musicSuperHero"),
                         (
                             "extend",
@@ -896,7 +895,7 @@ fn parse_offset_hours(z: &str) -> String {
     }
 }
 
-const HOME_KINDS: &str = "MusicUpsellShelf,MusicSocialCardShelf,MusicConcertsEmptyShelf,MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
+const HOME_KINDS: &str = "MusicUpsellShelf,MusicSocialCardShelf,MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
 
 fn cache_dir() -> PathBuf {
     // Tests keep their pictures and pages in a folder of their own, never in the listener's cache.
