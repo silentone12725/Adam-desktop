@@ -678,6 +678,10 @@ fn the_downloads_panel_has_a_fixed_height_and_closes_with_escape(cx: &mut TestAp
 
 #[gpui::test]
 fn the_download_settings_rows_change_the_saved_choices(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    for k in ["dl-embed-art", "dl-artwork-size", "retry-timeout"] {
+        crate::prefs::remove(k);
+    }
     let (app, cx) = open(cx);
     cx.simulate_resize(size(px(1400.), px(1800.)));
     app.update_in(cx, |app, window, cx| {
