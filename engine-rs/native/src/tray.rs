@@ -406,6 +406,72 @@ mod sni {
             assert_eq!(pixmaps().len(), 3);
         }
 
+        fn rig() -> (Item, Menu, Receiver<TrayCmd>, Arc<Mutex<TrayState>>) {
+            let (tx, rx) = channel();
+            let st = Arc::new(Mutex::new(TrayState::default()));
+            (
+                Item { tx: tx.clone(), state: st.clone() },
+                Menu { tx, state: st.clone() },
+                rx,
+                st,
+            )
+        }
+
+        #[test]
+        fn the_icon_answers_clicks_and_describes_itself() {
+            let (item, _, rx, st) = rig();
+            item.activate(0, 0);
+            item.secondary_activate(0, 0);
+            item.context_menu(0, 0);
+            item.scroll(1, "vertical");
+            assert_eq!(rx.try_recv(), Ok(TrayCmd::Toggle));
+            assert_eq!(rx.try_recv(), Ok(TrayCmd::PlayPause));
+            assert_eq!(item.category(), "ApplicationStatus");
+            assert_eq!(item.id(), "adam-native");
+            assert_eq!(item.title(), "Adam");
+            assert_eq!(item.status(), "Active");
+            assert_eq!(item.window_id(), 0);
+            assert!(item.icon_name().is_empty() && item.overlay_icon_name().is_empty() && item.attention_icon_name().is_empty());
+            assert_eq!(item.icon_pixmap().len(), 3);
+            assert!(!item.item_is_menu());
+            assert_eq!(item.menu().as_str(), MENU_PATH);
+            st.lock().unwrap().tooltip = "Song \u{2014} Artist".into();
+            assert_eq!(item.tool_tip().3, "Song \u{2014} Artist");
+        }
+
+        #[test]
+        fn the_menu_lists_answers_and_sends_commands() {
+            let (_, menu, rx, st) = rig();
+            let (rev, (root, rootprops, kids)) = menu.get_layout(0, -1, vec![]);
+            assert_eq!((rev, root, kids.len()), (1, 0, 7));
+            assert!(rootprops.contains_key("children-display"));
+            assert_eq!(menu.get_group_properties(vec![], vec![]).len(), 7);
+            assert_eq!(menu.get_group_properties(vec![1, 7], vec![]).len(), 2);
+            assert!(menu.get_property(1, "label".into()).is_ok());
+            assert!(menu.get_property(4, "type".into()).is_ok());
+            assert!(menu.get_property(1, "nope".into()).is_err());
+            assert!(menu.get_property(99, "label".into()).is_err());
+            menu.event(2, "clicked".into(), Value::from(0i32), 0);
+            menu.event(2, "hovered".into(), Value::from(0i32), 0);
+            menu.event(4, "clicked".into(), Value::from(0i32), 0);
+            assert_eq!(rx.try_recv(), Ok(TrayCmd::Next));
+            assert!(rx.try_recv().is_err());
+            let out = menu.event_group(vec![
+                (3, "clicked".into(), Value::from(0i32), 0),
+                (7, "clicked".into(), Value::from(0i32), 0),
+                (1, "opened".into(), Value::from(0i32), 0),
+            ]);
+            assert!(out.is_empty());
+            assert_eq!(rx.try_recv(), Ok(TrayCmd::Previous));
+            assert_eq!(rx.try_recv(), Ok(TrayCmd::Quit));
+            assert!(!menu.about_to_show(0));
+            assert_eq!(menu.about_to_show_group(vec![1]), (vec![], vec![]));
+            assert_eq!((menu.version(), menu.text_direction().as_str(), menu.status().as_str()), (3, "ltr", "normal"));
+            assert!(menu.icon_theme_path().is_empty());
+            st.lock().unwrap().playing = true;
+            assert_eq!(menu.items()[0].1, Some("Pause"));
+        }
+
         #[test]
         fn menu_entries_serialise_as_layout_children() {
             assert!(entry(1, Some("Play")).is_some());
