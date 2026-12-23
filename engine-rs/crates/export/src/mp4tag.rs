@@ -494,6 +494,12 @@ impl Mp4 {
 
     /// `Write(tags, []string{})`: merges `tags` over what the file has and rewrites the file.
     pub fn write(&mut self, tags: &Tags) -> Result<()> {
+        // Apple's newer streams carry no `udta/meta/ilst`; an empty one is added so the tags have somewhere to go.
+        if add_tag_boxes(&self.path)? {
+            let again = Mp4::open(&self.path)?;
+            self.f = again.f;
+            self.size = again.size;
+        }
         let (merged, boxes) = self.read_all()?;
         if boxes.get("moov.udta.meta.ilst").is_none() {
             return Err(Mp4Error::BoxNotPresent("ilst box not present, implement me".into()));
@@ -834,4 +840,169 @@ fn move_mp4(src: &Path, dest: &Path) -> Result<()> {
     let mut output = File::create(dest)?;
     io::copy(&mut input, &mut output)?;
     Ok(())
+}
+
+
+/// An empty `meta` box (with its handler and an empty `ilst`), 53 bytes.
+fn empty_meta_box() -> Vec<u8> {
+    let mut hdlr = Vec::new();
+    hdlr.extend_from_slice(&33u32.to_be_bytes());
+    hdlr.extend_from_slice(b"hdlr");
+    hdlr.extend_from_slice(&[0; 8]); // version and flags, predefined
+    hdlr.extend_from_slice(b"mdir");
+    hdlr.extend_from_slice(b"appl");
+    hdlr.extend_from_slice(&[0; 9]); // reserved, and the empty name
+    let mut meta = Vec::new();
+    meta.extend_from_slice(&(8 + 4 + hdlr.len() as u32 + 8).to_be_bytes());
+    meta.extend_from_slice(b"meta");
+    meta.extend_from_slice(&[0; 4]);
+    meta.extend_from_slice(&hdlr);
+    meta.extend_from_slice(&8u32.to_be_bytes());
+    meta.extend_from_slice(b"ilst");
+    meta
+}
+
+/// An empty `udta/meta/ilst`, 61 bytes.
+fn empty_tag_boxes() -> Vec<u8> {
+    let meta = empty_meta_box();
+    let mut udta = Vec::new();
+    udta.extend_from_slice(&(8 + meta.len() as u32).to_be_bytes());
+    udta.extend_from_slice(b"udta");
+    udta.extend_from_slice(&meta);
+    udta
+}
+
+/// Adds an empty `udta/meta/ilst` at the end of the movie box when it has no `udta`. The chunk offsets move with the media data
+/// when the movie box comes first. `true` when the file was changed.
+pub(crate) fn add_tag_boxes(path: &Path) -> Result<bool> {
+    let mut f = File::open(path)?;
+    let len = f.metadata()?.len();
+    let (mut pos, mut moov, mut mdat) = (0u64, None, None);
+    while pos + 8 <= len {
+        let mut h = [0u8; 16];
+        f.seek(SeekFrom::Start(pos))?;
+        let n = f.read(&mut h)?;
+        if n < 8 {
+            break;
+        }
+        let size32 = u64::from(u32::from_be_bytes([h[0], h[1], h[2], h[3]]));
+        let size = match size32 {
+            0 => len - pos,
+            1 if n >= 16 => u64::from_be_bytes([h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]]),
+            1 => return Ok(false),
+            s => s,
+        };
+        if size < 8 || pos + size > len {
+            return Ok(false);
+        }
+        match &h[4..8] {
+            b"moov" => moov = Some((pos, size)),
+            b"mdat" => mdat = Some(pos),
+            _ => {}
+        }
+        pos += size;
+    }
+    let (Some((m_start, m_size)), Some(m_data)) = (moov, mdat) else {
+        return Ok(false);
+    };
+    if m_size > 64 << 20 {
+        return Ok(false);
+    }
+    let mut body = vec![0u8; m_size as usize];
+    f.seek(SeekFrom::Start(m_start))?;
+    f.read_exact(&mut body)?;
+    // Where the missing piece goes, what it is, and the boxes (offsets in `body`) that grow with it.
+    let udta = children(&body[8..]).find(|(t, _, _)| t == b"udta").map(|(_, s, e)| (s + 8, e + 8));
+    let (at, add, grow) = match udta {
+        None => (body.len(), empty_tag_boxes(), vec![0usize]),
+        Some((us, ue)) => {
+            match children(&body[us + 8..ue]).find(|(t, _, _)| t == b"meta").map(|(_, s, e)| (s + us + 8, e + us + 8)) {
+                None => (ue, empty_meta_box(), vec![0, us]),
+                Some((ms, me)) => {
+                    // A `meta` box starts with four bytes of version and flags before its children.
+                    if me < ms + 12 || children(&body[ms + 12..me]).any(|(t, _, _)| &t == b"ilst") {
+                        return Ok(false);
+                    }
+                    let mut ilst = 8u32.to_be_bytes().to_vec();
+                    ilst.extend_from_slice(b"ilst");
+                    (me, ilst, vec![0, us, ms])
+                }
+            }
+        }
+    };
+    body.splice(at..at, add.iter().copied());
+    for g in grow {
+        let size = u32::from_be_bytes(body[g..g + 4].try_into().unwrap()) + add.len() as u32;
+        body[g..g + 4].copy_from_slice(&size.to_be_bytes());
+    }
+    if m_data > m_start {
+        shift_offsets(&mut body, add.len() as u64);
+    }
+    let temp = temp_path(path);
+    let done = (|| -> Result<()> {
+        let mut out = OpenOptions::new().create(true).write(true).truncate(true).open(&temp)?;
+        f.seek(SeekFrom::Start(0))?;
+        io::copy(&mut (&mut f).take(m_start), &mut out)?;
+        out.write_all(&body)?;
+        f.seek(SeekFrom::Start(m_start + m_size))?;
+        io::copy(&mut f, &mut out)?;
+        Ok(())
+    })();
+    let moved = done.and_then(|()| move_mp4(&temp, path));
+    let _ = std::fs::remove_file(&temp);
+    moved?;
+    Ok(true)
+}
+
+/// The boxes in `b`: type, start and end of each.
+fn children(b: &[u8]) -> impl Iterator<Item = ([u8; 4], usize, usize)> + '_ {
+    let mut at = 0usize;
+    std::iter::from_fn(move || {
+        if at + 8 > b.len() {
+            return None;
+        }
+        let size = u32::from_be_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]) as usize;
+        if size < 8 || at + size > b.len() {
+            return None;
+        }
+        let item = ([b[at + 4], b[at + 5], b[at + 6], b[at + 7]], at, at + size);
+        at += size;
+        Some(item)
+    })
+}
+
+/// Adds `delta` to every chunk offset (`stco`, `co64`) under the movie box `moov` (a whole box, header included).
+fn shift_offsets(moov: &mut [u8], delta: u64) {
+    fn walk(b: &mut [u8], delta: u64) {
+        let kids: Vec<([u8; 4], usize, usize)> = children(b).collect();
+        for (t, s, e) in kids {
+            match &t {
+                b"trak" | b"mdia" | b"minf" | b"stbl" => walk(&mut b[s + 8..e], delta),
+                b"stco" | b"co64" => {
+                    let wide = &t == b"co64";
+                    let step = if wide { 8 } else { 4 };
+                    let body = &mut b[s + 8..e];
+                    if body.len() < 8 {
+                        continue;
+                    }
+                    let n = u32::from_be_bytes([body[4], body[5], body[6], body[7]]) as usize;
+                    for i in 0..n {
+                        let at = 8 + i * step;
+                        if at + step > body.len() {
+                            break;
+                        }
+                        if wide {
+                            let v = u64::from_be_bytes(body[at..at + 8].try_into().unwrap()).wrapping_add(delta);
+                            body[at..at + 8].copy_from_slice(&v.to_be_bytes());
+                        } else {
+                            let v = u32::from_be_bytes(body[at..at + 4].try_into().unwrap()).wrapping_add(delta as u32);
+                            body[at..at + 4].copy_from_slice(&v.to_be_bytes());
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    walk(&mut moov[8..], delta);
 }

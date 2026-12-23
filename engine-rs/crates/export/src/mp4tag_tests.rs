@@ -238,6 +238,12 @@ fn it_writes_the_bytes_go_wrote() {
     let mut checked = 0;
     for c in cases() {
         let (_d, p, r) = tag_copy(&c.input, &c.tags.to_tags());
+        // Go refuses a file with no `ilst`; here an empty one is added first, so that file is tagged (it has no golden output).
+        if c.error == "ilst box not present, implement me" {
+            r.unwrap_or_else(|e| panic!("{}: {e}", c.name));
+            assert!(Mp4::open(&p).unwrap().read().is_ok(), "{}: reads back", c.name);
+            continue;
+        }
         if !c.error.is_empty() {
             assert_eq!(r.unwrap_err().to_string(), c.error, "{}: the error", c.name);
             continue;
@@ -353,7 +359,7 @@ fn the_file_is_rewritten_in_place_and_nothing_is_left_behind() {
 
 #[test]
 fn a_failed_write_leaves_the_file_alone() {
-    for name in ["input-no-ilst.m4a", "input-no-mdat.m4a", "input-year-overflow.m4a"] {
+    for name in ["input-no-mdat.m4a", "input-year-overflow.m4a"] {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("f.m4a");
         fs::copy(fixtures().join(name), &p).unwrap();
@@ -415,5 +421,106 @@ fn the_brand_and_magic_checks() {
         b.extend_from_slice(b"0000");
         fs::write(&p, &b).unwrap();
         assert!(Mp4::open(&p).is_ok(), "{brand}");
+    }
+}
+
+/// A file as Apple's newer streams are: `iso5`, a movie box with no `udta`, and the media data after it or before it.
+fn bare_mp4(moov_first: bool) -> Vec<u8> {
+    fn bx(t: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        v.extend_from_slice(t);
+        v.extend_from_slice(body);
+        v
+    }
+    let ftyp = bx(b"ftyp", b"iso5\0\0\0\0iso5");
+    let mdat_body = b"PAYLOAD!".to_vec();
+    let build_moov = |offset: u32| {
+        let mut stco = vec![0u8; 4];
+        stco.extend_from_slice(&1u32.to_be_bytes());
+        stco.extend_from_slice(&offset.to_be_bytes());
+        let stbl = bx(b"stbl", &bx(b"stco", &stco));
+        let trak = bx(b"trak", &bx(b"mdia", &bx(b"minf", &stbl)));
+        let mut m = bx(b"mvhd", &[0; 100]);
+        m.extend(trak);
+        bx(b"moov", &m)
+    };
+    let moov_len = build_moov(0).len();
+    let mdat = bx(b"mdat", &mdat_body);
+    let mut f = ftyp.clone();
+    if moov_first {
+        f.extend(build_moov((ftyp.len() + moov_len + 8) as u32));
+        f.extend(mdat);
+    } else {
+        f.extend(mdat);
+        f.extend(build_moov((ftyp.len() + 8) as u32));
+    }
+    f
+}
+
+#[test]
+fn a_file_without_tag_boxes_gets_them_and_the_tags() {
+    for moov_first in [true, false] {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.m4a");
+        fs::write(&p, bare_mp4(moov_first)).unwrap();
+        let mut m = Mp4::open(&p).unwrap();
+        let tags = Tags {
+            title: b"Janiye".to_vec(),
+            ..Default::default()
+        };
+        m.write(&tags).unwrap_or_else(|e| panic!("moov_first={moov_first}: {e}"));
+        let mut again = Mp4::open(&p).unwrap();
+        assert_eq!(again.read().unwrap().title, b"Janiye".to_vec(), "moov_first={moov_first}");
+        // The chunk offset still points at the media data.
+        let b = fs::read(&p).unwrap();
+        let (s, _) = find(&b, 0, b.len(), &["moov", "trak", "mdia", "minf", "stbl", "stco"]).unwrap();
+        let off = u32::from_be_bytes(b[s + 16..s + 20].try_into().unwrap()) as usize;
+        assert_eq!(&b[off..off + 8], b"PAYLOAD!", "moov_first={moov_first}");
+        // Tagging again leaves it alone structurally (the boxes exist now).
+        assert!(!crate::mp4tag::add_tag_boxes(&p).unwrap());
+    }
+}
+
+#[test]
+fn a_udta_without_meta_and_a_meta_without_ilst_are_completed() {
+    fn bx(t: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        v.extend_from_slice(t);
+        v.extend_from_slice(body);
+        v
+    }
+    for variant in 0..2 {
+        // Build `bare_mp4` with a `udta` already in the movie box: empty, or holding a `meta` with no `ilst`.
+        let bare = bare_mp4(true);
+        let (ms, me) = find(&bare, 0, bare.len(), &["moov"]).unwrap();
+        let _ = ms;
+        let inner = match variant {
+            0 => bx(b"free", &[0; 4]),
+            _ => bx(b"meta", &[0; 4]),
+        };
+        let udta = bx(b"udta", &inner);
+        // Grow `moov` by the udta and move the chunk offset along.
+        let mut b = bare.clone();
+        let moov_start = ms - 8;
+        let _ = me;
+        b.splice(me..me, udta.iter().copied());
+        let size = u32::from_be_bytes(b[moov_start..moov_start + 4].try_into().unwrap()) + udta.len() as u32;
+        b[moov_start..moov_start + 4].copy_from_slice(&size.to_be_bytes());
+        let (s, _) = find(&b, 0, b.len(), &["moov", "trak", "mdia", "minf", "stbl", "stco"]).unwrap();
+        let off = u32::from_be_bytes(b[s + 16..s + 20].try_into().unwrap()) + udta.len() as u32;
+        b[s + 16..s + 20].copy_from_slice(&off.to_be_bytes());
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.m4a");
+        fs::write(&p, &b).unwrap();
+        let tags = Tags {
+            title: b"T".to_vec(),
+            ..Default::default()
+        };
+        Mp4::open(&p).unwrap().write(&tags).unwrap_or_else(|e| panic!("variant {variant}: {e}"));
+        assert_eq!(Mp4::open(&p).unwrap().read().unwrap().title, b"T".to_vec(), "variant {variant}");
+        let out = fs::read(&p).unwrap();
+        let (s, _) = find(&out, 0, out.len(), &["moov", "trak", "mdia", "minf", "stbl", "stco"]).unwrap();
+        let off = u32::from_be_bytes(out[s + 16..s + 20].try_into().unwrap()) as usize;
+        assert_eq!(&out[off..off + 8], b"PAYLOAD!", "variant {variant}");
     }
 }
