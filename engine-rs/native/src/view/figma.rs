@@ -1175,6 +1175,13 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             block = block.child(head);
         }
     }
+    if s.id == "topResults" && !library {
+        let mut col = div().flex().flex_col();
+        for (n, i) in s.items.iter().take(6).enumerate() {
+            col = col.child(result_row(loaded, n, i, cx));
+        }
+        return block.child(col);
+    }
     match s.kind {
         SectionKind::List => {
             if library {
@@ -2793,11 +2800,16 @@ impl App {
                     }
                 } else {
                     let hide = super::steppers::hide_upsell();
-                    for (i, s) in l.page.sections.iter().enumerate() {
-                        if hide && super::steppers::is_upsell(s) {
-                            continue;
+                    let tabbed = matches!(self.source, Source::Search(_)) && crate::prefs::get_bool("search_tabs", false);
+                    if tabbed && !l.page.sections.is_empty() {
+                        content = content.child(search_tabs(self, &l, cx));
+                    } else {
+                        for (i, s) in l.page.sections.iter().enumerate() {
+                            if hide && super::steppers::is_upsell(s) {
+                                continue;
+                            }
+                            content = content.child(shelf(self, &l, i, s, cx));
                         }
-                        content = content.child(shelf(self, &l, i, s, cx));
                     }
                 }
                 pg = pg.child(content.with_animation(
@@ -4770,4 +4782,93 @@ impl PipeTr for &str {
     fn pipe_tr(self) -> SharedString {
         crate::i18n::tr(self).into()
     }
+}
+
+/// One row of the mixed "Top Results" list: cover, name, "Kind · detail", opens what it is.
+fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> Stateful<Div> {
+    let kind = match item.kind.as_str() {
+        "songs" => "Song",
+        "albums" => "Album",
+        "artists" => "Artist",
+        "playlists" => "Playlist",
+        "music-videos" => "Music Video",
+        "stations" => "Station",
+        _ => "",
+    };
+    let sub = [kind, item.subtitle.as_deref().unwrap_or("")]
+        .iter()
+        .filter(|p| !p.is_empty())
+        .map(|p| crate::i18n::tr(p))
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ");
+    let round = item.kind == "artists";
+    let target = opens(item);
+    let play = (item.kind == "songs").then(|| item.clone());
+    div()
+        .id(("topres", n))
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .h(px(60.))
+        .pr(px(40.))
+        .border_b_1()
+        .border_color(white(0.08))
+        .cursor_pointer()
+        .child(super::picture(loaded, item, 44., 44., false, if round { 22. } else { 4. }))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().text_size(px(14.)).text_color(rgb(0xffffff)).truncate().child(item.name.clone()))
+                .child(div().text_size(px(12.)).text_color(white(0.55)).truncate().child(sub)),
+        )
+        .on_click(cx.listener(move |app, _, _, cx| {
+            if let Some(i) = &play {
+                app.play_item(i, cx);
+            } else if let Some(t) = target.clone() {
+                app.open(t, cx);
+            }
+        }))
+}
+
+/// The phone app's layout: a tab per kind of result (Top Results, Artists, Albums, Songs, ...), one list at a time.
+fn search_tabs(app: &mut App, loaded: &Loaded, cx: &mut Context<App>) -> Div {
+    let secs = &loaded.page.sections;
+    let sel = app.search_tab.min(secs.len().saturating_sub(1));
+    let mut bar = div().flex().flex_row().gap(px(24.)).border_b_1().border_color(white(0.1)).mb(px(12.));
+    for (i, s) in secs.iter().enumerate() {
+        let on = i == sel;
+        bar = bar.child(
+            div()
+                .id(("stab", i))
+                .pb(px(8.))
+                .cursor_pointer()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if on { rgb(0xfc3c44) } else { white(0.6).into() })
+                .border_b_2()
+                .border_color(if on { gpui::Hsla::from(rgb(0xfc3c44)) } else { gpui::transparent_black() })
+                .child(crate::i18n::tr(s.title.as_deref().unwrap_or("")))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    app.search_tab = i;
+                    cx.notify();
+                })),
+        );
+    }
+    let mut body = div().flex().flex_col().w_full();
+    let mut s = secs[sel].clone();
+    if s.id == "topResults" || s.id == "top" {
+        for (n, i) in s.items.iter().enumerate() {
+            body = body.child(result_row(loaded, n, i, cx));
+        }
+    } else {
+        if s.kind == SectionKind::Shelf {
+            s.kind = SectionKind::Grid;
+        }
+        s.title = None;
+        body = body.child(shelf(app, loaded, sel, &s, cx));
+    }
+    div().flex().flex_col().w_full().child(bar).child(body)
 }

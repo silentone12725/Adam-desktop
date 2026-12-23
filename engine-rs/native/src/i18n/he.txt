@@ -215,3 +215,7 @@
 214|Couldn't sync the library. Try again
 215|Library synced
 216|Recently played
+217|Search results in tabs
+218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
+219|Music Video
+220|Station

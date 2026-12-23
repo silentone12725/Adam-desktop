@@ -226,6 +226,8 @@ pub struct App {
     cache_info: Option<crate::engine::CacheInfo>,
     /// The tray, the mini player and the hidden-window state.
     desk: shell::Desk,
+    /// Which tab of the search results is open (tabbed layout).
+    search_tab: usize,
     /// The music-video cache, as the Settings rows show it.
     mv_cache: Option<crate::engine::MvCache>,
     /// The engine's library store, as the Settings rows show it, and whether a sync is running.
@@ -484,6 +486,7 @@ impl App {
             social: None,
             cache_info: None,
             desk: Default::default(),
+            search_tab: 0,
             mv_cache: None,
             library: None,
             library_busy: false,

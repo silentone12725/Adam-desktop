@@ -34,6 +34,7 @@ fn wired(row: &Row) -> bool {
             "login"
                 | "reduce_motion"
                 | "hide_radio"
+                | "search_tabs"
                 | "discord"
                 | "minimised"
                 | "tray"
@@ -201,6 +202,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     ),
                     Toggle("upsell", "Hide upsell banners", "", false),
                     Toggle("hide_radio", "Hide Radio", "Remove Radio from the sidebar", false),
+                    Toggle("search_tabs", "Search results in tabs", "Top Results, Artists, Albums, Songs as separate tabs, as in the phone app", false),
                 ],
             ),
             (
@@ -315,7 +317,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => crate::autostart::enabled(),
-        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" | "libsync" | "history" => {
+        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" | "lossless" | "resume" | "upsell" | "libsync" | "history" => {
             crate::prefs::get_bool(id, default)
         }
         "telemetry" => crate::telemetry::enabled(),
@@ -921,7 +923,7 @@ impl App {
                     super::resume::forget();
                 }
             }
-            "reduce_motion" | "hide_radio" | "atmos" | "upsell" => {
+            "reduce_motion" | "hide_radio" | "atmos" | "upsell" | "search_tabs" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
                 if id == "reduce_motion" && now {
