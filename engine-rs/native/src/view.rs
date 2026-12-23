@@ -13,6 +13,7 @@ use gpui::{
     Window, div, img, pulsating_between, rgb, rgba, svg,
 };
 
+mod downloads;
 mod figma;
 mod mv;
 mod settings;
@@ -211,6 +212,8 @@ pub struct App {
     /// The open Settings tab.
     settings: Option<usize>,
     toggles: std::collections::HashMap<&'static str, bool>,
+    /// The Downloads button's panel and queue.
+    dl: downloads::Dl,
     /// Engine status lines and the song cache, as the Settings rows show them.
     engine_lines: Vec<(&'static str, String)>,
     /// What the outside services were last told about the playing song.
@@ -457,6 +460,7 @@ impl App {
             acct_menu: false,
             settings: None,
             toggles: Default::default(),
+            dl: downloads::Dl::new(cx),
             engine_lines: Vec::new(),
             social: None,
             cache_info: None,

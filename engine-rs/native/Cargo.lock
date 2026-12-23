@@ -304,6 +304,7 @@ dependencies = [
  "bad-apple-ampapi",
  "bad-apple-appdir",
  "bad-apple-core",
+ "bad-apple-export",
  "bad-apple-http",
  "bad-apple-server",
  "bad-apple-streams",
