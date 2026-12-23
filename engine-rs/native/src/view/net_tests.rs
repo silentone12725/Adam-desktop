@@ -336,3 +336,78 @@ fn recents_body(cx: &mut TestAppContext) {
 fn recent_searches_song_links_and_create_station(cx: &mut TestAppContext) {
     recents_body(cx);
 }
+
+#[test]
+fn every_kind_of_tile_knows_where_it_opens() {
+    use super::opens;
+    let mk = |kind: &str, name: &str, id: &str| adam_ampapi::pages::Item {
+        kind: kind.into(),
+        name: name.into(),
+        id: id.into(),
+        ..Default::default()
+    };
+    for (kind, name, id, want) in [
+        ("genres", "Pop", "14", true),
+        ("links", "Browse by Genre", "x", true),
+        ("links", "Charts", "x", true),
+        ("links", "Moods and Activities", "x", true),
+        ("links", "Concerts", "x", false),
+        ("links", "Something else", "x", true),
+        ("library-playlists", "P", "p.1", true),
+        ("playlists", "P", "pl.1", true),
+        ("albums", "A", "1", true),
+        ("music-videos", "V", "123", true),
+        ("music-videos", "V", "abc", true),
+        ("library-albums", "A", "l.1", true),
+        ("artists", "Ar", "9", true),
+        ("library-artists", "Ar", "l.9", false),
+        ("songs", "S", "5", false),
+        ("stations", "St", "ra.1", true),
+        ("curators", "Cu Station", "3", true),
+        ("uploaded-videos", "U", "3", true),
+        ("nothing", "N", "0", false),
+    ] {
+        assert_eq!(opens(&mk(kind, name, id)).is_some(), want, "{kind} {name}");
+    }
+    let mut a = mk("library-albums", "A", "l.1");
+    a.catalog_id = Some("55".into());
+    assert!(matches!(opens(&a), Some(Source::Album(i)) if i == "55"));
+    let mut la = mk("library-artists", "A", "l.1");
+    la.catalog_id = Some("66".into());
+    assert!(opens(&la).is_some());
+    let mut s = mk("songs", "S", "5");
+    s.url = Some("https://music.apple.com/us/album/x/777?i=5".into());
+    assert!(matches!(opens(&s), Some(Source::Album(i)) if i == "777"));
+    s.catalog_id = Some("12".into());
+    assert!(matches!(opens(&s), Some(Source::Album(i)) if i == "12"));
+    for (url, badge, want) in [
+        ("https://music.apple.com/us/playlist/x/pl.u.abc", None, true),
+        ("https://music.apple.com/us/album/x/123?l=en", None, true),
+        ("https://music.apple.com/us/viewMultiRoom/1", Some("Rock"), true),
+        ("https://music.apple.com/us/viewMultiRoom/1", None, false),
+        ("https://music.apple.com/us/other/zzz", None, false),
+    ] {
+        let mut e = mk("editorial-elements", "E", "1");
+        e.url = Some(url.into());
+        e.badge = badge.map(str::to_owned);
+        assert_eq!(opens(&e).is_some(), want, "{url}");
+    }
+    assert!(super::album_of_url("https://x/album/n/abc").is_none());
+}
+
+fn new_app_body(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let _net = nettest::start(true, |_, p| server(p));
+    let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+    // No session bus in tests.
+    unsafe { std::env::set_var("ADAM_NO_MPRIS", "1") };
+    cx.update(|cx| super::load_fonts(cx));
+    let (app, cx) = cx.add_window_view(|_, cx| super::App::new(Source::New, cx));
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.signed_in));
+}
+
+#[gpui::test]
+fn the_app_starts_from_a_source_with_a_session(cx: &mut TestAppContext) {
+    new_app_body(cx);
+}
