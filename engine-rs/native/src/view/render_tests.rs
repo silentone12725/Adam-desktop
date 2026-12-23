@@ -12,7 +12,7 @@ use gpui::{TestAppContext, VisualTestContext, point, px, size};
 use super::{App, State};
 use crate::load::{Loaded, Source};
 
-fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
+pub(super) fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
     crate::prefs::set("history", serde_json::Value::Bool(false));
     cx.add_window_view(|_, cx| App::bare(Source::New, true, "Tester".into(), cx))
 }
@@ -26,7 +26,7 @@ fn art() -> Option<Artwork> {
     })
 }
 
-fn item(kind: &str, n: usize) -> Item {
+pub(super) fn item(kind: &str, n: usize) -> Item {
     Item {
         id: format!("{}{n}", kind.replace('-', "")),
         kind: kind.into(),
@@ -316,7 +316,7 @@ fn every_settings_page_draws(cx: &mut TestAppContext) {
     app.read_with(cx, |a, _| assert!(a.settings.is_none()));
 }
 
-fn playing_now(n: usize) -> super::Now {
+pub(super) fn playing_now(n: usize) -> super::Now {
     super::Now {
         id: format!("songs{n}"),
         name: format!("songs {n}"),

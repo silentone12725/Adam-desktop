@@ -49,10 +49,14 @@ pub(crate) mod fake {
     /// Every request the handler saw: method, path and body.
     pub static SEEN: Mutex<Vec<(String, String, Option<Value>)>> = Mutex::new(Vec::new());
 
+    /// The thread of the test that installed the handler: other tests running at the same time get no engine.
+    static OWNER: Mutex<Option<std::thread::ThreadId>> = Mutex::new(None);
+
     pub struct Guard(#[allow(dead_code)] MutexGuard<'static, ()>);
     impl Drop for Guard {
         fn drop(&mut self) {
             *H.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            *OWNER.lock().unwrap_or_else(|e| e.into_inner()) = None;
             SEEN.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
     }
@@ -61,6 +65,7 @@ pub(crate) mod fake {
     pub fn install(h: impl Fn(&str, &str, Option<&Value>) -> Option<(u16, String)> + Send + 'static) -> Guard {
         let g = Guard(TURN.lock().unwrap_or_else(|e| e.into_inner()));
         *H.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(h));
+        *OWNER.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::thread::current().id());
         g
     }
 
@@ -71,11 +76,18 @@ pub(crate) mod fake {
         g
     }
 
+    fn mine() -> bool {
+        *OWNER.lock().unwrap_or_else(|e| e.into_inner()) == Some(std::thread::current().id())
+    }
+
     pub fn present() -> bool {
-        H.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        mine() && H.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
     pub(super) fn answer(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
+        if !mine() {
+            bail!("no engine in tests: {method} {path}");
+        }
         SEEN.lock().unwrap_or_else(|e| e.into_inner()).push((method.into(), path.into(), body.cloned()));
         let r = H.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|h| h(method, path, body));
         match r {
