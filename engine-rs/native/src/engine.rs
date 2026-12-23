@@ -16,7 +16,7 @@ const DEFAULT_PORT: u16 = 20027;
 static SERVER: OnceLock<std::result::Result<Arc<ApiServer>, String>> = OnceLock::new();
 
 /// One request to the engine, answered in this process.
-fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
+pub(crate) fn call(method: &str, path: &str, body: Option<&Value>) -> Result<String> {
     // Tests must never reach a real engine (they would change the volume and position of whatever is playing).
     if cfg!(test) {
         bail!("no engine in tests: {method} {path}");
