@@ -844,3 +844,134 @@ mod tests {
         assert_eq!(m.pos(), 10_000, "never past the end");
     }
 }
+
+#[cfg(test)]
+mod app_tests {
+    use super::{Drag, Duration, Instant, MvInfo};
+    use crate::engine::fake;
+    use crate::load::nettest::{self, json};
+    use crate::view::render_tests::{item, open};
+    use gpui::{TestAppContext, px, size};
+
+    fn info() -> MvInfo {
+        MvInfo {
+            id: "mv1".into(),
+            name: "Video".into(),
+            artist: "Ann".into(),
+            genre: "Pop".into(),
+            year: "2020".into(),
+            isrc: "US1".into(),
+            duration_ms: 200_000,
+            preview: Some("https://video.example/p.mp4".into()),
+        }
+    }
+
+    fn mv_tests_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(true, |_, p| {
+            if p.contains("/songs") {
+                json(r#"{"data":[{"id":"777"}]}"#)
+            } else {
+                crate::load::net_tests::rich("GET", p)
+            }
+        });
+        let _e = fake::install(|m, p, _| match (m, p) {
+            ("GET", "/api/v1/vlc/time") => Some((200, r#"{"state":"playing","posMs":3000,"lengthMs":30000}"#.into())),
+            _ => Some((200, "{}".into())),
+        });
+        let (app, cx) = open(cx);
+        cx.simulate_resize(size(px(1200.), px(800.)));
+        // Signed in, the video is asked of the engine (none in tests), so the preview's sound plays as a song.
+        app.update_in(cx, |a, _, cx| a.open_mv(info(), Some(item("music-videos", 1)), cx));
+        for _ in 0..6 {
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+        app.read_with(cx, |a, _| assert!(a.mv.is_some()));
+        // The controls, the scrubber and the volume answer the pointer.
+        for tag in ["mv-play", "mv-back", "mv-fwd", "mv-fs", "mv-scrub", "mv-vol", "mv-pic"] {
+            if let Some(b) = cx.debug_bounds(tag) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+        app.update_in(cx, |a, _, cx| {
+            let m = a.mv.as_mut().unwrap();
+            m.rect = (100., 800.);
+            m.drag = Some(Drag::Scrub);
+            a.mv_pointer(500., cx);
+            a.mv.as_mut().unwrap().drag = Some(Drag::Volume);
+            a.mv_pointer(300., cx);
+            a.mv.as_mut().unwrap().drag = None;
+            a.mv_pointer(300., cx);
+            // Toggle, seek and the end of the clip.
+            a.mv_toggle(cx);
+            a.mv_toggle(cx);
+            a.mv_seek(10_000, cx);
+            let m = a.mv.as_mut().unwrap();
+            m.playing = true;
+            m.set_pos(m.duration);
+            m.base_at = Instant::now() - Duration::from_secs(1);
+            assert!(a.mv_tick(cx));
+            a.mv_toggle(cx);
+        });
+        cx.run_until_parked();
+        // The whole video through the engine: its clock drives the position; a toggle pauses, and at the end restarts.
+        app.update_in(cx, |a, _, cx| {
+            a.mv_go_full("other", 10, cx);
+            a.mv_go_full("mv1", 50_000, cx);
+        });
+        for _ in 0..4 {
+            cx.executor().advance_clock(Duration::from_millis(60));
+            cx.run_until_parked();
+        }
+        app.update_in(cx, |a, _, cx| {
+            assert!(a.mv.as_ref().unwrap().full);
+            a.mv_toggle(cx);
+            a.mv_toggle(cx);
+            a.mv_seek(20_000, cx);
+            let m = a.mv.as_mut().unwrap();
+            m.playing = false;
+            m.set_pos(m.duration);
+            a.mv_toggle(cx);
+        });
+        cx.run_until_parked();
+        // Closing it, then ticking a closed player ends the ticker.
+        app.update_in(cx, |a, _, cx| {
+            a.mv_go_full("mv1", 0, cx);
+            a.close_mv(cx);
+            assert!(!a.mv_tick(cx));
+            a.mv_go_full("mv1", 1, cx);
+            // Without an item the player only opens; with reduced motion no clip starts.
+            crate::prefs::set("reduce_motion", serde_json::Value::Bool(true));
+            a.open_mv(info(), None, cx);
+            a.close_mv(cx);
+        });
+        crate::prefs::remove("reduce_motion");
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_music_video_player_opens_plays_seeks_and_closes(cx: &mut TestAppContext) {
+        mv_tests_body(cx);
+    }
+
+    fn signed_out_body(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = nettest::start(false, |_, p| crate::load::net_tests::rich("GET", p));
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.open_mv(info(), Some(item("music-videos", 2)), cx);
+            a.mv_toggle(cx);
+            a.mv_toggle(cx);
+            a.mv_seek(5_000, cx);
+            a.close_mv(cx);
+        });
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_player_signed_out_keeps_the_clip_alone(cx: &mut TestAppContext) {
+        signed_out_body(cx);
+    }
+}

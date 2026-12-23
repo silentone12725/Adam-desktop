@@ -174,3 +174,95 @@ fn the_search_box_shows_hints_and_the_player_shows_quality_and_lyrics(cx: &mut T
     cx.run_until_parked();
     assert!(matches!(app.read_with(cx, |a, _| matches!(a.state, State::Ready(_))), true));
 }
+
+#[gpui::test]
+fn home_heroes_the_sign_in_sheet_and_the_menu_draw(cx: &mut TestAppContext) {
+    use crate::view::signin::{SignIn, Step};
+    let (app, cx) = open(cx);
+    let mut page = page_of("Home", None);
+    page.sections[0].display = Some("MusicNotesHeroShelf".into());
+    page.sections[0].items = (0..3).map(|n| item("albums", n)).collect();
+    page.sections[0].items[0].url = Some("https://replay.music.apple.com/x".into());
+    let mut feature = section("super", SectionKind::Hero, "Feature", vec![item("albums", 4)]);
+    feature.display = Some("MusicSuperHeroShelf".into());
+    page.sections.insert(1, feature);
+    for width in [1300., 700.] {
+        cx.simulate_resize(size(px(width), px(900.)));
+        app.update_in(cx, |a, _, cx| ready(a, Source::Home, page.clone(), cx));
+        cx.run_until_parked();
+        // Shelves page sideways with the arrows.
+        for tag in ["shelf-r-1", "shelf-l-1", "shelf-r-2"] {
+            if let Some(b) = cx.debug_bounds(tag) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                for _ in 0..8 {
+                    cx.executor().advance_clock(std::time::Duration::from_millis(100));
+                    cx.run_until_parked();
+                }
+            }
+        }
+    }
+    // The sign-in sheet in each step, with the phone options and an error.
+    for (step, phone, error) in [(Step::Form, false, false), (Step::Code, true, false), (Step::Choice, false, true), (Step::Form, false, true)] {
+        app.update_in(cx, |a, _, cx| {
+            let mut s = SignIn {
+                email: "a@b.c".into(),
+                password: "pw".into(),
+                show_password: phone,
+                code: "12".into(),
+                field: 1,
+                step,
+                busy: false,
+                busy_label: "",
+                message: if error { "Wrong password".into() } else { String::new() },
+                error,
+                fix_url: error.then(|| "https://iforgot.apple.com".into()),
+                challenge_id: None,
+                submitted_id: None,
+                dismissed: Default::default(),
+                buttons: vec!["Try again".into(), "Reset password".into()],
+                choice_title: "Check your account".into(),
+                wrong_password_dialog: error,
+                phone_options: phone,
+            };
+            s.busy = !error && !phone;
+            s.busy_label = "Signing in…";
+            a.signin = Some(s);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for tag in ["si-cant", "si-sms", "si-eye", "si-fix", "si-resend"] {
+            if let Some(b) = cx.debug_bounds(tag) {
+                cx.simulate_click(b.center(), gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+    }
+    app.update_in(cx, |a, _, cx| {
+        a.signin = None;
+        // The context menu, with its playlist submenu, for a song, an album and the bar.
+        for (k, sub, bar) in [("songs", true, false), ("albums", false, false), ("playlists", false, true), ("artists", false, false)] {
+            a.menu = Some((point(px(300.), px(200.)), item(k, 1)));
+            a.menu_sub = sub;
+            a.menu_bar = bar;
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for (k, sub, bar) in [("songs", true, false), ("albums", false, false), ("stations", false, true), ("artists", false, false), ("music-videos", true, false)] {
+        app.update_in(cx, |a, _, cx| {
+            a.playlists = vec![("p.1".into(), "Mine".into())];
+            a.signed_in = true;
+            a.menu = Some((point(px(300.), px(200.)), item(k, 1)));
+            a.menu_sub = sub;
+            a.menu_bar = bar;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        for tag in ["menu-play", "menu-next", "menu-last", "menu-station", "menu-fav", "menu-add"] {
+            if let Some(b) = cx.debug_bounds(tag) {
+                cx.simulate_mouse_move(b.center(), None, gpui::Modifiers::none());
+                cx.run_until_parked();
+            }
+        }
+    }
+}
