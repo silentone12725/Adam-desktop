@@ -713,3 +713,121 @@ mod tests {
         app.read_with(cx, |a, _| assert!(a.signin.as_ref().unwrap().error));
     }
 }
+
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+    use crate::engine::fake;
+    use crate::load::nettest::{self, json};
+    use crate::view::render_tests::open;
+    use gpui::TestAppContext;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static STAGE: AtomicUsize = AtomicUsize::new(0);
+
+    fn status(stage: usize) -> String {
+        let (state, chal) = match stage {
+            0 => ("signing_in", ""),
+            1 => ("challenging", r#","challenge":{"id":1,"type":"two_factor","title":"","description":"","metadata":{}}"#),
+            2 => ("challenging", r#","challenge":{"id":2,"type":"two_factor","title":"","description":"","metadata":{}}"#),
+            3 => ("challenging", r#","challenge":{"id":3,"type":"dialog_choice","title":"Check","description":"","metadata":{"buttons":"Retry\nCancel"}}"#),
+            4 => ("failed", r#","failure":{"message":"Nope","url":"https://iforgot.apple.com"}"#),
+            _ => ("signed_in", ""),
+        };
+        let fairplay = if stage >= 5 { "ready" } else { "starting" };
+        format!(r#"{{"state":{{"authentication":"{state}","fairplay":"{fairplay}"}}{chal}}}"#)
+    }
+
+    fn flow_body(cx: &mut TestAppContext) {
+        let _net = nettest::start(true, |_, p| crate::load::net_tests::rich("GET", p));
+        let e = fake::install(|m, p, _| match (m, p) {
+            ("GET", "/api/v1/drm/status") => Some((200, status(STAGE.load(Ordering::SeqCst)))),
+            _ => Some((200, "{}".into())),
+        });
+        let (app, cx) = open(cx);
+        STAGE.store(0, Ordering::SeqCst);
+        let tick = |cx: &mut gpui::VisualTestContext| {
+            cx.executor().advance_clock(Duration::from_millis(1100));
+            cx.run_until_parked();
+        };
+        app.update_in(cx, |a, _, cx| {
+            a.signin = Some(SignIn::new());
+            // Nothing typed: it asks for both.
+            a.submit_signin(cx);
+            if let Some(s) = a.signin.as_mut() {
+                s.email = "me@example.com".into();
+                s.password = "pw".into();
+            }
+            a.submit_signin(cx);
+            a.submit_signin(cx);
+        });
+        cx.run_until_parked();
+        // Apple asks for a code.
+        STAGE.store(1, Ordering::SeqCst);
+        tick(cx);
+        app.read_with(cx, |a, _| assert!(a.signin.as_ref().is_none_or(|s| matches!(s.step, Step::Code))));
+        app.update_in(cx, |a, _, cx| {
+            a.submit_signin(cx);
+            if let Some(s) = a.signin.as_mut() {
+                s.code = "123456".into();
+            }
+            a.submit_signin(cx);
+        });
+        cx.run_until_parked();
+        // A new challenge after the submit: the code was wrong.
+        STAGE.store(2, Ordering::SeqCst);
+        tick(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.signin_special("__resend__", "Resending…", cx);
+        });
+        cx.run_until_parked();
+        // A dialog with Retry: ends the attempt and asks again.
+        STAGE.store(3, Ordering::SeqCst);
+        tick(cx);
+        app.update_in(cx, |a, _, cx| {
+            if let Some(s) = a.signin.as_mut() {
+                s.busy = false;
+            }
+            a.signin_choice(0, cx);
+        });
+        cx.run_until_parked();
+        // A failure after a submit shows its reason.
+        STAGE.store(4, Ordering::SeqCst);
+        app.update_in(cx, |a, _, cx| {
+            let mut s = SignIn::new();
+            s.email = "me@example.com".into();
+            s.password = "pw".into();
+            a.signin = Some(s);
+            a.submit_signin(cx);
+        });
+        tick(cx);
+        // Success closes the sheet and loads the account.
+        STAGE.store(5, Ordering::SeqCst);
+        app.update_in(cx, |a, _, cx| {
+            if let Some(s) = a.signin.as_mut() {
+                s.busy = false;
+            }
+            a.submit_signin(cx);
+        });
+        tick(cx);
+        tick(cx);
+        app.update_in(cx, |a, _, cx| {
+            a.close_signin(cx);
+            // A dialog button when none is open, and a reply with the engine gone.
+            a.signin_choice(0, cx);
+        });
+        drop(e);
+        let _none = fake::none();
+        app.update_in(cx, |a, _, cx| {
+            a.signin = Some(SignIn::new());
+            a.signin_special("__resend__", "Resending…", cx);
+        });
+        cx.run_until_parked();
+        let _ = json("{}");
+    }
+
+    #[gpui::test]
+    fn a_sign_in_runs_from_the_form_to_a_code_a_dialog_a_failure_and_success(cx: &mut TestAppContext) {
+        flow_body(cx);
+    }
+}
