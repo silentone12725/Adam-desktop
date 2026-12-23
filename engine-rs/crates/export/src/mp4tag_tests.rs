@@ -407,7 +407,9 @@ fn the_brand_and_magic_checks() {
     assert_eq!(Mp4::open(&p).err().unwrap().to_string(), "EOF");
     fs::write(&p, b"\0\0\0\x10ftyp").unwrap();
     assert_eq!(Mp4::open(&p).err().unwrap().to_string(), "unexpected EOF");
-    for brand in ["M4A ", "M4B ", "dash", "mp41", "mp42", "isom", "iso2", "avc1"] {
+    for brand in [
+        "M4A ", "M4B ", "dash", "mp41", "mp42", "isom", "iso2", "avc1", "iso3", "iso4", "iso5", "iso6", "iso7", "iso8",
+    ] {
         let mut b = b"\0\0\0\x10ftyp".to_vec();
         b.extend_from_slice(brand.as_bytes());
         b.extend_from_slice(b"0000");

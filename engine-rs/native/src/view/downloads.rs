@@ -179,7 +179,11 @@ struct Queued {
 fn track_of(it: &Item, art_px: i64) -> Option<Track> {
     let video = it.kind.contains("music-video");
     let id = if video {
-        Some(it.id.clone()).filter(|i| i.bytes().all(|b| b.is_ascii_digit()))
+        // A library video is a copy of a catalog one: its catalog id is the one the engine fetches.
+        [it.catalog_id.as_deref().unwrap_or_default(), it.id.as_str()]
+            .into_iter()
+            .find(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+            .map(str::to_owned)
     } else {
         song_id(it)
     }?;
@@ -1065,6 +1069,24 @@ pub(super) fn download_btn(item: &Item, size: f32, colour: gpui::Rgba, cx: &mut 
             cx.stop_propagation();
             app.download_item(&item, cx);
         }))
+}
+
+#[cfg(test)]
+mod track_tests {
+    use super::*;
+
+    fn video(id: &str, catalog: Option<&str>) -> Item {
+        Item { id: id.into(), kind: "library-music-videos".into(), name: "Clip".into(), catalog_id: catalog.map(str::to_owned), ..Default::default() }
+    }
+
+    #[test]
+    fn a_library_video_downloads_by_its_catalog_id() {
+        assert_eq!(track_of(&video("i.abc", Some("1162227943")), 600).map(|t| t.id), Some("1162227943".into()));
+        assert!(track_of(&video("i.abc", None), 600).is_none(), "no catalog copy: nothing to fetch");
+        assert!(track_of(&video("i.abc", Some("i.other")), 600).is_none());
+        let catalog = Item { kind: "music-videos".into(), ..video("123", None) };
+        assert_eq!(track_of(&catalog, 600).map(|t| (t.id, t.video)), Some(("123".into(), true)));
+    }
 }
 
 #[cfg(test)]
