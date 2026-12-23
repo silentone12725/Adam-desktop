@@ -434,6 +434,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 &[
                     ("term", term),
                     ("types", "songs,albums,artists,playlists,music-videos"),
+                    ("with", "topResults"),
                     ("l", lang()),
                     ("limit", "21"),
                 ],

@@ -215,3 +215,7 @@ Syncing…
 Couldn't sync the library. Try again
 Library synced
 Recently played
+Search results in tabs
+Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
+Music Video
+Station

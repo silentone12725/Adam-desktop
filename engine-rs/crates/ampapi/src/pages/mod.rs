@@ -604,7 +604,7 @@ pub fn genres_page(title: &str, body: &Value) -> Page {
 
 fn search_title(ty: &str) -> &str {
     match ty {
-        "top" => "Top Results",
+        "top" | "topResults" => "Top Results",
         "songs" => "Songs",
         "albums" => "Albums",
         "artists" => "Artists",
@@ -646,7 +646,7 @@ pub fn search_page(kind: &str, term: &str, body: &Value) -> Page {
         if items.is_empty() {
             continue;
         }
-        let k = if ty.ends_with("songs") {
+        let k = if ty.ends_with("songs") || ty == "topResults" {
             SectionKind::List
         } else {
             SectionKind::Shelf
