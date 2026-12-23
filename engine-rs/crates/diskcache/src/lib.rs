@@ -47,6 +47,17 @@ fn read_at(f: &File, buf: &mut [u8], off: u64) -> io::Result<usize> {
     }
 }
 
+fn write_at(f: &File, buf: &[u8], off: u64) -> io::Result<usize> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::FileExt::write_at(f, buf, off)
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::FileExt::seek_write(f, buf, off)
+    }
+}
+
 fn is_tmp(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().ends_with(".tmp")
 }
@@ -661,7 +672,11 @@ impl StreamingPutWriter {
         let f = lock(&self.file)
             .clone()
             .ok_or_else(|| io::Error::other("file already closed"))?;
-        let n = (&*f).write(p)?;
+        // Positional, never through the handle's cursor: on Windows a positional read (`seek_read`, which the streaming
+        // readers use on this same handle) moves that cursor, and an append through it would land at the reader's
+        // offset and overwrite or skip bytes of the file.
+        let at = lock(&self.st).written as u64;
+        let n = write_at(&f, p, at)?;
         if n > 0 {
             lock(&self.st).written += n as i64;
             self.cond.notify_all();
