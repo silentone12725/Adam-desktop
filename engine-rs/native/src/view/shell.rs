@@ -533,6 +533,20 @@ mod tests {
         assert_eq!(cx.update(|_, cx| cx.windows().len()), before + 1, "a window opened");
     }
 
+    /// Clicking the tray icon again and again hides, shows, hides and shows the window, with no panic and one window at a time.
+    #[gpui::test]
+    fn the_tray_toggles_the_window_every_time(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        // The window the test made is the app's window.
+        app.update_in(cx, |a, window, _| a.desk.window = Some(window.window_handle()));
+        for round in 0..6 {
+            app.update_in(cx, |a, _, cx| a.on_tray(TrayCmd::Toggle, cx));
+            cx.run_until_parked();
+            let visible = round % 2 == 1;
+            assert_eq!(app.read_with(cx, |a, _| a.desk.window.is_some()), visible, "round {round}");
+        }
+    }
+
     fn song(n: usize) -> Item {
         Item { id: format!("{}", 100 + n), kind: "songs".into(), name: format!("Song {n}"), ..Default::default() }
     }
