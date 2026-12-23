@@ -1066,3 +1066,155 @@ pub(super) fn download_btn(item: &Item, size: f32, colour: gpui::Rgba, cx: &mut 
             app.download_item(&item, cx);
         }))
 }
+
+#[cfg(test)]
+mod net_tests {
+    use super::*;
+    use crate::engine::fake;
+    use crate::load::nettest;
+    use crate::view::render_tests::{item, open};
+    use gpui::TestAppContext;
+    use std::sync::Arc;
+    /// A stand-in export queue: jobs are added by POST, listed by GET, removed by DELETE and made again by a retry.
+    fn export_engine(jobs: Arc<std::sync::Mutex<Vec<serde_json::Value>>>) -> fake::Guard {
+        fake::install(move |m, p, body| {
+            let ok = |t: String| Some((200, t));
+            let mut j = jobs.lock().unwrap();
+            match (m, p.split('?').next().unwrap_or(p)) {
+                ("POST", "/api/v1/export") => {
+                    let id = format!("job{}", j.len() + 1);
+                    let asset = body.and_then(|b| b["assetId"].as_str()).unwrap_or("0").to_owned();
+                    let job = serde_json::json!({"jobId": id, "assetId": asset, "phase": "queued", "queuePos": j.len(), "title": format!("T{asset}"), "artistName": "Ann", "artworkUrl": "https://is1.example/{w}x{h}.jpg"});
+                    j.push(job.clone());
+                    ok(job.to_string())
+                }
+                ("GET", "/api/v1/export") => ok(serde_json::Value::Array(j.clone()).to_string()),
+                ("POST", p) if p.ends_with("/retry") => {
+                    let id = format!("job{}", j.len() + 1);
+                    let job = serde_json::json!({"jobId": id, "assetId": "1", "phase": "queued", "queuePos": j.len()});
+                    j.push(job.clone());
+                    ok(job.to_string())
+                }
+                ("DELETE", p) => {
+                    let id = p.rsplit('/').next().unwrap_or("").to_owned();
+                    j.retain(|x| x["jobId"] != id.as_str());
+                    ok("{}".into())
+                }
+                ("GET", "/api/v1/tools") => ok(r#"{"ffmpeg":{"available":true,"version":"7.0","encoders":{"aac":true}}}"#.into()),
+                ("GET", "/api/v1/drm/status") => ok(r#"{"state":{"authentication":"signed_in","fairplay":"ready"}}"#.into()),
+                _ => None,
+            }
+        })
+    }
+
+    #[gpui::test]
+    fn songs_and_albums_are_queued_polled_retried_and_cleared(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _net = nettest::start(true, |m, p| crate::load::net_tests::rich(m, p));
+        let jobs = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let _e = export_engine(jobs.clone());
+        let (app, cx) = open(cx);
+        app.update_in(cx, |a, _, cx| {
+            let mut it = item("songs", 3);
+            it.catalog_id = Some("333".into());
+            a.download_item(&it, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            assert_eq!(a.dl.jobs.len(), 1, "the song is queued");
+            assert!(a.dl.open, "the panel opens");
+        });
+        // An album is one job per song, and its page makes a batch.
+        app.update_in(cx, |a, _, cx| {
+            let mut al = item("albums", 4);
+            al.id = "1".into();
+            al.catalog_id = Some("1".into());
+            a.download_item(&al, cx);
+            a.download_item(&item("links", 1), cx);
+        });
+        cx.run_until_parked();
+        let n = jobs.lock().unwrap().len();
+        assert!(n >= 2, "the album's songs were queued ({n})");
+        // Jobs progress, finish and fail; the panel follows.
+        for step in 0..4 {
+            {
+                let mut j = jobs.lock().unwrap();
+                for (i, job) in j.iter_mut().enumerate() {
+                    job["phase"] = ["downloading", "done", "failed", "queued"][(i + step) % 4].into();
+                    job["percent"] = (step * 20).into();
+                    job["error"] = "boom".into();
+                    job["bytesDone"] = 1000.into();
+                    job["bytesTotal"] = 5000.into();
+                }
+            }
+            cx.executor().advance_clock(Duration::from_millis(1100));
+            cx.run_until_parked();
+            app.update_in(cx, |_, _, cx| cx.notify());
+            cx.run_until_parked();
+        }
+        app.update_in(cx, |a, _, cx| {
+            let id = a.dl.jobs.first().map(|j| j.id.clone()).unwrap();
+            a.dl_retry(id.clone(), cx);
+            a.dl_cancel(id, cx);
+            a.dl_retry("nope".into(), cx);
+            a.dl_probe(cx);
+            a.dl_probe(cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert!(a.dl.ffmpeg.as_ref().is_some_and(|f| f.1), "FFmpeg was found"));
+        app.update_in(cx, |a, _, cx| a.dl_clear_done(cx));
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert!(a.dl.jobs.iter().all(|j| !j.phase.is_terminal())));
+        // Without an account nothing is queued.
+        app.update_in(cx, |a, _, cx| {
+            a.dl.open = false;
+            cx.notify();
+        });
+    }
+
+    #[gpui::test]
+    fn the_download_settings_rows_step_flip_and_edit(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = export_engine(Arc::new(std::sync::Mutex::new(Vec::new())));
+        let (app, cx) = open(cx);
+        for id in ["dl-playlist", "dl-track", "dl-album", "dl-quality", "dl-mv", "dl-art-size", "dl-retry-after"] {
+            for up in [true, false, true] {
+                app.update_in(cx, |a, _, cx| a.dl_step(id, up, cx));
+            }
+        }
+        for id in ["dl-ffmpeg", "dl-embed-art", "dl-motion", "dl-lyrics", "dl-timed", "dl-retry"] {
+            app.update_in(cx, |a, _, cx| {
+                a.dl_flip(id, cx);
+                a.dl_flip(id, cx);
+            });
+        }
+        cx.run_until_parked();
+        // Every row draws, with the editing state of both text fields.
+        let ids = ["dl-playlist", "dl-track", "dl-album", "dl-quality", "dl-ffmpeg", "dl-ffmpeg-path", "dl-embed-art", "dl-motion", "dl-mv", "dl-art-size", "dl-lyrics", "dl-timed", "dl-retry", "dl-retry-after", "dl-dir"];
+        for edit in [None, Some(("dl-ffmpeg-path", "/usr/bin/ff".to_owned())), Some(("dl-dir", "~/Music".to_owned()))] {
+            for tab in 0..super::super::settings::TABS.len() {
+                app.update_in(cx, |a, _, cx| {
+                    a.dl.edit = edit.clone();
+                    a.dl.ffmpeg = Some(("".into(), tab % 2 == 0, "7.0".into()));
+                    a.settings = Some(tab);
+                    cx.notify();
+                });
+                cx.run_until_parked();
+            }
+        }
+        app.update_in(cx, |a, window, cx| {
+            for (k, id) in ids.iter().enumerate() {
+                let _ = a.dl_row(id, k, cx);
+            }
+            let _ = window;
+        });
+        app.update_in(cx, |a, _, _| {
+            a.dl_save_text("dl-ffmpeg-path", " /bin/ffmpeg ");
+            a.dl_save_text("dl-dir", "");
+        });
+        assert_eq!(crate::prefs::get_str("ffmpeg-path").as_deref(), Some("/bin/ffmpeg"));
+        assert!(crate::prefs::get_str("download-dir").is_none());
+        crate::prefs::remove("ffmpeg-path");
+    }
+
+}

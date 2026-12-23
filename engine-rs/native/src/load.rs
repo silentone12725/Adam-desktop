@@ -1822,7 +1822,7 @@ pub(crate) mod nettest {
 }
 
 #[cfg(test)]
-mod net_tests {
+pub(crate) mod net_tests {
     use super::*;
     use nettest::*;
 
@@ -1874,7 +1874,7 @@ mod net_tests {
     }
 
     /// Apple's answers for the paths the pages ask.
-    fn rich(m: &str, path: &str) -> (u16, Vec<u8>) {
+    pub(crate) fn rich(m: &str, path: &str) -> (u16, Vec<u8>) {
         let p = path.split('?').next().unwrap_or(path);
         if m == "POST" && p.contains("/next-tracks/") {
             return data(&[song("21", "Next A"), song("22", "Next B")]);

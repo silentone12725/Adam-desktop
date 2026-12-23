@@ -175,3 +175,4 @@ fn a_favourite_is_undone_when_apple_refuses(cx: &mut TestAppContext) {
     cx.run_until_parked();
     app.read_with(cx, |a, _| assert_eq!(a.loved.get("i.2"), Some(&true)));
 }
+
