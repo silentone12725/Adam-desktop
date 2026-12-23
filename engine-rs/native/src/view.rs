@@ -13,7 +13,9 @@ use gpui::{
     Window, div, img, pulsating_between, rgb, rgba, svg,
 };
 
+mod audio_settings;
 mod figma;
+mod gapless;
 mod mv;
 mod settings;
 mod signin;
@@ -164,6 +166,11 @@ pub struct App {
     gliding: bool,
     scroll_target: Option<f32>,
     /// The Songs page: its filter text, the focus of that box, the sort (column, ascending) and whether the menu is open.
+    /// The headphone search of Settings, when open, and the output devices the platform lists.
+    hp: Option<audio_settings::Picker>,
+    audio_devices: Vec<(String, String)>,
+    /// The next song held behind the one playing (gapless and crossfade).
+    gapless: gapless::Gapless,
     songs_q: String,
     songs_focus: FocusHandle,
     songs_sort: (u8, bool),
@@ -423,6 +430,9 @@ impl App {
             scroll_vel: 0.,
             gliding: false,
             scroll_target: None,
+            hp: None,
+            audio_devices: Vec::new(),
+            gapless: gapless::Gapless::default(),
             songs_q: String::new(),
             songs_focus: cx.focus_handle(),
             songs_sort: (0, true),
@@ -1599,6 +1609,13 @@ impl App {
                                 n.len_ms = c.len_ms;
                             }
                             n.playing = c.playing;
+                            if c.adopted {
+                                // The engine went on to the song it held behind this one.
+                                app.gapless_adopt(cx);
+                            } else if !c.ended {
+                                app.gapless_tick(c.pos_ms, c.len_ms, cx);
+                            }
+                            let Some(n) = app.now.as_mut() else { return true };
                             if c.ended {
                                 n.playing = false;
                                 app.social_tick();

@@ -209,3 +209,13 @@
 208|L'uscita audio non è riuscita a riprodurlo
 209|Impossibile raggiungere Apple Music. Controlla la connessione
 210|Impossibile riprodurre. Riprova
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

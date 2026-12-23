@@ -209,3 +209,13 @@ Nothing to play here
 The audio output could not play this
 Can't reach Apple Music. Check your connection
 Couldn't play this. Try again
+On
+Close
+Change
+Search headphones…
+No matches
+No correction
+Searching…
+{} s
+Could not load that headphone
+Corrects the sound for your headphones

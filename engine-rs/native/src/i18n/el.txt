@@ -209,3 +209,13 @@
 208|Η έξοδος ήχου δεν μπόρεσε να το αναπαράγει
 209|Δεν είναι δυνατή η σύνδεση στο Apple Music. Ελέγξτε τη σύνδεσή σας
 210|Δεν ήταν δυνατή η αναπαραγωγή. Δοκιμάστε ξανά
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

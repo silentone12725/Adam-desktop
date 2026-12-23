@@ -209,3 +209,13 @@
 208|La sortie audio n'a pas pu lire ceci
 209|Impossible de joindre Apple Music. Vérifiez votre connexion
 210|Lecture impossible. Réessayez
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

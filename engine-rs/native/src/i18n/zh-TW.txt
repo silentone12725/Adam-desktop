@@ -209,3 +209,13 @@
 208|音訊輸出無法播放此內容
 209|無法連線至 Apple Music。請檢查連線
 210|無法播放。請再試一次
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

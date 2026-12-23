@@ -209,3 +209,13 @@
 208|Аудиовыход не смог воспроизвести это
 209|Не удаётся подключиться к Apple Music. Проверьте соединение
 210|Не удалось воспроизвести. Повторите попытку
+211|On
+212|Close
+213|Change
+214|Search headphones…
+215|No matches
+216|No correction
+217|Searching…
+218|{} s
+219|Could not load that headphone
+220|Corrects the sound for your headphones

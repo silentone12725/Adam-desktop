@@ -68,6 +68,11 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         _asset_id: String,
         #[serde(rename = "startMs")]
         start_ms: i64,
+        /// Queue this track behind the one playing (gapless; a crossfade when `crossfadeMs` is set) instead of replacing it.
+        #[serde(rename = "queueNext")]
+        queue_next: bool,
+        #[serde(rename = "crossfadeMs")]
+        crossfade_ms: u32,
     }
     let player = e.vlc.clone();
     if player.is_none() && !e.direct.enabled() {
@@ -90,8 +95,13 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         return Response::error(400, "startMs outside track duration");
     }
     // The opt-in direct player gets the first look at a lossless track; anything it cannot or may not play comes back here.
-    if let Some(resp) = crate::direct::try_load(e, r, &req.session_id, &sess, req.start_ms) {
+    let queue = req.queue_next.then_some(req.crossfade_ms);
+    if let Some(resp) = crate::direct::try_load(e, r, &req.session_id, &sess, req.start_ms, queue) {
         return resp;
+    }
+    if queue.is_some() {
+        // Only the direct player can take a track behind the one playing; the caller loads it the ordinary way at the end.
+        return Response::error(409, "the track cannot be queued: it plays on libvlc");
     }
     let Some(player) = player else { return no_vlc() };
     e.direct.stop_for_vlc();
