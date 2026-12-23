@@ -187,6 +187,8 @@ pub struct App {
     queue: Vec<Item>,
     queue_pos: usize,
     shuffle: bool,
+    /// The queue positions played since shuffle began, so Previous can go back through them.
+    shuffle_trail: Vec<usize>,
     /// 0 off, 1 all, 2 one.
     repeat: u8,
     muted: bool,
@@ -465,6 +467,7 @@ impl App {
             queue: Vec::new(),
             queue_pos: 0,
             shuffle: false,
+            shuffle_trail: Vec::new(),
             repeat: 0,
             muted: false,
             volume: 100,
@@ -1136,6 +1139,29 @@ impl App {
         }
     }
 
+    /// Starts a station like `item` (the context menu's Start Station).
+    pub(super) fn start_station(&mut self, item: &Item, cx: &mut Context<Self>) {
+        match station_source(item) {
+            Some(src) => self.play_source(src, cx),
+            None => self.show_toast(crate::i18n::tr("There is no station for that"), cx),
+        }
+    }
+
+    /// The player bar's Create Station: a station like the song that is playing.
+    pub(super) fn create_station(&mut self, cx: &mut Context<Self>) {
+        let Some(n) = self.now.clone() else { return };
+        let item = match self.queue.get(self.queue_pos) {
+            Some(q) if q.id == n.id => q.clone(),
+            _ => Item {
+                id: n.id.clone(),
+                kind: "songs".into(),
+                name: n.name.clone(),
+                ..Item::default()
+            },
+        };
+        self.start_station(&item, cx);
+    }
+
     /// Moves `delta` songs along the queue (wrapping with repeat-all, random with shuffle) and plays that one.
     pub(super) fn skip(&mut self, delta: i32, cx: &mut Context<Self>) {
         let n = self.queue.len();
@@ -1150,25 +1176,23 @@ impl App {
                 return;
             }
         }
-        let next = if self.shuffle && n > 1 {
-            let t = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos() as usize);
-            (self.queue_pos + 1 + t % (n - 1)) % n
-        } else {
-            let p = self.queue_pos as i32 + delta;
-            if p < 0 {
-                0
-            } else if p as usize >= n {
-                if self.repeat == 1 {
-                    0
-                } else {
-                    return;
-                }
-            } else {
-                p as usize
-            }
+        // Shuffle: Previous walks back through what was played; Next draws a song other than this one.
+        let rand = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.subsec_nanos() as usize);
+        let back = if delta < 0 && self.shuffle { self.shuffle_trail.pop() } else { None };
+        let Some(next) = back
+            .filter(|b| *b < n)
+            .or_else(|| pick_next(n, self.queue_pos, delta, self.shuffle, self.repeat == 1, rand))
+        else {
+            return;
         };
+        if delta > 0 && self.shuffle {
+            self.shuffle_trail.push(self.queue_pos);
+            if self.shuffle_trail.len() > 200 {
+                self.shuffle_trail.remove(0);
+            }
+        }
         self.queue_pos = next;
         let item = self.queue[next].clone();
         self.start_track(&item, cx);
@@ -2361,6 +2385,40 @@ fn swoosh(loaded: &Loaded, item: &Item) -> Div {
         .child(texts)
 }
 
+/// Where Next (`delta` > 0) or Previous goes in a queue of `n`: the next song, a random other one with shuffle, the
+/// first again past the end with repeat-all; `None` at an end that does not wrap.
+fn pick_next(n: usize, pos: usize, delta: i32, shuffle: bool, repeat_all: bool, rand: usize) -> Option<usize> {
+    if n == 0 {
+        return None;
+    }
+    if shuffle && n > 1 {
+        return Some((pos + 1 + rand % (n - 1)) % n);
+    }
+    let p = pos as i32 + delta;
+    if p < 0 {
+        Some(0)
+    } else if p as usize >= n {
+        repeat_all.then_some(0)
+    } else {
+        Some(p as usize)
+    }
+}
+
+/// The station that plays "like" a song, album, artist or playlist: Apple's station id is `ra.` and the catalog id.
+fn station_source(item: &Item) -> Option<Source> {
+    let kind = ["song", "album", "artist", "playlist"].iter().find(|k| item.kind.contains(*k))?;
+    let id = item
+        .catalog_id
+        .as_deref()
+        .filter(|c| !c.is_empty())
+        .unwrap_or(item.id.as_str());
+    let ok = id.starts_with("pl.") || (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    if !ok || (*kind == "playlist" && id.starts_with("p.")) {
+        return None;
+    }
+    Some(Source::Station(format!("ra.{id}"), format!("{} Station", item.name)))
+}
+
 fn clock(ms: i64) -> String {
     let s = ms / 1000;
     format!("{}:{:02}", s / 60, s % 60)
@@ -2696,4 +2754,62 @@ pub(crate) fn friendly(e: &str) -> String {
         "Couldn't play this. Try again"
     };
     crate::i18n::tr(msg)
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    fn item(kind: &str, id: &str, catalog: Option<&str>) -> Item {
+        Item {
+            id: id.into(),
+            kind: kind.into(),
+            name: "X".into(),
+            catalog_id: catalog.map(str::to_owned),
+            ..Item::default()
+        }
+    }
+
+    #[test]
+    fn next_and_previous_stop_at_the_ends_unless_repeat_all() {
+        assert_eq!(pick_next(3, 0, 1, false, false, 0), Some(1));
+        assert_eq!(pick_next(3, 2, 1, false, false, 0), None);
+        assert_eq!(pick_next(3, 2, 1, false, true, 0), Some(0));
+        assert_eq!(pick_next(3, 0, -1, false, false, 0), Some(0));
+        assert_eq!(pick_next(0, 0, 1, false, true, 0), None);
+    }
+
+    #[test]
+    fn shuffle_never_picks_the_song_that_is_playing() {
+        for pos in 0..5 {
+            for rand in 0..40 {
+                let p = pick_next(5, pos, 1, true, false, rand).unwrap();
+                assert_ne!(p, pos);
+                assert!(p < 5);
+            }
+        }
+        // Every other song can come up.
+        let seen: std::collections::HashSet<_> = (0..4).map(|r| pick_next(5, 2, 1, true, false, r).unwrap()).collect();
+        assert_eq!(seen.len(), 4);
+        // A queue of one just stays.
+        assert_eq!(pick_next(1, 0, 1, true, false, 7), None);
+    }
+
+    #[test]
+    fn a_station_is_ra_and_the_catalog_id() {
+        let s = |i: &Item| station_source(i);
+        assert_eq!(s(&item("songs", "656015921", None)), Some(Source::Station("ra.656015921".into(), "X Station".into())));
+        assert_eq!(s(&item("library-songs", "i.abc", Some("656015921"))), Some(Source::Station("ra.656015921".into(), "X Station".into())));
+        assert_eq!(s(&item("albums", "656015920", None)), Some(Source::Station("ra.656015920".into(), "X Station".into())));
+        assert_eq!(s(&item("artists", "3249567", None)), Some(Source::Station("ra.3249567".into(), "X Station".into())));
+        assert_eq!(
+            s(&item("playlists", "pl.274a3041540a4545909ca2fc531727d6", None)),
+            Some(Source::Station("ra.pl.274a3041540a4545909ca2fc531727d6".into(), "X Station".into()))
+        );
+        // A library-only item (no catalog id) and a user playlist have no station; neither do stations and videos.
+        assert_eq!(s(&item("library-songs", "i.abc", None)), None);
+        assert_eq!(s(&item("playlists", "p.xyz", None)), None);
+        assert_eq!(s(&item("stations", "ra.1", None)), None);
+        assert_eq!(s(&item("music-videos", "123", None)), None);
+    }
 }

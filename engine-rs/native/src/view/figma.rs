@@ -2530,6 +2530,14 @@ impl App {
                         }
                     })),
             )
+            .child(
+                div()
+                    .id("bar-station")
+                    .debug_selector(|| "bar-station".into())
+                    .cursor_pointer()
+                    .child(icon("stationwave", 15., white(0.6)))
+                    .on_click(cx.listener(|app, _, _, cx| app.create_station(cx))),
+            )
             .child(icon("airplay", 15., white(0.6)))
             .child({
                 let me = cx.entity();
@@ -3799,6 +3807,22 @@ impl App {
                     .on_click(cx.listener(move |app, _, _, cx| {
                         app.menu = None;
                         app.enqueue(&it, next, cx);
+                    })),
+            );
+        }
+        if super::station_source(&item).is_some() {
+            let it = item.clone();
+            list = list.child(
+                row("Start Station", Some("stationwave"), 18)
+                    .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                        if *on && app.menu_sub {
+                            app.menu_sub = false;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        app.menu = None;
+                        app.start_station(&it, cx);
                     })),
             );
         }
