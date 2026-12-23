@@ -52,11 +52,15 @@ pub(crate) struct MvState {
     gen0: usize,
     /// The quality menu is open.
     pub(super) menu: bool,
+    /// The video is being restarted at another quality: the clock of the session it replaces says nothing about the end.
+    hold: bool,
 }
 
 /// The tallest picture to play, from Settings or the player's menu: 1080, 720 or 480.
 pub(crate) fn mv_quality() -> i32 {
-    crate::prefs::get_f64("mv_quality").map_or(1080, |v| v as i32).clamp(360, 2160)
+    crate::prefs::get_f64("mv_quality")
+        .map_or(1080, |v| v as i32)
+        .clamp(360, 2160)
 }
 
 const QUALITIES: [(&str, i32); 3] = [("1080p", 1080), ("720p", 720), ("480p", 480)];
@@ -105,6 +109,7 @@ impl App {
             ended: false,
             gen0: self.play_gen,
             menu: false,
+            hold: false,
         });
         cx.notify();
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
@@ -136,12 +141,18 @@ impl App {
     fn mv_go_full(&mut self, id: &str, duration_ms: i64, cx: &mut Context<Self>) {
         let Some(mv) = self.mv.as_mut().filter(|m| m.info.id == id) else {
             // The page was closed meanwhile.
-            cx.background_executor().spawn(async { crate::engine::mv_stop() }).detach();
+            cx.background_executor()
+                .spawn(async { crate::engine::mv_stop() })
+                .detach();
             return;
         };
         mv.full = true;
         mv.playing = true;
-        mv.duration = if duration_ms > 0 { duration_ms } else { mv.info.duration_ms.max(1) };
+        mv.duration = if duration_ms > 0 {
+            duration_ms
+        } else {
+            mv.info.duration_ms.max(1)
+        };
         mv.set_pos(0);
         let id = id.to_owned();
         cx.spawn(async move |this, cx| {
@@ -163,7 +174,7 @@ impl App {
                             mv.seen_playing = true;
                         }
                         // An `ended` clock left over from the song before does not count: the video has to have played.
-                        if c.ended && mv.seen_playing {
+                        if c.ended && mv.seen_playing && !mv.hold {
                             mv.ended = true;
                         }
                         mv.playing = c.playing && !c.ended;
@@ -210,7 +221,9 @@ impl App {
     pub(super) fn close_mv(&mut self, cx: &mut Context<Self>) {
         if let Some(mv) = self.mv.take() {
             if mv.full {
-                cx.background_executor().spawn(async { crate::engine::mv_stop() }).detach();
+                cx.background_executor()
+                    .spawn(async { crate::engine::mv_stop() })
+                    .detach();
             }
             cx.notify();
         }
@@ -250,7 +263,15 @@ impl App {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos() as usize);
         let next = !self.queue.is_empty()
-            && super::pick_next(self.queue.len(), self.queue_pos, 1, self.shuffle, self.repeat == 1, rand).is_some();
+            && super::pick_next(
+                self.queue.len(),
+                self.queue_pos,
+                1,
+                self.shuffle,
+                self.repeat == 1,
+                rand,
+            )
+            .is_some();
         if next {
             self.skip(1, cx);
             return;
@@ -325,11 +346,14 @@ impl App {
         let Some(mv) = self.mv.as_mut() else { return };
         mv.menu = false;
         let (id, at) = (mv.info.id.clone(), mv.pos());
+        mv.hold = mv.full;
         if !mv.full {
             cx.notify();
             return;
         }
-        let Some((dev, user)) = crate::load::tokens() else { return };
+        let Some((dev, user)) = crate::load::tokens() else {
+            return;
+        };
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
@@ -347,6 +371,14 @@ impl App {
             let _ = this.update(cx, |app, cx| {
                 if started.is_err() {
                     app.close_mv(cx);
+                } else if let Some(mv) = app.mv.as_mut() {
+                    mv.hold = false;
+                    // The session it replaced stopped with an "ended" clock: that is not this video ending.
+                    mv.ended = false;
+                    mv.seen_playing = false;
+                    mv.playing = true;
+                    mv.set_pos(at);
+                    cx.notify();
                 }
             });
         })
@@ -361,7 +393,9 @@ impl App {
         mv.set_pos(ms);
         let at = mv.pos();
         if mv.full {
-            cx.background_executor().spawn(async move { crate::engine::seek(at) }).detach();
+            cx.background_executor()
+                .spawn(async move { crate::engine::seek(at) })
+                .detach();
         }
         cx.notify();
     }
@@ -377,7 +411,10 @@ impl App {
                 let f = ((x - a) / (b - a).max(1.)).clamp(0., 1.);
                 let d = self.mv.as_ref().map_or(1, |m| m.duration);
                 let ms = (f * d as f32) as i64;
-                let quiet = self.mv.as_ref().is_some_and(|m| m.scrub_sent.elapsed() >= std::time::Duration::from_millis(250));
+                let quiet = self
+                    .mv
+                    .as_ref()
+                    .is_some_and(|m| m.scrub_sent.elapsed() >= std::time::Duration::from_millis(250));
                 if quiet {
                     self.mv_seek(ms, cx);
                 } else if let Some(m) = self.mv.as_mut() {
@@ -429,9 +466,7 @@ impl App {
         let top = ((vh_all - h) / 2.).floor();
         mv.rect = (left, w);
         let frame = mv.full_img.clone();
-        let shown = !mv.playing
-            || mv.moved_at.elapsed() < IDLE
-            || mv.drag.is_some();
+        let shown = !mv.playing || mv.moved_at.elapsed() < IDLE || mv.drag.is_some();
         let pos = mv.pos();
         let duration = mv.duration;
         let frac = pos as f32 / duration.max(1) as f32;
@@ -643,7 +678,11 @@ impl App {
                                     .text_color(white(0.92))
                                     .cursor_pointer()
                                     .hover(|s| s.bg(tok(MENU_HOVER)))
-                                    .child(div().w(px(32.)).pl(px(10.)).child(if h == current { "\u{2713}" } else { "" }))
+                                    .child(div().w(px(32.)).pl(px(10.)).child(if h == current {
+                                        "\u{2713}"
+                                    } else {
+                                        ""
+                                    }))
                                     .child(name)
                                     .on_click(cx.listener(move |app, _, _, cx| app.mv_requality(h, cx)))
                             }))
@@ -661,21 +700,15 @@ impl App {
                 linear_color_stop(rgba(0x00000000), 0.),
                 linear_color_stop(rgba(0x000000a6), 1.),
             ));
-        let info = div()
-            .absolute()
-            .left(px(30.))
-            .bottom(px(134.))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .h(px(32.))
-                    .text_size(px(26.))
-                    .line_height(px(32.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(white(0.85))
-                    .child(title),
-            );
+        let info = div().absolute().left(px(30.)).bottom(px(134.)).flex().flex_col().child(
+            div()
+                .h(px(32.))
+                .text_size(px(26.))
+                .line_height(px(32.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(white(0.85))
+                .child(title),
+        );
         let overlay = div()
             .absolute()
             .left_0()
@@ -710,7 +743,7 @@ impl App {
         Some(
             div()
                 .id("mv-layer")
-            .debug_selector(|| "mv-layer".into())
+                .debug_selector(|| "mv-layer".into())
                 .absolute()
                 .left_0()
                 .top_0()
@@ -769,7 +802,7 @@ impl App {
             let still = super::art(l, &item, false);
             let card = div()
                 .id("mv-card")
-            .debug_selector(|| "mv-card".into())
+                .debug_selector(|| "mv-card".into())
                 .group("mv-card")
                 .relative()
                 .w(px(402.))
@@ -893,7 +926,11 @@ pub(super) mod tests {
 
     /// A player the engine has not started yet (for tests elsewhere in the view).
     pub(in crate::view) fn waiting(info: MvInfo, duration: i64, playing: bool) -> MvState {
-        MvState { info, full: false, ..state(duration, playing) }
+        MvState {
+            info,
+            full: false,
+            ..state(duration, playing)
+        }
     }
 
     fn state(duration: i64, playing: bool) -> MvState {
@@ -916,6 +953,7 @@ pub(super) mod tests {
             ended: false,
             gen0: 0,
             menu: false,
+            hold: false,
         }
     }
 
@@ -1004,9 +1042,15 @@ mod app_tests {
             // The clicks above sent seeks: a drag starts a quarter second after the last one.
             m.scrub_sent = Instant::now() - Duration::from_secs(1);
             a.mv_pointer(500., cx);
-            assert!(a.mv.as_ref().unwrap().scrub_pending.is_none(), "the first position of a drag is sent at once");
+            assert!(
+                a.mv.as_ref().unwrap().scrub_pending.is_none(),
+                "the first position of a drag is sent at once"
+            );
             a.mv_pointer(520., cx);
-            assert!(a.mv.as_ref().unwrap().scrub_pending.is_some(), "a quick follow-up waits for the mouse-up");
+            assert!(
+                a.mv.as_ref().unwrap().scrub_pending.is_some(),
+                "a quick follow-up waits for the mouse-up"
+            );
             a.mv.as_mut().unwrap().drag = Some(Drag::Volume);
             a.mv_pointer(300., cx);
             a.mv.as_mut().unwrap().drag = None;
@@ -1084,7 +1128,12 @@ mod app_tests {
     }
 
     fn song(id: &str) -> adam_ampapi::pages::Item {
-        adam_ampapi::pages::Item { id: id.into(), kind: "songs".into(), name: id.into(), ..Default::default() }
+        adam_ampapi::pages::Item {
+            id: id.into(),
+            kind: "songs".into(),
+            name: id.into(),
+            ..Default::default()
+        }
     }
 
     fn the_end_body(cx: &mut TestAppContext) {
@@ -1098,7 +1147,10 @@ mod app_tests {
             assert!(!a.mv_tick(cx), "the ticker ends");
             assert!(a.mv.is_none(), "the player closes at the end");
             let n = a.now.as_ref().expect("the video is in the player bar");
-            assert_eq!((n.id.as_str(), n.name.as_str(), n.subtitle.as_str()), ("mv1", "Video", "Ann"));
+            assert_eq!(
+                (n.id.as_str(), n.name.as_str(), n.subtitle.as_str()),
+                ("mv1", "Video", "Ann")
+            );
             assert!(!n.playing && n.len_ms == 200_000 && !n.loading);
         });
         // A song after it: the queue goes on.
