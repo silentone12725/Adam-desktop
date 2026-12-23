@@ -304,6 +304,7 @@ dependencies = [
  "adam-ampapi",
  "adam-appdir",
  "adam-core",
+ "adam-export",
  "adam-http",
  "adam-server",
  "adam-streams",

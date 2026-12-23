@@ -498,6 +498,10 @@ fn action_pill(parts: &[(&'static str, Option<&'static str>)], menu: Option<&Ite
             row = row.child(dots_btn(item, 14., cx));
             continue;
         }
+        if let (&"download", Some(item)) = (glyph, menu) {
+            row = row.child(super::downloads::download_btn(item, 14., tok(LABEL), cx));
+            continue;
+        }
         let mut b = div()
             .flex()
             .items_center()
@@ -755,7 +759,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
             .items_center()
             .justify_end()
             .gap(px(14.))
-            .child(icon("download", 15., white(0.6)))
+            .child(super::downloads::download_btn(item, 15., white(0.6), cx))
             .child(star),
     )
 }
@@ -800,7 +804,7 @@ fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
                 .items_center()
                 .gap(px(18.))
                 .pr(px(14.))
-                .child(icon("download", 16., white(0.6)))
+                .child(super::downloads::download_btn(item, 16., white(0.6), cx))
                 .child(icon("star", 18., white(0.6)))
                 .child(dots_btn(item, 16., cx)),
         )
@@ -853,7 +857,7 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
                 .text_color(white(0.5))
                 .child(item.duration_ms.map(clock).unwrap_or_default()),
         )
-        .child(icon("download", 14., white(0.6)))
+        .child(super::downloads::download_btn(item, 14., white(0.6), cx))
         .child(icon("star", 16., white(0.6)))
         .child(dots_btn(item, 14., cx))
 }
@@ -2874,7 +2878,8 @@ impl App {
             .child(top)
             .child(div().flex_1().min_h_0().child(page))
             .child(self.glass_player(main_w, cx).pl(px(side_w)))
-            .child(circle);
+            .child(circle)
+            .child(self.downloads_button(cx));
         let mut root = div()
             .flex()
             .flex_row()
@@ -2908,7 +2913,9 @@ impl App {
                 if k.key == "escape" && app.signin.is_none() && app.mv.is_some() {
                     app.close_mv(cx);
                 } else if k.key == "escape" && app.signin.is_none() {
-                    if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu) || app.menu.take().is_some()
+                    if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu)
+                        || std::mem::take(&mut app.dl.open)
+                        || app.menu.take().is_some()
                     {
                         app.menu_sub = false;
                         cx.notify();
@@ -2935,6 +2942,11 @@ impl App {
         };
         let root = if self.acct_menu {
             root.child(self.account_layer(cx))
+        } else {
+            root
+        };
+        let root = if self.dl.open {
+            root.child(self.downloads_layer(cx))
         } else {
             root
         };
@@ -3797,7 +3809,12 @@ impl App {
                 })),
             );
         }
-        list = list.child(idle("Download", Some("download"), 17, cx));
+        let dl_item = item.clone();
+        list = list.child(row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
+            app.menu = None;
+            app.download_item(&dl_item, cx);
+            cx.notify();
+        })));
         // Now the height is known: keep the whole menu inside the window.
         let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
         let room = (self.view_h - BAR_RESERVE - h).max(8.);

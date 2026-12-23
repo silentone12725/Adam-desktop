@@ -42,4 +42,5 @@ gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be
 opt-level = 2
 
 [dev-dependencies]
+adam-export = { path = "../crates/export" }
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["test-support"] }
