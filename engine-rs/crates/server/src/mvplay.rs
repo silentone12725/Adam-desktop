@@ -224,10 +224,7 @@ impl Mv {
                 .name("adam-uv-audio".into())
                 .spawn(move || {
                     let r = pump_ffmpeg(
-                        &[
-                            "-i", &url, "-vn", "-c:a", "aac", "-b:a", "192k", "-f", "mp4", "-movflags",
-                            "+frag_keyframe+empty_moov+default_base_moof", "pipe:1",
-                        ],
+                        &uv_audio_args(&url),
                         &slot,
                         &mut buf.writer(ctx.clone()),
                     );
@@ -390,7 +387,7 @@ impl Mv {
             let slot = Arc::new(Mutex::new(None));
             pump_ffmpeg(
                 &[
-                    "-ss", &secs, "-i", &url, "-an", "-c:v", "copy", "-f", "mp4", "-movflags",
+                    "-ss", &secs, "-i", &url, "-an", "-c:v", "copy", "-flush_packets", "1", "-f", "mp4", "-movflags",
                     "+frag_keyframe+empty_moov+default_base_moof", "pipe:1",
                 ],
                 &slot,
@@ -411,6 +408,16 @@ impl Mv {
             shared.cv.notify_all();
         });
     }
+}
+
+/// FFmpeg's arguments for the sound of an uploaded video: the file's AAC copied out as fragmented MP4, a fragment every half
+/// second. (Copied audio has no key frames to cut at, so without `-frag_duration` the whole file is one fragment that cannot be
+/// played before it is complete.)
+fn uv_audio_args(input: &str) -> Vec<&str> {
+    vec![
+        "-i", input, "-vn", "-c:a", "copy", "-flush_packets", "1", "-frag_duration", "500000", "-f", "mp4", "-movflags",
+        "+empty_moov+default_base_moof", "pipe:1",
+    ]
 }
 
 /// Runs FFmpeg with `args` and copies its standard output into `out`; the process is kept in `slot` so it can be killed, and is
@@ -720,6 +727,7 @@ mod tests {
             cancel: Arc::new(cancel),
             ctx,
             video: Mutex::new(None),
+            url: None,
         }
     }
 
@@ -763,5 +771,41 @@ mod tests {
         let out = i420_to_bgra(&yuv, 3, 3);
         assert_eq!(out.len(), 36);
         assert!(out.chunks(4).all(|p| p == [0, 0, 0, 255]));
+    }
+}
+
+#[cfg(test)]
+mod uploaded_audio_tests {
+    use super::*;
+    use adam_player::PcmSource;
+
+    /// The sound of an uploaded video reaches the AAC reader fragment by fragment: the reader has audio long before FFmpeg is done.
+    #[test]
+    fn the_sound_of_a_file_plays_through_the_live_buffer() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("in.m4a");
+        let made = Command::new(ffmpeg())
+            .args(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=4:sample_rate=48000"])
+            .args(["-c:a", "aac", "-b:a", "128k"])
+            .arg(&src)
+            .status();
+        if !made.is_ok_and(|s| s.success()) {
+            eprintln!("skipped: no ffmpeg with aac");
+            return;
+        }
+        let ctx = Context::background();
+        let buf = LiveBuffer::new(true);
+        let (b2, c2, input) = (buf.clone(), ctx.clone(), src.to_string_lossy().into_owned());
+        let t = std::thread::spawn(move || {
+            let r = pump_ffmpeg(&uv_audio_args(&input), &Arc::new(Mutex::new(None)), &mut b2.writer(c2));
+            b2.finish(r.err());
+        });
+        let mut s = adam_aac::AacStream::open(buf.reader()).expect("opens");
+        let (mut frames, mut block) = (0u64, Vec::new());
+        while let Ok(Some((_, f))) = s.read_block(&mut block) {
+            frames += f as u64;
+        }
+        t.join().unwrap();
+        assert!((180_000..=196_000).contains(&frames), "{frames} frames of 4 s at 48 kHz");
     }
 }
