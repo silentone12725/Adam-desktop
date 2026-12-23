@@ -489,9 +489,25 @@ fn hero_card(el: &Value) -> Option<Item> {
         name,
         badge: owned(attrs, &["designBadge"]),
         artwork: Some(art),
-        url: owned(attrs, &["link", "url"]),
+        url: owned(attrs, &["link", "url"]).or_else(|| contents_url(el)),
         ..Item::default()
     })
+}
+
+/// The page of what a hero element holds (an album, a DJ mix, a playlist...) when it has no link of its own: the
+/// first of its `contents`, named the way the web player's links are.
+fn contents_url(el: &Value) -> Option<String> {
+    let first = arr(el, &["relationships", "contents", "data"]).first()?;
+    let (kind, id) = (str_at(first, &["type"])?, str_at(first, &["id"])?);
+    let dir = match kind {
+        "albums" => "album",
+        "playlists" => "playlist",
+        "stations" => "station",
+        "artists" => "artist",
+        "music-videos" => "music-video",
+        _ => return None,
+    };
+    Some(format!("https://music.apple.com/us/{dir}/x/{id}"))
 }
 
 /// `/v1/editorial/{storefront}/groupings?name=music`: the grouping holds a tab, the tab holds sections, each section
