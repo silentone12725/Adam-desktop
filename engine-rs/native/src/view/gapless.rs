@@ -1,0 +1,197 @@
+//! Gapless playback and crossfade between tracks: the next song is loaded behind the one playing while it is still playing,
+//! so the engine's player moves on at the exact end (or, with Crossfade on, mixes into it).
+//!
+//! The engine only queues a track on the player that is already playing: when that is not possible (the next track plays on
+//! another output, a Dolby Atmos render, a live station) nothing is queued and the old path stays: the song ends, then the
+//! next one starts.
+
+use super::*;
+
+/// How long before the end the next track is loaded (long enough for the download of a lossless track to get ahead).
+const LEAD_MS: i64 = 22_000;
+
+#[derive(Default)]
+pub(super) struct Gapless {
+    /// The `play_gen` this belongs to; a new track forgets it.
+    gen_id: usize,
+    inflight: bool,
+    /// Queue index and item id of the track the engine holds behind the one playing.
+    loaded: Option<(usize, String)>,
+    /// The queue index that was tried and refused, so it is not tried again every half second.
+    refused: Option<usize>,
+}
+
+/// The crossfade the user asked for, in ms, between `cur` and `next` (0: none, play them gaplessly).
+pub(super) fn fade_ms(cur: &Item, next: &Item, station: bool) -> u32 {
+    if !crate::prefs::get_bool("crossfade", false) {
+        return 0;
+    }
+    // Crossfade autoplay & stations: off, a station's songs run into each other.
+    if station && !crate::prefs::get_bool("xf_stations", false) {
+        return 0;
+    }
+    // Keep albums gapless: the tracks of one album are not faded into each other.
+    let same_album = !station && cur.album.is_some() && cur.album == next.album;
+    if same_album && crate::prefs::get_bool("gapless", true) {
+        return 0;
+    }
+    let secs = crate::prefs::get_i64("crossfade_s", 6).clamp(1, 12);
+    (secs * 1000) as u32
+}
+
+impl App {
+    /// The queue index that follows the song playing, when it is known now (not with shuffle, which picks at random, or
+    /// repeat-one).
+    fn next_index(&self) -> Option<usize> {
+        let n = self.queue.len();
+        if self.shuffle || self.repeat == 2 || n == 0 {
+            return None;
+        }
+        let p = self.queue_pos + 1;
+        if p < n {
+            Some(p)
+        } else if self.repeat == 1 && n > 1 {
+            Some(0)
+        } else {
+            None
+        }
+    }
+
+    /// Called with each engine reading while a song plays: loads the next song behind it once the end is near.
+    pub(super) fn gapless_tick(&mut self, pos_ms: i64, len_ms: i64, cx: &mut Context<Self>) {
+        if self.gapless.gen_id != self.play_gen {
+            self.gapless = Gapless {
+                gen_id: self.play_gen,
+                ..Gapless::default()
+            };
+        }
+        let g = &self.gapless;
+        if g.inflight || g.loaded.is_some() || len_ms <= 0 {
+            return;
+        }
+        let Some(idx) = self.next_index() else { return };
+        let Some(cur) = self.queue.get(self.queue_pos).cloned() else { return };
+        let item = self.queue[idx].clone();
+        if g.refused == Some(idx) || !item.kind.contains("song") {
+            return;
+        }
+        let fade = fade_ms(&cur, &item, self.station.is_some());
+        let lead = LEAD_MS.max(i64::from(fade) + 12_000);
+        if len_ms - pos_ms > lead || pos_ms < 1500 {
+            return;
+        }
+        let Some(song) = song_id(&item) else { return };
+        self.gapless.inflight = true;
+        let gen_id = self.play_gen;
+        let item_id = item.id.clone();
+        cx.spawn(async move |this, cx| {
+            let r = cx
+                .background_executor()
+                .spawn(async move {
+                    let (dev, user) = load::tokens().ok_or_else(|| "sign in first".to_owned())?;
+                    crate::engine::preload(&song, &load::storefront(), &dev, &user, fade).map_err(|e| e.to_string())
+                })
+                .await;
+            let _ = this.update(cx, |app, _| {
+                if app.play_gen != gen_id {
+                    return;
+                }
+                app.gapless.inflight = false;
+                match r {
+                    Ok(_) => app.gapless.loaded = Some((idx, item_id)),
+                    Err(_) => app.gapless.refused = Some(idx),
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The engine's player went on to the song it held behind the last one: show it as the song playing, without starting
+    /// anything.
+    pub(super) fn gapless_adopt(&mut self, cx: &mut Context<Self>) {
+        let Some((idx, id)) = self.gapless.loaded.take() else { return };
+        let at = if self.queue.get(idx).is_some_and(|i| i.id == id) {
+            Some(idx)
+        } else {
+            // The queue was edited meanwhile: find the song where it went.
+            self.queue.iter().position(|i| i.id == id)
+        };
+        let Some(at) = at else { return };
+        self.queue_pos = at;
+        let item = self.queue[at].clone();
+        // A new song: the poll loop of the old one goes on, but the lead-in state starts over.
+        self.gapless = Gapless {
+            gen_id: self.play_gen,
+            ..Gapless::default()
+        };
+        let art = match &self.state {
+            State::Ready(l) => art(l, &item, false),
+            _ => None,
+        };
+        self.quality = None;
+        self.lyrics.clear();
+        self.lyric_cur = usize::MAX;
+        self.lyrics_state = 1;
+        self.now = Some(Now {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            subtitle: item.subtitle.clone().unwrap_or_default(),
+            art,
+            playing: true,
+            pos_ms: 0,
+            seeking: None,
+            pos_at: std::time::Instant::now(),
+            len_ms: item.duration_ms.unwrap_or(0),
+            loading: false,
+            error: None,
+        });
+        cx.notify();
+        if let Some(song) = song_id(&item) {
+            let gen_id = self.play_gen;
+            cx.spawn(async move |this, cx| {
+                let lyr = cx.background_executor().spawn(async move { load::lyrics(&song) }).await;
+                let _ = this.update(cx, |app, cx| {
+                    if app.play_gen == gen_id {
+                        app.lyrics = lyr;
+                        app.lyrics_state = 2;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fade_ms;
+    use adam_ampapi::pages::Item;
+
+    fn song(album: Option<&str>) -> Item {
+        Item {
+            id: "1".into(),
+            kind: "songs".into(),
+            name: "s".into(),
+            album: album.map(str::to_owned),
+            ..Item::default()
+        }
+    }
+
+    #[test]
+    fn the_fade_follows_the_settings() {
+        for k in ["crossfade", "gapless", "xf_stations", "crossfade_s"] { crate::prefs::set(k, serde_json::Value::Null); }
+        let (a, b) = (song(Some("X")), song(Some("X")));
+        assert_eq!(fade_ms(&a, &b, false), 0, "crossfade is off by default");
+        crate::prefs::set("crossfade", serde_json::json!(true));
+        assert_eq!(fade_ms(&a, &b, false), 0, "the tracks of an album stay gapless");
+        assert_eq!(fade_ms(&a, &song(Some("Y")), false), 6000, "another album: the default 6 s");
+        crate::prefs::set("gapless", serde_json::json!(false));
+        assert_eq!(fade_ms(&a, &b, false), 6000, "gapless albums off: faded too");
+        assert_eq!(fade_ms(&a, &b, true), 0, "a station is not crossfaded unless asked");
+        crate::prefs::set("xf_stations", serde_json::json!(true));
+        crate::prefs::set("crossfade_s", serde_json::json!(30));
+        assert_eq!(fade_ms(&a, &b, true), 12_000, "the length is kept to 12 s");
+        for k in ["crossfade", "gapless", "xf_stations", "crossfade_s"] { crate::prefs::set(k, serde_json::Value::Null); }
+    }
+}

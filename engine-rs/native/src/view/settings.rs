@@ -29,7 +29,7 @@ use Row::*;
 /// The toggles, values and buttons that work in this app.
 fn wired(row: &Row) -> bool {
     match row {
-        Toggle(id, ..) => matches!(
+        Toggle(id, ..) => super::audio_settings::wired_toggle(id) || matches!(
             *id,
             "login"
                 | "reduce_motion"
@@ -50,7 +50,7 @@ fn wired(row: &Row) -> bool {
                 | "libsync"
                 | "history"
         ),
-        Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label),
+        Value(label, _) => *label == "Interface scale" || super::steppers::is_stepper(label) || super::audio_settings::wired_value(label),
         Info(..) | Live(_) | Dl(_) => true,
         Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings" | "Sync library" | "Clear history"),
     }
@@ -131,7 +131,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                     Toggle(
                         "eq",
                         "Headphone correction (AutoEQ)",
-                        "Applies to the binaural path only",
+                        "Corrects the sound for your headphones",
                         false,
                     ),
                     Value("Headphones", "None"),
@@ -141,7 +141,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Outputs",
                 &[
                     Value("Output device", "System default"),
-                    Toggle("direct", "Direct output", "Bypass the system mixer", false),
+                    Toggle("direct", "Direct output", "Bypass the system mixer", true),
                 ],
             ),
             (
@@ -322,6 +322,7 @@ fn toggle_on(app: &App, id: &str, default: bool) -> bool {
         }
         "telemetry" => crate::telemetry::enabled(),
         "telemetry_full" => crate::telemetry::level() == Some(crate::telemetry::Level::Standard),
+        _ if super::audio_settings::wired_toggle(id) => crate::prefs::get_bool(id, default),
         "mvcache" => app.mv_cache.map_or(default, |m| m.enabled),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
@@ -521,6 +522,17 @@ impl App {
                             seg.into_any_element(),
                         )
                     }
+                    Value("Headphones", _) => {
+                        let row = line(
+                            div().text_size(px(13.)).child(crate::i18n::tr("Headphones")),
+                            self.audio_value_control("Headphones", cx),
+                        );
+                        self.headphones_block(row, cx)
+                    }
+                    Value(label, _) if super::audio_settings::wired_value(label) => line(
+                        div().text_size(px(13.)).child(crate::i18n::tr(label)),
+                        self.audio_value_control(label, cx),
+                    ),
                     Value(label, _) if super::steppers::is_stepper(label) => {
                         let label: &'static str = label;
                         let step = |id: &'static str, text: &'static str, up: bool| {
@@ -843,6 +855,9 @@ impl App {
                 .bg(rgba(0x00000066))
                 .track_focus(&self.focus)
                 .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
+                    if app.hp_key(ev, cx) {
+                        return;
+                    }
                     if ev.keystroke.key == "escape" {
                         app.settings = None;
                         cx.notify();
@@ -879,6 +894,7 @@ impl App {
                 let now = !crate::prefs::get_bool(id, true);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
             }
+            _ if super::audio_settings::wired_toggle(id) => return self.flip_audio(id, cx),
             "minimised" | "tray" | "miniart" => {
                 let default = id != "minimised";
                 let now = !crate::prefs::get_bool(id, default);
@@ -979,6 +995,7 @@ impl App {
     }
 
     pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
+        self.refresh_audio(cx);
         cx.spawn(async move |this, cx| {
             let (lines, cache, mv, library) = cx
                 .background_executor()

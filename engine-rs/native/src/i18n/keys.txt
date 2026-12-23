@@ -219,3 +219,13 @@ Search results in tabs
 Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
 Music Video
 Station
+On
+Close
+Change
+Search headphones…
+No matches
+No correction
+Searching…
+{} s
+Could not load that headphone
+Corrects the sound for your headphones

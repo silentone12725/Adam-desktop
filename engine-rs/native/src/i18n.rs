@@ -129,7 +129,9 @@ mod tests {
         let mut missing = Vec::new();
         for src in [
             include_str!("view.rs"),
+            include_str!("view/audio_settings.rs"),
             include_str!("view/figma.rs"),
+            include_str!("view/gapless.rs"),
             include_str!("view/settings.rs"),
             include_str!("view/signin.rs"),
         ] {

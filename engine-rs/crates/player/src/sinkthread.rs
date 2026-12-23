@@ -10,6 +10,33 @@ use adam_sink::{AudioOutputSink, DeviceEvent, Negotiated, SinkError, StreamForma
 use crate::core::{Item, Shared, SinkCmd, Span};
 use crate::state::{PlayerError, PlayerEvent, PlayerState};
 
+/// What the sink thread keeps to apply the equalizer and the track gain.
+struct DspState {
+    ver: u64,
+    cfg: crate::dsp::DspConfig,
+    /// Built for the format being written; `None` until the first block and after a format change.
+    proc: Option<crate::dsp::Processor>,
+    gain: f64,
+}
+
+impl DspState {
+    fn new() -> DspState {
+        DspState {
+            ver: 0,
+            cfg: crate::dsp::DspConfig::default(),
+            proc: None,
+            gain: 1.0,
+        }
+    }
+
+    /// Clears the filters' memory (a seek, a flush, a new device stream).
+    fn reset(&mut self) {
+        if let Some(p) = &mut self.proc {
+            p.reset();
+        }
+    }
+}
+
 struct Open {
     fmt: StreamFormat,
     /// The device has two channels and the track one: write each sample twice.
@@ -29,6 +56,7 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
     let mut open: Option<Open> = None;
     let mut sink_paused = false;
     let mut scratch: Vec<i32> = Vec::new();
+    let mut dsp = DspState::new();
     loop {
         if let Some(rx) = &events {
             while let Ok(ev) = rx.try_recv() {
@@ -106,6 +134,8 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 sh.cv.notify_all();
             }
             Act::Cmd(SinkCmd::Open { epoch, fmt }) => {
+                dsp.reset();
+                dsp.proc = None;
                 let result = if open.as_ref().is_some_and(|o| o.fmt == fmt) {
                     sink.flush();
                     Ok(None)
@@ -154,6 +184,7 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 sh.cv.notify_all();
             }
             Act::Cmd(SinkCmd::Flush) => {
+                dsp.reset();
                 if open.is_some() {
                     sink.flush();
                 }
@@ -183,12 +214,15 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 ordinal,
                 fmt,
                 base,
+                gain,
             }) => {
                 if sh.lock().epoch != epoch {
                     continue;
                 }
                 let Some(cur) = open.as_ref() else { continue };
+                dsp.gain = gain;
                 if cur.fmt != fmt {
+                    dsp.proc = None;
                     change_format(&sh, &mut sink, &mut open, &mut sink_paused, epoch, ordinal, fmt, base);
                 } else {
                     let mut g = sh.lock();
@@ -226,7 +260,7 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
             }
             Act::Item(Item::Block { epoch, data }) => {
                 if let Some(o) = &open {
-                    write_block(&sh, &mut sink, o.fmt, o.dup, epoch, data, period_frames, &mut scratch);
+                    write_block(&sh, &mut sink, o.fmt, o.dup, epoch, data, period_frames, &mut scratch, &mut dsp);
                 }
             }
         }
@@ -261,6 +295,7 @@ fn write_block<S: AudioOutputSink>(
     mut data: Vec<i32>,
     period_frames: usize,
     scratch: &mut Vec<i32>,
+    dsp: &mut DspState,
 ) {
     let ch = usize::from(fmt.channels);
     let mut off = 0usize;
@@ -280,9 +315,22 @@ fn write_block<S: AudioOutputSink>(
             }
             chunk_end = (off + period_frames * ch).min(data.len());
             volume = g.volume;
+            if g.dsp_ver != dsp.ver {
+                dsp.ver = g.dsp_ver;
+                dsp.cfg = g.dsp.clone();
+                dsp.proc = None;
+            }
         }
         scratch.clear();
         scratch.extend_from_slice(&data[off..chunk_end]);
+        // The equalizer and the track's gain come first, so the volume sits on top of them. Both are skipped, and the
+        // samples left exactly as decoded, when the equalizer is flat and the gain is unity.
+        if dsp.gain != 1.0 || !dsp.cfg.eq.is_flat() {
+            let p = dsp
+                .proc
+                .get_or_insert_with(|| crate::dsp::Processor::new(&dsp.cfg, fmt.rate, fmt.channels));
+            p.process(scratch, dsp.gain);
+        }
         VolumeCurve::new(volume).apply(scratch);
         if dup {
             let mono = std::mem::take(scratch);
