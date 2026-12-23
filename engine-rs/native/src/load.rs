@@ -347,7 +347,8 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
         let user_tok = if with_user { mut_ } else { "" };
         let file = page_file(path, query, user_tok);
-        if let Some(v) = read_cached(&file, PAGE_FRESH) {
+        // Artists are asked for every time; the copy on disk only stands in when Apple cannot be reached.
+        if let Some(v) = read_cached(&file, PAGE_FRESH).filter(|_| !path.contains("/artists")) {
             return Ok(v);
         }
         match api.get_raw(&ctx, path, query, &dev, user_tok) {
@@ -506,6 +507,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ),
                     ("l", lang()),
                     ("limit", "21"),
+                    ("include[library-artists]", "catalog"),
                 ],
                 true,
             )?,
@@ -527,6 +529,23 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 true,
             )?,
         ),
+        // A library artist (`r.…`) that came without its catalog link: ask for it, else find the artist by name.
+        Source::Artist(id) if id.starts_with("r.") => {
+            anyhow::ensure!(id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-'), "bad id");
+            let body = get(&format!("/v1/me/library/artists/{id}"), &[("l", lang()), ("include", "catalog")], true)?;
+            let artist = &body["data"][0];
+            let mut catalog = artist["relationships"]["catalog"]["data"][0]["id"].as_str().map(str::to_owned);
+            if catalog.is_none() {
+                let name = artist["attributes"]["name"].as_str().context("no such artist")?;
+                let q = [("term", name), ("types", "artists"), ("l", lang()), ("limit", "1")];
+                let found = get(&format!("/v1/catalog/{sf}/search"), &q, false)?;
+                catalog = found["results"]["artists"]["data"][0]["id"].as_str().map(str::to_owned);
+            }
+            let catalog = catalog
+                .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
+                .context("this artist has no page in Apple Music")?;
+            return load(&Source::Artist(catalog), eager);
+        }
         Source::Album(id) | Source::Artist(id) => {
             anyhow::ensure!(
                 !id.is_empty()
@@ -834,32 +853,85 @@ fn loved_ids(api: &Api, ctx: &Context, dev: &str, user: &str, page: &Page) -> st
         .collect()
 }
 
-/// Favourites or un-favourites a library song (a rating of 1, or none). True when Apple accepted it.
+/// Favourites or un-favourites a library song. True when Apple accepted it.
 pub fn set_loved(id: &str, loved: bool) -> bool {
+    let kind = if id.starts_with("i.") { "library-songs" } else { "songs" };
+    set_favourite(kind, id, loved)
+}
+
+/// Favourite, as the web player sends it for every kind (`/v1/me/favorites`). `kind` is the item's own, "library-…" with
+/// a library id.
+pub fn set_favourite(kind: &str, id: &str, on: bool) -> bool {
+    plain(kind)
+        && plain(id)
+        && change(if on { "POST" } else { "DELETE" }, &format!("/v1/me/favorites?ids[{kind}]={id}"), None)
+}
+
+/// Suggest Less (a rating of -1), or taking it back.
+pub fn set_suggest_less(kind: &str, id: &str, on: bool) -> bool {
+    let path = format!("/v1/me/ratings/{kind}/{id}");
+    let body = on.then_some(r#"{"type":"rating","attributes":{"value":-1}}"#);
+    plain(kind) && plain(id) && change(if on { "PUT" } else { "DELETE" }, &path, body)
+}
+
+/// The listener's rating: 1 a favourite, -1 suggested less, 0 neither. None when Apple did not say. Asked as the web
+/// player asks it (`fields[…]=personalRating` on the item itself), never from a cache.
+pub fn rating(kind: &str, id: &str) -> Option<i64> {
+    if !plain(kind) || !plain(id) {
+        return None;
+    }
+    let (dev, user) = tokens()?;
+    let path = if kind.starts_with("library-") {
+        "/v1/me/library".to_owned()
+    } else {
+        format!("/v1/catalog/{}", storefront().to_lowercase())
+    };
+    let (ids, fields) = (format!("ids[{kind}]"), format!("fields[{kind}]"));
+    let query = [
+        ("platform", "web"),
+        ("omit[resource]", "autos"),
+        ("relate", "library"),
+        (ids.as_str(), id),
+        (fields.as_str(), "personalRating"),
+    ];
+    let body = api().get_raw(&Context::background(), &path, &query, &dev, &user).ok()?;
+    let v: Value = serde_json::from_slice(&body).ok()?;
+    let value = v["resources"][kind][id]["attributes"]["personalRating"]
+        .as_i64()
+        .or_else(|| v["data"][0]["attributes"]["personalRating"].as_i64());
+    Some(value.unwrap_or(0))
+}
+
+/// Removes a library song, album, playlist or video. True when Apple accepted it.
+pub fn delete_from_library(kind: &str, id: &str) -> bool {
+    plain(kind) && plain(id) && change("DELETE", &format!("/v1/me/library/{kind}/{id}"), None)
+}
+
+/// Drops the answers kept on disk, after the library changed.
+pub fn forget_pages() {
+    let _ = std::fs::remove_dir_all(cache_dir().with_file_name("pages"));
+}
+
+/// Safe to put in a request path.
+fn plain(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// One signed-in request that changes something in the listener's account.
+fn change(method: &str, path: &str, body: Option<&str>) -> bool {
     let Some((dev, user)) = tokens() else { return false };
     let mut c = std::process::Command::new("curl");
-    c.args([
-        "-sf",
-        "--max-time",
-        "20",
-        "-X",
-        if loved { "PUT" } else { "DELETE" },
-        "-H",
-    ])
-    .arg(format!("Authorization: Bearer {dev}"))
-    .arg("-H")
-    .arg(format!("Music-User-Token: {user}"))
-    .args([
-        "-H",
-        "Origin: https://music.apple.com",
-        "-H",
-        "Content-Type: application/json",
-    ]);
-    if loved {
-        c.args(["-d", r#"{"type":"rating","attributes":{"value":1}}"#]);
+    // -g: the brackets of `ids[artists]` are part of the address, not a pattern.
+    c.args(["-sfg", "--max-time", "20", "-X", method, "-H"])
+        .arg(format!("Authorization: Bearer {dev}"))
+        .arg("-H")
+        .arg(format!("Music-User-Token: {user}"))
+        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json"]);
+    // A POST with no body still states its length.
+    if let Some(b) = body.or((method == "POST").then_some("")) {
+        c.args(["-d", b]);
     }
-    let kind = if id.starts_with("i.") { "library-songs" } else { "songs" };
-    c.arg(format!("{}/v1/me/ratings/{kind}/{id}", amp()));
+    c.arg(format!("{}{path}", amp()));
     c.output().map(|o| o.status.success()).unwrap_or(false)
 }
 

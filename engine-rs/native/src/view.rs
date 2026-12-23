@@ -30,6 +30,7 @@ mod mv;
 mod resume;
 mod session;
 mod queue_rules;
+mod library_actions;
 mod settings;
 pub mod shell;
 mod signin;
@@ -220,6 +221,12 @@ pub struct App {
     session: session::Session,
     /// The track reloaded after its stream broke, and how many times.
     retried: Option<(String, u8)>,
+    /// The menu (by where it was opened) that already asked Apple about its item.
+    rating_asked: Option<gpui::Point<gpui::Pixels>>,
+    /// Suggested less: the menu then offers to take it back.
+    disliked: std::collections::HashSet<String>,
+    /// The menu (by where it was opened) whose Delete from Library waits for a second click.
+    delete_armed: Option<gpui::Point<gpui::Pixels>>,
     /// The song row the pointer is on.
     pointed: Option<String>,
     shuffle: bool,
@@ -517,6 +524,9 @@ impl App {
             session: session::Session::default(),
             retried: None,
             pointed: None,
+            rating_asked: None,
+            disliked: Default::default(),
+            delete_armed: None,
             shuffle: false,
             shuffle_trail: Vec::new(),
             repeat: 0,
@@ -574,6 +584,7 @@ impl App {
         .detach();
         app.refresh_account(cx);
         app.start_library_sync(false, cx);
+        app.sync_library_hourly(cx);
         app.sign_in_again(cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
@@ -658,7 +669,12 @@ impl App {
         if let Some(l) = self
             .pages
             .iter()
-            .find(|(s, at, _)| *s == source && at.elapsed() < Duration::from_secs(300))
+            // The artists are always asked for again.
+            .find(|(s, at, _)| {
+                *s == source
+                    && at.elapsed() < Duration::from_secs(300)
+                    && !matches!(s, Source::Library("artists") | Source::Artist(_))
+            })
             .map(|(_, _, l)| l.clone())
         {
             self.remember(&l);
@@ -2010,6 +2026,7 @@ impl App {
         self.pages.clear();
         let source = self.source.clone();
         self.fetch(source, cx);
+        self.start_library_sync(false, cx);
         cx.spawn(async move |this, cx| {
             let list = cx.background_executor().spawn(async { load::playlists() }).await;
             let _ = this.update(cx, |app, cx| {
@@ -2677,7 +2694,8 @@ fn opens(item: &Item) -> Option<Source> {
             None => Source::Playlist(item.id.clone(), item.name.clone()),
         }),
         "artists" => Some(Source::Artist(item.id.clone())),
-        "library-artists" => item.catalog_id.clone().map(Source::Artist),
+        // Without a catalog link, the page loader looks it up from the library id.
+        "library-artists" => Some(Source::Artist(item.catalog_id.clone().unwrap_or_else(|| item.id.clone()))),
         // A song opens the album it is on.
         "songs" | "library-songs" => item
             .catalog_id
