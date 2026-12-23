@@ -2137,15 +2137,10 @@ impl App {
                         cx.notify();
                     })),
             );
-        // The cards share the page's width: one across in a narrow window, then one fewer than the category bricks.
+        // The cards are as wide as the category bricks below them, in the same columns, as on the web.
         let side = self.sidebar_open && (self.view_w >= figma::NARROW || self.sidebar_pinned);
         let avail = self.view_w - if side { 213. } else { 0. } - 72. - 24.;
-        let (brick_cols, gap) = figma::brick_columns(self.view_w, self.panel != 0);
-        let cols = if self.view_w < 1000. {
-            1.
-        } else {
-            (brick_cols - 1.).max(1.)
-        };
+        let (cols, gap) = figma::brick_columns(self.view_w, self.panel != 0);
         let card_w = ((avail - gap * (cols - 1.)) / cols).floor().max(200.);
         let mut row = div().flex().flex_row().flex_wrap().gap(px(gap)).mt(px(13.));
         for (i, r) in self.recent.iter().enumerate() {
