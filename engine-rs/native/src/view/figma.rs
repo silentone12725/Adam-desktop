@@ -2787,7 +2787,7 @@ impl App {
                 if searching {
                     content = content.children(
                         matches!(self.source, Source::Landing)
-                            .then(|| self.recent_block(cx))
+                            .then(|| self.recent_block(cx, false))
                             .flatten(),
                     );
                 } else if matches!(self.source, Source::Library(_)) {
