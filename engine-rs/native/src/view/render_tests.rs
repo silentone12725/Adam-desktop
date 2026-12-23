@@ -272,6 +272,18 @@ fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {
         assert!(app.muted && app.volume == 0);
         app.mv.as_mut().unwrap().drag = None;
     });
+    // A click on the scrubber seeks; it must not also reach the picture, where a click pauses the video.
+    app.update_in(cx, |app, _, cx| {
+        let m = app.mv.as_mut().unwrap();
+        m.full = true;
+        m.playing = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let scrub = cx.debug_bounds("mv-scrub").expect("the scrubber");
+    cx.simulate_click(scrub.center(), Default::default());
+    app.read_with(cx, |a, _| assert!(a.mv.as_ref().unwrap().playing, "a click on the scrubber keeps it playing"));
+    app.update_in(cx, |app, _, _| app.mv.as_mut().unwrap().full = false);
     // A clip that plays to its end stops there.
     app.update_in(cx, |app, _, cx| {
         let m = app.mv.as_mut().unwrap();

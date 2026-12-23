@@ -2542,8 +2542,15 @@ fn opens(item: &Item) -> Option<Source> {
             .or_else(|| album_of_url(item.url.as_deref()?))
             .map(Source::Album),
         "stations" => Some(Source::Station(item.id.clone(), item.name.clone())),
+        // A library video is a copy of a catalog one: the catalog id (the library list asks for it) opens the player.
+        "library-music-videos" => Some(
+            match item.catalog_id.as_deref().filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit())) {
+                Some(id) => Source::MusicVideo(id.to_owned(), item.name.clone()),
+                None => Source::Search(item.name.clone()),
+            },
+        ),
         // These have no page of their own here: open what the name finds.
-        "apple-curators" | "curators" | "music-videos" | "library-music-videos" | "uploaded-videos" => {
+        "apple-curators" | "curators" | "music-videos" | "uploaded-videos" => {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
         }
         // A hero card on the New page links to the page of what it features.
@@ -2865,6 +2872,21 @@ mod queue_tests {
         assert_eq!(s(&item("playlists", "p.xyz", None)), None);
         assert_eq!(s(&item("stations", "ra.1", None)), None);
         assert_eq!(s(&item("music-videos", "123", None)), None);
+    }
+}
+
+#[cfg(test)]
+mod library_video_tests {
+    use super::*;
+
+    #[test]
+    fn a_library_video_opens_its_catalog_video_or_else_a_search() {
+        let mut it = Item { id: "i.v1".into(), kind: "library-music-videos".into(), name: "Clip".into(), ..Default::default() };
+        assert_eq!(opens(&it), Some(Source::Search("Clip".into())), "no catalog copy: the name finds it");
+        it.catalog_id = Some("1162227943".into());
+        assert_eq!(opens(&it), Some(Source::MusicVideo("1162227943".into(), "Clip".into())));
+        it.catalog_id = Some("i.other".into());
+        assert_eq!(opens(&it), Some(Source::Search("Clip".into())));
     }
 }
 
