@@ -187,3 +187,19 @@ fn a_group_of_recommendations_shows_what_its_members_hold() {
     let names: Vec<_> = page.sections[0].items.iter().map(|i| i.name.as_str()).collect();
     assert_eq!(names, ["One", "Two"]);
 }
+
+#[test]
+fn a_hero_without_a_link_points_at_what_it_holds() {
+    let el = serde_json::json!({"id":"9","attributes":{"designTag":"Our 2026 Megamix","designBadge":"EXCLUSIVE DJ MIX",
+        "artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
+        "relationships":{"contents":{"data":[{"id":"1234567890","type":"albums"}]}}});
+    let card = hero_card(&el).unwrap();
+    assert_eq!(card.url.as_deref(), Some("https://music.apple.com/us/album/x/1234567890"));
+    let linked = serde_json::json!({"id":"9","attributes":{"designTag":"T","link":{"url":"https://music.apple.com/us/playlist/p/pl.1"},
+        "artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
+        "relationships":{"contents":{"data":[{"id":"1","type":"albums"}]}}});
+    assert_eq!(hero_card(&linked).unwrap().url.as_deref(), Some("https://music.apple.com/us/playlist/p/pl.1"));
+    let odd = serde_json::json!({"id":"9","attributes":{"designTag":"T","artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
+        "relationships":{"contents":{"data":[{"id":"1","type":"curators"}]}}});
+    assert!(hero_card(&odd).unwrap().url.is_none());
+}
