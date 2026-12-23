@@ -18,12 +18,20 @@ mod figma;
 mod mini;
 mod history;
 mod audio_settings;
+mod backup;
+mod dropdown;
+mod eq_ui;
+mod keys;
+mod names;
+mod np_background;
+mod now_playing;
 mod gapless;
 mod mv;
 mod resume;
 mod settings;
 pub mod shell;
 mod signin;
+mod signin_sheet;
 mod steppers;
 #[cfg(test)]
 mod render_tests;
@@ -35,7 +43,7 @@ mod net_tests;
 mod figma_tests;
 #[cfg(test)]
 mod tests;
-use signin::{SignIn, Step};
+use signin::SignIn;
 
 use crate::load::{self, Loaded, Source};
 use crate::activity;
@@ -130,7 +138,7 @@ pub struct App {
     /// The user opened the sidebar in a window narrow enough to hide it by default.
     sidebar_pinned: bool,
     /// Frames of the animated portrait cards, by item id, and the frame being shown.
-    /// Live players of the animated cards that are on screen, by card key (at most `MAX_LIVE`).
+    /// Live players of the animated cards that are on screen, by card key (at most the "Animated covers" setting).
     players: std::collections::HashMap<String, crate::banner::Banner>,
     ticking: bool,
     /// The live player of Home's page-wide banner, and the frame count last drawn.
@@ -183,8 +191,18 @@ pub struct App {
     scroll_target: Option<f32>,
     /// The Songs page: its filter text, the focus of that box, the sort (column, ascending) and whether the menu is open.
     /// The headphone search of Settings, when open, and the output devices the platform lists.
-    hp: Option<audio_settings::Picker>,
+    eq: eq_ui::EqUi,
     audio_devices: Vec<(String, String)>,
+    /// The list of output devices is showing under its row.
+    drop: dropdown::Dropdown,
+    /// The device identity, once Settings has read it.
+    identity: Option<crate::engine::Identity>,
+    /// The link schemes the system opens with this app.
+    link_active: Vec<&'static str>,
+    /// The shortcut waiting for its new key.
+    key_capture: Option<&'static str>,
+    /// Forget This Device was pressed once: the next press does it.
+    forget_armed: bool,
     /// The next song held behind the one playing (gapless and crossfade).
     gapless: gapless::Gapless,
     songs_q: String,
@@ -214,6 +232,8 @@ pub struct App {
     lyric_cur: usize,
     /// The lyrics are still gliding to their place, so the next frame is needed.
     lyric_moving: bool,
+    /// The full-window Now Playing view.
+    np: now_playing::NowPlaying,
     /// The pointer is over the player bar's song area (it then shows the times).
     bar_hover: bool,
     /// How the track now playing reaches the speakers, for the lossless badge and its tooltip.
@@ -231,6 +251,8 @@ pub struct App {
     /// The sign-in screen, while it is open.
     signin: Option<SignIn>,
     signin_gen: usize,
+    /// What the sheet sent, saved once Apple accepts it: (email, password, remember).
+    signin_pending: Option<(String, String, bool)>,
     /// The account circle's popover is open.
     acct_menu: bool,
     /// The open Settings tab.
@@ -469,8 +491,13 @@ impl App {
             scroll_vel: 0.,
             gliding: false,
             scroll_target: None,
-            hp: None,
+            eq: Default::default(),
             audio_devices: Vec::new(),
+            drop: Default::default(),
+            identity: None,
+            link_active: Vec::new(),
+            key_capture: None,
+            forget_armed: false,
             gapless: gapless::Gapless::default(),
             songs_q: String::new(),
             songs_focus: cx.focus_handle(),
@@ -493,6 +520,7 @@ impl App {
             lyric_scroll: Default::default(),
             lyric_cur: usize::MAX,
             lyric_moving: false,
+            np: Default::default(),
             bar_hover: false,
             quality: None,
             quality_hover: false,
@@ -504,6 +532,7 @@ impl App {
             notch_run: 0,
             signin: None,
             signin_gen: 0,
+            signin_pending: None,
             acct_menu: false,
             settings: None,
             toggles: Default::default(),
@@ -521,6 +550,8 @@ impl App {
     }
 
     pub fn new(source: Source, cx: &mut Context<Self>) -> App {
+        // The imported stylesheet's variables, kept with the other choices.
+        crate::theme::set_css(&crate::prefs::get_str("custom_css").unwrap_or_default());
         let signed_in = load::signed_in();
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
         app.restore_resume(cx);
@@ -532,6 +563,7 @@ impl App {
         .detach();
         app.refresh_account(cx);
         app.start_library_sync(false, cx);
+        app.sign_in_again(cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -727,7 +759,8 @@ impl App {
             // Redraw whenever the banner has a new frame (about 30 times a second while it plays).
             cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor().timer(Duration::from_millis(8)).await;
+                    // 16 ms: several players that are out of step must not redraw the page over 60 times a second.
+                    cx.background_executor().timer(Duration::from_millis(16)).await;
                     let alive = this.update(cx, |app, cx| {
                         if let Some(b) = &app.banner {
                             let seq = b.seq();
@@ -748,7 +781,7 @@ impl App {
                 }
             })
             .detach();
-            // Every 100 ms: the cards on screen get a live player (at most MAX_LIVE, top of the page first), the others
+            // Every 100 ms: the cards on screen get a live player (at most the set number, top of the page first), the others
             // stop; a card that scrolled away costs nothing.
             cx.spawn(async move |this, cx| {
                 loop {
@@ -765,7 +798,6 @@ impl App {
 
     /// Starts and stops the players of the animated cards so only the ones on screen decode.
     fn update_live(&mut self, _cx: &mut Context<Self>) {
-        const MAX_LIVE: usize = 6;
         if crate::prefs::get_bool("reduce_motion", false) {
             self.players.clear();
             return;
@@ -774,7 +806,7 @@ impl App {
         let Some(on_screen) = crate::banner::visible(Duration::from_millis(400)) else {
             return;
         };
-        let on_screen: Vec<_> = on_screen.into_iter().take(MAX_LIVE).collect();
+        let on_screen: Vec<_> = on_screen.into_iter().take(steppers::max_live()).collect();
         self.players.retain(|k, _| on_screen.iter().any(|s| s.key == *k));
         for s in on_screen {
             let want = (s.size.0, s.size.1);
@@ -836,7 +868,7 @@ impl App {
             .rounded(px(8.))
             .cursor_pointer()
             .bg(if active { rgb(ACTIVE) } else { rgb(SIDEBAR) })
-            .hover(|s| s.bg(if active { rgb(ACTIVE) } else { rgb(0x242424) }))
+            .hover(|s| s.bg(if active { rgb(ACTIVE) } else { surface(0x242424ff) }))
             .child(
                 svg()
                     .path(format!("icons/{icon}.svg"))
@@ -873,7 +905,7 @@ impl App {
         div()
             .size(px(28.))
             .rounded_full()
-            .bg(rgb(0x303030))
+            .bg(surface(0x303030ff))
             .flex()
             .items_center()
             .justify_center()
@@ -1083,7 +1115,7 @@ impl App {
                     .text_color(if self.query.is_empty() && !focused {
                         muted()
                     } else {
-                        rgb(0xf5f5f7).into()
+                        text()
                     })
                     .truncate()
                     .child(shown),
@@ -1118,6 +1150,23 @@ impl App {
     fn play_item(&mut self, item: &Item, cx: &mut Context<Self>) {
         self.fill_queue(item);
         self.start_track(item, cx);
+    }
+
+    /// Playing an album or a playlist as a whole: the player shows its first song, and its songs are the queue.
+    fn adopt_opened(&mut self, songs: Vec<Item>, picture: Option<std::path::PathBuf>) {
+        let (Some(first), Some(n)) = (songs.first(), self.now.as_mut()) else { return };
+        n.id.clone_from(&first.id);
+        n.name.clone_from(&first.name);
+        if let Some(s) = &first.subtitle {
+            n.subtitle.clone_from(s);
+        }
+        n.len_ms = first.duration_ms.unwrap_or(n.len_ms);
+        n.art = picture.or(n.art.take());
+        if crate::prefs::get_bool("history", false) {
+            history::record(first);
+        }
+        self.queue = songs;
+        self.queue_pos = 0;
     }
 
     /// The queue is the page's song list holding `item`, in the order shown; a lone item is its own queue.
@@ -1613,7 +1662,7 @@ impl App {
     }
 
     fn start_track(&mut self, item: &Item, cx: &mut Context<Self>) {
-        if crate::prefs::get_bool("history", true) {
+        if crate::prefs::get_bool("history", false) {
             history::record(item);
         }
         self.play_gen += 1;
@@ -1622,7 +1671,7 @@ impl App {
         self.lyric_cur = usize::MAX;
         self.lyrics_state = 0;
         self.lyrics_state = 1;
-        let art = match &self.state {
+        let cover = match &self.state {
             State::Ready(l) => art(l, item, false),
             _ => None,
         };
@@ -1631,7 +1680,7 @@ impl App {
             id: item.id.clone(),
             name: item.name.clone(),
             subtitle: item.subtitle.clone().unwrap_or_default(),
-            art,
+            art: cover,
             playing: false,
             pos_ms: 0,
             seeking: None,
@@ -1651,38 +1700,43 @@ impl App {
                         if let Some((hash, drm)) = load::stream_station(&item.id) {
                             let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
                             let r = crate::engine::radio(&item.id, &hash, drm, &dev, &user).map_err(|e| e.to_string());
-                            return Some((r, Vec::new()));
+                            return Some((r, Vec::new(), None));
                         }
                     }
                     let mut id = song_id(&item).filter(|_| item.kind.contains("song"));
                     let lyrics_of = |id: &str| load::lyrics(id);
+                    // What an album or playlist turns out to start with: its songs and the first one's picture.
+                    let mut opened = None;
                     if id.is_none() {
                         // An album or playlist: its first track.
                         let page = load::load(&target?, 1).ok()?;
-                        let first = page
-                            .page
-                            .sections
-                            .iter()
-                            .find(|s| s.id == "tracks")?
-                            .items
-                            .first()?
-                            .clone();
-                        id = song_id(&first);
+                        let songs = page.page.sections.iter().find(|s| s.id == "tracks")?.items.clone();
+                        let first = songs.first()?;
+                        id = song_id(first);
+                        // A track without a picture of its own takes the album's.
+                        let picture = art(&page, first, false).or_else(|| {
+                            let head = page.page.sections.iter().flat_map(|s| &s.items).find(|i| i.artwork.is_some())?;
+                            art(&page, head, false)
+                        });
+                        opened = Some((songs, picture));
                     }
                     let id = id.ok_or("this item has nothing to play").ok()?;
                     let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
                     let r = crate::engine::start(&id, &load::storefront(), &dev, &user).map_err(|e| e.to_string());
-                    Some((r, lyrics_of(&id)))
+                    Some((r, lyrics_of(&id), opened))
                 })
                 .await;
-            let (started, lyr) = match started {
-                Some((r, l)) => (Some(r), l),
-                None => (None, Vec::new()),
+            let (started, lyr, opened) = match started {
+                Some((r, l, o)) => (Some(r), l, o),
+                None => (None, Vec::new(), None),
             };
             let ok = this
                 .update(cx, |app, cx| {
                     if app.play_gen != gen_id {
                         return false;
+                    }
+                    if let Some((songs, picture)) = opened {
+                        app.adopt_opened(songs, picture);
                     }
                     if let Some(n) = app.now.as_mut() {
                         n.loading = false;
@@ -1930,11 +1984,30 @@ impl App {
 
     /// Signs the engine out and clears what the signed-in session showed.
     fn sign_out(&mut self, cx: &mut Context<Self>) {
+        self.leave_account(false, cx);
+    }
+
+    /// Signs out; with `forget` the device identity goes too.
+    fn leave_account(&mut self, forget: bool, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .spawn(async { crate::engine::sign_out() })
+            let ok = cx
+                .background_executor()
+                .spawn(async move {
+                    if forget {
+                        crate::engine::forget_device()
+                    } else {
+                        crate::engine::sign_out();
+                        true
+                    }
+                })
                 .await;
             let _ = this.update(cx, |app, cx| {
+                // Signing out takes the account off this computer, saved details included.
+                signin::forget_saved();
+                if forget {
+                    let done = if ok { "This device was forgotten" } else { "The engine did not accept that" };
+                    app.show_toast(crate::i18n::tr(done), cx);
+                }
                 app.signed_in = load::signed_in();
                 app.account = load::account_name();
                 app.playlists.clear();
@@ -2100,7 +2173,7 @@ impl App {
                 .text_size(px(13.))
                 .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                 .text_color(if on { text() } else { tok(LABEL_3) })
-                .bg(if on { rgba(0xffffff33) } else { rgba(0x00000000) })
+                .bg(if on { crate::theme::ink(0.2) } else { rgba(0x00000000) })
                 .child(crate::i18n::tr(label))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.library_scope = library;
@@ -2197,7 +2270,7 @@ impl App {
                     .rounded(px(R_CONTROL))
                     .border_1()
                     .border_color(tok(SEPARATOR))
-                    .bg(rgba(0xffffff0a))
+                    .bg(surface(0xffffff0a))
                     .cursor_pointer()
                     .hover(|s| s.bg(tok(FILL_ROW)))
                     .child(thumb)

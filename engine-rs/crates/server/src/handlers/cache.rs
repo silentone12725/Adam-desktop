@@ -90,7 +90,7 @@ fn stats(e: &Engine) -> Response {
 
 fn mv_value() -> Value {
     let (enabled, max, size, quality) = mvprefs::get_info();
-    json!({"enabled": enabled, "maxBytes": max, "sizeBytes": size, "quality": quality})
+    json!({"enabled": enabled, "maxBytes": max, "sizeBytes": size, "quality": quality, "ttlDays": mvprefs::ttl_days()})
 }
 
 fn mv_info() -> Response {
@@ -110,6 +110,8 @@ fn mv_put(r: &Request) -> Response {
         enabled: Option<bool>,
         #[serde(rename = "maxBytes")]
         max_bytes: Option<i64>,
+        #[serde(rename = "ttlDays")]
+        ttl_days: Option<i64>,
     }
     let Some(b) = decode::<Body>(r) else {
         return Response::error(400, "invalid request body");
@@ -119,6 +121,9 @@ fn mv_put(r: &Request) -> Response {
     }
     if let Some(on) = b.enabled {
         mvprefs::set_enabled(on);
+    }
+    if let Some(days) = b.ttl_days {
+        mvprefs::set_ttl_days(days);
     }
     Response::json(200, &mv_value())
 }

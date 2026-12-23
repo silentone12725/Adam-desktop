@@ -2,8 +2,10 @@
 //! materials and the radii and type sizes the system uses. The views take their colours from here so the whole app
 //! reads as one system. Accent stays Apple Music pink for controls; selection in menus is a neutral grey.
 
-use gpui::{Pixels, Rgba, rgba};
-use std::sync::atomic::{AtomicU32, Ordering};
+use gpui::{Hsla, Pixels, Rgba, rgba};
+use std::collections::HashMap;
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static SCALE: AtomicU32 = AtomicU32::new(0x3f800000); // 1.0
 
@@ -70,7 +72,7 @@ pub const SEPARATOR: u32 = 0xffffff1a;
 pub const MENU: u32 = 0x242426f0;
 /// A menu drawn over a live blur of the page: translucent enough for the blur to show.
 pub const MENU_GLASS: u32 = 0x2424269a;
-pub const SHEET: u32 = 0x2b2b2df7;
+
 pub const WELL: u32 = 0x00000038;
 /// The row under the pointer in a menu: a light neutral glass, clearly brighter than the menu.
 pub const MENU_HOVER: u32 = 0xffffff3d;
@@ -83,6 +85,183 @@ pub const R_CONTROL: f32 = 6.;
 pub const R_GROUP: f32 = 10.;
 pub const R_SHEET: f32 = 12.;
 
+static LIGHT: AtomicBool = AtomicBool::new(false);
+
+pub fn set_light(on: bool) {
+    LIGHT.store(on, Ordering::Relaxed);
+}
+
+pub fn light() -> bool {
+    // Tests run dark whatever another test is doing with the light look.
+    !cfg!(test) && LIGHT.load(Ordering::Relaxed)
+}
+
+/// The dark look's colour `c` as the light look has it: a dark surface becomes a pale one, a light ink a dark one.
+pub fn mirrored(c: Rgba) -> Rgba {
+    let l = (c.r.max(c.g).max(c.b) + c.r.min(c.g).min(c.b)) / 2.;
+    let to = if l < 0.5 { 1. - l * 0.45 } else { 1. - l };
+    let d = to - l;
+    Rgba {
+        r: (c.r + d).clamp(0., 1.),
+        g: (c.g + d).clamp(0., 1.),
+        b: (c.b + d).clamp(0., 1.),
+        a: c.a,
+    }
+}
+
+/// A grey of the interface (written for the dark look).
+pub fn surface(v: u32) -> Rgba {
+    if light() { mirrored(rgba(v)) } else { rgba(v) }
+}
+
+/// Text and marks on the interface at strength `a`: white on the dark look, black on the light one.
+pub fn ink(a: f32) -> Rgba {
+    let v = if light() { 0. } else { 1. };
+    Rgba { r: v, g: v, b: v, a }
+}
+
 pub fn tok(v: u32) -> Rgba {
-    rgba(v)
+    surface(v)
+}
+
+// ---- Custom CSS ------------------------------------------------------------------------------------------------------
+
+/// The variables of the imported stylesheet that this app understands. It draws its own views, so selectors and rules
+/// do nothing here: only these variables do.
+pub const CSS_VARS: [&str; 6] = [
+    "--adam-accent",
+    "--adam-accent-active",
+    "--adam-nav-bg",
+    "--adam-nav-border",
+    "--adam-fallback-bg",
+    "--adam-art-page-bg",
+];
+
+static CSS: RwLock<Option<HashMap<&'static str, Rgba>>> = RwLock::new(None);
+
+/// `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()/rgba()` and `hsl()/hsla()`.
+pub fn css_color(s: &str) -> Option<Rgba> {
+    let s = s.trim().trim_end_matches("!important").trim();
+    if let Some(h) = s.strip_prefix('#') {
+        if !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let full = match h.len() {
+            3 => h.chars().flat_map(|c| [c, c]).chain("ff".chars()).collect(),
+            6 => format!("{h}ff"),
+            8 => h.to_owned(),
+            _ => return None,
+        };
+        return u32::from_str_radix(&full, 16).ok().map(rgba);
+    }
+    let (name, rest) = s.split_once('(')?;
+    let parts: Vec<f32> = rest
+        .strip_suffix(')')?
+        .split([',', ' ', '/'])
+        .filter(|p| !p.is_empty())
+        .map(|p| match p.strip_suffix('%') {
+            Some(n) => n.parse::<f32>().map(|v| v / 100.),
+            None => p.trim_end_matches("deg").parse::<f32>(),
+        })
+        .collect::<Result<_, _>>()
+        .ok()?;
+    if parts.len() < 3 {
+        return None;
+    }
+    let a = parts.get(3).copied().unwrap_or(1.).clamp(0., 1.);
+    match name.trim() {
+        "rgb" | "rgba" => Some(Rgba { r: parts[0] / 255., g: parts[1] / 255., b: parts[2] / 255., a }),
+        "hsl" | "hsla" => Some(Hsla { h: (parts[0] / 360.).rem_euclid(1.), s: parts[1], l: parts[2], a }.into()),
+        _ => None,
+    }
+}
+
+/// The variables of [`CSS_VARS`] that `css` gives a colour.
+pub fn parse_css(css: &str) -> HashMap<&'static str, Rgba> {
+    let mut clean = String::new();
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        clean.push_str(before);
+        rest = after.split_once("*/").map_or("", |x| x.1);
+    }
+    clean.push_str(rest);
+    let mut out = HashMap::new();
+    for decl in clean.split([';', '{', '}']) {
+        let Some((name, value)) = decl.split_once(':') else { continue };
+        if let (Some(var), Some(c)) = (CSS_VARS.iter().find(|v| **v == name.trim()), css_color(value)) {
+            out.insert(*var, c);
+        }
+    }
+    out
+}
+
+pub fn set_css(css: &str) -> usize {
+    let vars = parse_css(css);
+    let n = vars.len();
+    *CSS.write().unwrap_or_else(|e| e.into_inner()) = Some(vars);
+    n
+}
+
+pub fn var(name: &str) -> Option<Rgba> {
+    CSS.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(name).copied()
+}
+
+/// The accent of selected things outside Settings (whose controls stay Apple Music pink).
+pub fn accent() -> Rgba {
+    var("--adam-accent").unwrap_or_else(|| rgba(0xfc3c44ff))
+}
+
+// ---- Album art shades ------------------------------------------------------------------------------------------------
+
+/// The shades a page takes from its artwork: the page behind the text, and the sidebar a step apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shades {
+    pub page: Rgba,
+    pub side: Rgba,
+}
+
+/// The shades of the artwork colour `hex` ("3a1f5c"): its hue, held to a lightness text reads on.
+pub fn shades(hex: &str) -> Option<Shades> {
+    let h = hex.trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    let c = Hsla::from(rgba((u32::from_str_radix(h, 16).ok()? << 8) | 0xff));
+    let s = c.s.min(0.45);
+    let at = |l: f32| Rgba::from(Hsla { h: c.h, s, l, a: 1. });
+    Some(if light() {
+        Shades { page: at(0.93), side: at(0.89) }
+    } else {
+        Shades { page: at(0.19), side: at(0.16) }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_light_look_mirrors_greys() {
+        assert!(mirrored(rgba(0x171717ff)).r > 0.9);
+        let ink = mirrored(rgba(0xffffffd9));
+        assert!(ink.r < 0.01 && (ink.a - 0xd9 as f32 / 255.).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_stylesheet_gives_the_variables_this_app_knows() {
+        let css = "/* --adam-accent: #000; */ :root { --adam-accent: #0f0; --adam-nav-bg: rgba(10, 20, 30, 0.5);\n --nope: #fff; --adam-fallback-bg: hsl(0 100% 50%) }";
+        let v = parse_css(css);
+        assert_eq!(v.len(), 3);
+        assert_eq!(v["--adam-accent"].g, 1.);
+        assert!((v["--adam-nav-bg"].a - 0.5).abs() < 0.01);
+        assert!(v["--adam-fallback-bg"].r > 0.99);
+        assert_eq!(css_color("red"), None);
+    }
+
+    #[test]
+    fn shades_keep_the_hue_and_leave_room_for_text() {
+        let s = shades("#7a1fd0").unwrap();
+        assert!(s.page.b > s.page.g && s.page.b < 0.35 && s.side.b < s.page.b);
+        assert_eq!(shades("zz"), None);
+    }
 }

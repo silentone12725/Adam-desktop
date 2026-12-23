@@ -541,7 +541,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     &[
                         ("include", "tracks,artists"),
                         ("l", lang()),
-                        ("extend", "editorialNotes"),
+                        ("extend", "editorialNotes,editorialVideo"),
                     ],
                     false,
                 )?)
@@ -552,6 +552,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                         ("views", "top-songs,latest-release,full-albums,singles,featured-albums"),
                         ("l", lang()),
                         ("limit[artists:top-songs]", "10"),
+                        ("extend", "editorialVideo"),
                     ],
                     false,
                 )?)
@@ -1053,6 +1054,20 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
     out.into_inner().expect("lock")
 }
 
+/// A cover large enough for the full Now Playing view.
+pub fn big_art(template: &str) -> Option<PathBuf> {
+    let dir = cache_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    let mut h = DefaultHasher::new();
+    (&template.to_owned(), "now-playing").hash(&mut h);
+    let file = dir.join(format!("{:016x}.jpg", h.finish()));
+    if !file.exists() {
+        let client = Client::new(Duration::from_secs(20));
+        download(&client, &Context::background(), &art_url(template, "1200x1200"), &file).ok()?;
+    }
+    Some(file)
+}
+
 /// The file of one cover (the square shape cards use), downloaded when it is not cached yet. The file name is the one
 /// `fetch_art` gives it, so a cover a page already fetched is not fetched again.
 pub fn art_file(template: &str) -> Option<PathBuf> {
@@ -1308,29 +1323,64 @@ pub struct LyricLine {
     pub bg: Vec<Word>,
     /// A second singer: drawn right-aligned.
     pub right: bool,
+    /// The line in the listener's language, and written in Latin letters, when Apple has them.
+    pub translation: Option<String>,
+    pub pronunciation: Option<String>,
 }
 
 /// The lyrics of a catalog song: word- or syllable-timed when Apple has them, else line-timed, else plain.
 pub fn lyrics(id: &str) -> Vec<LyricLine> {
     let Some((dev, user)) = tokens() else { return Vec::new() };
     let api = api();
+    // The same request the web player makes for translations and pronunciation: the listener's language, its Latin
+    // script, and the TTML that carries both.
+    let lang = lang();
+    let script = format!("{}-Latn", lang.split(['-', '_']).next().unwrap_or("en"));
+    let localised: [(&str, &str); 3] = [("l[lyrics]", lang), ("l[script]", &script), ("extend", "ttmlLocalizations")];
     for kind in ["syllable-lyrics", "lyrics"] {
         let path = format!("/v1/catalog/{}/songs/{id}/{kind}", storefront());
-        let Ok(body) = api.get_raw(&Context::background(), &path, &[], &dev, &user) else {
-            continue;
-        };
-        let Ok(v) = serde_json::from_slice::<Value>(&body) else {
-            continue;
-        };
-        let lines = v["data"][0]["attributes"]["ttml"]
-            .as_str()
-            .map(parse_ttml)
-            .unwrap_or_default();
-        if !lines.is_empty() {
-            return lines;
+        for query in [&localised[..], &[]] {
+            let Ok(body) = api.get_raw(&Context::background(), &path, query, &dev, &user) else {
+                continue;
+            };
+            let Ok(v) = serde_json::from_slice::<Value>(&body) else {
+                continue;
+            };
+            let at = &v["data"][0]["attributes"];
+            let lines = at["ttmlLocalizations"]
+                .as_str()
+                .or_else(|| at["ttml"].as_str())
+                .map(parse_ttml)
+                .unwrap_or_default();
+            if !lines.is_empty() {
+                return lines;
+            }
         }
     }
     Vec::new()
+}
+
+/// The `<text for="L1">` entries of the first `<translation>` or `<transliteration>` block, without their markup.
+fn localised_lines(x: &str, block: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let Some(from) = x.find(&format!("<{block} ")) else { return out };
+    let body = &x[from..];
+    let body = &body[..body.find(&format!("</{block}>")).unwrap_or(body.len())];
+    for part in body.split("<text ").skip(1) {
+        let Some(gt) = part.find('>') else { continue };
+        let Some(key) = attr(&part[..gt], "for") else { continue };
+        let inner = &part[gt + 1..];
+        let inner = &inner[..inner.find("</text>").unwrap_or(inner.len())];
+        let mut text = String::new();
+        for (i, piece) in inner.split('<').enumerate() {
+            text.push_str(if i == 0 { piece } else { piece.split_once('>').map_or("", |p| p.1) });
+        }
+        let text = unescape(&text).split_whitespace().collect::<Vec<_>>().join(" ");
+        if !text.is_empty() {
+            out.insert(key.to_owned(), text);
+        }
+    }
+    out
 }
 
 /// "1:02.500", "12.5" or "1:02:03.0" in ms.
@@ -1364,6 +1414,9 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
         Other,
     }
     let mut out: Vec<LyricLine> = Vec::new();
+    let translations = localised_lines(x, "translation");
+    let pronunciations = localised_lines(x, "transliteration");
+    let mut key: Option<String> = None;
     let mut line: Option<LyricLine> = None;
     let mut stack: Vec<Span> = Vec::new();
     let mut agent_first: Option<String> = None;
@@ -1441,6 +1494,13 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                         }
                     }
                     plain.clear();
+                    if let Some(k) = key.take() {
+                        // A "translation" that only repeats the line says nothing.
+                        let sung: String = l.words.iter().map(|w| w.iter().map(|s| s.text.as_str()).collect::<String>()).collect::<Vec<_>>().join(" ");
+                        let other = |m: &HashMap<String, String>| m.get(&k).filter(|t| !t.eq_ignore_ascii_case(&sung)).cloned();
+                        l.translation = other(&translations);
+                        l.pronunciation = other(&pronunciations);
+                    }
                     if !l.words.is_empty() {
                         out.push(l);
                     }
@@ -1459,6 +1519,7 @@ pub(crate) fn parse_ttml(x: &str) -> Vec<LyricLine> {
                 agent_first.clone_from(&agent);
             }
             let right = agent.is_some() && agent != agent_first;
+            key = attr(tag, "itunes:key").map(str::to_owned);
             line = Some(LyricLine {
                 start,
                 end,
@@ -1503,6 +1564,16 @@ mod ttml_tests {
         assert_eq!(l[0].bg.len(), 1);
         assert!(!l[0].right && l[1].right);
         assert_eq!(l[1].start, 5000);
+    }
+
+    #[test]
+    fn translations_and_pronunciation_join_their_lines() {
+        let x = r#"<tt><head><iTunesMetadata><translations><translation type="subtitle" xml:lang="en-US"><text for="L1">Perfect &amp; a liar</text><text for="L2">Same</text></translation></translations><transliterations><transliteration xml:lang="ja-Latn"><text for="L1"><span begin="1.0" end="1.5" xmlns="x">kanpeki</span> <span begin="1.5" end="2.0" xmlns="x">de</span></text></transliteration></transliterations></iTunesMetadata></head><body><div><p begin="1.0" end="2.0" itunes:key="L1"><span begin="1.0" end="2.0">完璧で</span></p><p begin="3.0" end="4.0" itunes:key="L2"><span begin="3.0" end="4.0">Same</span></p></div></body></tt>"#;
+        let l = parse_ttml(x);
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].translation.as_deref(), Some("Perfect & a liar"));
+        assert_eq!(l[0].pronunciation.as_deref(), Some("kanpeki de"));
+        assert_eq!((l[1].translation.as_deref(), l[1].pronunciation.as_deref()), (None, None));
     }
 
     #[test]

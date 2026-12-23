@@ -473,6 +473,7 @@ pub fn level() -> Option<Level> {
 }
 
 /// Turns telemetry on (minimal level) or off. Off also asks the collector to forget this device.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn set_enabled(on: bool, t: &dyn Transport) {
     set_level(on.then_some(Level::Minimal), t);
 }

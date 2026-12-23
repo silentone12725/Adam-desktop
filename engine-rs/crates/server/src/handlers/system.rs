@@ -177,7 +177,7 @@ pub fn build_diagnostics(e: &Engine, ff: &FFmpegInfo) -> Value {
             "downloads": true,
             "lyrics": true,
             "drm": e.dm.is_some(),
-            "vlc": e.vlc.is_some(),
+            "vlc": e.direct.supported() && e.direct.enabled(),
         },
     });
     // Display adapters read from the OS (vendor and kind only); left out when nothing could be read.

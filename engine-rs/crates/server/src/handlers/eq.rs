@@ -227,22 +227,12 @@ pub(crate) fn active_now(e: &Engine) -> Settings {
     e.autoeq.as_ref().map(|c| c.active_now()).unwrap_or_default()
 }
 
-/// Re-derives the active EQ, puts it on the libvlc player (through the exact chain when the playing track has one) and tells
+/// Re-derives the active EQ, puts it on the player and tells
 /// clients, whose WebAudio chain and Equalizer section follow the `eq` event. `target` is `manual`, a device key or `active`.
 pub(crate) fn refresh(e: &Engine, target: &str) {
     let active = active_now(e);
-    // The direct player (lossless, and the native client's lossy audio) applies the EQ itself.
+    // The player applies the EQ itself.
     e.direct.set_eq(&active);
-    let exact = e.vlc_exact.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some(x) = exact {
-        // The playing track runs through the exact chain: change it there, and keep libvlc's own equalizer flat.
-        x.set_chain(&active.ffmpeg_chain());
-        if let Some(v) = &e.vlc {
-            v.set_equalizer(None);
-        }
-    } else if let Some(v) = &e.vlc {
-        v.set_equalizer(active.vlc_equalizer());
-    }
     e.events.emit("eq", &json!({"target": target}));
 }
 

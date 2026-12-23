@@ -102,6 +102,8 @@ pub struct OpenRequest {
     /// True = hi-res ALAC permitted when `lossless` is set; false = cap at 44100/16-bit.
     pub hi_res: bool,
     pub atmos: bool,
+    /// The engine's own player will play this, so Atmos must end up as something it can read.
+    pub player_renders: bool,
     /// Request a music video if available.
     pub video: bool,
 

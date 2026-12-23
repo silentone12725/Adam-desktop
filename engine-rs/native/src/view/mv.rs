@@ -8,7 +8,6 @@ use gpui::prelude::*;
 use gpui::*;
 
 use super::App;
-use super::figma::white;
 use crate::load::{Loaded, Source};
 use crate::mv::{MvInfo, clock_text};
 use crate::theme::px;
@@ -1029,6 +1028,11 @@ pub(super) mod tests {
         std::thread::sleep(Duration::from_millis(30));
         assert_eq!(m.pos(), 10_000, "never past the end");
     }
+}
+
+/// White at strength `a`: what is drawn here sits on video or a dark card in either look.
+fn white(a: f32) -> gpui::Rgba {
+    gpui::Rgba { r: 1., g: 1., b: 1., a }
 }
 
 #[cfg(test)]

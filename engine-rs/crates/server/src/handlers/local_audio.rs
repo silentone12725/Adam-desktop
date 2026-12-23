@@ -128,11 +128,6 @@ fn load_in(e: &Arc<Engine>, r: &Request, roots: &[PathBuf]) -> Response {
         if r.ctx.err().is_some() {
             return Err(Skip::Abandoned);
         }
-        // One player at a time: libvlc lets go before the device is opened for the direct one.
-        if let Some(v) = &e.vlc {
-            e.vlc_gate.clear();
-            v.stop();
-        }
         let t = track.take().expect("applied once");
         e.direct
             .begin(&session_id, t, req.start_ms, length_ms)

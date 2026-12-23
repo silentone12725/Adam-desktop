@@ -595,7 +595,11 @@ pub fn download_segments_parallel(ctx: &Context, urls: &[String], w: &mut dyn Wr
                         d.len(),
                         t0.elapsed().as_secs_f64()
                     ),
-                    Err(e) => eprintln!("[dl] seg#{i} error elapsed={:.2}s: {e}", t0.elapsed().as_secs_f64()),
+                    // A fetch cut off because playback stopped is not an error.
+                    Err(e) if c.err().is_none() => {
+                        eprintln!("[dl] seg#{i} error elapsed={:.2}s: {e}", t0.elapsed().as_secs_f64())
+                    }
+                    Err(_) => {}
                 }
                 // The permit stays held until the writer has taken this segment: it is released in the loop below. Letting go
                 // here would let a paused client leave the launcher fetching on, with the whole track waiting in memory.

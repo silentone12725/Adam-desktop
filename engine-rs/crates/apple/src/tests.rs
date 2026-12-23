@@ -615,6 +615,21 @@ fn atmos_and_its_fallbacks() {
         .tracks
         .remove(0);
     assert_eq!((t.codec, t.channel_count, t.bit_rate), (Codec::Atmos, 8, 768_000));
+    // the engine's own player cannot read E-AC-3 and there is no renderer here: lossless instead
+    let t = p
+        .open_song(
+            &ctx,
+            &OpenRequest {
+                atmos: true,
+                lossless: true,
+                player_renders: true,
+                ..req("1", "t")
+            },
+        )
+        .unwrap()
+        .tracks
+        .remove(0);
+    assert_eq!(t.codec, Codec::Alac);
     // atmos asked for but the track has no atmos trait: lossless wins
     r.route(SONG_URL, 200, &song_json("https://cdn.test/master.m3u8", &["lossless"]));
     let t = p

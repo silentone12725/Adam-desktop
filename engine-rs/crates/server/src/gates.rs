@@ -16,29 +16,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 // ── vlcGate ──
 
-/// Remembers which playback session currently owns the libvlc player, so a delayed seek from a track the user already
-/// skipped cannot move the next one.
-#[derive(Default)]
-pub struct VlcGate {
-    cur: Mutex<String>,
-}
-
-impl VlcGate {
-    pub fn set(&self, id: &str) {
-        *lock(&self.cur) = id.to_owned();
-    }
-
-    pub fn clear(&self) {
-        self.set("");
-    }
-
-    /// Whether `id` may drive the player. An empty id is rejected: every caller of `/vlc/seek` supplies the session it
-    /// was started for.
-    pub fn owns(&self, id: &str) -> bool {
-        !id.is_empty() && id == *lock(&self.cur)
-    }
-}
-
 // ── loadOrder ──
 
 /// Keeps `/vlc/load` requests in arrival order. Opening a source can take a while (it may wait for a cache writer), so an
@@ -312,42 +289,6 @@ mod tests {
     use super::*;
 
     // ── vlcGate ──
-
-    #[test]
-    fn the_vlc_gate() {
-        let g = VlcGate::default();
-        assert!(!g.owns("") && !g.owns("a"), "a fresh gate owns nothing");
-        g.set("a");
-        assert!(
-            g.owns("a") && !g.owns("b") && !g.owns(""),
-            "only the current session may drive the player"
-        );
-        g.set("b");
-        assert!(!g.owns("a"), "a superseded session must be rejected");
-        g.clear();
-        assert!(!g.owns("b"), "a cleared gate owns nothing");
-    }
-
-    #[test]
-    fn the_vlc_gate_is_safe_to_share() {
-        let g = Arc::new(VlcGate::default());
-        let hs: Vec<_> = (0..50)
-            .flat_map(|_| {
-                let (a, b) = (g.clone(), g.clone());
-                [
-                    std::thread::spawn(move || a.set("x")),
-                    std::thread::spawn(move || {
-                        let _ = b.owns("x");
-                    }),
-                ]
-            })
-            .collect();
-        for h in hs {
-            h.join().unwrap();
-        }
-    }
-
-    // ── loadOrder ──
 
     #[test]
     fn newer_loads_supersede_older_ones() {

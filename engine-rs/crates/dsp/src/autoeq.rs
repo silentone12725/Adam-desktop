@@ -179,22 +179,6 @@ impl Settings {
         }
     }
 
-    /// The preamp and ten band gains (dB) of libvlc's equalizer that follow these settings' response at its band centres, or
-    /// `None` without an enabled band. libvlc has only that fixed ten-band shape, so this is an approximation of the
-    /// parametric curve; gains are held to its +-20 dB range.
-    pub fn vlc_equalizer(&self) -> Option<(f32, [f32; 10])> {
-        let on: Vec<&Band> = self.bands.iter().filter(|b| b.enabled).collect();
-        if on.is_empty() {
-            return None;
-        }
-        let mut amps = [0f32; 10];
-        for (i, f) in VLC_BANDS.iter().enumerate() {
-            let db: f64 = on.iter().map(|b| band_response_db(b, *f)).sum();
-            amps[i] = db.clamp(-20.0, 20.0) as f32;
-        }
-        Some((self.preamp.clamp(-20.0, 20.0) as f32, amps))
-    }
-
     /// `FFmpegChain`: the `-af` fragment for these settings, or "" when there are no bands.
     pub fn ffmpeg_chain(&self) -> String {
         if self.bands.is_empty() {

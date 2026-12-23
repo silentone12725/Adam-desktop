@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use anyhow::{Result, anyhow, bail};
 use bad_apple_core::context::Context;
 use bad_apple_core::pipeline::Source;
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::autoeq::AutoEq;
@@ -232,6 +232,23 @@ impl BinauralSource {
             Ok(_) => Ok(()),
             Err(_) => Err(anyhow!("binaural: inner source: panic")),
         }
+    }
+}
+
+/// An Atmos stream decoded to its bed (5.1 or 7.1 float WAV), for a player that places the speakers itself. FFmpeg only
+/// decodes here: no filters and no re-encoding, so the audio starts as soon as the first of it arrives.
+pub struct BedSource(BinauralSource);
+
+impl BedSource {
+    pub fn new(inner: Arc<dyn Source>) -> BedSource {
+        BedSource(BinauralSource::new(inner))
+    }
+}
+
+impl Source for BedSource {
+    fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
+        let args = strings(&["-v", "error", "-i", "pipe:0", "-c:a", "pcm_f32le", "-f", "wav", "pipe:1"]);
+        self.0.run_ffmpeg(ctx, w, &args)
     }
 }
 

@@ -14,9 +14,11 @@ mod dsp;
 mod player;
 mod sinkthread;
 mod source;
+mod spatial;
 mod state;
 
 pub use dsp::{BandKind, DspConfig, EqBand, EqConfig, LoudnessMeter, Processor, SOUND_CHECK_TARGET_LUFS, normalisation_gain};
 pub use player::{Player, PlayerConfig, Position, Status};
 pub use source::{AbortFn, PcmSource, SourceError, Track, TrackFormat};
+pub use spatial::{Binaural, Hrirs, Speaker};
 pub use state::{PlayerError, PlayerEvent, PlayerState};

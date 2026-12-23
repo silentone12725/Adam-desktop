@@ -94,6 +94,11 @@ pub fn set(key: &str, v: Value) {
     save();
 }
 
+/// Every saved choice, for the settings backup.
+pub fn all() -> serde_json::Map<String, Value> {
+    map().lock().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+}
+
 /// Forgets every saved choice (Reset all settings).
 pub fn clear() {
     let Ok(mut m) = map().lock() else { return };

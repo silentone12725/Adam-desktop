@@ -579,3 +579,40 @@ fn the_classic_layout_draws_every_page_and_the_player_bar(cx: &mut TestAppContex
     });
     cx.run_until_parked();
 }
+
+/// The player bar floats over the page: pausing there must not click the station card that happens to be under it.
+#[gpui::test]
+fn pausing_on_the_player_bar_does_not_open_what_is_under_it(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    for (w, h) in [(1920., 1080.), (1200., 800.), (900., 640.)] {
+        cx.simulate_resize(size(px(w), px(h)));
+        for scrolled in [0., 150., 300., 450.] {
+            app.update_in(cx, |app, _, cx| {
+                let stations = (0..8).map(|n| item("stations", n)).collect::<Vec<_>>();
+                let page = Page {
+                    kind: "radio".into(),
+                    title: "Radio".into(),
+                    sections: (0..6)
+                        .map(|n| section(&format!("s{n}"), SectionKind::Shelf, "Stations", stations.clone()))
+                        .collect(),
+                    next_offset: None,
+                    total: None,
+                };
+                ready(app, Source::Radio, page, cx);
+                let mut now = playing_now(0);
+                now.playing = true;
+                now.loading = false;
+                app.now = Some(now);
+                app.page_scroll.set_offset(point(px(0.), px(-scrolled)));
+            });
+            cx.run_until_parked();
+            let play = cx.debug_bounds("transport-play").expect("the play button");
+            cx.simulate_click(play.center(), Default::default());
+            cx.run_until_parked();
+            app.read_with(cx, |a, _| {
+                assert_eq!(a.source, Source::Radio, "{w}x{h} scrolled {scrolled}: a page opened");
+                assert!(!a.now.as_ref().expect("still there").playing, "{w}x{h}: it paused");
+            });
+        }
+    }
+}

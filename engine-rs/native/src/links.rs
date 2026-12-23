@@ -24,6 +24,41 @@ pub const APPLE_SCHEMES: [&str; 11] = [
     "itunesradio",
 ];
 
+/// Every scheme Settings → Links has a switch for: the ones above, and two the app can only answer with a notice.
+pub const LINK_SCHEMES: [&str; 13] = [
+    "music", "musics", "itms", "itmss", "itunes", "itals", "italss", "itvls", "itvlss", "itsradio", "itunesradio", "daap",
+    "itpc",
+];
+
+/// The schemes the user switched on (all of Apple's when the old single switch was on).
+pub fn claimed() -> Vec<&'static str> {
+    let all = crate::prefs::get_bool("links", false);
+    LINK_SCHEMES
+        .into_iter()
+        .filter(|s| crate::prefs::get_bool(&format!("link_{s}"), all && APPLE_SCHEMES.contains(s)))
+        .collect()
+}
+
+/// The schemes the system currently opens with this app (Linux; elsewhere the saved choice).
+pub fn active() -> Vec<&'static str> {
+    #[cfg(all(unix, not(test)))]
+    {
+        LINK_SCHEMES
+            .into_iter()
+            .filter(|s| {
+                std::process::Command::new("xdg-mime")
+                    .args(["query", "default", &format!("x-scheme-handler/{s}")])
+                    .output()
+                    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "adam-native.desktop")
+            })
+            .collect()
+    }
+    #[cfg(not(all(unix, not(test))))]
+    {
+        claimed()
+    }
+}
+
 /// Every host Apple serves Apple Music pages from; all are opened like music.apple.com.
 const APPLE_HOSTS: [&str; 8] = [
     "music.apple.com",
@@ -230,11 +265,9 @@ pub fn is_link(arg: &str) -> bool {
 
 /// The `.desktop` entry that claims the schemes. `%u` receives the link.
 #[cfg_attr(windows, allow(dead_code))]
-pub fn desktop_file(exe: &std::path::Path, apple: bool) -> String {
+pub fn desktop_file(exe: &std::path::Path, claimed: &[&str]) -> String {
     let mut mime = vec![format!("x-scheme-handler/{OWN_SCHEME};")];
-    if apple {
-        mime.extend(APPLE_SCHEMES.iter().map(|s| format!("x-scheme-handler/{s};")));
-    }
+    mime.extend(claimed.iter().map(|s| format!("x-scheme-handler/{s};")));
     format!(
         "[Desktop Entry]\nType=Application\nName=Adam\nComment=Apple Music\nExec=\"{}\" %u\nIcon=adam\nTerminal=false\nCategories=AudioVideo;Audio;Player;\nMimeType={}\nStartupWMClass=adam-native\n",
         exe.display(),
@@ -273,22 +306,23 @@ fn applications_dir() -> Option<std::path::PathBuf> {
 
 /// Makes the OS send `adam://` links (and, with `apple`, Apple Music's own schemes) to this binary; with `apple` false
 /// the Apple schemes are given up again. Returns a line saying what was done.
-pub fn register(apple: bool) -> Result<String, String> {
+/// Hands `adam://` and the `claimed` schemes to this binary; a scheme not in the list is given up.
+pub fn register(claimed: &[&str]) -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::process::Command;
         let dir = applications_dir().ok_or("no home folder")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("adam-native.desktop"), desktop_file(&exe, apple)).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("adam-native.desktop"), desktop_file(&exe, claimed)).map_err(|e| e.to_string())?;
         let _ = Command::new("update-desktop-database").arg(&dir).status();
-        let schemes = std::iter::once(OWN_SCHEME).chain(APPLE_SCHEMES.iter().copied().filter(|_| apple));
+        let schemes = std::iter::once(OWN_SCHEME).chain(claimed.iter().copied());
         for s in schemes {
             let _ = Command::new("xdg-mime")
                 .args(["default", "adam-native.desktop", &format!("x-scheme-handler/{s}")])
                 .status();
         }
-        Ok(format!("registered {}", if apple { "adam:// and Apple Music links" } else { "adam:// links" }))
+        Ok(format!("registered adam:// and {} other link types", claimed.len()))
     }
     #[cfg(windows)]
     {
@@ -300,7 +334,7 @@ pub fn register(apple: bool) -> Result<String, String> {
                 .status()
                 .is_ok_and(|s| s.success())
         };
-        let ours = std::iter::once(OWN_SCHEME).chain(APPLE_SCHEMES.iter().copied().filter(|_| apple));
+        let ours = std::iter::once(OWN_SCHEME).chain(claimed.iter().copied());
         for s in ours {
             for c in windows_reg_commands(s, &exe) {
                 if !reg(&c) {
@@ -308,22 +342,19 @@ pub fn register(apple: bool) -> Result<String, String> {
                 }
             }
         }
-        if !apple {
-            // Give up the Apple schemes, but only those that point at this binary.
-            for s in APPLE_SCHEMES {
-                let key = format!("HKCU\\Software\\Classes\\{s}\\shell\\open\\command");
-                let out = std::process::Command::new("reg").args(["query", &key, "/ve"]).output().ok();
-                let ours = out.is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains(&*exe.display().to_string()));
-                if ours {
-                    reg(&["delete".to_owned(), format!("HKCU\\Software\\Classes\\{s}"), "/f".to_owned()]);
-                }
+        for s in LINK_SCHEMES.iter().filter(|s| !claimed.contains(s)) {
+            let key = format!("HKCU\\Software\\Classes\\{s}\\shell\\open\\command");
+            let out = std::process::Command::new("reg").args(["query", &key, "/ve"]).output().ok();
+            let ours = out.is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains(&*exe.display().to_string()));
+            if ours {
+                reg(&["delete".to_owned(), format!("HKCU\\Software\\Classes\\{s}"), "/f".to_owned()]);
             }
         }
-        Ok(format!("registered {}", if apple { "adam:// and Apple Music links" } else { "adam:// links" }))
+        Ok(format!("registered adam:// and {} other link types", claimed.len()))
     }
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = (exe, apple);
+        let _ = (exe, claimed);
         Err("link registration is not supported here".into())
     }
 }
@@ -403,10 +434,10 @@ mod tests {
     #[test]
     fn the_desktop_entry_claims_exactly_the_wanted_schemes() {
         let exe = std::path::Path::new("/opt/adam/adam-native");
-        let own = desktop_file(exe, false);
+        let own = desktop_file(exe, &[]);
         assert!(own.contains("x-scheme-handler/adam;") && !own.contains("x-scheme-handler/music;"));
         assert!(own.contains("Exec=\"/opt/adam/adam-native\" %u"));
-        let all = desktop_file(exe, true);
+        let all = desktop_file(exe, &APPLE_SCHEMES);
         for s in APPLE_SCHEMES {
             assert!(all.contains(&format!("x-scheme-handler/{s};")), "{s}");
         }

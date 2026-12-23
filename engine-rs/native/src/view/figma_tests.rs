@@ -126,7 +126,7 @@ fn the_search_box_shows_hints_and_the_player_shows_quality_and_lyrics(cx: &mut T
         a.hint_sel = None;
         a.hints_open = false;
         a.now = Some(playing_now(0));
-        a.quality = Some(crate::engine::Quality { lossless: true, rate: 44100, bits: 16, channels: 2, exclusive: true, device: "Card".into() });
+        a.quality = Some(crate::engine::Quality { lossless: true, rate: 44100, bits: 16, channels: 2, exclusive: true, device: "Card".into(), ..Default::default() });
         a.quality_hover = true;
         cx.notify();
     });
@@ -205,10 +205,16 @@ fn home_heroes_the_sign_in_sheet_and_the_menu_draw(cx: &mut TestAppContext) {
     for (step, phone, error) in [(Step::Form, false, false), (Step::Code, true, false), (Step::Choice, false, true), (Step::Form, false, true)] {
         app.update_in(cx, |a, _, cx| {
             let mut s = SignIn {
+                reveals: 1,
+                shakes: usize::from(error),
+                device: "Pixel (Android 14)".into(),
+                remember: phone,
+                known_email: if error { "a@b.c".into() } else { String::new() },
+                cursor: 2,
                 email: "a@b.c".into(),
                 password: "pw".into(),
                 show_password: phone,
-                code: "12".into(),
+                code: [Some('1'), Some('2'), None, None, None, None],
                 field: 1,
                 step,
                 busy: false,
@@ -230,7 +236,7 @@ fn home_heroes_the_sign_in_sheet_and_the_menu_draw(cx: &mut TestAppContext) {
             cx.notify();
         });
         cx.run_until_parked();
-        for tag in ["si-cant", "si-sms", "si-eye", "si-fix", "si-resend"] {
+        for tag in ["si-remember", "si-mail", "si-pass", "si-digit-4", "si-cant", "si-sms-cancel", "si-cant", "si-sms", "si-eye", "si-resend", "si-device"] {
             if let Some(b) = cx.debug_bounds(tag) {
                 cx.simulate_click(b.center(), gpui::Modifiers::none());
                 cx.run_until_parked();
@@ -414,4 +420,82 @@ fn menu_rows_body(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_row_of_the_context_menu_answers_hover_and_click(cx: &mut TestAppContext) {
     menu_rows_body(cx);
+}
+
+#[gpui::test]
+fn the_cover_opens_now_playing_with_lyrics_translation_and_badge(cx: &mut TestAppContext) {
+    let _g = crate::prefs::test_lock();
+    for k in ["np_lyrics", "np_translate", "np_pronounce"] {
+        crate::prefs::set(k, serde_json::json!(k == "np_lyrics"));
+    }
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let word = |s: i64, e: i64, t: &str| vec![crate::load::Syllable { start: s, end: e, text: t.into() }];
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(playing_now(0));
+        a.quality = Some(crate::engine::Quality { lossless: true, rate: 96000, bits: 24, ..Default::default() });
+        a.lyrics_state = 2;
+        a.lyrics = vec![crate::load::LyricLine {
+            start: 0,
+            end: 20_000,
+            words: vec![word(0, 20_000, "Line")],
+            translation: Some("Translated".into()),
+            pronunciation: Some("Said".into()),
+            ..Default::default()
+        }];
+        ready(a, Source::Home, page_of("Home", None), cx);
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext, tag: &'static str| {
+        let b = cx.debug_bounds(tag).unwrap_or_else(|| panic!("{tag} is not drawn"));
+        cx.simulate_click(b.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx, "bar-cover");
+    assert!(cx.debug_bounds("now-playing").is_some() && cx.debug_bounds("np-lyrics").is_some());
+    click(cx, "np-translate");
+    click(cx, "np-show-translation");
+    assert!(crate::prefs::get_bool("np_translate", false));
+    click(cx, "np-translate");
+    click(cx, "np-show-pronunciation");
+    assert!(crate::prefs::get_bool("np_pronounce", false));
+    click(cx, "np-lyrics-toggle");
+    assert!(!crate::prefs::get_bool("np_lyrics", true));
+    click(cx, "np-close");
+    assert!(!app.read_with(cx, |a, _| a.np.open));
+    crate::prefs::set("np_lyrics", serde_json::json!(true));
+}
+
+#[gpui::test]
+fn the_now_playing_scrubber_and_volume_answer_clicks(cx: &mut TestAppContext) {
+    let _g = crate::prefs::test_lock();
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(super::Now { len_ms: 200_000, ..playing_now(0) });
+        ready(a, Source::Home, page_of("Home", None), cx);
+        a.open_now_playing(cx);
+    });
+    cx.run_until_parked();
+    let click_at = |cx: &mut gpui::VisualTestContext, tag: &'static str, frac: f32| {
+        let b = cx.debug_bounds(tag).unwrap_or_else(|| panic!("{tag} is not drawn"));
+        cx.simulate_click(point(b.origin.x + b.size.width * frac, b.center().y), gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    click_at(cx, "np-seek", 0.75);
+    let asked = app.read_with(cx, |a, _| a.now.as_ref().map(|n| n.pos_ms)).unwrap_or(0);
+    assert!((149_000..=151_000).contains(&asked), "sought to {asked}");
+    click_at(cx, "np-volume", 0.25);
+    assert_eq!(app.read_with(cx, |a, _| (a.volume, a.muted)), (25, false));
+    click_at(cx, "np-volume", 0.);
+    assert_eq!(app.read_with(cx, |a, _| (a.volume, a.muted)), (0, true));
+}
+
+#[test]
+fn atmos_is_named_before_lossless_and_aac_has_no_badge() {
+    use super::figma::badge_of;
+    let q = |lossless, spatial: &str| crate::engine::Quality { lossless, rate: 96000, bits: 24, spatial: spatial.into(), ..Default::default() };
+    assert_eq!(badge_of(&q(true, "")).unwrap().1, "Hi-Res Lossless");
+    assert_eq!(badge_of(&q(true, "binaural")).unwrap().2, "Spatial Audio · Binaural");
+    assert!(badge_of(&q(false, "")).is_none());
 }

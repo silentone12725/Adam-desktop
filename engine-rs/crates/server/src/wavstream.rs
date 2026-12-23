@@ -80,7 +80,7 @@ impl<R: Read + Seek> WavStream<R> {
                         (3, 32) => Enc::Float,
                         _ => return Err(bad(format!("WAV format {tag} at {bits} bits is not supported"))),
                     };
-                    if channels == 0 || channels > 8 || rate == 0 {
+                    if channels == 0 || channels > 16 || rate == 0 {
                         return Err(bad("WAV channels or rate out of range"));
                     }
                     fmt = Some((enc, channels, rate, bits));

@@ -33,6 +33,9 @@ pub struct TemplateVar {
     pub song_id: String,
     /// The artist name, URL-safe.
     pub url_artist: String,
+    pub record_label: String,
+    pub copyright: String,
+    pub upc: String,
 }
 
 /// `yearFromDate`: the year of a catalog release date (`YYYY-MM-DD` or `YYYY`); 0 when it cannot be read.
@@ -40,7 +43,58 @@ pub fn year_from_date(s: &str) -> i64 {
     s.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
 }
 
+static RE_WRAPPED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r" ?(?:\((\{[^}]+\})\)|\[(\{[^}]+\})\])").expect("a valid pattern"));
+
 static RE_VAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{([^}:]+)(?::([^}]+))?\}").expect("a valid pattern"));
+
+/// The value of one `{name}` or `{name:format}`; `None` for a name that is not a variable.
+fn render_field(field: &str, v: &TemplateVar) -> Option<String> {
+    let c = RE_VAR.captures(field)?;
+    let name = c.get(1).map_or("", |m| m.as_str());
+    let format = c.get(2).map_or("", |m| m.as_str());
+    let num = |n: i64| {
+        if format.is_empty() {
+            n.to_string()
+        } else {
+            format_number(format, n)
+        }
+    };
+    Some(match name.to_lowercase().as_str() {
+        "title" | "song" => v.title.clone(),
+        "artist" => v.artist.clone(),
+        "album_artist" => {
+            if v.album_artist.is_empty() {
+                v.artist.clone()
+            } else {
+                v.album_artist.clone()
+            }
+        }
+        "album" => v.album.clone(),
+        "track_number" | "track" => num(v.track_number),
+        "disc_number" | "disc" => num(v.disc_number),
+        "year" => {
+            if v.year > 0 {
+                v.year.to_string()
+            } else {
+                String::new()
+            }
+        }
+        "genre" => v.genre.clone(),
+        "codec" => v.codec.clone(),
+        "ext" => v.ext.clone(),
+        "quality" => v.quality.clone(),
+        "tag" => v.tag.clone(),
+        "release_date" | "releasedate" => v.release_date.clone(),
+        "isrc" => v.isrc.clone(),
+        "id" | "song_id" => v.song_id.clone(),
+        "url_artist" | "urlartist" => v.url_artist.clone(),
+        "record_label" => v.record_label.clone(),
+        "copyright" => v.copyright.clone(),
+        "upc" => v.upc.clone(),
+        _ => return None,
+    })
+}
 
 /// `renderTemplate`: substitutes the variables of `t` and returns a path relative to the output folder. The extension is
 /// appended from `v.ext`; the result is cleaned and has forbidden characters replaced.
@@ -50,48 +104,18 @@ pub fn render_template(t: &FilenameTemplate, v: &TemplateVar) -> String {
     } else {
         t.0.as_str()
     };
-    let s = RE_VAR.replace_all(t, |c: &regex::Captures<'_>| {
-        let name = c.get(1).map_or("", |m| m.as_str());
-        let format = c.get(2).map_or("", |m| m.as_str());
-        let num = |n: i64| {
-            if format.is_empty() {
-                n.to_string()
-            } else {
-                format_number(format, n)
-            }
-        };
-        let value = match name.to_lowercase().as_str() {
-            "title" | "song" => v.title.clone(),
-            "artist" => v.artist.clone(),
-            "album_artist" => {
-                if v.album_artist.is_empty() {
-                    v.artist.clone()
-                } else {
-                    v.album_artist.clone()
-                }
-            }
-            "album" => v.album.clone(),
-            "track_number" | "track" => num(v.track_number),
-            "disc_number" | "disc" => num(v.disc_number),
-            "year" => {
-                if v.year > 0 {
-                    v.year.to_string()
-                } else {
-                    String::new()
-                }
-            }
-            "genre" => v.genre.clone(),
-            "codec" => v.codec.clone(),
-            "ext" => v.ext.clone(),
-            "quality" => v.quality.clone(),
-            "tag" => v.tag.clone(),
-            "release_date" | "releasedate" => v.release_date.clone(),
-            "isrc" => v.isrc.clone(),
-            "id" | "song_id" => v.song_id.clone(),
-            "url_artist" | "urlartist" => v.url_artist.clone(),
-            _ => return c[0].to_owned(), // an unknown variable stays as it is
-        };
-        sanitize_path_component(&value)
+    // A field with nothing to say takes its brackets with it: a track with no tag is "Title", not "Title ()".
+    let t = RE_WRAPPED.replace_all(t, |c: &regex::Captures<'_>| {
+        let field = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+        if render_field(field, v).is_some_and(|value| value.is_empty()) {
+            String::new()
+        } else {
+            c[0].to_owned()
+        }
+    });
+    let s = RE_VAR.replace_all(&t, |c: &regex::Captures<'_>| match render_field(&c[0], v) {
+        Some(value) => sanitize_path_component(&value),
+        None => c[0].to_owned(), // an unknown variable stays as it is
     });
     let mut path = go_clean(&s);
     // The extension of the cleaned path cannot decide this: "Mr. Brightside" has an "extension" of ". Brightside". Only

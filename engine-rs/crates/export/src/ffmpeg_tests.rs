@@ -204,36 +204,12 @@ fn sanitize_meta_replaces_line_breaks_and_nul() {
 
 #[cfg(unix)]
 #[test]
-fn look_ffmpeg_and_find_vlc() {
+fn look_ffmpeg_finds_the_binary() {
     let d = tempfile::tempdir().unwrap();
     let e = look_ffmpeg(&s(&d.path().join("no-such-ffmpeg"))).unwrap_err();
     assert!(e.downcast_ref::<FFmpegUnavailable>().is_some(), "{e}");
     let (ff, _) = fake_tool(d.path(), "ffmpeg", false);
     look_ffmpeg(&ff).unwrap();
-
-    let empty = tempfile::tempdir().unwrap();
-    assert!(
-        find_vlc_in("", Some(empty.path().as_os_str())).is_none(),
-        "nothing on PATH"
-    );
-    let vdir = tempfile::tempdir().unwrap();
-    let (vlc, _) = fake_tool(vdir.path(), "vlc", false);
-    assert_eq!(
-        find_vlc_in(&vlc, Some(empty.path().as_os_str())).as_deref(),
-        Some(vlc.as_str()),
-        "an explicit path wins"
-    );
-    assert_eq!(
-        find_vlc_in("", Some(vdir.path().as_os_str())).as_deref(),
-        Some("vlc"),
-        "falls back to vlc on PATH"
-    );
-    fake_tool(vdir.path(), "cvlc", false);
-    assert_eq!(
-        find_vlc_in("", Some(vdir.path().as_os_str())).as_deref(),
-        Some("cvlc"),
-        "the headless cvlc is preferred"
-    );
 }
 
 #[cfg(unix)]
@@ -313,25 +289,10 @@ fn run_ffmpeg_builds_the_command_and_reports_failure() {
 
 #[cfg(unix)]
 #[test]
-fn tag_flac_mux_and_subtitle_commands() {
+fn mux_and_subtitle_commands() {
     let d = tempfile::tempdir().unwrap();
     let dir = d.path();
-    let (ff, log) = fake_tool(dir, "ffmpeg", false);
-    let (raw, out) = (dir.join("raw.flac"), dir.join("out.flac"));
-    write_file(&raw, "flacdata");
-    let meta = TrackMeta {
-        title: "Song".into(),
-        track_number: 1,
-        ..Default::default()
-    };
-    tag_flac(&bg(), &ff, &s(&raw), "", &s(&out), &meta).unwrap();
-    assert!(read_log(&log).contains("-compression_level 8") && fs::read_to_string(&out).unwrap() == "flacdata");
-    let art = dir.join("a.jpg");
-    write_file(&art, "j");
-    fs::remove_file(&log).unwrap();
-    tag_flac(&bg(), &ff, &s(&raw), &s(&art), &s(&out), &TrackMeta::default()).unwrap();
-    assert!(read_log(&log).contains("attached_pic"));
-
+    let (ff, _log) = fake_tool(dir, "ffmpeg", false);
     let (video, audio, mp4) = (dir.join("v.mp4"), dir.join("a.m4a"), dir.join("mv.mp4"));
     write_file(&video, "video");
     write_file(&audio, "audio");
@@ -355,35 +316,6 @@ fn tag_flac_mux_and_subtitle_commands() {
         "a failed subtitle pass must clean up"
     );
     assert!(mux_video_audio(&bg(), &bad, &s(&video), &s(&audio), &s(&mp4)).is_err());
-    assert!(tag_flac(&bg(), &bad, &s(&raw), "", &s(&out), &TrackMeta::default()).is_err());
-}
-
-#[cfg(unix)]
-#[test]
-fn run_vlc_to_flac_escapes_the_destination() {
-    let d = tempfile::tempdir().unwrap();
-    let (vlc, log) = fake_tool(d.path(), "vlc", false);
-    let dst = s(&d.path().join("a,b{1}.flac"));
-    run_vlc_to_flac(&bg(), &vlc, "/src.m4a", &dst).unwrap();
-    let l = read_log(&log);
-    assert!(l.contains(r"a\,b\{1\}.flac"), "sout must escape , {{ }}:\n{l}");
-    for want in ["--no-video", "--play-and-exit", "acodec=flac"] {
-        assert!(l.contains(want), "missing {want:?}");
-    }
-    // The other characters sout treats specially, and the escape itself first.
-    fs::remove_file(&log).unwrap();
-    run_vlc_to_flac(&bg(), &vlc, "/src.m4a", r#"/a\b:c#d"e'f.flac"#).unwrap();
-    assert!(
-        read_log(&log).contains(r#"dst=/a\\b\:c\#d\"e\'f.flac"#),
-        "{}",
-        read_log(&log)
-    );
-    let fd = tempfile::tempdir().unwrap();
-    let (bad, _) = fake_tool(fd.path(), "vlc", true);
-    assert!(
-        run_vlc_to_flac(&bg(), &bad, "/src.m4a", &dst).is_err(),
-        "a failing vlc must be reported"
-    );
 }
 
 // ── artwork ──

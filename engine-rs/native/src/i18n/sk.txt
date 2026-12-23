@@ -231,3 +231,5 @@
 230|Corrects the sound for your headphones
 231|Start Station
 232|There is no station for that
+233|Využitá vyrovnávacia pamäť videí
+234|aktívne

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow, bail};
 use bad_apple_ampapi::Api;
 use bad_apple_core::context::Context;
 use bad_apple_core::media::{self, Metadata, OpenFn, OpenRequest, Provider, Session, Track};
@@ -12,6 +11,7 @@ use bad_apple_core::tracer::Tracer;
 use bad_apple_core::{goparse, mvlabel, vlog, wrap};
 use bad_apple_hls::{Master, Variant};
 use bad_apple_http::{HttpClient, HttpGet};
+use anyhow::{Result, anyhow, bail};
 
 use crate::fairplay::{CbcsDialer, FairPlay, LicenceRefused, LicenseRequest};
 use crate::faststart::{Entry as FastStartEntry, FastStart};
@@ -268,6 +268,17 @@ impl Provider for AppleMusicProvider {
 
 impl AppleMusicProvider {
     pub(crate) fn open_song(&self, ctx: &Context, req: &OpenRequest) -> Result<Session> {
+        // The player cannot decode E-AC-3: with nothing to render Atmos with, it plays the lossless or AAC version.
+        let fallback;
+        let req = if req.atmos && req.player_renders && self.spatial.as_ref().and_then(|r| r.kind_for_player()).is_none() {
+            fallback = OpenRequest {
+                atmos: false,
+                ..req.clone()
+            };
+            &fallback
+        } else {
+            req
+        };
         let token = self.resolve_token(ctx, &req.token)?;
         let key = FastStart::key(
             &req.asset_id,
@@ -408,7 +419,10 @@ impl AppleMusicProvider {
         // An Atmos track is rendered to binaural stereo when a renderer exists: Cavern gives lossless PCM, FFmpeg gives AAC (which
         // the AAC path then plays as any other). With neither it stays EC-3.
         let spatial = if codec == Codec::Atmos {
-            self.spatial.as_ref().and_then(|r| r.kind().map(|k| (r.clone(), k)))
+            self.spatial.as_ref().and_then(|r| {
+                let kind = if req.player_renders { r.kind_for_player() } else { r.kind() };
+                kind.map(|k| (r.clone(), k))
+            })
         } else {
             None
         };
@@ -423,6 +437,10 @@ impl AppleMusicProvider {
             match kind {
                 crate::SpatialKind::Lossless | crate::SpatialKind::Speakers { .. } => {
                     // A streaming WAV of 32-bit float at 48 kHz (what `writeStreamingWAVHeader` declares).
+                    (br, mime, bit_depth) = (48_000 * ch * 32, "audio/wav".into(), 32);
+                }
+                crate::SpatialKind::Bed => {
+                    // What the player makes of the bed: stereo.
                     (br, mime, bit_depth) = (48_000 * ch * 32, "audio/wav".into(), 32);
                 }
                 crate::SpatialKind::Lossy => {
