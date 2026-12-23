@@ -1,5 +1,4 @@
-//! Builds the Widevine protobuf types from the descriptor of Go's generated messages
-//! (`engine/utils/aacstream/cdm`, written by `descriptor_dump_test.go`), so both engines share one schema.
+//! Builds the Widevine protobuf types from `proto/wv_proto2.fds`, the descriptor set kept in this crate.
 //! `compile_fds` takes the descriptor set directly: no `protoc` is needed to build.
 
 use prost::Message;
