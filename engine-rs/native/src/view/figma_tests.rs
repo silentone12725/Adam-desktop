@@ -269,6 +269,7 @@ fn home_heroes_the_sign_in_sheet_and_the_menu_draw(cx: &mut TestAppContext) {
 
 fn panel_body(cx: &mut TestAppContext) {
     let _l = crate::prefs::test_lock();
+    crate::prefs::set("history", serde_json::Value::Bool(true));
     super::history::clear();
     for n in 0..4 {
         super::history::record(&item("songs", 40 + n));
@@ -313,6 +314,45 @@ fn panel_body(cx: &mut TestAppContext) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted\nsecond".into()));
     cx.simulate_keystrokes("ctrl-v");
     cx.run_until_parked();
+}
+
+fn typing_body(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1300.), px(900.)));
+    let songs: Vec<_> = (0..30).map(|n| item("library-songs", n)).collect();
+    let page = Page {
+        kind: "t".into(),
+        title: "Songs".into(),
+        sections: vec![section("songs", SectionKind::List, "Songs", songs)],
+        next_offset: None,
+        total: None,
+    };
+    app.update_in(cx, |a, w, cx| {
+        ready(a, Source::Library("songs"), page, cx);
+        w.focus(&a.songs_focus, cx);
+    });
+    cx.run_until_parked();
+    cx.write_to_clipboard(gpui::ClipboardItem::new_string("pasted\nsecond".into()));
+    for k in ["s", "o", "backspace", "ctrl-v", "escape"] {
+        cx.simulate_keystrokes(k);
+        cx.run_until_parked();
+    }
+    // The main search box: typing, a hint's keys, paste and Escape twice.
+    app.update_in(cx, |a, w, cx| {
+        ready(a, Source::Landing, page_of("Landing", None), cx);
+        w.focus(&a.focus, cx);
+    });
+    cx.run_until_parked();
+    for k in ["a", "b", "backspace", "ctrl-v", "down", "up", "escape", "escape", "enter"] {
+        cx.simulate_keystrokes(k);
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn typing_into_the_songs_filter_and_the_search_box(cx: &mut TestAppContext) {
+    typing_body(cx);
 }
 
 fn window_focus(a: &mut super::App, w: &mut gpui::Window, cx: &mut gpui::Context<super::App>) {
