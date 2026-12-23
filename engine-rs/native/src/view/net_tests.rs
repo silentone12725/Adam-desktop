@@ -385,7 +385,10 @@ fn every_kind_of_tile_knows_where_it_opens() {
         ("https://music.apple.com/us/album/x/123?l=en", None, true),
         ("https://music.apple.com/us/viewMultiRoom/1", Some("Rock"), true),
         ("https://music.apple.com/us/viewMultiRoom/1", None, false),
-        ("https://music.apple.com/us/other/zzz", None, false),
+        // A DJ mix, a station and an artist feature all open something, never a dead card.
+        ("https://music.apple.com/us/other/zzz", None, true),
+        ("https://music.apple.com/us/station/x/ra.123", None, true),
+        ("https://music.apple.com/us/artist/x/99", None, true),
     ] {
         let mut e = mk("editorial-elements", "E", "1");
         e.url = Some(url.into());

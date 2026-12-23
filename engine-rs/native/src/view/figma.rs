@@ -1337,7 +1337,8 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                 } else if s.display.as_deref() == Some("MusicSuperHeroShelf") {
                     (w * 3. / 7.).round()
                 } else {
-                    (w * 9. / 16.).round()
+                    // The picture sits under the card's 66 px header and 6 px gap; the arrows centre on the picture.
+                    2. * 72. + (w / 1.7435).round()
                 },
                 20.,
                 row,
