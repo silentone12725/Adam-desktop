@@ -2065,9 +2065,5 @@ pub(crate) mod net_tests {
         let f = art_file("https://is1.example/{w}x{h}.jpg").unwrap();
         assert!(f.exists());
         assert!(art_file("https://is1.example/{w}x{h}.jpg").is_some());
-        let bad = start_bad();
-        drop(bad);
     }
-
-    fn start_bad() {}
 }

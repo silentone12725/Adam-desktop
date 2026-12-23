@@ -135,7 +135,7 @@ fn every_page_draws_with_every_kind_of_content(cx: &mut TestAppContext) {
             cx.run_until_parked();
             // Scrolling the page and moving the pointer over it must not break anything either.
             cx.simulate_mouse_move(point(px(400.), px(300.)), None, Default::default());
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
                 position: point(px(400.), px(300.)),
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-300.))),
                 ..Default::default()
@@ -490,7 +490,7 @@ fn the_classic_layout_draws_every_page_and_the_player_bar(cx: &mut TestAppContex
             app.update_in(cx, |app, _, cx| ready(app, src.clone(), page, cx));
             cx.run_until_parked();
             cx.simulate_mouse_move(point(px(400.), px(300.)), None, Default::default());
-            cx.simulate_event(gpui::ScrollWheelEvent {
+            cx.simulate_event(gpui::ScrollEvent {
                 position: point(px(400.), px(300.)),
                 delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-300.))),
                 ..Default::default()
