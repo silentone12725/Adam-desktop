@@ -1,4 +1,4 @@
-//! Settings, laid out like the Electron app's (tabs and sections of `electron/src/engine/settings-tabs.js`, rows of
+//! Settings, laid out like the earlier Adam app's (its tabs and sections, and the rows of
 //! its settings panel). A row that does something here is live; every other row is drawn dimmed and does nothing,
 //! so the panel never claims a control works that does not.
 
@@ -13,7 +13,7 @@ use crate::theme::*;
 pub enum Row {
     /// id, label, subtitle, default
     Toggle(&'static str, &'static str, &'static str, bool),
-    /// label, current value (a dropdown or field in the Electron app)
+    /// label, current value (a dropdown or field in the earlier app)
     Value(&'static str, &'static str),
     /// label, value: something real shown as text (not a control)
     Info(&'static str, &'static str),

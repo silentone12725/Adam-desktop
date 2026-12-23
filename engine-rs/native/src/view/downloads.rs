@@ -1,5 +1,4 @@
-//! The Downloads button, its queue panel and the Downloads rows of Settings. The panel is the Electron app's
-//! (`downloads-panel.js`): a fixed-height blurred card of rows with cover, title, artist, a status pill, a progress bar
+//! The Downloads button, its queue panel and the Downloads rows of Settings. The panel is the earlier Adam app's: a fixed-height blurred card of rows with cover, title, artist, a status pill, a progress bar
 //! and per-row Cancel / Retry / Open folder, with "Clear done" in the header. The rules live in `crate::downloads`.
 
 use super::figma::white;

@@ -2,8 +2,8 @@
 //! the playlist and animated-artwork extras. The engine (`adam-export`) does the real work (fetch, decrypt, tag, move);
 //! this module is what the Downloads panel and the Downloads settings stand on, with no UI in it so every rule is tested.
 //!
-//! The choices live in the same preference names as the Electron app (`dl-quality`, `dl-filename-track`, ...), and the
-//! request a download sends is the one `electron/src/engine/downloads-menu.js` builds.
+//! The choices live in the same preference names as the earlier Adam app (`dl-quality`, `dl-filename-track`, ...), and the
+//! request a download sends is the same one.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
-/// Track filename templates the Settings row steps through: template, label (the Electron app's presets).
+/// Track filename templates the Settings row steps through: template, label (the earlier app's presets).
 pub const TRACK_PRESETS: [(&str, &str); 3] = [
     ("{track_number:02d} - {title}", "Track# - Title"),
     ("{title}", "Title only"),
@@ -48,7 +48,7 @@ pub const MAX_AUTO_RETRIES: u32 = 3;
 
 // ───────────────────────────── settings ─────────────────────────────
 
-/// Everything the Downloads settings decide, read from the saved preferences with the Electron app's defaults.
+/// Everything the Downloads settings decide, read from the saved preferences with the earlier app's defaults.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub quality: String,
@@ -185,7 +185,7 @@ impl Phase {
         }
     }
 
-    /// The pill's text, as the Electron panel words it.
+    /// The pill's text, as the earlier panel worded it.
     pub fn label(self) -> &'static str {
         match self {
             Phase::Queued => "Queued",
@@ -251,7 +251,7 @@ pub fn parse_jobs(text: &str) -> Vec<Job> {
     jobs
 }
 
-/// Bytes the way the Electron panel writes them.
+/// Bytes the way the earlier panel wrote them.
 pub fn fmt_bytes(n: i64) -> String {
     match n {
         n if n <= 0 => String::new(),
@@ -408,7 +408,7 @@ pub fn ffmpeg_status(f: &Value) -> (bool, String) {
 
 // ───────────────────────────── retry ─────────────────────────────
 
-/// The panel's automatic retry rules (the Electron panel's): a failed job is retried once, after the chosen delay; a retry
+/// The panel's automatic retry rules (the earlier panel's): a failed job is retried once, after the chosen delay; a retry
 /// is a new job, so the failed one is remembered and not retried again; one song gets at most [`MAX_AUTO_RETRIES`] tries
 /// in a row, so a download that cannot work (not available, no rights) stops instead of looping.
 #[derive(Default)]
@@ -816,7 +816,7 @@ mod tests {
     }
 
     #[test]
-    fn settings_default_to_the_electron_choices() {
+    fn settings_default_to_the_earlier_choices() {
         let s = Settings::load();
         assert_eq!(s.quality, "lossless");
         assert_eq!(s.track_tpl, "{track_number:02d} - {title}");
@@ -914,7 +914,7 @@ mod tests {
     }
 
     #[test]
-    fn phases_read_like_the_electron_panel() {
+    fn phases_read_like_the_earlier_panel() {
         assert_eq!(Phase::parse("tagging").label(), "Tagging…");
         assert_eq!(Phase::parse("moving").label(), "Saving…");
         assert_eq!(Phase::parse("???"), Phase::Queued);

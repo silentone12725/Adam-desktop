@@ -1,6 +1,6 @@
 //! The playback side. The engine runs inside this process (`adam-server`, the Rust engine): ALAC and AAC are decoded by
-//! the Rust players and written to the sound card through ALSA, with no Go engine and no libvlc. This module drives it
-//! through the engine's own request pipeline (`ApiServer::call`), the same routes and bodies Electron uses over the loopback.
+//! the Rust players and written to the sound card through ALSA, with no libvlc. This module drives it
+//! through the engine's own request pipeline (`ApiServer::call`), the same routes and bodies the loopback API takes.
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
 /// The port of the engine's loopback listener (the session lock and the page guard want one); `ADAM_NATIVE_PORT`
-/// changes it. It is not 20025, which Electron's engine keeps.
+/// changes it. It is not 20025, the loopback API's usual port.
 const DEFAULT_PORT: u16 = 20027;
 
 static SERVER: OnceLock<std::result::Result<Arc<ApiServer>, String>> = OnceLock::new();
@@ -99,7 +99,7 @@ pub(crate) mod fake {
 }
 
 /// The directory that holds `libdrm_client.so` (and the `hybris-linker` next to it): `$ADAM_DRM_DIR`, the binary's own
-/// directory, then a checkout's `electron/dist/resources` and `drm`.
+/// directory, then a checkout's `drm`.
 fn drm_dir() -> Option<PathBuf> {
     let lib = if cfg!(windows) { "libdrm_client.dll" } else { "libdrm_client.so" };
     let mut dirs = vec![std::env::var_os("ADAM_DRM_DIR").map(PathBuf::from)];
@@ -107,7 +107,6 @@ fn drm_dir() -> Option<PathBuf> {
     for s in starts.into_iter().flatten() {
         dirs.push(s.parent().map(PathBuf::from));
         for a in s.ancestors() {
-            dirs.push(Some(a.join("electron/dist/resources")));
             dirs.push(Some(a.join("drm")));
         }
     }

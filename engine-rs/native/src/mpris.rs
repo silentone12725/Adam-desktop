@@ -639,7 +639,7 @@ mod bus {
         };
         match build("org.mpris.MediaPlayer2.adam".into()).await {
             Ok(c) => Ok(c),
-            // Another Adam (the Electron one) owns the plain name: MPRIS asks for an instance suffix then.
+            // Another Adam owns the plain name: MPRIS asks for an instance suffix then.
             Err(_) => build(format!("org.mpris.MediaPlayer2.adam.instance{}", std::process::id())).await,
         }
     }

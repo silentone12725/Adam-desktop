@@ -1,5 +1,4 @@
-//! The Apple Account sign-in, the flow of the Electron app's account sheet (`electron/src/engine/account-sheet.js` and
-//! `verification-code.js`): the form, the six-digit verification code (with Resend and the text-message route),
+//! The Apple Account sign-in, the flow of the earlier Adam app's account sheet: the form, the six-digit verification code (with Resend and the text-message route),
 //! Apple's own dialogs (recovery options, "check your account information"), a wrong code, and a sign-in that ends
 //! while a code is still being asked for. The engine does the signing in; this follows its status.
 
@@ -81,7 +80,7 @@ impl SignIn {
     }
 }
 
-/// What the sheet does with an engine status (`promptAction` in the Electron sheet).
+/// What the sheet does with an engine status (`promptAction` in the earlier sheet).
 #[derive(Debug, PartialEq)]
 pub enum Action {
     None,

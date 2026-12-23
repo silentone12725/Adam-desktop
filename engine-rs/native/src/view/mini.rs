@@ -1,5 +1,5 @@
 //! The mini player: a small always-on-top window with the cover, title, artist, progress, transport and volume, laid out like
-//! `electron/miniplayer.html` (360 x 150, a glass card, the cover on the left, controls under the scrubber). It mirrors the
+//! the earlier Adam app's (360 x 150, a glass card, the cover on the left, controls under the scrubber). It mirrors the
 //! main window's player through a [`MiniState`] the app pushes whenever it changes, and sends its buttons back to the app.
 //! With "Mini player album art theming" the card is tinted with the cover's colour.
 

@@ -1,8 +1,8 @@
 //! What the player tells the outside world: Discord Rich Presence (framed JSON over the `discord-ipc-N` socket) and
-//! scrobbles to Last.fm (signed requests) and ListenBrainz (a user token), as the Electron app does. Nothing here
+//! scrobbles to Last.fm (signed requests) and ListenBrainz (a user token), as the earlier Adam app did. Nothing here
 //! runs under test.
 //!
-//! The Last.fm application key and secret are the ones the Electron app embeds: a desktop client embeds both, and each
+//! The Last.fm application key and secret are the ones the earlier Adam app embeds: a desktop client embeds both, and each
 //! listener authorises separately, so the secret grants no access to anyone's account.
 
 use std::io::{Read, Write};

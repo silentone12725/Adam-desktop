@@ -1,5 +1,5 @@
-//! Links the app is asked to open: its own `adam://` scheme and every Apple Music URL form (`electron/deeplink.mjs` is the
-//! model, so a link does the same thing in both apps), and registering the schemes with the operating system.
+//! Links the app is asked to open: its own `adam://` scheme and every Apple Music URL form (a link does the same thing
+//! as in the earlier Adam app), and registering the schemes with the operating system.
 //!
 //! [`resolve`] turns a link into what the window does with it; [`register`] makes the OS hand those links to this binary.
 

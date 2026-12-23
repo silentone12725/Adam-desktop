@@ -3045,7 +3045,7 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
 }
 
 impl App {
-    /// The Apple Account sheet over a dimmed window (the Electron account sheet's flow and layout).
+    /// The Apple Account sheet over a dimmed window (the earlier account sheet's flow and layout).
     fn signin_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         use super::signin::CODE_LENGTH;
         let s = self.signin.as_ref()?;

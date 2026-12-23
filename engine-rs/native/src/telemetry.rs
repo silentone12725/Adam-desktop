@@ -1,13 +1,13 @@
-//! Opt-in usage telemetry: one small anonymous ping per device per day, only after the user turned it on. A port of
-//! `electron/telemetry.mjs`, so the Cloudflare collector (`telemetry-worker/`) counts both apps with the same payload.
+//! Opt-in usage telemetry: one small anonymous ping per device per day, only after the user turned it on. The payload
+//! matches the earlier Adam app's, so the Cloudflare collector (`telemetry-worker/`) counts both apps together.
 //!
-//! What keeps it reviewable: every field is picked by name and checked by shape (the same allowlist as the Electron client);
+//! What keeps it reviewable: every field is picked by name and checked by shape (the same allowlist as the earlier Adam app);
 //! nothing is copied through. No account, library, listening history, file path, IP address or raw machine id is part of a
 //! ping. The ids are one-way: `HMAC-SHA256(salt, "device:m:" + machine id)`, so a reinstall counts as the same device.
 //! The pure parts (ids, proof of work, the payload, the schedule) are tested here; the I/O is the machine id, the OS facts
 //! and the HTTP request, which goes through [`Transport`].
 //!
-//! Two levels, as in the Electron app: **minimal** (the OS and hardware, no user id, language, install type or speed probe)
+//! Two levels, as in the earlier Adam app: **minimal** (the OS and hardware, no user id, language, install type or speed probe)
 //! and **standard** ("Full" in the screens: minimal plus the per-OS-user id, install kind, interface language and a
 //! download-speed range measured weekly with `/v1/probe`). The Settings switch turns telemetry on at minimal; a second switch
 //! raises it to standard. The level is stored (`telemetry_level`).
@@ -23,7 +23,7 @@ pub const PING_INTERVAL_SECS: i64 = 24 * 60 * 60;
 const ID_SALT: &str = "adam-telemetry-v1";
 const POW_MIN_BITS: u32 = 8;
 const POW_MAX_BITS: u32 = 24;
-/// The collector, as the Electron app has it. Debug builds send nothing unless `ADAM_TELEMETRY_URL` names a collector.
+/// The collector, the same as the earlier Adam app. Debug builds send nothing unless `ADAM_TELEMETRY_URL` names a collector.
 const DEFAULT_URL: &str = "https://adam-telemetry.technicalguy0725.workers.dev";
 
 // ---- Randomness and identity -------------------------------------------------------------------------------------------
@@ -708,8 +708,8 @@ mod tests {
     }
 
     #[test]
-    fn the_device_id_matches_the_electron_client() {
-        // HMAC-SHA256(key "adam-telemetry-v1", "device:m:<id>"), as electron/telemetry.mjs computes it.
+    fn the_device_id_matches_the_earlier_app() {
+        // HMAC-SHA256(key "adam-telemetry-v1", "device:m:<id>").
         let id = derive_ids(Some("0123456789abcdef0123456789abcdef"), "u", "").device_id;
         assert_eq!(id, hmac_hex("device:m:0123456789abcdef0123456789abcdef"));
         assert_eq!(id.len(), 64);
