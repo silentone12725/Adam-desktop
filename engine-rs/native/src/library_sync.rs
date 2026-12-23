@@ -28,6 +28,30 @@ pub fn payload(songs: Vec<Value>, albums: Vec<Value>, playlists: Vec<Value>) -> 
     json!({ "songs": songs, "albums": albums, "playlists": playlists })
 }
 
+/// Each playlist's songs in order, as the Electron app hands them over. One that cannot be read (Apple answers "not
+/// found" for an empty one) is left out; the engine asks for it when it is needed.
+fn playlist_tracks(playlists: &[Value], get: &dyn Fn(&str) -> Result<Value>) -> serde_json::Map<String, Value> {
+    playlists
+        .iter()
+        .filter_map(|p| p["id"].as_str())
+        .filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')))
+        .filter_map(|id| {
+            let tracks = all(&format!("/v1/me/library/playlists/{id}/tracks?limit=100"), get).ok()?;
+            Some((id.to_owned(), Value::Array(tracks)))
+        })
+        .collect()
+}
+
+/// The library's revision token; empty when Apple names none.
+fn revision(get: &dyn Fn(&str) -> Result<Value>) -> String {
+    let Ok(v) = get("/v1/me/library") else { return String::new() };
+    [&v["data"][0]["attributes"]["revision"], &v["revision"], &v["data"][0]["id"]]
+        .iter()
+        .find_map(|r| r.as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// Reads the whole library and gives it to the engine. Returns the counts.
 pub fn sync_with(get: &dyn Fn(&str) -> Result<Value>) -> Result<(usize, usize, usize)> {
     let songs = all("/v1/me/library/songs?limit=100&include=albums,catalog", get)?;
@@ -37,7 +61,11 @@ pub fn sync_with(get: &dyn Fn(&str) -> Result<Value>) -> Result<(usize, usize, u
     // An empty answer must not replace a cached library (the engine refuses it too).
     anyhow::ensure!(counts.0 + counts.1 + counts.2 > 0, "Apple returned an empty library");
     let (dev, user) = crate::load::tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
-    crate::engine::library_ingest(&dev, &user, &payload(songs, albums, playlists))?;
+    let tracks = playlist_tracks(&playlists, get);
+    let mut body = payload(songs, albums, playlists);
+    body["playlistTracks"] = Value::Object(tracks);
+    body["revision"] = Value::String(revision(get));
+    crate::engine::library_ingest(&dev, &user, &body)?;
     Ok(counts)
 }
 
@@ -54,6 +82,21 @@ pub fn due(status: Option<&crate::engine::LibraryStatus>) -> bool {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn playlists_are_handed_over_with_their_songs_and_the_revision() {
+        let get = |p: &str| -> Result<Value> {
+            Ok(match p {
+                "/v1/me/library/playlists/p.1/tracks?limit=100" => json!({ "data": [{"id": "i.1"}] }),
+                "/v1/me/library" => json!({ "data": [{ "attributes": { "revision": "r7" } }] }),
+                _ => anyhow::bail!("not found"),
+            })
+        };
+        let lists = [json!({"id": "p.1"}), json!({"id": "p.empty"}), json!({"id": "../x"})];
+        let tracks = playlist_tracks(&lists, &get);
+        assert_eq!(tracks.keys().collect::<Vec<_>>(), ["p.1"]);
+        assert_eq!(revision(&get), "r7");
+    }
 
     #[test]
     fn every_page_is_read_by_following_next() {

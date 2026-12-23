@@ -1158,6 +1158,19 @@ impl App {
         cx.notify();
     }
 
+    /// While the app stays open: once an hour, sync again if the last one has grown old (the engine says after a day).
+    pub(super) fn sync_library_hourly(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_secs(3600)).await;
+                if this.update(cx, |app, cx| app.start_library_sync(false, cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_settings(&mut self, cx: &mut Context<Self>) {
         self.refresh_audio(cx);
         self.refresh_eq(cx);

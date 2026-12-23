@@ -1222,7 +1222,8 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             }
             let mut col = div().flex().flex_col();
             for (n, i) in s.items.iter().take(25).enumerate() {
-                col = col.child(song_row(loaded, n, i));
+                let row = song_row(loaded, n, i).debug_selector(move || format!("list-row-{n}")).hover(|s| s.bg(tok(FILL_ROW)));
+                col = col.child(play_on(menu_on(row, i, cx), i, index * 1000 + n, cx));
             }
             block.child(col)
         }
@@ -1390,6 +1391,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                 grid = grid.child(match opens(i) {
                     Some(target) => t
                         .id(("gtile", index * 1000 + n))
+                        .debug_selector(move || format!("tile-{index}-{n}"))
                         .cursor_pointer()
                         .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
                         .into_any_element(),
@@ -1450,6 +1452,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                 row = row.child(match opens(i) {
                     Some(target) => t
                         .id(("tile", index * 1000 + n))
+                        .debug_selector(move || format!("tile-{index}-{n}"))
                         .cursor_pointer()
                         .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
                         .into_any_element(),
@@ -2100,6 +2103,21 @@ impl App {
                     .border_t_1()
                     .border_color(if on || j == 0 { rgba(0) } else { white(0.1) })
                     .child(cover)
+                    .on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener({
+                            let item = item.clone();
+                            // The list would cover the menu: it goes.
+                            move |app, e: &gpui::MouseDownEvent, _, cx| {
+                                app.drop_hints();
+                                app.menu = Some((e.position, item.clone()));
+                                app.menu_bar = false;
+                                app.menu_sub = false;
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -3047,6 +3065,7 @@ impl App {
         } else {
             root
         };
+        self.menu_rating(cx);
         let root = match self.menu_layer(cx) {
             // Over the full view, which is itself lifted above the page.
             Some(m) if full => root.child(gpui::deferred(m).with_priority(5)),
@@ -3341,12 +3360,11 @@ impl App {
             rules.set(rules.get() + 1);
             div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12))
         };
-        let library = item.id.starts_with("l.")
-            || item.id.starts_with("i.")
-            || item.id.starts_with("p.")
-            || item.kind.starts_with("library")
-            || matches!(self.source, Source::Library(_) | Source::LibraryHome);
-        if !self.menu_bar {
+        // An artist or a station has no songs to queue or download; a station can still be played.
+        let playable = ["song", "album", "playlist", "music-video"].iter().any(|k| item.kind.contains(k))
+            || item.kind == "uploaded-videos";
+        let play = !self.menu_bar && (playable || item.kind == "stations");
+        if play {
             let it = item.clone();
             list = list.child(
                 row("Play", Some("play"), 20)
@@ -3357,25 +3375,35 @@ impl App {
                     })),
             );
         }
-        if !self.menu_bar {
+        if play {
             list = list.child(rule());
         }
-        // Entries that need the player or the library API close the menu for now.
-        let idle = |label: &'static str, glyph: Option<&'static str>, n: usize, cx: &mut Context<Self>| {
-            row(label, glyph, n)
-                .on_hover(cx.listener(|app, on: &bool, _, cx| {
-                    if *on && app.menu_sub {
-                        app.menu_sub = false;
-                        cx.notify();
-                    }
-                }))
-                .on_click(cx.listener(|app, _, _, cx| {
-                    app.menu = None;
+        // An entry other than "Add to Playlist" shuts its submenu.
+        let plain = |label: &'static str, glyph: Option<&'static str>, n: usize, cx: &mut Context<Self>| {
+            row(label, glyph, n).on_hover(cx.listener(|app, on: &bool, _, cx| {
+                if *on && app.menu_sub {
+                    app.menu_sub = false;
                     cx.notify();
-                }))
+                }
+            }))
         };
-        if library {
-            list = list.child(idle("Delete from Library", Some("trash"), 11, cx));
+        if super::library_actions::delete_target(&item).is_some() {
+            // Asked twice: it cannot be taken back.
+            let armed = self.delete_armed == Some(at);
+            let it = item.clone();
+            list = list.child(
+                plain(if armed { "Click again to delete" } else { "Delete from Library" }, Some("trash"), 11, cx)
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if armed {
+                            app.menu = None;
+                            app.delete_armed = None;
+                            app.delete_from_library(&it, cx);
+                        } else {
+                            app.delete_armed = Some(at);
+                        }
+                        cx.notify();
+                    })),
+            );
             list = list.child(rule());
         }
         let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
@@ -3412,7 +3440,8 @@ impl App {
             }
             list = list.child(add).child(rule());
         }
-        for (label, glyph, n, next) in [("Play Next", "nextq", 13, true), ("Play Last", "lastq", 14, false)] {
+        let queue_rows = [("Play Next", "nextq", 13, true), ("Play Last", "lastq", 14, false)];
+        for (label, glyph, n, next) in queue_rows.into_iter().filter(|_| playable) {
             let it = item.clone();
             list = list.child(
                 row(label, Some(glyph), n)
@@ -3445,8 +3474,29 @@ impl App {
             );
         }
         list = list.child(rule());
-        list = list.child(idle("Favourite", Some("favourite"), 15, cx));
-        list = list.child(idle("Suggest Less", Some("thumbdown"), 16, cx));
+        if let Some((_, id)) = super::library_actions::rating_target(&item) {
+            use super::library_actions::Mark;
+            // As on the web: a favourite is not offered Suggest Less, nor the other way round.
+            let loved = self.is_loved(&item);
+            let less = self.disliked.contains(&id);
+            let entries = [
+                (!less).then(|| {
+                    let (label, mark) = if loved { ("Unfavourite", Mark::Unfavourite) } else { ("Favourite", Mark::Favourite) };
+                    (label, "favourite", 15, mark)
+                }),
+                (!loved).then(|| {
+                    let (label, mark) = if less { ("Undo Suggest Less", Mark::UndoLess) } else { ("Suggest Less", Mark::Less) };
+                    (label, "thumbdown", 16, mark)
+                }),
+            ];
+            for (label, glyph, n, mark) in entries.into_iter().flatten() {
+                let it = item.clone();
+                list = list.child(plain(label, Some(glyph), n, cx).on_click(cx.listener(move |app, _, _, cx| {
+                    app.menu = None;
+                    app.mark(&it, mark, cx);
+                })));
+            }
+        }
         list = list.child(rule());
         let link = item.url.clone().or_else(|| {
             let id = item
@@ -3467,12 +3517,14 @@ impl App {
                 })),
             );
         }
-        let dl_item = item.clone();
-        list = list.child(row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
-            app.menu = None;
-            app.download_item(&dl_item, cx);
-            cx.notify();
-        })));
+        if playable {
+            let dl_item = item.clone();
+            list = list.child(row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
+                app.menu = None;
+                app.download_item(&dl_item, cx);
+                cx.notify();
+            })));
+        }
         // Now the height is known: keep the whole menu inside the window.
         let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
         let room = (self.view_h - BAR_RESERVE - h).max(8.);
@@ -4567,7 +4619,9 @@ impl PipeTr for &str {
 
 /// One row of the mixed "Top Results" list: cover, name, "Kind · detail", opens what it is.
 fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> Stateful<Div> {
-    let kind = match item.kind.as_str() {
+    // Library results are the same kinds under "library-".
+    let plain = item.kind.trim_start_matches("library-");
+    let kind = match plain {
         "songs" => "Song",
         "albums" => "Album",
         "artists" => "Artist",
@@ -4582,10 +4636,10 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
         .map(|p| crate::i18n::tr(p))
         .collect::<Vec<_>>()
         .join(" \u{b7} ");
-    let round = item.kind == "artists";
+    let round = plain == "artists";
     let target = opens(item);
-    let play = (item.kind == "songs").then(|| item.clone());
-    div()
+    let play = (plain == "songs").then(|| item.clone());
+    let row = div()
         .id(("topres", n))
         .flex()
         .items_center()
@@ -4605,13 +4659,15 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
                 .child(div().text_size(px(14.)).text_color(ink(1.)).truncate().child(item.name.clone()))
                 .child(div().text_size(px(12.)).text_color(white(0.55)).truncate().child(sub)),
         )
+        .debug_selector(move || format!("top-row-{n}"))
         .on_click(cx.listener(move |app, _, _, cx| {
             if let Some(i) = &play {
                 app.play_item(i, cx);
             } else if let Some(t) = target.clone() {
                 app.open(t, cx);
             }
-        }))
+        }));
+    menu_on(row, item, cx)
 }
 
 /// The phone app's layout: a tab per kind of result (Top Results, Artists, Albums, Songs, ...), one list at a time.

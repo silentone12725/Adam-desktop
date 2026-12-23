@@ -160,7 +160,7 @@ fn a_station_asks_for_more_songs_when_it_runs_low(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_favourite_is_undone_when_apple_refuses(cx: &mut TestAppContext) {
-    let net = nettest::start(true, |m, p| if m == "PUT" { (500, b"no".to_vec()) } else { server(p) });
+    let net = nettest::start(true, |m, p| if m == "POST" && p.contains("favorites") { (500, b"no".to_vec()) } else { server(p) });
     let (app, cx) = open(cx);
     app.update_in(cx, |a, _, cx| a.toggle_love("i.1".into(), true, cx));
     app.read_with(cx, |a, _| assert_eq!(a.loved.get("i.1"), Some(&true)), );
@@ -360,7 +360,7 @@ fn every_kind_of_tile_knows_where_it_opens() {
         ("music-videos", "V", "abc", true),
         ("library-albums", "A", "l.1", true),
         ("artists", "Ar", "9", true),
-        ("library-artists", "Ar", "l.9", false),
+        ("library-artists", "Ar", "r.9", true),
         ("songs", "S", "5", false),
         ("stations", "St", "ra.1", true),
         ("curators", "Cu Station", "3", true),
@@ -445,4 +445,128 @@ fn every_card_of_the_fixture_pages_opens_something() {
         }
     }
     assert!(dead.is_empty(), "cards that open nothing: {dead:?}");
+}
+
+/// Both searches, in both layouts: every result answers a left click, and a right click opens a menu that fits its kind.
+#[gpui::test]
+fn every_search_result_opens_and_has_a_menu(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let res = |kind: &str, id: &str| {
+        format!(r#"{{"id":"{id}","type":"{kind}","attributes":{{"name":"N {id}","artistName":"Ann","durationInMillis":1000,"playParams":{{"id":"{id}","catalogId":"{id}"}}}}}}"#)
+    };
+    let body = move |prefix: &str| {
+        let group = |ty: &str, id: &str| format!(r#""{prefix}{ty}":{{"data":[{}]}}"#, res(&format!("{prefix}{ty}"), id));
+        let top = if prefix.is_empty() {
+            format!(r#""topResults":{{"data":[{},{}]}},"#, res("artists", "9"), res("songs", "8"))
+        } else {
+            String::new()
+        };
+        format!(
+            r#"{{"results":{{{top}{},{},{},{},{}}}}}"#,
+            group("songs", "1"), group("artists", "2"), group("albums", "3"), group("playlists", "4"), group("music-videos", "5")
+        )
+    };
+    let _net = nettest::start(true, move |_, p| {
+        if p.contains("/library/search") {
+            json(&body("library-"))
+        } else if p.contains("/search") {
+            json(&body(""))
+        } else {
+            json(r#"{"data":[]}"#)
+        }
+    });
+    let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(3000.)));
+    for (source, tabbed) in [
+        (Source::Search("a".into()), false),
+        (Source::Search("a".into()), true),
+        (Source::LibrarySearch("a".into()), false),
+    ] {
+        crate::prefs::set("search_tabs", serde_json::Value::Bool(tabbed));
+        app.update_in(cx, |a, _, cx| a.open(source.clone(), cx));
+        cx.run_until_parked();
+        let sections = app.read_with(cx, |a, _| match &a.state {
+            State::Ready(l) => l.page.sections.iter().map(|s| (s.id.clone(), s.items.len())).collect::<Vec<_>>(),
+            _ => panic!("the search loaded"),
+        });
+        assert!(sections.len() >= 5, "{source:?} {sections:?}");
+        for (tab, (id, count)) in sections.iter().enumerate() {
+            if tabbed {
+                app.update_in(cx, |a, _, cx| {
+                    a.search_tab = tab;
+                    cx.notify();
+                });
+                cx.run_until_parked();
+            }
+            for n in 0..*count {
+                let sel = if id == "topResults" {
+                    format!("top-row-{n}")
+                } else if id.ends_with("-songs") || id == "songs" {
+                    format!("list-row-{n}")
+                } else {
+                    // In a tab the shelf is drawn as the section chosen.
+                    format!("tile-{}-{n}", tab)
+                };
+                let sel: &'static str = Box::leak(sel.into_boxed_str());
+                let at = cx.debug_bounds(sel).unwrap_or_else(|| panic!("{source:?} {id} {sel} is drawn")).center();
+                cx.simulate_mouse_down(at, gpui::MouseButton::Right, Default::default());
+                cx.run_until_parked();
+                let kind = app.read_with(cx, |a, _| a.menu.as_ref().map(|m| m.1.kind.clone()));
+                let kind = kind.unwrap_or_else(|| panic!("{source:?} {id} {sel} has a menu"));
+                let artist = kind.ends_with("artists");
+                for row in ["menu-play", "menu-row-13", "menu-row-14", "menu-row-17"] {
+                    assert_eq!(cx.debug_bounds(row).is_some(), !artist, "{source:?} {kind} {row}");
+                }
+                app.update_in(cx, |a, _, cx| {
+                    a.menu = None;
+                    cx.notify();
+                });
+                cx.run_until_parked();
+            }
+            // The first result of the group does something when clicked.
+            let sel = if id == "topResults" {
+                "top-row-0".to_owned()
+            } else if id.ends_with("songs") {
+                "list-row-0".to_owned()
+            } else {
+                format!("tile-{tab}-0")
+            };
+            let sel: &'static str = Box::leak(sel.into_boxed_str());
+            let at = cx.debug_bounds(sel).unwrap().center();
+            app.update_in(cx, |a, _, _| (a.now = None, a.mv = None));
+            cx.simulate_click(at, Default::default());
+            cx.run_until_parked();
+            app.read_with(cx, |a, _| {
+                assert!(a.source != source || a.now.is_some() || a.mv.is_some(), "{source:?} {id} opens or plays");
+            });
+            app.update_in(cx, |a, _, cx| {
+                a.play_gen += 1;
+                a.open(source.clone(), cx);
+            });
+            cx.run_until_parked();
+        }
+    }
+    crate::prefs::set("search_tabs", serde_json::Value::Bool(false));
+}
+
+#[test]
+fn a_library_artist_opens_their_own_page() {
+    let _l = crate::prefs::test_lock();
+    let net = nettest::start(true, |_, p| {
+        if p.contains("/library/artists/r.linked") {
+            json(r#"{"data":[{"id":"r.linked","relationships":{"catalog":{"data":[{"id":"42"}]}}}]}"#)
+        } else if p.contains("/library/artists/r.bare") {
+            json(r#"{"data":[{"id":"r.bare","attributes":{"name":"Ann"}}]}"#)
+        } else if p.contains("/search") {
+            json(r#"{"results":{"artists":{"data":[{"id":"43"}]}}}"#)
+        } else {
+            json(r#"{"data":[{"id":"42","type":"artists","attributes":{"name":"Ann"}}]}"#)
+        }
+    });
+    for (id, catalog) in [("r.linked", "/artists/42"), ("r.bare", "/artists/43")] {
+        let page = crate::load::load(&Source::Artist(id.into()), 0).unwrap();
+        assert_eq!(page.page.kind, "artist", "{id}");
+        assert!(net.seen.lock().unwrap().iter().any(|r| format!("{r:?}").contains(catalog)), "{id} asks for {catalog}");
+    }
 }
