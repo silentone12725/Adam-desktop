@@ -22,6 +22,23 @@ const LASTFM_KEY: &str = "de5f164dcf024dc00e0aab05ba464d17";
 const LASTFM_SECRET: &str = "c03db782a5d29db42da06edcbf76d89a";
 const LB_ROOT: &str = "https://api.listenbrainz.org";
 
+/// Where Last.fm and ListenBrainz are asked (a test points both at its local server).
+fn lastfm_root() -> String {
+    #[cfg(test)]
+    if let Some(b) = crate::load::TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return format!("{b}/2.0/");
+    }
+    LASTFM_ROOT.to_owned()
+}
+
+fn lb_root() -> String {
+    #[cfg(test)]
+    if let Some(b) = crate::load::TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return format!("{b}/lb");
+    }
+    LB_ROOT.to_owned()
+}
+
 /// The song being played, as the services want it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Track {
@@ -388,9 +405,9 @@ fn lastfm_call(mut params: Vec<(&str, String)>, post: bool) -> Option<Value> {
         for (k, v) in &params {
             c.arg("--data-urlencode").arg(format!("{k}={v}"));
         }
-        c.arg(LASTFM_ROOT);
+        c.arg(lastfm_root());
     } else {
-        c.arg("-G").arg(LASTFM_ROOT);
+        c.arg("-G").arg(lastfm_root());
         for (k, v) in &params {
             c.arg("--data-urlencode").arg(format!("{k}={v}"));
         }
@@ -414,6 +431,10 @@ pub fn lastfm_begin() -> Result<(), String> {
         .to_owned();
     let url = format!("https://www.last.fm/api/auth/?api_key={LASTFM_KEY}&token={token}");
     *PENDING_TOKEN.lock().map_err(|e| e.to_string())? = Some(token);
+    // (A test does not open a browser.)
+    if cfg!(test) {
+        return Ok(());
+    }
     std::process::Command::new("xdg-open")
         .arg(url)
         .stdin(std::process::Stdio::null())
@@ -485,7 +506,7 @@ fn lb_post(token: &str, body: &Value) {
         .arg(format!("Authorization: Token {token}"))
         .arg("--data")
         .arg(body.to_string())
-        .arg(format!("{LB_ROOT}/1/submit-listens"))
+        .arg(format!("{}/1/submit-listens", lb_root()))
         .stderr(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .status();
@@ -508,7 +529,7 @@ pub fn lb_connect(token: &str) -> Result<String, String> {
     let out = std::process::Command::new("curl")
         .args(["-s", "-m", "15", "-H"])
         .arg(format!("Authorization: Token {token}"))
-        .arg(format!("{LB_ROOT}/1/validate-token"))
+        .arg(format!("{}/1/validate-token", lb_root()))
         .stderr(std::process::Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;
@@ -534,7 +555,10 @@ pub fn lb_user() -> Option<String> {
 // ── What the player reports ─────────────────────────────────────────────────────────────────────────────────────
 
 fn background(f: impl FnOnce() + Send + 'static) {
-    if !cfg!(test) {
+    // A test runs the work at once, so it can look at what was sent.
+    if cfg!(test) {
+        f();
+    } else {
         std::thread::spawn(f);
     }
 }
@@ -755,5 +779,99 @@ mod discord_wire {
         let (_, clear) = read_frame(&mut conn);
         assert!(clear["args"]["activity"].is_null());
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+    use crate::load::nettest::{json, start};
+
+    fn track() -> Track {
+        Track { name: "Song".into(), artist: "Ann".into(), album: "Alb".into(), duration_s: 200, art_url: None, url: None }
+    }
+
+    #[test]
+    fn lastfm_connects_in_two_steps_and_forgets() {
+        let _l = crate::prefs::test_lock();
+        let n = start(false, |_, p| {
+            if p.contains("auth.getToken") {
+                json(r#"{"token":"tok123456789012345"}"#)
+            } else if p.contains("auth.getSession") {
+                json(r#"{"session":{"key":"sk-1","name":"daksh"}}"#)
+            } else {
+                json(r#"{}"#)
+            }
+        });
+        assert!(!lastfm_pending() && lastfm_finish().is_err(), "finishing needs a start");
+        lastfm_begin().unwrap();
+        assert!(lastfm_pending());
+        assert_eq!(lastfm_finish().unwrap(), "daksh");
+        assert!(!lastfm_pending());
+        assert_eq!(lastfm_user().as_deref(), Some("daksh"));
+        // Played songs are reported to it.
+        now_playing(&track());
+        scrobble(&track(), 1_700_000_000);
+        let seen = n.seen.lock().unwrap().clone();
+        assert!(seen.iter().filter(|(m, _)| m == "POST").count() >= 2, "{seen:?}");
+        lastfm_disconnect();
+        assert!(lastfm_user().is_none());
+    }
+
+    #[test]
+    fn lastfm_errors_are_passed_on() {
+        let _l = crate::prefs::test_lock();
+        let _n = start(false, |_, p| {
+            if p.contains("auth.getToken") {
+                json(r#"{"message":"bad key"}"#)
+            } else {
+                (200, b"not json".to_vec())
+            }
+        });
+        assert_eq!(lastfm_begin().unwrap_err(), "bad key");
+        *PENDING_TOKEN.lock().unwrap() = Some("t".into());
+        assert_eq!(lastfm_finish().unwrap_err(), "Last.fm did not answer");
+        *PENDING_TOKEN.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn listenbrainz_checks_the_token_and_gets_listens() {
+        let _l = crate::prefs::test_lock();
+        let n = start(false, |_, p| {
+            if p.contains("validate-token") {
+                json(r#"{"valid":true,"user_name":"daksh"}"#)
+            } else {
+                json("{}")
+            }
+        });
+        assert!(lb_connect("  ").is_err() && lb_connect("a b").is_err() && lb_connect(&"x".repeat(300)).is_err());
+        assert_eq!(lb_connect(" good-token ").unwrap(), "daksh");
+        assert_eq!(lb_user().as_deref(), Some("daksh"));
+        let mut t = track();
+        t.album.clear();
+        now_playing(&t);
+        scrobble(&t, 5);
+        assert!(n.seen.lock().unwrap().iter().filter(|(_, p)| p.contains("submit-listens")).count() >= 2);
+        crate::prefs::set("lb_on", Value::Bool(false));
+        now_playing(&t);
+        crate::prefs::remove("lb_on");
+        lb_disconnect();
+        assert!(lb_user().is_none());
+        drop(n);
+        let _bad = start(false, |_, p| if p.contains("validate") { json(r#"{"valid":false}"#) } else { (200, b"x".to_vec()) });
+        assert!(lb_connect("nope").is_err());
+        let _worse = ();
+    }
+
+    #[test]
+    fn the_track_params_list_what_is_known() {
+        let p = lastfm_track_params(&track(), "m", "sk".into());
+        assert!(p.iter().any(|(k, v)| *k == "album" && v == "Alb") && p.iter().any(|(k, _)| *k == "duration"));
+        let mut t = track();
+        t.album.clear();
+        t.duration_s = 0;
+        let p = lastfm_track_params(&t, "m", "sk".into());
+        assert_eq!(p.len(), 4);
+        assert_eq!(lb_meta(&t), json!({"artist_name": "Ann", "track_name": "Song"}));
     }
 }
