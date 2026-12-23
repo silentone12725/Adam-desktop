@@ -14,8 +14,10 @@ use gpui::{
 };
 
 mod figma;
+mod mini;
 mod mv;
 mod settings;
+pub mod shell;
 mod signin;
 #[cfg(test)]
 mod tests;
@@ -216,6 +218,8 @@ pub struct App {
     /// What the outside services were last told about the playing song.
     social: Option<SocialState>,
     cache_info: Option<crate::engine::CacheInfo>,
+    /// The tray, the mini player and the hidden-window state.
+    desk: shell::Desk,
 }
 
 /// Where the reports to Discord, Last.fm and ListenBrainz stand for the playing song.
@@ -291,6 +295,11 @@ fn song_id(item: &Item) -> Option<String> {
         .or_else(|| item.catalog_id.clone())
         .or_else(|| from_play("id"))
         .filter(|id| id.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// Launch at login is on (an autostart entry exists).
+pub fn login_enabled() -> bool {
+    settings::login_entry().is_file()
 }
 
 fn recent_file() -> std::path::PathBuf {
@@ -460,6 +469,7 @@ impl App {
             engine_lines: Vec::new(),
             social: None,
             cache_info: None,
+            desk: Default::default(),
         }
     }
 
@@ -919,7 +929,12 @@ impl App {
                 div()
                     .flex()
                     .gap(px(6.))
-                    .child(Self::circle_button("mini"))
+                    .child(
+                        Self::circle_button("mini")
+                            .id("mini-player")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|app, _, _, cx| app.toggle_mini(cx))),
+                    )
                     .child(Self::circle_button("download"))
                     .child(Self::circle_button("settings")),
             );

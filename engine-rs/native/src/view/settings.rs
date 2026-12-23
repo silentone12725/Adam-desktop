@@ -27,7 +27,10 @@ use Row::*;
 /// The toggles, values and buttons that work in this app.
 fn wired(row: &Row) -> bool {
     match row {
-        Toggle(id, ..) => matches!(*id, "login" | "reduce_motion" | "hide_radio" | "discord"),
+        Toggle(id, ..) => matches!(
+                *id,
+                "login" | "reduce_motion" | "hide_radio" | "discord" | "minimised" | "tray" | "links" | "telemetry" | "miniart"
+            ),
         Value(label, _) => *label == "Interface scale",
         Info(..) | Live(_) => true,
         Action(label, _) => matches!(*label, "Clear songs" | "Clear pre-warm" | "Reset all settings"),
@@ -263,7 +266,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "links",
                 "Open Apple Music links in Adam",
                 "adam:// and music.apple.com",
-                true,
+                false,
             )],
         )],
     ),
@@ -319,7 +322,10 @@ fn set_login(on: bool) {
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => login_entry().is_file(),
-        "reduce_motion" | "hide_radio" | "discord" | "atmos" => crate::prefs::get_bool(id, default),
+        "reduce_motion" | "hide_radio" | "discord" | "atmos" | "minimised" | "tray" | "links" | "miniart" => {
+            crate::prefs::get_bool(id, default)
+        }
+        "telemetry" => crate::telemetry::enabled(),
         _ => app.toggles.get(id).copied().unwrap_or(default),
     }
 }
@@ -826,6 +832,13 @@ impl App {
                 let now = !crate::prefs::get_bool(id, true);
                 crate::prefs::set(id, serde_json::Value::Bool(now));
             }
+            "minimised" | "tray" | "miniart" => {
+                let default = id != "minimised";
+                let now = !crate::prefs::get_bool(id, default);
+                crate::prefs::set(id, serde_json::Value::Bool(now));
+            }
+            "links" => self.set_apple_links(!crate::prefs::get_bool("links", false), cx),
+            "telemetry" => self.set_telemetry(!crate::telemetry::enabled(), cx),
             "reduce_motion" | "hide_radio" | "atmos" => {
                 let now = !crate::prefs::get_bool(id, false);
                 crate::prefs::set(id, serde_json::Value::Bool(now));

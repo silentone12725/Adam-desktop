@@ -14,6 +14,11 @@ fn file() -> std::path::PathBuf {
     base.join("adam-native").join("prefs.json")
 }
 
+/// The folder the saved choices live in.
+pub fn config_dir() -> std::path::PathBuf {
+    file().parent().map(std::path::Path::to_path_buf).unwrap_or_default()
+}
+
 fn map() -> &'static Mutex<HashMap<String, Value>> {
     static M: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
     M.get_or_init(|| {
