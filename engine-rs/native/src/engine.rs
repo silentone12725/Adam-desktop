@@ -422,7 +422,11 @@ pub struct Clock {
 }
 
 pub fn clock() -> Option<Clock> {
-    let v: Value = serde_json::from_str(&call("GET", "/api/v1/vlc/time", None).ok()?).ok()?;
+    parse_clock(&call("GET", "/api/v1/vlc/time", None).ok()?)
+}
+
+fn parse_clock(body: &str) -> Option<Clock> {
+    let v: Value = serde_json::from_str(body).ok()?;
     let state = v["state"].as_str().unwrap_or("");
     // The player moved on to the track queued behind the last one: seeks name its session from here.
     let mut adopted = false;
@@ -472,7 +476,11 @@ pub struct Auth {
 }
 
 pub fn auth() -> Option<Auth> {
-    let v: Value = serde_json::from_str(&call("GET", "/api/v1/drm/status", None).ok()?).ok()?;
+    parse_auth(&call("GET", "/api/v1/drm/status", None).ok()?)
+}
+
+fn parse_auth(body: &str) -> Option<Auth> {
+    let v: Value = serde_json::from_str(body).ok()?;
     let text = |x: &Value| x.as_str().unwrap_or("").to_owned();
     Some(Auth {
         state: text(&v["state"]["authentication"]),
@@ -700,5 +708,83 @@ mod quality_tests {
         let m = parse_mv_cache(r#"{"enabled":true,"maxBytes":2147483648,"sizeBytes":1048576,"quality":"1080p"}"#).unwrap();
         assert_eq!(m, MvCache { enabled: true, max_bytes: 2 << 30, used: 1 << 20 });
         assert!(parse_mv_cache("nope").is_none());
+    }
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_reads_position_length_and_state() {
+        let c = parse_clock(r#"{"state":"playing","posMs":1500,"lengthMs":200000,"sessionId":"s1"}"#).unwrap();
+        assert_eq!((c.pos_ms, c.len_ms, c.playing, c.ended, c.adopted), (1500, 200_000, true, false, false));
+        for st in ["buffering", "opening"] {
+            assert!(parse_clock(&format!(r#"{{"state":"{st}"}}"#)).unwrap().playing);
+        }
+        for st in ["ended", "stopped"] {
+            let c = parse_clock(&format!(r#"{{"state":"{st}"}}"#)).unwrap();
+            assert!(c.ended && !c.playing);
+        }
+        let c = parse_clock(r#"{"state":"paused"}"#).unwrap();
+        assert!(!c.playing && !c.ended);
+        assert!(parse_clock("garbage").is_none());
+    }
+
+    #[test]
+    fn the_queued_track_is_adopted_when_the_player_reaches_it() {
+        // Tests share these two cells with nothing else that runs in this process.
+        *QUEUED.lock().unwrap() = "next-session".into();
+        let c = parse_clock(r#"{"state":"playing","sessionId":"other"}"#).unwrap();
+        assert!(!c.adopted);
+        let c = parse_clock(r#"{"state":"playing","sessionId":"next-session"}"#).unwrap();
+        assert!(c.adopted);
+        assert_eq!(*SESSION.lock().unwrap(), "next-session", "seeks now name the adopted session");
+        assert!(QUEUED.lock().unwrap().is_empty());
+        SESSION.lock().unwrap().clear();
+    }
+
+    #[test]
+    fn a_sign_in_challenge_and_a_failure_are_read() {
+        let a = parse_auth(
+            r#"{"state":{"authentication":"challenging","fairplay":"starting"},
+                "challenge":{"id":7,"type":"dialog_choice","title":"T","description":"D","metadata":{"buttons":"Retry\n\nCancel"}}}"#,
+        )
+        .unwrap();
+        assert_eq!(a.state, "challenging");
+        assert!(!a.ready);
+        let c = a.challenge.unwrap();
+        assert_eq!((c.id, c.kind.as_str(), c.title.as_str()), (Some(7), "dialog_choice", "T"));
+        assert_eq!(c.buttons, ["Retry", "Cancel"], "empty lines are dropped");
+        let f = parse_auth(r#"{"state":{"authentication":"failed"},"failure":{"message":"bad","url":"https://x"}}"#).unwrap();
+        assert_eq!(f.failure, Some(("bad".into(), Some("https://x".into()))));
+        let f = parse_auth(r#"{"state":{},"failure":{"message":"bad","url":""}}"#).unwrap();
+        assert_eq!(f.failure, Some(("bad".into(), None)));
+    }
+
+    #[test]
+    fn fairplay_ready_or_cbcs_means_the_sign_in_is_complete() {
+        assert!(parse_auth(r#"{"state":{"fairplay":"ready"}}"#).unwrap().ready);
+        assert!(parse_auth(r#"{"capabilities":{"cbcs":true}}"#).unwrap().ready);
+        assert!(!parse_auth(r#"{"state":{"fairplay":"idle"}}"#).unwrap().ready);
+        assert!(parse_auth("x").is_none());
+    }
+
+    /// With no engine behind it (tests never reach one) every request fails the way a stopped engine does.
+    #[test]
+    fn a_missing_engine_answers_with_failures_not_panics() {
+        assert!(call("GET", "/api/v1/x", None).is_err());
+        assert!(!seek(1000));
+        assert!(clock().is_none() && quality().is_none() && auth().is_none());
+        assert!(library_status().is_none() && cache_info().is_none() && mv_cache().is_none());
+        assert!(!clear_cache("prewarm") && !set_cache(100, 7) && !set_mv_cache(Some(true), Some(1)));
+        assert_eq!(status_lines(), vec![("Engine", "not running".to_owned())]);
+        // Controls that return nothing must simply do nothing.
+        pause();
+        resume();
+        stop();
+        set_volume(50);
+        mv_stop();
+        assert!(mv_frame().is_none());
     }
 }

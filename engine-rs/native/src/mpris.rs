@@ -719,6 +719,121 @@ mod bus {
     async fn emit_seeked(emitter: &SignalEmitter<'_>, pos: i64) -> zbus::Result<()> {
         Player::seeked(emitter, pos).await
     }
+
+    /// The interfaces answer the desktop from the published snapshot and turn its calls into [`Cmd`]s. These never touch
+    /// the bus (that would claim a name on the session bus of whoever runs the tests).
+    #[cfg(test)]
+    mod interface_tests {
+        use super::*;
+
+        fn pair(snap: Snapshot) -> (Player, Receiver<Cmd>) {
+            let (tx, rx) = channel();
+            let shared = Arc::new(Mutex::new(Shared { snap, at: Instant::now() }));
+            (Player { tx, shared }, rx)
+        }
+
+        #[test]
+        fn every_call_from_the_desktop_becomes_its_command() {
+            let (mut p, rx) = pair(Snapshot::default());
+            p.next();
+            p.previous();
+            p.pause();
+            p.play_pause();
+            p.stop();
+            p.play();
+            p.seek(-5_000_000);
+            p.set_position(ObjectPath::try_from("/org/adam/track/1").unwrap(), 42);
+            p.set_shuffle(true);
+            p.set_loop_status("Track".into());
+            p.set_volume(3.0);
+            p.set_volume(-1.0);
+            p.open_uri("file:///x.mp3".into());
+            let got: Vec<Cmd> = rx.try_iter().collect();
+            assert_eq!(
+                got,
+                vec![
+                    Cmd::Next,
+                    Cmd::Previous,
+                    Cmd::Pause,
+                    Cmd::PlayPause,
+                    Cmd::Stop,
+                    Cmd::Play,
+                    Cmd::SeekBy(-5_000_000),
+                    Cmd::SetPosition("/org/adam/track/1".into(), 42),
+                    Cmd::SetShuffle(true),
+                    Cmd::SetLoop("Track".into()),
+                    Cmd::SetVolume(1.0),
+                    Cmd::SetVolume(0.0),
+                ],
+                "volume is clamped to 0..1 and a URI is ignored"
+            );
+        }
+
+        #[test]
+        fn the_properties_read_the_snapshot() {
+            let snap = Snapshot {
+                status: "Paused",
+                title: "T".into(),
+                track_id: "/org/adam/track/1".into(),
+                can_go_next: true,
+                can_play: true,
+                can_seek: true,
+                volume: 0.4,
+                shuffle: true,
+                loop_status: "Playlist",
+                pos_us: 7_000_000,
+                length_us: 100_000_000,
+                ..Default::default()
+            };
+            let (p, _rx) = pair(snap);
+            assert_eq!(p.playback_status(), "Paused");
+            assert_eq!(p.loop_status(), "Playlist");
+            assert!(p.shuffle() && p.can_go_next() && p.can_play() && p.can_pause() && p.can_seek() && p.can_control());
+            assert!(!p.can_go_previous());
+            assert_eq!(p.volume(), 0.4);
+            assert_eq!((p.rate(), p.minimum_rate(), p.maximum_rate()), (1.0, 1.0, 1.0));
+            assert_eq!(p.position(), 7_000_000, "a paused position stands still");
+            assert!(p.metadata().contains_key("xesam:title"));
+        }
+
+        #[test]
+        fn the_root_interface_names_the_app_and_asks_the_app_to_raise_or_quit() {
+            let (tx, rx) = channel();
+            let r = Root { tx };
+            assert_eq!((r.identity().as_str(), r.desktop_entry().as_str()), ("Adam", "adam"));
+            assert!(r.can_quit() && r.can_raise() && !r.has_track_list());
+            assert!(r.supported_uri_schemes().is_empty() && r.supported_mime_types().is_empty());
+            r.raise();
+            r.quit();
+            assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![Cmd::Raise, Cmd::Quit]);
+        }
+
+        #[test]
+        fn no_track_has_only_the_placeholder_id() {
+            let m = Snapshot {
+                track_id: NO_TRACK.into(),
+                title: "ignored".into(),
+                ..Default::default()
+            }
+            .metadata();
+            assert_eq!(m.len(), 1);
+            // A bad id falls back to the placeholder instead of failing the whole answer.
+            let m = Snapshot { track_id: "not a path".into(), ..Default::default() }.metadata();
+            assert!(m.contains_key("mpris:trackid"));
+        }
+
+        #[test]
+        fn empty_artist_and_album_are_left_out() {
+            let m = Snapshot {
+                track_id: "/org/adam/track/1".into(),
+                title: "T".into(),
+                ..Default::default()
+            }
+            .metadata();
+            assert!(m.contains_key("xesam:title"));
+            assert!(!m.contains_key("xesam:artist") && !m.contains_key("xesam:album") && !m.contains_key("mpris:length"));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -772,7 +887,10 @@ mod tests {
         };
         let then = Instant::now() - std::time::Duration::from_millis(500);
         assert!(live_position(&s, then) >= 1_450_000);
+        // It never runs past the end of the track.
+        s.pos_us = 9_900_000;
+        assert_eq!(live_position(&s, Instant::now() - std::time::Duration::from_secs(5)), 10_000_000);
         s.status = "Paused";
-        assert_eq!(live_position(&s, then), 1_000_000);
+        assert_eq!(live_position(&s, then), s.pos_us);
     }
 }
