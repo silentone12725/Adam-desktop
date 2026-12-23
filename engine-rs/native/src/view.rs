@@ -30,6 +30,8 @@ mod render_tests;
 #[cfg(test)]
 mod net_tests;
 #[cfg(test)]
+mod figma_tests;
+#[cfg(test)]
 mod tests;
 use signin::{SignIn, Step};
 
