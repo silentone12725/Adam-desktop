@@ -17,8 +17,9 @@ pub(super) struct Gapless {
     inflight: bool,
     /// Queue index and item id of the track the engine holds behind the one playing.
     loaded: Option<(usize, String)>,
-    /// The queue index that was tried and refused, so it is not tried again every half second.
-    refused: Option<usize>,
+    /// The queue index the engine refused, how often, and when last: tried again after 5 s, three times in all, not
+    /// every half second.
+    refused: Option<(usize, u8, std::time::Instant)>,
 }
 
 /// The crossfade the user asked for, in ms, between `cur` and `next` (0: none, play them gaplessly).
@@ -81,7 +82,8 @@ impl App {
         let Some(idx) = self.next_index() else { return };
         let Some(cur) = self.queue.get(self.queue_pos).cloned() else { return };
         let item = self.queue[idx].clone();
-        if g.refused == Some(idx) || !item.kind.contains("song") {
+        let waiting = g.refused.is_some_and(|(i, tries, at)| i == idx && (tries >= 3 || at.elapsed().as_secs() < 5));
+        if waiting || !item.kind.contains("song") {
             return;
         }
         let fade = fade_ms(&cur, &item, self.station.is_some());
@@ -117,7 +119,10 @@ impl App {
                 app.gapless.inflight = false;
                 match r {
                     Ok(_) => app.gapless.loaded = Some((idx, item_id)),
-                    Err(_) => app.gapless.refused = Some(idx),
+                    Err(_) => {
+                        let tries = app.gapless.refused.filter(|r| r.0 == idx).map_or(0, |r| r.1);
+                        app.gapless.refused = Some((idx, tries + 1, std::time::Instant::now()));
+                    }
                 }
             });
         })
@@ -281,14 +286,14 @@ mod tests {
         cx.run_until_parked();
         app.update_in(cx, |a, _, cx| {
             assert!(!a.gapless.inflight);
-            assert_eq!(a.gapless.refused, Some(1), "the refused song is not tried again");
+            assert_eq!(a.gapless.refused.map(|r| r.0), Some(1), "the refused song is not tried again at once");
             assert!(a.gapless.loaded.is_none());
             a.gapless_tick(195_000, 200_000, cx);
             assert!(!a.gapless.inflight, "no second try");
             // A new song starts the state over.
             a.play_gen += 1;
             a.gapless_tick(10_000, 200_000, cx);
-            assert_eq!(a.gapless.refused, None);
+            assert!(a.gapless.refused.is_none());
         });
     }
 
