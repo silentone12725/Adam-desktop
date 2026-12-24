@@ -1024,7 +1024,12 @@ impl AutoEq {
                 }
                 Err(err) => {
                     warm_state().failed += 1;
-                    fails += 1;
+                    // A 422 is the site answering that it cannot equalise this one model (it lists a few without a
+                    // measurement), so it does not count towards "offline or down": those stay uncached and would
+                    // otherwise add up to a pause at the same place on every start.
+                    if !err.to_string().ends_with("HTTP 422") {
+                        fails += 1;
+                    }
                     if fails >= 5 {
                         eprintln!("[autoeq] warm-up paused after repeated failures: {err}");
                         return;

@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -52,8 +53,13 @@ func Warm(ctx context.Context, pause time.Duration) {
 		}
 		if _, err := FetchBands(ctx, m.Source, m.Form, m.Name, m.Rig, ""); err != nil {
 			warmFailed.Add(1)
-			// Offline or the site is down: stop quietly instead of hammering; the next start resumes.
-			if fails++; fails >= 5 {
+			// Offline or the site is down: stop quietly instead of hammering; the next start resumes. A 422 is the site
+			// answering that it cannot equalise this one model (it lists a few without a measurement), so it does not count:
+			// those stay uncached and would otherwise add up to a pause at the same place on every start.
+			if !strings.HasSuffix(err.Error(), "HTTP 422") {
+				fails++
+			}
+			if fails >= 5 {
 				log.Printf("[autoeq] warm-up paused after repeated failures: %v", err)
 				return
 			}

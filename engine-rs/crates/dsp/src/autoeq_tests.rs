@@ -573,6 +573,21 @@ fn warm_fills_the_cache_skips_what_is_there_and_is_resumable() {
     assert!(warming().failed >= 5 && !warming().running);
 }
 
+#[test]
+fn warm_goes_past_models_the_site_cannot_equalise() {
+    let _g = WARM_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let t = fake(|method, _, _, _| {
+        if method == "GET" {
+            ok(&many_index())
+        } else {
+            (422, "Measurement is required".into())
+        }
+    });
+    t.eq.warm(&bg(), std::time::Duration::ZERO);
+    let s = warming();
+    assert_eq!((s.failed, s.total, s.running), (50, 50, false));
+}
+
 fn many_index() -> String {
     let rows: Vec<String> = (0..50)
         .map(|i| format!(r#""M{i}":[{{"form":"over-ear","rig":"","source":"s"}}]"#))
