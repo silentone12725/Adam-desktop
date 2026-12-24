@@ -31,7 +31,9 @@ pub use frag::{
     TRUN_FIRST_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_COMPOSITION_TIME_OFFSET_PRESENT, TRUN_SAMPLE_DURATION_PRESENT,
     TRUN_SAMPLE_FLAGS_PRESENT, TRUN_SAMPLE_SIZE_PRESENT, Tfdt, Tfhd, Traf, Trun,
 };
-pub use framing::{Error, Fourcc, Free, Ftyp, Header, Mdat, Styp, Unknown, decode_header, read_full};
+pub use framing::{
+    Error, Fourcc, Free, Ftyp, Header, Mdat, Styp, Unknown, decode_header, read_box_at, read_full, read_head_at,
+};
 pub use init::{
     AudioSampleEntry, InitSegment, Mdhd, Mdia, Minf, Moov, Mvex, Mvhd, Stbl, Stsd, Tkhd, Trak, Trex, create_empty_trak,
     raw_box,

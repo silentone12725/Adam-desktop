@@ -65,14 +65,6 @@ impl DrmBackend for NullBackend {
         Ok(AccountInfo::default())
     }
 
-    fn get_progressive_mv_url(&self, _: &Context, _: u64) -> Result<(String, String)> {
-        Err(anyhow!("null backend"))
-    }
-
-    fn decrypt_itun_samples(&self, _: &Context, _: u64, _: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
-        Err(anyhow!("null backend"))
-    }
-
     fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn Conn>> {
         Err(anyhow!("null backend"))
     }

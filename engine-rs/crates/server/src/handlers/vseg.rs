@@ -349,18 +349,30 @@ fn run_producer(e: &Arc<Engine>, ctx: &Context, id: &str, asset_id: &str, start_
         }
     };
     finished.store(true, Ordering::SeqCst);
-    let _ = feeder.join();
 
     let total = vs.spw.written();
     // Finalize the last fragment before marking done (finalize, then done, then commit or discard).
     vs.idx.finalize(total);
 
     let cancelled = ctx.err().is_some();
-    let producer_err = if let Some(err) = copy_err.filter(|_| !cancelled) {
+    let mut producer_err = if let Some(err) = copy_err.filter(|_| !cancelled) {
         Some(format!("copy ffmpeg output: {err}"))
     } else {
         wait_err.filter(|_| !cancelled).map(|err| format!("ffmpeg: {err}"))
     };
+    // FFmpeg can fail while the source is stalled: say so before waiting for the feeder.
+    if producer_err.is_some() {
+        vs.finish(producer_err.clone());
+    }
+    let fed = feeder.join();
+    // A source that failed part-way ends FFmpeg's input cleanly: the file is short and must not be cached as whole.
+    if producer_err.is_none() && !cancelled {
+        producer_err = match fed {
+            Ok(Ok(())) => None,
+            Ok(Err(err)) => Some(format!("video stream: {err}")),
+            Err(_) => Some("video stream: the feeder panicked".into()),
+        };
+    }
     vs.finish(producer_err.clone());
     if let Some(err) = producer_err {
         eprintln!("[vseg] producer error id={id}: {err}");

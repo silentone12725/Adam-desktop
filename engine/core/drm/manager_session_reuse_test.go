@@ -15,10 +15,8 @@ func TestOperationsWithoutASessionNeverStartTheBackend(t *testing.T) {
 	m, _ := newUnitManager(t, b)
 	ctx := context.Background()
 	_, m3u8 := m.GetM3U8(ctx, 1)
-	_, _, mv := m.GetProgressiveMVURL(ctx, 1)
-	_, itun := m.DecryptItunSamples(ctx, 1, nil)
 	_, cbcs := m.DialCBCS(ctx)
-	for i, err := range []error{m3u8, mv, itun, cbcs} {
+	for i, err := range []error{m3u8, cbcs} {
 		if !errors.Is(err, drm.ErrNotAuthenticated) {
 			t.Errorf("operation %d: %v", i, err)
 		}
@@ -45,12 +43,6 @@ func TestOperationsReuseTheSavedSession(t *testing.T) {
 		t.Fatalf("m3u8 = %q %v", u, err)
 	}
 	// backend errors come back unchanged
-	if _, _, err := m.GetProgressiveMVURL(ctx, 1); err == nil {
-		t.Error("mv error lost")
-	}
-	if _, err := m.DecryptItunSamples(ctx, 1, nil); err == nil {
-		t.Error("itun error lost")
-	}
 	if _, err := m.DialCBCS(ctx); err == nil {
 		t.Error("dial error lost")
 	}

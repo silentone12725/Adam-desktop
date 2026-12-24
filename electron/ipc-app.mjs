@@ -23,7 +23,14 @@ export function registerAppAuthStateIpc(deps) {
 
 export function registerAppOpenExternalIpc() {
     // Open a vetted external link (settings help links) in the system browser.
+    // At most one a second: a page must not be able to flood the browser with tabs.
+    let last = -Infinity;
     ipcMain.on('app:open-external', (_, url) => {
-        if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
+        if (typeof url !== 'string' || url.length > 2048 || !/^https:\/\//.test(url)) return;
+        let u;
+        try { u = new URL(url); } catch { return; }
+        if (u.username || u.password || performance.now() - last < 1000) return;
+        last = performance.now();
+        shell.openExternal(url);
     });
 }

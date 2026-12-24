@@ -98,10 +98,4 @@ fn is_zero_i32(n: &i32) -> bool {
 pub(crate) struct PlayContext {
     pub streams: std::sync::Arc<HashMap<StreamKind, Stream>>,
     pub expiry: Instant,
-    #[allow(dead_code)]
-    pub mv_progressive_url: String,
-    #[allow(dead_code)]
-    pub mv_download_key: String,
-    #[allow(dead_code)]
-    pub mv_fetched_at: Instant,
 }

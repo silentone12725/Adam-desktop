@@ -214,29 +214,6 @@ func (m *DRMManager) GetM3U8(ctx context.Context, adamID uint64) (string, error)
 	return url, err
 }
 
-// GetProgressiveMVURL auto-starts the backend and fetches a progressive MV URL
-// and the associated downloadKey (may be empty) from the backend.
-func (m *DRMManager) GetProgressiveMVURL(ctx context.Context, adamID uint64) (url string, downloadKey string, err error) {
-	if err = m.ensureRunning(ctx); err != nil {
-		return "", "", err
-	}
-	url, downloadKey, err = m.backend.GetProgressiveMVURL(ctx, adamID)
-	if err == nil {
-		m.session.RecordSuccess()
-	}
-	return url, downloadKey, err
-}
-
-// DecryptItunSamples auto-starts the backend and decrypts itun-encrypted
-// samples through it. The decryptor must have been initialized by a prior
-// GetProgressiveMVURL call for the same adamID.
-func (m *DRMManager) DecryptItunSamples(ctx context.Context, adamID uint64, samples [][]byte) ([][]byte, error) {
-	if err := m.ensureRunning(ctx); err != nil {
-		return nil, err
-	}
-	return m.backend.DecryptItunSamples(ctx, adamID, samples)
-}
-
 // GetAccount auto-starts the backend if a session exists.
 func (m *DRMManager) GetAccount(ctx context.Context) (AccountInfo, error) {
 	if err := m.ensureRunning(ctx); err != nil {

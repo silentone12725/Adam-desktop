@@ -502,27 +502,13 @@ fn the_account_comes_from_the_files_then_the_web_session_and_a_stopped_backend_r
 }
 
 #[test]
-fn the_stub_calls_return_the_errors_go_returned_for_the_fixed_failures() {
+fn the_playlist_is_the_device_librarys_and_stops_with_the_backend() {
     let Some(f) = fx() else { return };
     f.b.start(&ctx(), &cfg(&f.base)).unwrap();
     // The device library's playlist is real now (`hybris_get_hls_url`); the fake answers with a URL for the asset.
     assert_eq!(
         f.b.get_m3u8(&ctx(), 42).unwrap(),
         "https://aod.itunes.apple.com/42/master.m3u8"
-    );
-    assert_eq!(
-        f.b.get_progressive_mv_url(&ctx(), 7).unwrap_err().to_string(),
-        "failed to get progressive URL for asset 7"
-    );
-    assert_eq!(
-        f.b.decrypt_itun_samples(&ctx(), 7, &[vec![], vec![1]])
-            .unwrap_err()
-            .to_string(),
-        "itun decryption failed for sample 1 with code -1"
-    );
-    assert_eq!(
-        f.b.decrypt_itun_samples(&ctx(), 7, &[vec![], vec![]]).unwrap(),
-        vec![Vec::<u8>::new(), Vec::new()]
     );
     f.b.stop().unwrap();
     assert!(adam_core::is::<BackendStopped>(&f.b.get_m3u8(&ctx(), 1).unwrap_err()));

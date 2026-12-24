@@ -38,11 +38,6 @@ impl AssetFlavor {
 pub trait AccountTokenSource: Send + Sync {
     /// `(devToken, musicToken)` from the Android DRM session.
     fn music_token(&self, ctx: &Context) -> Result<(String, String)>;
-    /// A progressive video URL and its downloadKey (base64 FairPlay token; empty if not available) for `adam_id`.
-    /// The in-process wrapper has no such call, so the native backend answers with an error.
-    fn progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)>;
-    /// Decrypts itun-encrypted samples. The native backend does not support it.
-    fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>>;
     /// The optional `HLSURLSource` of Go: the HLS master playlist the device library gets for a track. For hi-res
     /// lossless tracks it can list renditions above 48 kHz that the catalog master leaves out. `None` (the default): the
     /// source cannot give one and is not asked.
@@ -672,7 +667,7 @@ impl AppleMusicProvider {
             ),
         };
 
-        let mut sess = Session {
+        let sess = Session {
             kind: "mv".into(),
             metadata: Metadata {
                 title: a.name.clone(),
@@ -684,41 +679,12 @@ impl AppleMusicProvider {
             },
             video_heights: master.video_heights().into_iter().map(|h| h as i32).collect(),
             tracks: vec![video_track, audio_track],
-            ..Default::default()
         };
 
-        // Try to obtain the progressive CDN URL and downloadKey from the DRM backend (the native backend does not
-        // provide them). The downloadKey is sent as an HTTP cookie to the CDN (Android pattern); the CDN authorises
-        // server-side decryption. Non-fatal: the HLS CBCS path is always the primary. Opt-in
-        // (ADAM_MV_PROGRESSIVE=1): the request costs seconds on every open, and nothing consumes the result unless the
-        // native <video> backend is in use.
-        if let Some(acct) = &self.acct
-            && (self.getenv)("ADAM_MV_PROGRESSIVE").as_deref() == Some("1")
-            && let Ok(adam_id) = goparse::parse_uint(&req.asset_id)
-        {
-            let (prog_ctx, cancel) = ctx.with_timeout(Duration::from_secs(5));
-            let r = acct.progressive_mv_url(&prog_ctx, adam_id);
-            cancel.cancel();
-            match r {
-                Ok((url, key)) if !url.is_empty() => {
-                    eprintln!(
-                        "[mv] progressive URL obtained for adamID={} keyLen={}",
-                        req.asset_id,
-                        key.len()
-                    );
-                    sess.mv_progressive_url = url;
-                    sess.mv_download_key = key;
-                }
-                Ok(_) => {}
-                Err(e) => eprintln!("[mv] GetProgressiveMVURL adamID={}: {e} (non-fatal)", req.asset_id),
-            }
-        }
-
         eprintln!(
-            "[mv] openMV {}: returning sess with {} tracks mvProgressiveURL={}",
+            "[mv] openMV {}: returning sess with {} tracks",
             req.asset_id,
-            sess.tracks.len(),
-            !sess.mv_progressive_url.is_empty()
+            sess.tracks.len()
         );
         Ok(sess)
     }

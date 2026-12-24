@@ -371,6 +371,7 @@ pub fn preload(
 ) -> Result<String> {
     ensure()?;
     let body = start_body(asset_id, storefront, token, user_token, crate::prefs::get_bool("atmos", false), quality_prefs());
+    let _claim = claim();
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()
@@ -393,6 +394,14 @@ pub fn preload(
 static HOVERED: std::sync::Mutex<Vec<(Value, String)>> = std::sync::Mutex::new(Vec::new());
 const MAX_HOVERED: usize = 4;
 
+/// Held for reading while a play or preload has a session from the engine and has not yet taken it: the engine may hand
+/// out a hovered one, which must not be released under it.
+static CLAIMING: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn claim() -> std::sync::RwLockReadGuard<'static, ()> {
+    CLAIMING.read().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Opens the session of a song without playing it, so that a click finds the lookup and the key done (the engine hands
 /// the same session to the same request). Four are kept; the oldest is released.
 pub fn prepare(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
@@ -411,7 +420,10 @@ pub fn prepare(asset_id: &str, storefront: &str, token: &str, user_token: &str) 
     // One that is playing, or waiting to, is not released just because it was also pointed at.
     let in_use = |id: &str| [&SESSION, &QUEUED].iter().any(|s| s.lock().is_ok_and(|s| *s == id));
     if let Some(old) = old.filter(|o| !in_use(o) && o.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')) {
-        let _ = call("DELETE", &format!("/api/v1/playback/{old}"), None);
+        // While something is claiming, the released one is left to expire instead.
+        if let Ok(_alone) = CLAIMING.try_write() {
+            let _ = call("DELETE", &format!("/api/v1/playback/{old}"), None);
+        }
     }
     Ok(())
 }
@@ -493,6 +505,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         crate::prefs::get_bool("atmos", false),
         quality_prefs(),
     );
+    let _claim = claim();
     let session: Value = serde_json::from_str(&call("POST", "/api/v1/playback", Some(&body))?)?;
     let id = session["sessionId"]
         .as_str()

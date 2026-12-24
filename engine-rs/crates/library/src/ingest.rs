@@ -164,14 +164,9 @@ impl Store {
 }
 
 fn ingest_tx(tx: &Transaction<'_>, p: &IngestPayload) -> rusqlite::Result<()> {
-    // All four tables are replaced whatever the payload holds, as Go does: a table kept for an empty list would leave the
+    // The lists are replaced whatever the payload holds, as Go does: a table kept for an empty list would leave the
     // previous account's playlists in the cache after a sign-in as someone else, or a deleted playlist for ever.
-    for q in [
-        "DELETE FROM songs",
-        "DELETE FROM albums",
-        "DELETE FROM playlists",
-        "DELETE FROM playlist_tracks",
-    ] {
+    for q in ["DELETE FROM songs", "DELETE FROM albums", "DELETE FROM playlists"] {
         tx.execute(q, [])?;
     }
     for item in &p.songs {
@@ -209,7 +204,14 @@ fn ingest_tx(tx: &Transaction<'_>, p: &IngestPayload) -> rusqlite::Result<()> {
             params![item.id, item.attributes.name, item.attributes.track_count],
         )?;
     }
+    // A playlist that is still listed but whose tracks the sync could not read keeps the ones it had; one that is no
+    // longer listed loses them.
+    tx.execute(
+        "DELETE FROM playlist_tracks WHERE playlist_id NOT IN (SELECT lid FROM playlists)",
+        [],
+    )?;
     for (pl_id, items) in &p.playlist_tracks {
+        tx.execute("DELETE FROM playlist_tracks WHERE playlist_id=?", [pl_id])?;
         for (i, item) in items.iter().enumerate() {
             tx.execute(
                 "INSERT INTO playlist_tracks(playlist_id,position,lid,cid) VALUES(?,?,?,?)",

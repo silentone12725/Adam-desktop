@@ -8,8 +8,6 @@
 //!
 //! Differences from Go, on purpose:
 //!  * a password over 249 bytes or a username over 319 is refused before the C call (the C buffers overflow);
-//!  * the three stub symbols (HLS URL, progressive URL, itun decrypt) are not bound; their methods return the errors Go
-//!    returned for the stubs' fixed failure;
 //!  * state callbacks are closures, so there are no retained cgo handles to leak.
 
 use std::fs;
@@ -635,27 +633,6 @@ impl DrmBackend for AdamplayBackend {
             }
         }
         Err(anyhow!("failed to get account info"))
-    }
-
-    fn get_progressive_mv_url(&self, _ctx: &Context, adam_id: u64) -> Result<(String, String)> {
-        let _leave = self.enter(0)?;
-        // drm_get_progressive_url is a stub that always fails.
-        Err(anyhow!("failed to get progressive URL for asset {adam_id}"))
-    }
-
-    fn decrypt_itun_samples(&self, _ctx: &Context, _adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
-        let _leave = self.enter(0)?;
-        let mut out = Vec::with_capacity(samples.len());
-        for (i, s) in samples.iter().enumerate() {
-            if s.is_empty() {
-                out.push(Vec::new());
-                continue;
-            }
-            // drm_decrypt_itun is a stub that always returns -1.
-            return Err(anyhow!("itun decryption failed for sample {i} with code -1"));
-        }
-        let _ = &mut out;
-        Ok(out)
     }
 
     fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn Conn>> {

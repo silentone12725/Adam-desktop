@@ -1414,15 +1414,21 @@ fn rest_of(mut list: Value, mut page: impl FnMut(&str) -> Result<Value>) -> Valu
     list
 }
 
+/// What [`amp_get`] fails with when Apple has nothing at the path.
+pub const NOT_FOUND: &str = "Apple has nothing there";
+
 /// One signed-in GET against Apple's Music API: `path_and_query` as Apple's `next` links give it (`/v1/me/library/songs?offset=100`).
 pub fn amp_get(path_and_query: &str) -> Result<Value> {
     anyhow::ensure!(path_and_query.starts_with("/v1/") && !path_and_query.contains(['\r', '\n', ' ']), "bad path");
     let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
     let mut c = std::process::Command::new("curl");
-    c.args(["-sf", "--max-time", "30", "-H", "Origin: https://music.apple.com"])
+    c.args(["-sf", "--max-time", "30", "--write-out", "%{stderr}%{http_code}", "-H", "Origin: https://music.apple.com"])
         .arg(format!("{}{path_and_query}", amp()));
     let out = curl_private(&mut c, &account_headers(&dev, &user)).context("could not run curl")?;
-    anyhow::ensure!(out.status.success(), "Apple did not answer {path_and_query}");
+    if !out.status.success() {
+        anyhow::ensure!(out.stderr != b"404", NOT_FOUND);
+        anyhow::bail!("Apple did not answer {path_and_query}");
+    }
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
 }
 

@@ -78,12 +78,6 @@ pub struct Session {
     pub tracks: Vec<Track>,
     /// Available video variant heights from the HLS master (MV only).
     pub video_heights: Vec<i32>,
-    /// The progressive CDN URL for the video (MV only). Empty for other sessions.
-    pub mv_progressive_url: String,
-    /// The auth token sent as a `downloadKey` cookie to the CDN, which uses it for server-side
-    /// decryption authorisation. Empty for non-MV sessions and when the wrapper returned no key.
-    /// Never serialised: not key material, but treated as auth material.
-    pub mv_download_key: String,
 }
 
 /// The parameters providers use to locate and open a media item; not every provider uses every field.

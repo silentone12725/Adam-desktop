@@ -23,6 +23,12 @@ function fakeEnv(vars = {}) {
         if (/^SELECT last_seen, payload FROM devices/.test(sql)) { const d = devices.get(args[0]); return { first: d ? { last_seen: d.last_seen, payload: d.payload } : null }; }
         if (/^SELECT 1 AS x FROM users WHERE user_id/.test(sql)) return { first: users.has(args[0]) ? { x: 1 } : null };
         if (/^SELECT new_devices FROM daily_counts/.test(sql)) return { first: daily.has(args[0]) ? { new_devices: daily.get(args[0]) } : null };
+        if (/^INSERT INTO daily_counts.*WHERE new_devices < \?2 RETURNING/.test(sql)) {
+            const n = daily.get(args[0]) ?? 0;
+            if (n && n >= args[1]) return { first: null };
+            daily.set(args[0], n + 1);
+            return { first: { new_devices: n + 1 } };
+        }
         if (/^SELECT COUNT\(\*\) AS n FROM devices/.test(sql)) return { first: { n: parsed().filter((d) => d.last_seen >= args[0]).length } };
         if (/^SELECT COUNT\(\*\) AS n FROM users/.test(sql)) return { first: { n: users.size } };
         if (/FROM daily_counts WHERE day >=/.test(sql)) return { all: [...daily].filter(([day]) => day >= args[0]).map(([day, n]) => ({ day, n })).sort((a, b) => a.day.localeCompare(b.day)) };
@@ -44,8 +50,7 @@ function fakeEnv(vars = {}) {
             batches++;
             for (const { sql, args } of list) {
                 log.push({ sql, args });
-                if (/^INSERT INTO daily_counts/.test(sql)) daily.set(args[0], (daily.get(args[0]) ?? 0) + 1);
-                else if (/^INSERT INTO devices/.test(sql)) devices.set(args[0], { first_seen: devices.get(args[0])?.first_seen ?? args[1], last_seen: args[1], payload: args[2] });
+                if (/^INSERT INTO devices/.test(sql)) devices.set(args[0], { first_seen: devices.get(args[0])?.first_seen ?? args[1], last_seen: args[1], payload: args[2] });
                 else if (/^INSERT INTO users/.test(sql)) users.set(args[0], args[1]);
                 else if (/^DELETE FROM users/.test(sql)) users.delete(args[0]);
                 else if (/^DELETE FROM devices/.test(sql)) { if (![...users.values()].includes(args[0])) devices.delete(args[0]); }

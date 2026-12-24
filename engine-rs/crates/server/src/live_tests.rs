@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use adam_core::context::Context;
 use adam_core::pipeline::StreamKind;
-use adam_drm::backend::DrmProvider;
 use adam_playback::OpenRequest;
 use sha2::{Digest, Sha256};
 
@@ -175,52 +174,5 @@ fn live_playback() {
         capped || (err_lines == 0 && out.status.success()),
         "ffmpeg could not decode the decrypted stream ({err_lines} error lines)"
     );
-    s.stop();
-}
-
-/// Live check that the DRM libraries reach Apple for the progressive music-video asset (`ITUN_ADAM`, `ITUN_DRM_DIR`). The
-/// progressive path ends where the Go test's `ITUN_URL_ONLY` mode does: the asset is returned, and the engine's "no sinf"
-/// refusal is the deliberate answer for a file it cannot decrypt.
-#[test]
-#[ignore = "live: needs ITUN_ADAM and ITUN_DRM_DIR and a signed-in DRM session"]
-fn live_itun_progressive_url() {
-    let (Some(adam), Some(drm_dir)) = (env("ITUN_ADAM"), env("ITUN_DRM_DIR")) else {
-        eprintln!("skipped: ITUN_ADAM / ITUN_DRM_DIR not set");
-        return;
-    };
-    let adam: u64 = adam.parse().expect("ITUN_ADAM is a catalog id");
-    let s = ApiServer::new(
-        0,
-        &ServerConfig {
-            drm_binary_path: drm_dir.clone(),
-            drm_base_dir: format!("{drm_dir}/files"),
-            ..Default::default()
-        },
-    );
-    let dm = s
-        .engine
-        .dm
-        .clone()
-        .expect("no DRM manager: the libdrm_client library was not found");
-    let (ctx, _c) = Context::background().with_timeout(Duration::from_secs(25 * 60));
-    match dm.get_progressive_mv_url(&ctx, adam) {
-        Ok((cdn, download_key)) => {
-            // Host and path only: the query carries signed access parameters.
-            let host = cdn.split('/').nth(2).unwrap_or("");
-            eprintln!(
-                "progressive URL: host={host} queryLen={} downloadKeyLen={}",
-                cdn.split('?').nth(1).map_or(0, str::len),
-                download_key.len()
-            );
-            assert!(cdn.starts_with("https://"), "progressive URL does not parse");
-        }
-        Err(e) => {
-            if env("ITUN_URL_ONLY").is_some() && e.to_string().contains("no sinf") {
-                eprintln!("reached Apple, asset returned; engine refused as expected: {e}");
-            } else {
-                panic!("get_progressive_mv_url: {e}");
-            }
-        }
-    }
     s.stop();
 }

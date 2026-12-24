@@ -91,10 +91,9 @@ export function initFlags() {
     // side; Chromium just needs to render RGBA frames correctly.
     if (IS_LINUX) app.commandLine.appendSwitch('enable-transparent-visuals');
 
-    // Sandbox detection: requires both unprivileged user namespaces AND a non-FUSE
-    // root. AppImages use FUSE mounts that break the zygote sandbox startup even
-    // when namespaces work, so we disable it whenever APPIMAGE is set.
-    _hasSandbox = IS_LINUX ? !process.env.APPIMAGE : true;
+    // The renderers are sandboxed unless unprivileged user namespaces are unavailable. An AppImage's FUSE mount
+    // does not by itself break the sandbox (checked with a sandboxed preload, Electron 43.10).
+    _hasSandbox = true;
 
     if (IS_LINUX) {
         try { execFileSync('unshare', ['--user', '--pid', 'true'], { stdio: 'ignore' }); }

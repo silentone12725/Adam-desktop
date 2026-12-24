@@ -171,7 +171,9 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     let part = file.with_extension("part.mp4");
     let mut cmd = Command::new(ffmpeg());
     let chosen = proxy.and_then(|size| pick(url, size));
-    cmd.args(["-y", "-loglevel", "quiet", "-t", "40", "-i", chosen.as_deref().unwrap_or(url), "-an"]);
+    // The address comes from a page: ffmpeg follows only web protocols from it.
+    cmd.args(["-y", "-loglevel", "quiet", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-t", "40"])
+        .args(["-i", chosen.as_deref().unwrap_or(url), "-an"]);
     match proxy.filter(|_| chosen.is_none()) {
         None => cmd.args(["-c", "copy"]),
         Some((w, h)) => cmd

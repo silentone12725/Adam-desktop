@@ -5,6 +5,7 @@ use std::sync::Arc;
 use adam_diskcache::Cache;
 use adam_prefetch::Scheduler;
 use adam_prefetch::scheduler::CacheConfig;
+use adam_streams::aacstream::cache::{CACHE_MAX_BYTES, segment_cache, set_segment_cache_max_mb};
 use serde_json::{Value, json};
 
 use crate::app::{App, Response, test_request};
@@ -96,6 +97,15 @@ fn cache_config_applies_to_the_scheduler_and_the_disk_cache() {
         json!({"prewarmLimitMB": 64, "persistLimitMB": 200, "persistTTLDays": 7})
     );
     assert_eq!(dc.limits(), (200 * 1024 * 1024, 7));
+    assert_eq!(segment_cache().max_bytes(), 64 << 20);
+    // A request naming one limit keeps the others.
+    let v = t.json("PUT", "/api/v1/cache/config", r#"{"persistLimitMB":300}"#);
+    assert_eq!(
+        v,
+        json!({"prewarmLimitMB": 64, "persistLimitMB": 300, "persistTTLDays": 7})
+    );
+    set_segment_cache_max_mb(0);
+    assert_eq!(segment_cache().max_bytes(), CACHE_MAX_BYTES);
 }
 
 #[test]
@@ -105,7 +115,8 @@ fn cache_stats_without_and_with_a_disk_cache() {
     let t = build(with_scheduler);
     let v = t.json("GET", "/api/v1/cache/stats", "");
     assert_eq!(v["persistent"]["available"], false);
-    assert_eq!(v["prewarm"]["limitBytes"], 1 << 30);
+    // The limit is the audio segment cache's, which other tests here change too.
+    assert!(v["prewarm"]["limitBytes"].as_i64().is_some_and(|n| n > 0));
 
     commit_cache_file(&dc, "a1", "aac");
     let mut e = Engine::bare(20025);
@@ -120,16 +131,12 @@ fn cache_stats_without_and_with_a_disk_cache() {
     );
     assert_eq!(v["persistent"]["limitBytes"], 500 << 20);
 
-    t.e.scheduler
-        .as_ref()
-        .expect("scheduler")
-        .set_cache_config(CacheConfig {
-            prewarm_limit_mb: 8,
-            persist_limit_mb: 2,
-            persist_ttl_days: 3,
-        });
+    t.json(
+        "PUT",
+        "/api/v1/cache/config",
+        r#"{"prewarmLimitMB":8,"persistLimitMB":2,"persistTTLDays":3}"#,
+    );
     let v = t.json("GET", "/api/v1/cache/stats", "");
-    assert_eq!(v["prewarm"]["limitBytes"], 8 << 20);
     assert_eq!(
         (
             v["persistent"]["limitBytes"].clone(),

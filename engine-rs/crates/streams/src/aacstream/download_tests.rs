@@ -17,7 +17,6 @@ use anyhow::{Result, anyhow};
 use super::cache::*;
 use super::download::*;
 use super::license::stable_cache_key;
-use super::mvdec::*;
 use super::tests::serial;
 
 type Handler = dyn Fn(&Context, &str, &[(&str, &str)]) -> Result<HttpResponse> + Send + Sync;
@@ -367,25 +366,6 @@ fn a_cancelled_mv_fetch_finishes_the_download_in_the_background() {
 }
 
 // ── cache_disk_test.go: the decrypted MV cache ──
-
-#[test]
-fn the_decrypted_mv_cache_counts_and_clears() {
-    let _g = serial();
-    let d = tempfile::tempdir().unwrap();
-    let dir = d.path().join("mv-dec");
-    set_mv_dec_dir(dir.clone());
-    let p = mv_dec_dir_path();
-    assert_eq!(p, dir);
-    // The folder is only made on first use; another test may have been first.
-    std::fs::create_dir_all(&p).unwrap();
-    std::fs::write(p.join("track.enc"), b"12345").unwrap();
-    set_mv_dec_total(5);
-    assert_eq!(mv_dec_total_bytes(), 5);
-    clear_mv_dec_cache().unwrap();
-    assert_eq!(mv_dec_total_bytes(), 0);
-    assert!(!p.join("track.enc").exists(), "the file must be gone");
-    assert!(p.is_dir(), "the directory must be recreated for later writers");
-}
 
 /// How a request for a flaky path goes wrong before it goes right.
 #[derive(Clone, Copy)]

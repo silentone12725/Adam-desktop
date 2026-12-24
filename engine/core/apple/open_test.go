@@ -383,50 +383,6 @@ func TestOpenMVHonoursACapAndARefusal(t *testing.T) {
 	}
 }
 
-type fakeAccount struct {
-	url, key string
-	err      error
-	calls    int
-}
-
-func (a *fakeAccount) GetMusicToken(context.Context) (string, string, error) { return "", "", nil }
-func (a *fakeAccount) GetProgressiveMVURL(context.Context, uint64) (string, string, error) {
-	a.calls++
-	return a.url, a.key, a.err
-}
-func (a *fakeAccount) DecryptItunSamples(context.Context, uint64, [][]byte) ([][]byte, error) {
-	return nil, nil
-}
-
-func TestOpenMVProgressiveURLIsOptIn(t *testing.T) {
-	f := installAPIFakes(t)
-	f.mv = mvJSON(t)
-	webplaybackFor(t, serveMaster(t, mvMaster, 0), "")
-
-	acct := &fakeAccount{url: "https://prog/clip.mp4", key: "k"}
-	p := &appleMusicProvider{acct: acct}
-	sess, err := p.openMV(context.Background(), media.OpenRequest{AssetID: "123", Storefront: "us", Token: "t"})
-	if err != nil || acct.calls != 0 || sess.MVProgressiveURL != "" {
-		t.Fatalf("without ADAM_MV_PROGRESSIVE the progressive URL is never requested: err=%v calls=%d url=%q", err, acct.calls, sess.MVProgressiveURL)
-	}
-
-	t.Setenv("ADAM_MV_PROGRESSIVE", "1")
-	sess, err = p.openMV(context.Background(), media.OpenRequest{AssetID: "123", Storefront: "us", Token: "t"})
-	if err != nil || sess.MVProgressiveURL != "https://prog/clip.mp4" || sess.MVDownloadKey != "k" {
-		t.Errorf("progressive = %q/%q err=%v", sess.MVProgressiveURL, sess.MVDownloadKey, err)
-	}
-	acct.err = errors.New("unsupported")
-	acct.url = ""
-	sess, err = p.openMV(context.Background(), media.OpenRequest{AssetID: "123", Storefront: "us", Token: "t"})
-	if err != nil || sess.MVProgressiveURL != "" {
-		t.Errorf("a failing progressive lookup is not fatal: %v %q", err, sess.MVProgressiveURL)
-	}
-	sess, err = p.openMV(context.Background(), media.OpenRequest{AssetID: "not-a-number", Storefront: "us", Token: "t"})
-	if err != nil || sess.MVProgressiveURL != "" {
-		t.Errorf("a non-numeric id skips the lookup: %v", err)
-	}
-}
-
 func TestRememberRefusalSweepsExpiredEntries(t *testing.T) {
 	refusals.Store("old-refusal", refusal{height: 480, at: time.Now().Add(-2 * refusalTTL)})
 	defer refusals.Delete("old-refusal")

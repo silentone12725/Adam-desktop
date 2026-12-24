@@ -17,13 +17,6 @@ export function _requestVLCTransport(paused) {
     });
 }
 
-function _resetVLCSeekState() {
-    shared._vlcSeekRevision++;
-    clearTimeout(shared._vlcSeekTimer); shared._vlcSeekTimer = null;
-    shared._vlcSeekFrozen = false; shared._vlcSeekOffsetMs = 0;
-    shared._seekBurstLog = 0; shared._vlcSeekTargetMs = 0; shared._vlcPostSeek = false;
-}
-
 // Load-time statements, run by engine-playback.js in their original order.
 export function initVlcTransport() {
     // Transport intent is serialised so a command for an old track never reaches its replacement (PR #1).

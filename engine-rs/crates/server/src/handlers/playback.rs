@@ -393,6 +393,12 @@ impl Write for SpwWriter {
     }
 }
 
+/// Ends the reader's wait when the request is over (the client left).
+fn until_gone(reader: adam_diskcache::StreamingReader, ctx: &Context) -> adam_diskcache::StreamingReader {
+    let ctx = ctx.clone();
+    reader.stop_when(move || ctx.err().is_some())
+}
+
 /// Copies a streaming cache reader to the client as the response body.
 fn reader_body(reader: impl Read + Send + 'static) -> Body {
     Body::Stream(Box::new(reader))
@@ -478,21 +484,21 @@ fn audio(e: &Arc<Engine>, r: &Request) -> Response {
                     .header("Content-Type", "audio/mp4")
                     .header("Accept-Ranges", "bytes")
                     .header("Content-Range", &format!("bytes {offset}-{}/{SENTINEL}", SENTINEL - 1))
-                    .body(reader_body(spw.new_reader_at(offset)));
+                    .body(reader_body(until_gone(spw.new_reader_at(offset), &r.ctx)));
             }
             if let Ok(Some(spw)) = dc.begin_streaming_put(&sess.asset_id, &qualifier) {
                 start_cache_download(e, &id, spw.clone());
                 return Response::new(200)
                     .header("Content-Type", "audio/mp4")
                     .header("Accept-Ranges", "bytes")
-                    .body(reader_body(spw.new_reader()));
+                    .body(reader_body(until_gone(spw.new_reader(), &r.ctx)));
             }
         }
         // Non-ALAC cache miss (AAC and the rest): stream to the client while caching in the background, so first-play TTFB is
         // the first segment, not the whole track. MSE reads sequentially, so no Range handling is needed.
         if let Ok(Some(spw)) = dc.begin_streaming_put(&sess.asset_id, &qualifier) {
             start_cache_download(e, &id, spw.clone());
-            return cached_aac_stream(&r.ctx, spw.new_reader());
+            return cached_aac_stream(&r.ctx, until_gone(spw.new_reader(), &r.ctx));
         }
         // Another thread is already caching this key: stream without caching.
         let ctx = r.ctx.clone();
@@ -564,10 +570,8 @@ fn precache(e: &Arc<Engine>, r: &Request) -> Response {
     std::thread::spawn(move || {
         let mut pw = match dc.begin_put(&sess.asset_id, &qualifier) {
             Ok(Some(pw)) => pw,
-            _ => {
-                e.alac.done(&id);
-                return;
-            }
+            // Another writer has this file, which may be the download the player waits on: its gate is not ours to lift.
+            _ => return,
         };
         let res = {
             let mut gw = gated_writer(Some(&e.alac), &ctx, &id, &mut pw);

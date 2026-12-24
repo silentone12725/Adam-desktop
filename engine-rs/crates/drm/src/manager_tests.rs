@@ -117,14 +117,6 @@ impl DrmBackend for MockBackend {
         Ok(self.st.lock().unwrap().account_resp.clone())
     }
 
-    fn get_progressive_mv_url(&self, _ctx: &Context, _adam_id: u64) -> Result<(String, String)> {
-        Err(anyhow!("mock: GetProgressiveMVURL not implemented"))
-    }
-
-    fn decrypt_itun_samples(&self, _ctx: &Context, _adam_id: u64, _samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
-        Err(anyhow!("mock: DecryptItunSamples not implemented"))
-    }
-
     fn dial_cbcs(&self, _ctx: &Context) -> Result<Box<dyn Conn>> {
         Err(anyhow!("mock: DialCBCS not implemented"))
     }
@@ -630,12 +622,6 @@ impl DrmBackend for FakeBackend {
         Err(anyhow!("unused"))
     }
     fn get_account(&self, _: &Context) -> Result<AccountInfo> {
-        Err(anyhow!("unused"))
-    }
-    fn get_progressive_mv_url(&self, _: &Context, _: u64) -> Result<(String, String)> {
-        Err(anyhow!("unused"))
-    }
-    fn decrypt_itun_samples(&self, _: &Context, _: u64, _: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
         Err(anyhow!("unused"))
     }
     fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn Conn>> {
@@ -2700,8 +2686,6 @@ fn provider_calls_start_the_backend_and_a_web_token_reaches_a_running_one() {
     assert_eq!(m.get_m3u8(&ctx(), 1).unwrap(), "https://x/list.m3u8");
     assert_eq!(b.start_called(), 1);
     m.get_account(&ctx()).unwrap();
-    assert!(m.get_progressive_mv_url(&ctx(), 1).is_err());
-    assert!(m.decrypt_itun_samples(&ctx(), 1, &[]).is_err());
     assert!(m.dial_cbcs(&ctx()).is_err());
     let _ = m.in_process();
     assert_eq!(m.sign_in_paused_for(), Duration::ZERO);

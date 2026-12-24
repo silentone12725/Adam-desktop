@@ -11,6 +11,7 @@ import (
 	"engine/core/library"
 	"engine/core/prefetch"
 	"engine/internal/ring"
+	"engine/utils/aacstream"
 )
 
 func newSchedulerServer(t *testing.T) *APIServer {
@@ -69,6 +70,7 @@ func TestCacheConfigAppliesToSchedulerAndDiskCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.diskCache = dc
+	t.Cleanup(func() { aacstream.SetSegmentCacheMaxMB(0) })
 
 	rec := serveAPI(s, "PUT", "/api/v1/cache/config", `{"prewarmLimitMB":64,"persistLimitMB":200,"persistTTLDays":7}`)
 	if rec.Code != http.StatusOK {
@@ -82,10 +84,21 @@ func TestCacheConfigAppliesToSchedulerAndDiskCache(t *testing.T) {
 	if limit, ttl := dc.Limits(); limit != 200*1024*1024 || ttl != 7 {
 		t.Fatalf("disk cache limits = %d bytes / %d days", limit, ttl)
 	}
+	if _, limit := aacstream.SegmentCacheStats(); limit != 64<<20 {
+		t.Fatalf("segment cache limit = %d", limit)
+	}
+	// A request naming one limit keeps the others.
+	rec = serveAPI(s, "PUT", "/api/v1/cache/config", `{"persistLimitMB":300}`)
+	decodeJSON(t, rec.Body.String(), &cfg)
+	if cfg != (prefetch.CacheConfig{PrewarmLimitMB: 64, PersistLimitMB: 300, PersistTTLDays: 7}) {
+		t.Fatalf("partial update %+v", cfg)
+	}
 }
 
 func TestCacheStatsWithoutAndWithDiskCache(t *testing.T) {
 	s := newSchedulerServer(t)
+	aacstream.SetSegmentCacheMaxMB(0)
+	t.Cleanup(func() { aacstream.SetSegmentCacheMaxMB(0) })
 
 	var out struct {
 		Persistent map[string]any `json:"persistent"`
@@ -98,8 +111,8 @@ func TestCacheStatsWithoutAndWithDiskCache(t *testing.T) {
 	if out.Persistent["available"] != false {
 		t.Fatalf("persistent section without a disk cache: %v", out.Persistent)
 	}
-	if out.Prewarm.LimitBytes != 1<<30 {
-		t.Fatalf("default pre-warm limit = %d, want 1 GiB", out.Prewarm.LimitBytes)
+	if out.Prewarm.LimitBytes != aacstream.CacheMaxBytes {
+		t.Fatalf("default pre-warm limit = %d, want the segment cache's", out.Prewarm.LimitBytes)
 	}
 
 	dc, _ := diskcache.New(t.TempDir())
@@ -114,7 +127,7 @@ func TestCacheStatsWithoutAndWithDiskCache(t *testing.T) {
 		t.Fatalf("default persistent limit = %v, want 500 MiB", out.Persistent["limitBytes"])
 	}
 
-	s.scheduler.SetCacheConfig(prefetch.CacheConfig{PrewarmLimitMB: 8, PersistLimitMB: 2, PersistTTLDays: 3})
+	serveAPI(s, "PUT", "/api/v1/cache/config", `{"prewarmLimitMB":8,"persistLimitMB":2,"persistTTLDays":3}`)
 	decodeJSON(t, serveAPI(s, "GET", "/api/v1/cache/stats", "").Body.String(), &out)
 	if out.Prewarm.LimitBytes != 8<<20 || out.Persistent["limitBytes"] != float64(2<<20) || out.Persistent["ttlDays"] != float64(3) {
 		t.Fatalf("configured limits not reported: prewarm %d, persistent %v", out.Prewarm.LimitBytes, out.Persistent)

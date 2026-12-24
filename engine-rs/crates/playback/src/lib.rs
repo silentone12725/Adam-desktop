@@ -398,9 +398,6 @@ impl Manager {
         let pctx = PlayContext {
             streams: Arc::new(by_kind),
             expiry: Instant::now() + SESSION_TTL,
-            mv_progressive_url: ms.mv_progressive_url.clone(),
-            mv_download_key: ms.mv_download_key.clone(),
-            mv_fetched_at: Instant::now(),
         };
         let sess = Arc::new(sess);
         self.store(asset_key, sess.clone(), pctx);

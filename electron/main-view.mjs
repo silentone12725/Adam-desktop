@@ -27,6 +27,10 @@ export function setZoom(factor) {
 export function applyTweak(key, value) {
     const p = loadPrefs(); p[key] = value; savePrefs(p);
     if (key === 'miniArtTheme') sendMiniState({ artTheme: value !== false });
+    applyTweakCSS();
+}
+
+function applyTweakCSS() {
     const css = buildTweakCSS(loadPrefs());
     shared.win?.webContents.executeJavaScript(`
         (function() {
@@ -134,7 +138,7 @@ export function applyPersistedViewSettings() {
         shared.win?.webContents.executeJavaScript(
             `document.documentElement.style.setProperty('--adam-bg-blur','${cleanBgBlur(p.bgBlur) ?? 18}px')`
         ).catch(() => {});
-    applyTweak('__noop', null);
+    applyTweakCSS();
     applyThemeMode();
     _applyAcrylicPage();
 }

@@ -30,15 +30,19 @@ pub fn payload(songs: Vec<Value>, albums: Vec<Value>, playlists: Vec<Value>) -> 
     json!({ "songs": songs, "albums": albums, "playlists": playlists })
 }
 
-/// Each playlist's songs in order, as the Electron app hands them over. One that cannot be read (Apple answers "not
-/// found" for an empty one) is left out; the engine asks for it when it is needed.
+/// Each playlist's songs in order, as the Electron app hands them over. An empty one (Apple answers "not found") is
+/// handed over empty; one that cannot be read is left out, and the engine keeps what it had.
 fn playlist_tracks(playlists: &[Value], get: &dyn Fn(&str) -> Result<Value>) -> serde_json::Map<String, Value> {
     playlists
         .iter()
         .filter_map(|p| p["id"].as_str())
         .filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')))
         .filter_map(|id| {
-            let tracks = all(&format!("/v1/me/library/playlists/{id}/tracks?limit=100"), get).ok()?;
+            let tracks = match all(&format!("/v1/me/library/playlists/{id}/tracks?limit=100"), get) {
+                Ok(t) => t,
+                Err(e) if e.to_string() == crate::load::NOT_FOUND => Vec::new(),
+                Err(_) => return None,
+            };
             Some((id.to_owned(), Value::Array(tracks)))
         })
         .collect()

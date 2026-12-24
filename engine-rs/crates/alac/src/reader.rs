@@ -12,6 +12,8 @@ use crate::cookie::AlacCookie;
 use crate::error::ReadError;
 use crate::trim::Trim;
 
+const MAX_SAMPLES: usize = 2_000_000;
+
 /// Largest `moov` or `moof` read into memory.
 const MAX_BOX_BYTES: u64 = 16 << 20;
 /// Largest single packet.
@@ -443,6 +445,10 @@ fn parse_progressive(moov: &Moov, track_id: u32) -> Result<Option<ParsedFragment
         return Ok(None);
     }
     let bad = |m: &str| ReadError::Malformed(format!("progressive file: {m}"));
+    // The count sizes a buffer and comes from the file. Two days of 4096-frame packets is far past any real track.
+    if count > MAX_SAMPLES {
+        return Err(bad(&format!("stsz claims {count} samples")));
+    }
     let stts = stbl.stts().ok_or_else(|| bad("no stts"))?;
     let stsc = stsc.ok_or_else(|| bad("no stsc"))?;
     let offsets = offsets.ok_or_else(|| bad("no stco or co64"))?;
@@ -653,47 +659,12 @@ fn parse_alac_entry(p: &[u8]) -> Result<(AlacCookie, u16, u16), ReadError> {
 
 /// The header of the box at `pos`; `None` when the data ends exactly there.
 fn read_head<R: Read + Seek>(src: &mut R, pos: u64) -> Result<Option<BoxHead>, ReadError> {
-    src.seek(SeekFrom::Start(pos))?;
-    let mut b = [0u8; 8];
-    let n = read_up_to(src, &mut b)?;
-    if n == 0 {
-        return Ok(None);
+    match adam_mp4::read_head_at(src, pos) {
+        Ok(h) => Ok(h.map(|(name, size)| BoxHead { name, size })),
+        Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => Err(ReadError::Truncated),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Err(ReadError::Malformed(e.to_string())),
+        Err(e) => Err(ReadError::Io(e)),
     }
-    if n < 8 {
-        return Err(ReadError::Truncated);
-    }
-    let size32 = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-    let name = [b[4], b[5], b[6], b[7]];
-    let (size, hdrlen) = match size32 {
-        0 => (None, 8),
-        1 => {
-            let mut big = [0u8; 8];
-            src.read_exact(&mut big)?;
-            (Some(u64::from_be_bytes(big)), 16)
-        }
-        n => (Some(u64::from(n)), 8),
-    };
-    if let Some(s) = size
-        && s < hdrlen
-    {
-        return Err(ReadError::Malformed(format!(
-            "box of size {s} is smaller than its header"
-        )));
-    }
-    Ok(Some(BoxHead { name, size }))
-}
-
-fn read_up_to<R: Read>(r: &mut R, buf: &mut [u8]) -> Result<usize, ReadError> {
-    let mut n = 0;
-    while n < buf.len() {
-        match r.read(&mut buf[n..]) {
-            Ok(0) => break,
-            Ok(k) => n += k,
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(ReadError::Io(e)),
-        }
-    }
-    Ok(n)
 }
 
 fn read_box_bytes<R: Read + Seek>(src: &mut R, pos: u64, size: u64) -> Result<Vec<u8>, ReadError> {
@@ -702,8 +673,5 @@ fn read_box_bytes<R: Read + Seek>(src: &mut R, pos: u64, size: u64) -> Result<Ve
             "box of {size} bytes is over the {MAX_BOX_BYTES} byte limit"
         )));
     }
-    src.seek(SeekFrom::Start(pos))?;
-    let mut v = vec![0u8; size as usize];
-    src.read_exact(&mut v)?;
-    Ok(v)
+    Ok(adam_mp4::read_box_at(src, pos, size)?)
 }

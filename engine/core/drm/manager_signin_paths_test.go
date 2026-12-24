@@ -49,10 +49,10 @@ func TestWebSessionFallbackAndCancelledStart(t *testing.T) {
 	m.SetWebSession(func() (string, string) { return "", "" })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := m.GetProgressiveMVURL(ctx, 1); err == nil {
+	if _, err := m.GetM3U8(ctx, 1); err == nil {
 		t.Error("started for a caller that had gone")
 	}
-	if _, _, err := m.GetProgressiveMVURL(context.Background(), 1); !errors.Is(err, drm.ErrNotAuthenticated) {
+	if _, err := m.GetM3U8(context.Background(), 1); !errors.Is(err, drm.ErrNotAuthenticated) {
 		t.Errorf("without a session: %v", err)
 	}
 }

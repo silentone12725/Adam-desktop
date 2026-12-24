@@ -405,3 +405,60 @@ impl Mdat {
         Ok(offset as usize..end as usize)
     }
 }
+
+/// The header of the box at `pos` in a seekable file: its name and whole size (`None`: it runs to the end of the file,
+/// which [`decode_header`] refuses but a file being walked box by box may hold). `Ok(None)` when the data ends exactly at
+/// `pos`. `UnexpectedEof` for a cut header, `InvalidData` for a size smaller than the header.
+pub fn read_head_at<R: std::io::Read + std::io::Seek>(
+    src: &mut R,
+    pos: u64,
+) -> std::io::Result<Option<([u8; 4], Option<u64>)>> {
+    use std::io::{Error, ErrorKind, SeekFrom};
+    src.seek(SeekFrom::Start(pos))?;
+    let mut b = [0u8; 8];
+    let mut n = 0;
+    while n < b.len() {
+        match src.read(&mut b[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    if n == 0 {
+        return Ok(None);
+    }
+    if n < b.len() {
+        return Err(Error::new(
+            ErrorKind::UnexpectedEof,
+            "the data ends inside a box header",
+        ));
+    }
+    let name = [b[4], b[5], b[6], b[7]];
+    let (size, header) = match u32::from_be_bytes([b[0], b[1], b[2], b[3]]) {
+        0 => (None, 8),
+        1 => {
+            let mut big = [0u8; 8];
+            src.read_exact(&mut big)?;
+            (Some(u64::from_be_bytes(big)), 16)
+        }
+        n => (Some(u64::from(n)), 8),
+    };
+    if let Some(s) = size
+        && s < header
+    {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            format!("box of size {s} is smaller than its header"),
+        ));
+    }
+    Ok(Some((name, size)))
+}
+
+/// The `size` bytes of the box at `pos`. The caller bounds `size` first: it comes from the file.
+pub fn read_box_at<R: std::io::Read + std::io::Seek>(src: &mut R, pos: u64, size: u64) -> std::io::Result<Vec<u8>> {
+    src.seek(std::io::SeekFrom::Start(pos))?;
+    let mut v = vec![0u8; size as usize];
+    src.read_exact(&mut v)?;
+    Ok(v)
+}

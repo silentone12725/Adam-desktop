@@ -873,7 +873,7 @@ void write_music_token(void) {
     char p[1100];
     const char *path = base_path(p, sizeof(p), "/MUSIC_TOKEN");
     if (!path) return;
-    DRM_DEBUG("[+] Music-Token: %.14s...\n", g_music_token);
+    DRM_DEBUG("[+] Music-Token: %zu bytes\n", strlen(g_music_token));
     if (adam_write_private_atomic(path, g_music_token, strlen(g_music_token)) != 0)
         perror("[!] write_music_token");
 }

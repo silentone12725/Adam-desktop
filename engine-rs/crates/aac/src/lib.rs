@@ -811,48 +811,17 @@ fn parse_moof(
 type Head = ([u8; 4], Option<u64>);
 
 fn read_head<R: Read + Seek>(src: &mut R, pos: u64) -> Result<Option<Head>, AacError> {
-    src.seek(SeekFrom::Start(pos))?;
-    let mut b = [0u8; 8];
-    let mut n = 0;
-    while n < 8 {
-        match src.read(&mut b[n..]) {
-            Ok(0) => break,
-            Ok(k) => n += k,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(AacError::Io(e)),
-        }
-    }
-    if n == 0 {
-        return Ok(None);
-    }
-    if n < 8 {
-        return Err(AacError::Malformed("the data ends inside a box header".into()));
-    }
-    let size32 = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
-    let name = [b[4], b[5], b[6], b[7]];
-    let (size, hdr) = match size32 {
-        0 => (None, 8),
-        1 => {
-            let mut big = [0u8; 8];
-            src.read_exact(&mut big)?;
-            (Some(u64::from_be_bytes(big)), 16)
-        }
-        n => (Some(u64::from(n)), 8),
-    };
-    if size.is_some_and(|s| s < hdr) {
-        return Err(AacError::Malformed("box smaller than its header".into()));
-    }
-    Ok(Some((name, size)))
+    adam_mp4::read_head_at(src, pos).map_err(|e| match e.kind() {
+        io::ErrorKind::UnexpectedEof | io::ErrorKind::InvalidData => AacError::Malformed(e.to_string()),
+        _ => AacError::Io(e),
+    })
 }
 
 fn read_box_bytes<R: Read + Seek>(src: &mut R, pos: u64, size: u64) -> Result<Vec<u8>, AacError> {
     if size > MAX_BOX_BYTES {
         return Err(AacError::Malformed("box is too large".into()));
     }
-    src.seek(SeekFrom::Start(pos))?;
-    let mut v = vec![0u8; size as usize];
-    src.read_exact(&mut v)?;
-    Ok(v)
+    Ok(adam_mp4::read_box_at(src, pos, size)?)
 }
 
 /// The `DecoderSpecificInfo` (the `AudioSpecificConfig`) of the first `esds` in `moov`.

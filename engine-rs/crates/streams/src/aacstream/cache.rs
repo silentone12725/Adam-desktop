@@ -23,6 +23,7 @@ pub const DEFAULT_MV_CACHE_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
 const CACHE_DIR_NAME: &str = "engine/segments";
 const MV_CACHE_DIR_NAME: &str = "engine/mv-segments";
+const MV_DEC_DIR_NAME: &str = "engine/mv-dec";
 
 struct Entry {
     size: i64,
@@ -371,7 +372,10 @@ fn ensure_cache_dirs() {
         if let Some(old) = os_user_cache_dir() {
             adam_appdir::move_into(&old.join(CACHE_DIR_NAME), &base.join(CACHE_DIR_NAME));
             adam_appdir::move_into(&old.join(MV_CACHE_DIR_NAME), &base.join(MV_CACHE_DIR_NAME));
+            adam_appdir::move_into(&old.join(MV_DEC_DIR_NAME), &base.join(MV_DEC_DIR_NAME));
         }
+        // Earlier versions kept decrypted music videos here; nothing reads them any more.
+        let _ = fs::remove_dir_all(base.join(MV_DEC_DIR_NAME));
         for (cache, name) in [
             (segment_cache(), CACHE_DIR_NAME),
             (mv_segment_cache(), MV_CACHE_DIR_NAME),
@@ -437,11 +441,16 @@ pub fn mv_cache_max_bytes() -> i64 {
     mv_segment_cache().max_bytes()
 }
 
-/// `MVCacheTotalBytes`: the combined on-disk usage of the MV segment and decrypted-track caches (reading the second one
-/// creates its folder, as in Go).
+/// `MVCacheTotalBytes`: the on-disk usage of the MV segment cache.
 pub fn mv_cache_total_bytes() -> i64 {
-    let seg = mv_segment_cache().total_bytes();
-    seg + super::mvdec::mv_dec_total_bytes()
+    mv_segment_cache().total_bytes()
+}
+
+/// Caps the audio segment cache (the "prewarmLimitMB" setting); 0 or less restores the default.
+pub fn set_segment_cache_max_mb(mb: i64) {
+    let n = if mb > 0 { mb << 20 } else { CACHE_MAX_BYTES };
+    segment_cache().set_max_bytes(n);
+    segment_cache().evict_if_needed();
 }
 
 /// `ClearSegmentCache`: deletes the audio segment cache files and resets the index; the MV and ALAC caches are left alone.
@@ -469,8 +478,7 @@ pub fn expire_mv_cache(days: i64) {
     cache.warm_from_disk();
 }
 
-/// `ClearMVCache`: deletes the MV segment cache files, the decrypted track files, and resets the index.
+/// `ClearMVCache`: deletes the MV segment cache files and resets the index.
 pub fn clear_mv_cache() -> std::io::Result<()> {
-    mv_segment_cache().clear()?;
-    super::mvdec::clear_mv_dec_cache()
+    mv_segment_cache().clear()
 }

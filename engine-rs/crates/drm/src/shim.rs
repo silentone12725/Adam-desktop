@@ -1,6 +1,5 @@
 //! Port of `drm/drm_linux.c`, the flat shim `adamplay_backend.go` called through cgo for the session lifecycle and the
-//! account read. Only these three functions are ported; FairPlay stays in the bound C library (`hybris_*`), and the
-//! three stub symbols (`drm_get_hls_url`, `drm_get_progressive_url`, `drm_decrypt_itun`) are not bound at all.
+//! account read. Only these three functions are ported; FairPlay stays in the bound C library (`hybris_*`).
 //!
 //! What is deliberately the same as the C code, checked against it by `tests::shim_agrees_with_the_c_library`:
 //!  * `init` reports `RUNNING` to the state callback once, synchronously, before it returns, with the shim's lock held,

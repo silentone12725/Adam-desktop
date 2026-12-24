@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use adam_prefetch::scheduler::CacheConfig;
-use adam_streams::aacstream::cache::clear_segment_cache;
+use adam_streams::aacstream::cache::{clear_segment_cache, segment_cache, set_segment_cache_max_mb};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -45,8 +45,20 @@ fn no_scheduler() -> Response {
     Response::error(503, "scheduler unavailable")
 }
 
+fn merged(current: &CacheConfig, patch: Value) -> Option<CacheConfig> {
+    let mut out = serde_json::to_value(current).ok()?;
+    match patch {
+        Value::Object(fields) => out.as_object_mut()?.extend(fields),
+        Value::Null => {}
+        _ => return None,
+    }
+    serde_json::from_value(out).ok()
+}
+
 fn config(e: &Engine, r: &Request) -> Response {
-    let Some(cfg) = decode::<CacheConfig>(r) else {
+    // Laid over the current config, so a request naming one limit does not reset the others.
+    let current = e.scheduler.as_ref().map(|s| s.get_cache_config()).unwrap_or_default();
+    let Some(cfg) = decode::<Value>(r).and_then(|v| merged(&current, v)) else {
         return Response::error(400, "invalid request body");
     };
     if let Err(err) = cfg.validate() {
@@ -54,6 +66,7 @@ fn config(e: &Engine, r: &Request) -> Response {
     }
     let Some(s) = &e.scheduler else { return no_scheduler() };
     s.set_cache_config(cfg);
+    set_segment_cache_max_mb(cfg.prewarm_limit_mb);
     if let Some(dc) = &e.disk_cache {
         dc.set_config(cfg.persist_limit_mb, cfg.persist_ttl_days);
     }
@@ -63,10 +76,6 @@ fn config(e: &Engine, r: &Request) -> Response {
 fn stats(e: &Engine) -> Response {
     let Some(s) = &e.scheduler else { return no_scheduler() };
     let cfg = s.get_cache_config();
-    let mut prewarm_limit = cfg.prewarm_limit_mb * 1024 * 1024;
-    if prewarm_limit == 0 {
-        prewarm_limit = 1024 * 1024 * 1024; // 1 GB default shown in the UI
-    }
     let mut persist = json!({"available": false});
     if let Some(dc) = &e.disk_cache {
         let (size, count) = dc.stats();
@@ -83,7 +92,11 @@ fn stats(e: &Engine) -> Response {
         200,
         &json!({
             "persistent": persist,
-            "prewarm": {"entries": s.prewarm_count(), "sizeBytes": 0, "limitBytes": prewarm_limit},
+            "prewarm": {
+                "entries": s.prewarm_count(),
+                "sizeBytes": segment_cache().total_bytes(),
+                "limitBytes": segment_cache().max_bytes(),
+            },
         }),
     )
 }

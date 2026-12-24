@@ -90,7 +90,6 @@ fn overwritten_headers_never_panic() {
 }
 
 #[test]
-#[ignore = "bug: parse_progressive reserves `stsz.sample_number` entries before checking it, so this aborts the process"]
 fn a_huge_sample_count_is_refused() {
     let mut bad = file();
     let stsz = bad.windows(4).position(|w| w == b"stsz").expect("stsz");

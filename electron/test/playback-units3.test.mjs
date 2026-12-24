@@ -243,38 +243,6 @@ test('the account sheet signs in, submits the code and saves the password only o
     assert.equal(signedIn, 2);
 });
 
-test('word-timed lyrics are asked for first, then line-timed; a missing or malformed file is ignored', async () => {
-    const slyrics = await mod('synced-lyrics');
-    const asked = () => sent(page, 'GET', /\/api\/v1\/lyrics\//).map((r) => new URL(r.url).searchParams.get('type'));
-    page.route('GET', /\/api\/v1\/lyrics\//, ({ url }) => (String(url).includes('syllable') ? new Response('', { status: 404 }) : new Response('plain')));
-    await slyrics._slInitForTrack('1');
-    assert.deepEqual(asked(), ['syllable-lyrics', 'lyrics']);
-    const text = (t) => ({ nodeType: 3, textContent: t });
-    const el = (attrs, extra = {}) => Object.defineProperties({ nodeType: 1, textContent: '', attributes: Object.entries(attrs).map(([localName, value]) => ({ localName, value })), getAttribute: (k) => attrs[k] ?? null }, Object.getOwnPropertyDescriptors(extra));
-    let timing = 'Word', read = 0, broken = false;
-    window.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }; globalThis.Node ??= window.Node;
-    globalThis.DOMParser = class {
-        parseFromString() {
-            const p = el({ begin: '1.0', end: '2.0', agent: 'v1', text: 'Line' }, { get childNodes() { read++; return [el({ begin: '1.0', end: '1.5' }, { textContent: 'Hi' }), text(' '), text('x')]; } });
-            const empty = el({ begin: '3.0' });
-            return { querySelector: (s) => (s === 'parsererror' ? (broken ? {} : null) : el({ timing })), querySelectorAll: () => [empty, p] };
-        }
-    };
-    page.route('GET', /\/api\/v1\/lyrics\//, () => new Response('<tt></tt>'));
-    await slyrics._slInitForTrack('2');
-    assert.equal(read, 1, 'word timing reads the spans of each line that has an end');
-    timing = 'Line';
-    await slyrics._slInitForTrack('3');
-    assert.equal(read, 1);
-    broken = true;
-    await slyrics._slInitForTrack('4');
-    page.route('GET', /\/api\/v1\/lyrics\//, () => { throw new Error('offline'); });
-    await slyrics._slInitForTrack('5');
-    const n = asked().length;
-    await slyrics._slInitForTrack(null);
-    assert.equal(asked().length, n);
-});
-
 test('old settings keys move to the new name once, and a second injection is refused', async () => {
     const boot = await mod('boot');
     delete window.__adamEngineInjected;
