@@ -125,6 +125,24 @@ fn a_song_starts_plays_and_ends(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_on_an_album_row_plays_it(cx: &mut TestAppContext) {
+    let _net = nettest::start(true, |_, p| server(p));
+    let _e = engine(Arc::new(AtomicBool::new(false)));
+    let (app, cx) = open(cx);
+    let mut page = super::render_tests::page_of("Album", Some(item("albums", 0)));
+    let mut tracks = page.sections.iter().find(|s| s.id == "songs").unwrap().clone();
+    tracks.id = "tracks".into();
+    page.sections = vec![page.sections.remove(0), tracks];
+    app.update_in(cx, |a, _, cx| super::render_tests::ready(a, Source::Album("1".into()), page, cx));
+    cx.run_until_parked();
+    let at = cx.debug_bounds("track-0").expect("the album lists its songs").center();
+    cx.simulate_click(at, Default::default());
+    cx.run_until_parked();
+    app.read_with(cx, |a, _| assert!(a.now.is_some(), "the row's song is in the player"));
+    app.update_in(cx, |a, _, _| a.play_gen += 1);
+}
+
+#[gpui::test]
 fn a_song_the_engine_refuses_shows_why(cx: &mut TestAppContext) {
     let _net = nettest::start(true, |_, p| server(p));
     let _e = fake::install(|_, _, _| Some((500, "boom".into())));

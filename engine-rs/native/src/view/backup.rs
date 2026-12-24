@@ -118,6 +118,7 @@ impl App {
             crate::theme::save_scale(s);
         }
         crate::theme::set_css(&crate::prefs::get_str("custom_css").unwrap_or_default());
+        self.apply_window_blur(cx);
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .spawn(async move {

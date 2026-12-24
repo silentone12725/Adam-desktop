@@ -38,6 +38,9 @@ pub struct Item {
     /// A short editorial description, when Apple sends one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// The card's own picture already spells its name (a personal mix such as Heavy Rotation).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub art_has_name: bool,
     /// The portrait picture Apple draws on "Top Picks" style shelves (the still of the animated tall card).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tall_artwork: Option<Artwork>,
@@ -297,6 +300,7 @@ fn item(res: &Value) -> Option<Item> {
         .map(|t| strip_tags(&t));
     Some(Item {
         badge: None,
+        art_has_name: false,
         description,
         motion,
         motion_square,
@@ -404,6 +408,13 @@ fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, shor
             // "Made for You", "We Recommend", "New Release": the line over a Top Picks card.
             i.badge = owned(raw, &["meta", "reason", "stringForDisplay"])
                 .or_else(|| owned(entry, &["meta", "reason", "stringForDisplay"]));
+            // A personal mix carries its name in its artwork: the web writes who is in it instead.
+            if owned(entry, &["attributes", "playlistType"]).as_deref() == Some("personal-mix")
+                && let Some(who) = owned(entry, &["attributes", "artistNames"])
+            {
+                i.art_has_name = true;
+                i.description = Some(who);
+            }
             out.push(i);
         }
     }

@@ -107,14 +107,19 @@ fn icon(name: &'static str, size: f32, colour: Rgba) -> impl IntoElement {
     svg().path(format!("icons/{name}.svg")).size(px(size)).flex_none().text_color(colour)
 }
 
-fn white(a: f32) -> Rgba {
-    Rgba { r: 1., g: 1., b: 1., a }
-}
+/// Text and marks on the card: white on the dark look, black on the light one.
+use crate::theme::ink;
 
 impl Render for MiniPlayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.s.clone();
         let accent = rgb(0xfc3c44);
+        // The cover's colour, lifted on the dark look so it reads.
+        let art_accent = s.tint.map(|t| {
+            let c = rgb(t);
+            let lift = if crate::theme::light() { 0. } else { 0.35 };
+            Rgba { r: c.r + (1. - c.r) * lift, g: c.g + (1. - c.g) * lift, b: c.b + (1. - c.b) * lift, a: 1. }
+        });
         let frac = if s.len_ms > 0 { (s.pos_ms as f32 / s.len_ms as f32).clamp(0., 1.) } else { 0. };
 
         let button = |id: &'static str, name: &'static str, size: f32, colour: Rgba| {
@@ -131,10 +136,10 @@ impl Render for MiniPlayer {
         let art = div()
             .size(px(56.))
             .flex_none()
-            .rounded(px(6.))
+            .rounded(px(crate::theme::R_THUMB))
             .overflow_hidden()
-            .bg(white(0.08))
-            .children(s.art.clone().map(|p| img(p).size(px(56.)).object_fit(ObjectFit::Cover)));
+            .bg(ink(0.08))
+            .children(s.art.clone().map(|p| img(p).size(px(56.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)));
 
         let (title, artist) = if s.idle {
             ("Not Playing".to_owned(), "Choose something to play".to_owned())
@@ -144,55 +149,46 @@ impl Render for MiniPlayer {
         let meta = div()
             .flex_1()
             .min_w(px(0.))
+            // Clear of the two buttons in the corner.
+            .pr(px(62.))
             .flex()
             .flex_col()
             .child(
                 div()
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(white(0.92))
+                    .text_color(ink(0.92))
                     .truncate()
                     .child(title),
             )
-            .child(div().text_size(px(12.)).text_color(white(0.55)).truncate().child(artist));
+            .child(div().text_size(px(12.)).text_color(ink(0.55)).truncate().child(artist));
 
+        let corner = |id: &'static str, name: &'static str| {
+            button(id, name, 16., ink(0.75))
+                .size(px(28.))
+                .rounded_full()
+                .bg(ink(0.08))
+                .hover(|s| s.bg(ink(0.18)))
+        };
         let window_buttons = div()
             .absolute()
-            .top(px(0.))
-            .right(px(0.))
+            .top(px(8.))
+            .right(px(8.))
             .flex()
-            .gap(px(2.))
-            .child(
-                button("mini-expand", "open", 14., white(0.5))
-                    .size(px(22.))
-                    .rounded(px(6.))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.on_app(cx, |app, cx| app.leave_mini(cx));
-                        window.remove_window();
-                    })),
-            )
-            .child(
-                div()
-                    .id("mini-close")
-                    .size(px(22.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(16.))
-                    .text_color(white(0.5))
-                    .child("\u{00d7}")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.on_app(cx, |app, cx| app.leave_mini(cx));
-                        window.remove_window();
-                    })),
-            );
+            .gap(px(6.))
+            .child(corner("mini-expand", "open").on_click(cx.listener(|this, _, window, cx| {
+                this.on_app(cx, |app, cx| app.leave_mini(cx));
+                window.remove_window();
+            })))
+            .child(corner("mini-close", "xmark").on_click(cx.listener(|this, _, window, cx| {
+                this.on_app(cx, |app, cx| app.leave_mini(cx));
+                window.remove_window();
+            })));
 
         let top = div().flex().items_center().gap(px(12.)).min_h(px(56.)).child(art).child(meta);
 
         let time = |t: String, right: bool| {
-            let d = div().w(px(32.)).text_size(px(10.)).text_color(white(0.38)).child(t);
+            let d = div().w(px(32.)).text_size(px(10.)).text_color(ink(0.38)).child(t);
             if right { d.flex().justify_end() } else { d }
         };
         let scrub = div()
@@ -211,8 +207,8 @@ impl Render for MiniPlayer {
                     .flex()
                     .items_center()
                     .child(
-                        div().w_full().h(px(4.)).rounded(px(2.)).bg(white(0.18)).child(
-                            div().h_full().w(px(BAR_W * frac)).rounded(px(2.)).bg(white(0.88)),
+                        div().w_full().h(px(4.)).rounded(px(2.)).bg(ink(0.18)).child(
+                            div().h_full().w(px(BAR_W * frac)).rounded(px(2.)).bg(art_accent.unwrap_or_else(|| ink(0.88))),
                         ),
                     )
                     .on_mouse_down(
@@ -228,7 +224,7 @@ impl Render for MiniPlayer {
             )
             .child(time(format!("-{}", clock((s.len_ms - s.pos_ms).max(0))), true));
 
-        let sec = |on: bool| if on { accent } else { white(0.55) };
+        let sec = |on: bool| if on { accent } else { ink(0.55) };
         let transport = div()
             .flex_1()
             .flex()
@@ -244,18 +240,21 @@ impl Render for MiniPlayer {
                 })),
             )
             .child(
-                button("mini-prev", "prev", 24., white(0.9))
+                button("mini-prev", "prev", 24., ink(0.9))
                     .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.previous(cx)))),
             )
             .child(
-                button("mini-play", if s.playing { "pause" } else { "play" }, 28., rgb(0x1d1d1f).into())
+                button("mini-play", if s.playing { "pause" } else { "play" }, 15., rgb(0x1d1d1f).into())
+                    // A disc larger than its glyph, so the arrow sits inside it.
+                    .size(px(32.))
                     .rounded_full()
                     .bg(rgb(0xffffff))
+                    .shadow_md()
                     .hover(|s| s.bg(rgb(0xe8e8ea)))
                     .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.toggle_play(cx)))),
             )
             .child(
-                button("mini-next", "next", 24., white(0.9))
+                button("mini-next", "next", 24., ink(0.9))
                     .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.skip(1, cx)))),
             )
             .child(
@@ -268,7 +267,7 @@ impl Render for MiniPlayer {
             );
 
         let loved = s.loved.unwrap_or(false);
-        let love = button("mini-love", "star", 16., if loved { accent } else { white(0.4) })
+        let love = button("mini-love", "star", 16., if loved { accent } else { ink(0.4) })
             .w(px(28.))
             .justify_start()
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -278,14 +277,17 @@ impl Render for MiniPlayer {
                     }
                 });
             }));
-        let volume = button("mini-vol", "volume", 18., white(if s.muted { 0.35 } else { 0.88 }))
+        let volume = button("mini-vol", "volume", 18., ink(if s.muted { 0.35 } else { 0.88 }))
             .w(px(28.))
             .justify_end()
             .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.toggle_mute(cx))));
         let controls = div().flex().items_center().mt(px(10.)).child(love).child(transport).child(volume);
 
         // Nearly solid where nothing blurs what is behind the little window.
-        let blurs = crate::wallpaper::behind_window(window);
+        let blurs = crate::theme::window_blur() && crate::wallpaper::behind_window(window);
+        let light = crate::theme::light();
+        let base = if light { 0xf4f4f600u32 } else { 0x1c1c1e00 };
+        let glass = |a: u32| rgba(base | a);
         let mut card = div()
             .id("mini-card")
             .relative()
@@ -293,8 +295,34 @@ impl Render for MiniPlayer {
             .overflow_hidden()
             .rounded(px(16.))
             .border_1()
-            .border_color(white(0.12))
-            .bg(rgba(if blurs { 0x0000008c } else { 0x000000d6 }))
+            .border_color(ink(0.12))
+            .bg(glass(if blurs { 0x8c } else { 0xf2 }));
+        // The cover, frosted until only its colours are left.
+        if let Some(path) = &s.art {
+            card = card
+                .child(
+                    img(path.clone())
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .rounded(px(16.))
+                        .opacity(if light { 0.55 } else { 0.7 })
+                        .object_fit(ObjectFit::Cover),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .rounded(px(16.))
+                        .backdrop_blur(px(48.))
+                        .backdrop_saturate(1.8)
+                        .bg(glass(if light { 0x99 } else { 0x8c })),
+                );
+        }
+        card = card
             .px(px(16.))
             .py(px(12.))
             .flex()

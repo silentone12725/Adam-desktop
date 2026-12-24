@@ -123,6 +123,9 @@ impl App {
 
     /// Saves the session on a background thread (the file is small, but the UI thread never waits for a disk).
     pub(super) fn save_resume(&self, cx: &mut Context<Self>) {
+        if self.fresh_start {
+            return;
+        }
         if let Some(s) = self.resume_snapshot() {
             cx.background_executor().spawn(async move { s.write_to(&file()) }).detach();
         }
@@ -130,9 +133,18 @@ impl App {
 
     /// Saves now, on the calling thread: the app is closing.
     pub(super) fn save_resume_now(&self) {
+        if self.fresh_start {
+            return;
+        }
         if let Some(s) = self.resume_snapshot() {
             s.write_to(&file());
         }
+    }
+
+    /// Drops the saved session and keeps this run from saving it again.
+    pub(super) fn forget_resume(&mut self) {
+        self.fresh_start = true;
+        let _ = std::fs::remove_file(file());
     }
 
     /// Puts back what the last run left: the queue and the song, paused at its position. Nothing starts playing; the

@@ -179,14 +179,13 @@ fn server() -> Result<&'static Arc<ApiServer>> {
 }
 
 fn start_server() -> Result<Arc<ApiServer>> {
+    // The engine is this process: it must not end it under the window. A sign-out that needs a fresh process is answered
+    // with a failure, and the view records it and restarts the app.
+    let _ = adam_server::handlers::drm::ON_RESTART.set(|| {});
     let cfg = adam_server::assemble::load_config(&adam_appdir::config().join("engine-data"))
         .unwrap_or_else(|_| adam_core::config::ConfigSet::defaults());
     let no_drm = std::env::var("ADAM_NATIVE_NO_DRM").as_deref() == Ok("1");
-    let drm_base_dir = std::env::var("ADAM_DRM_FILES")
-        .ok()
-        .filter(|d| !d.is_empty())
-        .or_else(|| Some(cfg.drm_base_dir.clone()).filter(|d| !d.is_empty()))
-        .unwrap_or_else(|| adam_appdir::config().join("drm/files").to_string_lossy().into_owned());
+    let drm_base_dir = drm_base_dir();
     let drm_binary_path = if no_drm {
         // Nothing to load from here: the engine reports "DRM backend unavailable" and runs without it.
         std::env::temp_dir().join("adam-native-no-drm").to_string_lossy().into_owned()
@@ -820,6 +819,8 @@ pub struct Auth {
     /// FairPlay is up, or the engine reports lossless decryption: the sign-in is complete.
     pub ready: bool,
     pub challenge: Option<Challenge>,
+    /// The engine's log line about the last change, shown when a failure carries no words of its own.
+    pub message: String,
     /// Why the last sign-in failed, as Apple or the engine worded it, and where it can be fixed.
     pub failure: Option<(String, Option<String>)>,
 }
@@ -828,7 +829,7 @@ pub fn auth() -> Option<Auth> {
     parse_auth(&call("GET", "/api/v1/drm/status", None).ok()?)
 }
 
-fn parse_auth(body: &str) -> Option<Auth> {
+pub(crate) fn parse_auth(body: &str) -> Option<Auth> {
     let v: Value = serde_json::from_str(body).ok()?;
     let text = |x: &Value| x.as_str().unwrap_or("").to_owned();
     Some(Auth {
@@ -845,6 +846,7 @@ fn parse_auth(body: &str) -> Option<Auth> {
                 .map(str::to_owned)
                 .collect(),
         }),
+        message: text(&v["message"]),
         failure: v.get("failure").filter(|f| f.is_object()).map(|f| {
             (
                 text(&f["message"]),
@@ -889,8 +891,79 @@ pub fn cancel_sign_in() {
     let _ = call("POST", "/api/v1/drm/authenticate/cancel", None);
 }
 
-pub fn sign_out() {
-    let _ = call("POST", "/api/v1/drm/logout", None);
+/// Whether the engine signed out.
+pub fn sign_out() -> bool {
+    call("POST", "/api/v1/drm/logout", None).is_ok()
+}
+
+/// A sign-out the engine could not take is left on disk (`logout-pending.backstop-<32 hex>`), where the engine
+/// completes it at its next start. The rename is what makes it visible.
+pub fn write_sign_out_backstop(device: bool) -> std::io::Result<()> {
+    use std::hash::{BuildHasher, Hasher};
+    use std::io::Write;
+    let random = || std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let dir = PathBuf::from(drm_base_dir());
+    std::fs::create_dir_all(&dir)?;
+    let target = dir.join(format!("logout-pending.backstop-{:016x}{:016x}", random(), random()));
+    let tmp = target.with_extension(format!(
+        "{}.tmp",
+        target.extension().unwrap_or_default().to_string_lossy()
+    ));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options.open(&tmp).and_then(|mut f| {
+        f.write_all(if device { b"device" } else { b"account" })?;
+        f.sync_all()
+    });
+    written.and_then(|()| std::fs::rename(&tmp, &target)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
+}
+
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Asks `main` to start the app again once the window is gone. The engine lives in this process and Apple's libraries
+/// cannot be unloaded, so this is what restarting the engine takes.
+pub fn request_restart() {
+    RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn restart_requested() -> bool {
+    RESTART.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(test)]
+pub(crate) fn clear_restart_request() {
+    RESTART.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether a sign-out is waiting on disk for an engine start.
+pub fn sign_out_pending() -> bool {
+    std::fs::read_dir(drm_base_dir())
+        .is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("logout-pending")))
+}
+
+/// Where the engine keeps the Apple session.
+pub(crate) fn drm_base_dir() -> String {
+    #[cfg(test)]
+    {
+        return std::env::temp_dir()
+            .join(format!("adam-native-test-drm-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+    }
+    #[cfg(not(test))]
+    {
+        let cfg = adam_server::assemble::load_config(&adam_appdir::config().join("engine-data"))
+            .unwrap_or_else(|_| adam_core::config::ConfigSet::defaults());
+        std::env::var("ADAM_DRM_FILES")
+            .ok()
+            .filter(|d| !d.is_empty())
+            .or_else(|| Some(cfg.drm_base_dir.clone()).filter(|d| !d.is_empty()))
+            .unwrap_or_else(|| adam_appdir::config().join("drm/files").to_string_lossy().into_owned())
+    }
 }
 
 /// The song cache as the engine reports it.

@@ -132,6 +132,7 @@ impl App {
                 }
             }))
             .children(rows);
+        let menu = self.smooth(menu, "dropdown", self.scroller("dropdown"), cx);
         Some(
             anchored()
                 .anchor(Anchor::TopRight)

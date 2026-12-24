@@ -261,6 +261,7 @@ impl App {
                             .on_click(cx.listener(move |app, _, _, cx| app.eq_choose(i, cx))),
                     )
             }));
+        let results = self.smooth(results, "eq-results", self.scroller("eq-results"), cx);
         let files = div()
             .flex()
             .gap(px(8.))

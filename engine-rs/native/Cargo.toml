@@ -27,6 +27,7 @@ env_logger = { version = "0.11", default-features = false, features = ["auto-col
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0"
+time = { version = "0.3", features = ["formatting", "parsing"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 # Links (`adam://` and Apple Music URLs) and the telemetry ids and proof of work.
 url = "2"
@@ -56,3 +57,5 @@ gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a003496
 # Windows: GPUI draws on the front composition layer so the compositor blur can sit behind it.
 [patch."https://github.com/sonorahq/gpui"]
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+# Linux: the wgpu renderer keeps its pipelines, so a second window opens quickly.
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }

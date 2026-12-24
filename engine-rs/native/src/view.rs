@@ -2,7 +2,6 @@
 //! Sizes, colours and spacing are read from the running web app (see `SHELL.md`).
 
 use crate::theme::*;
-use gpui::px as px_raw;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +15,8 @@ use gpui::{
 mod downloads;
 mod figma;
 mod mini;
+mod pip;
+mod scroll;
 mod history;
 mod audio_settings;
 mod backup;
@@ -55,13 +56,10 @@ use crate::load::{self, Loaded, Source};
 use crate::activity;
 use crate::social;
 
-const BLACK: u32 = 0x000000;
-const SIDEBAR: u32 = 0x181818;
 const SIDEBAR_BORDER: u32 = 0x3b3b3b;
 const ACTIVE: u32 = 0x552325;
 const PINK: u32 = 0xfb5c74;
 const ACCENT: u32 = 0xfc3c44;
-const PANEL: u32 = 0x1d1d1f;
 /// "Adam Inter" (stock Inter, SIL Open Font License, retuned by `tools/tune-inter.py` to SF Pro's cap height, line box and
 /// advance widths; shipped in `assets/fonts`) is the face of the app. SF Pro is used instead when it is
 /// installed or supplied in a `fonts` folder, unless `ADAM_FONT=inter` asks for Inter regardless.
@@ -149,6 +147,8 @@ pub struct App {
     ticking: bool,
     /// The live player of Home's page-wide banner, and the frame count last drawn.
     banner: Option<crate::banner::Banner>,
+    /// Decoded pictures, capped (see `crate::pictures`).
+    pictures: Option<gpui::Entity<crate::pictures::Pictures>>,
     /// The open music-video player, if any.
     pub(crate) mv: Option<mv::MvState>,
     banner_seen: u64,
@@ -162,6 +162,10 @@ pub struct App {
     rows: std::collections::HashMap<String, f32>,
     /// Bumped by every paging click, so a newer slide replaces one still running.
     row_gen: u64,
+    /// Where an arrow's slide is heading, so a second click counts from there.
+    row_to: Option<(String, f32)>,
+    /// The trackpad gesture over a row: the row, its last event, whether it runs sideways, and its speed.
+    row_swipe: Option<(String, std::time::Instant, bool, f32)>,
     /// The shelf the pointer is over, and the shelf whose arrow it is on (the arrow shows while either holds).
     row_hover: Option<String>,
     pill_hover: Option<String>,
@@ -192,9 +196,15 @@ pub struct App {
     /// The page's scroll position, and the glide left after the wheel stops (px per frame).
     page_scroll: gpui::ScrollHandle,
     settings_scroll: gpui::ScrollHandle,
-    scroll_vel: f32,
+    /// The list being scrolled, and the positions of those that have none of their own.
+    glide: Option<scroll::Glide>,
+    /// A restart from the tray was asked for: the session is not saved on the way out.
+    fresh_start: bool,
+    places: scroll::Places,
+    /// The page-wide banner was built in the last draw.
+    banner_shown: bool,
+    scrollers: std::cell::RefCell<std::collections::HashMap<&'static str, gpui::ScrollHandle>>,
     gliding: bool,
-    scroll_target: Option<f32>,
     /// The Songs page: its filter text, the focus of that box, the sort (column, ascending) and whether the menu is open.
     /// The headphone search of Settings, when open, and the output devices the platform lists.
     eq: eq_ui::EqUi,
@@ -241,6 +251,8 @@ pub struct App {
     volume: i64,
     vol_open: bool,
     vol_bar: gpui::Bounds<gpui::Pixels>,
+    /// Where the player bar's speaker is, so a click on it is not taken for one outside the volume popover.
+    vol_button: gpui::Bounds<gpui::Pixels>,
     /// The right-hand panel: 0 closed, 1 Up next, 2 Lyrics.
     panel: u8,
     lyrics: Vec<load::LyricLine>,
@@ -264,11 +276,17 @@ pub struct App {
     /// Favourite changes made here, over what the page loaded (song id -> favourite).
     loved: std::collections::HashMap<String, bool>,
     toast_gen: usize,
-    last_wheel: std::time::Instant,
-    notch_run: u32,
     /// The sign-in screen, while it is open.
     signin: Option<SignIn>,
     signin_gen: usize,
+    /// Apple's questions that were cancelled or answered with Retry: never asked again, even by a new sheet.
+    signin_dismissed: std::collections::HashSet<u64>,
+    /// The sheet opened by itself and should take the keyboard at the next draw.
+    signin_focus: bool,
+    /// Settings was opened for the engine's request for credentials, once per request.
+    asked_credentials: bool,
+    /// The last DRM status seen, so only changes are acted on.
+    drm_seen: String,
     /// What the sheet sent, saved once Apple accepts it: (email, password, remember).
     signin_pending: Option<(String, String, bool)>,
     /// The account circle's popover is open.
@@ -481,6 +499,7 @@ impl App {
             players: Default::default(),
             ticking: false,
             banner: None,
+            pictures: None,
             banner_seen: 0,
             station: None,
             station_fetching: false,
@@ -488,6 +507,8 @@ impl App {
             win_scale: 1.,
             rows: Default::default(),
             row_gen: 0,
+            row_to: None,
+            row_swipe: None,
             row_hover: None,
             pill_hover: None,
             view_w: 1200.,
@@ -506,9 +527,12 @@ impl App {
             play_gen: 0,
             page_scroll: gpui::ScrollHandle::new(),
             settings_scroll: gpui::ScrollHandle::new(),
-            scroll_vel: 0.,
+            glide: None,
+            fresh_start: false,
+            places: Default::default(),
+            banner_shown: false,
+            scrollers: Default::default(),
             gliding: false,
-            scroll_target: None,
             eq: Default::default(),
             audio_devices: Vec::new(),
             drop: Default::default(),
@@ -538,6 +562,7 @@ impl App {
             mv: None,
             vol_open: false,
             vol_bar: Default::default(),
+            vol_button: Default::default(),
             panel: 0,
             lyrics: Vec::new(),
             lyrics_state: 0,
@@ -552,10 +577,12 @@ impl App {
             bar: Default::default(),
             loved: Default::default(),
             toast_gen: 0,
-            last_wheel: std::time::Instant::now(),
-            notch_run: 0,
             signin: None,
             signin_gen: 0,
+            signin_dismissed: Default::default(),
+            signin_focus: false,
+            asked_credentials: false,
+            drm_seen: String::new(),
             signin_pending: None,
             acct_menu: false,
             settings: None,
@@ -589,6 +616,7 @@ impl App {
         app.start_library_sync(false, cx);
         app.sync_library_hourly(cx);
         app.sign_in_again(cx);
+        app.watch_drm(cx);
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -654,12 +682,14 @@ impl App {
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
             self.trail.push(from);
+            self.page_to_top();
         }
         self.fetch(source, cx);
     }
 
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.trail.pop() {
+            self.page_to_top();
             self.rows.clear();
             self.live = false;
             self.sync_search_controls(&prev);
@@ -739,8 +769,10 @@ impl App {
                 let next = cur.clone();
                 let src = source.clone();
                 let alive = this.update(cx, |app, cx| {
+                    // The kept copy takes them even when another page is showing, or coming back would show
+                    // blanks where these belong.
+                    app.rekeep(&src, &next);
                     if app.source == src {
-                        app.keep(&src, &next);
                         app.state = State::Ready(next);
                         cx.notify();
                     }
@@ -760,6 +792,13 @@ impl App {
         self.pages.push((source.clone(), std::time::Instant::now(), l.clone()));
         if self.pages.len() > 8 {
             self.pages.remove(0);
+        }
+    }
+
+    /// Replaces the kept copy of a page, leaving its age alone; a page no longer kept stays dropped.
+    fn rekeep(&mut self, source: &Source, l: &Arc<Loaded>) {
+        if let Some(kept) = self.pages.iter_mut().find(|(s, _, _)| s == source) {
+            kept.2 = l.clone();
         }
     }
 
@@ -794,7 +833,7 @@ impl App {
                     let alive = this.update(cx, |app, cx| {
                         if let Some(b) = &app.banner {
                             let seq = b.seq();
-                            if seq != app.banner_seen {
+                            if seq != app.banner_seen && app.banner_shown {
                                 app.banner_seen = seq;
                                 cx.notify();
                             }
@@ -828,7 +867,12 @@ impl App {
 
     /// Starts and stops the players of the animated cards so only the ones on screen decode.
     fn update_live(&mut self, _cx: &mut Context<Self>) {
-        if crate::prefs::get_bool("reduce_motion", false) {
+        // Nothing of the page is seen under a video, so nothing of it decodes: each player is an ffmpeg competing with
+        // the video's own.
+        if self.video_covers() {
+            self.banner = None;
+        }
+        if crate::prefs::get_bool("reduce_motion", false) || self.video_covers() {
             self.players.clear();
             return;
         }
@@ -1050,7 +1094,7 @@ impl App {
                         Self::circle_button("mini")
                             .id("mini-player")
                             .cursor_pointer()
-                            .on_click(cx.listener(|app, _, _, cx| app.toggle_mini(cx))),
+                            .on_click(cx.listener(|app, _, window, cx| app.toggle_mini(window, cx))),
                     )
                     .child(Self::circle_button("download"))
                     .child(Self::circle_button("settings")),
@@ -1074,7 +1118,7 @@ impl App {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(surface(crate::theme::GROUND))
+            .bg(crate::theme::ground())
             .border_r_1()
             .border_color(rgb(SIDEBAR_BORDER))
             .child(
@@ -1632,6 +1676,9 @@ impl App {
     }
 
     pub(super) fn seek_to(&mut self, pos_ms: i64, cx: &mut Context<Self>) {
+        if self.popped_video() {
+            return self.mv_seek(pos_ms, cx);
+        }
         let gen_id = self.play_gen;
         let Some(n) = self.now.as_mut() else { return };
         if n.loading {
@@ -1696,6 +1743,10 @@ impl App {
 
     pub(super) fn toggle_mute(&mut self, cx: &mut Context<Self>) {
         self.muted = !self.muted;
+        // Dragged to nothing, unmuting would still be silent.
+        if !self.muted && self.volume == 0 {
+            self.volume = 50;
+        }
         let v = if self.muted { 0 } else { self.volume };
         cx.notify();
         cx.background_executor()
@@ -1910,98 +1961,59 @@ impl App {
         .detach();
     }
 
-    /// One wheel event. A trackpad (exact pixels) moves the page 1:1 at once and, when the fingers lift, coasts on the
-    /// speed they had. A mouse wheel (lines) sets a target the page eases toward, so a notch is a short smooth slide;
-    /// notches that follow quickly push further each time (up to 2.5x), so a long spin covers a long page.
-    fn wheel(&mut self, e: &gpui::ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        // The settings panel scrolls exactly like a page, on its own offset.
-        let handle = if self.settings.is_some() {
-            self.settings_scroll.clone()
-        } else {
-            self.page_scroll.clone()
-        };
+    /// A scroll event over a row of cards, `dx` and `dy` in layout px. True when the row took it. The gesture's first
+    /// event says whether it runs sideways, and the whole gesture stays with that: the row follows the fingers, or the
+    /// page does. When the fingers lift, the row coasts on the speed they had, as the page does.
+    pub(super) fn swipe_row(&mut self, key: &str, dx: f32, dy: f32, max: f32, cx: &mut Context<Self>) -> bool {
         let now = std::time::Instant::now();
-        let max = handle.max_offset().y;
-        let off = handle.offset();
-        match e.delta {
-            gpui::ScrollDelta::Pixels(p) => {
-                let dy = f32::from(p.y);
-                self.scroll_target = None;
-                let y = (off.y + px_raw(dy)).clamp(-max, px_raw(0.));
-                handle.set_offset(gpui::point(off.x, y));
-                // Speed in px per 60th of a second, smoothed over the last few events.
-                let dt = (now - self.last_wheel).as_secs_f32().clamp(0.004, 0.1);
-                self.scroll_vel = self.scroll_vel * 0.4 + (dy / (dt * 60.)) * 0.6;
-                cx.notify();
-            }
-            gpui::ScrollDelta::Lines(l) => {
-                let _ = window;
-                self.scroll_vel = 0.;
-                let gap = (now - self.last_wheel).as_secs_f32();
-                self.notch_run = if gap < 0.15 { (self.notch_run + 1).min(6) } else { 0 };
-                let boost = 1. + self.notch_run as f32 * 0.3;
-                let from = self.scroll_target.unwrap_or_else(|| f32::from(off.y));
-                let to = (from + l.y * 64. * boost).clamp(-f32::from(max), 0.);
-                self.scroll_target = Some(to);
-            }
+        let going = self
+            .row_swipe
+            .as_ref()
+            .filter(|s| s.0 == key && now - s.1 < Duration::from_millis(120))
+            .map(|s| (now - s.1, s.2, s.3));
+        let sideways = going.map_or_else(|| dx.abs() > dy.abs(), |g| g.1);
+        let speed = if sideways {
+            let dt = going.map_or(1. / 60., |g| g.0.as_secs_f32().clamp(0.004, 0.1));
+            going.map_or(0., |g| g.2) * 0.4 + dx / (dt * 60.) * 0.6
+        } else {
+            0.
+        };
+        self.row_swipe = Some((key.to_owned(), now, sideways, speed));
+        if !sideways || max <= 0. {
+            return false;
         }
-        self.last_wheel = now;
-        if self.gliding {
-            return;
-        }
-        self.gliding = true;
-        let handle = handle.clone();
+        self.row_gen += 1;
+        self.row_to = None;
+        let at = self.rows.get(key).copied().unwrap_or(0.);
+        self.rows.insert(key.to_owned(), (at + dx).clamp(-max, 0.));
+        cx.notify();
+        // Coasts once no newer event has arrived.
+        let (gen_, key) = (self.row_gen, key.to_owned());
         cx.spawn(async move |this, cx| {
-            let mut last = std::time::Instant::now();
-            loop {
+            cx.background_executor().timer(Duration::from_millis(50)).await;
+            let (mut speed, mut last) = (speed, std::time::Instant::now());
+            while speed.abs() > 0.3 {
                 cx.background_executor().timer(Duration::from_millis(8)).await;
-                let now = std::time::Instant::now();
-                let dt = (now - last).as_secs_f32();
-                last = now;
-                let go = this
-                    .update(cx, |app, cx| {
-                        let off = handle.offset();
-                        let max = f32::from(handle.max_offset().y);
-                        let cur = f32::from(off.y);
-                        let held = (now - app.last_wheel).as_secs_f32() < 0.05;
-                        let next = if let Some(t) = app.scroll_target {
-                            // Ease toward the target: closes ~70% of the gap every 90 ms.
-                            let n = cur + (t - cur) * (1. - (-dt / 0.075).exp());
-                            if (t - n).abs() < 0.5 {
-                                app.scroll_target = None;
-                                t
-                            } else {
-                                n
-                            }
-                        } else if held {
-                            cur
-                        } else if app.scroll_vel.abs() > 0.3 {
-                            // Fingers are up: coast, fading by 4% a frame.
-                            let frames = (dt * 60.).clamp(0.25, 4.);
-                            app.scroll_vel *= 0.96_f32.powf(frames);
-                            cur + app.scroll_vel * frames
-                        } else {
-                            app.scroll_vel = 0.;
-                            app.gliding = false;
-                            return false;
-                        };
-                        let y = next.clamp(-max, 0.);
-                        if (y - cur).abs() < 0.01 && !held && app.scroll_target.is_none() {
-                            app.scroll_vel = 0.;
-                            app.gliding = false;
-                            return false;
-                        }
-                        handle.set_offset(gpui::point(off.x, px_raw(y)));
-                        cx.notify();
-                        true
-                    })
-                    .unwrap_or(false);
-                if !go {
+                let frames = (last.elapsed().as_secs_f32() * 60.).clamp(0.25, 4.);
+                last = std::time::Instant::now();
+                speed *= 0.95_f32.powf(frames);
+                let going = this.update(cx, |app, cx| {
+                    if app.row_gen != gen_ {
+                        return false;
+                    }
+                    let at = app.rows.get(&key).copied().unwrap_or(0.);
+                    let to = (at + speed * frames).clamp(-max, 0.);
+                    app.rows.insert(key.clone(), to);
+                    cx.notify();
+                    to > -max && to < 0.
+                });
+                if !going.unwrap_or(false) {
                     return;
                 }
             }
         })
         .detach();
+        true
     }
 
     /// Asks Apple for the profile name and shows it in the account chip; "Account" stays until it arrives.
@@ -2049,23 +2061,54 @@ impl App {
     /// Signs out; with `forget` the device identity goes too.
     fn leave_account(&mut self, forget: bool, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let ok = cx
+            // Whether the engine signed out, and whether FairPlay had run. `(false, _)`: recorded for a fresh engine. `None`: the engine did not take it and the request could not be left for its next start either.
+            let done = cx
                 .background_executor()
                 .spawn(async move {
-                    if forget {
+                    let fairplay_ran = crate::engine::auth().is_some_and(|a| a.ready);
+                    let ok = if forget {
                         crate::engine::forget_device()
                     } else {
-                        crate::engine::sign_out();
-                        true
+                        crate::engine::sign_out()
+                    };
+                    if ok {
+                        return Some((true, fairplay_ran));
                     }
+                    crate::engine::write_sign_out_backstop(forget).ok().map(|()| (false, false))
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
+                if done.is_none() {
+                    let text = "Couldn't sign out: the engine isn't responding and the sign-out couldn't be recorded. Try again.";
+                    app.show_toast(crate::i18n::tr(text), cx);
+                    return;
+                }
                 // Signing out takes the account off this computer, saved details included.
                 signin::forget_saved();
+                if done.is_some_and(|(ok, _)| !ok) {
+                    // The engine could not do it: as Electron does, a fresh one completes the recorded sign-out now.
+                    app.show_toast(crate::i18n::tr("Couldn't sign out. Restarting Adam to finish…"), cx);
+                    // Long enough to read the message before the window closes.
+                    cx.spawn(async move |_, cx| {
+                        cx.background_executor().timer(Duration::from_secs(2)).await;
+                        crate::engine::request_restart();
+                        cx.update(|cx| cx.quit());
+                    })
+                    .detach();
+                    return;
+                }
+                // Apple's libraries stay loaded and tied to the account that just left, so the next sign-in in this
+                // process fails: a fresh one is needed.
+                if done.is_some_and(|(_, fairplay_ran)| fairplay_ran) {
+                    app.forget_resume();
+                    crate::engine::request_restart();
+                    cx.quit();
+                    return;
+                }
+                app.drm_seen.clear();
                 if forget {
-                    let done = if ok { "This device was forgotten" } else { "The engine did not accept that" };
-                    app.show_toast(crate::i18n::tr(done), cx);
+                    let text = "This device was forgotten";
+                    app.show_toast(crate::i18n::tr(text), cx);
                 }
                 app.signed_in = load::signed_in();
                 app.account = load::account_name();
@@ -2084,7 +2127,15 @@ impl App {
     }
 
     /// Pause or resume the current track.
+    /// The player bar is showing the video that plays in its own window.
+    fn popped_video(&self) -> bool {
+        self.mv.as_ref().is_some_and(|m| m.popped && self.now.as_ref().is_some_and(|n| n.id == m.info.id))
+    }
+
     fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        if self.popped_video() {
+            return self.mv_toggle(cx);
+        }
         let Some(n) = self.now.as_mut() else { return };
         if n.loading {
             return;
@@ -2318,11 +2369,11 @@ impl App {
             let thumb = div()
                 .size(px(42.))
                 .flex_none()
-                .rounded(px(4.))
+                .rounded(px(crate::theme::R_THUMB))
                 .overflow_hidden()
                 .bg(tok(FILL_ROW));
             let thumb = match &r.art {
-                Some(p) => thumb.child(img(p.clone()).size(px(42.)).object_fit(ObjectFit::Cover)),
+                Some(p) => thumb.child(img(p.clone()).size(px(42.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)),
                 None => thumb,
             };
             row = row.child(
@@ -2455,7 +2506,10 @@ fn picture(loaded: &Loaded, item: &Item, w: f32, h: f32, hero: bool, radius: f32
         frame.rounded(px(radius))
     };
     match art(loaded, item, hero) {
-        Some(path) => frame.child(img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)),
+        Some(path) => {
+            let pic = img(path).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover);
+            frame.child(if item.kind == "artists" { pic.rounded_full() } else { pic.rounded(px(radius)) })
+        }
         None => frame,
     }
 }
@@ -2530,6 +2584,7 @@ fn brick(loaded: &Loaded, item: &Item) -> Div {
                 .left_0()
                 .w(px(274.))
                 .h(px(155.))
+                .rounded(px(R_GROUP))
                 .object_fit(ObjectFit::Cover)
                 .opacity(0.3),
         );
@@ -2642,7 +2697,7 @@ fn song_row(loaded: &Loaded, n: usize, item: &Item) -> Div {
                 .text_color(muted())
                 .child(format!("{}", n + 1)),
         )
-        .child(picture(loaded, item, 40., 40., false, 4.))
+        .child(picture(loaded, item, 40., 40., false, crate::theme::R_THUMB))
         .child(
             div()
                 .flex()
@@ -2878,6 +2933,17 @@ fn loading() -> impl IntoElement {
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
+        pictures.update(cx, |p, cx| p.next_frame(window, cx));
+        gpui::image_cache(pictures).size_full().child(self.render_window(window, cx))
+    }
+}
+
+impl App {
+    fn render_window(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if std::mem::take(&mut self.signin_focus) {
+            window.focus(&self.focus, cx);
+        }
         if self.redesign {
             return self.render_figma(window, cx).into_any_element();
         }
@@ -2953,7 +3019,7 @@ impl Render for App {
             .flex()
             .flex_row()
             .size_full()
-            .bg(surface(crate::theme::GROUND))
+            .bg(crate::theme::ground())
             .font_family(font())
             .text_size(px(13.))
             .text_color(text())

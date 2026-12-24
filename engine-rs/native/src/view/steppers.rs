@@ -135,6 +135,8 @@ mod tests {
 
     #[test]
     fn the_defaults_are_the_look_the_sidebar_had() {
+        // Another test steps these saved values.
+        let _l = crate::prefs::test_lock();
         assert_eq!(glass_blur(), 28.);
         assert_eq!(sidebar_alpha(), 0.5);
         assert_eq!(blur_name(28.), crate::i18n::tr("Medium"));

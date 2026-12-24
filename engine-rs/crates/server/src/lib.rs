@@ -43,5 +43,6 @@ pub mod stream;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub mod tls;
+pub mod vaapi;
 pub mod wavstream;
 mod xfade;

@@ -118,6 +118,7 @@ void hybris_commit_thread_stack(void) {}
 #include "drm_hybris.h"
 #include "embedded_loader.h"
 #include "native/drm_lib.h"
+#include "native/trace.h"
 
 /* ── Types for hybris functions ─────────────────────────────────────────────*/
 
@@ -297,6 +298,8 @@ static size_t curl_write_shim(char *ptr, size_t size, size_t nmemb, void *ud)
     void *fud = w->orig_ud;
     pthread_mutex_unlock(&g_wp_lock);
     curl_patch_phone(ptr, size * nmemb);
+    adam_trace("curl received %zu bytes", size * nmemb);
+    adam_trace_reply(ptr, size * nmemb);
     if (!fn) return size * nmemb;
     return fn(ptr, size, nmemb, fud);
 }
@@ -325,6 +328,8 @@ static int tls13_enabled(void)
 static int curl_setopt_intercept(void *handle, int option, void *param,
                                  curl_setopt_fn_t fwd)
 {
+    if (option == CURLOPT_URL_VAL) adam_trace_url("curl url", (const char *)param);
+    if (option == 60 /* CURLOPT_POSTFIELDSIZE */) adam_trace("curl request body: %ld bytes", (long)param);
     if (tls13_enabled()) {
         long v = tls13_sslversion(option, (long)param);
         if (v >= 0) {
@@ -397,6 +402,29 @@ static void adam_curl_easy_reset_bionic(void *handle)
     curl_easy_reset(handle);
 }
 
+/* The outcome of one request: libcurl's result, the HTTP status, where it went and whether the certificate passed. */
+typedef int (*curl_perform_fn)(void *);
+typedef int (*curl_getinfo_fn)(void *, int, ...);
+static void trace_outcome(void *handle, int rc, curl_getinfo_fn getinfo)
+{
+    long status = 0, verify = 0;
+    char *url = NULL;
+    if (getinfo) {
+        getinfo(handle, 0x200002 /* CURLINFO_RESPONSE_CODE */, &status);
+        getinfo(handle, 0x20000d /* CURLINFO_SSL_VERIFYRESULT */, &verify);
+        getinfo(handle, 0x100001 /* CURLINFO_EFFECTIVE_URL */, &url);
+    }
+    adam_trace("curl done: result=%d http=%ld tls_verify=%ld", rc, status, verify);
+    adam_trace_url("curl done for", url);
+}
+
+static int adam_curl_easy_perform_bionic(void *handle)
+{
+    int rc = (int)curl_easy_perform(handle);
+    trace_outcome(handle, rc, (curl_getinfo_fn)curl_easy_getinfo);
+    return rc;
+}
+
 static int adam_curl_easy_setopt_bionic(void *handle, int option, ...)
 {
     va_list ap;
@@ -444,6 +472,16 @@ static void adam_curl_easy_reset_elf(void *handle)
     g_orig_android_reset(handle);
 }
 
+/* Only while tracing: the request's outcome, from the original Android function. */
+static curl_perform_fn g_orig_android_perform = NULL;
+
+static int adam_curl_easy_perform_elf(void *handle)
+{
+    int rc = g_orig_android_perform(handle);
+    trace_outcome(handle, rc, (curl_getinfo_fn)embedded_dlsym("curl_easy_getinfo"));
+    return rc;
+}
+
 /* The prologue decoder and trampoline builder live in prologue.h so they can be unit tested on the real libcurl bytes. */
 #include "prologue.h"
 
@@ -485,7 +523,8 @@ static void *hybris_libc_shim_hook(const char *symbol, const char *requester)
      * ELF-namespace calls are handled separately by patch_android_curl(). */
     if (strcmp(symbol, "curl_easy_setopt") == 0) return (void *)adam_curl_easy_setopt_bionic;
     if (strcmp(symbol, "curl_easy_init") == 0) return (void *)curl_easy_init;
-    if (strcmp(symbol, "curl_easy_perform") == 0) return (void *)curl_easy_perform;
+    if (strcmp(symbol, "curl_easy_perform") == 0)
+        return adam_tracing() ? (void *)adam_curl_easy_perform_bionic : (void *)curl_easy_perform;
     if (strcmp(symbol, "curl_easy_cleanup") == 0) return (void *)adam_curl_easy_cleanup_bionic;
     if (strcmp(symbol, "curl_easy_reset") == 0) return (void *)adam_curl_easy_reset_bionic;
     if (strcmp(symbol, "curl_easy_getinfo") == 0) return (void *)curl_easy_getinfo;
@@ -534,12 +573,16 @@ static void hook_watcher_reset(const char *name, void *shim, void **orig)
         return;
     }
     *orig = tr;
+    adam_trace_addr(name, fn);
+    adam_trace_bytes("  before the hook", fn, 16);
     if (!patch_jmp64(fn, shim)) {
         *orig = NULL;
         fprintf(stderr, "[curl-hook] mprotect failed for %s, handle-reuse guard skipped\n", name);
         return;
     }
     fprintf(stderr, "[curl-hook] patched %s -> ELF shim\n", name);
+    adam_trace_bytes("  after the hook", fn, 16);
+    adam_trace_addr("  jumps to", shim);
 }
 
 /* Hook the Android libcurl's curl_easy_setopt (see the ELF-namespace comment
@@ -557,12 +600,17 @@ static void patch_android_curl(void)
         fprintf(stderr, "[phone-patch] curl_easy_setopt prologue not relocatable, phone OTP patch skipped\n");
         return;
     }
+    adam_trace_addr("curl_easy_setopt", fn);
+    adam_trace_bytes("  before the hook", fn, 16);
     if (!patch_jmp64(fn, (void *)adam_curl_easy_setopt_elf)) {
         fprintf(stderr, "[phone-patch] mprotect failed, phone OTP patch skipped\n");
         g_orig_android_setopt = NULL;
         return;
     }
     fprintf(stderr, "[phone-patch] patched curl_easy_setopt -> ELF shim\n");
+    adam_trace_bytes("  after the hook", fn, 16);
+    if (adam_tracing())
+        hook_watcher_reset("curl_easy_perform", (void *)adam_curl_easy_perform_elf, (void **)&g_orig_android_perform);
 
     /* Best effort: without these two the only loss is the stale-watcher case described above. */
     hook_watcher_reset("curl_easy_cleanup", (void *)adam_curl_easy_cleanup_elf, (void **)&g_orig_android_cleanup);

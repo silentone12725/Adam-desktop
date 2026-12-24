@@ -210,11 +210,14 @@ fn the_desktop_media_controls_drive_the_player(cx: &mut TestAppContext) {
 #[gpui::test]
 fn signing_out_and_forgetting_the_device_clear_what_the_account_showed(cx: &mut TestAppContext) {
     let _l = crate::prefs::test_lock();
+    // An engine that fails leaves the sign-out for a fresh one, and the app restarts to get it.
     for (forget, answer, said) in [
         (true, 200, Some("This device was forgotten")),
-        (true, 500, Some("The engine did not accept that")),
+        (true, 500, None),
         (false, 200, None),
+        (false, 500, None),
     ] {
+        crate::engine::clear_restart_request();
         let _e = fake::install(move |_, _, _| Some((answer, "{}".into())));
         let (app, cx) = open(cx);
         crate::prefs::set("apple_id", "a@b.test".into());
@@ -225,12 +228,24 @@ fn signing_out_and_forgetting_the_device_clear_what_the_account_showed(cx: &mut 
         });
         cx.run_until_parked();
         assert_eq!(crate::prefs::get_str("apple_id"), None);
+        if answer != 200 {
+            // The message comes first, and the restart after there was time to read it.
+            app.read_with(cx, |a, _| assert!(a.toast.as_ref().is_some_and(|t| t.contains("Restarting Adam"))));
+            assert!(!crate::engine::restart_requested());
+            cx.executor().advance_clock(std::time::Duration::from_secs(2));
+            cx.run_until_parked();
+        }
+        assert_eq!(crate::engine::restart_requested(), answer != 200);
+        assert_eq!(crate::engine::sign_out_pending(), answer != 200);
+        let _ = std::fs::remove_dir_all(crate::engine::drm_base_dir());
         app.read_with(cx, |a, _| {
-            assert!(a.now.is_none());
-            assert_eq!(
-                a.toast.as_ref().map(|t| format!("{t:?}").contains(said.unwrap_or("-"))),
-                said.map(|_| true)
-            );
+            assert_eq!(a.now.is_none(), answer == 200);
+            if answer == 200 {
+                assert_eq!(
+                    a.toast.as_ref().map(|t| format!("{t:?}").contains(said.unwrap_or("-"))),
+                    said.map(|_| true)
+                );
+            }
         });
         let path = if forget {
             "/api/v1/drm/forget-device"
@@ -239,6 +254,21 @@ fn signing_out_and_forgetting_the_device_clear_what_the_account_showed(cx: &mut 
         };
         assert!(!sent(path).is_empty(), "{path}");
     }
+}
+
+/// Once FairPlay has run, this process cannot sign in again: signing out starts a fresh one.
+#[gpui::test]
+fn signing_out_after_fairplay_ran_restarts_the_app(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    crate::engine::clear_restart_request();
+    let _e = fake::install(|_, path, _| {
+        Some(if path.contains("/drm/status") { (200, r#"{"state":{"fairplay":"ready"}}"#.into()) } else { (200, "{}".into()) })
+    });
+    let (app, cx) = open(cx);
+    app.update(cx, |a, cx| a.leave_account(false, cx));
+    cx.run_until_parked();
+    assert!(crate::engine::restart_requested());
+    crate::engine::clear_restart_request();
 }
 
 #[test]
@@ -421,4 +451,19 @@ fn the_quick_eq_switch_and_the_sort_menu_change_what_they_name(cx: &mut TestAppC
     for k in ["showEqButton", "eq_setup", "eq"] {
         crate::prefs::remove(k);
     }
+}
+
+#[gpui::test]
+fn the_full_screen_key_acts_only_while_a_video_is_up(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|_, cx| crate::view::App::bare(crate::load::Source::Home, true, "T".into(), cx));
+    let press = gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("f11").unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    };
+    app.update_in(cx, |app, window, cx| {
+        assert!(!app.hotkey(&press, window, cx), "nothing to fill the screen with");
+        app.mv = Some(crate::view::mv::tests::waiting(Default::default(), 1000, true));
+        assert!(app.hotkey(&press, window, cx));
+    });
 }

@@ -71,6 +71,11 @@ impl Banner {
         *self.inner.want.lock().unwrap() = (w, h);
     }
 
+    /// Stops decoding until a size is asked for again; the last frame stays.
+    pub fn pause(&self) {
+        *self.inner.want.lock().unwrap() = (0, 0);
+    }
+
     /// The frame to draw, if one has been decoded yet.
     pub fn frame(&self) -> Option<Arc<RenderImage>> {
         self.inner.frame.lock().unwrap().clone()
@@ -200,15 +205,36 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     Some(file)
 }
 
+/// From this many pixels a picture is decoded and scaled on the video chip, or with more than one thread: in software
+/// on one it does not keep up. Smaller ones are cheapest in software on one thread each.
+const LARGE: u32 = 400_000;
+
+/// FFmpeg's arguments to play `file` as raw BGRA frames of `w` x `h`, scaled on the video chip `va` when there is one.
+fn decoder_args(file: &std::path::Path, w: u32, h: u32, va: Option<&str>) -> Vec<std::ffi::OsString> {
+    let va = va.filter(|_| w * h >= LARGE);
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    let mut add = |a: &[&str]| args.extend(a.iter().map(std::ffi::OsString::from));
+    add(&["-loglevel", "quiet"]);
+    match va {
+        Some(d) => add(&adam_server::vaapi::input_args(d).each_ref().map(String::as_str)),
+        // Left to itself every player starts a thread per processor, and a page of them competes with drawing it.
+        None if w * h < LARGE => add(&["-filter_threads", "1", "-threads", "1"]),
+        None => add(&["-filter_threads", "4", "-threads", "2"]),
+    }
+    add(&["-re", "-stream_loop", "-1", "-i"]);
+    args.push(file.into());
+    let fill = format!("{w}:{h}:force_original_aspect_ratio=increase");
+    let scale = match va {
+        Some(_) => format!("{},scale_vaapi={fill}:format=nv12,hwdownload,format=nv12,crop={w}:{h},format=bgra", adam_server::vaapi::TO_CHIP),
+        None => format!("scale={fill}:flags=lanczos,crop={w}:{h},format=bgra"),
+    };
+    args.extend(["-an", "-vf", &scale, "-f", "rawvideo", "-"].map(std::ffi::OsString::from));
+    args
+}
+
 fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
     Command::new(ffmpeg())
-        .args(["-loglevel", "quiet", "-re", "-stream_loop", "-1", "-i"])
-        .arg(file)
-        .args(["-an", "-vf"])
-        .arg(format!(
-            "scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h},format=bgra"
-        ))
-        .args(["-f", "rawvideo", "-"])
+        .args(decoder_args(file, w, h, if cfg!(test) { None } else { adam_server::vaapi::device() }))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -239,6 +265,10 @@ fn run(weak: Weak<Inner>, url: &str, proxy: Option<(u32, u32)>) {
         let Some(inner) = weak.upgrade() else { break };
         let want = *inner.want.lock().unwrap();
         if want.0 == 0 {
+            if let Some((mut c, _)) = child.take() {
+                let _ = c.kill();
+                let _ = c.wait();
+            }
             drop(inner);
             std::thread::sleep(Duration::from_millis(50));
             continue;
@@ -358,6 +388,19 @@ pub fn visible(within: Duration) -> Option<Vec<Seen>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_large_pictures_go_to_the_video_chip() {
+        let args = |w, h, va| {
+            decoder_args(std::path::Path::new("l.mp4"), w, h, va).iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+        };
+        let big = args(1520, 652, Some("/dev/dri/renderD128"));
+        assert!(big.contains("-hwaccel vaapi") && big.contains("scale_vaapi=1520:652"), "{big}");
+        let card = args(232, 232, Some("/dev/dri/renderD128"));
+        assert!(!card.contains("vaapi") && card.contains("-threads 1"), "{card}");
+        let without = args(1520, 652, None);
+        assert!(!without.contains("vaapi") && without.contains("-filter_threads 4"), "{without}");
+    }
     use std::os::unix::fs::PermissionsExt;
 
     /// A stand-in for ffmpeg: as a fetch it writes a small file, as a decoder it streams grey frames.

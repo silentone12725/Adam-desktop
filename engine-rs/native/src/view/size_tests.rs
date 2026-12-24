@@ -89,7 +89,7 @@ fn the_video_player_fits_every_window_shape(cx: &mut TestAppContext) {
                 bad.push(format!("{w}x{h}: {name} is missing"));
             }
         }
-        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-fs"], &mut bad);
+        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-pip", "mv-fs"], &mut bad);
         check(cx, w, h, &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"], &mut bad);
         check(cx, w, h, &["mv-quality-menu", "mv-quality"], &mut bad);
         if let Some(s) = cx.debug_bounds("mv-spinner") {
@@ -242,7 +242,7 @@ fn the_video_page_and_player_fit_at_every_width(cx: &mut TestAppContext) {
     });
     for (w, h) in sweep() {
         resize(cx, w, h);
-        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-fs"], &mut bad);
+        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-pip", "mv-fs"], &mut bad);
         check(cx, w, h, &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"], &mut bad);
         check(cx, w, h, &["mv-quality-menu", "mv-quality"], &mut bad);
     }
@@ -388,4 +388,23 @@ fn every_combination_of_state_and_window_size(cx: &mut TestAppContext) {
         eprintln!("{src:?}: {frames} frames, {} problems so far", bad.len());
     }
     report(bad.into_iter().take(60).collect());
+}
+
+#[gpui::test]
+fn the_video_pages_placeholder_follows_the_wide_and_compact_layouts(cx: &mut TestAppContext) {
+    let (app, cx) = super::render_tests::open(cx);
+    app.update(cx, |app, cx| {
+        app.source = crate::load::Source::MusicVideo("1".into(), "x".into());
+        app.state = super::State::Loading;
+        cx.notify();
+    });
+    for (w, wide) in [(1400., true), (600., false), (1400., true)] {
+        cx.simulate_resize(size(px(w), px(800.)));
+        cx.run_until_parked();
+        let card = cx.debug_bounds("sk-mv-card").expect("card");
+        let text = cx.debug_bounds("sk-mv-text").expect("text");
+        assert_eq!(text.origin.x >= card.right(), wide, "{w}: beside");
+        assert_eq!(text.origin.y >= card.bottom(), !wide, "{w}: under");
+        assert!(f32::from(card.right()) <= w, "{w}: the picture fits");
+    }
 }

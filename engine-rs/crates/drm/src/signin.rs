@@ -132,6 +132,14 @@ pub fn classify_sign_in_error(err: &str) -> SignInFailure {
             "Apple did not answer in time. Check your connection and try again.",
             "",
         )
+    } else if has(&["mzfinance.badlogin"]) {
+        // Apple's message key, not words. It does not say whether the password or the code was refused, so it does
+        // not count toward the wrong-password pause.
+        failure(
+            FailureKind::Unknown,
+            "Apple did not accept the sign-in. Check your password and verification code, then try again.",
+            "",
+        )
     } else {
         failure(FailureKind::Unknown, raw, "")
     }
@@ -245,7 +253,8 @@ impl PauseFile {
     /// `SignInPausedUntil`: when sign-ins resume; `None` means they are not paused.
     pub fn paused_until(&self, now: OffsetDateTime) -> Option<OffsetDateTime> {
         let p = self.read();
-        (now < p.until).then_some(p.until)
+        let until = shortened(p.until, p.last, std::env::var("ADAM_SIGNIN_PAUSE_SECS").ok().as_deref());
+        (now < until).then_some(until)
     }
 
     /// `NoteSignInOutcome`: records how a sign-in ended. Only rejections count: a cancelled, timed-out or
@@ -279,6 +288,15 @@ impl PauseFile {
     }
 }
 
+/// For testing a sign-in: `ADAM_SIGNIN_PAUSE_SECS` ends a pause that many seconds after the last rejection, a pause
+/// already saved included. It only ever shortens one. Apple's own count of wrong attempts is not affected.
+fn shortened(until: OffsetDateTime, last: OffsetDateTime, secs: Option<&str>) -> OffsetDateTime {
+    match secs.and_then(|s| s.parse::<u32>().ok()) {
+        Some(n) if until != zero_time() => until.min(last + time::Duration::seconds(n.into())),
+        _ => until,
+    }
+}
+
 /// Writes a private file whole or not at all (a temp file, fsynced, renamed over the old one): a crash mid-write must not
 /// leave half a file that reads back as "no failures yet".
 pub(crate) fn write_private(path: &Path, b: &[u8]) -> std::io::Result<()> {
@@ -295,4 +313,31 @@ pub fn setup_error(msg: impl std::fmt::Display) -> anyhow::Error {
 /// a trailing newline all reach Apple as "123456".
 pub fn verification_digits(code: &str) -> String {
     code.chars().filter(|c| adam_core::gounicode::is_digit(*c)).collect()
+}
+
+#[cfg(test)]
+mod message_key_tests {
+    use super::*;
+
+    #[test]
+    fn the_test_override_only_ever_shortens_a_pause() {
+        let last = time::macros::datetime!(2026-01-01 00:00 UTC);
+        let until = last + time::Duration::minutes(30);
+        assert_eq!(shortened(until, last, Some("60")), last + time::Duration::minutes(1));
+        for secs in [None, Some("x"), Some("-1"), Some("999999")] {
+            assert_eq!(shortened(until, last, secs), until, "{secs:?}");
+        }
+        assert_eq!(shortened(zero_time(), last, Some("60")), zero_time());
+    }
+
+    #[test]
+    fn apples_message_key_is_put_into_words_and_not_counted() {
+        let f = classify_sign_in_error("authenticate: MZFinance.BadLogin.Configurator_message");
+        assert_eq!(f.kind, FailureKind::Unknown);
+        assert!(
+            f.message.starts_with("Apple did not accept the sign-in."),
+            "{}",
+            f.message
+        );
+    }
 }

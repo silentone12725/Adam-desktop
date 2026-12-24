@@ -52,6 +52,8 @@ fn source(name: &str) -> Option<String> {
         "mini" => icon(
             r#"<path d="M9.5 19H5.5a2.5 2.5 0 0 1-2.5-2.5v-9A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5V10"/><rect x="12" y="12.5" width="9.5" height="7" rx="1.6" fill="black"/><path d="M6.5 8.5l4 4M10.8 9.2v3.6H7.2"/>"#,
         ),
+        // The screen with its picture going back to fill it.
+        "pip-return" => icon(r#"<rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M15 15l-7-6M8 13V9h4.500"/>"#),
         "folder" => icon(r#"<path d="M4 7.5a2 2 0 0 1 2-2h3.6l2 2.2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>"#),
         "stationwave" => icon(r#"<circle cx="12" cy="12" r="1.8"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>"#),
         "spinner-ring" => {

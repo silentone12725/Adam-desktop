@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Brukt videobuffer
 234|aktiv
+235|Kunne ikke logge ut. Adam starter på nytt for å fullføre…
+236|Uskarphet i vinduet
+237|Vis skrivebordet lett uskarpt bak vinduet. Slå av for en heldekkende bakgrunn
+238|Fullskjerm (video)
+239|Bilde i bilde

@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Caché de vídeo en uso
 234|activo
+235|No se ha podido cerrar la sesión. Adam se reiniciará para terminar…
+236|Desenfoque de la ventana
+237|Muestra el escritorio suavemente desenfocado detrás de la ventana. Desactívalo para un fondo sólido
+238|Pantalla completa (vídeo)
+239|Imagen dentro de imagen

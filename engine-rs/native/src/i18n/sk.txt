@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Využitá vyrovnávacia pamäť videí
 234|aktívne
+235|Odhlásenie zlyhalo. Adam sa reštartuje, aby ho dokončil…
+236|Rozmazanie okna
+237|Za oknom je jemne rozmazaná plocha. Vypnutím získate plné pozadie
+238|Celá obrazovka (video)
+239|Obraz v obraze

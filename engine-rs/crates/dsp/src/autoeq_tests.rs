@@ -521,7 +521,7 @@ fn a_target_the_site_replaced_is_cached_under_the_asked_one_too() {
 }
 
 #[test]
-fn a_stale_index_is_used_when_the_site_is_down() {
+fn the_kept_index_is_served_and_updated_only_when_a_week_old() {
     let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let d2 = down.clone();
     let t = fake(move |_, _, _, _| {
@@ -531,18 +531,46 @@ fn a_stale_index_is_used_when_the_site_is_down() {
             ok(INDEX)
         }
     });
+    let asked = || t.fake.hits.load(Ordering::SeqCst);
     assert_eq!(t.eq.fetch_index(&bg()).unwrap().len(), 2);
-    // age the cache past its 24 hours
-    let f = fs::File::options()
-        .write(true)
-        .open(t.cache.join("index.json"))
-        .unwrap();
-    f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 24 * 3600))
-        .unwrap();
+    let age = |days: u64| {
+        let f = fs::File::options()
+            .write(true)
+            .open(t.cache.join("index.json"))
+            .unwrap();
+        f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 24 * 3600))
+            .unwrap();
+    };
+    age(3);
+    t.eq.refresh(&bg());
+    assert_eq!(t.eq.fetch_index(&bg()).unwrap().len(), 2);
+    assert_eq!(asked(), 1, "three days old: nothing is asked for");
+    age(8);
     down.store(true, Ordering::SeqCst);
-    assert_eq!(t.eq.fetch_index(&bg()).unwrap().len(), 2, "stale beats nothing");
+    t.eq.refresh(&bg());
+    assert_eq!(asked(), 2, "a week old: the site is asked");
+    assert_eq!(
+        t.eq.fetch_index(&bg()).unwrap().len(),
+        2,
+        "a failure keeps what there is"
+    );
+    down.store(false, Ordering::SeqCst);
+    t.eq.refresh(&bg());
+    t.eq.refresh(&bg());
+    assert_eq!(asked(), 3, "once updated, not again for a week");
     fs::remove_file(t.cache.join("index.json")).unwrap();
+    down.store(true, Ordering::SeqCst);
     assert!(t.eq.fetch_index(&bg()).is_err(), "no cache at all is still an error");
+}
+
+#[test]
+fn a_model_the_site_cannot_equalise_is_not_asked_for_at_every_start() {
+    let _g = WARM_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    let t = fake(|method, _, _, _| if method == "GET" { ok(INDEX) } else { (422, "no".into()) });
+    t.eq.warm(&bg(), std::time::Duration::ZERO);
+    let first = t.fake.hits.load(Ordering::SeqCst);
+    t.eq.warm(&bg(), std::time::Duration::ZERO);
+    assert_eq!(t.fake.hits.load(Ordering::SeqCst), first);
 }
 
 #[test]

@@ -5,11 +5,11 @@
 
 use crate::theme::*;
 use adam_ampapi::pages::{Item, Section, SectionKind};
+use gpui::prelude::FluentBuilder;
 use gpui::{
     Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, rgb, rgba, svg,
 };
-use gpui::prelude::FluentBuilder;
 use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
 use std::time::Duration;
@@ -17,14 +17,23 @@ use std::time::Duration;
 use super::{App, State, art, clock, opens, song_row};
 use crate::load::{Loaded, Source};
 
-
 /// Text and marks on the interface: white on the dark look, black on the light one.
 pub(super) fn white(a: f32) -> Rgba {
     ink(a)
 }
 
+/// The artist's name under an album's title: the web's sand colour, and a deep amber where the page is pale.
+fn artist_link() -> gpui::Rgba {
+    rgb(if crate::theme::light() { 0x8f4a12 } else { 0xf0b987 })
+}
+
+/// Words and marks over artwork: white in both looks, as the picture behind them is what it is.
+fn on_art(a: f32) -> gpui::Rgba {
+    gpui::Rgba { r: 1., g: 1., b: 1., a }
+}
+
 /// A glass surface: translucent grey, a hairline edge, a soft drop shadow.
-fn glass(radius: f32) -> Div {
+pub(super) fn glass(radius: f32) -> Div {
     div()
         .rounded(px(radius))
         .bg(surface(0x30303099))
@@ -33,6 +42,20 @@ fn glass(radius: f32) -> Div {
         .border_1()
         .border_color(tok(SEPARATOR))
         .shadow_md()
+}
+
+/// The deeper drop shadow of what floats over the page: the sidebar and the menus. A wide soft one for the height
+/// and a tight one to mark the edge; lighter in the pale look, where black shows far more.
+pub(super) fn lift() -> Vec<gpui::BoxShadow> {
+    let k = if crate::theme::light() { 0.45 } else { 1. };
+    let cast = |y: f32, blur: f32, a: f32| gpui::BoxShadow {
+        color: gpui::hsla(0., 0., 0., a * k),
+        offset: gpui::point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    vec![cast(10., 30., 0.45), cast(2., 6., 0.25)]
 }
 
 /// The Play button: white with a dark mark whatever the page or the look.
@@ -67,7 +90,11 @@ pub(super) fn quality_text(q: &crate::engine::Quality) -> (String, String) {
     } else {
         format!("{:.1} kHz", q.rate as f32 / 1000.)
     };
-    let bits = if q.bits > 16 { format!("{}-bit ", q.bits) } else { String::new() };
+    let bits = if q.bits > 16 {
+        format!("{}-bit ", q.bits)
+    } else {
+        String::new()
+    };
     (
         if hi { "Hi-Res Lossless" } else { "Lossless" }.to_owned(),
         format!("{bits}{khz} ALAC").trim().to_owned(),
@@ -126,12 +153,7 @@ fn live_url(app: &App, key: String, url: Option<&String>, proxy: (u32, u32)) -> 
     }
     let url = url?.clone();
     let frame = app.players.get(&key).and_then(|b| b.frame());
-    Some(Live {
-        key,
-        url,
-        proxy,
-        frame,
-    })
+    Some(Live { key, url, proxy, frame })
 }
 
 /// A probe that reports the card as visible while it is inside the window (it draws nothing).
@@ -169,6 +191,35 @@ fn tile_w(loaded: &Loaded, item: &Item, frame: Option<Live>, w: f32, cx: &mut Co
     }
 }
 
+/// The play button of a card: a 30 px frosted disc that shows while the pointer is on the card and darkens a little
+/// under it, as on the web. The caller places it.
+fn cover_play(item: &Item, cx: &mut Context<App>) -> gpui::Stateful<Div> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    item.id.hash(&mut h);
+    let it = item.clone();
+    div()
+        .id(("play", h.finish() as usize))
+        .absolute()
+        .size(px(30.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(rgba(0x28282866))
+        .backdrop_blur(px(30.))
+        .backdrop_saturate(1.8)
+        .invisible()
+        .group_hover("cover", |s| s.visible())
+        .hover(|s| s.bg(rgba(0x28282880)))
+        .cursor_pointer()
+        .on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            app.play_item(&it, cx);
+        }))
+        .child(icon("play", 14., rgb(0xffffff)))
+}
+
 /// A cover of the given size; `tall` uses the portrait picture Apple sends for "Top Picks" cards.
 fn tile_sized(
     loaded: &Loaded,
@@ -190,7 +241,7 @@ fn tile_sized(
     let cover = if item.kind.ends_with("artists") {
         cover.rounded_full()
     } else {
-        cover.rounded(px(8.))
+        cover.rounded(px(crate::theme::R_ART))
     };
     let probe = frame.as_ref().map(visibility_probe);
     let live_frame = frame.and_then(|l| l.frame);
@@ -213,7 +264,7 @@ fn tile_sized(
             cover.child(if item.kind.ends_with("artists") {
                 pic.rounded_full()
             } else {
-                pic.rounded(px(8.))
+                pic.rounded(px(crate::theme::R_ART))
             })
         }
         // No picture (Apple sends none, or its link is dead): the grey tile with a note, as the web player draws it.
@@ -232,35 +283,7 @@ fn tile_sized(
         None => cover,
     };
     let cover = if item.play.is_some() && !tall {
-        cover.child(
-            div()
-                .id(("play", {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    item.id.hash(&mut h);
-                    h.finish() as usize
-                }))
-                .absolute()
-                .left(px(8.))
-                .bottom(px(8.))
-                .size(px(30.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(rgba(0x000000a6))
-                .opacity(0.)
-                .group_hover("cover", |s| s.opacity(1.))
-                .cursor_pointer()
-                .on_click({
-                    let it = item.clone();
-                    cx.listener(move |app, _, _, cx| {
-                        cx.stop_propagation();
-                        app.play_item(&it, cx);
-                    })
-                })
-                .child(icon("play", 14., rgb(0xffffff))),
-        )
+        cover.child(cover_play(item, cx).left(px(10.)).bottom(px(10.)))
     } else {
         cover
     };
@@ -281,86 +304,37 @@ fn tile_sized(
         );
     }
     if tall {
-        // A Top Picks card: the words sit in a dark chin over the picture's foot, with a play button.
-        let chin = div()
+        // A Top Picks card, as the web draws it: the picture untouched, three short lines at its foot, and a play
+        // button above them while the pointer is on the card.
+        let line = |t: String, size: f32, high: f32| div().text_size(px(size)).line_height(px(high)).child(t);
+        let under = item.description.clone().or(item.subtitle.clone());
+        let words = div()
             .absolute()
-            .left_0()
-            .right_0()
-            .bottom_0()
-            .px(px(12.))
-            .pb(px(12.))
-            .pt(px(44.))
-            .flex()
-            .items_end()
-            .gap(px(8.))
-            .bg(linear_gradient(
-                180.,
-                linear_color_stop(rgba(0x00000000), 0.),
-                linear_color_stop(rgba(0x000000b8), 1.),
-            ))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .children(item.badge.clone().map(|b| {
-                        div()
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(white(0.7))
-                            .child(b.to_uppercase())
-                    }))
-                    .child(
-                        div()
-                            .text_size(px(15.))
-                            .line_height(px(19.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(white(0.95))
-                            .truncate()
-                            .child(item.name.clone()),
-                    )
-                    .children(
-                        item.description
-                            .clone()
-                            .or(item.subtitle.clone())
-                            .map(|t| div().h(px(16.)).overflow_hidden().text_color(white(0.7)).child(t)),
-                    ),
-            )
-            .child(
-                div()
-                    .id(("play", {
-                        use std::hash::{Hash, Hasher};
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        item.id.hash(&mut h);
-                        h.finish() as usize
-                    }))
-                    .flex_none()
-                    .size(px(30.))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(rgba(0x00000099))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgba(0x000000d0)))
-                    .on_click({
-                        let it = item.clone();
-                        cx.listener(move |app, _, _, cx| {
-                            cx.stop_propagation();
-                            app.play_item(&it, cx);
-                        })
-                    })
-                    .child(icon("play", 14., rgb(0xffffff))),
-            );
-        return div()
-            .group("cover")
+            .left(px(16.))
+            .right(px(16.))
+            .bottom(px(16.))
             .flex()
             .flex_col()
-            .flex_none()
-            .child(cover.child(chin));
+            .gap(px(2.))
+            .text_color(on_art(1.))
+            .children(
+                item.badge
+                    .clone()
+                    .map(|t| line(t, 11., 14.).font_weight(FontWeight::SEMIBOLD).truncate()),
+            )
+            .children((!item.art_has_name).then(|| {
+                line(item.name.clone(), 13., 16.)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .truncate()
+            }))
+            .children(under.map(|t| line(t, 11., 14.).line_clamp(2)));
+        let cover = cover.child(words);
+        let cover = if item.play.is_some() {
+            cover.child(cover_play(item, cx).right(px(10.)).bottom(px(82.)))
+        } else {
+            cover
+        };
+        return div().group("cover").flex().flex_col().flex_none().child(cover);
     }
     div()
         .group("cover")
@@ -481,11 +455,16 @@ fn library_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(30.))
         .flex_none()
-        .rounded(px(4.))
+        .rounded(px(crate::theme::R_THUMB))
         .overflow_hidden()
         .bg(tok(FILL_ROW));
     let thumb = match art(loaded, item, false) {
-        Some(p) => thumb.child(img(p).size(px(30.)).object_fit(ObjectFit::Cover)),
+        Some(p) => thumb.child(
+            img(p)
+                .size(px(30.))
+                .rounded(px(crate::theme::R_THUMB))
+                .object_fit(ObjectFit::Cover),
+        ),
         None => thumb,
     };
     div()
@@ -691,6 +670,56 @@ fn cell_w(w: f32) -> Div {
     div().w(px(w)).flex_none().overflow_hidden()
 }
 
+/// A row's place in its list: the number, which gives way to a play mark while the pointer is on the row (the web's
+/// song lists). The row is the group "song" and a click anywhere on it plays.
+fn index_cell(n: usize) -> Div {
+    div()
+        .relative()
+        .w(px(34.))
+        .h(px(34.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(13.))
+        .text_color(white(0.6))
+        .child(div().group_hover("song", |s| s.invisible()).child(format!("{}", n + 1)))
+        .child(
+            div()
+                .debug_selector(move || format!("index-play-{n}"))
+                .absolute()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .invisible()
+                .group_hover("song", |s| s.visible())
+                .child(icon("play", 14., tok(LABEL))),
+        )
+}
+
+/// The star of a song row: filled in the accent colour once loved.
+fn love_star(item: &Item, loved: bool, cx: &mut Context<App>) -> Stateful<Div> {
+    let id = item.id.clone();
+    div()
+        .id(SharedString::from(format!("star-{}", item.id)))
+        .cursor_pointer()
+        .child(icon(
+            if loved { "star_fill" } else { "star" },
+            17.,
+            if loved {
+                crate::theme::accent().into()
+            } else {
+                white(0.6)
+            },
+        ))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            app.toggle_love(id.clone(), !loved, cx);
+        }))
+}
+
 /// The header of the song table: Song Name, Time, Artist name, Album name, Genre, Year.
 fn table_head(c: Cols) -> Div {
     let mut row = div()
@@ -718,16 +747,31 @@ fn table_head(c: Cols) -> Div {
 }
 
 /// A song as a table row: cover and title, time, artist, album, genre, year, then download / star / dots.
-fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, cx: &mut Context<App>) -> Div {
+/// `place`: its number in a playlist, drawn instead of its cover (the library's song list shows covers).
+fn table_row(
+    loaded: &Loaded,
+    item: &Item,
+    shaded: bool,
+    c: Cols,
+    loved: bool,
+    place: Option<usize>,
+    cx: &mut Context<App>,
+) -> Div {
     let thumb = div()
         .size(px(34.))
         .flex_none()
-        .rounded(px(4.))
+        .rounded(px(crate::theme::R_THUMB))
         .overflow_hidden()
         .bg(tok(FILL_ROW));
-    let thumb = match art(loaded, item, false) {
-        Some(p) => thumb.child(img(p).size(px(34.)).object_fit(ObjectFit::Cover)),
-        None => thumb,
+    let thumb = match (place, art(loaded, item, false)) {
+        (Some(n), _) => index_cell(n),
+        (None, Some(p)) => thumb.child(
+            img(p)
+                .size(px(34.))
+                .rounded(px(crate::theme::R_THUMB))
+                .object_fit(ObjectFit::Cover),
+        ),
+        (None, None) => thumb,
     };
     let cell = |w: f32, t: String| {
         cell_w(w)
@@ -739,6 +783,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
             .child(t)
     };
     let mut row = div()
+        .group("song")
         .h(px(58.))
         .w_full()
         .px(px(ROW_INSET))
@@ -771,19 +816,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
             row = row.child(cell(w, t.unwrap_or_default()));
         }
     }
-    let id = item.id.clone();
-    let star = div()
-        .id(SharedString::from(format!("star-{}", item.id)))
-        .cursor_pointer()
-        .child(icon(
-            if loved { "star_fill" } else { "star" },
-            17.,
-            if loved { crate::theme::accent().into() } else { white(0.6) },
-        ))
-        .on_click(cx.listener(move |app, _, _, cx| {
-            cx.stop_propagation();
-            app.toggle_love(id.clone(), !loved, cx);
-        }));
+    let star = love_star(item, loved, cx);
     row.child(
         div()
             .flex_1()
@@ -798,8 +831,10 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
 }
 
 /// A numbered track row: number, title, time, then download / star / dots.
-fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
+fn track_row(n: usize, item: &Item, loved: bool, cx: &mut Context<App>) -> Div {
     div()
+        .group("song")
+        .debug_selector(move || format!("track-{n}"))
         .h(px(62.))
         .w_full()
         .flex()
@@ -807,14 +842,7 @@ fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
         .border_b_1()
         .border_color(white(0.06))
         .hover(|s| s.bg(surface(0xffffff08)))
-        .child(
-            div()
-                .w(px(34.))
-                .pl(px(10.))
-                .text_size(px(12.))
-                .text_color(white(0.5))
-                .child(format!("{}", n + 1)),
-        )
+        .child(index_cell(n))
         .child(
             div()
                 .w(px(260.))
@@ -838,7 +866,7 @@ fn track_row(n: usize, item: &Item, cx: &mut Context<App>) -> Div {
                 .gap(px(18.))
                 .pr(px(14.))
                 .child(super::downloads::download_btn(item, 16., white(0.6), cx))
-                .child(icon("star", 18., white(0.6)))
+                .child(love_star(item, loved, cx))
                 .child(dots_btn(item, 16., cx)),
         )
 }
@@ -848,11 +876,16 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(36.))
         .flex_none()
-        .rounded(px(4.))
+        .rounded(px(crate::theme::R_THUMB))
         .overflow_hidden()
         .bg(tok(FILL_ROW));
     let thumb = match art(loaded, item, false) {
-        Some(p) => thumb.child(img(p).size(px(36.)).object_fit(ObjectFit::Cover)),
+        Some(p) => thumb.child(
+            img(p)
+                .size(px(36.))
+                .rounded(px(crate::theme::R_THUMB))
+                .object_fit(ObjectFit::Cover),
+        ),
         None => thumb,
     };
     div()
@@ -918,9 +951,21 @@ fn hero_card_r(
         .overflow_hidden()
         .bg(tok(FILL_ROW));
     if let Some(f) = frame {
-        pic = pic.child(img(f).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
+        pic = pic.child(
+            img(f)
+                .w(px(w))
+                .h(px(h))
+                .rounded(px(R_GROUP))
+                .object_fit(ObjectFit::Cover),
+        );
     } else if let Some(p) = art(loaded, item, true) {
-        pic = pic.child(img(p).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
+        pic = pic.child(
+            img(p)
+                .w(px(w))
+                .h(px(h))
+                .rounded(px(R_GROUP))
+                .object_fit(ObjectFit::Cover),
+        );
     }
     if let Some(text) = item.description.as_ref().filter(|_| item.kind != "editorial-elements") {
         pic = pic.child(
@@ -939,7 +984,7 @@ fn hero_card_r(
                 ))
                 .text_size(px(12.))
                 .line_height(px(16.))
-                .text_color(tok(LABEL))
+                .text_color(on_art(0.9))
                 .max_h(px(70.))
                 .overflow_hidden()
                 .flex()
@@ -955,7 +1000,7 @@ fn hero_card_r(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(svg().path("icons/play.svg").size(px(14.)).text_color(white(0.95))),
+                        .child(svg().path("icons/play.svg").size(px(14.)).text_color(on_art(0.95))),
                 ),
         );
     }
@@ -1014,12 +1059,17 @@ fn lead_w(app: &App) -> f32 {
 /// Item width for a shelf that shows `cols` items across `avail` px with `gap` between them, as the web player does:
 /// 6 / 5 / 4 across by window width (portrait cards 5 / 4 / 3).
 fn shelf_item_w(avail: f32, gap: f32, portrait: bool) -> f32 {
-    let cols = match (avail >= 1100., avail >= 800.) {
-        (true, _) => 6.,
-        (_, true) => 5.,
-        _ => 4.,
-    } - if portrait { 1. } else { 0. };
+    let cols = (shelf_cols(avail) - usize::from(portrait)) as f32;
     ((avail - gap * (cols - 1.)) / cols).floor()
+}
+
+/// How many landscape or square items a shelf shows across `avail` px.
+fn shelf_cols(avail: f32) -> usize {
+    match (avail >= 1100., avail >= 800.) {
+        (true, _) => 6,
+        (_, true) => 5,
+        _ => 4,
+    }
 }
 
 /// A row that scrolls sideways only for a gesture that is mostly sideways (or shift + wheel), and pages with the
@@ -1043,11 +1093,12 @@ fn hrow(
     let max = if max < 2. { 0. } else { max };
     // A stale offset (another page, a wider window) never pushes the row out of view.
     let offset = app.rows.get(&key).copied().unwrap_or(0.).clamp(-max, 0.);
-    let step = (((viewport + gap) / (item_w + gap)).floor().max(1.) * (item_w + gap)).min(max.max(item_w));
+    let pitch = item_w + gap;
+    let per = ((viewport + gap) / pitch).floor().max(1.);
     let k = key.clone();
     let lead = lead_w(app);
     // The web's paging arrows: a tall, thin chevron on a small blurred pill that hangs over the edge of the content.
-    let arrow = |id: &'static str, name: &'static str, delta: f32, key: String| {
+    let arrow = |id: &'static str, name: &'static str, forward: bool, key: String| {
         div()
             .id((id, key.len() + n))
             .absolute()
@@ -1069,22 +1120,30 @@ fn hrow(
                     cx.notify();
                 })
             })
-            .bg(surface(0x28282880))
+            // The web's colours in each look; under the pointer only the blur is left.
+            .bg(if crate::theme::light() {
+                rgba(0xf6f6f67a)
+            } else {
+                rgba(0x28282880)
+            })
             .backdrop_blur(px(40.))
             .backdrop_saturate(1.8)
-            .border_1()
-            .border_color(white(0.14))
             .shadow_md()
             .occlude()
             .cursor_pointer()
-            .hover(|s| s.bg(surface(0x58585890)))
+            .hover(|s| s.bg(rgba(0x00000000)))
             .child({
                 // One glyph, pointing left; the right arrow turns it half way round.
-                let glyph = svg()
-                    .path("icons/shelf-l.svg")
-                    .w(px(8.5))
-                    .h(px(30.5))
-                    .text_color(rgb(0xb8baa3));
+                let glyph =
+                    svg()
+                        .path("icons/shelf-l.svg")
+                        .w(px(8.5))
+                        .h(px(30.5))
+                        .text_color(if crate::theme::light() {
+                            rgba(0x0000008f)
+                        } else {
+                            rgba(0xffffffa3)
+                        });
                 if name == "shelf-r" {
                     glyph.with_transformation(gpui::Transformation::rotate(gpui::radians(std::f32::consts::PI)))
                 } else {
@@ -1092,9 +1151,12 @@ fn hrow(
                 }
             })
             .on_click(cx.listener(move |app, _, _, cx| {
-                // The page slides: an ease-out over a fifth of a second, replaced by any newer click.
-                let from = app.rows.get(&key).copied().unwrap_or(0.);
-                let to = (from + delta).clamp(-max, 0.);
+                // A section at a time, in half a second, replaced by any newer click or swipe.
+                let from = app.rows.get(&key).copied().unwrap_or(0.).clamp(-max, 0.);
+                let base = app.row_to.as_ref().filter(|t| t.0 == key).map_or(from, |t| t.1);
+                let to = section_target(base, forward, pitch, per, max);
+                app.row_to = Some((key.clone(), to));
+                app.row_swipe = None;
                 app.row_gen += 1;
                 let gen_ = app.row_gen;
                 let key = key.clone();
@@ -1116,6 +1178,9 @@ fn hrow(
                                 return false;
                             }
                             app.rows.insert(key, from + (to - from) * ease);
+                            if t >= 1. {
+                                app.row_to = None;
+                            }
                             cx.notify();
                             true
                         });
@@ -1151,27 +1216,55 @@ fn hrow(
             .overflow_hidden()
             .on_scroll(cx.listener(move |app, e: &gpui::ScrollEvent, window, cx| {
                 let d = e.delta.pixel_delta(window.line_height());
-                let (mut dx, dy) = (f32::from(d.x), f32::from(d.y));
+                // The offset is in layout px, the event in the window's.
+                let (mut dx, mut dy) = (f32::from(d.x) / scale(), f32::from(d.y) / scale());
                 if e.modifiers.shift && dx == 0. {
-                    dx = dy;
-                } else if dx.abs() <= dy.abs() * 2. || dx.abs() < 0.5 {
-                    return;
+                    (dx, dy) = (dy, 0.);
                 }
-                app.row_gen += 1;
-                let now = app.rows.get(&k).copied().unwrap_or(0.);
-                app.rows.insert(k.clone(), (now + dx).clamp(-max, 0.));
-                cx.stop_propagation();
-                cx.notify();
+                if app.swipe_row(&k, dx, dy, max, cx) {
+                    cx.stop_propagation();
+                }
             }))
             .child(inner.ml(px(lead + offset))),
     );
     if shown && offset < -0.5 {
-        wrap = wrap.child(arrow("row-left", "shelf-l", step, key.clone()).left(px((lead - 25.).max(4.))));
+        wrap = wrap.child(arrow("row-left", "shelf-l", false, key.clone()).left(px((lead - 25.).max(4.))));
     }
     if shown && offset > -max + 0.5 && max > 0. {
-        wrap = wrap.child(arrow("row-right", "shelf-r", -step, key.clone()).right(px(11.)));
+        wrap = wrap.child(arrow("row-right", "shelf-r", true, key.clone()).right(px(11.)));
     }
     wrap
+}
+
+/// The offset (0 or less) an arrow slides a row to from `from`: `per` cards on or back, landing on a card's edge even
+/// after a swipe left the row between two, and never past either end.
+fn section_target(from: f32, forward: bool, pitch: f32, per: f32, max: f32) -> f32 {
+    let at = -from / pitch;
+    // A pixel's grace, so a row already on an edge counts as on it.
+    let slack = 1. / pitch;
+    let card = if forward {
+        (at + slack).floor() + per
+    } else {
+        (at - slack).ceil() - per
+    };
+    -(card * pitch).clamp(0., max)
+}
+
+#[cfg(test)]
+mod section_tests {
+    use super::section_target;
+
+    #[test]
+    fn an_arrow_moves_a_section_and_lands_on_a_card() {
+        let go = |from, forward| section_target(from, forward, 100., 4., 950.);
+        assert_eq!(go(0., true), -400.);
+        assert_eq!(go(-400., true), -800.);
+        assert_eq!(go(-800., true), -950., "the last section stops at the end");
+        assert_eq!(go(-950., false), -600.);
+        assert_eq!(go(-250., true), -600., "from between two cards");
+        assert_eq!(go(-250., false), 0.);
+        assert_eq!(go(0., false), 0.);
+    }
 }
 
 pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
@@ -1226,7 +1319,9 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             }
             let mut col = div().flex().flex_col();
             for (n, i) in s.items.iter().take(25).enumerate() {
-                let row = song_row(loaded, n, i).debug_selector(move || format!("list-row-{n}")).hover(|s| s.bg(tok(FILL_ROW)));
+                let row = song_row(loaded, n, i)
+                    .debug_selector(move || format!("list-row-{n}"))
+                    .hover(|s| s.bg(tok(FILL_ROW)));
                 col = col.child(play_on(menu_on(row, i, cx), i, index * 1000 + n, cx));
             }
             block.child(col)
@@ -1334,6 +1429,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                     let full = (app.view_w - lead_w(app) - 36.).floor().max(300.);
                     for i in s.items.iter().take(1) {
                         // Apple animates it: the live frame, decoded at the size drawn (device pixels).
+                        app.banner_shown = true;
                         let frame = app.banner.as_ref().and_then(|b| {
                             let k = app.win_scale * f32::from(crate::theme::px(1.));
                             b.want(full * k, (full * 3. / 7.).round() * k);
@@ -1503,7 +1599,17 @@ impl App {
             .child(div().w(px(22.)).flex().justify_center().child(icon(
                 glyph,
                 15.,
-                if active { tok(LABEL) } else { white(0.6) },
+                // Plain beside an album, playlist or station, whose artwork colours the page.
+                if !matches!(
+                    self.source,
+                    Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+                ) {
+                    crate::theme::accent()
+                } else if active {
+                    tok(LABEL)
+                } else {
+                    white(0.6)
+                },
             )))
             .child(
                 div()
@@ -1597,6 +1703,7 @@ impl App {
                     cx,
                 )
             }));
+        list = self.smooth(list, "sidebar", self.scroller("sidebar"), cx);
         if self.signed_in {
             list = list.child(Self::side_header("Library"));
             for (i, (kind, glyph, label)) in [
@@ -1604,7 +1711,7 @@ impl App {
                 ("songs", "songs", "Songs"),
                 ("artists", "artists", "Artists"),
                 ("albums", "albums", "Albums"),
-                ("music-videos", "videos", "Videos"),
+                ("music-videos", "videos", "Music Videos"),
             ]
             .into_iter()
             .enumerate()
@@ -1638,23 +1745,8 @@ impl App {
                 ));
             }
         }
-        let account = if self.signed_in {
-            div()
-                .id("f-signout")
-                .mt(px(14.))
-                .mx(px(6.))
-                .h(px(30.))
-                .px(px(10.))
-                .flex()
-                .items_center()
-                .rounded(px(R_CONTROL))
-                .text_size(px(13.))
-                .text_color(white(0.6))
-                .cursor_pointer()
-                .hover(|s| s.bg(white(0.08)))
-                .child(crate::i18n::tr("Sign Out"))
-                .on_click(cx.listener(|app, _, _, cx| app.sign_out(cx)))
-        } else {
+        // Signing out is in the account button's menu.
+        let account = (!self.signed_in).then(|| {
             div()
                 .id("f-signin")
                 .mt(px(14.))
@@ -1665,15 +1757,15 @@ impl App {
                 .items_center()
                 .justify_center()
                 .rounded(px(8.))
-                .bg(white(0.12))
+                .bg(crate::theme::accent())
                 .text_size(px(13.))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(tok(LABEL))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(0xffffff))
                 .cursor_pointer()
-                .hover(|s| s.bg(white(0.18)))
+                .hover(|s| s.opacity(0.88))
                 .child(crate::i18n::tr("Sign In"))
                 .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
-        };
+        });
         let alpha = super::steppers::sidebar_alpha();
         let side = match (crate::theme::var("--adam-nav-bg"), self.page_shades()) {
             (Some(c), _) => c,
@@ -1681,6 +1773,7 @@ impl App {
             (None, None) => surface(0x30303000 | (alpha * 255.).round() as u32),
         };
         glass(18.)
+            .shadow(lift())
             .bg(side)
             .when_some(crate::theme::var("--adam-nav-border"), |d, c| d.border_color(c))
             .backdrop_blur(px(super::steppers::glass_blur()))
@@ -1688,7 +1781,7 @@ impl App {
             .occlude()
             .w(px(197.))
             .h_full()
-            .child(list.child(account))
+            .child(list.children(account))
     }
 
     /// The bar's first buttons: show or hide the sidebar, and the mini player.
@@ -1716,7 +1809,7 @@ impl App {
             }));
         let mini = round("fig-mini")
             .child(icon("mini", 17., white(0.7)))
-            .on_click(cx.listener(|app, _, _, cx| app.toggle_mini(cx)));
+            .on_click(cx.listener(|app, _, window, cx| app.toggle_mini(window, cx)));
         div().flex().flex_none().gap(px(8.)).child(toggle).child(mini)
     }
 
@@ -1744,17 +1837,18 @@ impl App {
         )
     }
 
-    fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
-        let toggle = self.sidebar_toggle(cx);
-        let nav = glass(40.)
+    /// The back and forward pill. Each half is its button, out to the pill's rounded end, not just its arrow.
+    fn nav_pill(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
+        let half = || div().h_full().w(px(29.)).flex().items_center().justify_center();
+        glass(40.)
             .h(px(32.))
-            .px(px(10.))
             .flex()
             .items_center()
-            .gap(px(6.))
             .child(
-                div()
-                    .id("fig-back")
+                half()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .rounded_l_full()
                     .cursor_pointer()
                     .child(icon(
                         "left",
@@ -1764,7 +1858,12 @@ impl App {
                     .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
             )
             .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
-            .child(icon("right", 13., white(0.25)));
+            .child(half().child(icon("right", 13., white(0.25))))
+    }
+
+    fn top_bar(&self, _main_w: f32, cx: &mut Context<Self>) -> Div {
+        let toggle = self.sidebar_toggle(cx);
+        let nav = self.nav_pill("fig-back", cx);
         let bar = div()
             .relative()
             .h(px(62.))
@@ -1794,25 +1893,7 @@ impl App {
             }
             .pipe_tr(),
         };
-        let nav = glass(40.)
-            .h(px(32.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                div()
-                    .id("fsg-back")
-                    .cursor_pointer()
-                    .child(icon(
-                        "left",
-                        13.,
-                        if self.trail.is_empty() { white(0.25) } else { white(0.6) },
-                    ))
-                    .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
-            )
-            .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
-            .child(icon("right", 13., white(0.25)));
+        let nav = self.nav_pill("fsg-back", cx);
         div()
             .h(px(62.))
             .flex_none()
@@ -1956,7 +2037,7 @@ impl App {
             .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
-            .shadow_lg()
+            .shadow(lift())
             .text_size(px(13.))
             .text_color(tok(LABEL))
             .occlude();
@@ -2234,12 +2315,10 @@ impl App {
                             (Some(i), _) => (i + n - 1) % n,
                         });
                     }
-                    "enter" => {
-                        match app.hint_sel.filter(|_| shown) {
-                            Some(i) => app.pick_hint(i, cx),
-                            None => app.submit(cx),
-                        }
-                    }
+                    "enter" => match app.hint_sel.filter(|_| shown) {
+                        Some(i) => app.pick_hint(i, cx),
+                        None => app.submit(cx),
+                    },
                     "backspace" => {
                         app.query.pop();
                     }
@@ -2263,26 +2342,7 @@ impl App {
                 }
                 cx.notify();
             }));
-        let nav = glass(40.)
-            .block_mouse_except_scroll()
-            .h(px(32.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                div()
-                    .id("fs-back")
-                    .cursor_pointer()
-                    .child(icon(
-                        "left",
-                        13.,
-                        if self.trail.is_empty() { white(0.25) } else { white(0.6) },
-                    ))
-                    .on_click(cx.listener(|app, _, _, cx| app.back(cx))),
-            )
-            .child(div().w(px(1.)).h(px(15.)).bg(white(0.2)))
-            .child(icon("right", 13., white(0.25)));
+        let nav = self.nav_pill("fs-back", cx).block_mouse_except_scroll();
         let toggle = show_toggle.then(|| self.scope_toggle(cx));
         let drop = self.hint_panel(pill_w, window, cx);
         let pill = div().relative().flex_none().child(pill).children(drop);
@@ -2418,11 +2478,16 @@ impl App {
         let cover = div()
             .size(px(24.))
             .flex_none()
-            .rounded(px(4.))
+            .rounded(px(crate::theme::R_THUMB))
             .overflow_hidden()
             .bg(tok(FILL_HOVER));
         let cover = match thumb {
-            Some(p) => cover.child(img(p).size(px(24.)).object_fit(ObjectFit::Cover)),
+            Some(p) => cover.child(
+                img(p)
+                    .size(px(24.))
+                    .rounded(px(crate::theme::R_THUMB))
+                    .object_fit(ObjectFit::Cover),
+            ),
             None => cover,
         };
         let cover = cover
@@ -2504,7 +2569,7 @@ impl App {
                                     .py(px(8.))
                                     .rounded(px(10.))
                                     .bg(tok(MENU_GLASS))
-                    .backdrop_blur(px(24.))
+                                    .backdrop_blur(px(24.))
                                     .border_1()
                                     .border_color(white(0.12))
                                     .flex()
@@ -2636,6 +2701,7 @@ impl App {
             .child(icon("airplay", 15., white(0.6)))
             .child({
                 let me = cx.entity();
+                let speaker = cx.entity();
                 let frac = if muted { 0. } else { self.volume as f32 / 100. };
                 let popover = div()
                     .absolute()
@@ -2652,12 +2718,19 @@ impl App {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap(px(8.))
                     .occlude()
+                    .debug_selector(|| "bar-volume-popover".into())
+                    // A click anywhere else puts it away and changes nothing; the speaker has its own say.
+                    .on_mouse_down_out(cx.listener(|app, e: &gpui::MouseDownEvent, _, cx| {
+                        if !app.vol_button.contains(&e.position) {
+                            app.vol_open = false;
+                            cx.notify();
+                        }
+                    }))
                     .child(
                         div()
                             .id("bar-volume-slider")
-                            .w(px(14.))
+                            .w(px(24.))
                             .flex_1()
                             .flex()
                             .justify_center()
@@ -2665,14 +2738,15 @@ impl App {
                             .relative()
                             .child(
                                 div()
-                                    .w(px(3.))
+                                    .w(px(8.))
                                     .h_full()
                                     .rounded_full()
                                     .bg(white(0.2))
                                     .flex()
                                     .flex_col()
                                     .justify_end()
-                                    .child(div().w_full().h(relative(frac)).rounded_full().bg(white(0.85))),
+                                    // White in both looks: on the pale glass the darker track sets it off.
+                                    .child(div().w_full().h(relative(frac)).rounded_full().bg(rgba(0xffffffeb))),
                             )
                             .child(
                                 gpui::canvas(
@@ -2701,24 +2775,37 @@ impl App {
                     .child(
                         div()
                             .id("bar-volume")
+                            .debug_selector(|| "bar-volume".into())
+                            .relative()
                             .cursor_pointer()
-                            .child(icon("volume", 15., if muted { white(0.3) } else { white(0.6) }))
+                            .child(icon(
+                                if muted { "volume_off" } else { "volume" },
+                                15.,
+                                if muted { white(0.4) } else { white(0.6) },
+                            ))
+                            .child(
+                                gpui::canvas(
+                                    move |b, _, cx| {
+                                        speaker.update(cx, |app, _| app.vol_button = b);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                            // The first click opens the slider; with it open, the speaker mutes and unmutes.
                             .on_click(cx.listener(|app, _, _, cx| {
-                                app.vol_open = !app.vol_open;
-                                cx.notify();
+                                if app.vol_open {
+                                    app.toggle_mute(cx);
+                                } else {
+                                    app.vol_open = true;
+                                    cx.notify();
+                                }
                             })),
                     )
-                    .children(self.vol_open.then(|| {
-                        popover.child(
-                            div()
-                                .id("bar-mute")
-                                .cursor_pointer()
-                                .text_size(px(10.))
-                                .text_color(white(0.6))
-                                .child(crate::i18n::tr(if muted { "Unmute" } else { "Mute" }))
-                                .on_click(cx.listener(|app, _, _, cx| app.toggle_mute(cx))),
-                        )
-                    }))
+                    .children(self.vol_open.then_some(popover))
             })
             .child(
                 div()
@@ -2771,12 +2858,105 @@ impl App {
             )
     }
 
+    /// The Mac habits: Esc dismisses the topmost menu or sheet, and the comma with the command key opens Settings.
+    fn shell_key(app: &mut Self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let k = &ev.keystroke;
+        if k.key == "escape" && app.signin.is_none() && app.mv.is_some() && !app.video_in_window() {
+            app.pop_in_mv(cx);
+        } else if k.key == "escape" && app.signin.is_none() && app.video_in_window() {
+            // Out of full screen first, then out of the video.
+            if window.is_fullscreen() {
+                window.toggle_fullscreen();
+            } else {
+                app.close_mv(cx);
+            }
+        } else if k.key == "escape"
+            && app.signin.is_none()
+            && app.np.open
+            && app.menu.is_none()
+            && app.settings.is_none()
+        {
+            app.np.open = false;
+            cx.notify();
+        } else if k.key == "escape" && app.signin.is_none() {
+            if app.settings.take().is_some()
+                || std::mem::take(&mut app.acct_menu)
+                || std::mem::take(&mut app.dl.open)
+                || app.menu.take().is_some()
+            {
+                app.menu_sub = false;
+                cx.notify();
+            }
+        } else if (k.modifiers.control || k.modifiers.platform) && matches!(k.key.as_str(), "=" | "+" | "-" | "0") {
+            let v = match k.key.as_str() {
+                "0" => 1.0,
+                "-" => step_scale(false),
+                _ => step_scale(true),
+            };
+            save_scale(v);
+            app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
+        } else if window.focused(cx).as_ref() == Some(&app.shell) && app.hotkey(ev, window, cx) {
+            cx.stop_propagation();
+        } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
+            app.settings = Some(app.settings.unwrap_or(0));
+            app.refresh_settings(cx);
+            cx.notify();
+        }
+    }
+
+    /// Whether the video is shown in this window (not popped out).
+    pub(super) fn video_in_window(&self) -> bool {
+        self.mv.as_ref().is_some_and(|m| !m.popped)
+    }
+
+    /// Whether a video has the whole window, with nothing of the app over or beside it.
+    pub(super) fn video_covers(&self) -> bool {
+        self.mv.is_some() && self.settings.is_none() && self.signin.is_none()
+    }
+
+    /// The window while a video covers it. The page, sidebar and player bar under it are not built: they would be laid
+    /// out and painted again for every picture of the video, which made it stutter.
+    fn render_video(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // Recorded as a draw with no cards on screen, so their players stop.
+        crate::banner::drew();
+        let mut root = div()
+            .size_full()
+            .relative()
+            .rounded(px(R_SHEET))
+            .overflow_hidden()
+            .font_family(super::font())
+            .text_size(px(13.))
+            .text_color(ink(1.))
+            .track_focus(&self.shell)
+            .on_key_down(cx.listener(Self::shell_key))
+            .children(self.mv_layer(window, cx));
+        // The video is in its own window: black here, and a click brings it back.
+        if !self.video_in_window() {
+            root = root.child(
+                div()
+                    .id("mv-away")
+                    .debug_selector(|| "mv-away".into())
+                    .size_full()
+                    .bg(gpui::rgb(0x000000))
+                    .on_click(cx.listener(|app, _, _, cx| app.pop_in_mv(cx))),
+            );
+        }
+        if cfg!(windows) {
+            root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
+        }
+        root.children(self.toast.clone().map(toast_pill))
+    }
+
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         self.win_scale = window.scale_factor();
         // The page's insets and shelf widths are worked out from this while it is built, so it is this frame's size.
         self.view_w = f32::from(window.viewport_size().width) / scale();
         self.view_h = f32::from(window.viewport_size().height) / scale();
+        if self.video_covers() {
+            return self.render_video(window, cx);
+        }
         crate::banner::drew();
+        let banner_was_shown = std::mem::take(&mut self.banner_shown);
         if let Some(b) = &self.banner {
             for old in b.take_retired() {
                 let _ = window.drop_image(old);
@@ -2784,18 +2964,12 @@ impl App {
         }
         let page = div()
             .id("fig-page")
-            .track_scroll(&self.page_scroll)
-            .on_scroll(cx.listener(|app, e: &gpui::ScrollEvent, window, cx| {
-                let d = e.delta.pixel_delta(window.line_height());
-                if f32::from(d.y).abs() > f32::from(d.x).abs() {
-                    app.wheel(e, window, cx);
-                }
-            }))
             .flex()
             .flex_col()
             .size_full()
             .overflow_y_scroll()
             .pb(px(90.));
+        let page = self.smooth(page, "page", self.page_scroll.clone(), cx);
         // The page itself spans the window, so a shelf can run to its edges; the rest of the content is inset.
         let mut pg = div().w_full().flex().flex_col().pl(px(lead_w(self))).pr(px(36.));
         match &self.state {
@@ -2859,6 +3033,7 @@ impl App {
                                             .get(&i.id)
                                             .copied()
                                             .unwrap_or_else(|| l.loved.contains(&i.id)),
+                                        None,
                                         cx,
                                     ),
                                     i,
@@ -2906,12 +3081,14 @@ impl App {
                         content = content.child(shelf(self, &l, 0, a, cx));
                     }
                 } else {
-                    let tabbed = matches!(self.source, Source::Search(_)) && crate::prefs::get_bool("search_tabs", false);
+                    let tabbed =
+                        matches!(self.source, Source::Search(_)) && crate::prefs::get_bool("search_tabs", false);
                     if tabbed && !l.page.sections.is_empty() {
                         content = content.child(search_tabs(self, &l, cx));
                     } else {
                         for (i, s) in l.page.sections.iter().enumerate() {
-                            content = content.child(shelf(self, &l, i, s, cx));
+                            content =
+                                content.child(self.section_or_gap(i, window, cx, |app, cx| shelf(app, &l, i, s, cx)));
                         }
                     }
                 }
@@ -2922,6 +3099,13 @@ impl App {
                 ));
             }
         }
+        // Scrolled away: the banner stops decoding until it is built again.
+        if banner_was_shown
+            && !self.banner_shown
+            && let Some(b) = &self.banner
+        {
+            b.pause();
+        }
         self.finish_figma(page, pg, window, cx)
     }
 
@@ -2931,13 +3115,16 @@ impl App {
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
         // On the search pages the bar floats over the page, which scrolls up behind it: the page itself starts below.
-        let page = page.debug_selector(|| "fig-page".into()).when(searching, |p| p.pt(px(84.))).child(pg);
+        let page = page
+            .debug_selector(|| "fig-page".into())
+            .when(searching, |p| p.pt(px(84.)))
+            .child(pg);
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
         if self.bar_hover && self.now.as_ref().is_some_and(|n| n.playing) {
             window.request_animation_frame();
         }
-        let full = self.np.open && self.mv.is_none() && self.now.is_some();
+        let full = self.np.open && !self.video_in_window() && self.now.is_some();
         if full && !crate::prefs::get_bool("reduce_motion", false) {
             // The background drifts, playing or paused.
             window.request_animation_frame();
@@ -2947,7 +3134,7 @@ impl App {
             window.request_animation_frame();
         }
         // The video player takes the whole window, so the sidebar steps out of its way.
-        let show_side = side_shown(self.sidebar_open, self.sidebar_pinned, width) && self.mv.is_none();
+        let show_side = side_shown(self.sidebar_open, self.sidebar_pinned, width) && !self.video_in_window();
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
@@ -2963,40 +3150,30 @@ impl App {
             .chars()
             .next()
             .map_or_else(|| "A".to_owned(), |c| c.to_uppercase().to_string());
-        let circle = div()
+        // The same floating glass as the buttons at the other end of the bar.
+        let circle = glass(40.)
             .id("acct")
             .debug_selector(|| "acct".into())
             .block_mouse_except_scroll()
-            .backdrop_blur(px(24.))
             .absolute()
             .top(px(15.))
             .right(px(14.))
             .size(px(32.))
-            .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(if self.signed_in { white(0.22) } else { white(0.12) })
-            .border_1()
-            .border_color(white(0.18))
             .text_size(px(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(tok(LABEL))
             .cursor_pointer()
-            .hover(|s| s.bg(white(0.3)))
+            .hover(|s| s.bg(surface(0x48484aaa)))
             // "A" until there is a name: signed out, the account is called "Account".
             .child(initial)
             .on_click(cx.listener(|app, _, _, cx| {
                 app.acct_menu = !app.acct_menu;
                 cx.notify();
             }));
-        let main = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .flex()
-            .flex_col();
+        let main = div().relative().flex_1().min_w_0().h_full().flex().flex_col();
         // The bar is painted after the page when it floats, so its glass blurs what is under it.
         let body = div().flex_1().min_h_0().child(page);
         let main = if searching {
@@ -3010,7 +3187,10 @@ impl App {
             .child(self.downloads_button(cx));
         crate::theme::set_light(match crate::prefs::get_str("appearance").as_deref() {
             Some("light") => true,
-            Some("system") => matches!(window.appearance(), gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight),
+            Some("system") => matches!(
+                window.appearance(),
+                gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight
+            ),
             _ => false,
         });
         let shades = self.page_shades();
@@ -3025,17 +3205,32 @@ impl App {
             .text_size(px(13.))
             .text_color(ink(1.));
         // Where nothing blurs behind the window the blurred wallpaper stands in, and without one the ground is solid.
+        // With the blur turned off the ground is solid and nothing stands in behind it.
+        let on = crate::theme::window_blur();
         let blurs = crate::wallpaper::behind_window(window);
-        let wallpaper = if blurs { None } else { crate::wallpaper::blurred() };
-        let ground = match shades {
-            Some(s) => crate::theme::sheer(s.page, 0.7),
-            None => crate::theme::var("--adam-fallback-bg")
-                .map_or_else(|| surface(GROUND), |c| crate::theme::sheer(c, 0.7)),
+        let wallpaper = if blurs || !on {
+            None
+        } else {
+            crate::wallpaper::blurred()
         };
+        let ground = match shades {
+            // Pale glass as sheer as the dark one greys the artwork's colour out over a dark desktop.
+            Some(s) => crate::theme::sheer(s.page, if crate::theme::light() { 0.92 } else { 0.7 }),
+            None => crate::theme::var("--adam-fallback-bg")
+                .map_or_else(crate::theme::ground_glass, |c| crate::theme::sheer(c, 0.7)),
+        };
+        let ground = crate::theme::grounded(ground);
         if let Some(path) = &wallpaper {
-            root = root.child(img(path.clone()).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover));
+            root = root.child(
+                img(path.clone())
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            );
         }
-        let solid = !blurs && wallpaper.is_none() && !cfg!(test);
+        let solid = on && !blurs && wallpaper.is_none() && !cfg!(test);
         root = root.child(
             div()
                 .debug_selector(|| "ground".into())
@@ -3067,39 +3262,7 @@ impl App {
             .child(main)
             // The full view covers the panel, and the two share the lyrics' scroll position.
             .children((self.panel > 0 && !full).then(|| self.side_panel(cx)))
-            .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, window, cx| {
-                let k = &ev.keystroke;
-                if k.key == "escape" && app.signin.is_none() && app.mv.is_some() {
-                    app.close_mv(cx);
-                } else if k.key == "escape" && app.signin.is_none() && app.np.open && app.menu.is_none() && app.settings.is_none() {
-                    app.np.open = false;
-                    cx.notify();
-                } else if k.key == "escape" && app.signin.is_none() {
-                    if app.settings.take().is_some() || std::mem::take(&mut app.acct_menu)
-                        || std::mem::take(&mut app.dl.open)
-                        || app.menu.take().is_some()
-                    {
-                        app.menu_sub = false;
-                        cx.notify();
-                    }
-                } else if (k.modifiers.control || k.modifiers.platform)
-                    && matches!(k.key.as_str(), "=" | "+" | "-" | "0")
-                {
-                    let v = match k.key.as_str() {
-                        "0" => 1.0,
-                        "-" => step_scale(false),
-                        _ => step_scale(true),
-                    };
-                    save_scale(v);
-                    app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
-                } else if window.focused(cx).as_ref() == Some(&app.shell) && app.hotkey(ev, cx) {
-                    cx.stop_propagation();
-                } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
-                    app.settings = Some(app.settings.unwrap_or(0));
-                    app.refresh_settings(cx);
-                    cx.notify();
-                }
-            }));
+            .on_key_down(cx.listener(Self::shell_key));
         let root = if full {
             root.child(gpui::deferred(self.now_playing_layer(window, cx)).with_priority(4))
         } else {
@@ -3143,26 +3306,7 @@ impl App {
             Some(l) => root.child(gpui::deferred(l).with_priority(6)),
             None => root,
         };
-        let root = match self.toast.clone() {
-            Some(t) => root.child(
-                div().absolute().top(px(16.)).w_full().flex().justify_center().child(
-                    div()
-                        .px(px(14.))
-                        .py(px(8.))
-                        .rounded_full()
-                        .bg(tok(MENU_GLASS))
-                        .backdrop_blur(px(24.))
-                        .backdrop_saturate(1.6)
-                        .border_1()
-                        .border_color(tok(SEPARATOR))
-                        .shadow_lg()
-                        .text_size(px(13.))
-                        .text_color(tok(LABEL))
-                        .child(t),
-                ),
-            ),
-            None => root,
-        };
+        let root = root.children(self.toast.clone().map(toast_pill));
         let root = match self.mv_layer(window, cx) {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
@@ -3174,6 +3318,25 @@ impl App {
             None => root,
         }
     }
+}
+
+/// A short notice at the top of the window.
+fn toast_pill(text: impl IntoElement) -> Div {
+    div().absolute().top(px(16.)).w_full().flex().justify_center().child(
+        div()
+            .px(px(14.))
+            .py(px(8.))
+            .rounded_full()
+            .bg(tok(MENU_GLASS))
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
+            .border_1()
+            .border_color(tok(SEPARATOR))
+            .shadow(lift())
+            .text_size(px(13.))
+            .text_color(tok(LABEL))
+            .child(text),
+    )
 }
 
 /// A click on a song row plays it.
@@ -3229,7 +3392,7 @@ impl App {
             .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
-            .shadow_lg()
+            .shadow(lift())
             .text_size(px(13.))
             .text_color(tok(LABEL));
         card = card.child(
@@ -3301,9 +3464,10 @@ impl App {
             .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
-            .shadow_lg()
+            .shadow(lift())
             .text_size(px(13.))
             .text_color(tok(LABEL));
+        m = self.smooth(m, "playlist-menu", self.scroller("playlist-menu"), cx);
         m = if flip { m.right(px(220.)) } else { m.left(px(220.)) };
         let entry = |label: String, n: usize, glyph: Option<&'static str>, cx: &mut Context<Self>| {
             let mut r = div()
@@ -3374,7 +3538,7 @@ impl App {
             .backdrop_saturate(1.6)
             .border_1()
             .border_color(tok(SEPARATOR))
-            .shadow_lg()
+            .shadow(lift())
             .text_size(px(13.))
             .text_color(tok(LABEL));
         let rows = std::cell::Cell::new(0_u32);
@@ -3407,7 +3571,9 @@ impl App {
             div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12))
         };
         // An artist or a station has no songs to queue or download; a station can still be played.
-        let playable = ["song", "album", "playlist", "music-video"].iter().any(|k| item.kind.contains(k))
+        let playable = ["song", "album", "playlist", "music-video"]
+            .iter()
+            .any(|k| item.kind.contains(k))
             || item.kind == "uploaded-videos";
         let play = !self.menu_bar && (playable || item.kind == "stations");
         if play {
@@ -3438,17 +3604,26 @@ impl App {
             let armed = self.delete_armed == Some(at);
             let it = item.clone();
             list = list.child(
-                plain(if armed { "Click again to delete" } else { "Delete from Library" }, Some("trash"), 11, cx)
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        if armed {
-                            app.menu = None;
-                            app.delete_armed = None;
-                            app.delete_from_library(&it, cx);
-                        } else {
-                            app.delete_armed = Some(at);
-                        }
-                        cx.notify();
-                    })),
+                plain(
+                    if armed {
+                        "Click again to delete"
+                    } else {
+                        "Delete from Library"
+                    },
+                    Some("trash"),
+                    11,
+                    cx,
+                )
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    if armed {
+                        app.menu = None;
+                        app.delete_armed = None;
+                        app.delete_from_library(&it, cx);
+                    } else {
+                        app.delete_armed = Some(at);
+                    }
+                    cx.notify();
+                })),
             );
             list = list.child(rule());
         }
@@ -3527,20 +3702,30 @@ impl App {
             let less = self.disliked.contains(&id);
             let entries = [
                 (!less).then(|| {
-                    let (label, mark) = if loved { ("Unfavourite", Mark::Unfavourite) } else { ("Favourite", Mark::Favourite) };
+                    let (label, mark) = if loved {
+                        ("Unfavourite", Mark::Unfavourite)
+                    } else {
+                        ("Favourite", Mark::Favourite)
+                    };
                     (label, "favourite", 15, mark)
                 }),
                 (!loved).then(|| {
-                    let (label, mark) = if less { ("Undo Suggest Less", Mark::UndoLess) } else { ("Suggest Less", Mark::Less) };
+                    let (label, mark) = if less {
+                        ("Undo Suggest Less", Mark::UndoLess)
+                    } else {
+                        ("Suggest Less", Mark::Less)
+                    };
                     (label, "thumbdown", 16, mark)
                 }),
             ];
             for (label, glyph, n, mark) in entries.into_iter().flatten() {
                 let it = item.clone();
-                list = list.child(plain(label, Some(glyph), n, cx).on_click(cx.listener(move |app, _, _, cx| {
-                    app.menu = None;
-                    app.mark(&it, mark, cx);
-                })));
+                list = list.child(
+                    plain(label, Some(glyph), n, cx).on_click(cx.listener(move |app, _, _, cx| {
+                        app.menu = None;
+                        app.mark(&it, mark, cx);
+                    })),
+                );
             }
         }
         list = list.child(rule());
@@ -3565,11 +3750,13 @@ impl App {
         }
         if playable {
             let dl_item = item.clone();
-            list = list.child(row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
-                app.menu = None;
-                app.download_item(&dl_item, cx);
-                cx.notify();
-            })));
+            list = list.child(
+                row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
+                    app.menu = None;
+                    app.download_item(&dl_item, cx);
+                    cx.notify();
+                })),
+            );
         }
         // Now the height is known: keep the whole menu inside the window.
         let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
@@ -3611,13 +3798,22 @@ impl App {
 impl App {
     /// The shades of the album, playlist or station on screen, from its artwork (Settings → Album art theming).
     pub(super) fn page_shades(&self) -> Option<crate::theme::Shades> {
-        if !crate::prefs::get_bool("arttheme", true) || !matches!(self.source, Source::Album(_) | Source::Playlist(..) | Source::Station(..)) {
+        if !crate::prefs::get_bool("arttheme", true)
+            || !matches!(
+                self.source,
+                Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+            )
+        {
             return None;
         }
         let State::Ready(l) = &self.state else { return None };
         let head = l.page.sections.iter().find(|s| s.id == "head")?;
-        let art = head.items.first()?.artwork.as_ref()?.bg_color.as_deref()?;
-        let mut shades = crate::theme::shades(art)?;
+        let art = head.items.first()?.artwork.as_ref()?;
+        let colour = art
+            .bg_color
+            .clone()
+            .or_else(|| crate::theme::picture_colour(l.art.get(&art.url)?))?;
+        let mut shades = crate::theme::shades(&colour)?;
         if let Some(c) = crate::theme::var("--adam-art-page-bg") {
             shades.page = c;
         }
@@ -3635,7 +3831,7 @@ impl App {
             let cover = div()
                 .size(px(200.))
                 .flex_none()
-                .rounded(px(R_CONTROL))
+                .rounded(px(crate::theme::R_ART_L))
                 .overflow_hidden()
                 .bg(tok(FILL_ROW))
                 .shadow_md();
@@ -3647,7 +3843,12 @@ impl App {
                 .map(Into::into)
                 .or_else(|| art(l, it, false).map(Into::into));
             let cover = match still {
-                Some(p) => cover.child(img(p).size(px(200.)).object_fit(ObjectFit::Cover)),
+                Some(p) => cover.child(
+                    img(p)
+                        .size(px(200.))
+                        .rounded(px(crate::theme::R_ART_L))
+                        .object_fit(ObjectFit::Cover),
+                ),
                 None => cover,
             };
             let cover = match probe {
@@ -3669,7 +3870,11 @@ impl App {
                         .text_size(px(12.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(white(0.6))
-                        .child(if live_station { String::new() } else { h.subtitle.clone().unwrap_or_default() }),
+                        .child(if live_station {
+                            String::new()
+                        } else {
+                            h.subtitle.clone().unwrap_or_default()
+                        }),
                 );
             if live_station && h.subtitle.as_deref() != Some(crate::load::EPISODE) {
                 text = text.child(
@@ -3692,9 +3897,9 @@ impl App {
                         .gap(px(4.))
                         .text_size(px(16.))
                         .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(0xf0b987))
+                        .text_color(artist_link())
                         .child(it.subtitle.clone().unwrap_or_default())
-                        .child(icon("chev", 14., rgb(0xf0b987))),
+                        .child(icon("chev", 14., artist_link())),
                 );
             }
             if let Some(n) = &h.display {
@@ -3726,9 +3931,9 @@ impl App {
                             let it = head.and_then(|h| h.items.first().cloned());
                             // The button follows the player: a station that is playing offers Pause.
                             let on_air = live_station
-                                && it.as_ref().is_some_and(|i| {
-                                    self.now.as_ref().is_some_and(|n| n.id == i.id && n.playing)
-                                });
+                                && it
+                                    .as_ref()
+                                    .is_some_and(|i| self.now.as_ref().is_some_and(|n| n.id == i.id && n.playing));
                             let pill = if live_station {
                                 let (glyph, label) = if on_air { ("pause", "Pause") } else { ("play", "Play") };
                                 div().child(play_pill(glyph, label))
@@ -3786,6 +3991,7 @@ impl App {
                                     .get(&i.id)
                                     .copied()
                                     .unwrap_or_else(|| l.loved.contains(&i.id)),
+                                Some(n),
                                 cx,
                             ),
                             i,
@@ -3798,7 +4004,13 @@ impl App {
                 }
             } else {
                 for (n, i) in t.items.iter().enumerate() {
-                    list = list.child(track_row(n, i, cx));
+                    let loved = self
+                        .loved
+                        .get(&i.id)
+                        .copied()
+                        .unwrap_or_else(|| l.loved.contains(&i.id));
+                    let row = menu_on(track_row(n, i, loved, cx), i, cx);
+                    list = list.child(play_on(row, i, n + 5000, cx));
                 }
             }
             col = col.child(list);
@@ -3825,7 +4037,13 @@ impl App {
                 .map(Into::into)
                 .or_else(|| art(l, it, true).map(Into::into));
             let hero = match picture {
-                Some(p) => hero.child(img(p).w_full().h(px(380.)).object_fit(ObjectFit::Cover)),
+                Some(p) => hero.child(
+                    img(p)
+                        .w_full()
+                        .h(px(380.))
+                        .rounded(px(14.))
+                        .object_fit(ObjectFit::Cover),
+                ),
                 None => hero,
             };
             let hero = match probe {
@@ -3840,8 +4058,14 @@ impl App {
                 .h(px(160.))
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(surface(0x17171700), 0.),
-                    linear_color_stop(surface(GROUND), 1.),
+                    linear_color_stop(
+                        Rgba {
+                            a: 0.,
+                            ..crate::theme::ground()
+                        },
+                        0.,
+                    ),
+                    linear_color_stop(crate::theme::ground(), 1.),
                 ));
             let name = div()
                 .absolute()
@@ -3973,7 +4197,7 @@ fn sk_rows(n: usize, row_h: f32) -> Div {
                 .gap(px(10.))
                 .rounded(px(8.))
                 .bg(if i % 2 == 0 { white(0.03) } else { rgba(0x00000000) })
-                .child(sk(34., 34., 4.))
+                .child(sk(34., 34., crate::theme::R_THUMB))
                 .child(
                     div()
                         .flex()
@@ -3991,6 +4215,11 @@ fn sk_rows(n: usize, row_h: f32) -> Div {
 
 impl App {
     /// The grey shape of the page being loaded, laid out like the page itself.
+    /// The width of the page's content: from after the sidebar to the right margin.
+    pub(super) fn content_w(&self) -> f32 {
+        (self.view_w - lead_w(self) - 36.).max(300.)
+    }
+
     fn skeleton(&self) -> impl IntoElement {
         let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
         let avail = (self.view_w - if side { 213. } else { 0. } - 72. - 24.).max(300.);
@@ -4004,7 +4233,11 @@ impl App {
                         .flex()
                         .flex_col()
                         .gap(px(8.))
-                        .child(sk(cw, (cw * ratio).round(), if round { cw / 2. } else { 8. }))
+                        .child(sk(
+                            cw,
+                            (cw * ratio).round(),
+                            if round { cw / 2. } else { crate::theme::R_ART },
+                        ))
                         .child(sk(cw * 0.7, 10., 5.)),
                 );
             }
@@ -4012,6 +4245,34 @@ impl App {
         };
         let title = || sk(130., 30., 8.);
         let body = match &self.source {
+            // A music video's page: its picture with the title beside it, then shelves of other videos.
+            Source::MusicVideo(..) => {
+                let content = self.content_w();
+                let wide = super::mv::head_is_wide(content);
+                let w = shelf_item_w(content, 20., false);
+                let h = (w * 9. / 16.).round();
+                let (cw, ch) = super::mv::HEAD_CARD;
+                let card_w = cw.min(content);
+                let text = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.))
+                    .child(sk(180., 26., 7.))
+                    .child(sk(220., 24., 7.))
+                    .child(sk(100., 11., 5.));
+                let head = div()
+                    .flex()
+                    .gap(px(super::mv::HEAD_GAP))
+                    .pb(px(6.))
+                    .map(|d| if wide { d.items_center() } else { d.flex_col() })
+                    .child(sk(card_w, (card_w * ch / cw).round(), 7.).debug_selector(|| "sk-mv-card".into()))
+                    .child(text.debug_selector(|| "sk-mv-text".into()));
+                let mut col = div().flex().flex_col().gap(px(26.)).pt(px(16.)).child(head);
+                for _ in 0..2 {
+                    col = col.child(sk_shelf(shelf_cols(content), w, h, 10., true));
+                }
+                col
+            }
             Source::Library("songs") => div().flex().flex_col().pt(px(40.)).child(sk_rows(12, 58.)),
             Source::Library("artists") => div().pt(px(24.)).child(grid(160., 1., 3, true)),
             Source::Library("music-videos") => div().pt(px(24.)).child(grid(240., 9. / 16., 3, false)),
@@ -4107,8 +4368,13 @@ impl App {
             .flex()
             .flex_col();
         if self.panel == 1 {
+            body = self.smooth(body, "up-next", self.scroller("up-next"), cx);
             if crate::prefs::get_bool("history", false) {
-                let recent: Vec<Item> = super::history::recent().into_iter().filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id)).take(6).collect();
+                let recent: Vec<Item> = super::history::recent()
+                    .into_iter()
+                    .filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id))
+                    .take(6)
+                    .collect();
                 if !recent.is_empty() {
                     body = body.child(
                         div()
@@ -4136,8 +4402,21 @@ impl App {
                             .cursor_pointer()
                             .opacity(0.7)
                             .hover(|s| s.bg(tok(FILL_HOVER)))
-                            .child(div().text_size(px(13.)).font_weight(FontWeight::MEDIUM).text_color(tok(LABEL)).truncate().child(it.name.clone()))
-                            .child(div().text_size(px(11.)).text_color(white(0.5)).truncate().child(it.subtitle.clone().unwrap_or_default()))
+                            .child(
+                                div()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(tok(LABEL))
+                                    .truncate()
+                                    .child(it.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(white(0.5))
+                                    .truncate()
+                                    .child(it.subtitle.clone().unwrap_or_default()),
+                            )
                             .on_click(cx.listener(move |app, _, _, cx| app.start_track(&it2, cx))),
                     );
                 }
@@ -4239,7 +4518,12 @@ enum LyricRow {
 impl App {
     /// The lyrics, drawn like the web player: big bold lines, the line being sung lit word by word (each syllable
     /// fills as it is sung), the others dimmed and blurred by distance, three dots in the silent stretches.
-    pub(super) fn lyrics_body(&mut self, body: Stateful<Div>, look: LyricLook, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn lyrics_body(
+        &mut self,
+        body: Stateful<Div>,
+        look: LyricLook,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let tone = look.tone;
         let now_ms = self.now.as_ref().map_or(0, |n| n.live_pos());
         self.lyric_moving = false;
@@ -4315,7 +4599,10 @@ impl App {
         let t = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0., |d| d.as_secs_f32());
-        let mut body = body.track_scroll(&self.lyric_scroll).pt(px(look.pad_top)).pb(px(look.pad_bottom));
+        let mut body = body
+            .track_scroll(&self.lyric_scroll)
+            .pt(px(look.pad_top))
+            .pb(px(look.pad_bottom));
         for (ri, row) in rows.iter().enumerate() {
             match row {
                 LyricRow::Gap(a, b) => {
@@ -4373,11 +4660,15 @@ impl App {
                     let main = lyric_words(&line.words, now_ms, synced, active, look.size, line.right, tone);
                     el = el.child(main);
                     if !line.bg.is_empty() {
-                        el = el.child(
-                            div()
-                                .pt(px(2.))
-                                .child(lyric_words(&line.bg, now_ms, synced, active, look.size * 0.73, line.right, tone)),
-                        );
+                        el = el.child(div().pt(px(2.)).child(lyric_words(
+                            &line.bg,
+                            now_ms,
+                            synced,
+                            active,
+                            look.size * 0.73,
+                            line.right,
+                            tone,
+                        )));
                     }
                     for extra in [
                         line.pronunciation.filter(|_| look.pronounce),
@@ -4409,7 +4700,9 @@ impl App {
                         let away = cur_row.map_or(1, |c| ri.abs_diff(c)).saturating_sub(1) as f32;
                         let fade = if look.full { (0.5 - 0.09 * away).max(0.16) } else { 0.55 };
                         // The blur and the glow grow with the text, so large lyrics look like the panel's.
-                        div().opacity(fade).child(div().blur(px(2. * look.size / LyricLook::PANEL.size)).child(el))
+                        div()
+                            .opacity(fade)
+                            .child(div().blur(px(2. * look.size / LyricLook::PANEL.size)).child(el))
                     };
                     body = body.child(wrapped);
                 }
@@ -4461,11 +4754,20 @@ mod breakable_tests {
 
     #[test]
     fn a_long_unspaced_line_is_cut_and_keeps_its_time() {
-        let syl = |text: &str| vec![vec![Syllable { start: 1_000, end: 2_300, text: text.into() }]];
+        let syl = |text: &str| {
+            vec![vec![Syllable {
+                start: 1_000,
+                end: 2_300,
+                text: text.into(),
+            }]]
+        };
         let cut = breakable(&syl("誰かのこと愛したこともないんです"));
         let pieces = &cut[0];
         assert!(pieces.len() > 1 && pieces.iter().all(|s| s.text.chars().count() <= 4));
-        assert_eq!(pieces.iter().map(|s| s.text.as_str()).collect::<String>(), "誰かのこと愛したこともないんです");
+        assert_eq!(
+            pieces.iter().map(|s| s.text.as_str()).collect::<String>(),
+            "誰かのこと愛したこともないんです"
+        );
         assert_eq!((pieces[0].start, pieces.last().unwrap().end), (1_000, 2_300));
         assert!(pieces.windows(2).all(|w| w[0].end == w[1].start));
         // Short ones and spaced scripts are left alone.
@@ -4476,7 +4778,15 @@ mod breakable_tests {
 }
 
 /// The words of a line. While the line is sung each syllable is lit as far as the song has got through it.
-fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: bool, size: f32, right: bool, lit: fn(f32) -> Rgba) -> Div {
+fn lyric_words(
+    words: &[crate::load::Word],
+    now_ms: i64,
+    synced: bool,
+    active: bool,
+    size: f32,
+    right: bool,
+    lit: fn(f32) -> Rgba,
+) -> Div {
     let mut line = div().flex().flex_row().flex_wrap().gap_x(px(size * 0.26));
     let words = breakable(words);
     if right {
@@ -4570,7 +4880,11 @@ fn lyric_words(words: &[crate::load::Word], now_ms: i64, synced: bool, active: b
                 w = w.child(row);
                 continue;
             }
-            let lift = if synced && active { -2. * grow * (p * 3.).min(1.) } else { 0. };
+            let lift = if synced && active {
+                -2. * grow * (p * 3.).min(1.)
+            } else {
+                0.
+            };
             let mut cell = div().relative().flex_none().top(px(lift)).child(text(base));
             if synced && active && p > 0. && p < 1. {
                 // The soft leading edge of the sweep.
@@ -4695,14 +5009,27 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
         .border_b_1()
         .border_color(white(0.08))
         .cursor_pointer()
-        .child(super::picture(loaded, item, 44., 44., false, if round { 22. } else { 4. }))
+        .child(super::picture(
+            loaded,
+            item,
+            44.,
+            44.,
+            false,
+            if round { 22. } else { crate::theme::R_THUMB },
+        ))
         .child(
             div()
                 .flex()
                 .flex_col()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_size(px(14.)).text_color(ink(1.)).truncate().child(item.name.clone()))
+                .child(
+                    div()
+                        .text_size(px(14.))
+                        .text_color(ink(1.))
+                        .truncate()
+                        .child(item.name.clone()),
+                )
                 .child(div().text_size(px(12.)).text_color(white(0.55)).truncate().child(sub)),
         )
         .debug_selector(move || format!("top-row-{n}"))
@@ -4720,7 +5047,13 @@ fn result_row(loaded: &Loaded, n: usize, item: &Item, cx: &mut Context<App>) -> 
 fn search_tabs(app: &mut App, loaded: &Loaded, cx: &mut Context<App>) -> Div {
     let secs = &loaded.page.sections;
     let sel = app.search_tab.min(secs.len().saturating_sub(1));
-    let mut bar = div().flex().flex_row().gap(px(24.)).border_b_1().border_color(white(0.1)).mb(px(12.));
+    let mut bar = div()
+        .flex()
+        .flex_row()
+        .gap(px(24.))
+        .border_b_1()
+        .border_color(white(0.1))
+        .mb(px(12.));
     for (i, s) in secs.iter().enumerate() {
         let on = i == sel;
         bar = bar.child(
@@ -4732,7 +5065,11 @@ fn search_tabs(app: &mut App, loaded: &Loaded, cx: &mut Context<App>) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if on { crate::theme::accent() } else { white(0.6).into() })
                 .border_b_2()
-                .border_color(if on { gpui::Hsla::from(crate::theme::accent()) } else { gpui::transparent_black() })
+                .border_color(if on {
+                    gpui::Hsla::from(crate::theme::accent())
+                } else {
+                    gpui::transparent_black()
+                })
                 .child(crate::i18n::tr(s.title.as_deref().unwrap_or("")))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     app.search_tab = i;

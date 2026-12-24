@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache de vídeo usado
 234|ativo
+235|Não foi possível terminar a sessão. O Adam vai reiniciar para concluir…
+236|Desfoque da janela
+237|Mostra a área de trabalho suavemente desfocada por trás da janela. Desative para um fundo sólido
+238|Tela cheia (vídeo)
+239|Picture in Picture

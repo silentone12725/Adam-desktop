@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache vidéo utilisé
 234|actif
+235|Déconnexion impossible. Redémarrage d’Adam pour la terminer…
+236|Flou de la fenêtre
+237|Affiche le bureau légèrement flouté derrière la fenêtre. Désactivez pour un fond uni
+238|Plein écran (vidéo)
+239|Image dans l’image

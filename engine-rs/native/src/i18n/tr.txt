@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Kullanılan video önbelleği
 234|etkin
+235|Çıkış yapılamadı. İşlemi tamamlamak için Adam yeniden başlatılıyor…
+236|Pencere bulanıklığı
+237|Masaüstünü pencerenin arkasında hafifçe bulanık gösterir. Düz bir arka plan için kapatın
+238|Tam ekran (video)
+239|Resim içinde resim

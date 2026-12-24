@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Gebruikte videocache
 234|actief
+235|Uitloggen is mislukt. Adam wordt opnieuw gestart om het af te ronden…
+236|Venstervervaging
+237|Toont het bureaublad zacht vervaagd achter het venster. Zet uit voor een effen achtergrond
+238|Volledig scherm (video)
+239|Beeld-in-beeld

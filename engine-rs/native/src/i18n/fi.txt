@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Videovälimuistia käytössä
 234|käytössä
+235|Uloskirjautuminen epäonnistui. Adam käynnistyy uudelleen viimeistelläkseen sen…
+236|Ikkunan sumennus
+237|Näyttää työpöydän pehmeästi sumennettuna ikkunan takana. Poista käytöstä, jos haluat yhtenäisen taustan
+238|Koko näyttö (video)
+239|Kuva kuvassa

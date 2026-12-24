@@ -17,7 +17,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use adam_core::context::Context;
 use adam_http::{Client, HttpClient};
@@ -388,7 +388,9 @@ pub struct AutoEq {
 /// The most one autoeq.app answer may be.
 const MAX_RESPONSE_BYTES: u64 = 64 << 20;
 
-const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// How long the kept model list and target curves go before the site is asked whether they have changed. It gives no
+/// version or date to ask with, so asking means reading the list again.
+const CHECK_EVERY: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 impl Default for AutoEq {
     fn default() -> AutoEq {
@@ -465,13 +467,16 @@ impl AutoEq {
         Ok(())
     }
 
-    /// `FetchTargets`: the target curves, cached for 24 hours.
+    /// `FetchTargets`: the target curves, kept on disk; [`AutoEq::refresh`] brings them up to date.
     pub fn fetch_targets(&self, ctx: &Context) -> Result<Vec<TargetEntry>> {
-        let dir = self.cache_dir()?;
-        let cache = dir.join("targets.json");
-        if let Some(v) = read_fresh::<Vec<TargetEntry>>(&cache).filter(|v| !v.is_empty()) {
-            return Ok(v);
+        match read_kept::<TargetEntry>(&self.cache_dir()?.join("targets.json")) {
+            Some(kept) => Ok(kept),
+            None => self.download_targets(ctx),
         }
+    }
+
+    fn download_targets(&self, ctx: &Context) -> Result<Vec<TargetEntry>> {
+        let cache = self.cache_dir()?.join("targets.json");
         let raw: Vec<TargetRaw> = self.get_json(ctx, "https://autoeq.app/targets", "targets")?;
         let targets: Vec<TargetEntry> = raw
             .into_iter()
@@ -494,29 +499,39 @@ impl AutoEq {
         Ok(targets)
     }
 
-    /// `FetchIndex`: the headphone model list, cached for 24 hours.
+    /// `FetchIndex`: the headphone model list, kept on disk; [`AutoEq::refresh`] brings it up to date.
     pub fn fetch_index(&self, ctx: &Context) -> Result<Vec<Model>> {
-        match self.fetch_index_live(ctx) {
-            Ok(v) => Ok(v),
-            // Offline or autoeq.app down: the stale cache.
-            Err(err) => {
-                let stale = self
-                    .cache_dir()
-                    .ok()
-                    .and_then(|d| fs::read(d.join("index.json")).ok())
-                    .and_then(|raw| serde_json::from_slice::<Vec<Model>>(&raw).ok())
-                    .filter(|v| !v.is_empty());
-                stale.ok_or(err)
-            }
+        match read_kept::<Model>(&self.cache_dir()?.join("index.json")) {
+            Some(kept) => Ok(kept),
+            None => self.download_index(ctx),
         }
     }
 
-    fn fetch_index_live(&self, ctx: &Context) -> Result<Vec<Model>> {
-        let dir = self.cache_dir()?;
-        let cache = dir.join("index.json");
-        if let Some(v) = read_fresh::<Vec<Model>>(&cache).filter(|v| !v.is_empty()) {
-            return Ok(v);
+    /// Reads the model list and the target curves again once they are a week old. A failure keeps what there is. New
+    /// models are then downloaded by [`AutoEq::warm`]; profiles already on disk are never asked for again.
+    pub fn refresh(&self, ctx: &Context) {
+        let Ok(dir) = self.cache_dir().map(Path::to_path_buf) else {
+            return;
+        };
+        let due = |name: &str| {
+            fs::metadata(dir.join(name))
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age >= CHECK_EVERY))
+        };
+        if due("index.json")
+            && let Err(e) = self.download_index(ctx)
+        {
+            eprintln!("[autoeq] model list not updated: {e}");
         }
+        if due("targets.json")
+            && let Err(e) = self.download_targets(ctx)
+        {
+            eprintln!("[autoeq] target curves not updated: {e}");
+        }
+    }
+
+    fn download_index(&self, ctx: &Context) -> Result<Vec<Model>> {
+        let cache = self.cache_dir()?.join("index.json");
         // {"headphone name": [{form, rig, source}, ...], ...}
         let raw: BTreeMap<String, Option<Vec<Option<IndexVariant>>>> =
             self.get_json(ctx, "https://autoeq.app/entries", "index")?;
@@ -772,15 +787,11 @@ fn fr_from_cache(dir: &Path, source: &str, form: &str, name: &str, rig: &str, ta
         .filter(|d| !d.original.is_empty())
 }
 
-/// A cache file younger than a day that parses.
-fn read_fresh<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-    let age = SystemTime::now()
-        .duration_since(fs::metadata(path).ok()?.modified().ok()?)
-        .ok()?;
-    if age >= DAY {
-        return None;
-    }
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
+/// A kept list that parses and is not empty.
+fn read_kept<T: serde::de::DeserializeOwned>(path: &Path) -> Option<Vec<T>> {
+    serde_json::from_slice::<Vec<T>>(&fs::read(path).ok()?)
+        .ok()
+        .filter(|v| !v.is_empty())
 }
 
 /// `os.MkdirAll(p, 0o700)`.
@@ -979,6 +990,17 @@ impl AutoEq {
         })
     }
 
+    fn keep_none(&self, m: &Model) {
+        let none = Settings {
+            preamp: 0.0,
+            bands: Vec::new(),
+        };
+        if let (Ok(dir), Ok(out)) = (self.cache_dir(), adam_core::gojson::marshal(&none)) {
+            let file = cache_file("bands", &m.source, &m.form, &m.name, &m.rig, &default_target(&m.form));
+            let _ = write_private(&dir.join(file), &out);
+        }
+    }
+
     /// Downloads the model list and then each model's default-target profile into the cache, one request at a time with a
     /// `pause` between them (about 8,850 small requests). Resumable: a profile already cached is skipped, so each later start
     /// fetches only what is missing. Nothing is shipped or redistributed; each user's engine fetches the data for that user.
@@ -998,6 +1020,7 @@ impl AutoEq {
             }
         }
         let _done = Done;
+        self.refresh(ctx);
         let Ok(models) = self.fetch_index(ctx) else { return };
         if models.is_empty() {
             return;
@@ -1008,7 +1031,7 @@ impl AutoEq {
             total: models.len(),
             failed: 0,
         };
-        let mut fails = 0;
+        let (mut fails, mut fetched) = (0, 0);
         for m in &models {
             if ctx.err().is_some() {
                 return;
@@ -1020,10 +1043,17 @@ impl AutoEq {
             match self.fetch_bands(ctx, &m.source, &m.form, &m.name, &m.rig, "") {
                 Ok(_) => {
                     fails = 0;
+                    fetched += 1;
                     warm_state().done += 1;
                 }
                 Err(err) => {
                     warm_state().failed += 1;
+                    // The site's own "there is none" is kept as an empty profile, so later starts do not ask again;
+                    // choosing the model still does.
+                    let why = err.to_string();
+                    if why.ends_with("HTTP 422") || why.contains("no parametric EQ") {
+                        self.keep_none(m);
+                    }
                     // A 422 is the site answering that it cannot equalise this one model (it lists a few without a
                     // measurement), so it does not count towards "offline or down": those stay uncached and would
                     // otherwise add up to a pause at the same place on every start.
@@ -1038,6 +1068,9 @@ impl AutoEq {
             }
             std::thread::sleep(pause);
         }
-        eprintln!("[autoeq] preset cache complete: {} profiles", warm_state().done);
+        eprintln!(
+            "[autoeq] preset cache: {} profiles on disk, {fetched} downloaded this run",
+            warm_state().done
+        );
     }
 }

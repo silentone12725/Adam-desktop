@@ -3,7 +3,7 @@
 //! while a code is still being asked for. The engine does the signing in; this follows its status.
 
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::{Context, Window};
 
@@ -89,6 +89,36 @@ impl SignIn {
         self.message = crate::i18n::tr(&text.into());
         self.error = error;
         self.fix_url = None;
+    }
+
+    /// Back to the sign-in form as if newly shown for `known` (empty: no account).
+    fn fresh_form(&mut self, known: String) {
+        self.step = Step::Form;
+        self.busy = false;
+        self.submitted_id = None;
+        self.field = usize::from(!known.is_empty());
+        self.email.clone_from(&known);
+        self.known_email = known;
+        self.password.clear();
+        self.show_password = false;
+        self.remember = false;
+    }
+
+    /// The sign-in failed: Apple's words, else the engine's, else `otherwise`.
+    fn fail(&mut self, a: &Auth, otherwise: &str, fresh: bool) {
+        if fresh {
+            self.fresh_form(String::new());
+        }
+        self.busy = false;
+        let text = a
+            .failure
+            .as_ref()
+            .map(|f| f.0.clone())
+            .filter(|t| !t.is_empty())
+            .or_else(|| Some(a.message.clone()).filter(|t| !t.is_empty()))
+            .unwrap_or_else(|| otherwise.into());
+        self.say(text, true);
+        self.fix_url = a.failure.as_ref().and_then(|f| f.1.clone());
     }
 
     pub fn code_ready(&self) -> bool {
@@ -178,6 +208,25 @@ fn is_wrong_password_dialog(buttons: &[String]) -> bool {
 }
 
 const REVEAL: Duration = Duration::from_secs(8);
+
+/// What the engine or Apple said about a refused request: the response's text, else its status.
+fn refusal(error: &str) -> String {
+    match error.split_once(": HTTP ") {
+        Some((_, rest)) => match rest.split_once(' ') {
+            Some((_, body)) if !body.is_empty() => body.to_owned(),
+            _ => format!("HTTP {rest}"),
+        },
+        None => error.to_owned(),
+    }
+}
+
+/// Whether a status was reported before `sent`, so it says nothing about the attempt made then.
+fn older_than(status: &serde_json::Value, sent: time::OffsetDateTime) -> bool {
+    status["timestamp"]
+        .as_str()
+        .and_then(|t| time::OffsetDateTime::parse(t, &time::format_description::well_known::Rfc3339).ok())
+        .is_some_and(|at| at < sent - time::Duration::seconds(1))
+}
 
 /// Whether the password can be kept: in the desktop keyring, never in a file of our own.
 pub fn keyring_available() -> bool {
@@ -300,7 +349,13 @@ fn unattended_outcome(v: &serde_json::Value) -> Option<Outcome> {
 
 impl App {
     pub(super) fn open_signin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_signin(cx);
+        window.focus(&self.focus, cx);
+    }
+
+    fn new_signin(&mut self, cx: &mut Context<Self>) {
         let mut s = SignIn::new();
+        s.dismissed = self.signin_dismissed.clone();
         s.known_email = crate::prefs::get_str("apple_id").unwrap_or_default();
         if !s.known_email.is_empty() {
             s.email = s.known_email.clone();
@@ -308,7 +363,6 @@ impl App {
         }
         self.signin = Some(s);
         self.signin_pending = None;
-        window.focus(&self.focus, cx);
         cx.notify();
         cx.spawn(async move |this, cx| {
             let id = cx.background_executor().spawn(async { engine::identity() }).await;
@@ -357,9 +411,12 @@ impl App {
     /// Apple accepted the sign-in: the email is kept to pre-fill the form, the password only when asked.
     fn keep_signin(&mut self) {
         let Some((email, password, remember)) = self.signin_pending.take() else { return };
+        if email.chars().count() > 256 {
+            return;
+        }
         forget_saved();
         crate::prefs::set("apple_id", email.clone().into());
-        if remember && keyring::store(&email, &password) {
+        if remember && password.chars().count() <= 256 && keyring::store(&email, &password) {
             crate::prefs::set("apple_id_verified", true.into());
         }
     }
@@ -369,16 +426,24 @@ impl App {
         if !crate::prefs::get_bool("apple_id_verified", false) {
             return;
         }
-        let Some(email) = crate::prefs::get_str("apple_id") else { return };
+        if crate::prefs::get_str("apple_id").is_none() {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             // A moment for the engine to restore a session of its own.
             cx.background_executor().timer(Duration::from_millis(3500)).await;
+            // Read again: the account may have been signed out or changed while this waited.
+            if !crate::prefs::get_bool("apple_id_verified", false) {
+                return;
+            }
+            let Some(email) = crate::prefs::get_str("apple_id") else { return };
             let Some(password) = keyring::lookup(&email) else { return };
             let Some(before) = cx.background_executor().spawn(async { engine::drm_status() }).await else { return };
             if has_session(&before) {
                 return;
             }
             let account = email.clone();
+            let sent_at = time::OffsetDateTime::now_utc();
             let sent = cx
                 .background_executor()
                 .spawn(async move { engine::sign_in_unattended(&account, &password).map_err(|e| e.to_string()) })
@@ -393,7 +458,7 @@ impl App {
                 cx.background_executor().timer(Duration::from_secs(2)).await;
                 let Some(now) = cx.background_executor().spawn(async { engine::drm_status() }).await else { continue };
                 // What was reported before the engine took this attempt says nothing about it.
-                if now["timestamp"] == before["timestamp"] && !before["timestamp"].is_null() {
+                if older_than(&now, sent_at) {
                     continue;
                 }
                 match unattended_outcome(&now) {
@@ -430,7 +495,6 @@ impl App {
         match s.step {
             Step::Choice => {}
             Step::Code => {
-                let full = s.code_ready();
                 match k.key.as_str() {
                     "enter" => return self.submit_signin(cx),
                     "backspace" => {
@@ -442,12 +506,11 @@ impl App {
                     "left" => s.cursor = s.cursor.saturating_sub(1),
                     "right" => s.cursor = (s.cursor + 1).min(CODE_LENGTH - 1),
                     _ => {
-                        let pasting = pasted.is_some();
                         let text = pasted.or_else(|| typed.filter(char::is_ascii_digit).map(String::from));
                         let Some(text) = text else { return };
                         s.spread(&text);
                         // The sixth digit sends the code.
-                        if s.code_ready() && (!full || pasting) {
+                        if s.code_ready() {
                             cx.notify();
                             return self.submit_signin(cx);
                         }
@@ -458,7 +521,7 @@ impl App {
                 let ready = !s.email.trim().is_empty() && !s.password.is_empty();
                 match k.key.as_str() {
                     "enter" if ready => return self.submit_signin(cx),
-                    "enter" => s.field = 1,
+                    "enter" => return,
                     "tab" => s.field = 1 - s.field.min(1),
                     key => {
                         let field = if s.field == 0 { &mut s.email } else { &mut s.password };
@@ -484,10 +547,11 @@ impl App {
     /// Esc or Cancel: stops a sign-in the engine is already running.
     pub(super) fn close_signin(&mut self, cx: &mut Context<Self>) {
         let running = self.signin.as_ref().is_some_and(|s| s.step != Step::Form || s.busy);
-        if let Some(s) = self.signin.as_mut() {
-            if let Some(id) = s.challenge_id {
-                s.dismissed.insert(id);
-            }
+        if let Some(s) = self.signin.as_ref()
+            && s.step != Step::Form
+            && let Some(id) = s.challenge_id
+        {
+            self.signin_dismissed.insert(id);
         }
         self.signin = None;
         self.signin_pending = None;
@@ -509,8 +573,6 @@ impl App {
         match s.step {
             Step::Form => {
                 if s.email.trim().is_empty() || s.password.is_empty() {
-                    s.say("Enter your Apple Account and password.", true);
-                    cx.notify();
                     return;
                 }
                 s.say("", false);
@@ -533,7 +595,7 @@ impl App {
                             }
                             if let (Err(e), Some(s)) = (&sent, app.signin.as_mut()) {
                                 s.busy = false;
-                                s.say(e.clone(), true);
+                                s.say(refusal(e), true);
                                 cx.notify();
                             }
                             sent.is_ok()
@@ -578,7 +640,9 @@ impl App {
                 if app.signin_gen != gen_id {
                     return;
                 }
-                if let Some(s) = app.signin.as_mut() {
+                if let Some(s) = app.signin.as_mut()
+                    && s.step == Step::Code
+                {
                     s.submitted_id = None;
                     s.busy = false;
                     s.say(
@@ -644,6 +708,10 @@ impl App {
                     return;
                 }
                 let Some(s) = app.signin.as_mut() else { return };
+                // The sheet has moved on: the engine's answer to this button no longer matters.
+                if s.step != Step::Choice || s.challenge_id != answered {
+                    return;
+                }
                 if !ok {
                     s.submitted_id = None;
                     s.busy = false;
@@ -651,11 +719,9 @@ impl App {
                 } else if retry {
                     if let Some(id) = answered {
                         s.dismissed.insert(id);
+                        app.signin_dismissed.insert(id);
                     }
-                    s.step = Step::Form;
-                    s.busy = false;
-                    s.password.clear();
-                    s.field = 1;
+                    s.fresh_form(crate::prefs::get_str("apple_id").unwrap_or_default());
                     s.say("Check your Apple Account and password, then try again.", true);
                 } else if wrong {
                     app.close_signin(cx);
@@ -668,7 +734,6 @@ impl App {
 
     /// Follows the engine's sign-in until it succeeds, fails or the sheet closes.
     pub(super) async fn watch_signin(this: gpui::WeakEntity<Self>, gen_id: usize, cx: &mut gpui::AsyncApp) {
-        let started = Instant::now();
         loop {
             cx.background_executor().timer(Duration::from_millis(1000)).await;
             let auth = cx.background_executor().spawn(async { engine::auth() }).await;
@@ -684,23 +749,73 @@ impl App {
             if !keep {
                 return;
             }
-            if started.elapsed() > Duration::from_secs(600) {
-                let _ = this.update(cx, |app, cx| {
-                    if let Some(s) = app.signin.as_mut() {
-                        s.step = Step::Form;
-                        s.busy = false;
-                        s.say("Signing in took too long. Please try again.", true);
+        }
+    }
+
+    /// What the Engine Account row goes by, as in Electron: signed in there means lossless can play now, not merely
+    /// that a session is saved.
+    pub(super) fn lossless_ready(&self) -> bool {
+        engine::parse_auth(&self.drm_seen).is_some_and(|a| a.ready)
+    }
+
+    /// Follows the engine's sign-in for as long as the app runs, so a question Apple raises on its own is shown.
+    pub(super) fn watch_drm(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            loop {
+                let status = cx.background_executor().spawn(async { engine::drm_status() }).await;
+                if let Some(v) = status {
+                    let text = v.to_string();
+                    let alive = this.update(cx, |app, cx| {
+                        if app.drm_seen != text {
+                            app.drm_seen.clone_from(&text);
+                            cx.notify();
+                            if let Some(a) = engine::parse_auth(&text) {
+                                app.drm_event(&a, cx);
+                            }
+                        }
+                    });
+                    if alive.is_err() {
+                        return;
                     }
-                    cx.notify();
-                });
+                }
+                cx.background_executor().timer(Duration::from_secs(4)).await;
+            }
+        })
+        .detach();
+    }
+
+    /// A change in the DRM state: it drives the open sheet, or opens it for a question Apple is asking.
+    pub(super) fn drm_event(&mut self, a: &Auth, cx: &mut Context<Self>) {
+        let kind = a.challenge.as_ref().map_or("", |c| c.kind.as_str());
+        let credentials = kind == "credentials";
+        if credentials && !self.asked_credentials {
+            self.settings = Some(0);
+            self.refresh_settings(cx);
+            cx.notify();
+        }
+        self.asked_credentials = credentials;
+        if self.signin.is_none() {
+            let asked = a.challenge.as_ref().and_then(|c| c.id);
+            let question = (kind == "two_factor" || kind == "dialog_choice")
+                && !a.ready
+                && a.state != "signed_in"
+                && !asked.is_some_and(|id| self.signin_dismissed.contains(&id));
+            if !question {
                 return;
             }
+            self.new_signin(cx);
+            self.signin_focus = true;
         }
+        self.on_auth(a, cx);
     }
 
     /// One engine status. Returns whether to keep watching.
     fn on_auth(&mut self, a: &Auth, cx: &mut Context<Self>) -> bool {
         let Some(s) = self.signin.as_mut() else { return false };
+        // The outcome of an answered wrong-password dialog can arrive before the reply's own answer.
+        if s.step == Step::Choice && s.busy && s.wrong_password_dialog && s.submitted_id.is_some() && a.state == "failed" {
+            return true;
+        }
         let action = prompt_action(a, s);
         if let Some(c) = a
             .challenge
@@ -747,42 +862,26 @@ impl App {
                 return false;
             }
             Action::Expired => {
-                s.step = Step::Form;
-                s.busy = false;
-                let text = a
-                    .failure
-                    .as_ref()
-                    .map(|f| f.0.clone())
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| "Sign-in ended before your code was accepted. Please sign in again.".into());
-                s.say(text, true);
-                s.fix_url = a.failure.as_ref().and_then(|f| f.1.clone());
-                cx.notify();
-                return false;
+                s.fail(a, "Sign-in ended before your code was accepted. Please sign in again.", true);
             }
             Action::Failed => {
+                // A stale failure from an earlier attempt: nothing was submitted now.
                 if !s.busy {
-                    // A stale failure from an earlier attempt: nothing was submitted now.
                     return true;
                 }
-                s.step = Step::Form;
-                s.busy = false;
-                let text = a
-                    .failure
-                    .as_ref()
-                    .map(|f| f.0.clone())
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or_else(|| "Couldn’t sign in. Check your Apple Account and password.".into());
-                s.say(text, true);
-                s.fix_url = a.failure.as_ref().and_then(|f| f.1.clone());
-                cx.notify();
-                return false;
+                let fresh = s.step != Step::Form;
+                s.fail(a, "Couldn’t sign in. Check your Apple Account and password.", fresh);
             }
         }
         cx.notify();
         true
     }
+
 }
+
+#[cfg(test)]
+#[path = "signin_parity_tests.rs"]
+mod parity_tests;
 
 #[cfg(test)]
 mod tests {
@@ -914,14 +1013,15 @@ mod tests {
     }
 
     #[gpui::test]
-    fn typing_fills_the_form_and_enter_without_both_fields_only_moves_on(cx: &mut TestAppContext) {
+    fn typing_fills_the_form_and_enter_without_both_fields_does_nothing(cx: &mut TestAppContext) {
         let (app, cx) = sheet(cx);
         cx.simulate_keystrokes("t e s t");
         cx.simulate_keystrokes("enter");
         app.read_with(cx, |a, _| {
             let s = a.signin.as_ref().unwrap();
-            assert_eq!((s.email.as_str(), s.field, s.busy), ("test", 1, false), "Enter moves to the password");
+            assert_eq!((s.email.as_str(), s.field, s.busy), ("test", 0, false), "Enter waits for a filled form");
         });
+        cx.simulate_keystrokes("tab");
         cx.simulate_keystrokes("p w");
         cx.simulate_keystrokes("backspace");
         cx.simulate_keystrokes("tab");
@@ -933,12 +1033,12 @@ mod tests {
     }
 
     #[gpui::test]
-    fn submitting_an_empty_form_says_what_is_missing(cx: &mut TestAppContext) {
+    fn submitting_an_empty_form_does_nothing(cx: &mut TestAppContext) {
         let (app, cx) = sheet(cx);
         app.update_in(cx, |a, _, cx| a.submit_signin(cx));
         app.read_with(cx, |a, _| {
             let s = a.signin.as_ref().unwrap();
-            assert!(s.error && !s.busy && !s.message.is_empty());
+            assert!(!s.error && !s.busy && s.message.is_empty());
         });
         cx.run_until_parked();
     }
@@ -1018,7 +1118,7 @@ mod tests {
         });
         cx.run_until_parked();
         app.update_in(cx, |a, _, cx| {
-            // The sign-in failed while the sheet was waiting: back to the form with Apple's words and a link.
+            // The sign-in failed while the sheet was waiting: the form stays, with Apple's words and a link.
             let s = a.signin.as_mut().unwrap();
             s.step = Step::Form;
             s.busy = true;
@@ -1027,12 +1127,10 @@ mod tests {
                 failure: Some(("Apple said no".into(), Some("https://iforgot.apple.com".into()))),
                 ..Default::default()
             };
-            assert!(!a.on_auth(&f, cx));
+            assert!(a.on_auth(&f, cx));
             let s = a.signin.as_ref().unwrap();
             assert_eq!((s.message.as_str(), s.fix_url.as_deref()), ("Apple said no", Some("https://iforgot.apple.com")));
             assert!(!s.busy);
-            // A stale failure with nothing submitted is ignored and watching goes on.
-            assert!(a.on_auth(&f, cx));
         });
         cx.run_until_parked();
         app.update_in(cx, |a, _, cx| {
@@ -1041,10 +1139,40 @@ mod tests {
             s.step = Step::Code;
             s.challenge_id = Some(9);
             let f = Auth { state: "failed".into(), ..challenge("two_factor", 9, &[]) };
-            assert!(!a.on_auth(&f, cx));
+            assert!(a.on_auth(&f, cx), "the sheet goes on listening");
             assert_eq!(a.signin.as_ref().unwrap().step, Step::Form);
         });
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn a_request_for_credentials_opens_settings_once(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, false, "T".into(), cx));
+        app.update_in(cx, |a, _, cx| {
+            a.drm_event(&challenge("credentials", 1, &[]), cx);
+            assert_eq!(a.settings, Some(0));
+            a.settings = None;
+            a.drm_event(&challenge("credentials", 1, &[]), cx);
+            assert_eq!(a.settings, None, "closing it is respected");
+        });
+    }
+
+    #[gpui::test]
+    fn the_engine_is_watched_and_its_question_opens_the_sheet(cx: &mut TestAppContext) {
+        let _e = crate::engine::fake::install(|_, _, _| {
+            Some((200, r#"{"state":{"authentication":"challenging"},"challenge":{"id":3,"type":"two_factor"}}"#.into()))
+        });
+        let (app, cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, false, "T".into(), cx));
+        app.update(cx, |a, cx| a.watch_drm(cx));
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| assert_eq!(a.signin.as_ref().map(|s| s.step), Some(Step::Code)));
+    }
+
+    #[test]
+    fn a_refusal_is_the_engines_words_or_its_status() {
+        assert_eq!(refusal("engine /api/v1/drm/authenticate: HTTP 503 no DRM here"), "no DRM here");
+        assert_eq!(refusal("engine /api/v1/drm/authenticate: HTTP 503"), "HTTP 503");
+        assert_eq!(refusal("no engine"), "no engine");
     }
 
     #[gpui::test]
@@ -1070,6 +1198,7 @@ mod tests {
         app.update_in(cx, |a, _, cx| {
             let s = a.signin.as_ref().unwrap();
             assert!(!s.busy && s.error, "the send failed, so the buttons come back");
+            a.on_auth(&challenge("two_factor", 6, &[]), cx);
             a.signin_special("__resend__", "Resending…", cx);
             assert!(a.signin.as_ref().unwrap().busy);
         });
@@ -1119,6 +1248,21 @@ mod tests {
         run(cx, out, r#"{"state":{"authentication":"challenging"},"timestamp":"4"}"#);
         assert!(!crate::prefs::get_bool("apple_id_verified", false), "a code is wanted: no more silent tries");
         super::forget_saved();
+    }
+
+    #[gpui::test]
+    fn the_account_row_goes_by_whether_lossless_is_ready(cx: &mut gpui::TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let (app, cx) = cx.add_window_view(|_, cx| App::bare(crate::load::Source::New, true, "T".into(), cx));
+        for (status, ready) in [
+            ("", false),
+            (r#"{"state":{"authentication":"signed_in","session":"valid","fairplay":"starting"}}"#, false),
+            (r#"{"state":{"fairplay":"ready"}}"#, true),
+            (r#"{"capabilities":{"cbcs":true}}"#, true),
+        ] {
+            app.update(cx, |a, _| a.drm_seen = status.into());
+            app.read_with(cx, |a, _| assert_eq!(a.lossless_ready(), ready, "{status}"));
+        }
     }
 }
 

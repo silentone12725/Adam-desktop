@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache video terpakai
 234|aktif
+235|Tidak dapat keluar. Adam dimulai ulang untuk menyelesaikannya…
+236|Buram jendela
+237|Tampilkan desktop yang diburamkan lembut di belakang jendela. Matikan untuk latar belakang solid
+238|Layar penuh (video)
+239|Gambar dalam gambar

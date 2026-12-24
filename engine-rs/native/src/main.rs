@@ -16,6 +16,7 @@ mod library_sync;
 mod load;
 mod mpris;
 mod mv;
+mod pictures;
 mod prefs;
 mod sf_paths;
 mod social;
@@ -56,6 +57,10 @@ fn main() {
     }
     let start = load::Source::from_args(&args);
     theme::load_scale();
+    // A recorded sign-out is completed by the engine's start: before the window reads who is signed in.
+    if engine::sign_out_pending() {
+        let _ = engine::ensure();
+    }
     application()
         .with_assets(icons::Assets)
         .with_quit_mode(gpui::QuitMode::Explicit)
@@ -67,6 +72,43 @@ fn main() {
             }).collect());
         });
     instance::cleanup();
+    let restart = engine::restart_requested();
+    if restart {
+        // An engine stuck inside Apple's libraries must not hold the restart back for good.
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            relaunch();
+        });
+    }
     // The window is closed: the sound card and the Apple session's lock go back before the process ends.
     engine::shutdown();
+    if restart {
+        relaunch();
+    }
+}
+
+/// The program to start again: where this one was started from. When that file has since been replaced (an update, a
+/// rebuild) Linux calls the running one "path (deleted)", which cannot be started; the new file at the path can.
+fn program() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    if exe.exists() {
+        return Some(exe);
+    }
+    let replaced = exe.to_str().and_then(|p| p.strip_suffix(" (deleted)")).map(std::path::PathBuf::from);
+    // Removed and nothing put in its place: the copy that is running, which Linux still holds.
+    replaced.filter(|p| p.exists()).or_else(|| Some("/proc/self/exe".into()))
+}
+
+/// Replaces this process with a fresh copy of the app.
+fn relaunch() {
+    let Some(exe) = program() else { return };
+    let mut command = std::process::Command::new(exe);
+    #[cfg(unix)]
+    let error = std::os::unix::process::CommandExt::exec(&mut command);
+    #[cfg(not(unix))]
+    let error = match command.spawn() {
+        Ok(_) => std::process::exit(0),
+        Err(e) => e,
+    };
+    log::error!("could not restart: {error}");
 }

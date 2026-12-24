@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache video folosit
 234|activ
+235|Deconectarea nu a reușit. Adam repornește pentru a o finaliza…
+236|Estompare fereastră
+237|Afișează biroul ușor estompat în spatele ferestrei. Dezactivează pentru un fundal solid
+238|Ecran complet (video)
+239|Imagine în imagine

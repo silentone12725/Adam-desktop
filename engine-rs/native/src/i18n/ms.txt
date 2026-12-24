@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache video digunakan
 234|aktif
+235|Tidak dapat log keluar. Adam dimulakan semula untuk menyelesaikannya…
+236|Kabur tetingkap
+237|Paparkan desktop yang dikaburkan lembut di belakang tetingkap. Matikan untuk latar belakang padu
+238|Skrin penuh (video)
+239|Gambar dalam gambar

@@ -51,9 +51,12 @@ pub fn keeps_in_tray(has_tray: bool) -> bool {
     has_tray && crate::prefs::get_bool("tray", true)
 }
 
-/// The desktop blurs behind the window. On Windows that is the compositor blur, which wants a plain see-through
+/// With Window blur on, the desktop blurs behind the window. On Windows that is the compositor blur, which wants a plain see-through
 /// window; without its DLL, the system acrylic.
 fn window_background() -> WindowBackgroundAppearance {
+    if !crate::theme::window_blur() {
+        return WindowBackgroundAppearance::Opaque;
+    }
     #[cfg(windows)]
     if crate::win_blur::available() {
         return WindowBackgroundAppearance::Transparent;
@@ -61,8 +64,43 @@ fn window_background() -> WindowBackgroundAppearance {
     WindowBackgroundAppearance::Blurred
 }
 
+/// The Lua call that makes Hyprland draw the window of `class` solid, or gives it back its usual opacity.
+fn hyprland_solid_call(class: &str, solid: bool) -> String {
+    format!(
+        "hl.dispatch(hl.dsp.window.set_prop({{ window = 'class:^({class})$', prop = 'opaque', value = '{}' }}))",
+        u8::from(solid)
+    )
+}
+
+/// Hyprland's `active_opacity` and opacity rules show the desktop through a window that asked to be opaque, so with
+/// Window blur off it is told to draw ours solid. A window is not there the moment it is opened, hence the second go.
+fn keep_solid_on_hyprland() {
+    if cfg!(test) || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+        return;
+    }
+    let solid = !crate::theme::window_blur();
+    std::thread::spawn(move || {
+        for wait in [300, 1200] {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            for class in ["adam-native", "adam-native-mini"] {
+                let call = hyprland_solid_call(class, solid);
+                let lua = std::process::Command::new("hyprctl").args(["eval", &call]).output();
+                if lua.is_ok_and(|o| o.stdout.starts_with(b"ok")) {
+                    continue;
+                }
+                // A hyprlang config takes the plain dispatcher.
+                let window = format!("class:^({class})$");
+                let _ = std::process::Command::new("hyprctl")
+                    .args(["dispatch", "setprop", &window, "opaque", if solid { "1" } else { "0" }])
+                    .output();
+            }
+        }
+    });
+}
+
 fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
     WindowOptions {
+        app_id: Some("adam-native".into()),
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         window_background: window_background(),
         // Windows' own title bar is solid: `caption` draws a see-through one.
@@ -81,6 +119,7 @@ pub fn open_main(app: &Entity<App>, cx: &mut GpuiApp) {
         .unwrap_or_else(|| Bounds::centered(None, size(px_raw(1280.), px_raw(800.)), cx));
     let entity = app.clone();
     let weak = app.downgrade();
+    keep_solid_on_hyprland();
     let opened = cx.open_window(main_options(bounds), move |window, cx| {
         #[cfg(windows)]
         crate::win_blur::attach(window);
@@ -126,6 +165,37 @@ pub fn launch(start: Source, cx: &mut GpuiApp, links: Vec<String>) {
         return;
     }
     open_main(&app, cx);
+}
+
+/// Hyprland tiles any window that does not say it is a dialog or of a fixed size, and gpui's says neither, so the mini
+/// player is floated by asking the compositor: with a Lua config a rule set before it opens, otherwise (hyprlang) by
+/// dispatching once it is there.
+fn float_mini_on_hyprland() {
+    if cfg!(test) || std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
+        return;
+    }
+    let rule = format!(
+        "hl.window_rule({{ name = 'adam-mini', match = {{ class = '^(adam-native-mini)$' }}, float = true, pin = true, \
+         size = {{ {w}, {h} }}, move = {{ 'monitor_w-window_w-24', '64' }} }})",
+        w = mini::W,
+        h = mini::H,
+    );
+    // Swapping between the two windows is instant: no open or close animation for either.
+    let rule = format!("{rule} hl.window_rule({{ name = 'adam-swap', match = {{ class = '^(adam-native(-mini)?)$' }}, no_anim = true }})");
+    let ruled = std::process::Command::new("hyprctl").args(["eval", &rule]).output();
+    if ruled.is_ok_and(|o| o.stdout.starts_with(b"ok")) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        const WINDOW: &str = "class:^(adam-native-mini)$";
+        let batch = format!(
+            "dispatch setfloating {WINDOW}; dispatch resizewindowpixel exact {} {},{WINDOW}; dispatch pin {WINDOW}",
+            mini::W,
+            mini::H,
+        );
+        let _ = std::process::Command::new("hyprctl").args(["--batch", &batch]).output();
+    });
 }
 
 impl App {
@@ -175,13 +245,35 @@ impl App {
             }
         }
         self.sync_tray();
+        // A video that starts while the mini player is up takes its place.
+        if self.desk.mini.is_some() && self.video_in_window() {
+            if let Some(m) = self.desk.mini.take() {
+                let _ = m.update(cx, |_, window, _| window.remove_window());
+            }
+            self.desk.hid_for_mini = false;
+            self.detach_video(cx);
+        }
         self.sync_mini(cx);
     }
 
-    fn on_tray(&mut self, c: TrayCmd, cx: &mut Context<Self>) {
+    pub(super) fn on_tray(&mut self, c: TrayCmd, cx: &mut Context<Self>) {
         match c {
             TrayCmd::Toggle => {
                 if self.desk.window.is_some() { self.hide_main(cx) } else { self.show_main(cx) }
+            }
+            TrayCmd::Maximise => {
+                if let Some(w) = self.desk.window {
+                    cx.defer(move |cx| {
+                        let _ = w.update(cx, |_, window, _| window.zoom_window());
+                    });
+                }
+            }
+            TrayCmd::Mini => self.tray_mini(cx),
+            TrayCmd::Restart => {
+                // A restart asked for starts fresh, without "resume from" on the way back.
+                self.forget_resume();
+                crate::engine::request_restart();
+                cx.quit();
             }
             TrayCmd::PlayPause => self.toggle_play(cx),
             TrayCmd::Next => self.skip(1, cx),
@@ -190,12 +282,33 @@ impl App {
         }
     }
 
+    fn mini_showing(&self) -> bool {
+        self.desk.mini.is_some() || self.mv.as_ref().is_some_and(|m| m.popped)
+    }
+
+    /// The tray's mini player entry: what the player bar's button does, with or without a main window.
+    fn tray_mini(&mut self, cx: &mut Context<Self>) {
+        if self.desk.mini.is_some() {
+            self.leave_mini(cx);
+        } else if self.mv.as_ref().is_some_and(|m| m.popped) {
+            self.pop_in_mv(cx);
+        } else if let Some(w) = self.desk.window {
+            let app = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = w.update(cx, |_, window, cx| {
+                    let _ = app.update(cx, |a, cx| a.toggle_mini(window, cx));
+                });
+            });
+        } else {
+            self.enter_mini(cx);
+        }
+    }
+
     /// Tells the tray what its menu and tooltip should say, when that changed.
     fn sync_tray(&mut self) {
         let Some(t) = &self.desk.tray else { return };
         let state = TrayState {
-            playing: self.now.as_ref().is_some_and(|n| n.playing),
-            window_hidden: self.desk.window.is_none(),
+            mini: self.mini_showing(),
             tooltip: self
                 .now
                 .as_ref()
@@ -225,11 +338,20 @@ impl App {
         }
     }
 
-    fn hide_main(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn desk_window_hidden(&self) -> bool {
+        !cfg!(test) && self.desk.window.is_none()
+    }
+
+    pub(super) fn hide_main(&mut self, cx: &mut Context<Self>) {
         if let Some(w) = self.desk.window.take() {
-            let _ = w.update(cx, |_, window, _| {
-                self.desk.bounds = Some(window.bounds());
-                window.remove_window();
+            // Once the current work is over: the window asking may be the one going.
+            let app = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = w.update(cx, |_, window, cx| {
+                    let bounds = window.bounds();
+                    let _ = app.update(cx, |a, _| a.desk.bounds = Some(bounds));
+                    window.remove_window();
+                });
             });
             cx.notify();
         }
@@ -237,9 +359,29 @@ impl App {
 
     // ---- The mini player ----------------------------------------------------------------------------------------------
 
-    /// The player bar's mini-player button: opens the mini player (hiding the main window, as Apple's does), or closes it.
-    pub(super) fn toggle_mini(&mut self, cx: &mut Context<Self>) {
-        if self.desk.mini.is_some() { self.leave_mini(cx) } else { self.enter_mini(cx) }
+    /// The mini-player button: opens the mini player (closing the main window, as Apple's does), or closes it. A video's
+    /// mini player is its own picture, popped out.
+    pub(super) fn toggle_mini(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        if self.desk.mini.is_some() {
+            return self.leave_mini(cx);
+        }
+        if self.mv.is_none() {
+            // A video that was closed, or else the one whose page this is while nothing else plays.
+            if let Some(video) = self.closed_video() {
+                self.start_track(&video, cx);
+            } else if !self.now.as_ref().is_some_and(|n| n.playing)
+                && let crate::load::Source::MusicVideo(id, _) = &self.source
+                && let Some(info) = crate::mv::info(id)
+            {
+                self.open_mv(info, cx);
+            }
+        }
+        if self.mv.is_some() {
+            self.pop_out_mv(window, cx);
+            self.pip_replaces_main();
+        } else {
+            self.enter_mini(cx);
+        }
     }
 
     fn enter_mini(&mut self, cx: &mut Context<Self>) {
@@ -267,6 +409,8 @@ impl App {
             ..Default::default()
         };
         let init = state.clone();
+        float_mini_on_hyprland();
+        keep_solid_on_hyprland();
         // A mini window that cannot open leaves the main window as it was.
         let opened = cx.open_window(options, move |window, cx| {
                 #[cfg(windows)]
@@ -275,12 +419,22 @@ impl App {
             let app = weak.clone();
             let view = cx.new(|_| MiniPlayer::new(weak, init));
             app.update(cx, |a, _| a.desk.mini = handle).ok();
+            window.on_window_should_close(cx, {
+                let app = app.clone();
+                move |_, cx| {
+                    let _ = app.update(cx, |a, cx| a.leave_mini(cx));
+                    true
+                }
+            });
+            // The main window goes once this one is there.
+            cx.defer(move |cx| {
+                let _ = app.update(cx, |a, cx| a.hide_main(cx));
+            });
             view
         });
         opened.detach_and_log_err(cx);
         self.desk.last_mini = MiniState::default();
         self.desk.hid_for_mini = self.desk.window.is_some();
-        self.hide_main(cx);
     }
 
     /// Closes the mini player and brings the main window back.
@@ -324,6 +478,23 @@ impl App {
             self.desk.tint_of = Some(art.to_path_buf());
         }
         self.desk.tint
+    }
+
+    /// Gives the open windows the background Window blur asks for.
+    pub(super) fn apply_window_blur(&mut self, cx: &mut Context<Self>) {
+        let (main, mini) = (self.desk.window, self.desk.mini);
+        cx.notify();
+        // A window cannot be updated from inside its own event.
+        cx.defer(move |cx| {
+            keep_solid_on_hyprland();
+            let background = window_background();
+            for window in [main, mini.map(Into::into)].into_iter().flatten() {
+                let _ = window.update(cx, |_, window, _| {
+                    window.set_background_appearance(background);
+                    window.refresh();
+                });
+            }
+        });
     }
 
     /// Pushes the player's state to the mini window when it changed (the position moves by seconds, not frames).
@@ -506,6 +677,13 @@ fn song_meta(id: &str) -> Option<SongMeta> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hyprland_is_told_to_draw_the_window_solid_only_with_blur_off() {
+        let call = |solid| super::hyprland_solid_call("adam-native", solid);
+        assert!(call(true).contains("class:^(adam-native)$") && call(true).contains("value = '1'"));
+        assert!(call(false).contains("value = '0'"));
+    }
+
     use super::*;
 
     #[test]
@@ -561,7 +739,7 @@ mod tests {
         // The window the test made is the app's window.
         app.update_in(cx, |a, window, _| a.desk.window = Some(window.window_handle()));
         for round in 0..6 {
-            app.update_in(cx, |a, _, cx| a.on_tray(TrayCmd::Toggle, cx));
+            app.update(cx, |a, cx| a.on_tray(TrayCmd::Toggle, cx));
             cx.run_until_parked();
             let visible = round % 2 == 1;
             assert_eq!(app.read_with(cx, |a, _| a.desk.window.is_some()), visible, "round {round}");
@@ -637,7 +815,7 @@ mod tests {
     #[gpui::test]
     fn the_mini_player_opens_follows_the_player_and_closes(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);
-        app.update_in(cx, |a, _, cx| {
+        app.update_in(cx, |a, window, cx| {
             // Nothing is playing yet: the mini player shows its idle state.
             let idle = a.mini_state();
             assert!(idle.idle && idle.title.is_empty());
@@ -650,7 +828,7 @@ mod tests {
             assert_eq!((s.title.as_str(), s.artist.as_str()), ("Song 0", "Artist"), "the artist is cut before the album");
             assert!(s.playing && s.shuffle && s.repeat == 1 && s.volume == 40 && !s.idle);
             assert_eq!(s.len_ms, 200_000);
-            a.toggle_mini(cx);
+            a.toggle_mini(window, cx);
         });
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| cx.windows().len()), 2, "the mini window opened beside the main one");

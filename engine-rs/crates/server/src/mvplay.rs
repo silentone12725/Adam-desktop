@@ -29,6 +29,9 @@ const START_LEAD_MS: i64 = 3_000;
 const LOW_LEAD_MS: i64 = 2_000;
 const HIGH_LEAD_MS: i64 = 10_000;
 const SEEK_LEAD_MS: i64 = 400;
+/// The decoded pictures past the sound it takes to go on from a wait. With only the present one, a decoder that is just
+/// behind has the sound held and let go over and over.
+const CUSHION_MS: i64 = 1_000;
 
 /// One decoded picture, 8-bit BGRA, row after row.
 #[derive(Clone)]
@@ -45,6 +48,8 @@ pub struct MvFrame {
 pub struct MvInfo {
     pub session_id: String,
     pub duration_ms: i64,
+    /// The picture heights the video is offered in; empty when it comes as one plain file.
+    pub heights: Vec<i32>,
 }
 
 /// What to play.
@@ -105,14 +110,16 @@ struct Hold {
 }
 
 /// What to do with the sound: `Some(true)` hold it, `Some(false)` let it go. `lead_ms` is the download past the sound
-/// (`None`: it is all here); a decoded frame for the present moment is needed too.
+/// (`None`: it is all here). A frame for the present moment is needed to play, and a cushion of them to go on again.
 fn gate(q: &Queue, pos_ms: i64, lead_ms: Option<i64>, buffering: bool, want_ms: i64, armed: bool) -> Option<bool> {
     let low = if armed { LOW_LEAD_MS } else { SEEK_LEAD_MS / 2 };
     let last = q.frames.back().map(|f| f.pts_ms);
     let over = q.done || q.err.is_some();
     let drawn = over || last.is_some_and(|p| p >= pos_ms);
     if buffering {
-        (over || (drawn && lead_ms.is_none_or(|l| l >= want_ms))).then_some(false)
+        // A full queue is all the cushion there can be.
+        let cushioned = q.frames.len() >= QUEUE_FRAMES || last.is_some_and(|p| p >= pos_ms + want_ms.min(CUSHION_MS));
+        (over || (cushioned && lead_ms.is_none_or(|l| l >= want_ms))).then_some(false)
     } else {
         (!over && (!drawn || lead_ms.is_some_and(|l| l < low))).then_some(true)
     }
@@ -178,7 +185,7 @@ impl VideoRun {
     }
 }
 
-fn ffmpeg() -> String {
+pub(crate) fn ffmpeg() -> String {
     std::env::var("ADAM_FFMPEG")
         .ok()
         .filter(|p| !p.is_empty())
@@ -265,6 +272,7 @@ impl Mv {
             info: MvInfo {
                 session_id: id,
                 duration_ms: sess.duration_ms,
+                heights: sess.video_heights.clone(),
             },
             max_height,
             shared: Arc::new(Shared {
@@ -328,6 +336,7 @@ impl Mv {
             info: MvInfo {
                 session_id: id,
                 duration_ms,
+                heights: Vec::new(),
             },
             max_height,
             shared: Arc::new(Shared {
@@ -554,19 +563,18 @@ pub(crate) fn decode_video(
     stop: &Arc<AtomicBool>,
     child_slot: &Arc<Mutex<Option<std::process::Child>>>,
 ) -> Result<(), String> {
-    let scale = format!("scale=-2:min({max_height}\\,ih)");
+    let va = crate::vaapi::device();
+    let scale = match va {
+        Some(_) => format!(
+            "{},scale_vaapi=w=-2:h=min({max_height}\\,ih):format=nv12,hwdownload,format=nv12",
+            crate::vaapi::TO_CHIP
+        ),
+        None => format!("scale=-2:min({max_height}\\,ih)"),
+    };
     let mut child = Command::new(ffmpeg())
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-fflags",
-            "+genpts",
-            "-i",
-            "pipe:0",
-            "-map",
-            "0:v:0",
-        ])
+        .args(["-hide_banner", "-loglevel", "error"])
+        .args(va.iter().flat_map(|d| crate::vaapi::input_args(d)))
+        .args(["-fflags", "+genpts", "-i", "pipe:0", "-map", "0:v:0"])
         .args([
             "-vf",
             &scale,
@@ -833,6 +841,7 @@ mod tests {
             info: MvInfo {
                 session_id: "s".into(),
                 duration_ms: 1000,
+                heights: Vec::new(),
             },
             max_height: 720,
             shared: Arc::new(Shared {
@@ -855,6 +864,9 @@ mod tests {
         assert_eq!(gate(&q, 0, Some(5_000), false, 0, true), Some(true));
         assert_eq!(gate(&q, 0, Some(5_000), true, START_LEAD_MS, true), None);
         q.frames.push_back(frame(0));
+        // The present picture alone is not enough to go on: a second of them is.
+        assert_eq!(gate(&q, 0, Some(9_000), true, HIGH_LEAD_MS, true), None);
+        q.frames.push_back(frame(CUSHION_MS));
         // A start needs its lead; then it plays until the lead runs low.
         assert_eq!(gate(&q, 0, Some(2_900), true, START_LEAD_MS, true), None);
         assert_eq!(gate(&q, 0, Some(3_000), true, START_LEAD_MS, true), Some(false));
@@ -868,10 +880,11 @@ mod tests {
         assert_eq!(gate(&q, 0, Some(100), false, 0, false), Some(true));
         // All downloaded: no lead to wait for, only the frame.
         assert_eq!(gate(&q, 0, None, true, HIGH_LEAD_MS, true), Some(false));
-        assert_eq!(gate(&q, 40, None, false, 0, true), Some(true));
+        let past = CUSHION_MS + 40;
+        assert_eq!(gate(&q, past, None, false, 0, true), Some(true));
         // The last frames of the video are not waited behind.
         q.done = true;
-        assert_eq!(gate(&q, 40, Some(0), false, 0, true), None);
+        assert_eq!(gate(&q, past, Some(0), false, 0, true), None);
     }
 
     #[test]

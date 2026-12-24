@@ -1,0 +1,50 @@
+# GPUI's wgpu renderer from sonorahq/gpui at 863918372b0be02a0034968acaaf3ae2c1238dd0, vendored for one change: built
+# pipelines are kept and reused (see create_pipelines in src/wgpu_renderer.rs). Upstream compiles them all again for every
+# new window and again when its transparency is set, about 0.25 s each time, which made the mini player slow to open and
+# close. Keep it at the same revision as gpui in ../../Cargo.toml.
+[package]
+name = "gpui_renderer_wgpu"
+version = "0.3.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "src/gpui_renderer_wgpu.rs"
+doctest = false
+
+[features]
+default = []
+bench-support = ["gpui/bench-support", "dep:image"]
+font-kit = ["dep:font-kit"]
+test-support = ["gpui/test-support", "dep:image"]
+
+[dependencies]
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", default-features = false }
+gpui_util = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+anyhow = "1.0.86"
+bytemuck = "1"
+cosmic-text = "0.19.0"
+etagere = "0.2"
+itertools = "0.14.0"
+image = { version = "0.25.1", default-features = false, optional = true }
+log = { version = "0.4", default-features = false, features = ["std"] }
+parking_lot = "0.12.1"
+profiling = "1"
+raw-window-handle = "0.6"
+skrifa = "0.44"
+smallvec = { version = "1.6", features = ["union", "const_new"] }
+swash = "0.2.6"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ttf-parser = "0.25"
+unicode-bidi = "0.3"
+unicode-segmentation = "1"
+web-time = "1.1.0"
+font-kit = { package = "zed-font-kit", version = "=0.3.0", default-features = false, optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["std", "metal", "gles", "vulkan", "wgsl", "webgpu"] }
+yeslogic-fontconfig-sys = "6.0"
+
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+wgpu = "31"

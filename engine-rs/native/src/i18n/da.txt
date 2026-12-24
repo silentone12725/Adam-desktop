@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Brugt videocache
 234|aktiv
+235|Kunne ikke logge ud. Adam genstarter for at afslutte…
+236|Sløring af vinduet
+237|Vis skrivebordet let sløret bag vinduet. Slå fra for en ensfarvet baggrund
+238|Fuld skærm (video)
+239|Billede i billede

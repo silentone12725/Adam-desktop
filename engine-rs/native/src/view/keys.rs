@@ -6,7 +6,7 @@ use gpui::{Context, KeyDownEvent, Keystroke};
 use super::App;
 
 /// (id, label, default key). A key is GPUI's name for it, with its modifiers in front.
-pub(super) const ACTIONS: [(&str, &str, &str); 13] = [
+pub(super) const ACTIONS: [(&str, &str, &str); 15] = [
     ("playPause", "Play / Pause", "space"),
     ("next", "Next track", "ctrl-right"),
     ("previous", "Previous track", "ctrl-left"),
@@ -20,6 +20,8 @@ pub(super) const ACTIONS: [(&str, &str, &str); 13] = [
     ("repeat", "Repeat", "r"),
     ("lyrics", "Lyrics", "l"),
     ("queue", "Playing Next", "q"),
+    ("fullscreen", "Full screen (video)", "f11"),
+    ("pip", "Picture in Picture", "p"),
 ];
 
 /// What is saved for an action whose key another one took.
@@ -90,7 +92,7 @@ pub(super) fn shown(key: &str) -> String {
 
 impl App {
     /// Runs the shortcut a key is bound to. True when there was one.
-    pub(super) fn hotkey(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+    pub(super) fn hotkey(&mut self, ev: &KeyDownEvent, window: &mut gpui::Window, cx: &mut Context<Self>) -> bool {
         if !enabled() || self.signin.is_some() || self.settings.is_some() {
             return false;
         }
@@ -128,6 +130,21 @@ impl App {
             }
             "shuffle" => self.shuffle = !self.shuffle,
             "repeat" => self.repeat = (self.repeat + 1) % 3,
+            "fullscreen" => {
+                if !self.video_in_window() {
+                    return false;
+                }
+                window.toggle_fullscreen();
+            }
+            "pip" => {
+                if self.video_in_window() {
+                    self.pop_out_mv(window, cx);
+                } else if self.mv.is_some() {
+                    self.pop_in_mv(cx);
+                } else {
+                    return false;
+                }
+            }
             "lyrics" => self.panel = if self.panel == 2 { 0 } else { 2 },
             _ => self.panel = if self.panel == 1 { 0 } else { 1 },
         }

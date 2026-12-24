@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Használt videó-gyorsítótár
 234|aktív
+235|Nem sikerült kijelentkezni. Az Adam újraindul a befejezéshez…
+236|Ablak elmosása
+237|Az asztal finoman elmosva látszik az ablak mögött. Kapcsolja ki az egyszínű háttérhez
+238|Teljes képernyő (videó)
+239|Kép a képben

@@ -4,7 +4,8 @@
 use gpui::{Bounds, TestAppContext, VisualTestContext, point, px, size};
 
 use super::App;
-use crate::load::Source;
+use crate::load::{Loaded, Source};
+use std::sync::Arc;
 
 fn open(cx: &mut TestAppContext) -> (gpui::Entity<App>, &mut VisualTestContext) {
     cx.add_window_view(|_, cx| App::bare(Source::New, false, "Tester".into(), cx))
@@ -169,6 +170,7 @@ fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
         Source::Playlist("p".into(), "x".into()),
         Source::LibraryHome,
         Source::History,
+        Source::MusicVideo("1".into(), "x".into()),
     ];
     for s in sources {
         app.update(cx, |app, cx| {
@@ -178,6 +180,8 @@ fn every_page_has_a_skeleton(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     }
+    // The last one is the video page, which is shaped like the page it stands in for.
+    assert!(cx.debug_bounds("sk-mv-card").is_some());
 }
 
 #[test]
@@ -849,4 +853,54 @@ fn the_window_ground_lets_the_blur_through(cx: &mut TestAppContext) {
     for solid in [crate::theme::GROUND, crate::theme::RAISED, crate::theme::MENU_GLASS] {
         assert!(solid & 0xff < 0xc0, "{solid:08x} is see-through");
     }
+}
+
+#[test]
+fn the_ground_is_solid_with_window_blur_off() {
+    let _prefs = crate::prefs::test_lock();
+    // Another test may have left a choice behind.
+    crate::prefs::remove("window_blur");
+    // The dark ground is a near-solid black that still lets a little of the blur through.
+    assert!(crate::theme::ground().a < 0.9, "on unless turned off");
+    crate::prefs::set("window_blur", false.into());
+    assert_eq!(crate::theme::ground().a, 1.);
+    crate::prefs::remove("window_blur");
+}
+
+#[gpui::test]
+fn the_speaker_opens_then_mutes_and_a_click_elsewhere_closes(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Home, true, "Tester".into(), cx));
+    cx.run_until_parked();
+    let speaker = cx.debug_bounds("bar-volume").expect("the speaker").center();
+    let click = |cx: &mut gpui::VisualTestContext, at| {
+        cx.simulate_click(at, Default::default());
+        cx.run_until_parked();
+    };
+    let state = |cx: &mut gpui::VisualTestContext| app.read_with(cx, |a, _| (a.vol_open, a.muted));
+    click(cx, speaker);
+    assert_eq!(state(cx), (true, false), "the first click only opens");
+    click(cx, speaker);
+    assert_eq!(state(cx), (true, true), "the second mutes");
+    click(cx, speaker);
+    assert_eq!(state(cx), (true, false), "the third unmutes");
+    click(cx, speaker);
+    click(cx, gpui::point(gpui::px(5.), gpui::px(5.)));
+    assert_eq!(state(cx), (false, true), "outside closes it and leaves the sound as it was");
+    assert!(cx.debug_bounds("bar-volume-popover").is_none());
+}
+
+#[gpui::test]
+fn pictures_arriving_after_a_page_is_left_still_reach_its_kept_copy(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, _| {
+        let empty = || Arc::new(Loaded { page: adam_ampapi::pages::stack_page("home", "Home", Vec::new()), art: Default::default(), loved: Default::default() });
+        a.keep(&Source::Home, &empty());
+        let mut more = (*empty()).clone();
+        more.art.insert("u".into(), "f".into());
+        let more = Arc::new(more);
+        a.rekeep(&Source::Home, &more);
+        a.rekeep(&Source::New, &more);
+        assert_eq!(a.pages.len(), 1, "a page that is not kept is not added");
+        assert!(a.pages[0].2.art.contains_key("u"));
+    });
 }
