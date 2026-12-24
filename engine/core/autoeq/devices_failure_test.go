@@ -117,3 +117,23 @@ func TestWarmGivesUpAfterRepeatedFailures(t *testing.T) {
 		t.Errorf("status = %+v", st)
 	}
 }
+
+// The site lists a few models it cannot equalise; they must not stop the run.
+func TestWarmGoesPastModelsTheSiteCannotEqualise(t *testing.T) {
+	fakeAutoEQ(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Measurement is required", http.StatusUnprocessableEntity)
+	})
+	dir, err := cacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var models []string
+	for _, n := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		models = append(models, `{"name":"`+n+`","source":"s","form":"over-ear","rig":"r"}`)
+	}
+	os.WriteFile(dir+"/index.json", []byte("["+strings.Join(models, ",")+"]"), 0o600)
+	Warm(context.Background(), 0)
+	if st := Warming(); st.Running || st.Total != 8 || st.Failed != 8 {
+		t.Errorf("status = %+v", st)
+	}
+}
