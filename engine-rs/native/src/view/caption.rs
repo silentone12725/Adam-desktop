@@ -1,7 +1,7 @@
 //! Windows: the window's own title bar is solid, so it is hidden and this see-through strip stands in for it, with
 //! the three window buttons. Windows itself handles the clicks, dragging, snapping and resizing through the areas.
 
-use gpui::{Div, InteractiveElement, ParentElement, StatefulInteractiveElement, Styled, Window, WindowControlArea, div, rgb};
+use gpui::{Div, InteractiveElement, ParentElement, Styled, Window, WindowControlArea, div, rgb};
 
 use crate::theme::ink;
 

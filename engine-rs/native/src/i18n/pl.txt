@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Zajęta pamięć podręczna wideo
 234|aktywne
+235|Nie udało się wylogować. Adam uruchomi się ponownie, aby dokończyć…
+236|Rozmycie okna
+237|Pokazuje delikatnie rozmyty pulpit za oknem. Wyłącz, aby uzyskać jednolite tło
+238|Pełny ekran (wideo)
+239|Obraz w obrazie

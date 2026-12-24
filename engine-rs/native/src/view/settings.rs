@@ -35,6 +35,7 @@ fn wired(row: &Row) -> bool {
                 | "reduce_motion"
                 | "hide_radio"
                 | "search_tabs"
+                | "window_blur"
                 | "discord"
                 | "minimised"
                 | "tray"
@@ -198,6 +199,14 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Theme",
                 &[
                     Value("Appearance", ""),
+                    Action("Custom CSS", "Import…"),
+                    Action("Remove custom CSS", "Remove"),
+                    Toggle(
+                        "window_blur",
+                        "Window blur",
+                        "Show your desktop softly blurred behind the window. Turn off for a solid background",
+                        true,
+                    ),
                     Toggle(
                         "arttheme",
                         "Album art theming",
@@ -205,8 +214,6 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                         true,
                     ),
                     Toggle("miniart", "Mini player album art theming", "Tint the mini player to match the current album artwork", true),
-                    Action("Custom CSS", "Import…"),
-                    Action("Remove custom CSS", "Remove"),
                 ],
             ),
         ],
@@ -335,7 +342,7 @@ fn label_cell(label: &str, hint: &str) -> Div {
 fn toggle_on(app: &App, id: &str, default: bool) -> bool {
     match id {
         "login" => crate::autostart::enabled(),
-        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "arttheme" | "miniart" | "lossless" | "resume" | "libsync" | "history" => {
+        "reduce_motion" | "hide_radio" | "search_tabs" | "discord" | "atmos" | "minimised" | "tray" | "arttheme" | "miniart" | "window_blur" | "lossless" | "resume" | "libsync" | "history" => {
             crate::prefs::get_bool(id, default)
         }
         _ if id.starts_with("link_") => crate::links::claimed().contains(&&id[5..]),
@@ -404,8 +411,7 @@ impl App {
                     .child(crate::i18n::tr(name))
                     .on_click(cx.listener(move |app, _, _, cx| {
                         app.settings_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
-                        app.scroll_target = None;
-                        app.scroll_vel = 0.;
+                        app.stop_scroll();
                         app.settings = Some(i);
                         app.forget_armed = false;
                         app.refresh_settings(cx);
@@ -415,13 +421,6 @@ impl App {
         }
         let mut page = div()
             .id("st-page")
-            .track_scroll(&self.settings_scroll)
-            .on_scroll(cx.listener(|app, e: &gpui::ScrollEvent, window, cx| {
-                let d = e.delta.pixel_delta(window.line_height());
-                if f32::from(d.y).abs() > f32::from(d.x).abs() {
-                    app.wheel(e, window, cx);
-                }
-            }))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -430,6 +429,7 @@ impl App {
             .flex()
             .flex_col()
             .gap(px(18.));
+        page = self.smooth(page, "settings", self.settings_scroll.clone(), cx);
         for (si, (title, rows)) in TABS[tab].1.iter().enumerate() {
             let mut card = div()
                 .rounded(px(R_GROUP))
@@ -454,7 +454,8 @@ impl App {
                     .child(div().flex_none().child(right))
             };
             if *title == "Engine Account" {
-                let (who, action) = if self.signed_in {
+                let ready = self.lossless_ready();
+                let (who, action) = if ready {
                     (
                         crate::i18n::tr("Signed in as {}").replacen("{}", &self.account, 1),
                         "Sign Out",
@@ -473,10 +474,12 @@ impl App {
                         .rounded(px(R_CONTROL))
                         .text_size(px(13.))
                         .bg(accent)
+                        // White on the pink in both looks.
+                        .text_color(rgb(0xffffff))
                         .cursor_pointer()
                         .child(crate::i18n::tr(action))
-                        .on_click(cx.listener(|app, _, window, cx| {
-                            if app.signed_in {
+                        .on_click(cx.listener(move |app, _, window, cx| {
+                            if ready {
                                 app.sign_out(cx);
                             } else {
                                 app.settings = None;
@@ -656,6 +659,7 @@ impl App {
                                 .rounded(px(R_CONTROL))
                                 .text_size(px(13.))
                                 .bg(if armed { accent } else { white(0.14) })
+                                .when(armed, |d| d.text_color(rgb(0xffffff)))
                                 .cursor_pointer()
                                 .child(crate::i18n::tr(if armed { "Forget Device" } else { "Forget This Device\u{2026}" }))
                                 .on_click(cx.listener(|app, _, _, cx| {
@@ -1063,6 +1067,10 @@ impl App {
                 let scheme = &id[5..];
                 self.set_link(scheme, !crate::links::claimed().contains(&scheme), cx);
             }
+            "window_blur" => {
+                crate::prefs::set(id, (!crate::theme::window_blur()).into());
+                self.apply_window_blur(cx);
+            }
             "arttheme" => {
                 crate::prefs::set(id, (!crate::prefs::get_bool(id, true)).into());
             }
@@ -1275,7 +1283,11 @@ impl App {
                 .bg(white(0.14))
                 .cursor_pointer()
                 .text_size(px(13.))
-                .child(text)
+                // A combination's keys and "+" signs stand apart evenly: a word space plus 2 px.
+                .gap(px(6.))
+                .children(text.split(" + ").enumerate().flat_map(|(i, key)| {
+                    [(i > 0).then(|| "+".to_owned()), Some(key.to_owned())].into_iter().flatten()
+                }))
         };
         let switch = div()
             .id("keys-on")
@@ -1392,6 +1404,7 @@ impl App {
                 super::resume::forget();
                 save_scale(1.0);
                 crate::autostart::set(false);
+                self.apply_window_blur(cx);
                 self.toggles.clear();
                 self.players.clear();
                 self.show_toast(crate::i18n::tr("Settings reset"), cx);
@@ -1478,9 +1491,9 @@ mod live_tests {
         })
     }
 
-    const SAFE_TOGGLES: [&str; 13] = [
+    const SAFE_TOGGLES: [&str; 14] = [
         "lastfm_on", "lb_on", "minimised", "tray", "miniart", "history", "lossless", "reduce_motion", "hide_radio", "atmos",
-        "search_tabs", "mvcache", "nothing-at-all",
+        "search_tabs", "mvcache", "window_blur", "nothing-at-all",
     ];
 
     fn leak(s: &str) -> &'static str {
@@ -1509,6 +1522,11 @@ mod live_tests {
         app.read_with(cx, |a, _| assert_eq!(a.source, crate::load::Source::Home));
         crate::prefs::remove("hide_radio");
         crate::prefs::set("history", serde_json::Value::Bool(false));
+    }
+
+    #[test]
+    fn the_window_blur_switch_is_not_dimmed() {
+        assert!(super::wired(&super::Row::Toggle("window_blur", "Window blur", "", true)));
     }
 
     #[gpui::test]

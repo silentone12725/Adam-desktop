@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Memòria cau de vídeo utilitzada
 234|actiu
+235|No s’ha pogut tancar la sessió. Adam es reiniciarà per acabar…
+236|Desenfocament de la finestra
+237|Mostra l’escriptori suaument desenfocat darrere la finestra. Desactiva-ho per tenir un fons sòlid
+238|Pantalla completa (vídeo)
+239|Imatge sobre imatge

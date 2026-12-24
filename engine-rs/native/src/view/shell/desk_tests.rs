@@ -100,7 +100,7 @@ fn the_mini_player_mirrors_the_song_and_its_buttons_bring_the_window_back(cx: &m
         let tint = s.tint.expect("a red cover gives a tint");
         assert!(tint >> 16 > (tint >> 8 & 0xff), "{tint:06x} is reddish");
         assert_eq!(a.mini_state().tint, Some(tint), "kept for the same cover");
-        a.toggle_mini(cx);
+        a.toggle_mini(w, cx);
         cx.notify();
     });
     cx.cx.run_until_parked();
@@ -116,7 +116,7 @@ fn the_mini_player_mirrors_the_song_and_its_buttons_bring_the_window_back(cx: &m
         })
     });
     assert_eq!(cx.cx.update(|cx| mini.read(cx).unwrap().s.volume), 33);
-    cx.cx.update(|cx| app.update(cx, |a, cx| a.toggle_mini(cx)));
+    cx.cx.update(|cx| app.update(cx, |a, cx| a.leave_mini(cx)));
     cx.cx.run_until_parked();
     cx.cx.update(|cx| {
         app.update(cx, |a, _| {
@@ -124,7 +124,10 @@ fn the_mini_player_mirrors_the_song_and_its_buttons_bring_the_window_back(cx: &m
         })
     });
     // A mini window closed behind the app's back is forgotten and the main window returns.
-    cx.cx.update(|cx| app.update(cx, |a, cx| a.toggle_mini(cx)));
+    cx.cx.update(|cx| {
+        let main = app.read(cx).desk.window.expect("the main window");
+        main.update(cx, |_, window, cx| app.update(cx, |a, cx| a.toggle_mini(window, cx))).unwrap();
+    });
     cx.cx.run_until_parked();
     let mini = cx.cx.update(|cx| app.read(cx).desk.mini.expect("open again"));
     cx.cx

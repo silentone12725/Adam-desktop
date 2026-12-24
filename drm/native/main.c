@@ -30,6 +30,7 @@ static inline int hybris_windows_setenv(const char *name, const char *value,
 #endif
 #include <sys/stat.h>
 
+#include "trace.h"
 #include "import.h"
 #include "args.h"
 #include "cJSON.h"
@@ -135,6 +136,7 @@ char *drm_posix_path(const char *win) {
 
 static void __attribute__((sysv_abi)) dialogHandler(int64_t j, struct shared_ptr *protoDialogPtr,
                           struct shared_ptr *respHandler) {
+    adam_trace("login: Apple shows a dialog");
     const char *const title = std_string_data(
         _ZNK17storeservicescore14ProtocolDialog5titleEv(protoDialogPtr->obj));
     const char *const dialog_text = std_string_data(_ZNK17storeservicescore14ProtocolDialog7messageEv(
@@ -260,6 +262,7 @@ static void __attribute__((sysv_abi)) dialogHandler(int64_t j, struct shared_ptr
 
 static void __attribute__((sysv_abi)) credentialHandler(struct shared_ptr *credReqHandler,
                               struct shared_ptr *credRespHandler) {
+    adam_trace("login: Apple asks for credentials (handler %p)", (void *)credReqHandler->obj);
     const uint8_t need2FA =
         _ZNK17storeservicescore18CredentialsRequest28requiresHSA2VerificationCodeEv(
             credReqHandler->obj);
@@ -294,15 +297,11 @@ static void __attribute__((sysv_abi)) credentialHandler(struct shared_ptr *credR
                  * at Apple, and repeated ones lock the account. Cancel instead. */
                 cancelled = 1;
                 g_auth_cancelled = 1;
-            } else if (strncmp(code, "__resend__", 10) == 0) {
-                /* User wants Apple to re-send the notification to trusted devices.
-                 * Response type 1 tells AuthenticateFlow to resend without submitting a code.
-                 * amPassword stays as-is (no code appended). */
-                responseType = 1;
-            } else if (strncmp(code, "__cant_devices__", 16) == 0) {
-                /* User can't access trusted devices: response type 3 tells AuthenticateFlow to
-                 * show the phone-OTP sub-menu (text/call), which arrives as a ProtocolDialog
-                 * through dialogHandler. amPassword stays as-is. */
+            } else if (strncmp(code, "__resend__", 10) == 0 || strncmp(code, "__cant_devices__", 16) == 0) {
+                /* "Resend code" and "Text me a code". Neither is possible on this route, so nothing is sent: response
+                 * type 3 only makes AuthenticateFlow ask for the credentials again. Sending the password once more
+                 * without a code (type 2) counts at Apple as another wrong attempt, and locks the account
+                 * ("Forgot Your Password?", 5020). */
                 responseType = 3;
             } else {
                 /* The password and the code share one buffer; the host caps the password, this is the second guard. */
@@ -337,7 +336,9 @@ static void __attribute__((sysv_abi)) credentialHandler(struct shared_ptr *credR
     struct shared_ptr credResp = {.obj = ptr + 24, .ctrl_blk = ptr};
     _ZN17storeservicescore19CredentialsResponseC1Ev(credResp.obj);
 
-    DRM_DEBUG("[.] credential payload lengths: username=%zu password=%zu\n", amUsername ? strlen(amUsername) : 0, amPassword ? strlen(amPassword) : 0);
+    /* What is answered, never the lengths of the account or the password: these lines end up in shared logs. */
+    DRM_DEBUG("[.] credential answer: type=%d code=%s\n", responseType,
+              !cancelled && amPassword && strlen(amPassword) > amPasswordLen ? "appended" : "none");
     union std_string username = new_std_string(cancelled ? "" : amUsername);
     _ZN17storeservicescore19CredentialsResponse11setUserNameERKNSt6__ndk112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEE(
         credResp.obj, &username);
@@ -349,12 +350,11 @@ static void __attribute__((sysv_abi)) credentialHandler(struct shared_ptr *credR
     if (cancelled) responseType = 0;
     _ZN17storeservicescore19CredentialsResponse15setResponseTypeENS0_12ResponseTypeE(
         credResp.obj, responseType);
-    /* Response types (AuthenticateFlow::_buttonActionForResponseType):
-     *   0 = Cancel (first button) — ends the flow as cancelled
-     *   1 = Resend notification to trusted devices
-     *   2 = OK / submit code (second button, confirmed)
-     *   3 = Can't get to your devices — triggers ProtocolDialog sub-menu via dialogHandler
-     * 1 was previously documented as "no answer" but maps to the resend action. */
+    /* Response types, as AuthenticateFlow::_authenticateUsingExistingAccount handles them:
+     *   0 = cancel: ends the flow as cancelled
+     *   1 = ends the flow with error 1
+     *   2 = send these credentials (the only one that makes a request)
+     *   3 = none of the above: it asks for the credentials again */
 
     _ZN20androidstoreservices28AndroidPresentationInterface25handleCredentialsResponseERKNSt6__ndk110shared_ptrIN17storeservicescore19CredentialsResponseEEE(
         apInf.obj, &credResp);
@@ -504,7 +504,8 @@ extern int   is_recovery_active(void);
 /* Returns current RecoveryState as int: 0=Running 1=Scheduled 2=Refreshing 3=Failed */
 extern int   get_recovery_state(void);
 
-uint8_t login(struct shared_ptr reqCtx) {
+/* Not "login": the C library has one, and a host that loads this library at run time would call that instead. */
+uint8_t adam_login(struct shared_ptr reqCtx) {
     DRM_DEBUG("[+] logging in...\n");
     g_last_auth_error[0] = '\0';
     g_auth_cancelled = 0;
@@ -512,11 +513,18 @@ uint8_t login(struct shared_ptr reqCtx) {
     g_last_dialog[0] = '\0';
     pthread_mutex_unlock(&g_last_dialog_lock);
     struct shared_ptr flow;
+    adam_trace("login: start, request context %p", (void *)reqCtx.obj);
+    adam_trace_addr("login: our routine", (const void *)(uintptr_t)adam_login);
+    adam_trace_addr("login: AuthenticateFlow::run",
+                    (const void *)(uintptr_t)_ZN17storeservicescore16AuthenticateFlow3runEv);
     _ZNSt6__ndk110shared_ptrIN17storeservicescore16AuthenticateFlowEE11make_sharedIJRNS0_INS1_14RequestContextEEEEEES3_DpOT_(
         &flow, &reqCtx);
+    adam_trace("login: flow %p made, running", (void *)flow.obj);
     _ZN17storeservicescore16AuthenticateFlow3runEv(flow.obj);
+    adam_trace("login: flow returned");
     struct shared_ptr *resp =
         _ZNK17storeservicescore16AuthenticateFlow8responseEv(flow.obj);
+    adam_trace("login: response %p", resp ? (void *)resp->obj : NULL);
     if (resp == NULL || resp->obj == NULL) {
         snprintf(g_last_auth_error, sizeof(g_last_auth_error), "Apple did not answer the sign-in request");
         return 0;
@@ -524,6 +532,7 @@ uint8_t login(struct shared_ptr reqCtx) {
     const int respType =
         _ZNK17storeservicescore20AuthenticateResponse12responseTypeEv(
             resp->obj);
+    adam_trace("login: response type %d (6 is signed in)", respType);
     if (respType != 6) {
         const char *customer_msg = std_string_data(
             _ZNK17storeservicescore20AuthenticateResponse15customerMessageEv(resp->obj));

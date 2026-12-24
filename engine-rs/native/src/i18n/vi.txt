@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Bộ nhớ đệm video đã dùng
 234|đang dùng
+235|Không thể đăng xuất. Đang khởi động lại Adam để hoàn tất…
+236|Làm mờ cửa sổ
+237|Hiển thị màn hình nền mờ nhẹ phía sau cửa sổ. Tắt để dùng nền đặc
+238|Toàn màn hình (video)
+239|Hình trong hình

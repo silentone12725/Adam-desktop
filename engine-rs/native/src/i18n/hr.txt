@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Iskorištena video predmemorija
 234|aktivno
+235|Odjava nije uspjela. Adam se ponovno pokreće kako bi je dovršio…
+236|Zamućenje prozora
+237|Radna površina blago je zamućena iza prozora. Isključite za punu pozadinu
+238|Cijeli zaslon (video)
+239|Slika u slici

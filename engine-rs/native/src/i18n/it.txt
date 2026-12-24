@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Cache video utilizzata
 234|attivo
+235|Impossibile uscire. Riavvio di Adam per completare…
+236|Sfocatura della finestra
+237|Mostra la scrivania leggermente sfocata dietro la finestra. Disattiva per uno sfondo pieno
+238|Schermo intero (video)
+239|Immagine nell’immagine

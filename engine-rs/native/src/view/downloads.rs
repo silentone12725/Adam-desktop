@@ -2,6 +2,7 @@
 //! and per-row Cancel / Retry / Open folder, with "Clear done" in the header. The rules live in `crate::downloads`.
 
 use super::figma::white;
+use gpui::prelude::FluentBuilder;
 use super::{App, Context, opens, song_id};
 use crate::downloads::{self as dl, AutoRetry, Batch, Job, Next, Phase, Settings, Track};
 use crate::load::{self, Source};
@@ -446,24 +447,21 @@ impl App {
     /// The round Downloads button, left of the account circle.
     pub(super) fn downloads_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let active = self.dl.active();
-        let mut b = div()
+        let mut b = super::figma::glass(40.)
             .id("dl-btn")
             .debug_selector(|| "dl-btn".into())
             .block_mouse_except_scroll()
-            .backdrop_blur(px(24.))
             .absolute()
             .top(px(15.))
             .right(px(54.))
             .size(px(32.))
-            .rounded_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(if self.dl.open { white(0.3) } else { white(0.12) })
-            .border_1()
-            .border_color(white(0.18))
+            // Pressed in while its panel is open.
+            .when(self.dl.open, |d| d.bg(surface(0x48484aaa)))
             .cursor_pointer()
-            .hover(|s| s.bg(white(0.3)))
+            .hover(|s| s.bg(surface(0x48484aaa)))
             .child(svg().path("icons/download.svg").size(px(16.)).flex_none().text_color(white(0.8)))
             .on_click(cx.listener(|app, _, _, cx| {
                 app.dl.open = !app.dl.open;
@@ -570,6 +568,7 @@ impl App {
             .overflow_y_scroll()
             .px(px(6.))
             .py(px(6.));
+        list = self.smooth(list, "downloads", self.scroller("downloads"), cx);
         if self.dl.jobs.is_empty() {
             list = list.child(
                 div()
@@ -603,7 +602,7 @@ impl App {
             .backdrop_saturate(1.8)
             .border_1()
             .border_color(tok(SEPARATOR))
-            .shadow_lg()
+            .shadow(super::figma::lift())
             .text_size(px(13.))
             .text_color(tok(LABEL))
             .child(head)
@@ -634,9 +633,9 @@ impl App {
             Phase::Failed => (rgba(0xff453a26), rgb(0xff453a).into(), rgb(0xff453a).into()),
             Phase::Cancelled => (white(0.05), white(0.25), white(0.25)),
         };
-        let thumb = div().size(px(48.)).flex_none().rounded(px(9.)).overflow_hidden().bg(white(0.08));
+        let thumb = div().size(px(48.)).flex_none().rounded(px(crate::theme::R_THUMB)).overflow_hidden().bg(white(0.08));
         let thumb = match self.dl.thumbs.get(&j.artwork) {
-            Some(p) => thumb.child(img(p.clone()).size(px(48.)).object_fit(ObjectFit::Cover)),
+            Some(p) => thumb.child(img(p.clone()).size(px(48.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)),
             None => thumb,
         };
         let title = if j.title.is_empty() { j.asset_id.clone() } else { j.title.clone() };

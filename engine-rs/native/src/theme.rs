@@ -69,13 +69,35 @@ pub const FILL_CONTROL: u32 = 0xffffff24;
 // Hairlines between rows and around grouped content.
 pub const SEPARATOR: u32 = 0xffffff1a;
 // Materials: menus and popovers, sheets and windows, the field wells inside them.
-pub const MENU: u32 = 0x242426f0;
 /// A menu drawn over a live blur of the page: translucent enough for the blur to show.
 pub const MENU_GLASS: u32 = 0x2424269a;
 
 pub const WELL: u32 = 0x00000038;
 /// The window's ground: see-through, so the blur behind the window (or the blurred wallpaper) shows.
 pub const GROUND: u32 = 0x1717178c;
+/// Whether the window lets what is behind it show, blurred. Off, its ground is solid.
+pub fn window_blur() -> bool {
+    crate::prefs::get_bool("window_blur", true)
+}
+
+/// `c` as the window's ground takes it: itself with the blur on, solid with it off.
+pub fn grounded(c: Rgba) -> Rgba {
+    if window_blur() { c } else { Rgba { a: 1., ..c } }
+}
+
+/// The dark look's ground: black, thin enough that the blur behind still shows faintly.
+const DARK_GROUND: u32 = 0x000000d9;
+
+/// The ground as the window's glass: black in the dark look, the mirrored pale grey in the light one.
+pub fn ground_glass() -> Rgba {
+    if light() { surface(GROUND) } else { rgba(DARK_GROUND) }
+}
+
+/// The window's ground colour.
+pub fn ground() -> Rgba {
+    grounded(ground_glass())
+}
+
 /// A raised control or panel on the ground.
 pub const RAISED: u32 = 0x30303099;
 /// The row under the pointer in a menu: a light neutral glass, clearly brighter than the menu.
@@ -88,6 +110,11 @@ pub const DESTRUCTIVE: u32 = 0xff6961ff;
 pub const R_CONTROL: f32 = 6.;
 pub const R_GROUP: f32 = 10.;
 pub const R_SHEET: f32 = 12.;
+/// Covers, as the web rounds them: in shelves and grids, large or featured, and the small ones in rows. The picture has
+/// to round itself: a parent only clips to its rectangle.
+pub const R_ART: f32 = 7.;
+pub const R_ART_L: f32 = 10.;
+pub const R_THUMB: f32 = 5.;
 
 static LIGHT: AtomicBool = AtomicBool::new(false);
 
@@ -179,8 +206,21 @@ pub fn css_color(s: &str) -> Option<Rgba> {
     }
     let a = parts.get(3).copied().unwrap_or(1.).clamp(0., 1.);
     match name.trim() {
-        "rgb" | "rgba" => Some(Rgba { r: parts[0] / 255., g: parts[1] / 255., b: parts[2] / 255., a }),
-        "hsl" | "hsla" => Some(Hsla { h: (parts[0] / 360.).rem_euclid(1.), s: parts[1], l: parts[2], a }.into()),
+        "rgb" | "rgba" => Some(Rgba {
+            r: parts[0] / 255.,
+            g: parts[1] / 255.,
+            b: parts[2] / 255.,
+            a,
+        }),
+        "hsl" | "hsla" => Some(
+            Hsla {
+                h: (parts[0] / 360.).rem_euclid(1.),
+                s: parts[1],
+                l: parts[2],
+                a,
+            }
+            .into(),
+        ),
         _ => None,
     }
 }
@@ -196,7 +236,9 @@ pub fn parse_css(css: &str) -> HashMap<&'static str, Rgba> {
     clean.push_str(rest);
     let mut out = HashMap::new();
     for decl in clean.split([';', '{', '}']) {
-        let Some((name, value)) = decl.split_once(':') else { continue };
+        let Some((name, value)) = decl.split_once(':') else {
+            continue;
+        };
         if let (Some(var), Some(c)) = (CSS_VARS.iter().find(|v| **v == name.trim()), css_color(value)) {
             out.insert(*var, c);
         }
@@ -212,7 +254,11 @@ pub fn set_css(css: &str) -> usize {
 }
 
 pub fn var(name: &str) -> Option<Rgba> {
-    CSS.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(name).copied()
+    CSS.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()?
+        .get(name)
+        .copied()
 }
 
 /// The accent of selected things outside Settings (whose controls stay Apple Music pink).
@@ -231,23 +277,74 @@ pub struct Shades {
 
 /// The shades of the artwork colour `hex` ("3a1f5c"): its hue, held to a lightness text reads on.
 pub fn shades(hex: &str) -> Option<Shades> {
+    shades_in(hex, light())
+}
+
+fn shades_in(hex: &str, light: bool) -> Option<Shades> {
     let h = hex.trim_start_matches('#');
     if h.len() != 6 {
         return None;
     }
     let c = Hsla::from(rgba((u32::from_str_radix(h, 16).ok()? << 8) | 0xff));
-    let s = c.s.min(0.45);
+    // The pale look needs more of the colour and a little less white for the artwork to show at all.
+    let s = c.s.min(if light { 0.75 } else { 0.45 });
     let at = |l: f32| Rgba::from(Hsla { h: c.h, s, l, a: 1. });
-    Some(if light() {
-        Shades { page: at(0.93), side: at(0.89) }
+    Some(if light {
+        Shades {
+            page: at(0.85),
+            side: at(0.81),
+        }
     } else {
-        Shades { page: at(0.19), side: at(0.16) }
+        Shades {
+            page: at(0.19),
+            side: at(0.16),
+        }
     })
+}
+
+/// The colour of the picture at `path`, as `shades` takes it, for artwork Apple names none for (library albums and
+/// playlists): its pixels averaged, the colourful ones counting for more. Worked out once per file.
+pub fn picture_colour(path: &std::path::Path) -> Option<String> {
+    static SEEN: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, String>>> =
+        std::sync::LazyLock::new(Default::default);
+    if let Some(c) = SEEN.lock().unwrap().get(path) {
+        return Some(c.clone());
+    }
+    let pic = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?
+        .decode()
+        .ok()?;
+    let (mut sum, mut total) = ([0u64; 3], 0u64);
+    for p in pic.thumbnail(24, 24).to_rgb8().pixels() {
+        let weight = u64::from(p.0.iter().max()? - p.0.iter().min()?) + 8;
+        for (s, v) in sum.iter_mut().zip(p.0) {
+            *s += u64::from(v) * weight;
+        }
+        total += weight;
+    }
+    let [r, g, b] = sum.map(|s| s / total.max(1));
+    let colour = format!("{r:02x}{g:02x}{b:02x}");
+    SEEN.lock().unwrap().insert(path.to_owned(), colour.clone());
+    Some(colour)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_without_a_named_colour_gives_its_own() {
+        let path = std::env::temp_dir().join(format!("adam-tint-{}", std::process::id()));
+        // Mostly black with a blue patch: the blue is what the eye takes from it.
+        let pic = image::RgbImage::from_fn(24, 24, |x, _| image::Rgb(if x < 8 { [20, 60, 200] } else { [8, 8, 8] }));
+        pic.save_with_format(&path, image::ImageFormat::Png).unwrap();
+        let c = u32::from_str_radix(&picture_colour(&path).unwrap(), 16).unwrap();
+        assert!((c & 0xff) > (c >> 16) * 3, "{c:06x}");
+        assert_eq!(picture_colour(&path.with_extension("missing")), None);
+        let _ = std::fs::remove_file(path);
+    }
 
     #[test]
     fn the_light_look_mirrors_greys() {
@@ -272,5 +369,10 @@ mod tests {
         let s = shades("#7a1fd0").unwrap();
         assert!(s.page.b > s.page.g && s.page.b < 0.35 && s.side.b < s.page.b);
         assert_eq!(shades("zz"), None);
+        let pale = shades_in("#f5d000", true).unwrap();
+        assert!(
+            pale.page.r - pale.page.b > 0.15 && pale.page.r > 0.8,
+            "the artwork's colour shows, pale enough for black text"
+        );
     }
 }

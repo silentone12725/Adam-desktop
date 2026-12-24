@@ -1097,7 +1097,9 @@ fn prune_caches() {
                             .and_then(|t| t.elapsed().ok())
                             .is_some_and(|a| a > month)
                 });
-                if old {
+                // An older version's tests left four-byte "pictures" here, which never draw and were never fetched again.
+                let stub = e.path().extension().is_some_and(|x| x == "jpg") && e.metadata().is_ok_and(|m| m.len() <= 4);
+                if old || stub {
                     let _ = std::fs::remove_file(e.path());
                 }
             }

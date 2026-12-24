@@ -233,3 +233,8 @@ Start Station
 There is no station for that
 Video cache used
 active
+Couldn't sign out. Restarting Adam to finish…
+Window blur
+Show your desktop softly blurred behind the window. Turn off for a solid background
+Full screen (video)
+Picture in Picture

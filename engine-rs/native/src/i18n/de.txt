@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Belegter Video-Cache
 234|aktiv
+235|Abmelden fehlgeschlagen. Adam wird neu gestartet, um es abzuschließen …
+236|Fensterunschärfe
+237|Zeigt den Schreibtisch weichgezeichnet hinter dem Fenster. Deaktivieren für einen deckenden Hintergrund
+238|Vollbild (Video)
+239|Bild-in-Bild

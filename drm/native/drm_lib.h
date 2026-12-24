@@ -88,7 +88,7 @@ int drm_lib_debug_enabled(void);
     do { if (drm_lib_debug_enabled()) fprintf(stderr, __VA_ARGS__); } while (0)
 
 /* drm_lib_login — authenticate with Apple ID after drm_lib_init() has
- * already run (session-reuse path).  Calls login() on the existing reqCtx.
+ * already run (session-reuse path).  Calls adam_login() on the existing reqCtx.
  * Returns 0 on success, -1 on failure. */
 int drm_lib_login(const char *username, const char *password);
 

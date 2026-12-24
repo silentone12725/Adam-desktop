@@ -1,5 +1,5 @@
-//! The system tray icon: Play/Pause, Next, Previous, Show or Hide the window, Quit. A click on the icon shows or hides the
-//! window; a middle click plays or pauses.
+//! The system tray icon, with the Electron app's menu: show or hide the window, maximise, playback, the mini player,
+//! restart and exit. A click on the icon shows or hides the window; a middle click plays or pauses.
 //!
 //! Linux speaks the StatusNotifierItem protocol with `com.canonical.dbusmenu` for the menu (KDE, waybar, the GNOME AppIndicator
 //! extension, and every other shell with a tray host). Windows uses `Shell_NotifyIconW` on a hidden message window.
@@ -13,17 +13,20 @@
 pub enum TrayCmd {
     /// Show the window, or hide it when it is showing.
     Toggle,
+    Maximise,
     PlayPause,
     Next,
     Previous,
+    Mini,
+    Restart,
     Quit,
 }
 
-/// What the tray's menu says. The window's state is the app's to report.
+/// What the tray's menu and tooltip say. The app's state is the app's to report.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct TrayState {
-    pub playing: bool,
-    pub window_hidden: bool,
+    /// The mini player, or a popped-out video, is showing.
+    pub mini: bool,
     /// "Title — Artist" of the song now playing, for the tooltip.
     pub tooltip: String,
 }
@@ -31,23 +34,30 @@ pub struct TrayState {
 /// The menu: id, label (None for a separator).
 pub fn menu_items(s: &TrayState) -> Vec<(i32, Option<&'static str>)> {
     vec![
-        (1, Some(if s.playing { "Pause" } else { "Play" })),
-        (2, Some("Next")),
-        (3, Some("Previous")),
-        (4, None),
-        (5, Some(if s.window_hidden { "Show Adam" } else { "Hide Adam" })),
-        (6, None),
-        (7, Some("Quit")),
+        (1, Some("Show/Hide Window")),
+        (2, Some("Maximise/Restore")),
+        (3, None),
+        (4, Some("Play/Pause")),
+        (5, Some("Next")),
+        (6, Some("Previous")),
+        (7, None),
+        (8, Some(if s.mini { "Hide Mini Player" } else { "Mini Player" })),
+        (9, None),
+        (10, Some("Restart App")),
+        (11, Some("Exit")),
     ]
 }
 
 pub fn cmd_of_item(id: i32) -> Option<TrayCmd> {
     Some(match id {
-        1 => TrayCmd::PlayPause,
-        2 => TrayCmd::Next,
-        3 => TrayCmd::Previous,
-        5 => TrayCmd::Toggle,
-        7 => TrayCmd::Quit,
+        1 => TrayCmd::Toggle,
+        2 => TrayCmd::Maximise,
+        4 => TrayCmd::PlayPause,
+        5 => TrayCmd::Next,
+        6 => TrayCmd::Previous,
+        8 => TrayCmd::Mini,
+        10 => TrayCmd::Restart,
+        11 => TrayCmd::Quit,
         _ => return None,
     })
 }
@@ -443,22 +453,22 @@ mod sni {
         fn the_menu_lists_answers_and_sends_commands() {
             let (_, menu, rx, st) = rig();
             let (rev, (root, rootprops, kids)) = menu.get_layout(0, -1, vec![]);
-            assert_eq!((rev, root, kids.len()), (1, 0, 7));
+            assert_eq!((rev, root, kids.len()), (1, 0, 11));
             assert!(rootprops.contains_key("children-display"));
-            assert_eq!(menu.get_group_properties(vec![], vec![]).len(), 7);
+            assert_eq!(menu.get_group_properties(vec![], vec![]).len(), 11);
             assert_eq!(menu.get_group_properties(vec![1, 7], vec![]).len(), 2);
             assert!(menu.get_property(1, "label".into()).is_ok());
-            assert!(menu.get_property(4, "type".into()).is_ok());
+            assert!(menu.get_property(3, "type".into()).is_ok());
             assert!(menu.get_property(1, "nope".into()).is_err());
             assert!(menu.get_property(99, "label".into()).is_err());
-            menu.event(2, "clicked".into(), Value::from(0i32), 0);
-            menu.event(2, "hovered".into(), Value::from(0i32), 0);
-            menu.event(4, "clicked".into(), Value::from(0i32), 0);
+            menu.event(5, "clicked".into(), Value::from(0i32), 0);
+            menu.event(5, "hovered".into(), Value::from(0i32), 0);
+            menu.event(3, "clicked".into(), Value::from(0i32), 0);
             assert_eq!(rx.try_recv(), Ok(TrayCmd::Next));
             assert!(rx.try_recv().is_err());
             let out = menu.event_group(vec![
-                (3, "clicked".into(), Value::from(0i32), 0),
-                (7, "clicked".into(), Value::from(0i32), 0),
+                (6, "clicked".into(), Value::from(0i32), 0),
+                (11, "clicked".into(), Value::from(0i32), 0),
                 (1, "opened".into(), Value::from(0i32), 0),
             ]);
             assert!(out.is_empty());
@@ -468,8 +478,8 @@ mod sni {
             assert_eq!(menu.about_to_show_group(vec![1]), (vec![], vec![]));
             assert_eq!((menu.version(), menu.text_direction().as_str(), menu.status().as_str()), (3, "ltr", "normal"));
             assert!(menu.icon_theme_path().is_empty());
-            st.lock().unwrap().playing = true;
-            assert_eq!(menu.items()[0].1, Some("Pause"));
+            st.lock().unwrap().mini = true;
+            assert_eq!(menu.items()[7].1, Some("Hide Mini Player"));
         }
 
         #[test]
@@ -507,7 +517,7 @@ mod win {
     const ICON_ID: u32 = 1;
 
     static SENDER: OnceLock<Mutex<Sender<TrayCmd>>> = OnceLock::new();
-    static STATE: Mutex<TrayState> = Mutex::new(TrayState { playing: false, window_hidden: false, tooltip: String::new() });
+    static STATE: Mutex<TrayState> = Mutex::new(TrayState { mini: false, tooltip: String::new() });
     static WINDOW: Mutex<isize> = Mutex::new(0);
     static ICON: Mutex<isize> = Mutex::new(0);
 
@@ -698,10 +708,12 @@ mod tests {
     fn the_menu_follows_the_player_and_the_window() {
         let mut s = TrayState::default();
         let labels = |s: &TrayState| menu_items(s).into_iter().filter_map(|(_, l)| l).collect::<Vec<_>>();
-        assert_eq!(labels(&s), ["Play", "Next", "Previous", "Hide Adam", "Quit"]);
-        s.playing = true;
-        s.window_hidden = true;
-        assert_eq!(labels(&s), ["Pause", "Next", "Previous", "Show Adam", "Quit"]);
+        // The Electron app's menu, in its order.
+        let mut all = ["Show/Hide Window", "Maximise/Restore", "Play/Pause", "Next", "Previous", "Mini Player", "Restart App", "Exit"];
+        assert_eq!(labels(&s), all);
+        s.mini = true;
+        all[5] = "Hide Mini Player";
+        assert_eq!(labels(&s), all);
     }
 
     #[test]
@@ -709,7 +721,7 @@ mod tests {
         for (id, label) in menu_items(&TrayState::default()) {
             assert_eq!(cmd_of_item(id).is_some(), label.is_some(), "{id}");
         }
-        assert_eq!(cmd_of_item(7), Some(TrayCmd::Quit));
+        assert_eq!(cmd_of_item(11), Some(TrayCmd::Quit));
         assert_eq!(cmd_of_item(99), None);
     }
 

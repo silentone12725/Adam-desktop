@@ -616,3 +616,95 @@ fn pausing_on_the_player_bar_does_not_open_what_is_under_it(cx: &mut TestAppCont
         }
     }
 }
+
+#[gpui::test]
+fn a_swipe_moves_a_row_with_the_fingers_and_a_mostly_vertical_one_leaves_it(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let max = 900.;
+    app.update(cx, |app, cx| {
+        assert!(app.swipe_row("r", -30., -4., max, cx), "a sideways gesture is the row's");
+        assert!(app.swipe_row("r", -10., -12., max, cx), "and stays the row's when it drifts");
+        assert_eq!(app.rows.get("r").copied(), Some(-40.), "it follows the fingers exactly");
+        assert!(!app.swipe_row("q", -3., -30., max, cx), "a vertical gesture scrolls the page");
+        assert!(!app.swipe_row("q", -30., -3., max, cx), "even when it drifts sideways later");
+        assert_eq!(app.rows.get("q"), None);
+    });
+}
+
+#[gpui::test]
+fn sections_far_from_the_window_are_left_out_until_scrolled_to(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+    app.update(cx, |a, cx| ready(a, Source::Home, page_of("Home", None), cx));
+    cx.run_until_parked();
+    let redraw = |cx: &mut gpui::VisualTestContext| {
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    };
+    redraw(cx);
+    // The song list is near the end of the page: not built while the top is on screen.
+    assert!(cx.debug_bounds("list-row-0").is_none());
+    let height = app.read_with(cx, |a, _| a.page_scroll.max_offset().y);
+    let mut found = false;
+    let mut y = gpui::px(0.);
+    while y > -height && !found {
+        y -= gpui::px(300.);
+        app.update(cx, |a, _| a.page_scroll.set_offset(gpui::point(gpui::px(0.), y)));
+        redraw(cx);
+        found = cx.debug_bounds("list-row-0").is_some();
+    }
+    assert!(found, "it is built once scrolled to");
+    // And leaving the gaps in place keeps the page as long as it was.
+    let now = app.read_with(cx, |a, _| a.page_scroll.max_offset().y);
+    assert!((f32::from(now) - f32::from(height)).abs() < 1., "{now:?} against {height:?}");
+}
+
+#[gpui::test]
+fn another_page_opens_at_its_top_and_a_sideways_swipe_does_not_scroll_down(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(700.)));
+    app.update(cx, |a, cx| ready(a, Source::Home, page_of("Home", None), cx));
+    cx.run_until_parked();
+    let at = gpui::point(gpui::px(600.), gpui::px(200.));
+    let offset = |cx: &mut gpui::VisualTestContext| app.read_with(cx, |a, _| f32::from(a.page_scroll.offset().y));
+    for _ in 0..6 {
+        let delta = gpui::ScrollDelta::Pixels(gpui::point(gpui::px(-90.), gpui::px(0.)));
+        cx.simulate_event(gpui::ScrollEvent { position: at, delta, ..Default::default() });
+        cx.run_until_parked();
+    }
+    assert_eq!(offset(cx), 0., "sideways is not down");
+    app.update(cx, |a, _| a.page_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-900.))));
+    app.update(cx, |a, cx| a.open(Source::New, cx));
+    assert_eq!(offset(cx), 0., "a new page starts at the top");
+    app.update(cx, |a, _| a.page_scroll.set_offset(gpui::point(gpui::px(0.), gpui::px(-900.))));
+    app.update(cx, |a, cx| a.back(cx));
+    assert_eq!(offset(cx), 0., "and so does going back");
+}
+
+/// The tray's playback entries do what the player bar's buttons do.
+#[gpui::test]
+fn the_trays_playback_entries_drive_the_player(cx: &mut TestAppContext) {
+    use crate::tray::TrayCmd;
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        a.queue = (0..3).map(|n| item("songs", n)).collect();
+        a.queue_pos = 1;
+        a.now = Some(playing_now(1));
+        a.on_tray(TrayCmd::PlayPause, cx);
+        assert!(!a.now.as_ref().unwrap().playing, "pauses");
+        a.on_tray(TrayCmd::PlayPause, cx);
+        assert!(a.now.as_ref().unwrap().playing, "and plays again");
+        a.on_tray(TrayCmd::Next, cx);
+        assert_eq!(a.queue_pos, 2, "the next song");
+    });
+    cx.run_until_parked();
+    app.update_in(cx, |a, _, cx| {
+        a.now = Some(playing_now(2));
+        a.on_tray(TrayCmd::Previous, cx);
+        assert_eq!(a.queue_pos, 2, "a minute in, Previous starts the song again");
+        assert_eq!(a.now.as_ref().unwrap().seeking.map(|s| s.0), Some(0));
+        a.now = Some(super::Now { pos_ms: 1_000, ..playing_now(2) });
+        a.on_tray(TrayCmd::Previous, cx);
+        assert_eq!(a.queue_pos, 1, "at the start of a song, Previous goes back one");
+    });
+}

@@ -187,6 +187,10 @@ struct SignOutResponse {
     server_sign_out: String,
 }
 
+/// How a sign-out that needs a fresh process gets one, for an engine that runs inside another program (the native client,
+/// which restarts itself). Unset, the engine exits and whatever started it brings it back.
+pub static ON_RESTART: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
 /// `writeSignOut`: runs a sign-out and answers. When the sign-out must finish in the next process, the answer goes out first
 /// and then the engine exits; the Electron lifecycle restarts it and the new process completes the recorded sign-out.
 fn write_sign_out(
@@ -206,7 +210,10 @@ fn write_sign_out(
     if res.restart {
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(200));
-            std::process::exit(3);
+            match ON_RESTART.get() {
+                Some(f) => f(),
+                None => std::process::exit(3),
+            }
         });
     }
     resp

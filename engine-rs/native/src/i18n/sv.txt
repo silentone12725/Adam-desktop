@@ -233,3 +233,8 @@
 232|There is no station for that
 233|Använd videocache
 234|aktiv
+235|Det gick inte att logga ut. Adam startas om för att slutföra…
+236|Oskärpa i fönstret
+237|Visar skrivbordet mjukt suddigt bakom fönstret. Stäng av för en heltäckande bakgrund
+238|Helskärm (video)
+239|Bild-i-bild
