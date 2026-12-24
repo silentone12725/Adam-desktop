@@ -351,6 +351,37 @@ fn dev_token_real(api: &Api, ctx: &Context) -> String {
 /// Sections whose pictures are fetched before the page is first shown; the rest follow in the background.
 pub const EAGER_SECTIONS: usize = 3;
 
+/// How `load` asks Apple: path, query, and whether as the user.
+type Get<'a> = dyn Fn(&str, &[(&str, &str)], bool) -> Result<Value> + 'a;
+
+/// Adds to a library search the songs the local cache matched and Apple did not return: Apple's search wants the exact
+/// spelling and does not look at which album a song is on. A failure leaves Apple's results as they are.
+fn add_cached_songs(body: &mut Value, ids: &[String], get: &Get) {
+    let have: Vec<&str> = body["results"]["library-songs"]["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["id"].as_str())
+        .collect();
+    let missing: Vec<&str> = ids.iter().map(String::as_str).filter(|id| !have.contains(id)).collect();
+    if missing.is_empty() {
+        return;
+    }
+    // Apple takes at most 100 ids in one request.
+    let found: Vec<Value> = missing
+        .chunks(100)
+        .filter_map(|ids| get("/v1/me/library/songs", &[("ids", &ids.join(",")), ("l", lang())], true).ok())
+        .filter_map(|mut v| v["data"].as_array_mut().map(std::mem::take))
+        .flatten()
+        .collect();
+    // Apple answers in its own order; keep the cache's, best match first.
+    let extra = missing.iter().filter_map(|id| found.iter().find(|s| s["id"] == **id).cloned());
+    let data = &mut body["results"]["library-songs"]["data"];
+    let mut all = data.as_array().cloned().unwrap_or_default();
+    all.extend(extra);
+    *data = Value::Array(all);
+}
+
 /// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
     let api = api();
@@ -517,10 +548,8 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 false,
             )?,
         ),
-        Source::LibrarySearch(term) => pages::search_page(
-            "search.library",
-            term,
-            &get(
+        Source::LibrarySearch(term) => {
+            let mut body = get(
                 "/v1/me/library/search",
                 &[
                     ("term", term),
@@ -533,8 +562,10 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("include[library-artists]", "catalog"),
                 ],
                 true,
-            )?,
-        ),
+            )?;
+            add_cached_songs(&mut body, &crate::engine::library_search(term), &get);
+            pages::search_page("search.library", term, &body)
+        }
         Source::Library("recent") => pages::list_page(
             "library.recent",
             "Recently Added",
@@ -1099,7 +1130,7 @@ fn parse_offset_hours(z: &str) -> String {
 
 const HOME_KINDS: &str = "MusicUpsellShelf,MusicSocialCardShelf,MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
 
-fn cache_dir() -> PathBuf {
+pub(crate) fn cache_dir() -> PathBuf {
     // Tests keep their pictures and pages in a folder of their own, never in the listener's cache.
     #[cfg(test)]
     return std::env::temp_dir().join(format!("adam-native-test-{}", std::process::id())).join("art");
@@ -2478,3 +2509,25 @@ mod branch_tests;
 #[cfg(test)]
 #[cfg(unix)]
 mod private_tests;
+
+#[cfg(test)]
+mod cached_search_tests {
+    use super::*;
+
+    #[test]
+    fn songs_the_cache_matched_join_apples_results_once() {
+        let mut body: Value = serde_json::from_str(r#"{"results":{"library-songs":{"data":[{"id":"i.a"}]}}}"#).unwrap();
+        let get = |_: &str, q: &[(&str, &str)], user: bool| -> Result<Value> {
+            assert!(user);
+            assert_eq!(q[0], ("ids", "i.c,i.b"));
+            Ok(serde_json::json!({ "data": [{"id": "i.b"}, {"id": "i.c"}] }))
+        };
+        add_cached_songs(&mut body, &["i.c".into(), "i.a".into(), "i.b".into()], &get);
+        let ids: Vec<_> = body["results"]["library-songs"]["data"].as_array().unwrap().iter().map(|s| s["id"].clone()).collect();
+        assert_eq!(ids, ["i.a", "i.c", "i.b"]);
+        // Nothing from Apple at all: the cache's songs still appear.
+        let mut none = serde_json::json!({ "results": {} });
+        add_cached_songs(&mut none, &["i.c".into(), "i.b".into()], &get);
+        assert_eq!(none["results"]["library-songs"]["data"].as_array().unwrap().len(), 2);
+    }
+}

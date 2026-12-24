@@ -41,6 +41,8 @@ gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be
 zbus = "5"
 
 [target.'cfg(windows)'.dependencies]
+# The window handle the compositor blur is attached to.
+raw-window-handle = "0.6"
 windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 
@@ -50,3 +52,7 @@ opt-level = 2
 
 [dev-dependencies]
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["test-support"] }
+
+# Windows: GPUI draws on the front composition layer so the compositor blur can sit behind it.
+[patch."https://github.com/sonorahq/gpui"]
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }

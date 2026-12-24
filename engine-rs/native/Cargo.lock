@@ -319,6 +319,7 @@ dependencies = [
  "hmac 0.12.1",
  "image",
  "log",
+ "raw-window-handle",
  "rustls",
  "serde",
  "serde_json",
@@ -3018,7 +3019,6 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/sonorahq/gpui?rev=863918372b0be02a0034968acaaf3ae2c1238dd0#863918372b0be02a0034968acaaf3ae2c1238dd0"
 dependencies = [
  "anyhow",
  "etagere",

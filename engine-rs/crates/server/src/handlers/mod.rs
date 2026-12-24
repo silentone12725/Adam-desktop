@@ -78,7 +78,8 @@ pub fn go_num(v: f64) -> serde_json::Value {
 /// Routes only the Rust engine has: the Go contract (`verification/routes`) does not list them and the differential harness
 /// never sends them to the Go engine. The direct audio output and the pages for a native client.
 #[cfg(test)]
-pub(crate) const RUST_ONLY_ROUTES: [&str; 14] = [
+pub(crate) const RUST_ONLY_ROUTES: [&str; 15] = [
+    "GET /api/v1/library/search",
     "GET /api/v1/audio/output",
     "PUT /api/v1/audio/output",
     "POST /api/v1/audio/local",

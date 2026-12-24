@@ -449,6 +449,8 @@ impl App {
         let mut b = div()
             .id("dl-btn")
             .debug_selector(|| "dl-btn".into())
+            .block_mouse_except_scroll()
+            .backdrop_blur(px(24.))
             .absolute()
             .top(px(15.))
             .right(px(54.))

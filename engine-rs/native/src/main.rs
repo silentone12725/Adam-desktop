@@ -23,6 +23,8 @@ mod telemetry;
 mod theme;
 mod tray;
 mod view;
+mod wallpaper;
+mod win_blur;
 
 use gpui::App;
 use gpui_platform::application;

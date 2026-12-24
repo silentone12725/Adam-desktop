@@ -185,7 +185,7 @@ fn tile_sized(
         .h(px(h))
         .flex_none()
         .overflow_hidden()
-        .bg(surface(0x1d1d1fff));
+        .bg(tok(FILL_ROW));
     // Artists are drawn as circles.
     let cover = if item.kind.ends_with("artists") {
         cover.rounded_full()
@@ -483,7 +483,7 @@ fn library_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(surface(0x2a2a2cff));
+        .bg(tok(FILL_ROW));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(30.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -588,6 +588,10 @@ fn search_top_layout(app: &App, window: &Window) -> (f32, bool, bool) {
     search_bar_room(width, side, app.signed_in)
 }
 
+/// The space the scope toggle keeps at the right of the bar. The Downloads and account buttons stand 8 px apart and
+/// reach 86 px in from the edge, and the bar already ends 52 px in: this leaves the same 8 px before them.
+const TOGGLE_RIGHT: f32 = 42.;
+
 pub(super) fn search_bar_room(width: f32, side: bool, signed_in: bool) -> (f32, bool, bool) {
     // The bar's own width: the page less the sidebar, the 52 px kept free at the right and the 14 px side padding.
     let bar = width - if side { 213. } else { 0. } - 52. - 28.;
@@ -597,10 +601,10 @@ pub(super) fn search_bar_room(width: f32, side: bool, signed_in: bool) -> (f32, 
     let full = 308.;
     // Centred: both neighbours clear the pill with the gap to spare.
     let side_room = (bar - full) / 2.;
-    if side_room >= nav + gap && side_room >= toggle + 36. - 14. + gap {
+    if side_room >= nav + gap && side_room >= toggle + TOGGLE_RIGHT - 14. + gap {
         return (full, true, true);
     }
-    let with_toggle = bar - nav - toggle - gap * 2.;
+    let with_toggle = bar - nav - toggle - gap * 2. - (TOGGLE_RIGHT - 14.);
     if with_toggle >= 150. {
         return (with_toggle.min(full), false, true);
     }
@@ -720,7 +724,7 @@ fn table_row(loaded: &Loaded, item: &Item, shaded: bool, c: Cols, loved: bool, c
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(surface(0x2a2a2cff));
+        .bg(tok(FILL_ROW));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(34.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -846,7 +850,7 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
         .flex_none()
         .rounded(px(4.))
         .overflow_hidden()
-        .bg(surface(0x2a2a2cff));
+        .bg(tok(FILL_ROW));
     let thumb = match art(loaded, item, false) {
         Some(p) => thumb.child(img(p).size(px(36.)).object_fit(ObjectFit::Cover)),
         None => thumb,
@@ -912,7 +916,7 @@ fn hero_card_r(
         .h(px(h))
         .rounded(px(R_GROUP))
         .overflow_hidden()
-        .bg(surface(0x1d1d1fff));
+        .bg(tok(FILL_ROW));
     if let Some(f) = frame {
         pic = pic.child(img(f).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover));
     } else if let Some(p) = art(loaded, item, true) {
@@ -2187,6 +2191,7 @@ impl App {
         };
         let (pill_w, centred, show_toggle) = search_top_layout(self, window);
         let pill = glass(40.)
+            .block_mouse_except_scroll()
             .id("fig-search")
             .track_focus(&self.focus)
             .w(px(pill_w))
@@ -2259,6 +2264,7 @@ impl App {
                 cx.notify();
             }));
         let nav = glass(40.)
+            .block_mouse_except_scroll()
             .h(px(32.))
             .px(px(10.))
             .flex()
@@ -2300,7 +2306,7 @@ impl App {
                         .justify_center()
                         .child(pill),
                 )
-                .children(toggle.map(|t| div().absolute().right(px(36.)).top(px(12.)).child(t)));
+                .children(toggle.map(|t| div().absolute().right(px(TOGGLE_RIGHT)).top(px(12.)).child(t)));
         }
         // Not enough room to centre it: the pill follows the arrows, the toggle follows the pill, and the pill
         // gives up width before anything overlaps.
@@ -2310,10 +2316,12 @@ impl App {
             .flex()
             .items_center()
             .gap(px(16.))
-            .px(px(14.))
+            .pl(px(14.))
+            .pr(px(if show_toggle { TOGGLE_RIGHT } else { 14. }))
             .child(nav)
             .child(pill)
-            .children(toggle)
+            // At the right, beside the buttons, however much room the pill leaves.
+            .children(toggle.map(|t| div().ml_auto().child(t)))
     }
 
     /// The glass player pill at the bottom: cover, title, progress, transport, extras.
@@ -2495,7 +2503,8 @@ impl App {
                                     .px(px(12.))
                                     .py(px(8.))
                                     .rounded(px(10.))
-                                    .bg(surface(0x303030f2))
+                                    .bg(tok(MENU_GLASS))
+                    .backdrop_blur(px(24.))
                                     .border_1()
                                     .border_color(white(0.12))
                                     .flex()
@@ -2636,7 +2645,8 @@ impl App {
                     .h(px(150.))
                     .py(px(12.))
                     .rounded(px(18.))
-                    .bg(surface(0x303030f2))
+                    .bg(tok(MENU_GLASS))
+                    .backdrop_blur(px(24.))
                     .border_1()
                     .border_color(white(0.12))
                     .flex()
@@ -2916,11 +2926,12 @@ impl App {
     }
 
     fn finish_figma(&mut self, page: Stateful<Div>, pg: Div, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let page = page.child(pg);
         let searching = matches!(
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
+        // On the search pages the bar floats over the page, which scrolls up behind it: the page itself starts below.
+        let page = page.debug_selector(|| "fig-page".into()).when(searching, |p| p.pt(px(84.))).child(pg);
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
         if self.bar_hover && self.now.as_ref().is_some_and(|n| n.playing) {
@@ -2951,10 +2962,12 @@ impl App {
             .account
             .chars()
             .next()
-            .map(|c| c.to_uppercase().to_string())
-            .unwrap_or_default();
+            .map_or_else(|| "A".to_owned(), |c| c.to_uppercase().to_string());
         let circle = div()
             .id("acct")
+            .debug_selector(|| "acct".into())
+            .block_mouse_except_scroll()
+            .backdrop_blur(px(24.))
             .absolute()
             .top(px(15.))
             .right(px(14.))
@@ -2971,11 +2984,8 @@ impl App {
             .text_color(tok(LABEL))
             .cursor_pointer()
             .hover(|s| s.bg(white(0.3)))
-            .child(if self.signed_in && !initial.is_empty() {
-                div().child(initial)
-            } else {
-                div().child(icon("artists", 16., white(0.8)))
-            })
+            // "A" until there is a name: signed out, the account is called "Account".
+            .child(initial)
             .on_click(cx.listener(|app, _, _, cx| {
                 app.acct_menu = !app.acct_menu;
                 cx.notify();
@@ -2986,9 +2996,15 @@ impl App {
             .min_w_0()
             .h_full()
             .flex()
-            .flex_col()
-            .child(top)
-            .child(div().flex_1().min_h_0().child(page))
+            .flex_col();
+        // The bar is painted after the page when it floats, so its glass blurs what is under it.
+        let body = div().flex_1().min_h_0().child(page);
+        let main = if searching {
+            main.child(body).child(top.absolute().top_0().left_0())
+        } else {
+            main.child(top).child(body)
+        };
+        let main = main
             .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .child(circle)
             .child(self.downloads_button(cx));
@@ -3004,10 +3020,34 @@ impl App {
             .size_full()
             .rounded(px(R_SHEET))
             .overflow_hidden()
-            .bg(shades.map(|s| s.page).or_else(|| crate::theme::var("--adam-fallback-bg")).unwrap_or_else(|| surface(0x171717ff)))
+            .relative()
             .font_family(super::font())
             .text_size(px(13.))
             .text_color(ink(1.));
+        // Where nothing blurs behind the window the blurred wallpaper stands in, and without one the ground is solid.
+        let blurs = crate::wallpaper::behind_window(window);
+        let wallpaper = if blurs { None } else { crate::wallpaper::blurred() };
+        let ground = match shades {
+            Some(s) => crate::theme::sheer(s.page, 0.7),
+            None => crate::theme::var("--adam-fallback-bg")
+                .map_or_else(|| surface(GROUND), |c| crate::theme::sheer(c, 0.7)),
+        };
+        if let Some(path) = &wallpaper {
+            root = root.child(img(path.clone()).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover));
+        }
+        let solid = !blurs && wallpaper.is_none() && !cfg!(test);
+        root = root.child(
+            div()
+                .debug_selector(|| "ground".into())
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .bg(if solid { Rgba { a: 0.97, ..ground } } else { ground }),
+        );
+        if cfg!(windows) {
+            root = root.pt(gpui::px(super::caption::HEIGHT));
+        }
         if show_side {
             root = root.child(
                 div()
@@ -3091,6 +3131,12 @@ impl App {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
+        };
+        // Above everything, so the window can always be moved and closed.
+        let root = if cfg!(windows) {
+            root.child(gpui::deferred(super::caption::strip(window)).with_priority(7))
+        } else {
+            root
         };
         // The open Settings dropdown floats above the sheet.
         let root = match self.drop_layer(cx) {
@@ -3591,7 +3637,7 @@ impl App {
                 .flex_none()
                 .rounded(px(R_CONTROL))
                 .overflow_hidden()
-                .bg(surface(0x1d1d1fff))
+                .bg(tok(FILL_ROW))
                 .shadow_md();
             // Apple's animated cover plays live while the header is on screen.
             let live = live_of(self, it, false);
@@ -3771,7 +3817,7 @@ impl App {
                 .h(px(380.))
                 .rounded(px(14.))
                 .overflow_hidden()
-                .bg(surface(0x1d1d1fff));
+                .bg(tok(FILL_ROW));
             let live = live_url(self, format!("w:{}", it.id), it.motion_wide.as_ref(), (1280, 720));
             let probe = live.as_ref().map(visibility_probe);
             let picture: Option<gpui::ImageSource> = live
@@ -3795,7 +3841,7 @@ impl App {
                 .bg(linear_gradient(
                     180.,
                     linear_color_stop(surface(0x17171700), 0.),
-                    linear_color_stop(surface(0x171717ff), 1.),
+                    linear_color_stop(surface(GROUND), 1.),
                 ));
             let name = div()
                 .absolute()

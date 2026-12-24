@@ -51,10 +51,23 @@ pub fn keeps_in_tray(has_tray: bool) -> bool {
     has_tray && crate::prefs::get_bool("tray", true)
 }
 
+/// The desktop blurs behind the window. On Windows that is the compositor blur, which wants a plain see-through
+/// window; without its DLL, the system acrylic.
+fn window_background() -> WindowBackgroundAppearance {
+    #[cfg(windows)]
+    if crate::win_blur::available() {
+        return WindowBackgroundAppearance::Transparent;
+    }
+    WindowBackgroundAppearance::Blurred
+}
+
 fn main_options(bounds: Bounds<Pixels>) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        window_background: WindowBackgroundAppearance::Transparent,
+        window_background: window_background(),
+        // Windows' own title bar is solid: `caption` draws a see-through one.
+        #[cfg(windows)]
+        titlebar: Some(gpui::TitlebarOptions { appears_transparent: true, ..Default::default() }),
         ..Default::default()
     }
 }
@@ -69,6 +82,8 @@ pub fn open_main(app: &Entity<App>, cx: &mut GpuiApp) {
     let entity = app.clone();
     let weak = app.downgrade();
     let opened = cx.open_window(main_options(bounds), move |window, cx| {
+        #[cfg(windows)]
+        crate::win_blur::attach(window);
         entity.update(cx, |a, cx| {
             a.focus_shell(window, cx);
             a.desk.window = Some(window.window_handle());
@@ -247,13 +262,15 @@ impl App {
             is_resizable: false,
             is_minimizable: false,
             window_decorations: Some(WindowDecorations::Client),
-            window_background: WindowBackgroundAppearance::Transparent,
+            window_background: window_background(),
             app_id: Some("adam-native-mini".into()),
             ..Default::default()
         };
         let init = state.clone();
         // A mini window that cannot open leaves the main window as it was.
         let opened = cx.open_window(options, move |window, cx| {
+                #[cfg(windows)]
+                crate::win_blur::attach(window);
             let handle = window.window_handle().downcast::<MiniPlayer>();
             let app = weak.clone();
             let view = cx.new(|_| MiniPlayer::new(weak, init));

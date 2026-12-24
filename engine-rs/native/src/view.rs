@@ -35,7 +35,8 @@ mod settings;
 pub mod shell;
 mod signin;
 mod signin_sheet;
-mod steppers;
+pub(crate) mod steppers;
+mod caption;
 #[cfg(test)]
 mod render_tests;
 #[cfg(test)]
@@ -896,8 +897,8 @@ impl App {
             .p(px(3.))
             .rounded(px(8.))
             .cursor_pointer()
-            .bg(if active { rgb(ACTIVE) } else { rgb(SIDEBAR) })
-            .hover(|s| s.bg(if active { rgb(ACTIVE) } else { surface(0x242424ff) }))
+            .bg(if active { rgb(ACTIVE) } else { rgba(0) })
+            .hover(|s| s.bg(if active { rgb(ACTIVE) } else { tok(FILL_ROW) }))
             .child(
                 svg()
                     .path(format!("icons/{icon}.svg"))
@@ -934,7 +935,7 @@ impl App {
         div()
             .size(px(28.))
             .rounded_full()
-            .bg(surface(0x303030ff))
+            .bg(surface(crate::theme::RAISED))
             .flex()
             .items_center()
             .justify_center()
@@ -1073,7 +1074,7 @@ impl App {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(rgb(SIDEBAR))
+            .bg(surface(crate::theme::GROUND))
             .border_r_1()
             .border_color(rgb(SIDEBAR_BORDER))
             .child(
@@ -2244,6 +2245,10 @@ impl App {
                 }))
         };
         let mut row = div()
+            .debug_selector(|| "scope-toggle".into())
+            .block_mouse_except_scroll()
+            .backdrop_blur(px(24.))
+            .backdrop_saturate(1.6)
             .flex()
             .items_center()
             .p(px(3.))
@@ -2315,7 +2320,7 @@ impl App {
                 .flex_none()
                 .rounded(px(4.))
                 .overflow_hidden()
-                .bg(rgb(PANEL));
+                .bg(tok(FILL_ROW));
             let thumb = match &r.art {
                 Some(p) => thumb.child(img(p.clone()).size(px(42.)).object_fit(ObjectFit::Cover)),
                 None => thumb,
@@ -2393,7 +2398,8 @@ impl App {
                     .rounded_full()
                     .flex()
                     .items_center()
-                    .bg(tok(MENU))
+                    .bg(tok(crate::theme::MENU_GLASS))
+                    .backdrop_blur(px(24.))
                     .border_1()
                     .border_color(tok(FILL_HOVER))
                     .backdrop_blur(px(14.))
@@ -2442,7 +2448,7 @@ fn art(loaded: &Loaded, item: &Item, hero: bool) -> Option<std::path::PathBuf> {
 }
 
 fn picture(loaded: &Loaded, item: &Item, w: f32, h: f32, hero: bool, radius: f32) -> Div {
-    let frame = div().w(px(w)).h(px(h)).flex_none().overflow_hidden().bg(rgb(PANEL));
+    let frame = div().w(px(w)).h(px(h)).flex_none().overflow_hidden().bg(tok(FILL_ROW));
     let frame = if item.kind == "artists" {
         frame.rounded_full()
     } else {
@@ -2947,7 +2953,7 @@ impl Render for App {
             .flex()
             .flex_row()
             .size_full()
-            .bg(rgb(BLACK))
+            .bg(surface(crate::theme::GROUND))
             .font_family(font())
             .text_size(px(13.))
             .text_color(text())
