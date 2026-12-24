@@ -30,6 +30,8 @@ mod session_tests;
 pub mod system;
 pub mod vlc;
 pub mod vseg;
+#[cfg(test)]
+mod vseg_tests;
 
 use crate::app::{Request, Response};
 use crate::engine::Engine;

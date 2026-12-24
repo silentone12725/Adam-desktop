@@ -2,7 +2,8 @@
 // Extracted verbatim from engine-playback.js's `initAMLDownloads` IIFE — this module's own
 // top-level scope replaces that IIFE, so it still runs its setup exactly once, the moment the
 // bundle loads.
-import { ENGINE, _engineCaps, _downloadsQuality } from '../engine-playback.js';
+import { ENGINE } from '../playback/boot.js';
+import { shared } from '../playback/shared.js';
 import { downloadQuality as _downloadQuality } from './auth.js';
 import { menuAction as _menuAction } from './menu-action.js';
 import { t as _t } from './i18n.js';
@@ -310,7 +311,7 @@ async function startDownload(info) {
     const prefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
     // The Downloads quality setting, held to the global Lossless toggle and to what FairPlay allows right now.
     const { lossless: isLossless, hiRes: isHiRes } = _downloadQuality({
-        prefs, fallback: _downloadsQuality, ready: _engineCaps.lossless,
+        prefs, fallback: shared._downloadsQuality, ready: shared._engineCaps.lossless,
     });
     const hint = await prefetchHintMeta(info);
 

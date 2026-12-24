@@ -247,7 +247,17 @@ impl BedSource {
 
 impl Source for BedSource {
     fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
-        let args = strings(&["-v", "error", "-i", "pipe:0", "-c:a", "pcm_f32le", "-f", "wav", "pipe:1"]);
+        let args = strings(&[
+            "-v",
+            "error",
+            "-i",
+            "pipe:0",
+            "-c:a",
+            "pcm_f32le",
+            "-f",
+            "wav",
+            "pipe:1",
+        ]);
         self.0.run_ffmpeg(ctx, w, &args)
     }
 }

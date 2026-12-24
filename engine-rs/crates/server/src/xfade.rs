@@ -32,9 +32,14 @@ fn decode_tail(ff: &Path, file: &Path) -> Option<Vec<f32>> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    out.status
-        .success()
-        .then(|| out.stdout.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    out.status.success().then(|| {
+        out.stdout
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            .collect()
+    })
 }
 
 /// The last half second's level against the loudest half second: 0.7 and up is an abrupt end, 0.3 and down a faded one.

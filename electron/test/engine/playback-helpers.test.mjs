@@ -3,14 +3,12 @@
 // run in a sandbox with their collaborators.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import vm from 'node:vm';
 import { extractItemId, isVideoType, extractItemType } from '../../src/engine/catalog.js';
 import { _histArtUrl, _histFmtDur } from '../../src/engine/queue-history-view.js';
+import { playbackSource } from '../helpers/playback-source.mjs';
 
-const SRC = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'engine-playback.js'), 'utf8');
+const SRC = playbackSource();
 
 function fn(name) {
     const m = new RegExp('function\\s+' + name + '\\s*\\(').exec(SRC);

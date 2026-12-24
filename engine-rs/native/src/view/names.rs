@@ -418,4 +418,57 @@ mod tests {
         s.convert = false;
         assert!(sample_path(&s).ends_with("/Artist/2024 - Album/01 - Title.m4a"));
     }
+
+    #[gpui::test]
+    fn parts_are_tapped_added_and_dragged_on_the_downloads_page(cx: &mut gpui::TestAppContext) {
+        use gpui::{Modifiers, MouseButton};
+        let _g = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+        for k in ["dl-filename-track", "dl-dirname-album"] {
+            crate::prefs::remove(k);
+        }
+        crate::prefs::set("dl-filename-track", "{artist} - {title}".into());
+        let (app, cx) = cx.add_window_view(|_, cx| super::super::App::bare(crate::load::Source::New, true, "T".into(), cx));
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(2400.)));
+        let track = || crate::prefs::get_str("dl-filename-track").unwrap_or_default();
+        let mut page = 0;
+        while page < 8 && cx.debug_bounds("name-part-0").is_none() {
+            app.update_in(cx, |a, _, cx| {
+                a.settings = Some(page);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            page += 1;
+        }
+        let at = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is not drawn")).center()
+        };
+        let drag = |cx: &mut gpui::VisualTestContext, from: &'static str, to: &'static str| {
+            let (a, b) = (at(cx, from), at(cx, to));
+            cx.simulate_mouse_down(a, MouseButton::Left, Modifiers::none());
+            cx.simulate_mouse_move(a + gpui::point(gpui::px(8.), gpui::px(0.)), Some(MouseButton::Left), Modifiers::none());
+            cx.simulate_mouse_move(b, Some(MouseButton::Left), Modifiers::none());
+            cx.run_until_parked();
+            cx.simulate_mouse_up(b, MouseButton::Left, Modifiers::none());
+            cx.run_until_parked();
+        };
+        drag(cx, "name-part-0", "name-part-1");
+        assert_eq!(track(), "{title} - {artist}");
+        let p = at(cx, "name-part-1");
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(track(), "{title} - ({artist})");
+        // The first unused field is the album artist (title and artist are in the name).
+        let p = at(cx, "name-add-2");
+        cx.simulate_click(p, Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(track(), "{title} - ({artist}) - {album_artist}");
+        drag(cx, "name-add-3", "name-part-0");
+        assert!(track().starts_with("{album} - "), "{}", track());
+        drag(cx, "name-part-0", "name-add-5");
+        assert!(!track().contains("{album} "), "{}", track());
+        for k in ["dl-filename-track", "dl-dirname-album"] {
+            crate::prefs::remove(k);
+        }
+    }
 }

@@ -163,7 +163,7 @@ fn drm_dir() -> Option<PathBuf> {
     for s in starts.into_iter().flatten() {
         dirs.push(s.parent().map(PathBuf::from));
         for a in s.ancestors() {
-            dirs.push(Some(a.join("drm")));
+            dirs.push(Some(a.join("drm")).filter(|d| crate::load::ours(d)));
         }
     }
     dirs.into_iter().flatten().find(|d| d.join(lib).is_file())
@@ -465,9 +465,23 @@ pub(crate) fn quality_prefs() -> (bool, bool) {
     (lossless, lossless && choice == "hi-res-lossless")
 }
 
+/// Counts the requests to play or stop something. A slow one that a later request has overtaken must not load: the
+/// lock makes "still the latest" and the load one step.
+static PLAY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PLAY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn new_play() -> u64 {
+    PLAY_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+fn overtaken(mine: u64) -> bool {
+    PLAY_GEN.load(std::sync::atomic::Ordering::SeqCst) != mine
+}
+
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
+    let mine = new_play();
     mv_stop();
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
     let _ = call("POST", "/api/v1/vlc/pause", None);
@@ -484,6 +498,12 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         .as_str()
         .ok_or_else(|| anyhow!("no session id"))?
         .to_owned();
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if overtaken(mine) {
+        // Something newer was asked for while this one opened. Its session is left to expire: the engine may
+        // have handed the same one to that newer request.
+        return Ok(());
+    }
     if let Ok(mut cur) = SESSION.lock() {
         cur.clone_from(&id);
     }
@@ -506,8 +526,13 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
 /// is the id the station's page carries.
 pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_token: &str) -> Result<()> {
     ensure()?;
+    let mine = new_play();
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if overtaken(mine) {
+        return Ok(());
+    }
     if let Ok(mut cur) = SESSION.lock() {
         *cur = format!("radio:{station_id}");
     }
@@ -538,6 +563,7 @@ static MV: std::sync::Mutex<Option<adam_server::mvplay::Mv>> = std::sync::Mutex:
 /// the tallest picture decoded (0: 720).
 pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str, max_height: i32) -> Result<MvInfo> {
     ensure()?;
+    new_play(); // a song still opening must not start under the video
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     // The picture decoder is the real engine's: tests have no stand-in for it.
@@ -573,6 +599,7 @@ pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str,
 /// Starts an uploaded video from its file address (see [`mv_start`] for the rest): `duration_ms` is the length the page knows.
 pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> {
     ensure()?;
+    new_play();
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     #[cfg(test)]
@@ -644,6 +671,7 @@ pub fn resume() {
 }
 
 pub fn stop() {
+    new_play();
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/stop", None);
 }
@@ -1312,5 +1340,32 @@ mod fake_engine_tests {
         let _e = fake::install(|_, p, _| (p == "/api/v1/playback").then(|| (200, "{}".to_owned())).or(Some((200, "{}".into()))));
         assert!(start("1", "us", "d", "u").is_err());
         assert!(preload("1", "us", "d", "u", 0, false).is_err());
+    }
+}
+
+/// A song or station that a later request overtook while it was opening must not load over it.
+#[cfg(test)]
+mod overtaken_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn an_overtaken_start_loads_nothing() {
+        let _l = crate::prefs::test_lock();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let _e = fake::install(move |_, path, _| {
+            s.lock().unwrap().push(path.to_owned());
+            // Something newer is asked for while the session opens, or while the old song pauses.
+            if path == "/api/v1/playback" || path == "/api/v1/vlc/pause" {
+                new_play();
+            }
+            Some((200, r#"{"sessionId":"s1"}"#.into()))
+        });
+        start("1", "us", "dev", "user").expect("an overtaken start is not an error");
+        radio("ra.1", "hash", true, "dev", "user").expect("nor is an overtaken station");
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|p| p == "/api/v1/playback"), "{seen:?}");
+        assert!(!seen.iter().any(|p| p == "/api/v1/vlc/load" || p == "/api/v1/radio/play"), "{seen:?}");
     }
 }

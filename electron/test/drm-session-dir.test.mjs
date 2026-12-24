@@ -6,8 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mainSource } from './helpers/main-source.mjs';
 
-const MAIN = readFileSync(new URL('../main.mjs', import.meta.url), 'utf8');
+const MAIN = mainSource();
 const body = MAIN.slice(MAIN.indexOf('function ensureEngineConfig'), MAIN.indexOf('// Patch existing config'));
 
 test('packaged builds put drm-base-dir under CONFIG_DIR, not inside the bundle', () => {

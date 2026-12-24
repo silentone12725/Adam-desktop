@@ -243,4 +243,102 @@ mod tests {
         e.direct.set_enabled(true);
         assert_eq!(call(e, "{}"), 400);
     }
+
+    /// The station's address and its `.pls` come from a fake; the broadcast itself from a server on loopback.
+    struct Station {
+        url: String,
+        pls: (u16, String),
+    }
+
+    impl adam_http::HttpGet for Station {
+        fn get(
+            &self,
+            _: &adam_core::context::Context,
+            url: &str,
+            _: &[(&str, &str)],
+        ) -> anyhow::Result<adam_http::HttpResponse> {
+            let (status, body) = if url.contains("play/assets") {
+                (200, format!(r#"{{"results":{{"assets":[{{"url":"{}"}}]}}}}"#, self.url))
+            } else {
+                self.pls.clone()
+            };
+            Ok(adam_http::HttpResponse {
+                status,
+                body: Box::new(std::io::Cursor::new(body.into_bytes())),
+            })
+        }
+    }
+
+    impl adam_http::HttpClient for Station {
+        fn post(
+            &self,
+            c: &adam_core::context::Context,
+            url: &str,
+            h: &[(&str, &str)],
+            _: &[u8],
+        ) -> anyhow::Result<adam_http::HttpResponse> {
+            adam_http::HttpGet::get(self, c, url, h)
+        }
+    }
+
+    /// Serves a tenth of a second of silence as a WAV to every request, for as long as the test runs.
+    fn wav_server() -> String {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for mut c in l.incoming().flatten() {
+                let mut ask = [0u8; 2048];
+                let _ = c.read(&mut ask);
+                let mut wav =
+                    b"RIFF\x24\x4b\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data\0\x4b\0\0"
+                        .to_vec();
+                wav.resize(44 + 19_200, 0);
+                let _ = write!(
+                    c,
+                    "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    wav.len()
+                );
+                let _ = c.write_all(&wav);
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn clear(station: &Station) -> u16 {
+        let mut e = Engine::bare(20025);
+        e.direct = Arc::new(Direct::new(Some(Arc::new(Fake))));
+        e.direct.set_enabled(true);
+        let e = Arc::new(e);
+        let r = test_request("POST", "/api/v1/radio/play", "127.0.0.1:20025");
+        let seq = e.vlc_loads.begin();
+        let status = play_clear(&e, &r, station, "ra.1", "", "dev", "user", seq).status;
+        e.direct.stop();
+        status
+    }
+
+    #[test]
+    fn a_broadcast_without_drm_is_read_from_its_address_or_its_playlist() {
+        if adam_dsp::ffmpeg::Env::system().ffmpeg_path().is_none() {
+            eprintln!("skipped: no ffmpeg");
+            return;
+        }
+        let server = wav_server();
+        let station = |url: String, pls: (u16, &str)| Station {
+            url,
+            pls: (pls.0, pls.1.to_owned()),
+        };
+        assert_eq!(clear(&station(format!("{server}/live.wav"), (200, ""))), 200);
+        let pls = format!("[playlist]\nFile1={server}/live.wav\n");
+        assert_eq!(clear(&station(format!("{server}/list.pls?x"), (200, &pls))), 200);
+        for bad in [
+            station(String::new(), (200, "")),
+            station("ftp://x".into(), (200, "")),
+            station(format!("{server}/list.pls"), (404, "")),
+            station(format!("{server}/list.pls"), (200, "[playlist]\n")),
+            station("http://127.0.0.1:9/nothing".into(), (200, "")),
+        ] {
+            assert_eq!(clear(&bad), 502, "{}", bad.url);
+        }
+    }
 }

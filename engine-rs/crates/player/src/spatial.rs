@@ -53,7 +53,9 @@ pub fn layout(channels: u16) -> Option<&'static [Speaker]> {
     use Speaker::*;
     match channels {
         6 => Some(&[FrontLeft, FrontRight, Centre, Lfe, SideLeft, SideRight]),
-        8 => Some(&[FrontLeft, FrontRight, Centre, Lfe, BackLeft, BackRight, SideLeft, SideRight]),
+        8 => Some(&[
+            FrontLeft, FrontRight, Centre, Lfe, BackLeft, BackRight, SideLeft, SideRight,
+        ]),
         _ => None,
     }
 }
@@ -129,7 +131,12 @@ impl Hrirs {
     }
 
     fn taps(&self) -> usize {
-        self.pairs.iter().map(|p| p.0.len().max(p.1.len())).max().unwrap_or(1).max(1)
+        self.pairs
+            .iter()
+            .map(|p| p.0.len().max(p.1.len()))
+            .max()
+            .unwrap_or(1)
+            .max(1)
     }
 }
 
@@ -392,7 +399,13 @@ mod tests {
     fn a_left_speaker_reaches_the_left_ear_first_and_louder() {
         let out = render(click(0, 512, 512), Hrirs::model(48_000));
         assert_eq!(out.len(), 512 * 2, "stereo, as long as the bed");
-        let ear = |e: usize| out.iter().skip(e).step_by(2).map(|s| s.unsigned_abs()).collect::<Vec<_>>();
+        let ear = |e: usize| {
+            out.iter()
+                .skip(e)
+                .step_by(2)
+                .map(|s| s.unsigned_abs())
+                .collect::<Vec<_>>()
+        };
         let first = |v: &[u32]| v.iter().position(|s| *s > 10_000).unwrap();
         assert!(first(&ear(0)) < first(&ear(1)));
         assert!(ear(0).iter().max() > ear(1).iter().max());
@@ -415,7 +428,9 @@ mod tests {
 
     #[test]
     fn a_seek_forgets_what_the_earlier_audio_still_owed() {
-        let mut b = Binaural::new(click(0, 256, 1), &Arc::new(Hrirs::model(48_000))).ok().unwrap();
+        let mut b = Binaural::new(click(0, 256, 1), &Arc::new(Hrirs::model(48_000)))
+            .ok()
+            .unwrap();
         let mut out = Vec::new();
         b.read_block(&mut out).unwrap();
         b.seek(100).unwrap();

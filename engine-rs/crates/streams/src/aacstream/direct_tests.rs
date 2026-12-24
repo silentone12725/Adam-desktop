@@ -11,9 +11,11 @@ use adam_http::{HttpGet, HttpResponse};
 use adam_mp4::{Fragment, InitSegment, SYNC_SAMPLE_FLAGS, Sample};
 use anyhow::Result;
 
+use super::cache::put_cached_mv_segment;
 use super::direct::*;
 use super::download::download_mv_segments_streaming;
 use super::download_tests::Env;
+use super::license::stable_cache_key;
 
 const TS: u32 = 24;
 
@@ -387,4 +389,99 @@ fn a_moof_byte_offset_index_is_buildable_by_a_forward_scan() {
     }
     assert_eq!(moofs.len(), 3, "found {moofs:?}");
     assert!(moofs.windows(2).all(|w| w[0] < w[1]), "non-monotonic offsets {moofs:?}");
+}
+
+#[test]
+fn a_segment_with_a_broken_fragment_chain_is_reported_unsupported() {
+    let init = build_init();
+    let (seg, offs) = build_segment(10, 2, 1000);
+    let moof_len = u32::from_be_bytes(seg[..4].try_into().unwrap()) as usize;
+    let patched = |at: usize, with: &[u8]| {
+        let mut v = seg.clone();
+        v[at..at + with.len()].copy_from_slice(with);
+        v
+    };
+    let mut large_short = patched(moof_len, &1u32.to_be_bytes());
+    large_short.truncate(moof_len + 12);
+    for (name, bad) in [
+        ("short", seg[..8].to_vec()),
+        ("implausible moof", patched(0, &u32::MAX.to_be_bytes())),
+        ("no mdat", patched(moof_len + 4, b"free")),
+        ("small mdat", patched(moof_len, &4u32.to_be_bytes())),
+        ("short large size", large_short),
+        ("past the file", patched(moof_len, &(1u32 << 30).to_be_bytes())),
+        ("cut before the mdat", seg[..moof_len].to_vec()),
+        (
+            "no traf",
+            [
+                &16u32.to_be_bytes()[..],
+                b"moof",
+                &8u32.to_be_bytes(),
+                b"free",
+                &seg[moof_len..offs[1]],
+            ]
+            .concat(),
+        ),
+    ] {
+        let _e = Env::with_client(RangeServer::new(&[("/init.mp4", &init), ("/s1.m4s", &bad)], true));
+        let r = plan_direct_seek(
+            &Context::background(),
+            "http://fake/init.mp4",
+            "http://fake/s1.m4s",
+            Vec::new(),
+            1.5,
+        );
+        let e = r.expect_err(name);
+        assert!(adam_core::is::<DirectUnsupported>(&e), "{name}: {e}");
+    }
+    // An empty segment has no first fragment to start at.
+    let _e = Env::with_client(RangeServer::new(&[("/init.mp4", &init), ("/s1.m4s", b"")], true));
+    assert!(
+        plan_direct_seek(
+            &Context::background(),
+            "http://fake/init.mp4",
+            "http://fake/s1.m4s",
+            Vec::new(),
+            0.0
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_tail_or_following_segment_that_cannot_be_fetched_is_an_error() {
+    let init = build_init();
+    let (seg, _) = build_segment(10, 2, 1000);
+    let srv = RangeServer::new(&[("/init.mp4", &init), ("/s1.m4s", &seg)], true);
+    let _e = Env::with_client(srv);
+    let ctx = Context::background();
+    let p = plan_direct_seek(
+        &ctx,
+        "http://fake/init.mp4",
+        "http://fake/s1.m4s",
+        vec!["http://fake/gone.m4s".to_owned()],
+        0.0,
+    )
+    .unwrap();
+    assert!(p.stream(&ctx, &mut Vec::new()).is_err());
+}
+
+#[test]
+fn a_cached_segment_is_planned_from_memory() {
+    let init = build_init();
+    let (seg, offs) = build_segment(10, 3, 1000);
+    let srv = RangeServer::new(&[("/init.mp4", &init)], true);
+    let _e = Env::with_client(srv);
+    let url = "http://fake/cached.m4s";
+    put_cached_mv_segment(&stable_cache_key(url), &seg);
+    let ctx = Context::background();
+    let p = plan_direct_seek(&ctx, "http://fake/init.mp4", url, Vec::new(), 1.0).unwrap();
+    assert_eq!((p.frag_off as usize, p.probes), (offs[1], 0));
+    let mut out = Vec::new();
+    p.stream(&ctx, &mut out).unwrap();
+    assert_eq!(out, [init.as_slice(), &seg[offs[1]..]].concat());
+    assert_eq!(
+        direct_unsupported().to_string(),
+        "fragment-level seek unsupported for this segment"
+    );
 }

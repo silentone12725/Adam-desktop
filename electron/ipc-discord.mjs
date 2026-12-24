@@ -41,6 +41,8 @@ function _discordConnect() {
             // Only a failed connect moves on to the next path: a later error is a lost connection (below), and
             // leaving this listener on would also open a second connection while handling it.
             sock.removeListener('error', onConnectError);
+            // Presence may have been switched off while this was connecting.
+            if (!_discordEnabled) { _discordConnecting = false; sock.destroy(); return; }
             _discordSocket = sock;
             _discordConnecting = false;
             _discordBuf = Buffer.alloc(0);

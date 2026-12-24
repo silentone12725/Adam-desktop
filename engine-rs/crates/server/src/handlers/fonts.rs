@@ -397,4 +397,66 @@ mod tests {
             "<a href=\"a.woff2\">a.woff2</a>\n<a href=\"style.css\">style.css</a>\n<a href=\"sub/\">sub/</a>\n"
         ));
     }
+
+    #[test]
+    fn types_come_from_the_name_and_else_from_the_first_bytes() {
+        for ext in [
+            "avif", "css", "gif", "htm", "html", "jpeg", "jpg", "js", "mjs", "json", "pdf", "png", "svg", "wasm",
+            "webp", "XML",
+        ] {
+            assert!(type_by_extension(&format!("a.{ext}")).is_some(), "{ext}");
+        }
+        assert_eq!(type_by_extension("a.bin"), None);
+        for (head, want) in [
+            (&b"wOF2"[..], "font/woff2"),
+            (b"wOFF", "font/woff"),
+            (&[0, 1, 0, 0], "font/ttf"),
+            (b"OTTO", "font/otf"),
+            (b"\x89PNG\r\n\x1a\n", "image/png"),
+            (&[0xff, 0xd8, 0xff], "image/jpeg"),
+            (b"GIF89a", "image/gif"),
+            (&[2, 3], "application/octet-stream"),
+            (b"plain", "text/plain; charset=utf-8"),
+        ] {
+            assert_eq!(sniff(head), want);
+        }
+    }
+
+    #[test]
+    fn folders_are_listed_and_requests_are_brought_to_their_canonical_address() {
+        let (d, m) = rig();
+        std::fs::write(d.path().join("sub/a:b"), "x").expect("write");
+        std::fs::write(d.path().join("sub/noext"), b"OTTO....").expect("write");
+        let listed = String::from_utf8(body(get(&m, "/fonts/sub/", &[]))).expect("utf8");
+        assert!(
+            listed.contains("href=\"./a:b\"") && listed.contains("x&amp;y.txt"),
+            "{listed}"
+        );
+        let r = get(
+            &m,
+            "/fonts/sub/",
+            &[("if-modified-since", "Fri, 01 Jan 2100 00:00:00 GMT")],
+        );
+        assert_eq!(r.status, 304);
+        for (path, to) in [
+            ("/fonts/sub", "sub/"),
+            ("/fonts/a.woff2/", "../a.woff2"),
+            ("/fonts/index.html?v=1", "./?v=1"),
+        ] {
+            let r = get(&m, path, &[]);
+            let location = r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location"));
+            assert_eq!((r.status, location.map(|h| h.1.as_str())), (301, Some(to)), "{path}");
+        }
+        assert_eq!(get(&m, "/fonts/missing", &[]).status, 404);
+        assert_eq!(get(&m, "/fonts/%zz", &[]).status, 404);
+        std::fs::write(d.path().join("sub/index.html"), "<p>").expect("write");
+        assert_eq!(body(get(&m, "/fonts/sub/", &[])), b"<p>");
+        for (e, status) in [
+            (std::io::ErrorKind::PermissionDenied, 403),
+            (std::io::ErrorKind::Other, 500),
+        ] {
+            assert_eq!(to_http_error(&e.into()).status, status);
+        }
+        assert_eq!((base(""), base("//"), base("/a/b/")), (".", "/", "b"));
+    }
 }

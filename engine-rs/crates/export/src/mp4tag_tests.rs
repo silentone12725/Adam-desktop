@@ -468,9 +468,14 @@ fn a_file_without_tag_boxes_gets_them_and_the_tags() {
             title: b"Janiye".to_vec(),
             ..Default::default()
         };
-        m.write(&tags).unwrap_or_else(|e| panic!("moov_first={moov_first}: {e}"));
+        m.write(&tags)
+            .unwrap_or_else(|e| panic!("moov_first={moov_first}: {e}"));
         let mut again = Mp4::open(&p).unwrap();
-        assert_eq!(again.read().unwrap().title, b"Janiye".to_vec(), "moov_first={moov_first}");
+        assert_eq!(
+            again.read().unwrap().title,
+            b"Janiye".to_vec(),
+            "moov_first={moov_first}"
+        );
         // The chunk offset still points at the media data.
         let b = fs::read(&p).unwrap();
         let (s, _) = find(&b, 0, b.len(), &["moov", "trak", "mdia", "minf", "stbl", "stco"]).unwrap();
@@ -516,8 +521,15 @@ fn a_udta_without_meta_and_a_meta_without_ilst_are_completed() {
             title: b"T".to_vec(),
             ..Default::default()
         };
-        Mp4::open(&p).unwrap().write(&tags).unwrap_or_else(|e| panic!("variant {variant}: {e}"));
-        assert_eq!(Mp4::open(&p).unwrap().read().unwrap().title, b"T".to_vec(), "variant {variant}");
+        Mp4::open(&p)
+            .unwrap()
+            .write(&tags)
+            .unwrap_or_else(|e| panic!("variant {variant}: {e}"));
+        assert_eq!(
+            Mp4::open(&p).unwrap().read().unwrap().title,
+            b"T".to_vec(),
+            "variant {variant}"
+        );
         let out = fs::read(&p).unwrap();
         let (s, _) = find(&out, 0, out.len(), &["moov", "trak", "mdia", "minf", "stbl", "stco"]).unwrap();
         let off = u32::from_be_bytes(out[s + 16..s + 20].try_into().unwrap()) as usize;

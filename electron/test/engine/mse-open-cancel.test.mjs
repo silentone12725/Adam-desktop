@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-const src = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+import { playbackSource } from '../helpers/playback-source.mjs';
+const src = playbackSource();
 const start = src.indexOf('async function _setupMSEPath(');
 const body = src.slice(start, src.indexOf('\n}\n', start) + 2);
 function setup() {

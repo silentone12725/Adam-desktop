@@ -402,17 +402,13 @@ fn lastfm_call(mut params: Vec<(&str, String)>, post: bool) -> Option<Value> {
     c.args(["-s", "-m", "15"]);
     if post {
         c.args(["-X", "POST"]);
-        for (k, v) in &params {
-            c.arg("--data-urlencode").arg(format!("{k}={v}"));
-        }
-        c.arg(lastfm_root());
     } else {
-        c.arg("-G").arg(lastfm_root());
-        for (k, v) in &params {
-            c.arg("--data-urlencode").arg(format!("{k}={v}"));
-        }
+        c.arg("-G");
     }
-    let out = c.stderr(std::process::Stdio::null()).output().ok()?;
+    c.arg(lastfm_root());
+    // The parameters carry the session key, so none of them go on the command line.
+    let fields: Vec<(&str, String)> = params.iter().map(|(k, v)| ("data-urlencode", format!("{k}={v}"))).collect();
+    let out = crate::load::curl_private(&mut c, &fields).ok()?;
     serde_json::from_slice(&out.stdout).ok()
 }
 
@@ -492,24 +488,11 @@ fn lastfm_track_params(t: &Track, method: &str, sk: String) -> Vec<(&'static str
 // ── ListenBrainz ────────────────────────────────────────────────────────────────────────────────────────────────
 
 fn lb_post(token: &str, body: &Value) {
-    let _ = std::process::Command::new("curl")
-        .args([
-            "-s",
-            "-m",
-            "15",
-            "-X",
-            "POST",
-            "-H",
-            "Content-Type: application/json",
-            "-H",
-        ])
-        .arg(format!("Authorization: Token {token}"))
-        .arg("--data")
+    let mut c = std::process::Command::new("curl");
+    c.args(["-s", "-m", "15", "-X", "POST", "-H", "Content-Type: application/json", "--data"])
         .arg(body.to_string())
-        .arg(format!("{}/1/submit-listens", lb_root()))
-        .stderr(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .status();
+        .arg(format!("{}/1/submit-listens", lb_root()));
+    let _ = crate::load::curl_private(&mut c, &[("header", format!("Authorization: Token {token}"))]);
 }
 
 fn lb_meta(t: &Track) -> Value {
@@ -526,12 +509,9 @@ pub fn lb_connect(token: &str) -> Result<String, String> {
     if token.is_empty() || token.len() > 256 || token.chars().any(char::is_whitespace) {
         return Err("that is not a token".into());
     }
-    let out = std::process::Command::new("curl")
-        .args(["-s", "-m", "15", "-H"])
-        .arg(format!("Authorization: Token {token}"))
-        .arg(format!("{}/1/validate-token", lb_root()))
-        .stderr(std::process::Stdio::null())
-        .output()
+    let mut c = std::process::Command::new("curl");
+    c.args(["-s", "-m", "15"]).arg(format!("{}/1/validate-token", lb_root()));
+    let out = crate::load::curl_private(&mut c, &[("header", format!("Authorization: Token {token}"))])
         .map_err(|e| e.to_string())?;
     let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "ListenBrainz did not answer".to_owned())?;
     if v["valid"].as_bool() != Some(true) {
@@ -750,6 +730,7 @@ mod discord_wire {
     /// a clear sends a null activity.
     #[test]
     fn the_worker_speaks_discords_protocol() {
+        let _g = crate::prefs::test_lock(); // others read XDG_RUNTIME_DIR under this lock
         let dir = std::env::temp_dir().join(format!("adam-discord-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         // SAFETY: only this test reads XDG_RUNTIME_DIR in this binary.

@@ -772,14 +772,30 @@ fn a_conversion_that_cannot_run_still_delivers_the_m4a() {
     fs::create_dir_all(&out).unwrap();
     let (tmp, fin) = (h.root.join("x.tmp"), out.join("Song.flac"));
     write_file(&tmp, "not an mp4");
-    let mut req = ExportRequest { asset_id: "42".into(), ..Default::default() };
+    let mut req = ExportRequest {
+        asset_id: "42".into(),
+        ..Default::default()
+    };
     req.options.convert_to_flac = true;
     req.capabilities.lossless = true;
-    let m = Arc::new(Manager::bare(None, None, Options { output_roots: vec![s(&h.root)], ..Default::default() }));
+    let m = Arc::new(Manager::bare(
+        None,
+        None,
+        Options {
+            output_roots: vec![s(&h.root)],
+            ..Default::default()
+        },
+    ));
     let (_, ctx) = insert_job(&m, "k", "42", Phase::Downloading);
     m.run_post_process(&ctx, &req, "k", &TrackMeta::default(), &s(&tmp), &s(&fin));
     let j = m.get("k").unwrap();
-    assert!(j.phase == Phase::Done && j.output == s(&out.join("Song.m4a")), "{:?} {} {}", j.phase, j.output, j.error);
+    assert!(
+        j.phase == Phase::Done && j.output == s(&out.join("Song.m4a")),
+        "{:?} {} {}",
+        j.phase,
+        j.output,
+        j.error
+    );
 }
 
 // ── execute, end to end with a fake provider ──
@@ -2030,4 +2046,119 @@ fn a_retry_says_why_it_cannot_queue_and_tells_unknown_from_unretryable() {
         panic!("a request that cannot be queued must be an error, not 'not retryable'")
     };
     assert!(e.to_string().contains("ffmpegPath"), "{e}");
+}
+
+// ── uploaded videos ──
+
+/// Answers only the uploaded-video record.
+struct UploadedApi(Mutex<std::result::Result<String, String>>);
+
+impl ExportApi for UploadedApi {
+    fn uploaded_video(&self, _: &Context, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<Vec<u8>> {
+        self.0
+            .lock()
+            .unwrap()
+            .clone()
+            .map(String::into_bytes)
+            .map_err(|e| anyhow!("{e}"))
+    }
+    fn music_video(&self, _: &Context, _: &str, _: &str, _: &str, _: &str) -> Result<MusicVideoResp> {
+        Err(anyhow!("not asked"))
+    }
+    fn song(&self, _: &Context, _: &str, _: &str, _: &str, _: &str) -> Result<SongResp> {
+        Err(anyhow!("not asked"))
+    }
+    fn album(&self, _: &Context, _: &str, _: &str, _: &str, _: &str) -> Result<AlbumResp> {
+        Err(anyhow!("not asked"))
+    }
+    fn library_playlist_tracks(
+        &self,
+        _: &Context,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Result<LibraryPlaylistTrackResp> {
+        Err(anyhow!("not asked"))
+    }
+    fn playlist(&self, _: &Context, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<PlaylistResp> {
+        Err(anyhow!("not asked"))
+    }
+    fn lyrics(&self, _: &Context, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str, _: &str) -> Result<String> {
+        Err(anyhow!("not asked"))
+    }
+}
+
+#[test]
+fn an_uploaded_video_is_described_or_says_why_not() {
+    let api = Arc::new(UploadedApi(Mutex::new(Err("apple is down".into()))));
+    let m = Arc::new(Manager::bare(
+        None,
+        None,
+        Options {
+            api: Some(api.clone()),
+            ..Default::default()
+        },
+    ));
+    let ask = |id: &str, user: &str| m.fetch_uploaded_attrs(&bg(), "us", id, "en", "tok", user);
+    let err = |id: &str, user: &str| match ask(id, user) {
+        Err(e) => e,
+        Ok(_) => panic!("{id} was not refused"),
+    };
+    assert!(err("123", "u").contains("bad video id"));
+    assert!(err("u12", "").contains("signed-in"));
+    assert!(err("u12", "u").contains("apple is down"));
+    *api.0.lock().unwrap() = Ok("not json".into());
+    assert!(err("u12", "u").contains("uploaded video 12"));
+    *api.0.lock().unwrap() = Ok(r#"{"data":[]}"#.into());
+    assert!(err("u12", "u").contains("not found"));
+    let record = |url: &str| {
+        format!(
+            r#"{{"data":[{{"attributes":{{"name":"Talk","artistName":"Ann","durationInMilliseconds":9000,
+            "uploadDate":"2024-05-06T00:00:00Z","artwork":{{"url":"a"}},"assetTokens":{{"sdVideo":"{url}"}}}}}}]}}"#
+        )
+    };
+    *api.0.lock().unwrap() = Ok(record("http://plain.test/v.mp4"));
+    let (ra, tokens) = ask("u12", "u").expect("described");
+    assert_eq!(
+        (ra.track_name.as_str(), ra.duration_ms, ra.release_date.as_str()),
+        ("Talk", 9000, "2024-05-06")
+    );
+    assert_eq!(tokens["sdVideo"], "http://plain.test/v.mp4");
+
+    // The download: only https, and a server that cannot be reached fails the job.
+    let dir = tempfile::tempdir().unwrap();
+    let out = s(&dir.path().join("v.mp4"));
+    let video = |height: i32| ExportRequest {
+        asset_id: "u12".into(),
+        mut_: "u".into(),
+        mv_max_height: height,
+        capabilities: ExportCapabilities {
+            video: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for (url, height, why) in [
+        ("http://plain.test/v.mp4", 0, "no file to download"),
+        ("https://127.0.0.1:1/v.mp4", 600, "the video file"),
+        ("https://127.0.0.1:1/v.mp4", 240, "the video file"),
+    ] {
+        *api.0.lock().unwrap() = Ok(record(url));
+        insert_job(&m, "j", "u12", Phase::Downloading);
+        assert_eq!(
+            m.download_to_temp(&bg(), &video(height), "j", "us", "en", &out, 9000),
+            None
+        );
+        let job = m.get("j").unwrap();
+        assert!(
+            job.phase == Phase::Failed && job.error.contains(why),
+            "{url}: {}",
+            job.error
+        );
+    }
+    *api.0.lock().unwrap() = Err("gone".into());
+    insert_job(&m, "j", "u12", Phase::Downloading);
+    assert_eq!(m.download_to_temp(&bg(), &video(0), "j", "us", "en", &out, 0), None);
+    m.stop();
 }

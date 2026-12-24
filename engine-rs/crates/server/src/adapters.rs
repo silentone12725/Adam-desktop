@@ -202,4 +202,40 @@ mod tests {
             "tail read succeeded after the producer discarded"
         );
     }
+
+    #[test]
+    fn the_session_adapter_passes_the_managers_refusals_through() {
+        let dir = tempfile::tempdir().unwrap();
+        let dm = crate::testutil::drm_manager(dir.path());
+        let adapter = DrmAccountAdapter {
+            dm,
+            get_mut: Arc::new(|| "from-the-web".to_owned()),
+        };
+        let ctx = Context::background();
+        // Signed out, the web player's token alone is not an account.
+        assert!(adapter.music_token(&ctx).is_err());
+        // The backend behind it has none of these: its errors come through.
+        assert!(adapter.progressive_mv_url(&ctx, 1).is_err());
+        assert!(adapter.decrypt_itun_samples(&ctx, 1, &[]).is_err());
+        assert!(adapter.hls_url(&ctx, 1).is_some_and(|r| r.is_err()));
+    }
+
+    #[test]
+    fn the_fairplay_adapter_builds_sources_without_fetching_anything() {
+        let a = FairPlayAdapter::default();
+        let _ = a.passthrough_decryptor();
+        let med = Media::default();
+        let _ = (a.hls_seekable_source(&med), a.hls_mv_video_source(&med));
+        struct Dead;
+        impl CbcsDialer for Dead {
+            fn dial_cbcs(&self, _: &Context) -> Result<Box<dyn adam_core::cbcs::Conn>> {
+                anyhow::bail!("no service")
+            }
+        }
+        let dialer: Arc<dyn CbcsDialer> = Arc::new(Dead);
+        let src = a.cbcs_seekable_source("1", &dialer, &CbcsMedia::default(), 1000);
+        assert!(src.as_seekable().is_some() && src.as_resumable().is_some());
+        a.warm_cbcs_key(&dialer, "1", "skd://x"); // a refused dial is not an error
+        assert_eq!(a.first_audio_key_uri(&["skd://a".to_owned()]), "skd://a");
+    }
 }

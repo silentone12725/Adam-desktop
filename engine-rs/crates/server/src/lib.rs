@@ -10,10 +10,10 @@ pub mod direct;
 pub mod engine;
 pub mod events;
 pub mod gates;
-mod hrirs;
 pub mod guard;
 pub mod handlers;
 pub mod headguard;
+mod hrirs;
 pub mod httpdate;
 pub mod hwinfo;
 mod jsonin;
@@ -23,21 +23,25 @@ mod live_tests;
 pub mod livebuf;
 pub mod logcolor;
 pub(crate) mod mvbuf;
-mod netstream;
 pub mod mvplay;
-pub mod progressive;
+mod netstream;
 pub mod nosecretlog;
 pub mod peercred;
+#[cfg(test)]
+mod player_route_tests;
+pub mod progressive;
+#[cfg(test)]
+mod route_fake_tests;
 #[cfg(test)]
 mod route_inventory_tests;
 pub mod router;
 pub mod serve;
 pub mod servecontent;
+pub mod source;
 pub mod spatial;
 pub mod stream;
 #[cfg(test)]
 pub(crate) mod testutil;
 pub mod tls;
 pub mod wavstream;
-pub mod source;
 mod xfade;

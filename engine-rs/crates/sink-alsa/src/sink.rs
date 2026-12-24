@@ -827,4 +827,50 @@ mod tests {
         pack(AlsaFormat::S24Le, &samples, &mut out);
         assert_eq!(out, [0x56, 0x34, 0x12, 0x00, 0x00, 0x00, 0xff, 0xff]);
     }
+
+    /// The public constructors over the real libasound, played only into ALSA's "null" PCM.
+    #[test]
+    fn a_shared_sink_on_the_null_pcm_plays_and_the_constructors_choose_their_device() {
+        if LibAsound::load().is_err() {
+            eprintln!("skipped: no libasound");
+            return;
+        }
+        let named = AlsaConfig {
+            device: Some("null".into()),
+        };
+        assert_eq!(AlsaSink::system(named.clone(), false).unwrap().device(), "null");
+        assert!(!AlsaSink::system(named.clone(), true).unwrap().device().is_empty());
+        let shared = std::env::var("ADAM_ALSA_SHARED_DEVICE").unwrap_or_else(|_| "default".into());
+        assert!(!AlsaSink::system_shared().unwrap().device().is_empty());
+        let lossy = AlsaSink::system_lossy(named.clone(), false).unwrap();
+        assert!(lossy.device() == "null" || lossy.device() == shared);
+        if std::env::var_os("ADAM_ALSA_DEVICE").is_none() {
+            let unnamed = AlsaSink::system_lossy(AlsaConfig { device: None }, false).unwrap();
+            assert_eq!(unnamed.device(), shared, "no chosen card: the shared output");
+        }
+        let both = AlsaSink::system(named, false).unwrap().or_shared().unwrap();
+        assert_eq!(both.device(), "null");
+        let _ = (default_device(), playback_cards());
+
+        let mut s = AlsaSink::shared_on("null".into()).unwrap();
+        let want = StreamFormat {
+            rate: 48_000,
+            channels: 2,
+            bits: 16,
+            container: adam_sink::Container::I16,
+        };
+        let Ok(_) = s.open(want) else {
+            eprintln!("skipped: this ALSA has no null device");
+            return;
+        };
+        assert!(s.write(&[0; 960]).unwrap() > 0);
+        s.pause();
+        s.resume();
+        let _ = s.delay_frames();
+        s.flush();
+        s.drain();
+        s.restore_pipewire();
+        s.close();
+        assert!(s.write(&[0; 4]).is_err());
+    }
 }

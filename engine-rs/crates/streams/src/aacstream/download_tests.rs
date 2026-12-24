@@ -16,6 +16,7 @@ use anyhow::{Result, anyhow};
 
 use super::cache::*;
 use super::download::*;
+use super::license::stable_cache_key;
 use super::mvdec::*;
 use super::tests::serial;
 
@@ -375,6 +376,8 @@ fn the_decrypted_mv_cache_counts_and_clears() {
     set_mv_dec_dir(dir.clone());
     let p = mv_dec_dir_path();
     assert_eq!(p, dir);
+    // The folder is only made on first use; another test may have been first.
+    std::fs::create_dir_all(&p).unwrap();
     std::fs::write(p.join("track.enc"), b"12345").unwrap();
     set_mv_dec_total(5);
     assert_eq!(mv_dec_total_bytes(), 5);
@@ -382,4 +385,124 @@ fn the_decrypted_mv_cache_counts_and_clears() {
     assert_eq!(mv_dec_total_bytes(), 0);
     assert!(!p.join("track.enc").exists(), "the file must be gone");
     assert!(p.is_dir(), "the directory must be recreated for later writers");
+}
+
+/// How a request for a flaky path goes wrong before it goes right.
+#[derive(Clone, Copy)]
+enum Fault {
+    Refused,
+    Status,
+    Body,
+}
+
+struct Broken;
+impl std::io::Read for Broken {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("connection reset"))
+    }
+}
+
+fn fault(f: Fault) -> Result<HttpResponse> {
+    match f {
+        Fault::Refused => Err(anyhow!("refused")),
+        Fault::Status => Ok(HttpResponse {
+            status: 503,
+            body: Box::new(Cursor::new(Vec::new())),
+        }),
+        Fault::Body => Ok(HttpResponse {
+            status: 200,
+            body: Box::new(Broken),
+        }),
+    }
+}
+
+/// Fails the first request for each path, then answers with its bytes.
+fn flaky(f: Fault) -> Env {
+    let seen = Mutex::new(std::collections::HashSet::new());
+    Env::new(move |_, url, _| {
+        if seen.lock().unwrap().insert(url.to_owned()) {
+            fault(f)
+        } else {
+            ok(path(url).to_owned())
+        }
+    })
+}
+
+#[test]
+fn a_segment_that_fails_once_is_fetched_again() {
+    let bg = Context::background();
+    for f in [Fault::Refused, Fault::Status, Fault::Body] {
+        let _e = flaky(f);
+        assert_eq!(fetch_segment(&bg, "http://fake/a").unwrap(), b"/a", "cached segment");
+        assert_eq!(fetch_mv_segment(&bg, "http://fake/b").unwrap(), b"/b", "video segment");
+    }
+    for f in [Fault::Refused, Fault::Status] {
+        let _e = flaky(f);
+        let mut out = Vec::new();
+        download_mv_segments_streaming(&bg, &urls(3), &mut out, 2).unwrap();
+        assert_eq!(out, b"/0/1/2");
+    }
+}
+
+#[test]
+fn a_segment_that_keeps_failing_is_an_error_everywhere() {
+    let bg = Context::background();
+    for f in [Fault::Refused, Fault::Status, Fault::Body] {
+        let _e = Env::new(move |_, url, _| if path(url) == "/0" { ok("init") } else { fault(f) });
+        assert!(fetch_segment(&bg, "http://fake/x").is_err());
+        assert!(fetch_mv_segment(&bg, "http://fake/y").is_err());
+        let mut out = Vec::new();
+        let e = download_mv_segments_streaming(&bg, &urls(3), &mut out, 2).unwrap_err();
+        assert!(e.to_string().contains("segment 1"), "{e}");
+        assert_eq!(out, b"init", "nothing after the segment that failed");
+        assert!(download_segments_parallel(&bg, &urls(3)[1..], &mut Vec::new(), 2).is_err());
+    }
+}
+
+#[test]
+fn a_video_segment_cut_off_by_the_player_is_finished_in_the_background() {
+    let _e = Env::new(|_, url, _| ok(path(url).to_owned()));
+    let bg = Context::background();
+    let e = stream_mv_segment_direct(&bg, "http://fake/cut", &mut FailWriter).unwrap_err();
+    assert!(e.to_string().contains("disk full"), "{e}");
+    let (ctx, cancel) = bg.with_cancel();
+    cancel.cancel();
+    assert!(fetch_mv_segment(&ctx, "http://fake/later").is_err());
+    for key in ["http://fake/cut", "http://fake/later"] {
+        wait_for(|| {
+            !bg_download_running(&stable_cache_key(key)) && get_cached_mv_segment(&stable_cache_key(key)).is_some()
+        });
+    }
+    // What was fetched is then served from the cache, to the stream as well.
+    let mut out = Vec::new();
+    stream_mv_segment_direct(&bg, "http://fake/later", &mut out).unwrap();
+    assert_eq!(out, b"/later");
+}
+
+#[test]
+fn a_background_download_that_fails_leaves_nothing() {
+    let _e = Env::new(|_, url, _| match path(url) {
+        "/refused" => fault(Fault::Refused),
+        "/status" => fault(Fault::Status),
+        _ => fault(Fault::Body),
+    });
+    for p in [
+        "refused",
+        "status",
+        "body",
+        "a-segment-name-long-enough-to-be-shortened-in-the-log",
+    ] {
+        let url = format!("http://fake/{p}");
+        let key = stable_cache_key(&url);
+        kick_mv_segment_background(&key, &url, "");
+        wait_for(|| !bg_download_running(&key));
+        assert!(get_cached_mv_segment(&key).is_none());
+    }
+}
+
+#[test]
+fn a_log_key_keeps_only_its_tail_even_through_a_multi_byte_character() {
+    assert_eq!(short_key("short"), "short");
+    assert_eq!(short_key("0123456789012345678901234"), "...56789012345678901234");
+    assert!(short_key(&format!("a{}é{}", "x".repeat(20), "y".repeat(19))).starts_with("..."));
 }

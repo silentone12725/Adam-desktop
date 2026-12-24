@@ -87,10 +87,7 @@ fn send(events: Vec<Value>) {
         let Some((dev, user)) = crate::load::tokens() else { return };
         let body = body(events).to_string();
         let mut c = std::process::Command::new("curl");
-        c.args(["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST", "-H"])
-            .arg(format!("Authorization: Bearer {dev}"))
-            .arg("-H")
-            .arg(format!("media-user-token: {user}"))
+        c.args(["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"])
             .args([
                 "-H",
                 "Origin: https://music.apple.com",
@@ -100,7 +97,11 @@ fn send(events: Vec<Value>) {
                 &body,
                 URL,
             ]);
-        match c.output() {
+        let secrets = [
+            ("header", format!("Authorization: Bearer {dev}")),
+            ("header", format!("media-user-token: {user}")),
+        ];
+        match crate::load::curl_private(&mut c, &secrets) {
             Ok(o) => {
                 let code = String::from_utf8_lossy(&o.stdout);
                 if !code.starts_with('2') {

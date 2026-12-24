@@ -799,7 +799,8 @@ char *get_music_user_token(char *guid, char *authToken, struct shared_ptr reqCtx
     void *http_message_obj = resp->obj;
     void* data_ptr = *(void**)((char*)http_message_obj + 48);
     char *respBody = data_ptr ? _ZNK13mediaplatform4Data5bytesEv(data_ptr) : NULL;
-    cJSON *json = cJSON_Parse(respBody);
+    /* Data::bytes() is not null-terminated: parse no further than its length. */
+    cJSON *json = respBody ? cJSON_ParseWithLength(respBody, _ZNK13mediaplatform4Data6lengthEv(data_ptr)) : NULL;
     cJSON *token_obj = cJSON_GetObjectItemCaseSensitive(json, "music_token");
     char *token = cJSON_GetStringValue(token_obj);
     if (token == NULL) {
@@ -808,9 +809,11 @@ char *get_music_user_token(char *guid, char *authToken, struct shared_ptr reqCtx
         fprintf(stderr, "[!] createMusicToken failed: %s (%s)\n",
                 err_desc ? err_desc : "unknown error",
                 err_code ? err_code : "?");
+        cJSON_Delete(json);
         return NULL;
     }
     char *result = strdup(token);
+    cJSON_Delete(json);
     return result;
 }
 
@@ -852,14 +855,16 @@ char* get_dev_token(struct shared_ptr reqCtx) {
         fprintf(stderr, "[!] devToken error: empty response\n");
         return NULL;
     }
-    cJSON *json = cJSON_Parse(respBody);
+    cJSON *json = cJSON_ParseWithLength(respBody, _ZNK13mediaplatform4Data6lengthEv(data_ptr));
     cJSON *token_obj = cJSON_GetObjectItemCaseSensitive(json, "token");
     char *token = cJSON_GetStringValue(token_obj);
     if (token == NULL) {
         fprintf(stderr, "[!] devToken error: token field missing in response\n");
+        cJSON_Delete(json);
         return NULL;
     }
     char *result = strdup(token);
+    cJSON_Delete(json);
     return result;
 }
 

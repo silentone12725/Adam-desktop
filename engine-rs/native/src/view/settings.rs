@@ -1677,4 +1677,43 @@ mod live_tests {
         });
         assert!(crate::social::lastfm_user().is_none() && crate::social::lb_user().is_none());
     }
+
+    #[gpui::test]
+    fn the_other_switches_and_buttons_do_what_they_say(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = engine();
+        let (app, cx) = open(cx);
+        for id in ["discord", "resume", "arttheme", "libsync"] {
+            let read = || (crate::prefs::get_bool(id, false), crate::prefs::get_bool(id, true));
+            app.update_in(cx, |a, _, cx| {
+                a.signed_in = false;
+                a.now = Some(crate::view::render_tests::playing_now(1));
+                a.flip_setting(leak(id), cx);
+            });
+            let first = read();
+            app.update_in(cx, |a, _, cx| a.flip_setting(leak(id), cx));
+            assert_ne!(first, read(), "{id}");
+            crate::prefs::remove(id);
+        }
+        crate::prefs::set("custom_css", "body{}".into());
+        app.update_in(cx, |a, _, cx| {
+            a.settings_action("Remove custom CSS", cx);
+            a.settings_action("Clear history", cx);
+            a.settings_action("Clear videos", cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(crate::prefs::get_str("custom_css"), None);
+        assert!(fake::SEEN.lock().unwrap().iter().any(|(m, p, _)| m == "DELETE" && p.contains("/cache/mv")));
+        for (from, up, to) in [(7, true, true), (7, false, true), (0, false, false)] {
+            fake::SEEN.lock().unwrap().clear();
+            app.update_in(cx, |a, _, cx| {
+                a.mv_cache = Some(crate::engine::MvCache { ttl_days: from, ..Default::default() });
+                a.step_mv_ttl(up, cx);
+            });
+            cx.run_until_parked();
+            let sent = fake::SEEN.lock().unwrap();
+            let days = sent.iter().find(|r| r.0 == "PUT").and_then(|r| r.2.as_ref()?.get("ttlDays")?.as_i64());
+            assert_eq!(days.is_some_and(|d| d != from), to, "{from} {up}: {days:?}");
+        }
+    }
 }

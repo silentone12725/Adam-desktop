@@ -263,4 +263,42 @@ mod tests {
         };
         assert!(e < 0, "{e}");
     }
+
+    /// ALSA's "null" PCM is a plugin that swallows what it is given: no card is opened and nothing is heard.
+    #[test]
+    fn every_call_on_an_open_pcm_goes_through_libasound() {
+        let Ok(lib) = LibAsound::load() else { return };
+        let mut o = AlsaOpener::new(lib);
+        let mut req = HwRequest {
+            rate: 48_000,
+            channels: 2,
+            format: AlsaFormat::S32Le,
+            buffer_us: 100_000,
+            period_us: 25_000,
+            resample: false,
+        };
+        let Ok((mut pcm, got)) = o.open("null", &req) else {
+            eprintln!("skipped: this ALSA has no null device");
+            return;
+        };
+        assert_eq!((got.rate, got.channels, got.format), (48_000, 2, AlsaFormat::S32Le));
+        assert!(got.buffer_frames >= got.period_frames && got.period_frames > 0);
+        pcm.prepare().unwrap();
+        assert_eq!(pcm.writei(&[0; 80], 10), Ok(10));
+        assert!(pcm.delay().unwrap_or(0) >= 0);
+        let _ = pcm.pause(true); // the plugin may not offer pause
+        let _ = pcm.pause(false);
+        pcm.drop_queued().unwrap();
+        pcm.prepare().unwrap();
+        pcm.drain().unwrap();
+        // An underrun is recoverable; a bad argument is handed back.
+        pcm.recover(-32).unwrap();
+        assert!(pcm.recover(-22).is_err());
+        req.channels = 0;
+        assert!(
+            o.open("null", &req).is_err_and(|e| e < 0),
+            "setup fails and the device is closed again"
+        );
+        assert!(o.open("a\0b", &req).is_err());
+    }
 }

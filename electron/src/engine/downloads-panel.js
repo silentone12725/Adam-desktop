@@ -2,7 +2,7 @@
 // `initAMLDownloads` IIFE — this module's own top-level scope replaces that IIFE, so it
 // still runs its setup exactly once, the moment the bundle loads. No session/playback state:
 // everything here only talks to the engine's /api/v1/export job list.
-import { ENGINE } from '../engine-playback.js';
+import { ENGINE } from '../playback/boot.js';
 
 // Inject download panel CSS once
 if (!document.getElementById('adam-dl-kf')) {
@@ -163,6 +163,7 @@ function renderJobs(jobs) {
     if (!jobs?.length) {
         list.innerHTML = '';
         const empty = document.createElement('div');
+        empty.setAttribute('data-dl-empty', '');
         empty.style.cssText = 'padding:44px 20px;text-align:center;color:rgb(var(--adam-ink,255 255 255) / 0.28);font-size:12.5px;letter-spacing:-0.1px;';
         empty.textContent = 'No downloads yet';
         list.appendChild(empty);
@@ -170,6 +171,8 @@ function renderJobs(jobs) {
         if (clearEl) clearEl.style.display = 'none';
         return;
     }
+
+    list.querySelector('[data-dl-empty]')?.remove();
 
     // Update count badge
     const active = jobs.filter(j => j.phase !== 'done' && j.phase !== 'failed' && j.phase !== 'cancelled').length;

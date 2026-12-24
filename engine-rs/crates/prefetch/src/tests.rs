@@ -950,3 +950,51 @@ fn the_payload_decodes_and_the_events_encode_as_in_go() {
         r#"{"kind":"prefetch.cancelled","jobId":"j1","generation":7}"#
     );
 }
+
+/// Refuses every open with the given words.
+struct Refusing(&'static str);
+
+impl Provider for Refusing {
+    fn open(&self, _: &Context, _: &MediaOpen) -> Result<MediaSession> {
+        Err(anyhow::anyhow!("{}", self.0))
+    }
+}
+
+#[test]
+fn a_track_that_cannot_be_opened_counts_as_failed() {
+    // A permanent refusal is not retried; a passing one is, after a second.
+    for (why, retries) in [("401 unauthorized", false), ("connection reset", true)] {
+        let pm = Arc::new(Manager::without_reaper(Arc::new(Refusing(why))));
+        let s = Scheduler::new(pm, creds(), || "m".to_owned(), None, 1);
+        let id = s.submit(&payload("queue-change", 0, 2));
+        if retries {
+            wait_until("a retry", || s.total_retries.load(Ordering::SeqCst) > 0);
+            s.stop();
+        } else {
+            wait_until("the failure", || s.total_failed.load(Ordering::SeqCst) >= 1);
+            assert_eq!(s.total_retries.load(Ordering::SeqCst), 0);
+        }
+        assert!(!id.is_empty());
+        assert_eq!(s.prewarm_count(), 0);
+    }
+}
+
+#[test]
+fn a_stale_or_mismatched_session_is_warmed_again_and_clearing_releases_them() {
+    let (s, pm) = ok_scheduler();
+    let take = |lossless: bool, expires: i64| {
+        let mut entry = entry_at("old", expires, false, false);
+        entry.req.asset_id = "a".into();
+        s.write().pre_warmed.insert("a".into(), entry);
+        assert_eq!(s.take_pre_warmed("a", lossless, false), None);
+        wait_until("the re-warm", || s.prewarm_count() == 1);
+    };
+    take(false, -5);
+    take(true, 500);
+    let warmed = s.write().pre_warmed.get("a").cloned().expect("warmed");
+    assert!(warmed.lossless, "at the quality just asked for");
+    s.clear_pre_warmed();
+    assert_eq!(s.prewarm_count(), 0);
+    assert!(!pm.is_streaming());
+    s.stop();
+}

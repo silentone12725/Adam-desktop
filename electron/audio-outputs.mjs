@@ -59,20 +59,18 @@ export function watchOutput(onChange, platform = process.platform) {
     };
     const schedule = () => { clearTimeout(timer); timer = setTimeout(check, 300); };
     check();
-    try {
-        child = spawn('pactl', ['subscribe'], { stdio: ['ignore', 'pipe', 'ignore'] });
-        child.stdout.on('data', d => { if (/on (server|sink)/.test(String(d))) schedule(); });
-        child.on('error', () => {});
-        child.on('exit', () => { child = null; if (!stopped) setTimeout(() => !stopped && watchRestart(), 5000); });
-    } catch { /* no pactl: the periodic check below still catches changes */ }
-    const watchRestart = () => {
+    let restart = null;
+    const subscribe = () => {
         try {
             child = spawn('pactl', ['subscribe'], { stdio: ['ignore', 'pipe', 'ignore'] });
             child.stdout.on('data', d => { if (/on (server|sink)/.test(String(d))) schedule(); });
             child.on('error', () => {});
-        } catch { /* ignore */ }
+            // It ends when the sound server restarts: subscribe again, every time.
+            child.on('exit', () => { child = null; if (!stopped) restart = setTimeout(subscribe, 5000); });
+        } catch { /* no pactl: the output stays as first read */ }
     };
-    return () => { stopped = true; clearTimeout(timer); try { child?.kill(); } catch { /* ignore */ } };
+    subscribe();
+    return () => { stopped = true; clearTimeout(timer); clearTimeout(restart); try { child?.kill(); } catch { /* ignore */ } };
 }
 
 // One long-lived PowerShell that prints the default (eConsole) output whenever it changes.

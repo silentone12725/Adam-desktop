@@ -460,4 +460,143 @@ mod tests {
         assert!((at(&high, 20_000.) + 6.).abs() < 0.3 && at(&high, 50.).abs() < 0.1);
         assert_eq!(response_db(&EqState { preamp: -5., bands: vec![] }, &[100.]), [0.]);
     }
+
+    use super::super::render_tests::open;
+    use crate::engine::fake;
+    use gpui::{TestAppContext, px, size};
+
+    fn answers(method: &str, path: &str) -> Option<(u16, String)> {
+        let p = path.split('?').next().unwrap_or(path);
+        Some(match (method, p) {
+            ("GET", "/api/v1/eq") => (200, r#"{"preamp":-3.0,"bands":[{"type":"PK","freq":1000,"gain":4,"q":1,"enabled":true},{"type":"LSC","freq":100,"gain":2,"q":0.7,"enabled":false}]}"#.into()),
+            ("GET", "/api/v1/eq/targets") => (200, r#"{"targets":["Harman",{"name":"Diffuse"},{"label":"Flat"},7]}"#.into()),
+            ("GET", "/api/v1/eq/models") if path.contains("q=zz") => (200, r#"{"models":[]}"#.into()),
+            ("GET", "/api/v1/eq/models") => (200, r#"{"models":[{"name":"HD 650","source":"oratory","rig":"","form":"over-ear"}]}"#.into()),
+            ("GET", "/api/v1/eq/export") => (200, "Preamp: -3 dB\n".into()),
+            ("POST", "/api/v1/eq/apply") => (502, "autoeq is away".into()),
+            _ => (200, "{}".into()),
+        })
+    }
+
+    fn seen(method: &str, path: &str) -> usize {
+        fake::SEEN.lock().unwrap().iter().filter(|r| r.0 == method && r.1.starts_with(path)).count()
+    }
+
+    fn settle(cx: &mut gpui::VisualTestContext) {
+        for _ in 0..6 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn the_equalizer_is_read_searched_and_changed(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        for k in ["eq", "eq_model", "eq_setup", "showEqButton"] {
+            crate::prefs::remove(k);
+        }
+        let _e = fake::install(|m, p, _| answers(m, p));
+        let (app, cx) = open(cx);
+        cx.simulate_resize(size(px(1300.), px(2000.)));
+        app.update_in(cx, |a, w, cx| {
+            a.settings = super::super::settings::TABS.iter().position(|t| t.0 == "Audio");
+            a.refresh_eq(cx);
+            w.focus(&a.focus, cx);
+        });
+        settle(cx);
+        app.read_with(cx, |a, _| {
+            assert_eq!(a.eq.targets, ["Harman", "Diffuse", "Flat"]);
+            assert_eq!(super::summary(a.eq.state.as_ref().unwrap()), "1 bands, preamp -3.0 dB");
+        });
+        assert!(crate::prefs::get_bool("eq_setup", false));
+        // Turning it on with bands set up says nothing; without any it asks for headphones.
+        app.update(cx, |a, cx| a.set_eq_on(true, cx));
+        app.read_with(cx, |a, _| assert!(a.eq.note.is_empty()));
+        assert!(crate::prefs::get_bool("eq", false));
+        app.update(cx, |a, cx| {
+            a.eq.state = Some(EqState::default());
+            a.set_eq_on(true, cx);
+        });
+        app.read_with(cx, |a, _| assert!(a.eq.bad && a.eq.note.contains("headphones")));
+        // Typing searches after a pause; one letter is not a search.
+        app.update(cx, |a, cx| {
+            a.eq.typing = true;
+            cx.notify();
+        });
+        for k in ["h", "d", "x", "backspace", "enter"] {
+            cx.simulate_keystrokes(k);
+        }
+        settle(cx);
+        app.read_with(cx, |a, _| {
+            assert_eq!(a.eq.query, "hd");
+            assert_eq!(a.eq.found, [("HD 650".to_owned(), "oratory".to_owned(), String::new(), "over-ear".to_owned())]);
+        });
+        assert_eq!(seen("GET", "/api/v1/eq/models"), 1, "one search for the burst of keys");
+        // Choosing a headphone applies it; the engine's refusal is shown.
+        app.update(cx, |a, cx| a.eq_choose(5, cx));
+        app.update(cx, |a, cx| a.eq_choose(0, cx));
+        settle(cx);
+        assert_eq!(seen("POST", "/api/v1/eq/apply"), 1);
+        assert_eq!(crate::prefs::get_str("eq_model").as_deref(), Some("HD 650"));
+        app.read_with(cx, |a, _| assert!(a.eq.bad && a.eq.note.contains("autoeq is away"), "{}", a.eq.note));
+        app.update(cx, |a, cx| a.eq_reset(cx));
+        settle(cx);
+        assert_eq!(seen("DELETE", "/api/v1/eq"), 1);
+        assert_eq!(crate::prefs::get_str("eq_model"), None);
+        assert!(!crate::prefs::get_bool("eq", true));
+        app.read_with(cx, |a, _| assert_eq!(a.eq.note, "Equalizer turned off"));
+        // A name nobody has.
+        app.update(cx, |a, _| a.eq.query = "z".into());
+        cx.simulate_keystrokes("z");
+        settle(cx);
+        app.read_with(cx, |a, _| assert_eq!(a.eq.note, "No headphones found"));
+        cx.simulate_keystrokes("backspace");
+        settle(cx);
+        app.read_with(cx, |a, _| assert!(a.eq.found.is_empty() && a.eq.note.is_empty()));
+        cx.simulate_keystrokes("escape");
+        app.read_with(cx, |a, _| assert!(!a.eq.typing));
+    }
+
+    #[gpui::test]
+    fn the_equalizer_file_is_imported_and_exported(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = fake::install(|m, p, _| answers(m, p));
+        let dir = tempfile_dir("eq");
+        let (app, cx) = open(cx);
+        let input = dir.join("in.txt");
+        std::fs::write(&input, "Preamp: -1 dB\n").unwrap();
+        app.update(cx, |a, cx| a.eq_import(cx));
+        cx.run_until_parked();
+        cx.simulate_path_prompt_response(|_| Some(vec![input.clone()]));
+        settle(cx);
+        assert_eq!(seen("POST", "/api/v1/eq/import"), 1);
+        app.read_with(cx, |a, _| assert_eq!(a.eq.note, "Imported"));
+        app.update(cx, |a, cx| a.eq_import(cx));
+        cx.run_until_parked();
+        cx.simulate_path_prompt_response(|_| Some(vec![dir.join("absent.txt")]));
+        settle(cx);
+        app.read_with(cx, |a, _| assert!(a.eq.bad));
+        let out = dir.join("out.txt");
+        app.update(cx, |a, cx| a.eq_export(cx));
+        cx.run_until_parked();
+        let to = out.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        settle(cx);
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "Preamp: -3 dB\n");
+        app.read_with(cx, |a, _| assert_eq!(a.eq.note, "Saved"));
+        // A folder cannot be written over.
+        app.update(cx, |a, cx| a.eq_export(cx));
+        cx.run_until_parked();
+        let to = dir.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        settle(cx);
+        app.read_with(cx, |a, _| assert!(a.eq.bad));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn tempfile_dir(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("adam-ui-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
 }

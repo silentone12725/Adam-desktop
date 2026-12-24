@@ -981,4 +981,32 @@ mod tests {
         crate::prefs::set(VERSION_KEY, Value::String("1".into()));
         assert!(!enabled());
     }
+
+    #[test]
+    fn the_speed_probe_is_kept_for_a_week_and_a_failed_one_keeps_the_old_range() {
+        struct Probe(Result<(u64, f64), String>);
+        impl Transport for Probe {
+            fn get(&self, _: &str) -> Result<(u16, String), String> {
+                Err("unused".into())
+            }
+            fn post(&self, _: &str, _: &str) -> Result<(u16, String), String> {
+                Err("unused".into())
+            }
+            fn probe(&self, _: &str) -> Result<(u64, f64), String> {
+                self.0.clone()
+            }
+        }
+        let _g = crate::prefs::test_lock();
+        crate::prefs::remove(PROBE_KEY);
+        crate::prefs::remove(BUCKET_KEY);
+        assert_eq!(speed_bucket(&Probe(Err("offline".into())), "http://x"), None);
+        assert_eq!(speed_bucket(&Probe(Ok((1, 1.0))), "http://x"), None, "too little arrived");
+        let first = speed_bucket(&Probe(Ok((PROBE_BYTES, 0.1))), "http://x").expect("a range");
+        // Within the week the probe is not asked again.
+        assert_eq!(speed_bucket(&Probe(Ok((PROBE_BYTES, 100.0))), "http://x"), Some(first.clone()));
+        crate::prefs::set(PROBE_KEY, Value::String((now_secs() - PROBE_INTERVAL_SECS - 1).to_string()));
+        assert_eq!(speed_bucket(&Probe(Err("offline".into())), "http://x"), Some(first));
+        crate::prefs::remove(PROBE_KEY);
+        crate::prefs::remove(BUCKET_KEY);
+    }
 }

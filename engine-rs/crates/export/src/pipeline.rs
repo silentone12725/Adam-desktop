@@ -1095,7 +1095,14 @@ impl Manager {
             .flatten()
             .map(|(bytes, _)| bytes);
         let lyrics = if opts.embed_lyrics { lyrics } else { "" };
-        match alac_to_flac(ctx, Path::new(tmp_path), Path::new(&flac_tmp), meta, lyrics, art.as_deref()) {
+        match alac_to_flac(
+            ctx,
+            Path::new(tmp_path),
+            Path::new(&flac_tmp),
+            meta,
+            lyrics,
+            art.as_deref(),
+        ) {
             Ok(()) => {
                 if !opts.keep_original {
                     let _ = fs::remove_file(tmp_path);

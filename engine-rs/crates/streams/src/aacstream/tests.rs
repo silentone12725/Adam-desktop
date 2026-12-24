@@ -944,3 +944,78 @@ fn a_panic_during_a_request_is_an_error_not_an_empty_key() {
     let e = acquire_key(&Context::background(), &req(&kid(0x55), "skd://p"), false).unwrap_err();
     assert!(e.to_string().contains("acquireKey: panic: boom"), "{e}");
 }
+
+#[test]
+fn a_licence_answer_of_the_wrong_shape_is_refused_and_says_so() {
+    use super::license::{after_request, license_request_body, parse_playback_license};
+    use crate::wvkey::LicenseResponse;
+    assert!(parse_playback_license(b"null").unwrap().license.is_empty());
+    for (body, says) in [
+        (&b"[1]"[..], "array into Go value"),
+        (b"true", "bool into Go value"),
+        (
+            br#"{"license":7}"#,
+            "number into Go struct field PlaybackLicense.license",
+        ),
+        (br#"{"license":{}}"#, "object into"),
+        (
+            br#"{"errorCode":"x"}"#,
+            "string into Go struct field PlaybackLicense.errorCode",
+        ),
+        (br#"{"status":1.5}"#, "of type int"),
+        (b"{", "EOF"),
+    ] {
+        let e = parse_playback_license(body).unwrap_err().to_string();
+        assert!(e.contains(says), "{e}");
+    }
+    let answer = |body: String| {
+        after_request(&LicenseResponse {
+            status: 200,
+            body: body.into_bytes(),
+        })
+    };
+    let long = format!(r#"{{"status":-1,"note":"{}"}}"#, "é".repeat(400));
+    assert!(answer(long).unwrap_err().to_string().contains("status: -1"));
+    assert!(
+        answer(r#"{"license":"!!"}"#.into())
+            .unwrap_err()
+            .to_string()
+            .contains("decode license")
+    );
+    assert!(
+        answer("nope".into())
+            .unwrap_err()
+            .to_string()
+            .contains("parse response JSON")
+    );
+    // Go's escaping of the characters that could end a script block.
+    let p = super::license::LicenseParams {
+        pssh: "<a&b>\u{2028}\u{2029}".into(),
+        adam_id: "1".into(),
+        uri_prefix: "data:".into(),
+    };
+    let text = String::from_utf8(license_request_body(b"c", &p)).unwrap();
+    assert!(text.contains("\\u003ca\\u0026b\\u003e\\u2028\\u2029"), "{text}");
+}
+
+#[test]
+fn old_video_cache_files_expire_and_recent_ones_stay() {
+    let _g = serial();
+    let dir = tempfile::tempdir().unwrap();
+    mv_segment_cache().set_dir(dir.path().to_path_buf());
+    let (old, new) = (dir.path().join("aa/old"), dir.path().join("aa/new"));
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, b"1").unwrap();
+    std::fs::write(&new, b"2").unwrap();
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86_400);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .unwrap()
+        .set_modified(past)
+        .unwrap();
+    expire_mv_cache(0);
+    assert!(old.exists());
+    expire_mv_cache(1);
+    assert!(!old.exists() && new.exists());
+}

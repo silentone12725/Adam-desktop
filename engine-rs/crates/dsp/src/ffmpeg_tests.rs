@@ -503,3 +503,70 @@ fn a_well_formed_sofa_blob_parses() {
     let (d, sr) = parse_sofa_blob(&blob).unwrap();
     assert!(sr == 48000 && d.ir_left.len() == m && d.ir_right[0].len() == n && d.positions.len() == m);
 }
+
+struct Refusing;
+
+impl Write for Refusing {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("the listener left"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn failures_on_either_side_of_ffmpeg_are_named() {
+    let mut w = world();
+    w.fake_ffmpeg(0, "");
+    let src = BinauralSource::with_env(bytes(b"x"), true, w.env.clone());
+    let err = src.stream(&bg(), &mut Refusing).unwrap_err().to_string();
+    assert!(err.contains("the listener left"), "{err}");
+    let broken = Arc::new(Bytes {
+        data: Vec::new(),
+        err: Some("the download died"),
+    });
+    let err = BinauralSource::with_env(broken, true, w.env.clone())
+        .stream(&bg(), &mut Vec::new())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("inner source: the download died"), "{err}");
+}
+
+/// Real ffmpeg, over a tenth of a second of silence.
+#[test]
+fn the_bed_is_decoded_to_float_wav_and_stereo_is_encoded_to_mp4() {
+    if !Env::system().has_ffmpeg() {
+        eprintln!("skipped: no ffmpeg");
+        return;
+    }
+    let mut wav =
+        b"RIFF\x24\x4b\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x80\xbb\0\0\0\xee\x02\0\x04\0\x10\0data\0\x4b\0\0".to_vec();
+    wav.resize(44 + 19_200, 0);
+    let mut out = Vec::new();
+    BedSource::new(bytes(&wav)).stream(&bg(), &mut out).expect("the bed");
+    assert_eq!(&out[..4], b"RIFF");
+    let mut out = Vec::new();
+    BinauralSource::new_stereo(bytes(&wav))
+        .stream(&bg(), &mut out)
+        .expect("stereo");
+    assert_eq!(&out[4..8], b"ftyp");
+    assert!(
+        BinauralSource::new(bytes(b"not audio"))
+            .stream(&bg(), &mut Vec::new())
+            .is_err()
+    );
+}
+
+#[test]
+fn an_unreadable_custom_hrtf_falls_back_to_crossfeed() {
+    let mut w = world();
+    let (args_file, _) = w.fake_ffmpeg(0, "");
+    let wav = w.config.join("hrtf.wav");
+    fs::remove_file(&wav).unwrap();
+    fs::create_dir(&wav).unwrap();
+    BinauralSource::with_env(bytes(b"x"), false, w.env.clone())
+        .stream(&bg(), &mut Vec::new())
+        .unwrap();
+    assert!(lines(&args_file).iter().any(|a| a == "-af"));
+}

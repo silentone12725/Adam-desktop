@@ -68,10 +68,11 @@ pub(crate) fn run(sh: Arc<Shared>) {
         let mut failure: Option<String> = None;
         let mut finished = false;
         if !slot.started {
-            if normalise && slot.gain.is_none() {
-                if let Err(e) = measure(slot) {
-                    failure = Some(e);
-                }
+            if normalise
+                && slot.gain.is_none()
+                && let Err(e) = measure(slot)
+            {
+                failure = Some(e);
             }
             if failure.is_none() && slot.needs_seek {
                 if let Err(e) = slot.source.seek(slot.begin) {
@@ -107,7 +108,8 @@ pub(crate) fn run(sh: Arc<Shared>) {
                         let data = std::mem::take(&mut buf);
                         match next {
                             Some(nx) => {
-                                if let Err(e) = fade_block(slot, nx, &mut fade, normalise, start, data, &mut out, epoch) {
+                                if let Err(e) = fade_block(slot, nx, &mut fade, normalise, start, data, &mut out, epoch)
+                                {
                                     failure = Some(e);
                                 }
                             }
@@ -118,10 +120,10 @@ pub(crate) fn run(sh: Arc<Shared>) {
                 Ok(None) => {
                     finished = true;
                     // The end of the current track: whatever of the next one was read for the mix still has to play.
-                    if let Some(f) = fade.take() {
-                        if !f.carry.is_empty() {
-                            out.push(Item::Block { epoch, data: f.carry });
-                        }
+                    if let Some(f) = fade.take()
+                        && !f.carry.is_empty()
+                    {
+                        out.push(Item::Block { epoch, data: f.carry });
                     }
                 }
                 Err(e) => failure = Some(e.to_string()),

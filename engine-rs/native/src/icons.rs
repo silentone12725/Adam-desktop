@@ -250,4 +250,17 @@ mod tests {
             let _ = Assets.load(&format!("icons/{n}.svg")).unwrap();
         }
     }
+
+    #[test]
+    fn every_named_icon_has_a_drawing_and_an_unknown_name_none() {
+        let names = "search home new recent albums foryou grid star playlist left right chev shuffle prev next play repeat lyrics queue close volume download settings mini flame sparkle folder panel dots airplay chevdown sort filter list open trash addpl nextq lastq thumbdown link favourite pause check plus rows xmark fs-enter fs-exit back10 fwd10 spinner-ring spinner-arc eye eye-slash logo";
+        let mut seen = std::collections::HashSet::new();
+        for n in names.split(' ') {
+            let svg = source(n).unwrap_or_else(|| panic!("no icon {n}"));
+            assert!(svg.starts_with("<svg") && svg.ends_with("</svg>"), "{n}");
+            seen.insert(svg);
+        }
+        assert!(seen.len() > 40, "names draw different pictures");
+        assert_eq!(source("no-such-icon"), None);
+    }
 }

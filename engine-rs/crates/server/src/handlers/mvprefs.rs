@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, Once};
 
 use adam_streams::aacstream::cache::{
-    DEFAULT_MV_CACHE_MAX_BYTES, clear_mv_cache, mv_cache_enabled, mv_cache_max_bytes, mv_cache_total_bytes,
-    expire_mv_cache, set_mv_cache_max_bytes,
+    DEFAULT_MV_CACHE_MAX_BYTES, clear_mv_cache, expire_mv_cache, mv_cache_enabled, mv_cache_max_bytes,
+    mv_cache_total_bytes, set_mv_cache_max_bytes,
 };
 use serde::{Deserialize, Serialize};
 

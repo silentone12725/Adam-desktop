@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { playbackSource } from '../helpers/playback-source.mjs';
 
-const read = f => readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8');
+// 'engine-playback.js' stands for the whole page playback code (the entry and src/playback/).
+const read = f => (f === 'engine-playback.js' ? playbackSource() : readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8'));
 
 test('Settings focus rings are neutral, not the accent', () => {
     for (const f of ['engine-playback.js', 'engine/telemetry-ui.js']) {

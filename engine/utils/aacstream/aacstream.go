@@ -542,7 +542,7 @@ func DownloadMVSegmentsStreaming(ctx context.Context, urls []string, w io.Writer
 	log.Printf("[dl] DownloadMVSegmentsStreaming nURLs=%d prefetch=%d firstURL=%s",
 		len(urls), prefetch, func() string {
 			if len(urls) > 0 {
-				return urls[0]
+				return safehttp.RedactURL(urls[0])
 			}
 			return "(none)"
 		}())
@@ -849,7 +849,7 @@ func DownloadSegmentsParallel(ctx context.Context, urls []string, w io.Writer, c
 	log.Printf("[dl] DownloadSegmentsParallel nURLs=%d concurrency=%d firstURL=%s",
 		len(urls), concurrency, func() string {
 			if len(urls) > 0 {
-				return urls[0]
+				return safehttp.RedactURL(urls[0])
 			}
 			return "(none)"
 		}())

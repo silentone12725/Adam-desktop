@@ -171,7 +171,10 @@ impl Engine {
         loop {
             let st = dm.status().state;
             let done = matches!(st.fairplay, FairPlayState::Ready | FairPlayState::Failed)
-                || matches!(st.manager, ManagerState::Disabled | ManagerState::Failed | ManagerState::ShuttingDown)
+                || matches!(
+                    st.manager,
+                    ManagerState::Disabled | ManagerState::Failed | ManagerState::ShuttingDown
+                )
                 || st.process == ProcessState::Failed;
             let starting = st.fairplay == FairPlayState::Initializing
                 || st.process == ProcessState::Starting

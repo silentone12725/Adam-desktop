@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 // (fairplay, manager). Each word may only be compared with the field it belongs to.
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILES = ['src/engine/auth.js', 'src/engine/verification-code.js', 'src/engine/account-sheet.js',
-    'src/engine-playback.js', 'drm-autoauth.mjs', 'main.mjs'];
+    'src/engine-playback.js', ...readdirSync(path.join(root, 'src/playback')).map((f) => `src/playback/${f}`),
+    'drm-autoauth.mjs', 'main.mjs',
+    ...readdirSync(root).filter((f) => /^main-.*\.mjs$/.test(f))];
 
 const comparisons = (text, word) => [...text.matchAll(new RegExp(`([\\w.?\\[\\]'"]+)\\s*[!=]==?\\s*'${word}'`, 'g'))].map(m => m[1]);
 

@@ -3,8 +3,8 @@
 // Run: node --test electron/test/engine/handoff.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { playbackMode, needsVlcStop, leaveLossless } from '../../src/engine/handoff.js';
+import { playbackSource } from '../helpers/playback-source.mjs';
 
 test('playbackMode picks the path from the engine session', () => {
     assert.equal(playbackMode({ codec: 'aac', capabilities: { audio: true } }), 'aac');
@@ -74,7 +74,7 @@ test('a lossless to AAC to MV to lossless run stops libvlc exactly once', async 
 });
 
 test('handleTrackChange wiring: libvlc liveness is tracked, the stop is awaited, nothing is fire-and-forget', () => {
-    const src = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+    const src = playbackSource();
     const i = src.indexOf('async function handleTrackChange');
     const body = src.slice(i, src.indexOf('\n}\n', i));
     assert.ok(body.includes('await leaveLossless({'), 'the stop is awaited');

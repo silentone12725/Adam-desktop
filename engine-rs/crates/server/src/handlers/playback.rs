@@ -841,4 +841,29 @@ mod tests {
         assert_eq!(call("POST", "/api/v1/playback/s/touch", "").status, 404);
         assert_eq!(call("PUT", "/api/v1/playback/context", "x").status, 400);
     }
+
+    #[test]
+    fn a_resume_point_survives_its_text_form_and_damage_is_refused() {
+        let p = adam_core::pipeline::ResumePoint {
+            fragments: 3,
+            out_bytes: 100,
+            source_offset: 200,
+            init_end: 40,
+            accumulated_tfdt: 5,
+            source_len: 900,
+            fingerprint: "abc".into(),
+        };
+        let text = encode_point(&p);
+        let back = decode_point(&text).expect("decodes");
+        assert_eq!(encode_point(&back), text);
+        for bad in [
+            "",
+            "v2 1 2 3 4 5 6 f",
+            "v1 1 2 3",
+            "v1 1 2 3 4 5 x f",
+            &format!("{text} more"),
+        ] {
+            assert!(decode_point(bad).is_none(), "{bad}");
+        }
+    }
 }

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+import { playbackSource } from '../helpers/playback-source.mjs';
+const source = playbackSource();
 const body = name => { const i = source.indexOf(`    async function ${name}(`); return source.slice(i, source.indexOf('\n    }', i) + 6); };
 function setup() {
     const targets = [];

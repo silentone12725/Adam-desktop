@@ -270,15 +270,16 @@ impl AppleMusicProvider {
     pub(crate) fn open_song(&self, ctx: &Context, req: &OpenRequest) -> Result<Session> {
         // The player cannot decode E-AC-3: with nothing to render Atmos with, it plays the lossless or AAC version.
         let fallback;
-        let req = if req.atmos && req.player_renders && self.spatial.as_ref().and_then(|r| r.kind_for_player()).is_none() {
-            fallback = OpenRequest {
-                atmos: false,
-                ..req.clone()
+        let req =
+            if req.atmos && req.player_renders && self.spatial.as_ref().and_then(|r| r.kind_for_player()).is_none() {
+                fallback = OpenRequest {
+                    atmos: false,
+                    ..req.clone()
+                };
+                &fallback
+            } else {
+                req
             };
-            &fallback
-        } else {
-            req
-        };
         let token = self.resolve_token(ctx, &req.token)?;
         let key = FastStart::key(
             &req.asset_id,
@@ -420,7 +421,11 @@ impl AppleMusicProvider {
         // the AAC path then plays as any other). With neither it stays EC-3.
         let spatial = if codec == Codec::Atmos {
             self.spatial.as_ref().and_then(|r| {
-                let kind = if req.player_renders { r.kind_for_player() } else { r.kind() };
+                let kind = if req.player_renders {
+                    r.kind_for_player()
+                } else {
+                    r.kind()
+                };
                 kind.map(|k| (r.clone(), k))
             })
         } else {

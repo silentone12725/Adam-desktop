@@ -194,12 +194,203 @@ fn a_hero_without_a_link_points_at_what_it_holds() {
         "artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
         "relationships":{"contents":{"data":[{"id":"1234567890","type":"albums"}]}}});
     let card = hero_card(&el).unwrap();
-    assert_eq!(card.url.as_deref(), Some("https://music.apple.com/us/album/x/1234567890"));
+    assert_eq!(
+        card.url.as_deref(),
+        Some("https://music.apple.com/us/album/x/1234567890")
+    );
     let linked = serde_json::json!({"id":"9","attributes":{"designTag":"T","link":{"url":"https://music.apple.com/us/playlist/p/pl.1"},
         "artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
         "relationships":{"contents":{"data":[{"id":"1","type":"albums"}]}}});
-    assert_eq!(hero_card(&linked).unwrap().url.as_deref(), Some("https://music.apple.com/us/playlist/p/pl.1"));
+    assert_eq!(
+        hero_card(&linked).unwrap().url.as_deref(),
+        Some("https://music.apple.com/us/playlist/p/pl.1")
+    );
     let odd = serde_json::json!({"id":"9","attributes":{"designTag":"T","artwork":{"url":"https://x/{w}x{h}.jpg","width":100,"height":50}},
         "relationships":{"contents":{"data":[{"id":"1","type":"curators"}]}}});
     assert!(hero_card(&odd).unwrap().url.is_none());
+}
+
+fn res(kind: &str, id: &str, attrs: Value) -> Value {
+    json!({"id": id, "type": kind, "attributes": attrs})
+}
+
+#[test]
+fn an_album_page_has_its_facts_over_its_tracks() {
+    let body = json!({"data": [{
+    "id": "1", "type": "albums",
+    "attributes": {"name": "Blue", "genreNames": ["Music", "Jazz"], "releaseDate": "1959-08-17",
+        "editorialNotes": {"short": "A <i>classic</i> record"}},
+    "relationships": {"tracks": {"data": [
+        res("songs", "2", json!({"name": "One", "durationInMillis": 90_000})),
+        res("songs", "3", json!({"name": "Two", "durationInMillis": 90_000})),
+        res("songs", "4", json!({})),
+    ]}}}]});
+    let p = album_page(&body);
+    assert_eq!((p.kind.as_str(), p.title.as_str()), ("album", "Blue"));
+    assert_eq!(
+        p.sections[0].subtitle.as_deref(),
+        Some("Jazz \u{2022} 1959 \u{2022} 2 Songs, 3 Minutes")
+    );
+    assert_eq!(p.sections[0].display.as_deref(), Some("A classic record"));
+    assert_eq!(p.sections[1].items.len(), 2, "a track with no name is left out");
+    let empty = album_page(&json!({}));
+    assert!(empty.sections.is_empty());
+}
+
+#[test]
+fn a_playlist_page_says_when_it_was_updated_and_how_long_it_runs() {
+    let head = json!({"data": [res("playlists", "p", json!({"name": "Mix", "lastModifiedDate": "2024-03-09T00:00:00Z",
+        "description": {"standard": "For the road"}}))]});
+    let tracks = json!({"data": [res("songs", "1", json!({"name": "A", "durationInMillis": 61_000}))]});
+    let p = playlist_page(&head, &tracks);
+    assert_eq!(
+        p.sections[0].subtitle.as_deref(),
+        Some("Last Updated Mar 2024 \u{2022} 1 Songs, 1 minutes")
+    );
+    assert_eq!(p.sections[0].display.as_deref(), Some("For the road"));
+    assert_eq!(p.sections[1].items[0].name, "A");
+    // A date that is not one is left out; a library playlist uses the day it was added.
+    let head = json!({"data": [res("library-playlists", "p", json!({"name": "Mine", "dateAdded": "2024-99"}))]});
+    let p = playlist_page(&head, &json!({"data": []}));
+    assert_eq!(p.sections.len(), 1);
+    assert_eq!(p.sections[0].subtitle.as_deref(), Some("0 Songs, 0 minutes"));
+}
+
+#[test]
+fn an_artist_page_lists_its_views_in_order_and_uses_the_picture_as_the_banner() {
+    let body = json!({"data": [{"id": "7", "type": "artists",
+    "attributes": {"name": "Ann", "artwork": {"url": "u/{w}x{h}", "width": 10, "height": 10}},
+    "views": {
+        "singles": {"data": [res("albums", "3", json!({"name": "S"}))]},
+        "top-songs": {"data": [res("songs", "2", json!({"name": "T"}))]},
+        "full-albums": {"data": []}
+    }}]});
+    let p = artist_page(&body);
+    let titles: Vec<_> = p.sections.iter().map(|s| s.title.as_deref()).collect();
+    assert_eq!(titles, [None, Some("Top Songs"), Some("Singles & EPs")]);
+    assert_eq!(p.sections[0].items[0].hero_artwork, p.sections[0].items[0].artwork);
+    assert_eq!(p.sections[1].kind, SectionKind::List);
+}
+
+#[test]
+fn a_see_all_page_takes_the_title_of_its_shelf_and_announcements_become_banners() {
+    let shelf = json!({"id": "r1", "type": "personal-recommendation",
+        "attributes": {"display": {"kind": "MusicCoverShelf"}, "reason": {"stringForDisplay": "Because"}},
+        "relationships": {"contents": {"data": [res("albums", "1", json!({"name": "A"}))]}}});
+    let p = see_all_page(&json!({"data": [shelf]}));
+    assert_eq!(p.title, "Because");
+    assert_eq!(see_all_page(&json!({"data": []})).title, "");
+    let ad = json!({"id": "m", "type": "marketing-items", "attributes": {"title": "Try it", "subtitle": "Free"}});
+    let other = json!({"id": "x", "type": "something-else", "attributes": {}});
+    let p = recommendations_page("home", "Home", &json!({"data": [ad.clone(), ad, other]}));
+    assert_eq!(p.sections.len(), 1, "a repeated id is drawn once");
+    assert_eq!(
+        (p.sections[0].kind, p.sections[0].subtitle.as_deref()),
+        (SectionKind::Banner, Some("Free"))
+    );
+}
+
+#[test]
+fn nested_recommendations_are_flattened_but_not_without_end() {
+    let leaf = |n: u32| res("albums", &n.to_string(), json!({"name": format!("A{n}")}));
+    let mut rec = json!({"id": "deep", "type": "personal-recommendation", "attributes": {},
+        "relationships": {"contents": {"data": [leaf(99)]}}});
+    for n in 0..8 {
+        rec = json!({"id": format!("g{n}"), "type": "personal-recommendation", "attributes": {},
+            "relationships": {"contents": {"data": [leaf(n)]}, "recommendations": {"data": [rec]}}});
+    }
+    rec["attributes"] = json!({"display": {"kind": "MusicCoverGrid"}});
+    let p = recommendations_page("home", "Home", &json!({"data": [rec]}));
+    let names: Vec<_> = p.sections[0].items.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(names, ["A7", "A6", "A5", "A4", "A3"]);
+}
+
+#[test]
+fn categories_come_from_the_music_genre_or_from_every_root() {
+    let g = |id: &str, parent: Option<&str>| {
+        res(
+            "genres",
+            id,
+            parent.map_or(json!({"name": id}), |p| json!({"name": id, "parentId": p})),
+        )
+    };
+    let ids = |v: Value| -> Vec<String> {
+        genres_page("Browse", &v)
+            .sections
+            .iter()
+            .flat_map(|s| s.items.iter().map(|i| i.id.clone()))
+            .collect()
+    };
+    assert_eq!(
+        ids(json!({"data": [g("34", None), g("20", Some("34")), g("99", Some("20"))]})),
+        ["20"]
+    );
+    assert_eq!(
+        ids(json!({"data": [g("34", None), g("21", None), g("99", Some("21"))]})),
+        ["21"]
+    );
+    assert!(genres_page("Browse", &json!({"data": []})).sections.is_empty());
+}
+
+#[test]
+fn every_resource_type_of_a_search_has_its_heading() {
+    let types = [
+        ("top", "Top Results"),
+        ("songs", "Songs"),
+        ("albums", "Albums"),
+        ("artists", "Artists"),
+        ("playlists", "Playlists"),
+        ("music-videos", "Music Videos"),
+        ("stations", "Stations"),
+        ("curators", "Curators"),
+        ("record-labels", "Record Labels"),
+        ("library-songs", "Songs"),
+        ("library-albums", "Albums"),
+        ("library-artists", "Artists"),
+        ("library-playlists", "Playlists"),
+        ("library-music-videos", "Music Videos"),
+        ("podcasts", "podcasts"),
+    ];
+    for (ty, title) in types {
+        let body = json!({"results": {ty: {"data": [res(ty, "1", json!({"name": "n"}))]}, "none": {"data": []}}});
+        let p = search_page("search", "x", &body);
+        assert_eq!(p.sections.len(), 1, "{ty}");
+        assert_eq!(p.sections[0].title.as_deref(), Some(title), "{ty}");
+    }
+}
+
+#[test]
+fn hero_cards_link_to_the_first_thing_they_hold() {
+    let child = |kind: &str| {
+        json!({"id": "e", "type": "editorial-elements",
+            "attributes": {"designTag": "New", "artwork": {"url": "u"}},
+            "relationships": {"contents": {"data": [{"type": kind, "id": "5"}]}}})
+    };
+    let page = |kind: &str| {
+        let body = json!({"data": [{"relationships": {"tabs": {"data": [{"relationships": {"children": {"data": [
+            {"id": "s", "attributes": {"editorialElementKind": "316"},
+             "relationships": {"children": {"data": [child(kind)]}}},
+            {"id": "l", "attributes": {"editorialElementKind": "391",
+                "links": [{"label": "Charts", "url": "https://x"}, {"label": "no address"}]}},
+            {"id": "unknown", "attributes": {"editorialElementKind": "999"}},
+            {"id": "nokind", "attributes": {}}
+        ]}}}]}}}]});
+        browse_page("New", &body)
+    };
+    for (kind, dir) in [
+        ("albums", "album"),
+        ("playlists", "playlist"),
+        ("stations", "station"),
+        ("artists", "artist"),
+        ("music-videos", "music-video"),
+    ] {
+        let p = page(kind);
+        assert_eq!(
+            p.sections[0].items[0].url.as_deref(),
+            Some(format!("https://music.apple.com/us/{dir}/x/5").as_str())
+        );
+        assert_eq!(p.sections[1].items.len(), 1);
+        assert_eq!(p.sections.len(), 2);
+    }
+    assert_eq!(page("songs").sections[0].items[0].url, None);
 }

@@ -2689,3 +2689,47 @@ fn a_deferred_manager_leaves_the_session_until_begin_service() {
     assert_gone(dir.path(), &["mpl_db"]);
     m.begin_service(); // runs once
 }
+
+#[test]
+fn provider_calls_start_the_backend_and_a_web_token_reaches_a_running_one() {
+    let b = MockBackend::new();
+    let (m, dir) = new_unit_manager(&b);
+    make_session(dir.path());
+    b.st.lock().unwrap().m3u8_url = "https://x/list.m3u8".into();
+    assert_eq!(m.base_dir(), dir.path());
+    assert_eq!(m.get_m3u8(&ctx(), 1).unwrap(), "https://x/list.m3u8");
+    assert_eq!(b.start_called(), 1);
+    m.get_account(&ctx()).unwrap();
+    assert!(m.get_progressive_mv_url(&ctx(), 1).is_err());
+    assert!(m.decrypt_itun_samples(&ctx(), 1, &[]).is_err());
+    assert!(m.dial_cbcs(&ctx()).is_err());
+    let _ = m.in_process();
+    assert_eq!(m.sign_in_paused_for(), Duration::ZERO);
+    m.set_web_session(|| ("web-token".into(), "us".into()));
+    m.set_mut_source(|| "web-token".into());
+    m.note_web_session();
+    assert_eq!(m.status().state.authentication, AuthState::SignedIn);
+    assert_eq!(b.start_called(), 1, "a running backend is not started again");
+}
+
+#[test]
+fn a_restart_that_cannot_start_the_backend_reports_failure() {
+    let b = MockBackend::new();
+    let (m, dir) = new_unit_manager(&b);
+    make_session(dir.path());
+    m.get_m3u8(&ctx(), 1).unwrap();
+    {
+        let mut s = b.st.lock().unwrap();
+        s.running = false;
+        s.start_err = Some("no library".into());
+    }
+    b.emit(ev(
+        DrmState {
+            process: ProcessState::Stopped,
+            ..Default::default()
+        },
+        "crashed",
+        false,
+    ));
+    wait_until("the failure", || m.status().state.manager == ManagerState::Failed);
+}

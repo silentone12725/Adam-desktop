@@ -65,7 +65,13 @@ fn channels(wav: Vec<u8>) -> Option<Vec<Vec<f32>>> {
     while s.read_block(&mut all).ok()?.is_some() {}
     Some(
         (0..n)
-            .map(|c| all.iter().skip(c).step_by(n).map(|x| *x as f32 / 2_147_483_648.0).collect())
+            .map(|c| {
+                all.iter()
+                    .skip(c)
+                    .step_by(n)
+                    .map(|x| *x as f32 / 2_147_483_648.0)
+                    .collect()
+            })
             .collect(),
     )
 }

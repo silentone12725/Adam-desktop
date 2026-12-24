@@ -45,6 +45,8 @@ mod net_tests;
 #[cfg(test)]
 mod figma_tests;
 #[cfg(test)]
+mod flow_tests;
+#[cfg(test)]
 mod tests;
 use signin::SignIn;
 

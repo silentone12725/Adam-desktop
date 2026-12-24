@@ -182,6 +182,23 @@ pub fn session_dir() -> PathBuf {
     adam_appdir::config().join("drm").join("files")
 }
 
+/// Whether a directory found by walking upward may be trusted: owned by this user and writable by nobody else, so
+/// that another account cannot plant a library or a session above the working directory (in `/tmp`, say).
+pub(crate) fn ours(dir: &std::path::Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Ok(m) = std::fs::metadata(dir) else { return false };
+        // The owner of this process is whoever owns the home directory it runs with.
+        let me = std::env::var_os("HOME").and_then(|h| std::fs::metadata(h).ok()).map(|h| h.uid());
+        me.is_none_or(|me| m.uid() == me || m.uid() == 0) && m.mode() & 0o002 == 0
+    }
+    #[cfg(not(unix))]
+    {
+        dir.is_dir()
+    }
+}
+
 fn session() -> Option<Session> {
     let mut dirs = vec![
         std::env::var_os("ADAM_DRM_FILES").map(PathBuf::from),
@@ -196,7 +213,7 @@ fn session() -> Option<Session> {
     {
         let starts = [std::env::current_exe().ok(), std::env::current_dir().ok()];
         for start in starts.into_iter().flatten() {
-            dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files"))));
+            dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files")).filter(|d| ours(d))));
         }
     }
     let dir = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file())?;
@@ -297,32 +314,38 @@ fn dev_token(api: &Api, ctx: &Context) -> String {
 
 #[cfg_attr(test, allow(dead_code))]
 fn dev_token_real(api: &Api, ctx: &Context) -> String {
-    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TOKEN
-        .get_or_init(|| {
-            let file = cache_dir().join("dev-token");
-            let fresh = std::fs::metadata(&file)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.elapsed().ok())
-                .is_some_and(|age| age < Duration::from_secs(6 * 3600));
-            if fresh {
-                if let Ok(t) = std::fs::read_to_string(&file) {
-                    if t.starts_with("eyJ") {
-                        return t.trim().to_owned();
-                    }
-                }
-            }
-            match api.get_token(ctx) {
-                Ok(t) => {
-                    let _ = std::fs::create_dir_all(cache_dir());
-                    let _ = std::fs::write(&file, &t);
-                    t
-                }
-                Err(_) => String::new(),
-            }
-        })
-        .clone()
+    // Only a fetched token is remembered, and for six hours.
+    static TOKEN: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
+    const KEPT: Duration = Duration::from_secs(6 * 3600);
+    let mut held = TOKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((t, _)) = held.as_ref().filter(|(_, at)| at.elapsed() < KEPT) {
+        return t.clone();
+    }
+    let file = cache_dir().join("dev-token");
+    let fresh = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < KEPT);
+    let cached = fresh
+        .then(|| std::fs::read_to_string(&file).ok())
+        .flatten()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| t.starts_with("eyJ"));
+    let token = cached.or_else(|| {
+        let t = api.get_token(ctx).ok()?;
+        let _ = std::fs::create_dir_all(cache_dir());
+        let _ = std::fs::write(&file, &t);
+        Some(t)
+    });
+    match token {
+        Some(t) => {
+            *held = Some((t.clone(), std::time::Instant::now()));
+            t
+        }
+        // An old one beats none while Apple cannot be reached.
+        None => held.as_ref().map(|(t, _)| t.clone()).unwrap_or_default(),
+    }
 }
 
 /// Sections whose pictures are fetched before the page is first shown; the rest follow in the background.
@@ -917,22 +940,60 @@ fn plain(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
+/// Runs curl with what must stay private (tokens, session keys) read from its standard input: the command line of a
+/// running process can be read by every user of the computer. `secrets` are curl options and their values.
+pub(crate) fn curl_private(
+    c: &mut std::process::Command,
+    secrets: &[(&str, String)],
+) -> std::io::Result<std::process::Output> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = c
+        .args(["-K", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(curl_config(secrets).as_bytes())?;
+    }
+    child.wait_with_output()
+}
+
+/// curl's config file format: `option = "value"`, with its backslash escapes.
+fn curl_config(options: &[(&str, String)]) -> String {
+    options
+        .iter()
+        .map(|(option, value)| {
+            // A header is one line: a line break in it would start another.
+            let value = if *option == "header" { value.replace(['\r', '\n'], "") } else { value.clone() };
+            let value = value.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n").replace('\r', "\\r");
+            format!("{option} = \"{value}\"\n")
+        })
+        .collect()
+}
+
+/// The headers of a signed-in Apple Music request.
+pub(crate) fn account_headers(dev: &str, user: &str) -> [(&'static str, String); 2] {
+    [
+        ("header", format!("Authorization: Bearer {dev}")),
+        ("header", format!("Music-User-Token: {user}")),
+    ]
+}
+
 /// One signed-in request that changes something in the listener's account.
 fn change(method: &str, path: &str, body: Option<&str>) -> bool {
     let Some((dev, user)) = tokens() else { return false };
     let mut c = std::process::Command::new("curl");
     // -g: the brackets of `ids[artists]` are part of the address, not a pattern.
-    c.args(["-sfg", "--max-time", "20", "-X", method, "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
+    c.args(["-sfg", "--max-time", "20", "-X", method])
         .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json"]);
     // A POST with no body still states its length.
     if let Some(b) = body.or((method == "POST").then_some("")) {
         c.args(["-d", b]);
     }
     c.arg(format!("{}{path}", amp()));
-    c.output().map(|o| o.status.success()).unwrap_or(false)
+    curl_private(&mut c, &account_headers(&dev, &user)).map(|o| o.status.success()).unwrap_or(false)
 }
 
 /// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
@@ -965,10 +1026,29 @@ fn write_cached(file: &std::path::Path, body: &[u8]) {
     if let Some(dir) = file.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let tmp = file.with_extension("part");
-    if std::fs::write(&tmp, body).is_ok() {
-        let _ = std::fs::rename(tmp, file);
+    // Answers carry the listener's library and recommendations: for this user only.
+    let _ = write_private(file, body);
+}
+
+/// Writes `file` whole or not at all, readable by this user only. Each writer has its own temporary name, so two
+/// fetching the same thing cannot put a half-written file in place.
+pub(crate) fn write_private(file: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = file.with_extension(format!("{}-{n}.part", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let done = options
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(body).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
+    done
 }
 
 /// Deletes cached pictures and answers nobody has needed for a month (once per run).
@@ -1180,9 +1260,7 @@ fn download(client: &dyn HttpGet, ctx: &Context, url: &str, file: &std::path::Pa
     anyhow::ensure!(resp.status == 200, "status {}", resp.status);
     let mut bytes = Vec::new();
     resp.body.take(8 << 20).read_to_end(&mut bytes)?;
-    let tmp = file.with_extension("part");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(tmp, file)?;
+    write_private(file, &bytes)?;
     Ok(())
 }
 
@@ -1227,18 +1305,10 @@ pub fn account_name() -> String {
 /// The name on the signed-in Apple Music profile (`/v1/me/social-profile`), None when signed out or offline.
 pub fn fetch_account_name() -> Option<String> {
     let (dev, user) = tokens()?;
-    let out = std::process::Command::new("curl")
-        .args(["-sf", "--max-time", "15", "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
-        .args([
-            "-H",
-            "Origin: https://music.apple.com",
-        ])
-        .arg(format!("{}/v1/me/social-profile", amp()))
-        .output()
-        .ok()?;
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "15", "-H", "Origin: https://music.apple.com"])
+        .arg(format!("{}/v1/me/social-profile", amp()));
+    let out = curl_private(&mut c, &account_headers(&dev, &user)).ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let name = v["data"][0]["attributes"]["name"].as_str()?.trim();
     (!name.is_empty()).then(|| name.to_owned())
@@ -1279,15 +1349,10 @@ pub fn stream_station(id: &str) -> Option<(String, bool)> {
         return None;
     }
     let (dev, user) = tokens()?;
-    let out = std::process::Command::new("curl")
-        .args(["-sf", "--max-time", "20", "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
-        .args(["-H", "Origin: https://music.apple.com"])
-        .arg(format!("{}/v1/catalog/{}/stations/{id}", amp(), storefront().to_lowercase()))
-        .output()
-        .ok()?;
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "20", "-H", "Origin: https://music.apple.com"])
+        .arg(format!("{}/v1/catalog/{}/stations/{id}", amp(), storefront().to_lowercase()));
+    let out = curl_private(&mut c, &account_headers(&dev, &user)).ok()?;
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let a = &v["data"][0]["attributes"];
     let play = &a["playParams"];
@@ -1314,22 +1379,11 @@ pub fn storefront() -> String {
 /// The developer token and the Music-User-Token, for the engine's playback requests.
 /// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
 fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
-    let out = std::process::Command::new("curl")
-        .args(["-sf", "--max-time", "20", "-X", "POST", "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
-        .args([
-            "-H",
-            "Origin: https://music.apple.com",
-            "-H",
-            "Content-Type: application/json",
-            "-d",
-            "{}",
-        ])
-        .arg(format!("{}{path}", amp()))
-        .output()
-        .context("could not run curl")?;
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "20", "-X", "POST"])
+        .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json", "-d", "{}"])
+        .arg(format!("{}{path}", amp()));
+    let out = curl_private(&mut c, &account_headers(dev, user)).context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer the station request");
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
 }
@@ -1364,15 +1418,10 @@ fn rest_of(mut list: Value, mut page: impl FnMut(&str) -> Result<Value>) -> Valu
 pub fn amp_get(path_and_query: &str) -> Result<Value> {
     anyhow::ensure!(path_and_query.starts_with("/v1/") && !path_and_query.contains(['\r', '\n', ' ']), "bad path");
     let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
-    let out = std::process::Command::new("curl")
-        .args(["-sf", "--max-time", "30", "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .arg("-H")
-        .arg(format!("Music-User-Token: {user}"))
-        .args(["-H", "Origin: https://music.apple.com"])
-        .arg(format!("{}{path_and_query}", amp()))
-        .output()
-        .context("could not run curl")?;
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "30", "-H", "Origin: https://music.apple.com"])
+        .arg(format!("{}{path_and_query}", amp()));
+    let out = curl_private(&mut c, &account_headers(&dev, &user)).context("could not run curl")?;
     anyhow::ensure!(out.status.success(), "Apple did not answer {path_and_query}");
     serde_json::from_slice(&out.stdout).context("Apple's answer was not JSON")
 }
@@ -2416,3 +2465,10 @@ mod paging_tests {
         assert_eq!(asked, ["2", "3"]);
     }
 }
+
+#[cfg(test)]
+mod branch_tests;
+
+#[cfg(test)]
+#[cfg(unix)]
+mod private_tests;

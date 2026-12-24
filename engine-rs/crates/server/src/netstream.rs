@@ -95,7 +95,14 @@ impl NetStream {
             .args(["-nostdin", "-v", "error"])
             // The address comes from a server: it may name web resources only, never a local file or device.
             .args(["-protocol_whitelist", "http,https,tcp,tls,crypto"])
-            .args(["-rw_timeout", "15000000", "-reconnect", "1", "-reconnect_delay_max", "5"])
+            .args([
+                "-rw_timeout",
+                "15000000",
+                "-reconnect",
+                "1",
+                "-reconnect_delay_max",
+                "5",
+            ])
             .args(["-i", url, "-vn", "-f", "s16le", "-ar"])
             .arg(RATE.to_string())
             .arg("-ac")

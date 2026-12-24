@@ -110,7 +110,11 @@ fn comments(meta: &TrackMeta, lyrics: &str) -> Vec<u8> {
 
 /// A PICTURE block: the front cover, its size and colours left unstated (players read them from the image).
 fn picture(data: &[u8]) -> Vec<u8> {
-    let mime: &[u8] = if data.starts_with(b"\x89PNG") { b"image/png" } else { b"image/jpeg" };
+    let mime: &[u8] = if data.starts_with(b"\x89PNG") {
+        b"image/png"
+    } else {
+        b"image/jpeg"
+    };
     let mut body = Vec::with_capacity(data.len() + 64);
     body.extend_from_slice(&3u32.to_be_bytes());
     body.extend_from_slice(&(mime.len() as u32).to_be_bytes());
@@ -141,7 +145,14 @@ fn with_metadata(flac: &[u8], meta: &TrackMeta, lyrics: &str, art: Option<&[u8]>
 }
 
 /// Converts the ALAC MP4 at `src` to a FLAC file at `dst`.
-pub fn alac_to_flac(ctx: &Context, src: &Path, dst: &Path, meta: &TrackMeta, lyrics: &str, art: Option<&[u8]>) -> Result<()> {
+pub fn alac_to_flac(
+    ctx: &Context,
+    src: &Path,
+    dst: &Path,
+    meta: &TrackMeta,
+    lyrics: &str,
+    art: Option<&[u8]>,
+) -> Result<()> {
     let file = BufReader::new(File::open(src)?);
     let stream = PcmStream::open(file, SymphoniaDecoder::new()).map_err(|e| anyhow!("read ALAC: {e}"))?;
     let channels = usize::from(stream.info().channels);
@@ -151,7 +162,14 @@ pub fn alac_to_flac(ctx: &Context, src: &Path, dst: &Path, meta: &TrackMeta, lyr
     config.subframe_coding.use_fixed = false;
     let config = config.into_verified().map_err(|e| anyhow!("encoder: {e:?}"))?;
     let mut failed = None;
-    let pcm = Pcm { stream, pending: Vec::new(), used: 0, channels, ctx, failed: &mut failed };
+    let pcm = Pcm {
+        stream,
+        pending: Vec::new(),
+        used: 0,
+        channels,
+        ctx,
+        failed: &mut failed,
+    };
     let encoded = flacenc::encode_with_fixed_block_size(&config, pcm, config.block_size);
     if let Some(e) = failed {
         bail!("decode ALAC: {e}");
@@ -169,7 +187,9 @@ mod tests {
     use adam_alac::fixture::{BuildOpts, PacketSet, build_fmp4, synth};
 
     fn alac(rate: u32, bits: u8, pcm: &[i32]) -> Vec<u8> {
-        let set = PacketSet::escape(rate, 2, bits, 4096, (pcm.len() / 2) as u64, |f, c| pcm[f as usize * 2 + usize::from(c)] >> (32 - bits));
+        let set = PacketSet::escape(rate, 2, bits, 4096, (pcm.len() / 2) as u64, |f, c| {
+            pcm[f as usize * 2 + usize::from(c)] >> (32 - bits)
+        });
         build_fmp4(&set, &BuildOpts::real(set.packets.len(), 4))
     }
 
@@ -180,7 +200,11 @@ mod tests {
             let pcm = synth(44_100, 2, bits, 4096 * 8, 7, 6);
             let (src, dst) = (dir.path().join("a.m4a"), dir.path().join("a.flac"));
             std::fs::write(&src, alac(44_100, bits, &pcm)).unwrap();
-            let meta = TrackMeta { title: "Song".into(), track_number: 3, ..Default::default() };
+            let meta = TrackMeta {
+                title: "Song".into(),
+                track_number: 3,
+                ..Default::default()
+            };
             alac_to_flac(&Context::background(), &src, &dst, &meta, "la", Some(b"\x89PNGxx")).unwrap();
             let out = std::fs::read(&dst).unwrap();
             assert!(out.starts_with(b"fLaC"));

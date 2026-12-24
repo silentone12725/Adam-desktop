@@ -662,6 +662,33 @@ mod tests {
         l.backend_init(&root.join("hybris-linker"), &root.join("rootfs/system/lib64"), None)
             .unwrap();
     }
+
+    #[test]
+    fn every_failure_says_what_is_wrong() {
+        assert_eq!(
+            LoadError::Open("no file".into()).to_string(),
+            "cannot load the DRM library: no file"
+        );
+        assert_eq!(
+            LoadError::Symbol("f", "gone".into()).to_string(),
+            "the DRM library has no f: gone"
+        );
+        for (e, says) in [
+            (SetupError::MissingLinker("/l".into()), "linker is missing: /l"),
+            (SetupError::MissingLib64("/x".into()), "libraries are missing: /x"),
+            (SetupError::Nul("user name"), "user name"),
+            (SetupError::TooLong("password"), "password"),
+            (SetupError::BadPath("base directory"), "base directory cannot be passed"),
+            (SetupError::Failed(7), "failed with code 7"),
+        ] {
+            assert!(e.to_string().contains(says), "{e}");
+        }
+        let e = FairplayError {
+            code: 3,
+            message: "refused".into(),
+        };
+        assert_eq!(e.to_string(), "hybris_fairplay_init failed with code 3: refused");
+    }
 }
 
 #[cfg(all(test, windows))]

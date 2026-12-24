@@ -84,3 +84,47 @@ impl<W: Write + Send> AudioOutputSink for FileSink<W> {
         self.rx.take()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::format::Container;
+
+    #[test]
+    fn a_file_sink_writes_the_negotiated_container_and_has_no_device_behaviour() {
+        let mut s = FileSink::new(Vec::new());
+        assert!(matches!(s.write(&[0, 0]), Err(SinkError::Invalidated)));
+        let want = StreamFormat {
+            rate: 48_000,
+            channels: 2,
+            bits: 16,
+            container: Container::I16,
+        };
+        assert_eq!(s.open(want).unwrap().backend, "file");
+        assert!(matches!(s.write(&[0]), Err(SinkError::Io(_))), "half a frame");
+        assert_eq!(s.write(&[0, 0, 0, 0]).unwrap(), 2);
+        s.pause();
+        s.resume();
+        s.flush();
+        s.drain();
+        assert_eq!((s.delay_frames(), s.frames_written()), (0, 2));
+        assert!(s.events().is_some() && s.events().is_none());
+        s.close();
+        assert!(s.write(&[0, 0]).is_err());
+        assert_eq!(s.into_inner().len(), 8);
+        // The errors say what happened, and the containers how wide they are.
+        let io: SinkError = std::io::Error::other("unplugged").into();
+        assert_eq!(io.to_string(), "audio output: unplugged");
+        for e in [SinkError::Busy, SinkError::Unsupported, SinkError::Invalidated] {
+            assert!(e.to_string().starts_with("the audio device"), "{e}");
+        }
+        for (c, bytes) in [
+            (Container::I16, 2),
+            (Container::I24Packed, 3),
+            (Container::I24In32, 4),
+            (Container::I32, 4),
+        ] {
+            assert_eq!(c.bytes(), bytes);
+        }
+    }
+}

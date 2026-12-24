@@ -2445,7 +2445,13 @@
         menu.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
       }
     });
-    doc.addEventListener("click", close);
+    let shown = false;
+    const outside = () => {
+      if (wrap.isConnected) shown = true;
+      else if (shown) doc.removeEventListener("click", outside);
+      close();
+    };
+    doc.addEventListener("click", outside);
     wrap.append(btn, menu);
     Object.defineProperty(wrap, "value", { get: () => current, set: (v) => {
       current = v;
@@ -2703,6 +2709,25 @@
     container.appendChild(actRow);
   }
 
+  // src/playback/boot.js
+  var ENGINE;
+  var _ADAM_DEBUG;
+  function initBoot() {
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (!/^aml[-_]/.test(k)) continue;
+        const n = "adam" + k.slice(3);
+        if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k));
+        localStorage.removeItem(k);
+      }
+    } catch (_) {
+    }
+    if (window.__adamEngineInjected) throw new Error("[Adam] double-injection guard");
+    window.__adamEngineInjected = true;
+    ENGINE = window._adamEngineURL || "https://127.0.0.1:20025";
+    _ADAM_DEBUG = !!(window.adamBridge?.isDev || window.adamBridge?.debug) || localStorage.getItem("_ADAM_DEBUG") === "1";
+  }
+
   // src/engine/downloads-panel.js
   if (!document.getElementById("adam-dl-kf")) {
     const _kfs = document.createElement("style");
@@ -2840,6 +2865,7 @@
     if (!jobs?.length) {
       list.innerHTML = "";
       const empty = document.createElement("div");
+      empty.setAttribute("data-dl-empty", "");
       empty.style.cssText = "padding:44px 20px;text-align:center;color:rgb(var(--adam-ink,255 255 255) / 0.28);font-size:12.5px;letter-spacing:-0.1px;";
       empty.textContent = "No downloads yet";
       list.appendChild(empty);
@@ -2850,6 +2876,7 @@
       if (clearEl) clearEl.style.display = "none";
       return;
     }
+    list.querySelector("[data-dl-empty]")?.remove();
     const active = jobs.filter((j) => j.phase !== "done" && j.phase !== "failed" && j.phase !== "cancelled").length;
     const done = jobs.filter((j) => j.phase === "done" || j.phase === "failed" || j.phase === "cancelled").length;
     if (countEl) {
@@ -3160,6 +3187,255 @@
     else if (_panelOpen()) startPolling();
   });
 
+  // src/playback/shared.js
+  var shared = {
+    // Updated by renderer-sent status changes; the authoritative VLC poll can
+    // repair a missed MusicKit state event once real audio playback is observed.
+    _rendererMprisStatus: null,
+    _onAccountSignedIn: null,
+    // set by the open Settings dialog to refresh itself
+    _accountNote: null,
+    // { text, error } shown once under the account row after a sign-out
+    _credentialChallengeShown: false,
+    // a credentials challenge is on screen: Settings is opened once for it
+    // ── Native handles ─────────────────────────────────────────────────────────────
+    _nativeSrcSet: null,
+    // saved by blockAppleCDN() for our own src writes
+    _nativeCTSet: null,
+    // native currentTime setter — used by MSE seek to fire 'seeking'
+    _nativePlay: null,
+    // saved when play() proxy is installed on the element
+    _ourBlobUrl: null,
+    // current blob URL we own; blocks MK from replacing it
+    _allowCDNTransition: false,
+    // temporarily lifted during changeToMediaAtIndex so MK can settle NPIDF
+    _externalPlayGateTimer: null,
+    // safety reset timer for _allowCDNTransition
+    _adamInGotoTransition: false,
+    // true from _adamGoto call until target NPIDF fires; blocks MK blob URLs
+    _mkApiSaved: null,
+    // saved MK API methods during external-play gate window (VLC path)
+    _savedAacApiRestore: null,
+    // restore fn for AAC-path MK API wrappers (setQueue/ctmi)
+    _savedGateTracingCleanup: null,
+    // cleanup fn for audio/MK event tracing added during gate
+    _pendingExternalClickCatalogId: null,
+    // catalog song ID extracted from DOM at click time
+    _pendingExternalClickQueueIdx: -1,
+    // mk.queue.items index of clicked track at click time
+    _pendingPlaylistFetch: null,
+    // Promise<API response> started at click time for cross-playlist queue rebuild
+    _directPlayAdamId: null,
+    // adamId currently being played via _triggerDirectPlay (pre-NPIDF fast path)
+    _directPlayGen: 0,
+    // _generation value when _triggerDirectPlay started; guards early-return against stale NPIDF
+    _directPlayPromise: null,
+    // in-flight _triggerDirectPlay promise; setQueue wrapper awaits this before calling MK's setQueue
+    // _adamNext lives inside setup() (it closes over mk and _mkOrigSkipToNext), but the VLC,
+    // MV and MSE ended-handlers are top-level and can't see it. setup() publishes it here.
+    _adamNextRef: null,
+    // set by setup(); null until MusicKit is ready
+    _adamPrevRef: null,
+    // set by setup(); null until MusicKit is ready
+    // ── VLC state ─────────────────────────────────────────────────────────────────
+    _vlcMode: false,
+    // true when VLC is handling playback (MSE bypassed)
+    _vlcPosMs: 0,
+    // last polled VLC position (frozen during seek)
+    _vlcPaused: false,
+    // virtual paused state (overrides audio.paused in VLC mode)
+    // Mixer follow, transport controller, poll generation and EOF tolerance below are adapted from PR #1 (https://github.com/silentone12725/apple-music-linux/pull/1).
+    _vlcSyncVolume: null,
+    // current track UI follows external mixer changes
+    _adamTransitioning: false,
+    // true during _adamGoto (set before setQueue, cleared after NPIDF)
+    // ── Session queue ─────────────────────────────────────────────────────────────
+    // The session queue is a list of containers. Each container is one play context
+    // (album, playlist, single) represented as an ordered array of song IDs.
+    // next/prev traverse within the current container first, then cross into adjacent
+    // containers. repeat-all loops only the current container — matching Android.
+    // Cross-container prev gives history navigation Android doesn't have.
+    _sessionContainers: [],
+    // [{items:[songId,...]}, ...]
+    _sessionContainerIdx: -1,
+    // which container is active (-1 = nothing yet)
+    _sessionItemIdx: -1,
+    // position within current container
+    _adamNavInternal: false,
+    // true when NPIDF is expected from our _adamGoto call
+    _adamPendingCI: -1,
+    // container index to apply in NPIDF (set by _adamGoto)
+    _adamPendingII: -1,
+    // item index to apply in NPIDF
+    // Transport intent is serialised so a command for an old track never reaches its replacement (PR #1).
+    _syncVLCControls: void 0,
+    _pendingVLCIntent: null,
+    _vlcSeekRevision: 0,
+    _vlcPollGeneration: 0,
+    // invalidates status replies after stop/skip
+    _vlcPollTimer: null,
+    // setInterval handle
+    _vlcSeekTimer: null,
+    // debounce: actual VLC seek fires after scrubbing stops
+    _vlcSeekFrozen: false,
+    // true during scrub → poll won't overwrite _vlcPosMs
+    _vlcSeekOffsetMs: 0,
+    // song-position base of current VLC HTTP stream (ms)
+    _vlcOverrunLogged: false,
+    // the 'audio is longer than reported' line is logged once per track
+    _vlcSourceEof: false,
+    // engine: the source ended cleanly, so an 'ended' state is the real end of the data
+    _vlcRetryCount: 0,
+    // premature-end retries for current track (reset on track change)
+    _vlcPrevState: null,
+    // last VLC state seen by the poll (null forces re-emit after seek)
+    _vlcLoading: false,
+    // true from VLC.Load until VLC first enters 'playing' state
+    _seekBurstLog: 0,
+    // ticks remaining in post-seek burst logging window
+    _vlcPostSeek: false,
+    // true after seek fires, clears on next 'playing' tick
+    _vlcWasPlaying: false,
+    // playback state captured at seek initiation
+    _vlcSeekTargetMs: 0,
+    // requested seek position; used in burst logs to show Δ from actual
+    _vlcErrCount: 0,
+    // consecutive poll fetch errors (reset on track change)
+    _vlcTickCount: 0,
+    // poll ticks since session start (for MPRIS every 4 ticks)
+    _vlcLengthSet: false,
+    // true once VLC has reported a valid lengthMs for this track
+    _vlcFetching: false,
+    // prevents overlapping poll fetches
+    // ── Gapless ALAC pre-warm ─────────────────────────────────────────────────────
+    _nextAlacSession: null,
+    // { adamId, sess } — pre-warmed session for the next ALAC track
+    _nextAlacTried: false,
+    // prevents re-triggering within the same track
+    // ── Gapless AAC pre-warm ──────────────────────────────────────────────────────
+    _nextAacSession: null,
+    // { adamId, sess } — pre-warmed session for the next AAC track
+    _nextAacTried: false,
+    // prevents re-triggering within the same track
+    _nextAlacRetries: 0,
+    // retry attempts so far for current track (max 3)
+    // ── Gapless MV pre-warm ───────────────────────────────────────────────────────
+    _nextMvSession: null,
+    // { adamId, sess } — pre-warmed session for the next MV track
+    _nextMvTried: false,
+    // prevents re-triggering within the same track
+    // Gapless AAC stream pre-open: during the current track's tail, open the next
+    // track's audio stream fetch so its TTFB is paid before 'ended' fires. The
+    // pre-warmed *session* skips the /api/v1/playback POST; this skips the audio
+    // GET's connect+TTFB, closing the remaining audible gap on auto-advance.
+    _nextAacStreamResp: null,
+    // { sessionId, resp, ctrl } — pre-opened audio Response
+    // ── MSE state (AAC-only path) ─────────────────────────────────────────────────
+    _seekable: false,
+    _seekTarget: void 0,
+    _seekFetchCtrl: null,
+    _pipeCtrl: null,
+    _activeSb: null,
+    _activeMs: null,
+    _activeStreamBase: "",
+    _ourSeekPending: false,
+    _ourSeekTarget: void 0,
+    _streamComplete: false,
+    _chunkCache: null,
+    _msePaused: false,
+    // true while user has manually paused in MSE mode
+    // Active MV control surface — set while an MV session is live so that
+    // global interceptors (mk.play/pause, mk.seekToTime, MPRIS) drive the right clock.
+    _activeMvControls: null,
+    _vlcLive: false,
+    // libvlc may be playing: set when a track starts on the ALAC path, cleared once stopped
+    // Last completed MSE session — kept alive until new track's MSE takes over so
+    // the user can seek within the just-ended track before the next one loads.
+    _prevMs: null,
+    _prevSb: null,
+    // ── Queue snapshot (for auto-advance detection) ───────────────────────────────
+    // Saved after every nowPlayingItemDidChange so queueDidChange can compare
+    // old vs new state to distinguish "play next" insertions from "play now" replacements.
+    // ── Engine capability snapshot (from SSE) ─────────────────────────────────────
+    _engineCaps: { lossless: false, atmos: false },
+    _streamingQuality: "lossless",
+    // 'high-quality' | 'lossless' | 'hi-res-lossless'
+    _downloadsQuality: "lossless",
+    // same options, applied to export requests
+    _losslessWaitDone: false,
+    // true after waitForLossless has timed out once — skip future waits
+    _snapshotEventId: -1,
+    // SSE meta.id of the last engine.snapshot — drm events older than this are stale replays
+    // ── Play proxy (instance-level, installed lazily on first track change) ────────
+    _proxyInstalled: false,
+    // ── Session state ─────────────────────────────────────────────────────────────
+    _sessionId: null,
+    _currentAssetId: null,
+    _durationSec: 0,
+    // Audio analysis for the current track (null = not yet fetched or unavailable).
+    // Populated asynchronously after session open; used to refine gapless/crossfade timing.
+    _audioAnalysis: null,
+    _abortCtrl: null,
+    // session-level abort — killed on track change
+    _generation: 0,
+    _htcSkippedItem: null,
+    // item saved when _htcConfirmDirectPlay skips handleTrackChange
+    _videoCodec: null,
+    // HLS CODECS= for the video track (MV sessions only)
+    _mvGateOpen: true,
+    // false while MV A/V gate is pending; blocks play/seek
+    // Set by the active MV pipeline; resets the native scrubber to its loading look.
+    // Held at module scope so a quality change can call it without depending on the
+    // declaration order inside the pipeline function.
+    _mvResetScrubberRef: null,
+    // Native-dl seek handler, set by _setupNativeVideo. Progressive fMP4 can't be
+    // seeked past its buffered range via myVid.currentTime (myVid.duration only spans
+    // what's streamed), so seeks route here to re-stream from the real target via ?t=.
+    _nativeSeekRef: null,
+    // Timestamp of the most recent track-change we are responsible for — opens a 1s window in which
+    // Apple's own spurious "An error occurred" dialog (fired by its internal stopMediaElement cleanup
+    // during the transition) is suppressed. Stamped from handleTrackChange itself, not just from
+    // _adamGoto: handleTrackChange is the one function every track-change path funnels through —
+    // a real nowPlayingItemDidChange, the playbackStateDidChange fallback, or MK's own native advance
+    // slipping past our blocking — and a hardware log showed the dialog reaching the user because the
+    // window was only ever opened by _adamGoto, which none of those paths go through when MK itself
+    // drives the transition.
+    _adamLastGotoMs: 0,
+    _mvMaxHeight: void 0,
+    _mvVideoHeights: [],
+    // available variant heights from HLS master, set per-session
+    _lastPauseAt: 0,
+    _resumeEnabled: true,
+    // pref 'resumeEnabled' (default on)
+    // ── Discord Rich Presence (renderer side) ─────────────────────────────────────
+    _discordEnabled: false,
+    // ── Last.fm scrobbling (renderer side) ────────────────────────────────────────
+    // The scrobble threshold follows Last.fm's rules: track > 30s, and scrobble
+    // after min(4 min, half the track). Signing + session key live in main.
+    _lastfmConnected: false,
+    _lbConnected: false,
+    _scVlcReapply: null,
+    // set by _setupVLCPath; reposts current volume × _scFactor
+    _xfSkipNextFadeIn: false,
+    // set when a gapless album pair skips the fade-out
+    _xfPreserveGapless: true,
+    // pref 'xf-preserve-gapless': skip crossfade for sequential album tracks
+    _xfStationEnabled: true,
+    // pref 'xf-station': wait for async station/autoplay picks so they crossfade consistently
+    _reemitMpris: null,
+    // set by sendMprisMetadata; refreshes MPRIS rating
+    _pushMiniStateRef: null,
+    // set in setup; pushes volume/repeat/shuffle/loved to the mini
+    // ── In-app media keyboard shortcuts (reassignable) ────────────────────────────
+    _hotkeysEnabled: true,
+    // pref 'hotkeysEnabled' (default on)
+    // When a capture is active (settings reassignment), the next keydown is routed
+    // here instead of triggering an action.
+    _hotkeyCapture: null,
+    // (key) => void
+    _histEnabled: true
+  };
+
   // src/engine/downloads-menu.js
   var PIN_PATH = "M12.219,22.208C12.281,22.208 12.361,22.137 12.46,21.994C12.558,21.851 12.658,21.664 12.758,21.432C12.859,21.199 12.943,20.945 13.012,20.668C13.08,20.391 13.115,20.119 13.115,19.853L13.115,15.075L11.32,15.075L11.32,19.853C11.32,20.119 11.353,20.391 11.421,20.668C11.489,20.945 11.573,21.199 11.674,21.432C11.776,21.664 11.876,21.851 11.975,21.994C12.073,22.137 12.155,22.208 12.219,22.208ZM6.926,15.874L17.506,15.874C17.919,15.874 18.249,15.753 18.496,15.512C18.744,15.271 18.868,14.951 18.868,14.553C18.868,13.91 18.7,13.287 18.364,12.684C18.028,12.082 17.558,11.543 16.953,11.067C16.349,10.59 15.644,10.211 14.838,9.93C14.032,9.649 13.159,9.508 12.219,9.508C11.278,9.508 10.405,9.649 9.597,9.93C8.789,10.211 8.084,10.59 7.481,11.067C6.878,11.543 6.408,12.082 6.07,12.684C5.733,13.287 5.564,13.91 5.564,14.553C5.564,14.951 5.689,15.271 5.938,15.512C6.187,15.753 6.517,15.874 6.926,15.874ZM7.35,14.334C7.202,14.334 7.141,14.248 7.167,14.078C7.22,13.709 7.379,13.342 7.644,12.978C7.909,12.613 8.264,12.282 8.709,11.985C9.153,11.687 9.671,11.449 10.264,11.27C10.856,11.091 11.508,11.001 12.219,11.001C12.926,11.001 13.576,11.091 14.169,11.27C14.762,11.449 15.281,11.687 15.724,11.985C16.168,12.282 16.523,12.613 16.789,12.978C17.055,13.342 17.214,13.709 17.267,14.078C17.293,14.248 17.231,14.334 17.082,14.334L7.35,14.334ZM6.621,3.2C6.621,3.503 6.737,3.802 6.97,4.097C7.109,4.28 7.304,4.483 7.556,4.707C7.808,4.93 8.096,5.163 8.418,5.406C8.741,5.648 9.082,5.89 9.441,6.131L9.129,10.756L10.749,10.756L11.064,5.425C11.071,5.278 11.021,5.176 10.912,5.118C10.66,4.985 10.424,4.852 10.202,4.718C9.981,4.583 9.783,4.456 9.607,4.335C9.431,4.215 9.284,4.107 9.166,4.013C9.048,3.918 8.965,3.847 8.919,3.799C8.884,3.754 8.875,3.716 8.893,3.684C8.911,3.651 8.941,3.635 8.984,3.635L15.45,3.635C15.491,3.635 15.52,3.651 15.538,3.684C15.556,3.716 15.549,3.754 15.515,3.799C15.467,3.847 15.385,3.918 15.269,4.013C15.152,4.107 15.006,4.215 14.83,4.335C14.654,4.456 14.456,4.583 14.233,4.718C14.011,4.852 13.773,4.985 13.519,5.118C13.413,5.176 13.365,5.278 13.376,5.425L13.683,10.756L15.305,10.756L14.99,6.131C15.351,5.89 15.694,5.648 16.019,5.406C16.343,5.163 16.63,4.93 16.88,4.707C17.129,4.483 17.323,4.28 17.461,4.097C17.698,3.802 17.817,3.503 17.817,3.2C17.817,2.907 17.714,2.665 17.507,2.474C17.301,2.282 17.036,2.186 16.711,2.186L7.726,2.186C7.398,2.186 7.131,2.282 6.927,2.474C6.723,2.665 6.621,2.907 6.621,3.2Z";
   var TRASH_PATH = "M16.4187,22.4626C17.571,22.4626 18.2679,21.8214 18.3144,20.6691L18.9091,7.0924L20.303,7.0924C20.684,7.0924 21,6.7672 21,6.3862C21,6.0052 20.684,5.6892 20.303,5.6892L16.1585,5.6892L16.1585,4.2674C16.1585,2.8642 15.2385,2 13.7517,2L10.2297,2C8.7429,2 7.8229,2.8642 7.8229,4.2674L7.8229,5.6892L3.697,5.6892C3.3252,5.6892 3,6.0052 3,6.3862C3,6.7765 3.3252,7.0924 3.697,7.0924L5.1002,7.0924L5.6949,20.6691C5.7414,21.8214 6.4383,22.4626 7.5813,22.4626L16.4187,22.4626ZM14.4858,5.6892L9.5049,5.6892L9.5049,4.3604C9.5049,3.8957 9.8301,3.5798 10.332,3.5798L13.6588,3.5798C14.1606,3.5798 14.4858,3.8957 14.4858,4.3604L14.4858,5.6892ZM9.0589,19.8049C8.7243,19.8049 8.492,19.5911 8.4827,19.2566L8.1946,9.1368C8.1853,8.8116 8.4177,8.5885 8.7801,8.5885C9.1053,8.5885 9.3469,8.8023 9.3562,9.1275L9.635,19.2566C9.6443,19.5818 9.412,19.8049 9.0589,19.8049ZM12.0046,19.8049C11.6515,19.8049 11.4006,19.5818 11.4006,19.2566L11.4006,9.1368C11.4006,8.8116 11.6515,8.5885 12.0046,8.5885C12.3578,8.5885 12.5994,8.8116 12.5994,9.1368L12.5994,19.2566C12.5994,19.5818 12.3578,19.8049 12.0046,19.8049ZM14.9411,19.8049C14.588,19.8049 14.3557,19.5818 14.365,19.2566L14.6438,9.1368C14.6531,8.8023 14.8947,8.5885 15.2199,8.5885C15.5731,8.5885 15.8147,8.8116 15.8054,9.1368L15.5173,19.2566C15.508,19.5911 15.2757,19.8049 14.9411,19.8049Z";
@@ -3384,8 +3660,8 @@ ${ALL_SVG} { opacity:0 !important; }
     const prefs = await window.adamBridge?.getPrefs().catch(() => ({})) || {};
     const { lossless: isLossless, hiRes: isHiRes } = downloadQuality({
       prefs,
-      fallback: _downloadsQuality,
-      ready: _engineCaps.lossless
+      fallback: shared._downloadsQuality,
+      ready: shared._engineCaps.lossless
     });
     const hint = await prefetchHintMeta(info);
     const _af = _dlPref(prefs, "dl-dirname-album", "download-album-folder") || "{album_artist}/{year} - {album}";
@@ -4916,7 +5192,10 @@ ${ALL_SVG} { opacity:0 !important; }
           };
           inp.onkeydown = (e) => {
             if (e.key === "Enter") done();
-            else if (e.key === "Escape") render();
+            else if (e.key === "Escape") {
+              inp.onblur = null;
+              render();
+            }
           };
           inp.onblur = done;
         };
@@ -5079,310 +5358,7 @@ ${ALL_SVG} { opacity:0 !important; }
     return row;
   }
 
-  // src/engine-playback.js
-  var _rendererMprisStatus = null;
-  var _accountSheetInstance = null;
-  var _onAccountSignedIn = null;
-  var _accountNote = null;
-  var _pendingCredentials = null;
-  var _credentialChallengeShown = false;
-  function _accountSheet() {
-    return _accountSheetInstance ??= createAccountSheet({
-      deviceLabel: () => fetchDeviceLabel({ engine: ENGINE }),
-      onChangeDevice: () => {
-        _accountSheetInstance?.close();
-        const select = document.getElementById("adam-identity-select");
-        select?.scrollIntoView?.({ block: "center" });
-        select?.focus?.();
-      },
-      savedEmail: () => window.adamBridge?.drmSavedEmail?.() ?? "",
-      openUrl: (url) => window.adamBridge?.openExternal?.(url),
-      signIn: async (email, password, remember) => {
-        _pendingCredentials = { email, password, remember: remember === true };
-        try {
-          const r = await fetch(`${ENGINE}/api/v1/drm/authenticate`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ email, password })
-          });
-          if (!r.ok) {
-            _pendingCredentials = null;
-            return { ok: false, error: (await r.text().catch(() => "")).trim() || `HTTP ${r.status}` };
-          }
-        } catch (e) {
-          _pendingCredentials = null;
-          throw e;
-        }
-        return { ok: true };
-      },
-      fetchSnapshot: async () => {
-        const r = await fetch(`${ENGINE}/api/v1/drm/status`);
-        return r.ok ? r.json() : null;
-      },
-      submitCode: async (code) => {
-        const r = await fetch(`${ENGINE}/api/v1/drm/challenge`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reply: code })
-        });
-        return r.ok;
-      },
-      onDone: () => {
-        if (_pendingCredentials) window.adamBridge?.drmSaveCredentials(_pendingCredentials).catch(() => {
-        });
-        _pendingCredentials = null;
-        _onAccountSignedIn?.();
-      },
-      onCancel: () => {
-        _pendingCredentials = null;
-        fetch(`${ENGINE}/api/v1/drm/authenticate/cancel`, { method: "POST" }).catch(() => {
-        });
-        _onAccountSignedIn?.();
-      }
-    });
-  }
-  try {
-    for (const k of Object.keys(localStorage)) {
-      if (!/^aml[-_]/.test(k)) continue;
-      const n = "adam" + k.slice(3);
-      if (localStorage.getItem(n) === null) localStorage.setItem(n, localStorage.getItem(k));
-      localStorage.removeItem(k);
-    }
-  } catch (_) {
-  }
-  if (window.__adamEngineInjected) throw new Error("[Adam] double-injection guard");
-  window.__adamEngineInjected = true;
-  var ENGINE = window._adamEngineURL || "https://127.0.0.1:20025";
-  var _ADAM_DEBUG = !!(window.adamBridge?.isDev || window.adamBridge?.debug) || localStorage.getItem("_ADAM_DEBUG") === "1";
-  var LASTFM_API_KEY = "de5f164dcf024dc00e0aab05ba464d17";
-  var LASTFM_API_SECRET = "c03db782a5d29db42da06edcbf76d89a";
-  var _TIMINGS = {
-    full: { poll: 250, debounce: 150, losslessWait: 1500, sseWait: 4e3, qualityRace: 200, mkCheck: 50 },
-    reduced: { poll: 250, debounce: 150, losslessWait: 2e3, sseWait: 5e3, qualityRace: 250, mkCheck: 50 },
-    minimal: { poll: 300, debounce: 150, losslessWait: 2500, sseWait: 6e3, qualityRace: 300, mkCheck: 50 }
-  };
-  var BUF_POLL_MS = 250;
-  var _powerMode = "full";
-  var _isCharging = null;
-  var _sysPowerFloor = null;
-  function T() {
-    return _TIMINGS[_powerMode];
-  }
-  function _setPowerMode(mode) {
-    if (_sysPowerFloor === "full" && mode !== "full") return;
-    if (_sysPowerFloor === "reduced" && mode === "minimal") mode = "reduced";
-    if (mode === _powerMode) return;
-    if (_isCharging === true && mode !== "full") return;
-    _powerMode = mode;
-    console.log(`[Adam Power] mode=${mode} (floor=${_sysPowerFloor ?? "none"})`);
-    if (_vlcMode && _vlcPollTimer) {
-      const a = getMKAudio();
-      if (a) startVLCPoll(a);
-    }
-  }
-  var _lastBatLevel = null;
-  function _recomputePowerMode() {
-    if (_isCharging === true) _setPowerMode("full");
-    else if (_isCharging === false && _lastBatLevel !== null)
-      _setPowerMode(_lastBatLevel > 0.25 ? "reduced" : "minimal");
-  }
-  var _lastLoggedFloor;
-  function _applySysPowerProfile(profile) {
-    if (!profile) {
-      _sysPowerFloor = null;
-    } else if (profile === "performance" || profile === "balanced") {
-      _sysPowerFloor = "full";
-    } else if (profile === "cool" || profile === "quiet") {
-      _sysPowerFloor = "reduced";
-    } else {
-      _sysPowerFloor = null;
-    }
-    if (_sysPowerFloor !== _lastLoggedFloor) {
-      _lastLoggedFloor = _sysPowerFloor;
-      console.log(`[Adam Power] sys profile=${profile} \u2192 floor=${_sysPowerFloor ?? "none"}`);
-    }
-    _recomputePowerMode();
-  }
-  navigator.getBattery?.().then((bat) => {
-    const upd = () => {
-      _isCharging = bat.charging;
-      _lastBatLevel = bat.level;
-      _recomputePowerMode();
-    };
-    bat.addEventListener("chargingchange", upd);
-    bat.addEventListener("levelchange", upd);
-    upd();
-  }).catch(() => {
-    _isCharging = true;
-  });
-  (function _pollSysPowerProfile() {
-    const fetch2 = () => window.adamBridge?.getPowerProfile().then(_applySysPowerProfile).catch(() => {
-    });
-    fetch2();
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) fetch2();
-    });
-    window.addEventListener("focus", fetch2);
-  })();
-  var _domSettleCbs = /* @__PURE__ */ new Set();
-  var _domSettleObs = null;
-  var _domSettleQueued = false;
-  function watchDomSettled(fn) {
-    _domSettleCbs.add(fn);
-    if (!_domSettleObs) {
-      _domSettleObs = new MutationObserver(() => {
-        if (_domSettleQueued) return;
-        _domSettleQueued = true;
-        requestAnimationFrame(() => {
-          _domSettleQueued = false;
-          for (const cb of [..._domSettleCbs]) {
-            try {
-              cb();
-            } catch (err) {
-              console.warn("[Adam DOM] watcher threw:", err);
-            }
-          }
-        });
-      });
-      _domSettleObs.observe(document.documentElement, { childList: true, subtree: true });
-    }
-    try {
-      fn();
-    } catch (_) {
-    }
-    return () => _domSettleCbs.delete(fn);
-  }
-  (function probeJitter() {
-    setTimeout(() => {
-      if (_isCharging === true) return;
-      let n = 0, sum = 0, prev = performance.now();
-      const probe = (now) => {
-        if (n > 0) sum += now - prev;
-        prev = now;
-        if (++n < 16) {
-          requestAnimationFrame(probe);
-          return;
-        }
-        const avg = sum / (n - 1);
-        if (avg > 55 && _powerMode === "full") _setPowerMode("reduced");
-      };
-      requestAnimationFrame(probe);
-    }, 3e3);
-  })();
-  if (window._adamDebug) (function installAudioCapture() {
-    const CAP_LIMIT = 64 * 1024 * 1024;
-    window.__adamCapture = {
-      chunks: [],
-      // {n, path, size, b64, boxes, bufBefore, bufAfter, grew, t}
-      totalBytes: 0,
-      enabled: true
-    };
-    window.__adamParseMp4 = mp4ParseBoxes;
-    window.__adamCaptureChunk = function(path, n, value, bufBefore, bufAfter, grew) {
-      if (!window.__adamCapture.enabled) return;
-      const bytes = value instanceof Uint8Array ? value : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-      const HEADER = 8192;
-      const slice = bytes.slice(0, HEADER);
-      const hex = Array.from(slice).map((b) => b.toString(16).padStart(2, "0")).join("");
-      const boxes2 = window.__adamParseMp4(bytes);
-      window.__adamCapture.chunks.push({
-        n,
-        path,
-        size: value.byteLength,
-        capturedBytes: slice.length,
-        hex,
-        // first 8 KB as hex string
-        boxes: boxes2,
-        bufBefore,
-        bufAfter,
-        grew,
-        t: Date.now()
-      });
-      window.__adamCapture.totalBytes += value.byteLength;
-      window.__adamCapture.heldBytes = (window.__adamCapture.heldBytes || 0) + hex.length;
-      const held = window.__adamCapture.chunks;
-      while (window.__adamCapture.heldBytes > CAP_LIMIT && held.length > 1) {
-        window.__adamCapture.heldBytes -= held.shift().hex.length;
-      }
-    };
-    window.__adamDrainCapture = function() {
-      const out = window.__adamCapture.chunks.slice();
-      window.__adamCapture.chunks = [];
-      window.__adamCapture.heldBytes = 0;
-      return out;
-    };
-  })();
-  (() => {
-    const _suppress = (s) => typeof s === "string" && s.includes("eventQueue overflow");
-    for (const method of ["log", "warn", "error", "info"]) {
-      const _orig = console[method];
-      console[method] = (...args) => {
-        if (!_suppress(args[0])) _orig.apply(console, args);
-      };
-    }
-  })();
-  var _nativeSrcSet = null;
-  var _nativeCTSet = null;
-  var _nativePlay = null;
-  var _ourBlobUrl = null;
-  var _allowCDNTransition = false;
-  var _externalPlayGateTimer = null;
-  var _adamInGotoTransition = false;
-  var _mkApiSaved = null;
-  var _savedAacApiRestore = null;
-  var _savedGateTracingCleanup = null;
-  var _pendingExternalClickCatalogId = null;
-  var _pendingExternalClickQueueIdx = -1;
-  var _pendingPlaylistFetch = null;
-  var _directPlayAdamId = null;
-  var _directPlayGen = 0;
-  var _directPlayPromise = null;
-  var _adamNextRef = null;
-  var _adamPrevRef = null;
-  var _iframePlay = (() => {
-    try {
-      const ifr = document.createElement("iframe");
-      ifr.style.display = "none";
-      document.body.appendChild(ifr);
-      const fn = ifr.contentWindow.HTMLMediaElement.prototype.play;
-      document.body.removeChild(ifr);
-      return fn;
-    } catch (e) {
-      return HTMLMediaElement.prototype.play;
-    }
-  })();
-  var _nativePauseRef = HTMLMediaElement.prototype.pause;
-  var _origFnCall = Function.prototype.call;
-  var _origFnApply = Function.prototype.apply;
-  var _nativeReqFS = Element.prototype.requestFullscreen;
-  var _vlcMode = false;
-  var _vlcPosMs = 0;
-  var _vlcPaused = false;
-  var _vlcSyncVolume = null;
-  var _VLC_VOL_KEY = "adam.vlcVolume";
-  var _vlcVolPersist = (() => {
-    try {
-      const v = parseInt(localStorage.getItem(_VLC_VOL_KEY), 10);
-      return v > 0 && v <= 200 ? v : 100;
-    } catch (_) {
-      return 100;
-    }
-  })();
-  function _rememberVlcVolume(v) {
-    if (!(v > 0)) return;
-    _vlcVolPersist = v;
-    try {
-      localStorage.setItem(_VLC_VOL_KEY, String(v));
-    } catch (_) {
-    }
-  }
-  var _adamTransitioning = false;
-  var _sessionContainers = [];
-  var _sessionContainerIdx = -1;
-  var _sessionItemIdx = -1;
-  var _adamNavInternal = false;
-  var _adamPendingCI = -1;
-  var _adamPendingII = -1;
+  // src/playback/session-queue.js
   var _itemTypes = /* @__PURE__ */ new Map();
   function _recordItemTypes(mkItems) {
     for (const it of mkItems ?? []) {
@@ -5394,11 +5370,11 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   var _isVideoId = (id) => _itemTypes.get(id) === "music-videos";
   function _sessionFlatIds() {
-    return _sessionContainers.flatMap((c) => c.items);
+    return shared._sessionContainers.flatMap((c) => c.items);
   }
   function _sessionFlatIdx(ci, ii) {
     let n = 0;
-    for (let i = 0; i < ci; i++) n += _sessionContainers[i].items.length;
+    for (let i = 0; i < ci; i++) n += shared._sessionContainers[i].items.length;
     return n + ii;
   }
   var _vlcLyricsFreezeTimer = null;
@@ -5414,6 +5390,448 @@ ${ALL_SVG} { opacity:0 !important; }
     clearInterval(_vlcLyricsFreezeTimer);
     _vlcLyricsFreezeTimer = null;
   }
+
+  // src/playback/vlc-transport.js
+  var _vlcTransport;
+  function _requestVLCTransport(paused) {
+    shared._vlcPaused = paused;
+    shared._syncVLCControls();
+    const command = _vlcTransport.request(paused);
+    const revision = _vlcTransport.revision;
+    return command.catch((error) => {
+      console.warn("[Adam VLC] transport:", error.message);
+      if (_vlcTransport.revision === revision) _vlcTransport.reset();
+    });
+  }
+  function initVlcTransport() {
+    shared._syncVLCControls = () => {
+    };
+    _vlcTransport = createTransportController({
+      scope: () => shared._sessionId,
+      send: async (paused) => {
+        const response = await fetch(`${ENGINE}/api/v1/vlc/${paused ? "pause" : "resume"}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(4e3)
+        });
+        if (!response.ok) throw new Error(`VLC transport: HTTP ${response.status}`);
+      }
+    });
+  }
+
+  // src/playback/mk-session.js
+  function _mprisPosMs() {
+    if (shared._vlcMode) return shared._vlcPosMs;
+    if (shared._activeMvControls) return Math.round(shared._activeMvControls.currentTime * 1e3);
+    const a = getMKAudio();
+    return a && Number.isFinite(a.currentTime) ? Math.round(a.currentTime * 1e3) : shared._vlcPosMs;
+  }
+  function waitForMusicKit() {
+    return new Promise((resolve) => {
+      const check = () => {
+        try {
+          const mk = window.MusicKit?.getInstance?.();
+          if (mk && "nowPlayingItem" in mk) return resolve(mk);
+        } catch (_) {
+        }
+        setTimeout(check, T().mkCheck);
+      };
+      check();
+    });
+  }
+  var _mkInstance = null;
+  function bridgeDuration(mk, durationSec) {
+    _mkInstance = mk;
+    try {
+      Object.defineProperty(mk, "currentPlaybackDuration", {
+        get: () => durationSec,
+        configurable: true
+      });
+    } catch (_) {
+    }
+    const item = mk.nowPlayingItem;
+    if (item && durationSec > 0) {
+      const durMs = Math.round(durationSec * 1e3);
+      for (const obj of [item, item.attributes].filter(Boolean)) {
+        try {
+          Object.defineProperty(obj, "durationInMillis", { get: () => durMs, configurable: true });
+        } catch (_) {
+        }
+      }
+    }
+  }
+  function unbridgeDuration() {
+    if (_mkInstance) {
+      try {
+        delete _mkInstance.currentPlaybackDuration;
+      } catch (_) {
+      }
+      _mkInstance = null;
+    }
+  }
+  var _BUF_BAR_CSS;
+  var _playState;
+  function setPlayState(next, ctx) {
+    const prev = _playState;
+    if (!isLegalPlayTransition(prev, next)) console.warn(`[Adam State] unexpected transition ${prev} \u2192 ${next}${ctx ? " | " + ctx : ""}`);
+    _playState = next;
+    if (prev !== next) console.log(`[Adam State] ${prev} \u2192 ${next}${ctx ? " | " + ctx : ""}`);
+  }
+  function genStale(myGen) {
+    return myGen !== shared._generation;
+  }
+  function initMkSession() {
+    setInterval(() => {
+      if (shared._vlcMode) return;
+      if (shared._activeMvControls) {
+        if (shared._activeMvControls.paused) return;
+        window.adamBridge?.mprisUpdate?.({ position: Math.round(shared._activeMvControls.currentTime * 1e3) * 1e3 });
+        return;
+      }
+      const a = getMKAudio();
+      if (!a || a.paused || !Number.isFinite(a.currentTime) || a.currentTime <= 0) return;
+      window.adamBridge?.mprisUpdate?.({ position: Math.round(a.currentTime * 1e3) * 1e3 });
+    }, 1e3);
+    _BUF_BAR_CSS = [
+      "#playback-progress::-webkit-slider-runnable-track,",
+      "input[type=range]::-webkit-slider-runnable-track{",
+      "background:linear-gradient(to right,",
+      "#fff var(--progress,0%),",
+      "rgb(var(--adam-ink,255 255 255) / .26) var(--progress,0%),",
+      "rgb(var(--adam-ink,255 255 255) / .26) var(--adam-buffer,var(--progress,0%)),",
+      "rgb(var(--adam-ink,255 255 255) / .12) var(--adam-buffer,var(--progress,0%))",
+      ")!important}"
+    ].join("");
+    _playState = PLAY_STATE.IDLE;
+    shared._mvMaxHeight = (() => {
+      try {
+        const n = parseInt(localStorage.getItem("adam-mv-quality") || "2160", 10);
+        return Number.isFinite(n) && n > 0 ? n : 2160;
+      } catch (_) {
+        return 2160;
+      }
+    })();
+  }
+
+  // src/playback/native-handles.js
+  var _iframePlay;
+  var _nativePauseRef;
+  var _origFnCall;
+  var _origFnApply;
+  var _nativeReqFS;
+  function initNativeHandles() {
+    _iframePlay = (() => {
+      try {
+        const ifr = document.createElement("iframe");
+        ifr.style.display = "none";
+        document.body.appendChild(ifr);
+        const fn = ifr.contentWindow.HTMLMediaElement.prototype.play;
+        document.body.removeChild(ifr);
+        return fn;
+      } catch (e) {
+        return HTMLMediaElement.prototype.play;
+      }
+    })();
+    _nativePauseRef = HTMLMediaElement.prototype.pause;
+    _origFnCall = Function.prototype.call;
+    _origFnApply = Function.prototype.apply;
+    _nativeReqFS = Element.prototype.requestFullscreen;
+  }
+
+  // src/playback/vlc-state.js
+  var _VLC_VOL_KEY = "adam.vlcVolume";
+  var _vlcVolPersist;
+  function _rememberVlcVolume(v) {
+    if (!(v > 0)) return;
+    _vlcVolPersist = v;
+    try {
+      localStorage.setItem(_VLC_VOL_KEY, String(v));
+    } catch (_) {
+    }
+  }
+  function initVlcState() {
+    _vlcVolPersist = (() => {
+      try {
+        const v = parseInt(localStorage.getItem(_VLC_VOL_KEY), 10);
+        return v > 0 && v <= 200 ? v : 100;
+      } catch (_) {
+        return 100;
+      }
+    })();
+  }
+
+  // src/playback/quality-badge.js
+  var _losslessSVG = `<svg viewBox="0 0 69 44" xmlns="http://www.w3.org/2000/svg" style="height:12px;width:auto;display:block;flex-shrink:0"><path d="M36.8269026,4 C42.3794214,4 45.7184513,10.5183153 48.20334,17.4261699 L48.4450486,18.1066712 L48.6815356,18.788389 L48.9130884,19.4700271 C49.6770268,21.7405814 50.36352,23.9882073 51.0204784,25.9968947 C52.5296562,19.7123189 51.7381954,18.3629096 53.3551269,18.3629096 C53.9565751,18.3629096 54.5652965,18.7717786 54.5652965,19.5168498 C54.5652965,19.8184059 54.0740356,23.0143253 53.391361,26.2165815 L53.2651959,26.7982368 L53.1352128,27.3761743 C52.9156151,28.3341623 52.6817778,29.2605867 52.4420448,30.075084 C59.3914285,48.2833991 64.5514879,24.299737 65.134561,19.3973484 C65.2196627,18.6903693 65.7520794,18.3629223 66.2903224,18.3629223 C67.0092304,18.3629223 67.5985395,18.9043683 67.4862017,19.7191497 C66.2419581,27.647702 64.3284002,40 56.4607867,40 C52.1189889,40 49.6781873,36.6024859 47.7506208,32.7092263 C46.4116896,30.0790205 45.2734117,26.952661 44.2263394,23.8087368 L43.9767371,23.0541028 C43.8940827,22.8026091 43.811956,22.5512479 43.7303009,22.3002645 L43.4866946,21.5486922 C41.1040436,14.1741911 39.0830717,7.34159293 35.9851696,7.34159293 C34.4711899,7.34159293 33.3487598,8.92234593 33.2709954,8.92234593 C33.128169,8.92234593 33.0160746,8.27828447 31.602332,6.51365955 C32.9478242,4.97723054 34.8023002,4 36.8269026,4 Z M11.0614865,4.01937104 C23.4500006,4.01937104 24.5519172,36.7070003 31.5633281,36.7070003 C32.3865195,36.7070003 33.2738509,36.2079668 34.2437613,35.0776923 C34.7806086,35.9871115 35.3308882,36.7945268 35.9004521,37.5054184 C34.500923,39.1028534 32.7595403,39.9988275 30.578884,39.9988275 C22.7448451,39.9977315 19.3788608,26.8790797 16.4819088,18.0220558 C15.7996486,20.8631751 15.4455023,23.434387 15.3068631,24.5887478 C15.2208267,25.3223111 14.6831215,25.6566526 14.1414468,25.6566526 C13.5407541,25.6566526 12.9351571,25.2454896 12.9351571,24.5116332 C12.9351571,24.4569356 12.9385248,24.4004537 12.9455035,24.3422131 C13.346708,21.4307464 14.1551865,17.0196557 15.0604448,13.9441978 C13.8554484,10.7869356 12.3503425,7.33621492 10.1329104,7.33621492 C5.65625092,7.33621492 3.09261157,18.5867088 2.37169324,24.5887478 C2.28565683,25.3223111 1.74795163,25.6566526 1.20627691,25.6566526 C0.605597004,25.6566526 0,25.2454896 0,24.5116332 C0,24.4569356 0.00336770017,24.4004537 0.0103463944,24.3422131 C0.114233957,23.5883333 0.225608359,22.8207923 0.346678477,22.046953 L0.452878843,21.3822914 C0.470991821,21.2713147 0.48931555,21.1602523 0.50785647,21.0491258 L0.621759807,20.3817689 C2.0405473,12.2570738 4.68538356,4.01937104 11.0614865,4.01937104 Z M23.9155499,4.00146557 C26.1404345,4.00146557 28.5270839,5.15921632 30.5844926,7.87545613 C30.6994554,8.00734485 31.8526558,9.79953527 32.2166235,10.4208612 C33.474197,12.6992201 34.5694223,15.4837436 35.5796467,18.378952 L35.8413062,19.1364745 C38.7427747,27.6177062 40.980016,36.7463669 44.4650259,36.7463669 C45.2911112,36.7463669 46.1873164,36.2334422 47.1790849,35.0773864 C47.7158553,35.9867291 48.2660581,36.794068 48.835558,37.5049086 C47.4394606,39.099438 45.6989231,39.9988275 43.5140667,39.9988275 C31.1995909,39.9969924 29.8609621,7.32900175 23.0764932,7.32900175 C21.5454317,7.32900175 20.4138588,8.92244789 20.3357358,8.92244789 C20.1928455,8.92244789 20.0806102,8.27846289 18.6670468,6.51397816 C20.048649,4.9358122 21.9168263,4.00146557 23.9155499,4.00146557 Z" fill="white" fill-rule="nonzero"/></svg>`;
+  var _svgPlaySm = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-left:1px"><path d="M6.483 21.466c.22 0 .432-.035.635-.107.203-.072.428-.179.674-.322L20.578 13.609c.438-.253.759-.498.963-.735.204-.237.305-.523.305-.859 0-.332-.101-.617-.305-.856-.204-.239-.525-.485-.963-.738L7.792 3c-.246-.142-.471-.25-.674-.324-.203-.073-.415-.11-.635-.11-.424 0-.777.153-1.058.458-.281.305-.422.723-.422 1.252v15.486c0 .53.141.946.422 1.249.281.304.634.455 1.058.455z" fill-rule="nonzero"/></svg>`;
+  var _svgClose = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`;
+  var _svgCloseLg = `<svg width="20" height="20" viewBox="0 0 28 28" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M7.923 20.075c.132.128.284.214.459.256.174.043.347.043.519 0 .171-.042.319-.125.442-.248L14.002 15.424l4.653 4.656c.127.127.276.211.448.253.171.042.344.041.517-.001.174-.043.325-.129.453-.259.128-.128.213-.279.256-.451.043-.173.044-.345.003-.517-.041-.172-.124-.321-.249-.447L15.429 13.996l4.654-4.653c.125-.127.209-.276.251-.448.043-.171.042-.343-.002-.515-.045-.172-.131-.322-.259-.45-.132-.131-.283-.219-.455-.261-.172-.043-.344-.044-.515-.003-.172.041-.321.126-.448.254L14.002 12.574l-4.659-4.656c-.123-.125-.272-.208-.445-.249-.174-.041-.347-.041-.522 0-.174.041-.325.127-.453.259-.127.128-.21.279-.251.452-.041.174-.041.347 0 .519.041.173.122.32.243.441L12.574 13.996l-4.659 4.667c-.121.121-.204.268-.247.440-.044.171-.045.344-.003.519.042.174.128.325.258.453z" fill-rule="nonzero"/></svg>`;
+  var _svgReset = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M10.2 5.5A4.2 4.2 0 1 1 8.1 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 0.5L8.5 2.2L6.5 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  var _qualityBadgeInfo = { codec: null, sampleRate: null, bitDepth: null, spatialAudio: null };
+  var _qualityBadgeEl = null;
+  var _qualityPopupCloser = null;
+  var _slotBadgeObs = null;
+  var _slotBadgeRetry = null;
+  function _insertBadgeIntoSlot(badge, attempt) {
+    if (_slotBadgeRetry) {
+      clearTimeout(_slotBadgeRetry);
+      _slotBadgeRetry = null;
+    }
+    if (_slotBadgeObs) {
+      _slotBadgeObs.disconnect();
+      _slotBadgeObs = null;
+    }
+    const lcd = document.querySelector(
+      '[data-testid="lcd-metadata"], .player-lcd, .web-chrome-playback-lcd'
+    );
+    const slot = lcd?.querySelector(".marquee--primary .marquee__menu-slot-container");
+    const favEl = slot?.querySelector('.favorite-badge, [data-testid="favorite-button"]');
+    if (slot && favEl) {
+      slot.style.removeProperty("inset-inline-start");
+      slot.style.removeProperty("inset-inline-end");
+      slot.style.display = "flex";
+      slot.style.alignItems = "center";
+      slot.style.maxHeight = "none";
+      slot.style.overflow = "visible";
+      if (badge.parentNode !== slot) {
+        if (badge.parentNode) badge.parentNode.removeChild(badge);
+        favEl.insertAdjacentElement("afterend", badge);
+      }
+      let _pinning = false;
+      const _pinSlot = () => {
+        if (_pinning || !badge.isConnected) return;
+        const slotRect = slot.getBoundingClientRect();
+        const lcdRect = lcd.getBoundingClientRect();
+        const outOfBounds = slotRect.right > lcdRect.right + 10 || slotRect.left < lcdRect.left - 10;
+        if (outOfBounds) {
+          _pinning = true;
+          slot.style.setProperty("inset-inline-start", "auto", "important");
+          slot.style.setProperty("inset-inline-end", "0", "important");
+          requestAnimationFrame(() => {
+            _pinning = false;
+          });
+        } else {
+          slot.style.removeProperty("inset-inline-start");
+          slot.style.removeProperty("inset-inline-end");
+        }
+      };
+      _slotBadgeObs = new MutationObserver(() => {
+        if (!slot.isConnected || !badge.isConnected) {
+          _slotBadgeObs?.disconnect();
+          _slotBadgeObs = null;
+          _insertBadgeIntoSlot(badge, 0);
+          return;
+        }
+        _pinSlot();
+      });
+      _slotBadgeObs.observe(slot, { attributes: true, attributeFilter: ["style"] });
+      const ml = slot.closest('[data-testid="marquee-line"]');
+      if (ml) _slotBadgeObs.observe(ml, { attributes: true, attributeFilter: ["class", "style"] });
+      _pinSlot();
+      return;
+    }
+    const delay = attempt < 10 ? 200 : 2e3;
+    _slotBadgeRetry = setTimeout(() => _insertBadgeIntoSlot(badge, attempt + 1), delay);
+  }
+  function _showQualityPopup(anchorEl) {
+    const { codec, sampleRate, bitDepth, spatialAudio } = _qualityBadgeInfo;
+    const pop = _buildQualityPopup();
+    let title = "", detail = "";
+    if (spatialAudio === "binaural-lossless") {
+      title = "Dolby Atmos";
+      detail = "Spatial Audio \xB7 Lossless Binaural";
+    } else if (spatialAudio === "binaural") {
+      title = "Dolby Atmos";
+      detail = "Spatial Audio \xB7 Binaural";
+    } else if (codec === "alac") {
+      const hiRes = sampleRate > 48e3;
+      const khz = sampleRate ? `${(sampleRate / 1e3).toFixed(sampleRate % 1e3 ? 1 : 0)} kHz` : "";
+      const bits = bitDepth && bitDepth > 16 ? `${bitDepth}-bit ` : "";
+      title = hiRes ? "Hi-Res Lossless" : "Lossless";
+      detail = `${bits}${khz} ALAC`.trim();
+    }
+    pop.innerHTML = `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:rgb(var(--adam-ink,255 255 255));margin-bottom:1px">${title}</div><div style="font-size:12px;font-weight:400;color:rgb(var(--adam-ink,255 255 255) / 0.55)">${detail}</div>`;
+    pop.style.display = "block";
+    const r = anchorEl.getBoundingClientRect();
+    const pw = pop.offsetWidth || 130;
+    const ph = pop.offsetHeight || 52;
+    let left = r.left + r.width / 2 - pw / 2;
+    left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
+    const top = Math.max(8, r.top - ph - 6);
+    pop.style.left = left + "px";
+    pop.style.top = top + "px";
+  }
+  function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
+    if (codec === null && shared._engineCaps.lossless && shared._streamingQuality !== "high-quality") {
+      const optSR = _qualityBadgeInfo.sampleRate ?? 44100;
+      const optBD = _qualityBadgeInfo.bitDepth ?? 16;
+      setTimeout(() => {
+        if (_qualityBadgeInfo.codec === null) {
+          showQualityBadge("alac", optSR, optBD, null);
+        }
+      }, 80);
+    }
+    _qualityBadgeInfo = { codec, sampleRate, bitDepth, spatialAudio };
+    let badge = _qualityBadgeEl || document.getElementById("adam-quality-badge");
+    let color, isSpatial = false;
+    if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural") {
+      color = "rgb(var(--adam-ink,255 255 255) / 0.82)";
+      isSpatial = true;
+    } else if (codec === "alac") {
+      color = "#30d158";
+    } else {
+      if (badge) badge.style.display = "none";
+      document.getElementById("adam-quality-popup")?.style && (document.getElementById("adam-quality-popup").style.display = "none");
+      window._syncNpBadge?.();
+      window.adamBridge?.mprisUpdate?.({ qualityBadge: null });
+      return;
+    }
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.id = "adam-quality-badge";
+      badge.style.cssText = 'display:inline-flex;align-items:center;gap:3px;border-radius:3px;padding:1px 4px;cursor:pointer;z-index:9999;white-space:nowrap;font-size:7.5px;font-weight:700;letter-spacing:.07em;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;transition:opacity 0.12s;';
+      badge.addEventListener("mouseenter", () => {
+        badge.style.opacity = "0.75";
+      });
+      badge.addEventListener("mouseleave", () => {
+        badge.style.opacity = "1";
+        setTimeout(() => {
+          const pop = document.getElementById("adam-quality-popup");
+          if (pop) pop.style.display = "none";
+        }, 200);
+      });
+      badge.addEventListener("click", (e) => {
+        e.stopImmediatePropagation();
+        e.stopPropagation();
+        const pop = document.getElementById("adam-quality-popup");
+        if (pop && pop.style.display !== "none") {
+          pop.style.display = "none";
+        } else {
+          _showQualityPopup(badge);
+        }
+      }, true);
+      if (!_qualityPopupCloser) {
+        _qualityPopupCloser = () => {
+          const pop = document.getElementById("adam-quality-popup");
+          if (pop) pop.style.display = "none";
+        };
+        document.addEventListener("click", _qualityPopupCloser, true);
+      }
+      _qualityBadgeEl = badge;
+      badge.style.flexShrink = "0";
+      badge.style.alignSelf = "center";
+      badge.style.marginLeft = "2px";
+      _insertBadgeIntoSlot(badge, 0);
+    }
+    if (!badge.isConnected) _insertBadgeIntoSlot(badge, 0);
+    badge.style.color = color;
+    badge.style.border = "none";
+    if (isSpatial) {
+      badge.innerHTML = dolbyAtmosLabel(11);
+    } else {
+      badge.innerHTML = _losslessSVG;
+    }
+    badge.style.display = "inline-flex";
+    window._syncNpBadge?.();
+    window.adamBridge?.mprisUpdate?.({ qualityBadge: { codec, sampleRate, bitDepth, spatialAudio } });
+  }
+  function deleteSession(id) {
+    if (id) return fetch(`${ENGINE}/api/v1/playback/${id}`, { method: "DELETE", signal: AbortSignal.timeout(5e3) }).catch(() => {
+    });
+  }
+  function initQualityBadge() {
+    (function() {
+      let _npBadge = null;
+      let _npBadgeLast = "";
+      function _npContent() {
+        const { codec, sampleRate, spatialAudio } = _qualityBadgeInfo;
+        if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural")
+          return { show: true, label: "Dolby Atmos", icon: false, dolby: true };
+        if (codec === "alac") {
+          const hi = sampleRate > 48e3;
+          return { show: true, label: hi ? "Hi-Res Lossless" : "Lossless", icon: true };
+        }
+        return { show: false };
+      }
+      function _alignBadge() {
+        if (!_npBadge?.isConnected || _npBadge.style.display === "none") return;
+        const sr = _npBadge.parentNode;
+        const ref = sr?.querySelector?.(".time.elapsed") || sr?.querySelector?.(".time.remaining");
+        if (!ref) return;
+        const badgeH = _npBadge.offsetHeight || 19;
+        const top = ref.offsetTop + (ref.offsetHeight - badgeH) / 2;
+        if (top > 0) _npBadge.style.top = top + "px";
+      }
+      function _syncBadge() {
+        if (!_npBadge) return;
+        const { show, label, icon, dolby } = _npContent();
+        if (!show) {
+          _npBadge.style.display = "none";
+          _npBadgeLast = "";
+          return;
+        }
+        const key = (icon ? "1" : "0") + (dolby ? "d" : "") + label;
+        const changed = key !== _npBadgeLast;
+        if (changed) {
+          _npBadge.innerHTML = dolby ? dolbyAtmosLabel(12) : (icon ? _losslessSVG : "") + `<span>${label}</span>`;
+          _npBadgeLast = key;
+        }
+        _npBadge.style.display = "inline-flex";
+        if (changed) _alignBadge();
+      }
+      function _fmtDur(secs) {
+        const m = Math.floor(secs / 60), s = Math.round(secs % 60);
+        return `-${m}:${s.toString().padStart(2, "0")}`;
+      }
+      function _attach(scrubber) {
+        if (document.getElementById("adam-np-badge")) return;
+        const sr = scrubber.shadowRoot;
+        if (!sr) return;
+        _npBadge = document.createElement("div");
+        _npBadge.id = "adam-np-badge";
+        _npBadgeLast = "";
+        _npBadge.style.cssText = "display:none;align-items:center;gap:5px;padding:3.5px 7px;border-radius:5px;font-size:11px;font-weight:500;letter-spacing:0em;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.65);background:rgb(var(--adam-ink,255 255 255) / 0.08);transition:opacity 0.12s;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;";
+        _npBadge.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const pop = document.getElementById("adam-quality-popup");
+          if (pop && pop.style.display !== "none") {
+            pop.style.display = "none";
+          } else {
+            _showQualityPopup(_npBadge);
+          }
+        });
+        _npBadge.addEventListener("mouseenter", () => {
+          _npBadge.style.opacity = "0.75";
+        });
+        _npBadge.addEventListener("mouseleave", () => {
+          _npBadge.style.opacity = "1";
+          setTimeout(() => {
+            const pop = document.getElementById("adam-quality-popup");
+            if (pop) pop.style.display = "none";
+          }, 200);
+        });
+        scrubber.style.position = "relative";
+        sr.appendChild(_npBadge);
+        _syncBadge();
+      }
+      function _check() {
+        if (_npBadge && !_npBadge.isConnected) _npBadge = null;
+        if (_npBadge && _npBadge.isConnected) {
+          _syncBadge();
+          const dur = window.MusicKit?.getInstance?.()?.currentPlaybackDuration;
+          if (dur > 0) {
+            const rem = _npBadge.parentNode?.querySelector?.(".time.remaining");
+            if (rem && rem.textContent === "--:--") rem.textContent = _fmtDur(dur);
+          }
+          return;
+        }
+        const scrubber = document.querySelector('[data-testid="lyrics-fullscreen-modal"] amp-playback-controls-progress') || document.querySelector("div.now-playing-structure amp-playback-controls-progress");
+        if (scrubber) _attach(scrubber);
+      }
+      setInterval(_check, 300);
+      window._syncNpBadge = _syncBadge;
+    })();
+  }
+
+  // src/playback/synced-lyrics.js
   var _slGen = 0;
   var _slLines = null;
   var _slRAFId = null;
@@ -5601,76 +6019,11 @@ ${ALL_SVG} { opacity:0 !important; }
     } catch (_) {
     }
   }
-  var _syncVLCControls = () => {
-  };
-  var _pendingVLCIntent = null;
-  var _vlcTransport = createTransportController({
-    scope: () => _sessionId,
-    send: async (paused) => {
-      const response = await fetch(`${ENGINE}/api/v1/vlc/${paused ? "pause" : "resume"}`, {
-        method: "POST",
-        signal: AbortSignal.timeout(4e3)
-      });
-      if (!response.ok) throw new Error(`VLC transport: HTTP ${response.status}`);
-    }
-  });
-  function _requestVLCTransport(paused) {
-    _vlcPaused = paused;
-    _syncVLCControls();
-    const command = _vlcTransport.request(paused);
-    const revision = _vlcTransport.revision;
-    return command.catch((error) => {
-      console.warn("[Adam VLC] transport:", error.message);
-      if (_vlcTransport.revision === revision) _vlcTransport.reset();
-    });
-  }
-  var _vlcSeekRevision = 0;
-  var _vlcPollGeneration = 0;
-  var _vlcPollTimer = null;
-  var _vlcSeekTimer = null;
-  var _vlcSeekFrozen = false;
-  var _vlcSeekOffsetMs = 0;
-  var _vlcOverrunLogged = false;
-  var _vlcSourceEof = false;
-  var _vlcRetryCount = 0;
-  var _vlcPrevState = null;
-  var _vlcLoading = false;
-  var _seekBurstLog = 0;
-  var _vlcPostSeek = false;
-  var _vlcWasPlaying = false;
-  var _vlcSeekTargetMs = 0;
-  var _vlcErrCount = 0;
-  var _vlcTickCount = 0;
-  var _vlcLengthSet = false;
-  var _vlcFetching = false;
-  var _nextAlacSession = null;
-  var _nextAlacTried = false;
-  var _nextAacSession = null;
-  var _nextAacTried = false;
-  var _nextAlacRetries = 0;
+
+  // src/playback/prewarm-state.js
   var _hoverSessions = /* @__PURE__ */ new Map();
   var _hoverInflight = /* @__PURE__ */ new Set();
-  var _nextMvSession = null;
-  var _nextMvTried = false;
-  var _nextAacStreamResp = null;
   var GAPLESS_STREAM_LEAD = 8;
-  var _seekable = false;
-  var _seekTarget = -Infinity;
-  var _seekFetchCtrl = null;
-  var _pipeCtrl = null;
-  var _activeSb = null;
-  var _activeMs = null;
-  var _activeStreamBase = "";
-  var _ourSeekPending = false;
-  var _ourSeekTarget = -Infinity;
-  var _streamComplete = false;
-  var _chunkCache = null;
-  var _msePaused = false;
-  var _activeMvControls = null;
-  var _vlcLive = false;
-  var _prevMs = null;
-  var _prevSb = null;
-  var _engineCaps = { lossless: false, atmos: false };
   var _atmosOn = false;
   async function _atmosRefresh() {
     try {
@@ -5683,16 +6036,18 @@ ${ALL_SVG} { opacity:0 !important; }
       _atmosOn = false;
     }
   }
-  var _streamingQuality = "lossless";
   function _syncQualityFlags() {
-    window._adamLossless = _engineCaps.lossless && _streamingQuality !== "high-quality";
-    window._adamHiRes = window._adamLossless && _streamingQuality === "hi-res-lossless";
+    window._adamLossless = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+    window._adamHiRes = window._adamLossless && shared._streamingQuality === "hi-res-lossless";
   }
-  var _downloadsQuality = "lossless";
-  var _losslessWaitDone = false;
-  var _snapshotEventId = -1;
+  function initPrewarmState() {
+    shared._seekTarget = -Infinity;
+    shared._ourSeekTarget = -Infinity;
+  }
+
+  // src/playback/cdn-block.js
   function _warnIfOurSourceCleared(el3, how) {
-    if (!_activeMs || _activeMs.readyState === "closed" || !_ourBlobUrl) return;
+    if (!shared._activeMs || shared._activeMs.readyState === "closed" || !shared._ourBlobUrl) return;
     if (how.startsWith("src=") && how !== 'src=""') return;
     console.warn("[Adam MSE] our MediaSource is being detached by " + how + "\n" + (new Error().stack || "").split("\n").slice(2, 8).join("\n"));
   }
@@ -5700,24 +6055,24 @@ ${ALL_SVG} { opacity:0 !important; }
     if (window.__adamCDNBlocked) return;
     window.__adamCDNBlocked = true;
     const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
-    _nativeSrcSet = desc.set;
-    _nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
+    shared._nativeSrcSet = desc.set;
+    shared._nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
     const isAppleCDN = (url) => url && !url.startsWith("blob:") && !url.startsWith("data:") && url !== "" && /mzstatic\.com|audio-ssl\.itunes\.apple\.com|akamaized\.net|cdn-apple\.com/i.test(url);
     Object.defineProperty(HTMLMediaElement.prototype, "src", {
       get: desc.get,
       set(val) {
-        if (isAppleCDN(val) && !_allowCDNTransition) {
+        if (isAppleCDN(val) && !shared._allowCDNTransition) {
           console.log("[Adam Engine] Blocked CDN src:", val.slice(0, 80));
           return;
         }
-        if (isAppleCDN(val) && _allowCDNTransition) {
+        if (isAppleCDN(val) && shared._allowCDNTransition) {
           console.log("[Adam Engine] CDN src THROUGH (gate open):", val.slice(0, 80));
         }
-        if (_allowCDNTransition && val !== void 0) {
+        if (shared._allowCDNTransition && val !== void 0) {
           console.log('[AUDIO-SRC] gate-open src set \u2192 "' + String(val).slice(0, 60) + '"');
         }
-        if (val?.startsWith("blob:") && (_ourBlobUrl ? val !== _ourBlobUrl : _adamInGotoTransition)) {
-          if (_adamInGotoTransition && !_ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
+        if (val?.startsWith("blob:") && (shared._ourBlobUrl ? val !== shared._ourBlobUrl : shared._adamInGotoTransition)) {
+          if (shared._adamInGotoTransition && !shared._ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
           return;
         }
         _warnIfOurSourceCleared(this, "src=" + JSON.stringify(String(val).slice(0, 24)));
@@ -5733,18 +6088,17 @@ ${ALL_SVG} { opacity:0 !important; }
     };
     const realSetAttr = HTMLMediaElement.prototype.setAttribute;
     HTMLMediaElement.prototype.setAttribute = function(name, val) {
-      if (name === "src" && isAppleCDN(val) && !_allowCDNTransition) return;
+      if (name === "src" && isAppleCDN(val) && !shared._allowCDNTransition) return;
       return realSetAttr.call(this, name, val);
     };
     console.log("[Adam Engine] Apple CDN audio blocked");
     _guardSourceBufferMethods();
   }
-  var _proxyInstalled = false;
   var _playResolvers = [];
   function installPlayProxy(mkAudio) {
-    if (_proxyInstalled) return;
-    _proxyInstalled = true;
-    _nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
+    if (shared._proxyInstalled) return;
+    shared._proxyInstalled = true;
+    shared._nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
     const _resolvers = _playResolvers;
     if (!mkAudio.__adamPlayingHook) {
       mkAudio.__adamPlayingHook = true;
@@ -5754,19 +6108,19 @@ ${ALL_SVG} { opacity:0 !important; }
       });
     }
     mkAudio.play = () => {
-      if (_vlcMode) {
+      if (shared._vlcMode) {
         if (_vlcTransport.desired === true) return Promise.resolve();
         console.log(`[Adam VLC] audio.play() \u2192 resume`);
-        _vlcPaused = false;
+        shared._vlcPaused = false;
         const p2 = new Promise((resolve) => _resolvers.push(resolve));
         mkAudio.dispatchEvent(new Event("playing"));
-        if (_vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
+        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
         return p2;
       }
-      if (_msePaused) return new Promise(() => {
+      if (shared._msePaused) return new Promise(() => {
       });
-      if (!_sessionId) {
-        if (!_directPlayAdamId) {
+      if (!shared._sessionId) {
+        if (!shared._directPlayAdamId) {
           return new Promise((resolve) => _resolvers.push(resolve));
         }
         const p2 = new Promise((resolve) => _resolvers.push(resolve));
@@ -5775,7 +6129,7 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       const p = new Promise((resolve) => _resolvers.push(resolve));
       mkAudio.dispatchEvent(new Event("playing"));
-      _nativePlay().catch(() => {
+      shared._nativePlay().catch(() => {
       });
       return p;
     };
@@ -5787,435 +6141,68 @@ ${ALL_SVG} { opacity:0 !important; }
     const _origSeek = mk.seekToTime.bind(mk);
     mk.seekToTime = async function(seekSec) {
       const audio = getMKAudio();
-      if (_vlcMode) {
-        const seekRevision = ++_vlcSeekRevision;
-        _vlcPosMs = Math.round(seekSec * 1e3);
-        _vlcSeekFrozen = true;
-        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${_vlcPosMs}ms  debounce-reset`);
+      if (shared._vlcMode) {
+        const seekRevision = ++shared._vlcSeekRevision;
+        shared._vlcPosMs = Math.round(seekSec * 1e3);
+        shared._vlcSeekFrozen = true;
+        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${shared._vlcPosMs}ms  debounce-reset`);
         if (audio) {
           audio.dispatchEvent(new Event("seeking"));
           audio.dispatchEvent(new Event("seeked"));
         }
-        if (!_vlcSeekTimer) _vlcWasPlaying = !_vlcPaused;
-        clearTimeout(_vlcSeekTimer);
-        _vlcSeekTimer = setTimeout(async () => {
-          _vlcSeekTimer = null;
-          const seekTarget = _vlcPosMs;
-          _vlcSeekTargetMs = seekTarget;
-          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${_vlcWasPlaying}  uiPos=${_vlcPosMs}ms`);
+        if (!shared._vlcSeekTimer) shared._vlcWasPlaying = !shared._vlcPaused;
+        clearTimeout(shared._vlcSeekTimer);
+        shared._vlcSeekTimer = setTimeout(async () => {
+          shared._vlcSeekTimer = null;
+          const seekTarget = shared._vlcPosMs;
+          shared._vlcSeekTargetMs = seekTarget;
+          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${shared._vlcWasPlaying}  uiPos=${shared._vlcPosMs}ms`);
           let actualStartMs = seekTarget;
           try {
             const t0 = performance.now();
             const seekResp = await fetch(`${ENGINE}/api/v1/vlc/seek`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ posMs: seekTarget, sessionId: _sessionId })
+              body: JSON.stringify({ posMs: seekTarget, sessionId: shared._sessionId })
             });
             const rtt = (performance.now() - t0).toFixed(0);
             const seekData = await seekResp.json().catch(() => ({}));
-            if (seekRevision !== _vlcSeekRevision) return;
+            if (seekRevision !== shared._vlcSeekRevision) return;
             actualStartMs = seekData.actualStartMs ?? seekTarget;
             console.log(`[Adam VLC seek] \u25C4 RECV  target=${seekTarget}ms  engine.actualStart=${actualStartMs}ms  rtt=${rtt}ms`);
-            _vlcPosMs = seekTarget;
+            shared._vlcPosMs = seekTarget;
           } catch (e) {
             console.warn(`[Adam VLC seek] \u2717 ERROR`, e);
           }
-          if (seekRevision !== _vlcSeekRevision) return;
-          _vlcSeekOffsetMs = 0;
-          _vlcPrevState = null;
-          _vlcSeekFrozen = false;
-          _seekBurstLog = 20;
-          if (_vlcWasPlaying) {
-            _vlcPaused = false;
-            _vlcPostSeek = true;
+          if (seekRevision !== shared._vlcSeekRevision) return;
+          shared._vlcSeekOffsetMs = 0;
+          shared._vlcPrevState = null;
+          shared._vlcSeekFrozen = false;
+          shared._seekBurstLog = 20;
+          if (shared._vlcWasPlaying) {
+            shared._vlcPaused = false;
+            shared._vlcPostSeek = true;
             _requestVLCTransport(false);
           }
-          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${_vlcPosMs}ms  postSeek=${_vlcPostSeek}`);
-          window.adamBridge?.mprisUpdate?.({ position: _vlcPosMs * 1e3, seeked: true });
+          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${shared._vlcPosMs}ms  postSeek=${shared._vlcPostSeek}`);
+          window.adamBridge?.mprisUpdate?.({ position: shared._vlcPosMs * 1e3, seeked: true });
         }, T().debounce);
-      } else if (_activeMvControls) {
-        _activeMvControls.seekTo(seekSec);
+      } else if (shared._activeMvControls) {
+        shared._activeMvControls.seekTo(seekSec);
       } else {
-        if (!_mvGateOpen) {
+        if (!shared._mvGateOpen) {
           console.log(`[Adam MV] seek blocked \u2014 A/V gate not open yet (seekSec=${seekSec.toFixed(2)})`);
           return;
         }
-        _ourSeekPending = true;
-        _ourSeekTarget = seekSec;
-        if (audio) _nativeCTSet.call(audio, seekSec);
+        shared._ourSeekPending = true;
+        shared._ourSeekTarget = seekSec;
+        if (audio) shared._nativeCTSet.call(audio, seekSec);
       }
     };
     console.log("[Adam Engine] MK seek interceptor installed");
   }
-  function _mprisPosMs() {
-    if (_vlcMode) return _vlcPosMs;
-    if (_activeMvControls) return Math.round(_activeMvControls.currentTime * 1e3);
-    const a = getMKAudio();
-    return a && Number.isFinite(a.currentTime) ? Math.round(a.currentTime * 1e3) : _vlcPosMs;
-  }
-  setInterval(() => {
-    if (_vlcMode) return;
-    if (_activeMvControls) {
-      if (_activeMvControls.paused) return;
-      window.adamBridge?.mprisUpdate?.({ position: Math.round(_activeMvControls.currentTime * 1e3) * 1e3 });
-      return;
-    }
-    const a = getMKAudio();
-    if (!a || a.paused || !Number.isFinite(a.currentTime) || a.currentTime <= 0) return;
-    window.adamBridge?.mprisUpdate?.({ position: Math.round(a.currentTime * 1e3) * 1e3 });
-  }, 1e3);
-  function waitForMusicKit() {
-    return new Promise((resolve) => {
-      const check = () => {
-        try {
-          const mk = window.MusicKit?.getInstance?.();
-          if (mk && "nowPlayingItem" in mk) return resolve(mk);
-        } catch (_) {
-        }
-        setTimeout(check, T().mkCheck);
-      };
-      check();
-    });
-  }
-  var _mkInstance = null;
-  function bridgeDuration(mk, durationSec) {
-    _mkInstance = mk;
-    try {
-      Object.defineProperty(mk, "currentPlaybackDuration", {
-        get: () => durationSec,
-        configurable: true
-      });
-    } catch (_) {
-    }
-    const item = mk.nowPlayingItem;
-    if (item && durationSec > 0) {
-      const durMs = Math.round(durationSec * 1e3);
-      for (const obj of [item, item.attributes].filter(Boolean)) {
-        try {
-          Object.defineProperty(obj, "durationInMillis", { get: () => durMs, configurable: true });
-        } catch (_) {
-        }
-      }
-    }
-  }
-  function unbridgeDuration() {
-    if (_mkInstance) {
-      try {
-        delete _mkInstance.currentPlaybackDuration;
-      } catch (_) {
-      }
-      _mkInstance = null;
-    }
-  }
-  var _sessionId = null;
-  var _currentAssetId = null;
-  var _durationSec = 0;
-  var _audioAnalysis = null;
-  var _abortCtrl = null;
-  var _generation = 0;
-  var _htcSkippedItem = null;
-  var _videoCodec = null;
-  var _mvGateOpen = true;
-  var _mvResetScrubberRef = null;
-  var _nativeSeekRef = null;
-  var _BUF_BAR_CSS = [
-    "#playback-progress::-webkit-slider-runnable-track,",
-    "input[type=range]::-webkit-slider-runnable-track{",
-    "background:linear-gradient(to right,",
-    "#fff var(--progress,0%),",
-    "rgb(var(--adam-ink,255 255 255) / .26) var(--progress,0%),",
-    "rgb(var(--adam-ink,255 255 255) / .26) var(--adam-buffer,var(--progress,0%)),",
-    "rgb(var(--adam-ink,255 255 255) / .12) var(--adam-buffer,var(--progress,0%))",
-    ")!important}"
-  ].join("");
-  var _playState = PLAY_STATE.IDLE;
-  var _adamLastGotoMs = 0;
-  function setPlayState(next, ctx) {
-    const prev = _playState;
-    if (!isLegalPlayTransition(prev, next)) console.warn(`[Adam State] unexpected transition ${prev} \u2192 ${next}${ctx ? " | " + ctx : ""}`);
-    _playState = next;
-    if (prev !== next) console.log(`[Adam State] ${prev} \u2192 ${next}${ctx ? " | " + ctx : ""}`);
-  }
-  function genStale(myGen) {
-    return myGen !== _generation;
-  }
-  var _mvMaxHeight = (() => {
-    try {
-      const n = parseInt(localStorage.getItem("adam-mv-quality") || "2160", 10);
-      return Number.isFinite(n) && n > 0 ? n : 2160;
-    } catch (_) {
-      return 2160;
-    }
-  })();
-  var _mvVideoHeights = [];
-  var _losslessSVG = `<svg viewBox="0 0 69 44" xmlns="http://www.w3.org/2000/svg" style="height:12px;width:auto;display:block;flex-shrink:0"><path d="M36.8269026,4 C42.3794214,4 45.7184513,10.5183153 48.20334,17.4261699 L48.4450486,18.1066712 L48.6815356,18.788389 L48.9130884,19.4700271 C49.6770268,21.7405814 50.36352,23.9882073 51.0204784,25.9968947 C52.5296562,19.7123189 51.7381954,18.3629096 53.3551269,18.3629096 C53.9565751,18.3629096 54.5652965,18.7717786 54.5652965,19.5168498 C54.5652965,19.8184059 54.0740356,23.0143253 53.391361,26.2165815 L53.2651959,26.7982368 L53.1352128,27.3761743 C52.9156151,28.3341623 52.6817778,29.2605867 52.4420448,30.075084 C59.3914285,48.2833991 64.5514879,24.299737 65.134561,19.3973484 C65.2196627,18.6903693 65.7520794,18.3629223 66.2903224,18.3629223 C67.0092304,18.3629223 67.5985395,18.9043683 67.4862017,19.7191497 C66.2419581,27.647702 64.3284002,40 56.4607867,40 C52.1189889,40 49.6781873,36.6024859 47.7506208,32.7092263 C46.4116896,30.0790205 45.2734117,26.952661 44.2263394,23.8087368 L43.9767371,23.0541028 C43.8940827,22.8026091 43.811956,22.5512479 43.7303009,22.3002645 L43.4866946,21.5486922 C41.1040436,14.1741911 39.0830717,7.34159293 35.9851696,7.34159293 C34.4711899,7.34159293 33.3487598,8.92234593 33.2709954,8.92234593 C33.128169,8.92234593 33.0160746,8.27828447 31.602332,6.51365955 C32.9478242,4.97723054 34.8023002,4 36.8269026,4 Z M11.0614865,4.01937104 C23.4500006,4.01937104 24.5519172,36.7070003 31.5633281,36.7070003 C32.3865195,36.7070003 33.2738509,36.2079668 34.2437613,35.0776923 C34.7806086,35.9871115 35.3308882,36.7945268 35.9004521,37.5054184 C34.500923,39.1028534 32.7595403,39.9988275 30.578884,39.9988275 C22.7448451,39.9977315 19.3788608,26.8790797 16.4819088,18.0220558 C15.7996486,20.8631751 15.4455023,23.434387 15.3068631,24.5887478 C15.2208267,25.3223111 14.6831215,25.6566526 14.1414468,25.6566526 C13.5407541,25.6566526 12.9351571,25.2454896 12.9351571,24.5116332 C12.9351571,24.4569356 12.9385248,24.4004537 12.9455035,24.3422131 C13.346708,21.4307464 14.1551865,17.0196557 15.0604448,13.9441978 C13.8554484,10.7869356 12.3503425,7.33621492 10.1329104,7.33621492 C5.65625092,7.33621492 3.09261157,18.5867088 2.37169324,24.5887478 C2.28565683,25.3223111 1.74795163,25.6566526 1.20627691,25.6566526 C0.605597004,25.6566526 0,25.2454896 0,24.5116332 C0,24.4569356 0.00336770017,24.4004537 0.0103463944,24.3422131 C0.114233957,23.5883333 0.225608359,22.8207923 0.346678477,22.046953 L0.452878843,21.3822914 C0.470991821,21.2713147 0.48931555,21.1602523 0.50785647,21.0491258 L0.621759807,20.3817689 C2.0405473,12.2570738 4.68538356,4.01937104 11.0614865,4.01937104 Z M23.9155499,4.00146557 C26.1404345,4.00146557 28.5270839,5.15921632 30.5844926,7.87545613 C30.6994554,8.00734485 31.8526558,9.79953527 32.2166235,10.4208612 C33.474197,12.6992201 34.5694223,15.4837436 35.5796467,18.378952 L35.8413062,19.1364745 C38.7427747,27.6177062 40.980016,36.7463669 44.4650259,36.7463669 C45.2911112,36.7463669 46.1873164,36.2334422 47.1790849,35.0773864 C47.7158553,35.9867291 48.2660581,36.794068 48.835558,37.5049086 C47.4394606,39.099438 45.6989231,39.9988275 43.5140667,39.9988275 C31.1995909,39.9969924 29.8609621,7.32900175 23.0764932,7.32900175 C21.5454317,7.32900175 20.4138588,8.92244789 20.3357358,8.92244789 C20.1928455,8.92244789 20.0806102,8.27846289 18.6670468,6.51397816 C20.048649,4.9358122 21.9168263,4.00146557 23.9155499,4.00146557 Z" fill="white" fill-rule="nonzero"/></svg>`;
-  var _svgPlaySm = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-left:1px"><path d="M6.483 21.466c.22 0 .432-.035.635-.107.203-.072.428-.179.674-.322L20.578 13.609c.438-.253.759-.498.963-.735.204-.237.305-.523.305-.859 0-.332-.101-.617-.305-.856-.204-.239-.525-.485-.963-.738L7.792 3c-.246-.142-.471-.25-.674-.324-.203-.073-.415-.11-.635-.11-.424 0-.777.153-1.058.458-.281.305-.422.723-.422 1.252v15.486c0 .53.141.946.422 1.249.281.304.634.455 1.058.455z" fill-rule="nonzero"/></svg>`;
-  var _svgClose = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`;
-  var _svgCloseLg = `<svg width="20" height="20" viewBox="0 0 28 28" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M7.923 20.075c.132.128.284.214.459.256.174.043.347.043.519 0 .171-.042.319-.125.442-.248L14.002 15.424l4.653 4.656c.127.127.276.211.448.253.171.042.344.041.517-.001.174-.043.325-.129.453-.259.128-.128.213-.279.256-.451.043-.173.044-.345.003-.517-.041-.172-.124-.321-.249-.447L15.429 13.996l4.654-4.653c.125-.127.209-.276.251-.448.043-.171.042-.343-.002-.515-.045-.172-.131-.322-.259-.45-.132-.131-.283-.219-.455-.261-.172-.043-.344-.044-.515-.003-.172.041-.321.126-.448.254L14.002 12.574l-4.659-4.656c-.123-.125-.272-.208-.445-.249-.174-.041-.347-.041-.522 0-.174.041-.325.127-.453.259-.127.128-.21.279-.251.452-.041.174-.041.347 0 .519.041.173.122.32.243.441L12.574 13.996l-4.659 4.667c-.121.121-.204.268-.247.440-.044.171-.045.344-.003.519.042.174.128.325.258.453z" fill-rule="nonzero"/></svg>`;
-  var _svgReset = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M10.2 5.5A4.2 4.2 0 1 1 8.1 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 0.5L8.5 2.2L6.5 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  var _qualityBadgeInfo = { codec: null, sampleRate: null, bitDepth: null, spatialAudio: null };
-  var _qualityBadgeEl = null;
-  var _qualityPopupCloser = null;
-  var _slotBadgeObs = null;
-  var _slotBadgeRetry = null;
-  function _insertBadgeIntoSlot(badge, attempt) {
-    if (_slotBadgeRetry) {
-      clearTimeout(_slotBadgeRetry);
-      _slotBadgeRetry = null;
-    }
-    if (_slotBadgeObs) {
-      _slotBadgeObs.disconnect();
-      _slotBadgeObs = null;
-    }
-    const lcd = document.querySelector(
-      '[data-testid="lcd-metadata"], .player-lcd, .web-chrome-playback-lcd'
-    );
-    const slot = lcd?.querySelector(".marquee--primary .marquee__menu-slot-container");
-    const favEl = slot?.querySelector('.favorite-badge, [data-testid="favorite-button"]');
-    if (slot && favEl) {
-      slot.style.removeProperty("inset-inline-start");
-      slot.style.removeProperty("inset-inline-end");
-      slot.style.display = "flex";
-      slot.style.alignItems = "center";
-      slot.style.maxHeight = "none";
-      slot.style.overflow = "visible";
-      if (badge.parentNode !== slot) {
-        if (badge.parentNode) badge.parentNode.removeChild(badge);
-        favEl.insertAdjacentElement("afterend", badge);
-      }
-      let _pinning = false;
-      const _pinSlot = () => {
-        if (_pinning || !badge.isConnected) return;
-        const slotRect = slot.getBoundingClientRect();
-        const lcdRect = lcd.getBoundingClientRect();
-        const outOfBounds = slotRect.right > lcdRect.right + 10 || slotRect.left < lcdRect.left - 10;
-        if (outOfBounds) {
-          _pinning = true;
-          slot.style.setProperty("inset-inline-start", "auto", "important");
-          slot.style.setProperty("inset-inline-end", "0", "important");
-          requestAnimationFrame(() => {
-            _pinning = false;
-          });
-        } else {
-          slot.style.removeProperty("inset-inline-start");
-          slot.style.removeProperty("inset-inline-end");
-        }
-      };
-      _slotBadgeObs = new MutationObserver(() => {
-        if (!slot.isConnected || !badge.isConnected) {
-          _slotBadgeObs?.disconnect();
-          _slotBadgeObs = null;
-          _insertBadgeIntoSlot(badge, 0);
-          return;
-        }
-        _pinSlot();
-      });
-      _slotBadgeObs.observe(slot, { attributes: true, attributeFilter: ["style"] });
-      const ml = slot.closest('[data-testid="marquee-line"]');
-      if (ml) _slotBadgeObs.observe(ml, { attributes: true, attributeFilter: ["class", "style"] });
-      _pinSlot();
-      return;
-    }
-    const delay = attempt < 10 ? 200 : 2e3;
-    _slotBadgeRetry = setTimeout(() => _insertBadgeIntoSlot(badge, attempt + 1), delay);
-  }
-  function _showQualityPopup(anchorEl) {
-    const { codec, sampleRate, bitDepth, spatialAudio } = _qualityBadgeInfo;
-    const pop = _buildQualityPopup();
-    let title = "", detail = "";
-    if (spatialAudio === "binaural-lossless") {
-      title = "Dolby Atmos";
-      detail = "Spatial Audio \xB7 Lossless Binaural";
-    } else if (spatialAudio === "binaural") {
-      title = "Dolby Atmos";
-      detail = "Spatial Audio \xB7 Binaural";
-    } else if (codec === "alac") {
-      const hiRes = sampleRate > 48e3;
-      const khz = sampleRate ? `${(sampleRate / 1e3).toFixed(sampleRate % 1e3 ? 1 : 0)} kHz` : "";
-      const bits = bitDepth && bitDepth > 16 ? `${bitDepth}-bit ` : "";
-      title = hiRes ? "Hi-Res Lossless" : "Lossless";
-      detail = `${bits}${khz} ALAC`.trim();
-    }
-    pop.innerHTML = `<div style="font-size:13px;font-weight:590;letter-spacing:-0.01em;color:rgb(var(--adam-ink,255 255 255));margin-bottom:1px">${title}</div><div style="font-size:12px;font-weight:400;color:rgb(var(--adam-ink,255 255 255) / 0.55)">${detail}</div>`;
-    pop.style.display = "block";
-    const r = anchorEl.getBoundingClientRect();
-    const pw = pop.offsetWidth || 130;
-    const ph = pop.offsetHeight || 52;
-    let left = r.left + r.width / 2 - pw / 2;
-    left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
-    const top = Math.max(8, r.top - ph - 6);
-    pop.style.left = left + "px";
-    pop.style.top = top + "px";
-  }
-  function showQualityBadge(codec, sampleRate, bitDepth, spatialAudio) {
-    if (codec === null && _engineCaps.lossless && _streamingQuality !== "high-quality") {
-      const optSR = _qualityBadgeInfo.sampleRate ?? 44100;
-      const optBD = _qualityBadgeInfo.bitDepth ?? 16;
-      setTimeout(() => {
-        if (_qualityBadgeInfo.codec === null) {
-          showQualityBadge("alac", optSR, optBD, null);
-        }
-      }, 80);
-    }
-    _qualityBadgeInfo = { codec, sampleRate, bitDepth, spatialAudio };
-    let badge = _qualityBadgeEl || document.getElementById("adam-quality-badge");
-    let color, isSpatial = false;
-    if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural") {
-      color = "rgb(var(--adam-ink,255 255 255) / 0.82)";
-      isSpatial = true;
-    } else if (codec === "alac") {
-      color = "#30d158";
-    } else {
-      if (badge) badge.style.display = "none";
-      document.getElementById("adam-quality-popup")?.style && (document.getElementById("adam-quality-popup").style.display = "none");
-      window._syncNpBadge?.();
-      window.adamBridge?.mprisUpdate?.({ qualityBadge: null });
-      return;
-    }
-    if (!badge) {
-      badge = document.createElement("div");
-      badge.id = "adam-quality-badge";
-      badge.style.cssText = 'display:inline-flex;align-items:center;gap:3px;border-radius:3px;padding:1px 4px;cursor:pointer;z-index:9999;white-space:nowrap;font-size:7.5px;font-weight:700;letter-spacing:.07em;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;transition:opacity 0.12s;';
-      badge.addEventListener("mouseenter", () => {
-        badge.style.opacity = "0.75";
-      });
-      badge.addEventListener("mouseleave", () => {
-        badge.style.opacity = "1";
-        setTimeout(() => {
-          const pop = document.getElementById("adam-quality-popup");
-          if (pop) pop.style.display = "none";
-        }, 200);
-      });
-      badge.addEventListener("click", (e) => {
-        e.stopImmediatePropagation();
-        e.stopPropagation();
-        const pop = document.getElementById("adam-quality-popup");
-        if (pop && pop.style.display !== "none") {
-          pop.style.display = "none";
-        } else {
-          _showQualityPopup(badge);
-        }
-      }, true);
-      if (!_qualityPopupCloser) {
-        _qualityPopupCloser = () => {
-          const pop = document.getElementById("adam-quality-popup");
-          if (pop) pop.style.display = "none";
-        };
-        document.addEventListener("click", _qualityPopupCloser, true);
-      }
-      _qualityBadgeEl = badge;
-      badge.style.flexShrink = "0";
-      badge.style.alignSelf = "center";
-      badge.style.marginLeft = "2px";
-      _insertBadgeIntoSlot(badge, 0);
-    }
-    if (!badge.isConnected) _insertBadgeIntoSlot(badge, 0);
-    badge.style.color = color;
-    badge.style.border = "none";
-    if (isSpatial) {
-      badge.innerHTML = dolbyAtmosLabel(11);
-    } else {
-      badge.innerHTML = _losslessSVG;
-    }
-    badge.style.display = "inline-flex";
-    window._syncNpBadge?.();
-    window.adamBridge?.mprisUpdate?.({ qualityBadge: { codec, sampleRate, bitDepth, spatialAudio } });
-  }
-  (function() {
-    let _npBadge = null;
-    let _npBadgeLast = "";
-    function _npContent() {
-      const { codec, sampleRate, spatialAudio } = _qualityBadgeInfo;
-      if (spatialAudio === "binaural-lossless" || spatialAudio === "binaural")
-        return { show: true, label: "Dolby Atmos", icon: false, dolby: true };
-      if (codec === "alac") {
-        const hi = sampleRate > 48e3;
-        return { show: true, label: hi ? "Hi-Res Lossless" : "Lossless", icon: true };
-      }
-      return { show: false };
-    }
-    function _alignBadge() {
-      if (!_npBadge?.isConnected || _npBadge.style.display === "none") return;
-      const sr = _npBadge.parentNode;
-      const ref = sr?.querySelector?.(".time.elapsed") || sr?.querySelector?.(".time.remaining");
-      if (!ref) return;
-      const badgeH = _npBadge.offsetHeight || 19;
-      const top = ref.offsetTop + (ref.offsetHeight - badgeH) / 2;
-      if (top > 0) _npBadge.style.top = top + "px";
-    }
-    function _syncBadge() {
-      if (!_npBadge) return;
-      const { show, label, icon, dolby } = _npContent();
-      if (!show) {
-        _npBadge.style.display = "none";
-        _npBadgeLast = "";
-        return;
-      }
-      const key = (icon ? "1" : "0") + (dolby ? "d" : "") + label;
-      const changed = key !== _npBadgeLast;
-      if (changed) {
-        _npBadge.innerHTML = dolby ? dolbyAtmosLabel(12) : (icon ? _losslessSVG : "") + `<span>${label}</span>`;
-        _npBadgeLast = key;
-      }
-      _npBadge.style.display = "inline-flex";
-      if (changed) _alignBadge();
-    }
-    function _fmtDur(secs) {
-      const m = Math.floor(secs / 60), s = Math.round(secs % 60);
-      return `-${m}:${s.toString().padStart(2, "0")}`;
-    }
-    function _attach(scrubber) {
-      if (document.getElementById("adam-np-badge")) return;
-      const sr = scrubber.shadowRoot;
-      if (!sr) return;
-      _npBadge = document.createElement("div");
-      _npBadge.id = "adam-np-badge";
-      _npBadgeLast = "";
-      _npBadge.style.cssText = "display:none;align-items:center;gap:5px;padding:3.5px 7px;border-radius:5px;font-size:11px;font-weight:500;letter-spacing:0em;line-height:1;white-space:nowrap;user-select:none;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.65);background:rgb(var(--adam-ink,255 255 255) / 0.08);transition:opacity 0.12s;position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:2;";
-      _npBadge.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const pop = document.getElementById("adam-quality-popup");
-        if (pop && pop.style.display !== "none") {
-          pop.style.display = "none";
-        } else {
-          _showQualityPopup(_npBadge);
-        }
-      });
-      _npBadge.addEventListener("mouseenter", () => {
-        _npBadge.style.opacity = "0.75";
-      });
-      _npBadge.addEventListener("mouseleave", () => {
-        _npBadge.style.opacity = "1";
-        setTimeout(() => {
-          const pop = document.getElementById("adam-quality-popup");
-          if (pop) pop.style.display = "none";
-        }, 200);
-      });
-      scrubber.style.position = "relative";
-      sr.appendChild(_npBadge);
-      _syncBadge();
-    }
-    function _check() {
-      if (_npBadge && !_npBadge.isConnected) _npBadge = null;
-      if (_npBadge && _npBadge.isConnected) {
-        _syncBadge();
-        const dur = window.MusicKit?.getInstance?.()?.currentPlaybackDuration;
-        if (dur > 0) {
-          const rem = _npBadge.parentNode?.querySelector?.(".time.remaining");
-          if (rem && rem.textContent === "--:--") rem.textContent = _fmtDur(dur);
-        }
-        return;
-      }
-      const scrubber = document.querySelector('[data-testid="lyrics-fullscreen-modal"] amp-playback-controls-progress') || document.querySelector("div.now-playing-structure amp-playback-controls-progress");
-      if (scrubber) _attach(scrubber);
-    }
-    setInterval(_check, 300);
-    window._syncNpBadge = _syncBadge;
-  })();
-  function deleteSession(id) {
-    if (id) return fetch(`${ENGINE}/api/v1/playback/${id}`, { method: "DELETE", signal: AbortSignal.timeout(5e3) }).catch(() => {
-    });
-  }
+
+  // src/playback/mse-pipe.js
   async function _sbRemove(ms, sb, start, end) {
     if (ms.readyState !== "open" || end <= start) return;
     await _sbWaitUpdate(sb, 0);
@@ -6232,11 +6219,11 @@ ${ALL_SVG} { opacity:0 !important; }
     if (evictEnd > sb.buffered.start(0) + 1) await _sbRemove(ms, sb, sb.buffered.start(0), evictEnd);
   }
   function _cacheAudioChunk(localSessionId, value) {
-    if (!_chunkCache || _chunkCache.sessionId !== localSessionId || _chunkCache.byteSize >= 80 * 1024 * 1024) return;
+    if (!shared._chunkCache || shared._chunkCache.sessionId !== localSessionId || shared._chunkCache.byteSize >= 80 * 1024 * 1024) return;
     const copy = new Uint8Array(value.byteLength);
     copy.set(value);
-    _chunkCache.chunks.push(copy);
-    _chunkCache.byteSize += value.byteLength;
+    shared._chunkCache.chunks.push(copy);
+    shared._chunkCache.byteSize += value.byteLength;
   }
   async function _appendWithRetry(sb, value, ms, audio, signal, BACKWARD_SECS, chunks) {
     try {
@@ -6266,7 +6253,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   async function pipeToSourceBuffer(sb, audio, streamUrlOrResp, signal, ms, durationSec, t0) {
-    const localSessionId = _sessionId;
+    const localSessionId = shared._sessionId;
     const FORWARD_SECS = 240;
     const BACKWARD_SECS = 120;
     let resp;
@@ -6309,12 +6296,12 @@ ${ALL_SVG} { opacity:0 !important; }
           }
         }
         ms.endOfStream();
-        _streamComplete = true;
+        shared._streamComplete = true;
         console.log(`[Adam Engine] Stream complete +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
-        if (lengthDiffers(audio.duration, _durationSec)) {
-          console.log(`[Adam Engine] the audio is ${audio.duration.toFixed(1)}s, not the reported ${_durationSec.toFixed(1)}s: using the audio's length`);
-          _durationSec = audio.duration;
-          if (_mkInstance) bridgeDuration(_mkInstance, _durationSec);
+        if (lengthDiffers(audio.duration, shared._durationSec)) {
+          console.log(`[Adam Engine] the audio is ${audio.duration.toFixed(1)}s, not the reported ${shared._durationSec.toFixed(1)}s: using the audio's length`);
+          shared._durationSec = audio.duration;
+          if (_mkInstance) bridgeDuration(_mkInstance, shared._durationSec);
         }
         try {
           delete audio.load;
@@ -6327,32 +6314,32 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   async function _mseFinalizeCacheInject(ms, sb, audio, pipeCtrl, mySC, wasStreamComplete, seekSec) {
-    if (pipeCtrl.signal.aborted || _seekFetchCtrl !== mySC) return;
+    if (pipeCtrl.signal.aborted || shared._seekFetchCtrl !== mySC) return;
     await _sbWaitUpdate(sb, 0);
     if (wasStreamComplete) {
       if (ms.readyState === "open") {
-        if (_durationSec > 0) {
+        if (shared._durationSec > 0) {
           try {
-            ms.duration = _durationSec;
+            ms.duration = shared._durationSec;
           } catch (_) {
           }
         }
         ms.endOfStream();
-        _streamComplete = true;
+        shared._streamComplete = true;
       }
-    } else if (_seekable && _activeStreamBase) {
+    } else if (shared._seekable && shared._activeStreamBase) {
       const bufEnd = sb.buffered.length > 0 ? sb.buffered.end(sb.buffered.length - 1) : seekSec;
       let resumeResp;
       try {
-        resumeResp = await fetch(`${_activeStreamBase}&t=${bufEnd.toFixed(3)}`, { signal: pipeCtrl.signal });
+        resumeResp = await fetch(`${shared._activeStreamBase}&t=${bufEnd.toFixed(3)}`, { signal: pipeCtrl.signal });
       } catch (_) {
         return;
       }
-      if (!resumeResp.ok || pipeCtrl.signal.aborted || _seekFetchCtrl !== mySC) {
+      if (!resumeResp.ok || pipeCtrl.signal.aborted || shared._seekFetchCtrl !== mySC) {
         resumeResp?.body?.cancel();
         return;
       }
-      await pipeToSourceBuffer(sb, audio, resumeResp, pipeCtrl.signal, ms, _durationSec, performance.now());
+      await pipeToSourceBuffer(sb, audio, resumeResp, pipeCtrl.signal, ms, shared._durationSec, performance.now());
     }
   }
   async function _mseCacheReInjectBody(sb, ms, audio, cacheSnap, pipeCtrl, mySC, wasStreamComplete, seekSec) {
@@ -6401,31 +6388,31 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   function _mseCacheSeek(sb, audio, ms, seekSec) {
-    if (Math.abs(_seekTarget - seekSec) < 0.5) {
+    if (Math.abs(shared._seekTarget - seekSec) < 0.5) {
       console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s \u2192 cache guard`);
       return;
     }
-    _seekTarget = seekSec;
+    shared._seekTarget = seekSec;
     const wasPlaying = !audio.paused;
-    const cacheSnap = _chunkCache;
-    const wasStreamComplete = _streamComplete;
-    _streamComplete = false;
-    if (_seekFetchCtrl) {
-      _seekFetchCtrl.abort();
+    const cacheSnap = shared._chunkCache;
+    const wasStreamComplete = shared._streamComplete;
+    shared._streamComplete = false;
+    if (shared._seekFetchCtrl) {
+      shared._seekFetchCtrl.abort();
     }
-    _seekFetchCtrl = new AbortController();
-    const mySC = _seekFetchCtrl;
-    if (_pipeCtrl) {
-      _pipeCtrl.abort();
-      _pipeCtrl = null;
+    shared._seekFetchCtrl = new AbortController();
+    const mySC = shared._seekFetchCtrl;
+    if (shared._pipeCtrl) {
+      shared._pipeCtrl.abort();
+      shared._pipeCtrl = null;
     }
-    _pipeCtrl = new AbortController();
-    const pipeCtrl = _pipeCtrl;
+    shared._pipeCtrl = new AbortController();
+    const pipeCtrl = shared._pipeCtrl;
     console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s \u2192 cache re-inject (${(cacheSnap.byteSize / 1e6).toFixed(1)} MB)`);
     _mseCacheReInjectBody(sb, ms, audio, cacheSnap, pipeCtrl, mySC, wasStreamComplete, seekSec).catch(() => {
     });
     try {
-      _nativeCTSet.call(audio, seekSec);
+      shared._nativeCTSet.call(audio, seekSec);
     } catch (_) {
     }
     audio.addEventListener("canplay", () => {
@@ -6434,31 +6421,31 @@ ${ALL_SVG} { opacity:0 !important; }
         sb.appendWindowStart = 0;
       } catch (_) {
       }
-      _seekTarget = -Infinity;
-      if (wasPlaying) _nativePlay().catch(() => {
+      shared._seekTarget = -Infinity;
+      if (wasPlaying) shared._nativePlay().catch(() => {
       });
     }, { once: true });
   }
   async function _mseNetworkSeek(sb, audio, ms, seekSec) {
-    if (_streamComplete) {
-      _seekTarget = -Infinity;
-      _streamComplete = false;
+    if (shared._streamComplete) {
+      shared._seekTarget = -Infinity;
+      shared._streamComplete = false;
     }
-    if (Math.abs(_seekTarget - seekSec) < 0.5) {
+    if (Math.abs(shared._seekTarget - seekSec) < 0.5) {
       console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s \u2192 guard`);
       return;
     }
-    _seekTarget = seekSec;
+    shared._seekTarget = seekSec;
     const wasPlaying = !audio.paused;
-    if (_seekFetchCtrl) {
-      _seekFetchCtrl.abort();
+    if (shared._seekFetchCtrl) {
+      shared._seekFetchCtrl.abort();
     }
-    _seekFetchCtrl = new AbortController();
-    const mySeekCtrl = _seekFetchCtrl;
-    const seekUrl = `${_activeStreamBase}&t=${seekSec.toFixed(3)}`;
+    shared._seekFetchCtrl = new AbortController();
+    const mySeekCtrl = shared._seekFetchCtrl;
+    const seekUrl = `${shared._activeStreamBase}&t=${seekSec.toFixed(3)}`;
     let resp;
     try {
-      resp = await fetch(seekUrl, { signal: AbortSignal.any([mySeekCtrl.signal, _abortCtrl?.signal].filter(Boolean)) });
+      resp = await fetch(seekUrl, { signal: AbortSignal.any([mySeekCtrl.signal, shared._abortCtrl?.signal].filter(Boolean)) });
     } catch (e) {
       if (e.name !== "AbortError") console.warn("[Adam MSE] Seek fetch error:", e.message);
       return;
@@ -6467,15 +6454,15 @@ ${ALL_SVG} { opacity:0 !important; }
       console.warn(`[Adam MSE] Seek ${resp.status} \u2014 not seekable`);
       return;
     }
-    if (_abortCtrl?.signal.aborted || _seekFetchCtrl !== mySeekCtrl) {
+    if (shared._abortCtrl?.signal.aborted || shared._seekFetchCtrl !== mySeekCtrl) {
       resp.body?.cancel();
       return;
     }
     const actualStart = parseFloat(resp.headers.get("X-Actual-Start") ?? seekSec);
     console.log(`[Adam MSE] Seek \u2192 ${seekSec.toFixed(2)}s (actual=${actualStart.toFixed(2)}s)`);
-    if (_pipeCtrl) {
-      _pipeCtrl.abort();
-      _pipeCtrl = null;
+    if (shared._pipeCtrl) {
+      shared._pipeCtrl.abort();
+      shared._pipeCtrl = null;
     }
     const waitSBIdle = () => new Promise((res, rej) => {
       if (!sb.updating) return res();
@@ -6506,12 +6493,12 @@ ${ALL_SVG} { opacity:0 !important; }
     } catch (_) {
     }
     try {
-      _nativeCTSet.call(audio, seekSec);
+      shared._nativeCTSet.call(audio, seekSec);
     } catch (_) {
     }
-    _pipeCtrl = new AbortController();
-    const pipeCtrl = _pipeCtrl;
-    pipeToSourceBuffer(sb, audio, resp, pipeCtrl.signal, ms, _durationSec, performance.now()).catch((e) => {
+    shared._pipeCtrl = new AbortController();
+    const pipeCtrl = shared._pipeCtrl;
+    pipeToSourceBuffer(sb, audio, resp, pipeCtrl.signal, ms, shared._durationSec, performance.now()).catch((e) => {
       if (!pipeCtrl.signal.aborted) console.error("[Adam MSE] Seek pipe error:", e.message);
     });
     audio.addEventListener("canplay", () => {
@@ -6520,50 +6507,2317 @@ ${ALL_SVG} { opacity:0 !important; }
         sb.appendWindowStart = 0;
       } catch (_) {
       }
-      _seekTarget = -Infinity;
+      shared._seekTarget = -Infinity;
       console.log(`[Adam MSE] Seek ready \u2014 req=${seekSec.toFixed(2)}s actual=${actualStart.toFixed(2)}s ct=${audio.currentTime.toFixed(2)}s`);
-      if (wasPlaying) _nativePlay().catch((e) => console.warn("[Adam MSE] seek play():", e));
+      if (wasPlaying) shared._nativePlay().catch((e) => console.warn("[Adam MSE] seek play():", e));
     }, { once: true });
   }
   async function mseSeekToTime(seekSec, audio, sb, ms) {
     if (ms.readyState === "closed") return;
     const bufferedRanges = Array.from({ length: sb.buffered.length }, (_, i) => `[${sb.buffered.start(i).toFixed(1)},${sb.buffered.end(i).toFixed(1)}]`).join(" ");
-    console.log(`[Adam MSE] seekToTime(${seekSec.toFixed(2)}) ct=${audio.currentTime.toFixed(2)} buffered=${bufferedRanges || "(empty)"} seekable=${_seekable}`);
+    console.log(`[Adam MSE] seekToTime(${seekSec.toFixed(2)}) ct=${audio.currentTime.toFixed(2)} buffered=${bufferedRanges || "(empty)"} seekable=${shared._seekable}`);
     for (let i = 0; i < sb.buffered.length; i++) {
       if (seekSec >= sb.buffered.start(i) - 1 && seekSec < sb.buffered.end(i) + 1) {
         console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s \u2192 native (buffered)`);
-        _seekTarget = -Infinity;
+        shared._seekTarget = -Infinity;
         const wasPlaying = !audio.paused;
         audio.addEventListener("seeked", () => {
-          if (wasPlaying && audio.paused) _nativePlay().catch(() => {
+          if (wasPlaying && audio.paused) shared._nativePlay().catch(() => {
           });
         }, { once: true });
         return;
       }
     }
     const bufEnd = sb.buffered.length > 0 ? sb.buffered.end(sb.buffered.length - 1) : 0;
-    if (seekSec < bufEnd && _chunkCache && _chunkCache.sessionId === _sessionId && _chunkCache.chunks.length > 0) {
+    if (seekSec < bufEnd && shared._chunkCache && shared._chunkCache.sessionId === shared._sessionId && shared._chunkCache.chunks.length > 0) {
       _mseCacheSeek(sb, audio, ms, seekSec);
       return;
     }
-    if (!_seekable) {
+    if (!shared._seekable) {
       console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s \u2192 not seekable`);
       return;
     }
     await _mseNetworkSeek(sb, audio, ms, seekSec);
   }
+
+  // src/playback/prewarm.js
+  function _prewarmScheduleRetry(reason) {
+    if (shared._nextAlacRetries >= 3) {
+      console.warn(`[Adam Gapless] ${reason} \u2014 max retries reached, giving up`);
+      return;
+    }
+    shared._nextAlacRetries++;
+    console.log(`[Adam Gapless] ${reason} \u2014 retry ${shared._nextAlacRetries}/3 in 5s`);
+    setTimeout(() => {
+      if (shared._nextAlacSession || !shared._nextAlacTried) return;
+      shared._nextAlacTried = false;
+    }, 5e3);
+  }
+  async function _hoverPrewarmById(adamId, isVideo = false) {
+    const mk = _mkInstance;
+    if (!mk) return;
+    if (_hoverSessions.has(adamId) || _hoverInflight.has(adamId)) return;
+    _hoverInflight.add(adamId);
+    try {
+      const sf = mk.storefrontId ?? "us";
+      const lossless = !isVideo && shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: adamId,
+          storefront: sf,
+          capabilities: { lossless, hiRes: lossless && shared._streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: isVideo },
+          ...isVideo ? { mvMaxHeight: shared._mvMaxHeight } : {},
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      if (!sessResp.ok) return;
+      const sess = await sessResp.json();
+      if (_hoverSessions.size >= 4) {
+        const oldest = _hoverSessions.keys().next().value;
+        const { sess: old } = _hoverSessions.get(oldest);
+        if (old.sessionId !== shared._sessionId) deleteSession(old.sessionId);
+        _hoverSessions.delete(oldest);
+      }
+      _hoverSessions.set(adamId, { sess, isVideo });
+      console.log(`[Adam Hover] pre-warmed ${isVideo ? "MV" : "audio"} ${adamId} \u2192 ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
+    } catch (_) {
+    } finally {
+      _hoverInflight.delete(adamId);
+    }
+  }
+  var HOVER_INTENT_MS = 350;
+  function _installHoverPrewarm() {
+    let pendingId = null, timer = null;
+    const prewarmSoon = (id, isVideo = false) => {
+      if (id === pendingId) return;
+      clearTimeout(timer);
+      pendingId = id;
+      timer = setTimeout(() => {
+        pendingId = null;
+        _hoverPrewarmById(id, isVideo);
+      }, HOVER_INTENT_MS);
+    };
+    document.addEventListener("pointerenter", (e) => {
+      try {
+        let el3 = e.target;
+        for (let depth = 0; depth < 12 && el3; depth++) {
+          const did = el3.dataset?.id || el3.dataset?.contentId || el3.dataset?.songId;
+          if (did) {
+            const numId = did.startsWith("a.") ? did.slice(2) : did;
+            if (/^\d{7,12}$/.test(numId) && numId !== shared._currentAssetId) {
+              prewarmSoon(numId);
+              return;
+            }
+          }
+          if (el3.tagName === "A" && el3.href) {
+            const m = el3.href.match(/\/(\d{7,12})(?:[/?#]|$)/);
+            if (m && m[1] !== shared._currentAssetId) {
+              const isMV = el3.href.includes("/music-video/");
+              prewarmSoon(m[1], isMV);
+              return;
+            }
+          }
+          el3 = el3.parentElement;
+        }
+      } catch (_) {
+      }
+    }, { capture: true, passive: true });
+  }
+  async function _prewarmNextAlac() {
+    const mk = _mkInstance;
+    if (!mk) return;
+    const items = mk.queue?.items;
+    const pos = mk.queue?.position ?? -1;
+    if (!items || pos < 0 || pos + 1 >= items.length) return;
+    const nextItem = items[pos + 1];
+    const nextAdamId = extractItemId(nextItem);
+    if (!nextAdamId) return;
+    if (nextItem?.type === "music-videos" || nextItem?.type === "musicVideo" || nextItem?.type === "library-music-videos") return;
+    if (!shared._engineCaps.lossless || shared._streamingQuality === "high-quality") return;
+    const nextName = nextItem?.attributes?.name ?? nextAdamId;
+    console.log(`[Adam Gapless] opening session for "${nextName}" (${nextAdamId}) attempt=${shared._nextAlacRetries + 1}`);
+    const t0 = performance.now();
+    try {
+      const sf = mk.storefrontId ?? "us";
+      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: nextAdamId,
+          storefront: sf,
+          capabilities: { lossless: true, hiRes: shared._streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: false },
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      if (!sessResp.ok) {
+        const permanent = sessResp.status === 401 || sessResp.status === 403 || sessResp.status === 404;
+        if (permanent) {
+          console.warn(`[Adam Gapless] session open failed ${sessResp.status} (permanent) \u2014 will not retry`);
+        } else {
+          _prewarmScheduleRetry(`session open failed ${sessResp.status}`);
+        }
+        return;
+      }
+      const sess = await sessResp.json();
+      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
+      if (sess.codec !== "alac") {
+        console.log(`[Adam Gapless] skipped \u2014 engine returned ${sess.codec} (not lossless) in ${elapsed}s \u2014 will not retry`);
+        deleteSession(sess.sessionId);
+        return;
+      }
+      shared._nextAlacSession = { adamId: nextAdamId, sess };
+      console.log(`[Adam Gapless] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s \u2014 kicking off disk cache download`);
+      fetch(`${ENGINE}/api/v1/playback/${sess.sessionId}/precache`, { method: "POST" }).then(_prewarmHandlePrecache).catch(() => console.warn("[Adam Gapless] precache request failed \u2014 VLC will download on first play"));
+    } catch (e) {
+      _prewarmScheduleRetry(`pre-warm error: ${e?.message}`);
+    }
+  }
+  async function _fetchAudioAnalysis(adamId, sf) {
+    try {
+      const params = new URLSearchParams({ sf: sf || "us" });
+      const r = await fetch(`${ENGINE}/api/v1/audioanalysis/${encodeURIComponent(adamId)}?${params}`);
+      if (!r.ok || r.status === 204) return;
+      const data = await r.json();
+      if (shared._currentAssetId === adamId) {
+        shared._audioAnalysis = data;
+        console.log(`[Adam AA] ${adamId} fadeOut=${data.fadeOut?.startMs}\u2013${data.fadeOut?.endMs}ms bpm=${data.bpm || "?"}`);
+      }
+    } catch {
+    }
+  }
+  async function _prewarmNextAac() {
+    const mk = _mkInstance;
+    if (!mk) return;
+    const items = mk.queue?.items;
+    const pos = mk.queue?.position ?? -1;
+    if (!items || pos < 0 || pos + 1 >= items.length) return;
+    const nextItem = items[pos + 1];
+    const nextAdamId = extractItemId(nextItem);
+    if (!nextAdamId) return;
+    if (nextItem?.type === "music-videos" || nextItem?.type === "musicVideo" || nextItem?.type === "library-music-videos") return;
+    if (shared._engineCaps.lossless && shared._streamingQuality !== "high-quality") return;
+    const nextName = nextItem?.attributes?.name ?? nextAdamId;
+    console.log(`[Adam Gapless AAC] opening session for "${nextName}" (${nextAdamId})`);
+    const t0 = performance.now();
+    try {
+      const sf = mk.storefrontId ?? "us";
+      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: nextAdamId,
+          storefront: sf,
+          capabilities: { lossless: false, atmos: _atmosOn, video: false },
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      if (!sessResp.ok) return;
+      const sess = await sessResp.json();
+      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
+      shared._nextAacSession = { adamId: nextAdamId, sess };
+      console.log(`[Adam Gapless AAC] session ready ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
+    } catch (e) {
+      console.warn(`[Adam Gapless AAC] pre-warm error: ${e?.message}`);
+    }
+  }
+  async function _prewarmNextMv() {
+    const mk = _mkInstance;
+    if (!mk) return;
+    const items = mk.queue?.items;
+    const pos = mk.queue?.position ?? -1;
+    if (!items || pos < 0 || pos + 1 >= items.length) return;
+    const nextItem = items[pos + 1];
+    if (!isVideoType(nextItem?.type)) return;
+    const nextAdamId = extractItemId(nextItem);
+    if (!nextAdamId) return;
+    const nextName = nextItem?.attributes?.name ?? nextAdamId;
+    console.log(`[Adam Gapless MV] opening session for "${nextName}" (${nextAdamId})`);
+    const t0 = performance.now();
+    try {
+      const sf = mk.storefrontId ?? "us";
+      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: nextAdamId,
+          storefront: sf,
+          capabilities: { lossless: false, atmos: false, video: true },
+          mvMaxHeight: shared._mvMaxHeight,
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      if (!sessResp.ok) return;
+      const sess = await sessResp.json();
+      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
+      shared._nextMvSession = { adamId: nextAdamId, sess };
+      console.log(`[Adam Gapless MV] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
+    } catch (e) {
+      console.warn(`[Adam Gapless MV] pre-warm error: ${e?.message}`);
+    }
+  }
+  var _nextAacPrefetch = null;
+  function _discardNextAacStream() {
+    if (_nextAacPrefetch) {
+      try {
+        _nextAacPrefetch.ctrl.abort();
+      } catch (_) {
+      }
+      _nextAacPrefetch = null;
+    }
+    if (!shared._nextAacStreamResp) return;
+    try {
+      shared._nextAacStreamResp.ctrl.abort();
+    } catch (_) {
+    }
+    try {
+      shared._nextAacStreamResp.resp?.body?.cancel();
+    } catch (_) {
+    }
+    shared._nextAacStreamResp = null;
+  }
+  function _prefetchNextAacStream() {
+    if (!shared._nextAacSession || shared._nextAacStreamResp) return;
+    const sess = shared._nextAacSession.sess;
+    if (!sess?.sessionId || sess.codec !== "aac") return;
+    const audioPath = sess.streams?.audio ?? `/api/v1/playback/${sess.sessionId}/audio`;
+    const streamBase = `${ENGINE}${audioPath}?raw=1`;
+    if (_nextAacPrefetch?.sessionId === sess.sessionId) return;
+    const ctrl = new AbortController();
+    _nextAacPrefetch = { sessionId: sess.sessionId, ctrl };
+    fetch(streamBase, { signal: ctrl.signal }).then((resp) => {
+      if (_nextAacPrefetch?.ctrl === ctrl) _nextAacPrefetch = null;
+      if (!resp.ok) {
+        resp.body?.cancel();
+        return;
+      }
+      if (ctrl.signal.aborted) {
+        resp.body?.cancel();
+        return;
+      }
+      shared._nextAacStreamResp = { sessionId: sess.sessionId, resp, ctrl };
+      console.log(`[Adam Gapless AAC] stream pre-opened for ${sess.sessionId} \u2014 TTFB paid`);
+    }).catch(() => {
+      if (_nextAacPrefetch?.ctrl === ctrl) _nextAacPrefetch = null;
+    });
+  }
+
+  // src/playback/sound-check.js
+  var _soundCheckEnabled = false;
+  var _scFactor = 1;
+  var SC_TARGET_LKFS = -16;
+  var _audioCtx = null;
+  var _audioSrc = null;
+  var _audioGain = null;
+  var _audioAnalyser = null;
+  var _audioGraphFailed = false;
+  var _eqNodes = [];
+  var _eqState = { bands: [], preamp: 0 };
+  var _eqMv = /* @__PURE__ */ new Set();
+  function _eqChain(ctx, from) {
+    const nodes = [];
+    let tail = from;
+    const pre = ctx.createGain();
+    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
+    tail.connect(pre);
+    tail = pre;
+    nodes.push(pre);
+    for (const b of _eqState.bands) {
+      const f = ctx.createBiquadFilter();
+      f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
+      f.frequency.value = b.freq;
+      f.gain.value = b.gain;
+      f.Q.value = b.q;
+      tail.connect(f);
+      tail = f;
+      nodes.push(f);
+    }
+    return { nodes, tail };
+  }
+  function _eqAttachMv(el3) {
+    if (!_eqState.bands.length || !el3) return;
+    try {
+      const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaElementSource(el3);
+      const ent = { el: el3, src, ctx, nodes: [] };
+      const { nodes, tail } = _eqChain(ctx, src);
+      tail.connect(ctx.destination);
+      ent.nodes = nodes;
+      _eqMv.add(ent);
+      if (ctx.state === "suspended") ctx.resume().catch(() => {
+      });
+    } catch (e) {
+      console.warn("[Adam EQ] music video audio not routed:", e?.message);
+    }
+  }
+  async function _eqSync() {
+    let s = null;
+    try {
+      const r = await fetch(`${ENGINE}/api/v1/eq`);
+      if (r.ok) s = await r.json();
+    } catch (_) {
+      return;
+    }
+    _eqState = {
+      bands: (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0),
+      preamp: s?.preamp || 0
+    };
+    for (const ent of [..._eqMv]) {
+      try {
+        ent.src.disconnect();
+      } catch (_) {
+      }
+      for (const n of ent.nodes) {
+        try {
+          n.disconnect();
+        } catch (_) {
+        }
+      }
+      if (!ent.el.isConnected) {
+        _eqMv.delete(ent);
+        continue;
+      }
+      const { nodes, tail } = _eqChain(ent.ctx, ent.src);
+      tail.connect(ent.ctx.destination);
+      ent.nodes = nodes;
+    }
+    if (!_eqState.bands.length && !_audioGain) return;
+    if (!_ensureAudioGraph()) return;
+    try {
+      _audioAnalyser.disconnect();
+      for (const n of _eqNodes) {
+        try {
+          n.disconnect();
+        } catch (_) {
+        }
+      }
+      _eqNodes = [];
+      let tail = _audioAnalyser;
+      if (_eqState.bands.length) {
+        const c = _eqChain(_audioCtx, _audioAnalyser);
+        _eqNodes = c.nodes;
+        tail = c.tail;
+      }
+      tail.connect(_audioGain);
+    } catch (e) {
+      console.warn("[Adam EQ] could not apply:", e?.message);
+    }
+  }
+  function _ensureAudioGraph() {
+    if (_audioGraphFailed) return false;
+    if (_audioGain) return true;
+    try {
+      const audio = getMKAudio();
+      if (!audio) return false;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      _audioCtx = new Ctx();
+      _audioSrc = _audioCtx.createMediaElementSource(audio);
+      _audioAnalyser = _audioCtx.createAnalyser();
+      _audioAnalyser.fftSize = 1024;
+      _audioGain = _audioCtx.createGain();
+      _audioSrc.connect(_audioAnalyser);
+      _audioAnalyser.connect(_audioGain);
+      _audioGain.connect(_audioCtx.destination);
+      return true;
+    } catch (e) {
+      console.warn("[Adam Audio] WebAudio graph unavailable:", e?.message);
+      _audioGraphFailed = true;
+      _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
+      return false;
+    }
+  }
+  async function _scFetchLoudness() {
+    if (!shared._sessionId) return NaN;
+    try {
+      const LIMIT = 262144;
+      const ctrl = new AbortController();
+      const resp = await fetch(
+        `${ENGINE}/api/v1/playback/${shared._sessionId}/audio?raw=1`,
+        { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: ctrl.signal }
+      );
+      if (!resp.ok) return NaN;
+      const reader = resp.body.getReader();
+      const parts = [];
+      let got = 0;
+      try {
+        while (got < LIMIT) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+        }
+      } finally {
+        ctrl.abort();
+        reader.cancel().catch(() => {
+        });
+      }
+      const head = new Uint8Array(Math.min(got, LIMIT));
+      let at = 0;
+      for (const part of parts) {
+        if (at >= head.length) break;
+        const take = part.subarray(0, head.length - at);
+        head.set(take, at);
+        at += take.length;
+      }
+      const dv = new DataView(head.buffer);
+      const box = _scFindPath(dv, 0, dv.byteLength, ["moov", "udta", "ludt"]) || _scFindPath(dv, 0, dv.byteLength, ["moov", "trak", "udta", "ludt"]);
+      if (!box) return NaN;
+      const leaf = _scFindBox(dv, box.start, box.end, "tlou") || _scFindBox(dv, box.start, box.end, "alou");
+      if (!leaf) return NaN;
+      return _scParseLoudnessBase(dv, leaf.start, leaf.end);
+    } catch (_) {
+      return NaN;
+    }
+  }
+  async function _scApplyForTrack() {
+    _scFactor = 1;
+    if (_audioGain) _audioGain.gain.value = 1;
+    if (!_soundCheckEnabled || !shared._sessionId) return;
+    const lkfs = await _scFetchLoudness();
+    if (!Number.isFinite(lkfs)) {
+      console.log("[Adam SoundCheck] no ludt loudness in stream");
+      return;
+    }
+    const factor = Math.max(0, Math.min(1, Math.pow(10, (SC_TARGET_LKFS - lkfs) / 20)));
+    _scFactor = factor;
+    console.log(`[Adam SoundCheck] loudness=${lkfs.toFixed(2)} LKFS \u2192 factor=${factor.toFixed(3)} (${(20 * Math.log10(factor || 1)).toFixed(2)} dB)`);
+    if (factor >= 0.999) return;
+    if (shared._vlcMode) {
+      shared._scVlcReapply?.();
+    } else if (_ensureAudioGraph()) {
+      try {
+        if (_audioCtx.state === "suspended") await _audioCtx.resume();
+      } catch (_) {
+      }
+      _audioGain.gain.value = factor;
+    }
+  }
+  function _scSetEnabled(on) {
+    _soundCheckEnabled = on;
+    if (on) {
+      _scApplyForTrack();
+      return;
+    }
+    _scFactor = 1;
+    if (_audioGain) _audioGain.gain.value = 1;
+    shared._scVlcReapply?.();
+  }
+  async function _scSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("soundCheckEnabled");
+      _soundCheckEnabled = raw === "true" || raw === true;
+    } catch (_) {
+    }
+  }
+  function initSoundCheck() {
+    window._adamEqSync = _eqSync;
+    window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+    window._adamEqQuick = {
+      async refresh() {
+        try {
+          const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+          const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
+          const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
+          window._adamEqQuickState = { available: !!anyEq, on };
+          window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
+        } catch (_) {
+        }
+      },
+      async toggle() {
+        const on = window._adamEqQuickState?.on;
+        try {
+          await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
+        } catch (_) {
+        }
+        this.refresh();
+      }
+    };
+    registerEqEvents();
+  }
+
+  // src/playback/crossfade.js
+  var _crossfadeMode = "off";
+  var _crossfadeManual = 6;
+  var XF_AUTO_SEC = 6;
+  var XF_ADAPT_MAX = 10;
+  var XF_ADAPT_MIN = 2;
+  var _crossfadeSec = 0;
+  var _xfBaseVol = null;
+  var _xfRamping = false;
+  var _xfTimer = null;
+  var _xfRmsHist = [];
+  var _xfRmsBuf = null;
+  var _xfPlannedSec = null;
+  var _xfPlanSession = null;
+  var _xfDecodeCtx = null;
+  function _xfRecompute() {
+    _crossfadeSec = _crossfadeMode === "auto" ? XF_AUTO_SEC : _crossfadeMode === "adaptive" ? XF_ADAPT_MAX : _crossfadeMode === "manual" ? _crossfadeManual : 0;
+    if (_crossfadeSec <= 0) {
+      _xfCancel();
+      const a = getMKAudio();
+      if (a && _xfBaseVol != null) {
+        try {
+          a.volume = _xfBaseVol;
+        } catch (_) {
+        }
+      }
+    }
+  }
+  function _xfCancel() {
+    if (_xfTimer) {
+      clearInterval(_xfTimer);
+      _xfTimer = null;
+    }
+    _xfRamping = false;
+  }
+  var _xfWrote = null;
+  function _xfTrackUserVolume(audio) {
+    if (_xfRamping || audio.volume === _xfWrote) return;
+    _xfWrote = null;
+    _xfBaseVol = audio.volume;
+  }
+  function _xfFadeInSec() {
+    return _crossfadeMode === "manual" ? _crossfadeManual : XF_AUTO_SEC;
+  }
+  function _xfSampleRms() {
+    if (!_ensureAudioGraph() || !_audioAnalyser) return null;
+    try {
+      if (_audioCtx.state === "suspended") _audioCtx.resume();
+    } catch (_) {
+    }
+    const n = _audioAnalyser.fftSize;
+    if (!_xfRmsBuf || _xfRmsBuf.length !== n) _xfRmsBuf = new Float32Array(n);
+    _audioAnalyser.getFloatTimeDomainData(_xfRmsBuf);
+    let s = 0;
+    for (let i = 0; i < n; i++) s += _xfRmsBuf[i] * _xfRmsBuf[i];
+    return Math.sqrt(s / n);
+  }
+  function _xfAnalyzeEnding(audioBuf) {
+    const sr = audioBuf.sampleRate;
+    const ch = audioBuf.getChannelData(0);
+    const tail = Math.min(12, audioBuf.duration);
+    const start = Math.max(0, ch.length - Math.floor(tail * sr));
+    const win = Math.max(1, Math.floor(sr * 0.5));
+    let peak = 0, final = 0;
+    for (let i = start; i < ch.length; i += win) {
+      let s = 0, n = 0;
+      for (let j = i; j < Math.min(i + win, ch.length); j++) {
+        s += ch[j] * ch[j];
+        n++;
+      }
+      const rms = Math.sqrt(s / Math.max(1, n));
+      final = rms;
+      if (rms > peak) peak = rms;
+    }
+    if (peak < 1e-4) return XF_ADAPT_MIN;
+    const ratio = final / peak;
+    if (ratio >= 0.7) return XF_ADAPT_MAX;
+    if (ratio <= 0.3) return XF_ADAPT_MIN;
+    return XF_ADAPT_MIN + (XF_ADAPT_MAX - XF_ADAPT_MIN) * ((ratio - 0.3) / 0.4);
+  }
+  async function _xfPlanAdaptive() {
+    if (_crossfadeMode !== "adaptive") return;
+    const cache = shared._chunkCache;
+    if (!cache || !cache.chunks || !cache.chunks.length) return;
+    if (_xfPlanSession === cache.sessionId && _xfPlannedSec != null) return;
+    try {
+      let total = 0;
+      for (const c of cache.chunks) total += c.byteLength;
+      const bytes = new Uint8Array(total);
+      let o = 0;
+      for (const c of cache.chunks) {
+        bytes.set(c, o);
+        o += c.byteLength;
+      }
+      if (!_xfDecodeCtx) _xfDecodeCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const audioBuf = await _xfDecodeCtx.decodeAudioData(bytes.buffer);
+      _xfPlannedSec = _xfAnalyzeEnding(audioBuf);
+      _xfPlanSession = cache.sessionId;
+      console.log(`[Adam Crossfade] adaptive plan: ${_xfPlannedSec.toFixed(1)}s fade (session ${cache.sessionId})`);
+    } catch (e) {
+      console.log("[Adam Crossfade] adaptive offline analysis unavailable, using live sampling:", e?.message);
+    }
+  }
+  function _xfAdaptiveDuration() {
+    const rms = _xfSampleRms();
+    if (rms == null) return XF_AUTO_SEC;
+    const now = performance.now();
+    _xfRmsHist.push({ t: now, rms });
+    while (_xfRmsHist.length && now - _xfRmsHist[0].t > 3e3) _xfRmsHist.shift();
+    if (rms < 0.015) return XF_ADAPT_MIN;
+    const past = _xfRmsHist[0]?.rms ?? rms;
+    const ratio = past > 0 ? rms / past : 1;
+    if (ratio >= 0.7) return XF_ADAPT_MAX;
+    const f = Math.max(0, Math.min(1, (ratio - 0.3) / 0.4));
+    return XF_ADAPT_MIN + (XF_ADAPT_MAX - XF_ADAPT_MIN) * f;
+  }
+  function _xfDecision() {
+    if (_crossfadeSec <= 0) return "skip";
+    const mk = _mkInstance;
+    if (!mk) return "skip";
+    if ((mk.repeatMode ?? 0) === 1) return "skip";
+    const items = mk.queue?.items;
+    const pos = mk.queue?.position ?? -1;
+    if (!items || pos < 0) return "skip";
+    if (pos + 1 >= items.length) {
+      return shared._xfStationEnabled && (mk.autoplayEnabled ?? true) ? "wait" : "skip";
+    }
+    const nextItem = items[pos + 1];
+    const nextType = nextItem?.type ?? nextItem?.attributes?.playParams?.kind;
+    if (nextType && String(nextType).includes("video")) return "skip";
+    if (shared._xfPreserveGapless && _xfAreSequential(mk.nowPlayingItem?.attributes, nextItem?.attributes)) {
+      return "skip-gapless";
+    }
+    return "fade";
+  }
+  var XF_STEPS = 20;
+  var XF_MIN_STEP_MS = 200;
+  var XF_MAX_STEP_MS = 500;
+  function _xfRamp(audio, to, durSec, onDone) {
+    _xfCancel();
+    const from = audio.volume;
+    const rawMs = durSec * 1e3 / XF_STEPS;
+    const stepMs = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
+    const steps = Math.max(1, Math.round(durSec * 1e3 / stepMs));
+    let i = 0;
+    _xfRamping = true;
+    _xfTimer = setInterval(() => {
+      i++;
+      try {
+        audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
+        _xfWrote = audio.volume;
+      } catch (_) {
+      }
+      if (i >= steps) {
+        _xfCancel();
+        onDone?.();
+      }
+    }, stepMs);
+  }
+  function _xfFadeIn(audio) {
+    if (_crossfadeSec <= 0 || !audio) return;
+    _xfRmsHist = [];
+    _xfPlannedSec = null;
+    _xfPlanSession = null;
+    if (shared._xfSkipNextFadeIn) {
+      shared._xfSkipNextFadeIn = false;
+      return;
+    }
+    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
+    _xfRamping = true;
+    try {
+      audio.volume = 0;
+    } catch (_) {
+    }
+    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
+  }
+  function _xfFadeOut(audio, remainingSec, forceDur) {
+    if (_crossfadeSec <= 0 || !audio) return;
+    const len = forceDur != null ? forceDur : _crossfadeSec;
+    _xfRamp(audio, 0, Math.max(0.2, Math.min(len, remainingSec)));
+  }
+  function _xfSetMode(mode) {
+    _crossfadeMode = mode;
+    window.adamBridge?.setTweak("crossfade-mode", mode);
+    _xfRecompute();
+  }
+  function _xfSetManualSec(sec) {
+    _crossfadeManual = Math.max(0, Math.min(12, sec));
+    window.adamBridge?.setTweak("crossfade-sec", _crossfadeManual);
+    if (_crossfadeMode === "manual") _xfRecompute();
+  }
+  async function _xfSetup() {
+    try {
+      const prefs = await window.adamBridge?.getPrefs();
+      const v = Number(prefs?.["crossfade-sec"]);
+      if (Number.isFinite(v) && v >= 0) _crossfadeManual = Math.min(12, v);
+      const m = prefs?.["crossfade-mode"];
+      _crossfadeMode = m === "off" || m === "auto" || m === "adaptive" || m === "manual" ? m : _crossfadeManual > 0 ? "manual" : "off";
+      _xfRecompute();
+      if (prefs?.["xf-preserve-gapless"] === false) shared._xfPreserveGapless = false;
+      if (prefs?.["xf-station"] === false) shared._xfStationEnabled = false;
+    } catch (_) {
+    }
+  }
+
+  // src/playback/dom-watch.js
+  var _domSettleCbs = /* @__PURE__ */ new Set();
+  var _domSettleObs = null;
+  var _domSettleQueued = false;
+  function watchDomSettled(fn) {
+    _domSettleCbs.add(fn);
+    if (!_domSettleObs) {
+      _domSettleObs = new MutationObserver(() => {
+        if (_domSettleQueued) return;
+        _domSettleQueued = true;
+        requestAnimationFrame(() => {
+          _domSettleQueued = false;
+          for (const cb of [..._domSettleCbs]) {
+            try {
+              cb();
+            } catch (err) {
+              console.warn("[Adam DOM] watcher threw:", err);
+            }
+          }
+        });
+      });
+      _domSettleObs.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    try {
+      fn();
+    } catch (_) {
+    }
+    return () => _domSettleCbs.delete(fn);
+  }
+  function initDomWatch() {
+    ;
+    (function probeJitter() {
+      setTimeout(() => {
+        if (_isCharging === true) return;
+        let n = 0, sum = 0, prev = performance.now();
+        const probe = (now) => {
+          if (n > 0) sum += now - prev;
+          prev = now;
+          if (++n < 16) {
+            requestAnimationFrame(probe);
+            return;
+          }
+          const avg = sum / (n - 1);
+          if (avg > 55 && _powerMode === "full") _setPowerMode("reduced");
+        };
+        requestAnimationFrame(probe);
+      }, 3e3);
+    })();
+  }
+
+  // src/playback/history-panel.js
+  var _HIST_KEY = "adam_play_history";
+  var _HIST_MAX = 50;
+  var _queueHistory = [];
+  async function _histLoadAsync() {
+    try {
+      const raw = await window.adamBridge?.storeRead(_HIST_KEY);
+      if (raw) {
+        const h = JSON.parse(raw);
+        if (Array.isArray(h)) {
+          _queueHistory = h;
+          return;
+        }
+      }
+    } catch (_) {
+    }
+    try {
+      const legacy = localStorage.getItem(_HIST_KEY);
+      if (legacy) {
+        const h = JSON.parse(legacy);
+        if (Array.isArray(h)) _queueHistory = h;
+        await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
+        localStorage.removeItem(_HIST_KEY);
+      }
+    } catch (_) {
+    }
+  }
+  async function _histSaveAsync() {
+    try {
+      await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
+    } catch (_) {
+    }
+  }
+  function _histPush(item) {
+    if (!item) return;
+    const entry = {
+      name: item.attributes?.name || "",
+      artist: item.attributes?.artistName || "",
+      artworkUrl: _histArtUrl(item.attributes?.artwork),
+      duration: _histFmtDur(item.attributes?.durationInMillis),
+      id: item.id,
+      catalogId: extractItemId(item),
+      ts: Date.now()
+    };
+    if (!entry.name || !entry.catalogId) return;
+    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
+    if (_queueHistory[0] && same(_queueHistory[0])) return;
+    _queueHistory = _queueHistory.filter((h) => !same(h));
+    _queueHistory.unshift(entry);
+    if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
+    _histSaveAsync();
+    _histRender();
+  }
+  function _histClear() {
+    _queueHistory = [];
+    window.adamBridge?.storeDelete(_HIST_KEY).catch(() => {
+    });
+    _histRender();
+  }
+
+  // src/playback/resume.js
+  var _RESUME_KEY = "adam_resume_state";
+  var _RESUME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
+  var _resumeState = null;
+  var _resumeDirty = false;
+  var _resumeFlushTimer = null;
+  function _resumeCurrentPositionSec() {
+    if (shared._vlcMode) return shared._vlcPosMs / 1e3;
+    if (shared._activeMvControls) return shared._activeMvControls.currentTime;
+    const a = getMKAudio();
+    return a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
+  }
+  function _resumeMark() {
+    if (!shared._resumeEnabled) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item || !shared._currentAssetId) return;
+    const a = item.attributes ?? {};
+    _resumeState = {
+      v: 2,
+      // Full queue snapshot: every container's song-id list, plus position.
+      containers: shared._sessionContainers.map((c) => ({ items: c.items.slice() })),
+      containerIdx: shared._sessionContainerIdx,
+      itemIdx: shared._sessionItemIdx,
+      shuffle: _mkInstance?.shuffleMode === 1,
+      repeat: _mkInstance?.repeatMode ?? 0,
+      adamId: shared._currentAssetId,
+      name: a.name || "",
+      artist: a.artistName || "",
+      artworkUrl: _histArtUrl(a.artwork, 128),
+      positionSec: Math.max(0, Math.round(_resumeCurrentPositionSec())),
+      durationSec: Math.round(shared._durationSec || (a.durationInMillis || 0) / 1e3),
+      savedAt: Date.now()
+    };
+    _resumeDirty = true;
+  }
+  async function _resumeFlush() {
+    if (!_resumeDirty || !_resumeState) return;
+    _resumeDirty = false;
+    try {
+      await window.adamBridge?.storeWrite(_RESUME_KEY, JSON.stringify(_resumeState));
+    } catch (_) {
+    }
+  }
+  function _resumeClear() {
+    _resumeState = null;
+    _resumeDirty = false;
+    window.adamBridge?.storeDelete(_RESUME_KEY).catch(() => {
+    });
+  }
+  function _resumeShowChip(mk, saved, keep = false) {
+    if (document.getElementById("adam-resume-chip")) return;
+    const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
+    const chip = document.createElement("div");
+    chip.id = "adam-resume-chip";
+    if (keep) chip.dataset.keep = "1";
+    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
+    if (saved.artworkUrl) {
+      const art = document.createElement("img");
+      art.src = saved.artworkUrl;
+      art.style.cssText = "width:44px;height:44px;border-radius:6px;flex-shrink:0;object-fit:cover;";
+      chip.appendChild(art);
+    }
+    const txt = document.createElement("div");
+    txt.style.cssText = "flex:1;min-width:0;";
+    const pos = `${Math.floor(saved.positionSec / 60)}:${String(saved.positionSec % 60).padStart(2, "0")}`;
+    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
+    const label = queueLen > 1 ? `Resume from ${pos} \xB7 ${queueLen} tracks` : `Resume from ${pos}`;
+    txt.innerHTML = `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
+    chip.appendChild(txt);
+    const playBtn = document.createElement("button");
+    playBtn.innerHTML = _svgPlaySm;
+    const _playBg = "rgb(var(--adam-ink,255 255 255) / 0.16)", _playBgHover = "rgb(var(--adam-ink,255 255 255) / 0.26)";
+    playBtn.style.cssText = `width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
+    playBtn.onmouseenter = () => {
+      playBtn.style.background = _playBgHover;
+    };
+    playBtn.onmouseleave = () => {
+      playBtn.style.background = _playBg;
+    };
+    playBtn.setAttribute("aria-label", "Resume playback");
+    const dismiss = document.createElement("button");
+    dismiss.innerHTML = _svgClose;
+    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;";
+    dismiss.setAttribute("aria-label", "Dismiss");
+    const onPlayback = () => {
+      if (mk.isPlaying) close();
+    };
+    const close = () => {
+      chip.style.opacity = "0";
+      chip.style.transform = "translateY(20px)";
+      setTimeout(() => chip.remove(), 300);
+      try {
+        mk.removeEventListener("playbackStateDidChange", onPlayback);
+      } catch (_) {
+      }
+      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
+      });
+    };
+    if (keep) {
+      try {
+        mk.addEventListener("playbackStateDidChange", onPlayback);
+      } catch (_) {
+      }
+    }
+    dismiss.onclick = close;
+    playBtn.onclick = () => {
+      close();
+      _resumePlay(mk, saved);
+    };
+    chip.append(playBtn, dismiss);
+    document.body.appendChild(chip);
+    requestAnimationFrame(() => {
+      chip.style.opacity = "1";
+      chip.style.transform = "translateY(0)";
+    });
+    if (!keep) setTimeout(() => {
+      if (document.getElementById("adam-resume-chip")) close();
+    }, 2e4);
+  }
+  function _resumeSeekWhenReady(mk, saved) {
+    if (!saved.positionSec) return;
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      const ready = shared._currentAssetId === saved.adamId && shared._durationSec > 0;
+      const sb = shared._activeSb;
+      const buffered = !!sb && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) > saved.positionSec + 2;
+      if (ready && (buffered || shared._streamComplete || tries > 120)) {
+        clearInterval(iv);
+        try {
+          mk.seekToTime(Math.min(saved.positionSec, shared._durationSec - 1));
+        } catch (_) {
+        }
+      } else if (tries > 160) {
+        clearInterval(iv);
+      }
+    }, 250);
+  }
+  async function _resumePlay(mk, saved) {
+    try {
+      const containers = Array.isArray(saved.containers) ? saved.containers : [];
+      const flatIds = containers.flatMap((c) => (c.items || []).slice());
+      if (containers.length) {
+        shared._sessionContainers = containers.map((c) => ({ items: (c.items || []).slice() }));
+        shared._sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, shared._sessionContainers.length - 1));
+        shared._sessionItemIdx = saved.itemIdx ?? 0;
+      }
+      if (typeof saved.shuffle === "boolean") {
+        try {
+          mk.shuffleMode = saved.shuffle ? 1 : 0;
+        } catch (_) {
+        }
+      }
+      if (Number.isFinite(saved.repeat)) {
+        try {
+          mk.repeatMode = saved.repeat;
+        } catch (_) {
+        }
+      }
+      const targetIdx = flatIds.indexOf(saved.adamId);
+      if (flatIds.length && targetIdx >= 0) {
+        await mk.setQueue({ songs: flatIds });
+        await mk.changeToMediaAtIndex(targetIdx);
+      } else {
+        await mk.setQueue({ song: saved.adamId });
+        await mk.play();
+      }
+      _resumeSeekWhenReady(mk, saved);
+    } catch (e) {
+      console.warn("[Adam Resume] restore failed, falling back to single track:", e?.message);
+      try {
+        await mk.setQueue({ song: saved.adamId });
+        await mk.play();
+        _resumeSeekWhenReady(mk, saved);
+      } catch (_) {
+      }
+    }
+  }
+  async function _resumeSetup(mk) {
+    try {
+      const raw = await window.adamBridge?.storeRead("resumeEnabled");
+      if (raw === "false" || raw === false) shared._resumeEnabled = false;
+    } catch (_) {
+    }
+    if (!_resumeFlushTimer) _resumeFlushTimer = setInterval(_resumeFlush, 15e3);
+    if (!window._adamSessionKeepalive) window._adamSessionKeepalive = setInterval(_touchSession, _SESSION_KEEPALIVE_MS);
+    window.addEventListener("pagehide", _resumeFlush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) _resumeFlush();
+    });
+    window.adamBridge?.onFlushAndQuit?.(() => {
+      _resumeMark();
+      _resumeFlush();
+    });
+    const audio = getMKAudio();
+    if (audio) {
+      audio.addEventListener("timeupdate", _resumeMark);
+      audio.addEventListener("pause", () => {
+        _resumeMark();
+        _resumeFlush();
+      });
+    }
+    if (!shared._resumeEnabled) return;
+    let saved = null;
+    try {
+      const raw = await window.adamBridge?.storeRead(_RESUME_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {
+    }
+    if (!saved?.adamId) return;
+    if (Date.now() - (saved.savedAt || 0) > _RESUME_MAX_AGE_MS) {
+      _resumeClear();
+      return;
+    }
+    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
+    const midTrack = saved.positionSec >= 5 && !(saved.durationSec && saved.positionSec > saved.durationSec - 5);
+    if (queueLen <= 1 && !midTrack) {
+      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
+      });
+      return;
+    }
+    let keep = false;
+    try {
+      const t2 = Number(await window.adamBridge?.storeRead("adam_mem_reload"));
+      keep = t2 > 0 && Date.now() - t2 < 12 * 3600 * 1e3;
+    } catch (_) {
+    }
+    _resumeShowChip(mk, saved, keep);
+  }
+
+  // src/playback/integrations.js
+  function _isPausedNow() {
+    if (shared._vlcMode) return shared._vlcPaused;
+    if (shared._activeMvControls) return shared._activeMvControls.paused;
+    return getMKAudio()?.paused ?? false;
+  }
+  function _deepLinkSetup(mk) {
+    window.adamBridge?.onOpenUrl?.((intent) => {
+      _deepLinkOpen(mk, intent).catch(() => {
+      });
+    });
+  }
+  function _discordUpdateNow() {
+    if (!shared._discordEnabled || !window.adamBridge?.discordUpdate) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item || !shared._currentAssetId) return;
+    const a = item.attributes ?? {};
+    const posSec = _resumeCurrentPositionSec();
+    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
+    const playing = !_isPausedNow();
+    const startedAtMs = Date.now() - Math.round(posSec * 1e3);
+    const sf = _mkInstance?.storefrontId ?? "us";
+    const isVideo = isVideoType(item.type);
+    const itemType = isVideo ? "music-video" : "song";
+    const slug = (a.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
+    const appleUrl = `https://music.apple.com/${sf}/${itemType}/${slug}/${shared._currentAssetId}`;
+    window.adamBridge.discordUpdate({
+      name: a.name || "",
+      artist: a.artistName || "",
+      album: a.albumName || "",
+      artworkUrl: _histArtUrl(a.artwork, 512),
+      playing,
+      startedAtMs: playing ? startedAtMs : 0,
+      endsAtMs: playing && durSec ? startedAtMs + Math.round(durSec * 1e3) : 0,
+      appleUrl,
+      isVideo
+    });
+  }
+  async function _discordSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("discordEnabled");
+      shared._discordEnabled = raw === "true" || raw === true;
+    } catch (_) {
+    }
+    const audio = getMKAudio();
+    if (audio) {
+      audio.addEventListener("play", _discordUpdateNow);
+      audio.addEventListener("pause", _discordUpdateNow);
+    }
+    setInterval(() => {
+      if (shared._discordEnabled) _discordUpdateNow();
+    }, 1e4);
+    if (shared._discordEnabled) _discordUpdateNow();
+  }
+  var _scrobbleTimer = null;
+  async function _lastfmRefreshStatus() {
+    try {
+      const s = await window.adamBridge?.lastfmStatus();
+      shared._lastfmConnected = !!s?.connected;
+      return s;
+    } catch (_) {
+      return null;
+    }
+  }
+  async function _lbRefreshStatus() {
+    try {
+      const s = await window.adamBridge?.lbStatus();
+      shared._lbConnected = !!s?.connected;
+      return s;
+    } catch (_) {
+      return null;
+    }
+  }
+  function _scrobbleOnTrackChange() {
+    if (_scrobbleTimer) {
+      clearInterval(_scrobbleTimer);
+      _scrobbleTimer = null;
+    }
+    if (!shared._lastfmConnected && !shared._lbConnected) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item) return;
+    const a = item.attributes ?? {};
+    const artist = a.artistName || "";
+    const track = a.name || "";
+    if (!artist || !track) return;
+    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
+    const meta = {
+      artist,
+      track,
+      album: a.albumName || "",
+      albumArtist: a.albumArtistName || a.artistName || "",
+      duration: durSec || void 0
+    };
+    if (shared._lastfmConnected) window.adamBridge?.lastfmNowPlaying?.(meta);
+    if (shared._lbConnected) window.adamBridge?.lbNowPlaying?.(meta);
+    if (durSec && durSec < 30) return;
+    const thresholdSec = durSec ? Math.min(240, durSec / 2) : 60;
+    const startedAt = Date.now();
+    let played = 0, last = startedAt;
+    const myTimer = setInterval(() => {
+      if (_scrobbleTimer !== myTimer) {
+        clearInterval(myTimer);
+        return;
+      }
+      const now = Date.now();
+      if (!_isPausedNow()) played += now - last;
+      last = now;
+      if (played < thresholdSec * 1e3) return;
+      clearInterval(myTimer);
+      _scrobbleTimer = null;
+      const scrob = { ...meta, timestamp: Math.floor(startedAt / 1e3) };
+      if (shared._lastfmConnected) window.adamBridge?.lastfmScrobble?.(scrob);
+      if (shared._lbConnected) window.adamBridge?.lbScrobble?.(scrob);
+    }, 1e3);
+    _scrobbleTimer = myTimer;
+  }
+  async function _scrobbleSetup() {
+    await Promise.all([_lastfmRefreshStatus(), _lbRefreshStatus()]);
+  }
+
+  // src/playback/hotkeys.js
+  var _adamToastTimer = null;
+  function _adamToast(text) {
+    let el3 = document.getElementById("adam-toast");
+    if (!el3) {
+      el3 = document.createElement("div");
+      el3.id = "adam-toast";
+      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
+      document.body.appendChild(el3);
+    }
+    el3.textContent = text;
+    requestAnimationFrame(() => {
+      el3.style.opacity = "1";
+      el3.style.transform = "translateX(-50%) translateY(0)";
+    });
+    clearTimeout(_adamToastTimer);
+    _adamToastTimer = setTimeout(() => {
+      el3.style.opacity = "0";
+      el3.style.transform = "translateX(-50%) translateY(10px)";
+    }, 1600);
+  }
+  var _lovedState = {};
+  async function _toggleLove() {
+    const mk = _mkInstance, id = shared._currentAssetId;
+    if (!mk || !id) return;
+    try {
+      let loved = _lovedState[id];
+      if (loved === void 0) {
+        try {
+          const r = await mk.api.music(`/v1/me/ratings/songs/${id}`);
+          loved = r?.data?.data?.[0]?.attributes?.value === 1;
+        } catch (_) {
+          loved = false;
+        }
+      }
+      if (loved) {
+        await mk.api.music(`/v1/me/ratings/songs/${id}`, {}, { fetchOptions: { method: "DELETE" } });
+        _lovedState[id] = false;
+        _adamToast("Removed from Favourites");
+      } else {
+        await mk.api.music(
+          `/v1/me/ratings/songs/${id}`,
+          {},
+          { fetchOptions: { method: "PUT", body: JSON.stringify({ type: "rating", attributes: { value: 1 } }) } }
+        );
+        _lovedState[id] = true;
+        _adamToast("\u2665  Loved");
+      }
+      shared._reemitMpris?.();
+    } catch (e) {
+      console.warn("[Adam Love] toggle failed:", e?.message);
+      _adamToast("Could not update Favourite");
+    }
+  }
+  var _HOTKEY_ACTIONS = [
+    { id: "playPause", label: "Play / Pause", def: " " },
+    { id: "seekForward", label: "Seek forward 10s", def: "ArrowRight" },
+    { id: "seekBack", label: "Seek back 10s", def: "ArrowLeft" },
+    { id: "volUp", label: "Volume up", def: "ArrowUp" },
+    { id: "volDown", label: "Volume down", def: "ArrowDown" },
+    { id: "love", label: "Love / Favourite", def: "l" }
+  ];
+  var _hotkeyBindings;
+  function _hotkeyActionFor(key) {
+    const norm = _hotkeyNormalize(key);
+    for (const [id, k] of Object.entries(_hotkeyBindings)) {
+      if (_hotkeyNormalize(k) === norm) return id;
+    }
+    return null;
+  }
+  function _hotkeyAdjustVolume(delta) {
+    const a = getMKAudio();
+    if (!a) return;
+    const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
+    try {
+      a.volume = v;
+    } catch (_) {
+    }
+    _adamToast(`Volume ${Math.round(v * 100)}%`);
+  }
+  function _hotkeyRun(action) {
+    const mk = _mkInstance;
+    if (!mk) return;
+    const pos = _resumeCurrentPositionSec();
+    switch (action) {
+      case "playPause":
+        _isPausedNow() ? mk.play?.() : mk.pause?.();
+        break;
+      case "seekForward":
+        try {
+          mk.seekToTime(pos + 10);
+        } catch (_) {
+        }
+        break;
+      case "seekBack":
+        try {
+          mk.seekToTime(Math.max(0, pos - 10));
+        } catch (_) {
+        }
+        break;
+      case "volUp":
+        _hotkeyAdjustVolume(0.05);
+        break;
+      case "volDown":
+        _hotkeyAdjustVolume(-0.05);
+        break;
+      case "love":
+        _toggleLove();
+        break;
+    }
+  }
+  function _installMediaHotkeys() {
+    document.addEventListener("keydown", (e) => {
+      if (shared._hotkeyCapture) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const cb = shared._hotkeyCapture;
+        shared._hotkeyCapture = null;
+        cb(e.key === "Escape" ? null : e.key);
+        return;
+      }
+      if (!shared._hotkeysEnabled) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (_hotkeyTypingTarget(e.target)) return;
+      const action = _hotkeyActionFor(e.key);
+      if (!action) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      _hotkeyRun(action);
+    }, true);
+  }
+  async function _hotkeySaveBindings() {
+    try {
+      await window.adamBridge?.storeWrite("hotkeyBindings", JSON.stringify(_hotkeyBindings));
+    } catch (_) {
+    }
+  }
+  async function _hotkeysSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("hotkeysEnabled");
+      if (raw === "false" || raw === false) shared._hotkeysEnabled = false;
+      const b = await window.adamBridge?.storeRead("hotkeyBindings");
+      if (b) {
+        const parsed = JSON.parse(b);
+        for (const a of _HOTKEY_ACTIONS) if (parsed[a.id]) _hotkeyBindings[a.id] = parsed[a.id];
+      }
+    } catch (_) {
+    }
+    _installMediaHotkeys();
+  }
+  function _broadcastNowPlaying() {
+    try {
+      _discordUpdateNow();
+    } catch (_) {
+    }
+    try {
+      _scrobbleOnTrackChange();
+    } catch (_) {
+    }
+    try {
+      _resumeMark();
+      _resumeFlush();
+    } catch (_) {
+    }
+    try {
+      _scApplyForTrack();
+    } catch (_) {
+    }
+    try {
+      shared._pushMiniStateRef?.();
+    } catch (_) {
+    }
+  }
+  function _histRender() {
+    const section = document.getElementById("adam-history-section");
+    if (!section) return;
+    if (_queueHistory.length === 0) {
+      section.textContent = t("queueEmpty");
+      return;
+    }
+    section.innerHTML = `
+        <div class="adam-hs-list">
+        ${_queueHistory.slice(0, 30).map((h) => `
+            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
+                ${h.artworkUrl ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">` : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
+                <div class="adam-hs-meta">
+                    <div class="adam-hs-name">${_histEscape(h.name)}</div>
+                    <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
+                </div>
+                ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ""}
+            </button>`).join("")}
+        </div>`;
+  }
+  function _histInject() {
+    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute("aria-controls");
+    const panel = panelId ? document.getElementById(panelId) : null;
+    const existing = document.getElementById("adam-history-section");
+    if (existing && (existing.parentElement !== panel || !shared._histEnabled)) existing.remove();
+    if (!panel) return;
+    if (!shared._histEnabled) {
+      panel.querySelector(".adam-queue-tabs")?.remove();
+      delete panel.dataset.adamQueueView;
+      return;
+    }
+    if (panel.querySelector("#adam-history-section")) return;
+    const div = document.createElement("div");
+    div.id = "adam-history-section";
+    div.hidden = true;
+    div.addEventListener("click", (e) => {
+      const item = e.target.closest(".adam-hs-item");
+      if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
+    });
+    const tabs = document.createElement("div");
+    tabs.className = "adam-queue-tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", t("queueNext"));
+    const header = panel.querySelector(".side-panel-header-wrapper");
+    div.setAttribute("role", "tabpanel");
+    for (const [view, label] of [["queue", t("queueNext")], ["history", t("queueHistory")]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.view = view;
+      button.id = `adam-queue-tab-${view}`;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(view === "queue"));
+      if (view === "history") {
+        button.setAttribute("aria-controls", div.id);
+        div.setAttribute("aria-labelledby", button.id);
+      }
+      button.tabIndex = view === "queue" ? 0 : -1;
+      button.addEventListener("click", () => {
+        panel.dataset.adamQueueView = view;
+        div.hidden = view !== "history";
+        for (const tab of tabs.children) {
+          tab.setAttribute("aria-selected", String(tab === button));
+          tab.tabIndex = tab === button ? 0 : -1;
+        }
+      });
+      tabs.appendChild(button);
+    }
+    tabs.addEventListener("keydown", (event) => {
+      const buttons = [...tabs.children];
+      const index = buttons.indexOf(event.target);
+      const rtl = getComputedStyle(tabs).direction === "rtl";
+      const step = event.key === "ArrowRight" ? rtl ? -1 : 1 : event.key === "ArrowLeft" ? rtl ? 1 : -1 : 0;
+      const target = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1) : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
+      if (!target) return;
+      event.preventDefault();
+      target.click();
+      target.focus();
+    });
+    panel.dataset.adamQueueView = "queue";
+    if (header) header.after(tabs);
+    else panel.prepend(tabs);
+    panel.appendChild(div);
+    _histRender();
+  }
+  async function setupQueueHistory(mk) {
+    _histInjectStyles();
+    window._adamHistClear = _histClear;
+    window._adamHistPlay = (catalogId2) => {
+      if (!catalogId2) return;
+      mk.setQueue({ song: catalogId2 }).then(() => mk.play()).catch(() => {
+      });
+    };
+    try {
+      const pref = await window.adamBridge?.storeRead("historyEnabled");
+      if (pref !== null && pref !== void 0) shared._histEnabled = pref !== "false" && pref !== false;
+    } catch (_) {
+    }
+    await _histLoadAsync();
+    mk.addEventListener("nowPlayingItemWillChange", () => _histPush(mk.nowPlayingItem));
+    watchDomSettled(_histInject);
+  }
+  function initHotkeys() {
+    _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map((a) => [a.id, a.def]));
+  }
+
+  // src/playback/core-playback.js
+  async function _handleNullNPIDF(mk) {
+    const tmpAudio = getMKAudio();
+    if (tmpAudio) {
+      try {
+        delete tmpAudio.load;
+      } catch (_) {
+      }
+    }
+    if (shared._allowCDNTransition) {
+      console.log("[NPIDF] null-item with CDN gate open \u2014 waiting for real NPIDF");
+      return null;
+    }
+    console.log("[NPIDF] null-item (station/queue transition) \u2014 load() shadow cleared, waiting for real NPIDF");
+    const genSnapshot = shared._generation;
+    await new Promise((r) => setTimeout(r, 200));
+    if (shared._generation !== genSnapshot) return null;
+    return mk.nowPlayingItem;
+  }
+  function _closeCDNGate(mk) {
+    if (!shared._allowCDNTransition) return;
+    shared._allowCDNTransition = false;
+    if (shared._externalPlayGateTimer) {
+      clearTimeout(shared._externalPlayGateTimer);
+      shared._externalPlayGateTimer = null;
+    }
+    if (shared._mkApiSaved) {
+      mk.play = shared._mkApiSaved.play;
+      mk.setQueue = shared._mkApiSaved.setQueue;
+      mk.changeToMediaAtIndex = shared._mkApiSaved.changeToMediaAtIndex;
+      shared._mkApiSaved = null;
+    }
+    if (shared._savedAacApiRestore) {
+      shared._savedAacApiRestore();
+      shared._savedAacApiRestore = null;
+    }
+    if (shared._savedGateTracingCleanup) {
+      shared._savedGateTracingCleanup();
+      shared._savedGateTracingCleanup = null;
+    }
+    shared._pendingExternalClickCatalogId = null;
+    shared._pendingExternalClickQueueIdx = -1;
+    shared._pendingPlaylistFetch = null;
+  }
+  var _sessionReleasePending;
+  function _resetPlaybackState() {
+    setPlayState(PLAY_STATE.IDLE, "reset");
+    if (shared._pipeCtrl) {
+      shared._pipeCtrl.abort();
+      shared._pipeCtrl = null;
+    }
+    if (shared._abortCtrl) {
+      shared._abortCtrl.abort();
+      shared._abortCtrl = null;
+    }
+    shared._ourBlobUrl = null;
+    if (shared._streamComplete && shared._activeMs?.readyState === "ended") {
+      shared._prevMs = shared._activeMs;
+      shared._prevSb = shared._activeSb;
+    } else {
+      shared._prevMs = null;
+      shared._prevSb = null;
+    }
+    shared._activeSb = null;
+    shared._activeMs = null;
+    shared._activeStreamBase = "";
+    shared._seekable = false;
+    shared._seekTarget = -Infinity;
+    shared._ourSeekPending = false;
+    shared._ourSeekTarget = -Infinity;
+    shared._streamComplete = false;
+    shared._chunkCache = null;
+    shared._msePaused = false;
+    if (shared._seekFetchCtrl) {
+      shared._seekFetchCtrl.abort();
+      shared._seekFetchCtrl = null;
+    }
+    shared._vlcMode = false;
+    window._adamVlcMode = false;
+    shared._syncVLCControls();
+    shared._vlcPosMs = 0;
+    shared._vlcPaused = false;
+    _stopLyricsFreeze();
+    shared._vlcSeekFrozen = false;
+    shared._vlcRetryCount = 0;
+    shared._vlcSeekOffsetMs = 0;
+    shared._vlcPrevState = null;
+    shared._vlcLoading = false;
+    shared._seekBurstLog = 0;
+    shared._vlcPostSeek = false;
+    shared._vlcWasPlaying = false;
+    shared._vlcSeekTargetMs = 0;
+    shared._vlcSyncVolume = null;
+    shared._scVlcReapply = null;
+    shared._nextAlacTried = false;
+    shared._nextAlacRetries = 0;
+    shared._audioAnalysis = null;
+    shared._nextAacTried = false;
+    shared._nextMvTried = false;
+    if (shared._vlcSeekTimer) {
+      clearTimeout(shared._vlcSeekTimer);
+      shared._vlcSeekTimer = null;
+    }
+    stopVLCPoll();
+    unbridgeDuration();
+    _sessionReleasePending = Promise.all([_sessionReleasePending, deleteSession(shared._sessionId)]).then(() => {
+    });
+    shared._sessionId = null;
+    shared._currentAssetId = null;
+    shared._durationSec = 0;
+    showQualityBadge(null);
+    return _sessionReleasePending;
+  }
+  async function _resolveSession(item, adamId, sf, mk) {
+    const isVideo = isVideoType(item.type);
+    if (adamId) _itemTypes.set(adamId, isVideo ? "music-videos" : "songs");
+    const losslessWanted = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+    if (!isVideo && losslessWanted && shared._nextAlacSession?.adamId === adamId) {
+      const sess = shared._nextAlacSession.sess;
+      shared._nextAlacSession = null;
+      console.log(`[Adam Gapless] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s (saved ~2\u20135s webplayback+CDN)`);
+      return sess;
+    }
+    if (!isVideo && !losslessWanted && shared._nextAacSession?.adamId === adamId) {
+      const sess = shared._nextAacSession.sess;
+      shared._nextAacSession = null;
+      console.log(`[Adam Gapless AAC] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
+      return sess;
+    }
+    if (isVideo && shared._nextMvSession?.adamId === adamId) {
+      const sess = shared._nextMvSession.sess;
+      shared._nextMvSession = null;
+      console.log(`[Adam Gapless MV] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
+      return sess;
+    }
+    if (_hoverSessions.has(adamId)) {
+      const entry = _hoverSessions.get(adamId);
+      if (entry.isVideo === isVideo) {
+        _hoverSessions.delete(adamId);
+        console.log(`[Adam Hover] \u2713 HIT \u2014 using hover pre-warmed ${isVideo ? "MV" : "audio"} ${entry.sess.sessionId} codec=${entry.sess.codec} dur=${(entry.sess.durationMs / 1e3).toFixed(1)}s`);
+        return entry.sess;
+      }
+    }
+    if (isVideo) console.log(`[Adam MV quality] opening ${adamId} with a ${shared._mvMaxHeight >= 2160 ? "4K (2160p)" : shared._mvMaxHeight + "p"} limit`);
+    const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+      method: "POST",
+      signal: AbortSignal.timeout(2e4),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        assetId: adamId,
+        storefront: sf,
+        capabilities: {
+          lossless: losslessWanted,
+          hiRes: losslessWanted && shared._streamingQuality === "hi-res-lossless",
+          atmos: _atmosOn,
+          video: isVideo
+        },
+        mvMaxHeight: shared._mvMaxHeight,
+        token: mk.developerToken ?? "",
+        mediaUserToken: getMUT()
+      })
+    });
+    if (!sessResp.ok) throw new Error(`Session ${sessResp.status}: ${await sessResp.text()}`);
+    return sessResp.json();
+  }
+  async function _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, durationSec, t0) {
+    if (pipeCtrl.signal.aborted) return;
+    const bufEnd = sb.buffered.length > 0 ? sb.buffered.end(sb.buffered.length - 1) : 0;
+    console.warn("[Adam MSE] pipe error \u2014 recovering from", bufEnd.toFixed(1) + "s:", err.message);
+    if (ms.readyState === "closed") {
+      console.error("[Adam MSE] ms=closed, no recovery");
+      return;
+    }
+    if (ms.readyState === "ended") console.warn("[Adam MSE] ms=ended (Chrome decode-error path) \u2014 attempting resume");
+    try {
+      const resumeUrl = bufEnd > 1 ? `${myStreamBase}&t=${bufEnd.toFixed(3)}` : myStreamBase;
+      const resp = await fetch(resumeUrl, { signal: pipeCtrl.signal });
+      if (!resp.ok || pipeCtrl.signal.aborted) {
+        resp?.body?.cancel();
+        return;
+      }
+      await pipeToSourceBuffer(sb, mkAudio, resp, pipeCtrl.signal, ms, durationSec, t0);
+    } catch (e2) {
+      if (!pipeCtrl.signal.aborted) {
+        console.error("[Adam MSE] recovery failed:", e2.message);
+        if (ms.readyState === "open") try {
+          ms.endOfStream();
+        } catch (_) {
+        }
+      }
+    }
+  }
+  async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
+    shared._seekable = sess.capabilities?.seekable ?? false;
+    shared._chunkCache = { sessionId: shared._sessionId, chunks: [], byteSize: 0 };
+    const audioPath = sess.streams?.audio ?? `/api/v1/playback/${shared._sessionId}/audio`;
+    const streamBase = `${ENGINE}${audioPath}?raw=1`;
+    shared._activeStreamBase = streamBase;
+    const ms = new MediaSource();
+    const blobUrl = URL.createObjectURL(ms);
+    shared._ourBlobUrl = blobUrl;
+    shared._prevMs = null;
+    shared._prevSb = null;
+    shared._nativeSrcSet.call(mkAudio, blobUrl);
+    delete mkAudio.load;
+    HTMLMediaElement.prototype.load.call(mkAudio);
+    mkAudio.load = () => {
+    };
+    try {
+      await new Promise((resolve, reject) => {
+        ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        ms.addEventListener("sourceopen", resolve, { once: true });
+      });
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+    if (ctrl.signal.aborted) return;
+    if (shared._durationSec > 0) {
+      try {
+        ms.duration = shared._durationSec;
+      } catch (_) {
+      }
+    }
+    const sb = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    sb.addEventListener("error", () => {
+      console.error("[Adam MSE] SourceBuffer error \u2014 audio.error=" + (mkAudio.error ? mkAudio.error.code + " " + mkAudio.error.message : "none") + " src=" + (mkAudio.currentSrc ? mkAudio.currentSrc.slice(0, 24) : "(empty)") + " ms=" + ms.readyState + " updating=" + sb.updating + " buf=" + (sb.buffered.length > 0 ? sb.buffered.start(0).toFixed(1) + "-" + sb.buffered.end(sb.buffered.length - 1).toFixed(1) + "s" : "empty"));
+    });
+    shared._activeSb = sb;
+    shared._activeMs = ms;
+    const _nativeMSEPause = HTMLMediaElement.prototype.pause.bind(mkAudio);
+    shared._msePaused = false;
+    Object.defineProperty(mkAudio, "paused", {
+      get: () => shared._msePaused,
+      configurable: true
+    });
+    mkAudio.pause = () => {
+      shared._msePaused = true;
+      _nativeMSEPause();
+    };
+    mkAudio.addEventListener("loadedmetadata", function onMeta() {
+      try {
+        if (sb.buffered.length > 0 && sb.buffered.start(0) > mkAudio.currentTime + 0.1)
+          mkAudio.currentTime = sb.buffered.start(0);
+        else if (sb.buffered.length === 0)
+          sb.addEventListener("updateend", () => {
+            try {
+              if (sb.buffered.length > 0 && sb.buffered.start(0) > mkAudio.currentTime + 0.1) mkAudio.currentTime = sb.buffered.start(0);
+            } catch (_) {
+            }
+          }, { once: true });
+      } catch (_) {
+      }
+    }, { once: true });
+    shared._pipeCtrl = new AbortController();
+    const pipeCtrl = shared._pipeCtrl;
+    const myStreamBase = streamBase;
+    let pipeInput = streamBase;
+    if (shared._nextAacStreamResp?.sessionId === shared._sessionId) {
+      pipeInput = shared._nextAacStreamResp.resp;
+      shared._nextAacStreamResp = null;
+      console.log(`[Adam Gapless AAC] \u2713 stream HIT \u2014 using pre-opened response for ${shared._sessionId}`);
+    } else if (shared._nextAacStreamResp) {
+      _discardNextAacStream();
+    }
+    pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, shared._durationSec, t0).catch((err) => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, shared._durationSec, t0));
+    const onXfVol = () => _xfTrackUserVolume(mkAudio);
+    mkAudio.addEventListener("volumechange", onXfVol);
+    ctrl.signal.addEventListener(
+      "abort",
+      () => mkAudio.removeEventListener("volumechange", onXfVol),
+      { once: true }
+    );
+    _xfFadeIn(mkAudio);
+    let _gaplessArmed = false, _xfFadedOut = false;
+    const onGaplessTick = () => {
+      const trackSec = actualDurationSec({ elementDurationSec: mkAudio.duration, streamComplete: shared._streamComplete, reportedSec: shared._durationSec });
+      if (ctrl.signal.aborted || trackSec <= 0) return;
+      const remaining = trackSec - mkAudio.currentTime;
+      const analysisLeadSec = shared._audioAnalysis?.fadeOut ? Math.max(GAPLESS_STREAM_LEAD, (trackSec * 1e3 - shared._audioAnalysis.fadeOut.startMs) / 1e3) : GAPLESS_STREAM_LEAD;
+      if (!_gaplessArmed && remaining <= analysisLeadSec) {
+        _gaplessArmed = true;
+        _prefetchNextAacStream();
+        if (_crossfadeMode === "adaptive") _xfPlanAdaptive();
+      }
+      const analysisCrossfadeSec = shared._audioAnalysis?.fadeOut ? Math.max(1, (shared._audioAnalysis.fadeOut.endMs - shared._audioAnalysis.fadeOut.startMs) / 1e3) : null;
+      const effectiveCrossfadeSec = analysisCrossfadeSec ?? _crossfadeSec;
+      if (!_xfFadedOut && effectiveCrossfadeSec > 0 && remaining <= effectiveCrossfadeSec) {
+        const d = _xfDecision();
+        if (d === "fade") {
+          if (analysisCrossfadeSec != null) {
+            _xfFadedOut = true;
+            _xfFadeOut(mkAudio, remaining, analysisCrossfadeSec);
+          } else if (_crossfadeMode === "adaptive") {
+            const dur = _xfPlanSession === shared._sessionId && _xfPlannedSec != null ? _xfPlannedSec : _xfAdaptiveDuration();
+            if (remaining <= dur) {
+              _xfFadedOut = true;
+              _xfFadeOut(mkAudio, remaining, dur);
+            }
+          } else {
+            _xfFadedOut = true;
+            _xfFadeOut(mkAudio, remaining);
+          }
+        } else if (d === "skip-gapless") {
+          _xfFadedOut = true;
+          shared._xfSkipNextFadeIn = true;
+        } else if (d === "skip") {
+          _xfFadedOut = true;
+        }
+      }
+      if (_gaplessArmed && (_xfFadedOut || effectiveCrossfadeSec <= 0)) {
+        mkAudio.removeEventListener("timeupdate", onGaplessTick);
+      }
+    };
+    mkAudio.addEventListener("timeupdate", onGaplessTick);
+    ctrl.signal.addEventListener(
+      "abort",
+      () => mkAudio.removeEventListener("timeupdate", onGaplessTick),
+      { once: true }
+    );
+    const onSeeking = () => {
+      if (ctrl.signal.aborted) return;
+      if (!shared._ourSeekPending) return;
+      shared._ourSeekPending = false;
+      mseSeekToTime(shared._ourSeekTarget, mkAudio, sb, ms);
+    };
+    const tryPlay = () => {
+      if (ctrl.signal.aborted) return;
+      mkAudio.addEventListener("seeking", onSeeking);
+      if (shared._ourSeekPending) {
+        shared._ourSeekPending = false;
+        mseSeekToTime(shared._ourSeekTarget, mkAudio, sb, ms);
+        return;
+      }
+      shared._nativePlay().catch((e) => console.warn("[Adam MSE] play():", e));
+    };
+    if (mkAudio.readyState >= 3) tryPlay();
+    else mkAudio.addEventListener("canplay", tryPlay, { once: true });
+    const onAACEnded = () => {
+      if (ctrl.signal.aborted) return;
+      if (shared._allowCDNTransition) {
+        console.log("[Adam MSE] ended \u2014 _adamNext suppressed (CDN gate open)");
+        return;
+      }
+      console.log("[Adam MSE] audio ended \u2192 _adamNext");
+      shared._adamNextRef?.().catch(() => {
+      });
+    };
+    mkAudio.addEventListener("ended", onAACEnded);
+    ctrl.signal.addEventListener("abort", () => {
+      mkAudio.removeEventListener("seeking", onSeeking);
+      mkAudio.removeEventListener("canplay", tryPlay);
+      mkAudio.removeEventListener("ended", onAACEnded);
+      delete mkAudio.paused;
+      delete mkAudio.pause;
+      shared._msePaused = false;
+      unbridgeDuration();
+    }, { once: true });
+    console.log(`[Adam MSE] AAC stream open +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
+  }
+  async function _setupVLCPath(mkAudio, sess, adamId, ctrl, t0) {
+    _vlcTransport.reset(false);
+    shared._vlcMode = true;
+    window._adamVlcMode = true;
+    shared._syncVLCControls();
+    shared._allowCDNTransition = false;
+    const _silentMs = new MediaSource();
+    const _silentUrl = URL.createObjectURL(_silentMs);
+    shared._prevMs = null;
+    shared._prevSb = null;
+    shared._nativeSrcSet.call(mkAudio, _silentUrl);
+    delete mkAudio.load;
+    HTMLMediaElement.prototype.load.call(mkAudio);
+    mkAudio.load = () => {
+    };
+    shared._vlcPaused = false;
+    shared._syncVLCControls();
+    Object.defineProperty(mkAudio, "paused", {
+      get: () => shared._vlcPaused,
+      configurable: true
+    });
+    shared._vlcPosMs = 0;
+    Object.defineProperty(mkAudio, "currentTime", {
+      get: () => shared._vlcPosMs / 1e3,
+      set: () => {
+      },
+      configurable: true
+    });
+    let _vlcVolume = _vlcVolPersist;
+    let _vlcMuted = false;
+    let _vlcPreMuteVol = _vlcVolume;
+    let _vlcVolSetting = false;
+    let _vlcVolPostedAt = 0;
+    const _postVlcVol = (vol) => (_vlcVolPostedAt = performance.now(), fetch(`${ENGINE}/api/v1/vlc/volume`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ volume: Math.round(vol * _scFactor) })
+    }).catch(() => {
+    }));
+    shared._scVlcReapply = () => _postVlcVol(_vlcMuted ? 0 : _vlcVolume);
+    const _dispatchVolChange = () => {
+      if (_vlcVolSetting) return;
+      _vlcVolSetting = true;
+      try {
+        mkAudio.dispatchEvent(new Event("volumechange"));
+      } finally {
+        _vlcVolSetting = false;
+      }
+    };
+    shared._vlcSyncVolume = (volume, muted) => {
+      if (!Number.isFinite(volume)) return;
+      if (performance.now() - _vlcVolPostedAt < 1500) return;
+      if (Math.round(_vlcVolume * _scFactor) === volume && _vlcMuted === !!muted) return;
+      const requested = Math.round(volume / (_scFactor || 1));
+      _vlcVolume = requested;
+      _rememberVlcVolume(requested);
+      _vlcMuted = !!muted;
+      _dispatchVolChange();
+    };
+    Object.defineProperty(mkAudio, "volume", {
+      get: () => _vlcVolume / 100,
+      set: (v) => {
+        if (_vlcVolSetting) return;
+        const newVol = Math.max(0, Math.min(200, Math.round(v * 100)));
+        if (newVol === _vlcVolume) return;
+        _vlcVolume = newVol;
+        _rememberVlcVolume(newVol);
+        if (_vlcVolume > 0) _vlcMuted = false;
+        _postVlcVol(_vlcMuted ? 0 : _vlcVolume);
+        _dispatchVolChange();
+      },
+      configurable: true
+    });
+    Object.defineProperty(mkAudio, "muted", {
+      get: () => _vlcMuted,
+      set: (v) => {
+        _vlcMuted = !!v;
+        if (_vlcMuted) {
+          _vlcPreMuteVol = _vlcVolume || 100;
+          _postVlcVol(0);
+        } else {
+          _vlcVolume = _vlcPreMuteVol;
+          _rememberVlcVolume(_vlcVolume);
+          _postVlcVol(_vlcVolume);
+        }
+        _dispatchVolChange();
+      },
+      configurable: true
+    });
+    mkAudio.pause = () => {
+      if (_vlcTransport.desired !== true) return;
+      console.log(`[Adam VLC] pause() \u2192 pause`);
+      shared._vlcPaused = true;
+      mkAudio.dispatchEvent(new Event("pause"));
+      _startLyricsFreeze(mkAudio);
+    };
+    ctrl.signal.addEventListener("abort", () => {
+      unbridgeDuration();
+      stopVLCPoll();
+      _stopLyricsFreeze();
+      shared._vlcLoading = false;
+      URL.revokeObjectURL(_silentUrl);
+      delete mkAudio.paused;
+      delete mkAudio.currentTime;
+      delete mkAudio.volume;
+      delete mkAudio.muted;
+      delete mkAudio.pause;
+      shared._vlcPaused = false;
+    }, { once: true });
+    shared._vlcLoading = true;
+    const mkLive = window.MusicKit?.getInstance?.();
+    const vlcResp = sess.live ? await fetch(`${ENGINE}/api/v1/radio/play`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stationId: sess.live.id,
+        stationHash: sess.live.hash,
+        token: mkLive?.developerToken ?? "",
+        mediaUserToken: mkLive?.musicUserToken ?? ""
+      }),
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(3e4)])
+    }) : await fetch(`${ENGINE}/api/v1/vlc/load`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId: shared._sessionId, assetId: adamId, startMs: 0 }),
+      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15e3)])
+    });
+    if (!vlcResp.ok) throw new Error(`VLC load: ${await vlcResp.text()}`);
+    if (ctrl.signal.aborted) return;
+    _postVlcVol(_vlcVolume);
+    if (ctrl.signal.aborted) return;
+    mkAudio.addEventListener("canplay", () => {
+      if (!ctrl.signal.aborted) {
+        shared._vlcPaused = false;
+        mkAudio.dispatchEvent(new Event("playing"));
+        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
+      }
+    }, { once: true });
+    mkAudio.dispatchEvent(new Event("canplay"));
+    if (shared._pendingVLCIntent !== null) {
+      const paused = shared._pendingVLCIntent;
+      shared._pendingVLCIntent = null;
+      await _requestVLCTransport(paused);
+      if (ctrl.signal.aborted) return;
+      if (paused) mkAudio.dispatchEvent(new Event("pause"));
+    }
+    const playerReady = new Promise((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        mkAudio.removeEventListener("playing", done);
+        ctrl.signal.removeEventListener("abort", done);
+      };
+      const done = () => {
+        if (!ctrl.signal.aborted && shared._vlcLoading && !shared._vlcPaused) return;
+        cleanup();
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Timed out waiting for native audio"));
+      }, 2e4);
+      mkAudio.addEventListener("playing", done);
+      ctrl.signal.addEventListener("abort", done, { once: true });
+      done();
+    });
+    startVLCPoll(mkAudio);
+    await playerReady;
+    if (ctrl.signal.aborted) return;
+    console.log(`[Adam Engine] VLC playing +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
+  }
+  async function _triggerDirectPlay(adamId, mk) {
+    if (!adamId) return;
+    if (_isVideoId(adamId)) {
+      console.log(`[Adam DirectPlay] skip ${adamId} \u2014 music video, deferring to NPIDF path`);
+      return;
+    }
+    const mkAudio = getMKAudio();
+    if (!mkAudio) return;
+    const myGen = ++shared._generation;
+    shared._directPlayGen = myGen;
+    shared._directPlayAdamId = adamId;
+    const released = _resetPlaybackState();
+    setPlayState(PLAY_STATE.OPENING, `direct:${adamId}`);
+    if (!mkAudio.paused && !mkAudio.ended) mkAudio.pause();
+    shared._msePaused = false;
+    installPlayProxy(mkAudio);
+    const sf = mk.storefrontId ?? "us";
+    const t0 = performance.now();
+    console.log(`[Adam DirectPlay] \u2192 ${adamId} (pre-NPIDF fast path)`);
+    await Promise.all([released, waitForLossless(T().losslessWait)]);
+    if (genStale(myGen)) return;
+    try {
+      const losslessWanted = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: adamId,
+          storefront: sf,
+          capabilities: { lossless: losslessWanted, hiRes: losslessWanted && shared._streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: false },
+          mvMaxHeight: shared._mvMaxHeight,
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      const release = (id) => {
+        if (id && id !== shared._sessionId && shared._directPlayAdamId !== adamId && shared._currentAssetId !== adamId) deleteSession(id);
+      };
+      if (genStale(myGen)) {
+        if (sessResp.ok) release((await sessResp.json().catch(() => null))?.sessionId);
+        return;
+      }
+      if (!sessResp.ok) {
+        console.error("[Adam DirectPlay] Session error:", sessResp.status);
+        shared._directPlayAdamId = null;
+        setPlayState(PLAY_STATE.IDLE, "direct:session-error");
+        return;
+      }
+      const sess = await sessResp.json();
+      if (genStale(myGen)) {
+        release(sess.sessionId);
+        return;
+      }
+      if (sess.capabilities?.video || sess.codec !== "aac") {
+        shared._directPlayAdamId = null;
+        deleteSession(sess.sessionId);
+        setPlayState(PLAY_STATE.IDLE, "direct:codec-fallback");
+        if (shared._htcSkippedItem) {
+          const pendingItem = shared._htcSkippedItem;
+          shared._htcSkippedItem = null;
+          const pendingId = extractItemId(pendingItem);
+          if (pendingId === adamId) handleTrackChange(mk);
+        }
+        return;
+      }
+      const left = await leaveLossless({
+        live: shared._vlcLive,
+        nextMode: "aac",
+        stop: () => fetch(`${ENGINE}/api/v1/vlc/stop`, { method: "POST" })
+      });
+      if (genStale(myGen)) return;
+      if (!left.ok) throw new Error("Could not stop the previous lossless track");
+      if (left.stopped) shared._vlcLive = false;
+      shared._sessionId = sess.sessionId;
+      shared._directPlayAdamId = null;
+      shared._durationSec = (sess.durationMs ?? 0) / 1e3;
+      shared._currentAssetId = adamId;
+      shared._videoCodec = null;
+      shared._mvVideoHeights = [];
+      console.log(`[Adam DirectPlay] Session ${shared._sessionId} codec=${sess.codec} dur=${shared._durationSec.toFixed(1)}s +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
+      showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
+      bridgeDuration(mk, shared._durationSec);
+      _slInitForTrack(adamId);
+      _broadcastNowPlaying();
+      shared._allowCDNTransition = false;
+      setPlayState(PLAY_STATE.CDN_SETTLING, `direct:${adamId}`);
+      shared._abortCtrl = new AbortController();
+      setPlayState(PLAY_STATE.STREAMING, `direct:${adamId}`);
+      await _setupMSEPath(mkAudio, sess, mk, shared._abortCtrl, t0);
+      if (!genStale(myGen)) {
+        setPlayState(PLAY_STATE.COMPLETE, `direct:${adamId}`);
+        shared._directPlayAdamId = null;
+        if (!shared._nextAacTried && !shared._nextAacSession) {
+          shared._nextAacTried = true;
+          _prewarmNextAac().catch(() => {
+          });
+        }
+        if (!shared._nextMvTried && !shared._nextMvSession) {
+          shared._nextMvTried = true;
+          _prewarmNextMv().catch(() => {
+          });
+        }
+      }
+    } catch (err) {
+      if (!genStale(myGen)) {
+        console.error("[Adam DirectPlay] Error:", err);
+        shared._directPlayAdamId = null;
+        setPlayState(PLAY_STATE.IDLE, "direct:error");
+      }
+    }
+  }
+  function _htcConfirmDirectPlay(htcAdamId) {
+    if (!shared._directPlayAdamId || shared._directPlayAdamId !== htcAdamId || shared._directPlayGen !== shared._generation) return false;
+    shared._directPlayGen = 0;
+    shared._currentAssetId = htcAdamId;
+    if (shared._savedAacApiRestore) {
+      shared._savedAacApiRestore();
+      shared._savedAacApiRestore = null;
+    }
+    if (shared._savedGateTracingCleanup) {
+      shared._savedGateTracingCleanup();
+      shared._savedGateTracingCleanup = null;
+    }
+    if (shared._externalPlayGateTimer) {
+      clearTimeout(shared._externalPlayGateTimer);
+      shared._externalPlayGateTimer = null;
+    }
+    console.log(`[Adam Engine] NPIDF confirmed \u2014 direct play in progress/active for ${htcAdamId}, skipping re-open`);
+    return true;
+  }
+  function _htcDiscardStalePrewarms(adamId) {
+    if (shared._nextAlacSession && shared._nextAlacSession.adamId !== adamId) {
+      console.log(`[Adam Gapless] MISS \u2014 pre-warm was for ${shared._nextAlacSession.adamId}, playing ${adamId} \u2014 discarding`);
+      deleteSession(shared._nextAlacSession.sess.sessionId);
+      shared._nextAlacSession = null;
+    }
+    if (shared._nextAacSession && shared._nextAacSession.adamId !== adamId) {
+      deleteSession(shared._nextAacSession.sess.sessionId);
+      shared._nextAacSession = null;
+      _discardNextAacStream();
+    }
+    if (shared._nextMvSession && shared._nextMvSession.adamId !== adamId) {
+      console.log(`[Adam Gapless MV] MISS \u2014 pre-warm was for ${shared._nextMvSession.adamId}, playing ${adamId} \u2014 discarding`);
+      deleteSession(shared._nextMvSession.sess.sessionId);
+      shared._nextMvSession = null;
+    }
+  }
+  function _liveStationOf(item) {
+    const id = item?.id ?? item?.attributes?.playParams?.id;
+    const pp = item?.attributes?.playParams ?? {};
+    const live = item?.isLiveRadioStation === true || item?.attributes?.isLive === true || pp.format === "stream";
+    if (!live || typeof id !== "string" || !id.startsWith("ra.")) return null;
+    return { id, hash: pp.stationHash ?? "" };
+  }
+  async function handleTrackChange(mk) {
+    let item = mk.nowPlayingItem;
+    if (!item) {
+      item = await _handleNullNPIDF(mk);
+      if (!item) return false;
+    }
+    shared._adamLastGotoMs = performance.now();
+    _closeCDNGate(mk);
+    const _htcAdamId = extractItemId(item);
+    if (_htcConfirmDirectPlay(_htcAdamId)) {
+      shared._htcSkippedItem = item;
+      return true;
+    }
+    shared._htcSkippedItem = null;
+    shared._directPlayAdamId = null;
+    shared._directPlayGen = 0;
+    const myGen = ++shared._generation;
+    const released = _resetPlaybackState();
+    setPlayState(PLAY_STATE.OPENING, `htc:${_htcAdamId ?? "?"}`);
+    const adamId = extractItemId(item);
+    const sf = mk.storefrontId ?? "us";
+    if (!adamId) {
+      console.warn("[Adam Engine] No Adam ID");
+      return false;
+    }
+    shared._currentAssetId = adamId;
+    _slInitForTrack(adamId);
+    _htcDiscardStalePrewarms(adamId);
+    const t0 = performance.now();
+    console.log(`[Adam Engine] \u2192 ${item.attributes?.name ?? adamId} (id=${adamId} sf=${sf})`);
+    const mkAudio = getMKAudio();
+    if (mkAudio) {
+      if (!mkAudio.paused && !mkAudio.ended) mkAudio.pause();
+      mkAudio.load = () => {
+      };
+      installPlayProxy(mkAudio);
+    }
+    await Promise.all([released, waitForLossless(T().losslessWait)]);
+    if (genStale(myGen)) return false;
+    try {
+      const live = _liveStationOf(item);
+      const sess = live ? { sessionId: "radio:" + live.id, durationMs: 0, codec: "aac-live", live, capabilities: {}, videoHeights: [] } : await _resolveSession(item, adamId, sf, mk);
+      if (genStale(myGen)) {
+        queueMicrotask(() => {
+          if (shared._sessionId === sess.sessionId) return;
+          if (shared._sessionId !== null) {
+            deleteSession(sess.sessionId);
+            return;
+          }
+          setTimeout(() => {
+            if (shared._sessionId !== sess.sessionId) deleteSession(sess.sessionId);
+          }, 5e3);
+        });
+        return false;
+      }
+      shared._sessionId = sess.sessionId;
+      shared._durationSec = (sess.durationMs ?? 0) / 1e3;
+      shared._videoCodec = sess.capabilities?.videoCodec || null;
+      shared._mvVideoHeights = sess.videoHeights ?? [];
+      shared._audioAnalysis = null;
+      console.log(`[Adam Engine] Session ${shared._sessionId} codec=${sess.codec} dur=${shared._durationSec.toFixed(1)}s +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
+      {
+        const left = await leaveLossless({
+          live: shared._vlcLive,
+          nextMode: playbackMode(sess),
+          stop: () => fetch(`${ENGINE}/api/v1/vlc/stop`, { method: "POST" })
+        });
+        if (left.stopped) {
+          if (left.ok) shared._vlcLive = false;
+          else throw new Error("Could not stop the previous lossless track");
+          if (genStale(myGen)) return false;
+        }
+      }
+      showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
+      _broadcastNowPlaying();
+      shared._abortCtrl = new AbortController();
+      const ctrl = shared._abortCtrl;
+      if (sess.capabilities?.video) {
+        bridgeDuration(mk, shared._durationSec);
+        setPlayState(PLAY_STATE.STREAMING, `htc:mv:${adamId}`);
+        await startMVPipeline();
+        return !genStale(myGen);
+      }
+      if (!mkAudio) throw new Error("MK audio element not found");
+      bridgeDuration(mk, shared._durationSec);
+      if (sess.codec === "aac") {
+        _fetchAudioAnalysis(adamId, sf).catch(() => {
+        });
+        if (!shared._nextAacTried && !shared._nextAacSession) {
+          shared._nextAacTried = true;
+          _prewarmNextAac().catch(() => {
+          });
+        }
+        if (!shared._nextMvTried && !shared._nextMvSession) {
+          shared._nextMvTried = true;
+          _prewarmNextMv().catch(() => {
+          });
+        }
+        setPlayState(PLAY_STATE.STREAMING, `htc:aac:${adamId}`);
+        _eqSync().catch(() => {
+        });
+        await _setupMSEPath(mkAudio, sess, mk, ctrl, t0);
+      } else {
+        shared._vlcLive = true;
+        setPlayState(PLAY_STATE.STREAMING, `htc:alac:${adamId}`);
+        await _setupVLCPath(mkAudio, sess, adamId, ctrl, t0);
+      }
+      return !genStale(myGen) && !ctrl.signal.aborted;
+    } catch (err) {
+      if (genStale(myGen)) return false;
+      if (!shared._abortCtrl?.signal.aborted) {
+        const mk2 = window.MusicKit?.getInstance?.();
+        console.error(
+          "[Adam Engine] Playback error:",
+          err,
+          "\n  adamId=",
+          shared._currentAssetId,
+          "gen=",
+          myGen,
+          "currentGen=",
+          shared._generation,
+          "\n  mk.state=",
+          mk2?.playbackState,
+          "mk.item=",
+          mk2?.nowPlayingItem?.id ?? "null"
+        );
+      }
+      await _resetPlaybackState();
+      if (genStale(myGen)) return false;
+      if (mkAudio) delete mkAudio.load;
+      _adamToast(t("playbackFailed"));
+      return false;
+    }
+  }
+  function initCorePlayback() {
+    _sessionReleasePending = Promise.resolve();
+  }
+
+  // src/playback/mv-player.js
   function stopVLCPoll() {
-    _vlcPollGeneration++;
-    if (_vlcPollTimer) {
-      clearInterval(_vlcPollTimer);
-      _vlcPollTimer = null;
+    shared._vlcPollGeneration++;
+    if (shared._vlcPollTimer) {
+      clearInterval(shared._vlcPollTimer);
+      shared._vlcPollTimer = null;
     }
   }
   async function startMVPipeline() {
-    const _mvGen = _generation;
-    console.log(`[Adam MV-V] enter gen=${_mvGen} session=${_sessionId} t=${Date.now()}`);
-    _mvGateOpen = false;
-    const containerPromise = getMVContainer(_abortCtrl.signal);
+    const _mvGen = shared._generation;
+    console.log(`[Adam MV-V] enter gen=${_mvGen} session=${shared._sessionId} t=${Date.now()}`);
+    shared._mvGateOpen = false;
+    const containerPromise = getMVContainer(shared._abortCtrl.signal);
     const myVid = document.createElement("video");
     myVid.muted = true;
     myVid.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;";
@@ -6618,7 +8872,7 @@ ${ALL_SVG} { opacity:0 !important; }
     Element.prototype.requestFullscreen = function(opts) {
       return _origReqFS.call(document.documentElement, opts);
     };
-    _abortCtrl.signal.addEventListener("abort", () => {
+    shared._abortCtrl.signal.addEventListener("abort", () => {
       Function.prototype.call = _origFnCall;
       Function.prototype.apply = _origFnApply;
       Element.prototype.requestFullscreen = _nativeReqFS;
@@ -6689,14 +8943,14 @@ ${ALL_SVG} { opacity:0 !important; }
     for (let i = 0; i < myVid.textTracks.length; i++) _attachTrack(myVid.textTracks[i]);
     myVid.textTracks.addEventListener("addtrack", (e) => _attachTrack(e.track));
     void (async () => {
-      const lyricsId = _currentAssetId;
+      const lyricsId = shared._currentAssetId;
       const lyricsSf = _mkInstance?.storefrontId ?? "us";
       if (!lyricsId) return;
       try {
         const r = await fetch(`${ENGINE}/api/v1/lyrics/${encodeURIComponent(lyricsId)}?sf=${encodeURIComponent(lyricsSf)}&format=vtt`);
-        if (_generation !== _mvGen || !r.ok) return;
+        if (shared._generation !== _mvGen || !r.ok) return;
         const vtt = await r.text();
-        if (_generation !== _mvGen || !vtt || !vtt.startsWith("WEBVTT")) return;
+        if (shared._generation !== _mvGen || !vtt || !vtt.startsWith("WEBVTT")) return;
         const blob = new Blob([vtt], { type: "text/vtt" });
         const url = URL.createObjectURL(blob);
         const trackEl = document.createElement("track");
@@ -6706,7 +8960,7 @@ ${ALL_SVG} { opacity:0 !important; }
         trackEl.src = url;
         trackEl.default = true;
         myVid.appendChild(trackEl);
-        _abortCtrl.signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+        shared._abortCtrl.signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
       } catch (_) {
       }
     })();
@@ -6857,7 +9111,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const _abortMV = (reason) => {
       _abortReason = reason;
       console.log(`[Adam MV] abort: ${reason}`);
-      _abortCtrl?.abort();
+      shared._abortCtrl?.abort();
     };
     const onExitClick = (e) => {
       e.stopPropagation();
@@ -6882,7 +9136,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
     }
     const _sfFont = `'SF Pro',-apple-system,BlinkMacSystemFont,sans-serif`;
-    const _qualityLabel = () => _mvMaxHeight >= 2160 ? "4K" : `${_mvMaxHeight}p`;
+    const _qualityLabel = () => shared._mvMaxHeight >= 2160 ? "4K" : `${shared._mvMaxHeight}p`;
     const _tvIcon = `<svg width="20" height="17" viewBox="0 0 20 17" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="flex-shrink:0"><rect x="0.75" y="0.75" width="18.5" height="11.5" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="8" y="13" width="4" height="1.5" rx="0.6"/><rect x="5.5" y="14.5" width="9" height="2" rx="1"/></svg>`;
     const _qualityBtn = document.createElement("button");
     _qualityBtn.setAttribute("tabindex", "0");
@@ -6952,7 +9206,7 @@ ${ALL_SVG} { opacity:0 !important; }
       overflow: "hidden",
       boxSizing: "border-box"
     });
-    const _sessHeights = Array.isArray(_mvVideoHeights) ? _mvVideoHeights : [];
+    const _sessHeights = Array.isArray(shared._mvVideoHeights) ? shared._mvVideoHeights : [];
     const _allTiers = [
       { label: "4K", height: 2160 },
       { label: "1080p", height: 1080 },
@@ -6966,8 +9220,8 @@ ${ALL_SVG} { opacity:0 !important; }
       const below = _allTiers[i + 1];
       return !below || myBest > _bestForMax(below.height);
     });
-    if (_qualityOptions.length > 0 && !_qualityOptions.some((o) => o.height === _mvMaxHeight)) {
-      _mvMaxHeight = _qualityOptions[0].height;
+    if (_qualityOptions.length > 0 && !_qualityOptions.some((o) => o.height === shared._mvMaxHeight)) {
+      shared._mvMaxHeight = _qualityOptions[0].height;
       _qualitySpanEl.textContent = _qualityLabel();
     }
     _qualityOptions.forEach(({ label, height }) => {
@@ -6991,7 +9245,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
       const checkEl = document.createElement("span");
       checkEl.style.cssText = `width:22px;display:flex;align-items:center;flex-shrink:0;color:rgb(var(--adam-ink,255 255 255) / 0.92)`;
-      checkEl.innerHTML = height === _mvMaxHeight ? _checkSVG : "";
+      checkEl.innerHTML = height === shared._mvMaxHeight ? _checkSVG : "";
       const labelEl = document.createElement("span");
       labelEl.textContent = label;
       labelEl.style.flex = "1";
@@ -7006,7 +9260,7 @@ ${ALL_SVG} { opacity:0 !important; }
       });
       opt.addEventListener("click", (e) => {
         e.stopPropagation();
-        _mvMaxHeight = height;
+        shared._mvMaxHeight = height;
         try {
           localStorage.setItem("adam-mv-quality", String(height));
         } catch (_) {
@@ -7014,16 +9268,16 @@ ${ALL_SVG} { opacity:0 !important; }
         console.log(`[Adam MV quality] set to ${_qualityLabel()} (${height}p)`);
         _qualitySpanEl.textContent = _qualityLabel();
         _qualityMenu.querySelectorAll("button").forEach((b, i) => {
-          b.querySelector("span").innerHTML = _qualityOptions[i].height === _mvMaxHeight ? _checkSVG : "";
+          b.querySelector("span").innerHTML = _qualityOptions[i].height === shared._mvMaxHeight ? _checkSVG : "";
         });
         _qualityMenu.style.display = "none";
         _qualityMenuOpen = false;
-        const _genSnap = _generation;
-        _mvResetScrubberRef?.();
+        const _genSnap = shared._generation;
+        shared._mvResetScrubberRef?.();
         _abortMV("quality-change");
         if (rangeInput) {
           const _holdId = setInterval(() => {
-            if (_mvResetScrubberRef) {
+            if (shared._mvResetScrubberRef) {
               clearInterval(_holdId);
               return;
             }
@@ -7037,7 +9291,7 @@ ${ALL_SVG} { opacity:0 !important; }
           setTimeout(() => clearInterval(_holdId), T().qualityRace + 500);
         }
         setTimeout(() => {
-          if (_generation === _genSnap && _mkInstance) handleTrackChange(_mkInstance);
+          if (shared._generation === _genSnap && _mkInstance) handleTrackChange(_mkInstance);
         }, T().qualityRace);
       });
       _qualityMenu.appendChild(opt);
@@ -7167,7 +9421,7 @@ ${ALL_SVG} { opacity:0 !important; }
       const _durEl = myVid;
       const _setRangeMax = () => {
         if (_durEl.duration && isFinite(_durEl.duration)) rangeInput.max = String(_durEl.duration);
-        else if (_durationSec > 0) rangeInput.max = String(_durationSec);
+        else if (shared._durationSec > 0) rangeInput.max = String(shared._durationSec);
       };
       _durEl.addEventListener("loadedmetadata", _setRangeMax);
       _durEl.addEventListener("durationchange", _setRangeMax);
@@ -7215,7 +9469,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _syncPlayIcon();
     const _mvCurTime = () => myVid.currentTime || 0;
     const _mvSeekTo = (sec) => {
-      const dur = _durationSec || myVid.duration || 1e9;
+      const dur = shared._durationSec || myVid.duration || 1e9;
       myVid.currentTime = Math.max(0, Math.min(dur, sec));
       mkAudio.currentTime = myVid.currentTime;
     };
@@ -7404,12 +9658,12 @@ ${ALL_SVG} { opacity:0 !important; }
       } catch (_) {
       }
     };
-    _mvResetScrubberRef = _resetScrubberToLoading;
+    shared._mvResetScrubberRef = _resetScrubberToLoading;
     const _seekSyncInterval = setInterval(_updateProgress, T().poll);
     const _teardownEarly = () => {
       clearInterval(_seekSyncInterval);
       clearTimeout(_hideTimer);
-      if (_mvResetScrubberRef === _resetScrubberToLoading) _mvResetScrubberRef = null;
+      if (shared._mvResetScrubberRef === _resetScrubberToLoading) shared._mvResetScrubberRef = null;
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       mkAudio.removeEventListener("volumechange", _syncVolSlider);
@@ -7422,15 +9676,15 @@ ${ALL_SVG} { opacity:0 !important; }
         ["waiting", "stalled", "suspend"].forEach((evt) => nativeVidEl.removeEventListener(evt, _nativeVidStopEvt, true));
       }
       for (const el3 of [myVid, _subDiv, _bufSpinner, _qualityBtn, _qualityMenu, _mvPlayBtn]) el3.remove();
-      if (_generation === _mvGen) _mvGateOpen = true;
+      if (shared._generation === _mvGen) shared._mvGateOpen = true;
     };
     console.log(`[Adam MV-V] myVid created in mvContainer; nativeVidEl readyState=${nativeVidEl?.readyState}`);
     const audioMs = new MediaSource();
     const audioBlobUrl = URL.createObjectURL(audioMs);
-    _nativeSrcSet.call(mkAudio, audioBlobUrl);
+    shared._nativeSrcSet.call(mkAudio, audioBlobUrl);
     try {
       await new Promise((resolve, reject) => {
-        const sig = _abortCtrl.signal;
+        const sig = shared._abortCtrl.signal;
         sig.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
         audioMs.addEventListener("sourceopen", resolve, { once: true });
       });
@@ -7463,7 +9717,7 @@ ${ALL_SVG} { opacity:0 !important; }
     const _startDynBuf = () => {
       if (_dynBufTimer) return;
       _dynBufTimer = setInterval(() => {
-        if (!_avStarted || _abortCtrl?.signal.aborted) {
+        if (!_avStarted || shared._abortCtrl?.signal.aborted) {
           clearInterval(_dynBufTimer);
           _dynBufTimer = null;
           return;
@@ -7477,7 +9731,7 @@ ${ALL_SVG} { opacity:0 !important; }
             if (_userPaused) {
               mkAudio.muted = false;
             } else {
-              _mvGateOpen = _avStarted;
+              shared._mvGateOpen = _avStarted;
               mkAudio.currentTime = videoEl.currentTime;
               mkAudio.muted = false;
               _iframePlay.call(videoEl).catch(() => {
@@ -7519,7 +9773,7 @@ ${ALL_SVG} { opacity:0 !important; }
           if (lead < BUF_LOW && !videoEl.paused) {
             _bufPaused = true;
             _bufSpinner.style.display = "block";
-            _mvGateOpen = false;
+            shared._mvGateOpen = false;
             _bufWaitStart = Date.now();
             videoEl.pause();
             mkAudio.muted = true;
@@ -7535,12 +9789,12 @@ ${ALL_SVG} { opacity:0 !important; }
       }, BUF_POLL_MS);
     };
     const tryStart = () => {
-      if (_avStarted || !_audioCanPlay || !_videoCanPlay || _abortCtrl?.signal.aborted) return;
+      if (_avStarted || !_audioCanPlay || !_videoCanPlay || shared._abortCtrl?.signal.aborted) return;
       _avStarted = true;
       mvContainer.style.removeProperty("pointer-events");
       mvContainer.style.removeProperty("cursor");
       if (exitBtn) exitBtn.style.removeProperty("pointer-events");
-      _mvGateOpen = true;
+      shared._mvGateOpen = true;
       _iframePlay.call(mkAudio).catch((e) => console.warn("[Adam MV] audio play rejected:", e.message));
     };
     mkAudio.addEventListener("canplay", () => {
@@ -7548,7 +9802,7 @@ ${ALL_SVG} { opacity:0 !important; }
       tryStart();
     }, { once: true });
     const audioSb = audioMs.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
-    const audioUrl = `${ENGINE}/api/v1/playback/${_sessionId}/audio?raw=1`;
+    const audioUrl = `${ENGINE}/api/v1/playback/${shared._sessionId}/audio?raw=1`;
     let _audioPipeCtrl = new AbortController();
     const _waitAudIdle = () => new Promise((res, rej) => {
       if (!audioSb.updating) return res();
@@ -7729,7 +9983,7 @@ ${ALL_SVG} { opacity:0 !important; }
     try {
       if (ms.readyState !== "open") {
         await new Promise((resolve, reject) => {
-          const sig = _abortCtrl.signal;
+          const sig = shared._abortCtrl.signal;
           sig.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
           ms.addEventListener("sourceopen", resolve, { once: true });
         });
@@ -7750,13 +10004,13 @@ ${ALL_SVG} { opacity:0 !important; }
       return;
     }
     URL.revokeObjectURL(msBlobUrl);
-    if (_durationSec > 0) {
+    if (shared._durationSec > 0) {
       try {
-        ms.duration = _durationSec;
+        ms.duration = shared._durationSec;
       } catch (_) {
       }
     }
-    _activeMvControls = {
+    shared._activeMvControls = {
       play: mvPlay,
       pause: mvPause,
       seekTo: _mvSeekTo,
@@ -7764,7 +10018,7 @@ ${ALL_SVG} { opacity:0 !important; }
         return myVid.currentTime || 0;
       },
       get duration() {
-        return myVid.duration || _durationSec || 0;
+        return myVid.duration || shared._durationSec || 0;
       },
       get paused() {
         return myVid.paused;
@@ -7783,7 +10037,7 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     };
     const _setupVsegVideo = () => {
-      const base = `${ENGINE}/api/v1/playback/${_sessionId}/vseg`;
+      const base = `${ENGINE}/api/v1/playback/${shared._sessionId}/vseg`;
       const BUFFER_AHEAD = 12;
       const ms2 = new MediaSource();
       const vsegBlobUrl = URL.createObjectURL(ms2);
@@ -7899,7 +10153,7 @@ ${ALL_SVG} { opacity:0 !important; }
         const sig = loopAbort.signal;
         let nextSeg = startN;
         try {
-          while (!sig.aborted && gen === fetchGeneration && !_abortCtrl?.signal.aborted) {
+          while (!sig.aborted && gen === fetchGeneration && !shared._abortCtrl?.signal.aborted) {
             if (sb && sb.buffered.length > 0) {
               const ahead = sb.buffered.end(sb.buffered.length - 1) - myVid.currentTime;
               if (ahead > BUFFER_AHEAD) {
@@ -7933,9 +10187,9 @@ ${ALL_SVG} { opacity:0 !important; }
         }
       };
       const _onVsegOpen = async () => {
-        if (_durationSec > 0) {
+        if (shared._durationSec > 0) {
           try {
-            ms2.duration = _durationSec;
+            ms2.duration = shared._durationSec;
           } catch (_) {
           }
         }
@@ -8049,7 +10303,7 @@ ${ALL_SVG} { opacity:0 !important; }
         _clearSeekFreeze();
         if (!myVid.paused && mkAudio.paused) {
           const tryResume = () => {
-            if (_abortCtrl?.signal.aborted) {
+            if (shared._abortCtrl?.signal.aborted) {
               _bufSpinner.style.display = "none";
               return;
             }
@@ -8136,7 +10390,7 @@ ${ALL_SVG} { opacity:0 !important; }
         tryStart();
         _iframePlay.call(myVid).catch((e) => console.warn("[Adam vseg] myVid play rejected:", e.message));
       }, { once: true });
-      _abortCtrl.signal.addEventListener("abort", () => {
+      shared._abortCtrl.signal.addEventListener("abort", () => {
         stopFetchLoop();
         fetch(`${base}`, { method: "DELETE" }).catch(() => {
         });
@@ -8200,7 +10454,7 @@ ${ALL_SVG} { opacity:0 !important; }
       getMKAudio()?.dispatchEvent(new Event("playing", { bubbles: false }));
       if (_videoStalled) {
         _videoStalled = false;
-        _mvGateOpen = _avStarted;
+        shared._mvGateOpen = _avStarted;
         _bufSpinner.style.display = "none";
         const drift = mkAudio.currentTime - videoEl.currentTime;
         if (Math.abs(drift) > 0.05) {
@@ -8225,7 +10479,7 @@ ${ALL_SVG} { opacity:0 !important; }
         mkAudio.currentTime = videoEl.currentTime;
     };
     const onEnded = (ev) => {
-      if (_abortCtrl?.signal.aborted) return;
+      if (shared._abortCtrl?.signal.aborted) return;
       const src = ev?.target === videoEl ? "video" : "audio";
       console.log(`[Adam MV] ${src} ended ct=${(videoEl.currentTime || mkAudio.currentTime)?.toFixed(2)}`);
       try {
@@ -8233,7 +10487,7 @@ ${ALL_SVG} { opacity:0 !important; }
       } catch (_) {
       }
       _abortMV("track-ended");
-      _adamNextRef?.().catch(() => {
+      shared._adamNextRef?.().catch(() => {
       });
       setTimeout(() => exitBtn?.click(), 200);
     };
@@ -8250,13 +10504,13 @@ ${ALL_SVG} { opacity:0 !important; }
         if (_decodeRetryCount < 3) return;
         console.warn(`[Adam MV] decode error code=3 \u2014 pipe retries exhausted, advancing track`);
         _abortMV(`video-error-3`);
-        _adamNextRef?.().catch(() => {
+        shared._adamNextRef?.().catch(() => {
         });
         setTimeout(() => exitBtn?.click(), 200);
       } else if (code === 4) {
         console.warn(`[Adam MV] src-not-supported (code=4) \u2014 not retryable, advancing track`);
         _abortMV(`video-error-${code}`);
-        _adamNextRef?.().catch(() => {
+        shared._adamNextRef?.().catch(() => {
         });
         setTimeout(() => exitBtn?.click(), 200);
       }
@@ -8266,7 +10520,7 @@ ${ALL_SVG} { opacity:0 !important; }
       console.warn(`[Adam MV buf:stall] videoEl waiting ct=${videoEl.currentTime.toFixed(2)} readyState=${videoEl.readyState}`);
       if (_avStarted && !_videoStalled && !_bufPaused) {
         _videoStalled = true;
-        _mvGateOpen = false;
+        shared._mvGateOpen = false;
         mkAudio.muted = true;
         _bufSpinner.style.display = "block";
         console.warn(`[Adam MV buf:stall] audio muted during video stall ct=${mkAudio.currentTime.toFixed(2)}`);
@@ -8281,10 +10535,10 @@ ${ALL_SVG} { opacity:0 !important; }
     videoEl.addEventListener("waiting", onVideoWait);
     videoEl.addEventListener("ended", onEnded);
     videoEl.addEventListener("canplay", () => {
-      if (_abortCtrl?.signal.aborted) return;
+      if (shared._abortCtrl?.signal.aborted) return;
       console.log(`[Adam MV] canplay videoWidth=${videoEl.videoWidth} videoHeight=${videoEl.videoHeight} readyState=${videoEl.readyState}`);
       const checkBuf = () => {
-        if (_abortCtrl?.signal.aborted) return;
+        if (shared._abortCtrl?.signal.aborted) return;
         const b = videoEl.buffered;
         const lead = b.length > 0 ? b.end(b.length - 1) : 0;
         if (lead >= MV_START_LEAD) {
@@ -8335,9 +10589,9 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     };
     const cleanup = () => {
-      console.log(`[Adam MV-V] cleanup gen=${_mvGen} curGen=${_generation} reason=${_abortReason}`);
+      console.log(`[Adam MV-V] cleanup gen=${_mvGen} curGen=${shared._generation} reason=${_abortReason}`);
       _hideSeekSnap();
-      _activeMvControls = null;
+      shared._activeMvControls = null;
       try {
         delete mkAudio.load;
       } catch (_) {
@@ -8352,8 +10606,8 @@ ${ALL_SVG} { opacity:0 !important; }
           delete mkAudio.play;
         } catch (_) {
         }
-        _proxyInstalled = false;
-        _msePaused = false;
+        shared._proxyInstalled = false;
+        shared._msePaused = false;
         setPlayState(PLAY_STATE.IDLE, "mv:exit");
       }
       nativeVidEl?.dispatchEvent(new Event("pause", { bubbles: false }));
@@ -8385,8 +10639,8 @@ ${ALL_SVG} { opacity:0 !important; }
       clearTimeout(_hideTimer);
       clearInterval(_seekSyncInterval);
       _thumbResizeObs?.disconnect();
-      if (_mvResetScrubberRef === _resetScrubberToLoading) _mvResetScrubberRef = null;
-      _nativeSeekRef = null;
+      if (shared._mvResetScrubberRef === _resetScrubberToLoading) shared._mvResetScrubberRef = null;
+      shared._nativeSeekRef = null;
       cleanupVideoContainerStyles();
       mvContainer.style.removeProperty("cursor");
       if (nativeVidInVc) nativeVidInVc.style.removeProperty("display");
@@ -8404,107 +10658,108 @@ ${ALL_SVG} { opacity:0 !important; }
       mkAudio.removeEventListener("volumechange", _syncVolSlider);
       Function.prototype.call = _origFnCall;
       Function.prototype.apply = _origFnApply;
-      _mvGateOpen = true;
+      shared._mvGateOpen = true;
       _bufSpinner.style.display = "none";
       if (_bufSpinner.parentNode) _bufSpinner.parentNode.removeChild(_bufSpinner);
       if (_subDiv.parentNode) _subDiv.parentNode.removeChild(_subDiv);
       for (let i = 0; i < myVid.textTracks.length; i++)
         myVid.textTracks[i].removeEventListener("cuechange", _renderSubs);
     };
-    _abortCtrl.signal.addEventListener("abort", cleanup, { once: true });
-    console.log(`[Adam MV] pipeline started session=${_sessionId}`);
+    shared._abortCtrl.signal.addEventListener("abort", cleanup, { once: true });
+    console.log(`[Adam MV] pipeline started session=${shared._sessionId}`);
   }
+
+  // src/playback/vlc-poll.js
   function _vlcHandleLength(lengthMs) {
-    if (!_vlcLengthSet && lengthMs > 0) {
-      _vlcLengthSet = true;
-      _durationSec = lengthMs / 1e3;
-      if (_mkInstance) bridgeDuration(_mkInstance, _durationSec);
+    if (!shared._vlcLengthSet && lengthMs > 0) {
+      shared._vlcLengthSet = true;
+      shared._durationSec = lengthMs / 1e3;
+      if (_mkInstance) bridgeDuration(_mkInstance, shared._durationSec);
     }
-    if (!_nextAlacTried && !_nextAlacSession && _durationSec > 0) {
-      _nextAlacTried = true;
-      console.log(`[Adam Gapless] trigger at track start (dur=${_durationSec.toFixed(1)}s) \u2014 starting ALAC pre-warm`);
+    if (!shared._nextAlacTried && !shared._nextAlacSession && shared._durationSec > 0) {
+      shared._nextAlacTried = true;
+      console.log(`[Adam Gapless] trigger at track start (dur=${shared._durationSec.toFixed(1)}s) \u2014 starting ALAC pre-warm`);
       _prewarmNextAlac().catch(() => {
       });
     }
-    if (!_nextMvTried && !_nextMvSession && _durationSec > 0) {
-      _nextMvTried = true;
+    if (!shared._nextMvTried && !shared._nextMvSession && shared._durationSec > 0) {
+      shared._nextMvTried = true;
       _prewarmNextMv().catch(() => {
       });
     }
   }
   function _vlcUpdatePosition(posMs, state, mkAudio) {
-    const prevPos = _vlcPosMs;
-    if (!_vlcSeekFrozen && posMs > 0) _vlcPosMs = posMs;
-    const grown = lengthAfterOverrun(_vlcPosMs / 1e3, _durationSec);
-    if (grown !== _durationSec) {
-      if (!_vlcOverrunLogged) {
-        _vlcOverrunLogged = true;
-        console.log(`[Adam VLC] playing past the reported ${_durationSec.toFixed(1)}s: the audio is longer, extending the length with it`);
+    const prevPos = shared._vlcPosMs;
+    if (!shared._vlcSeekFrozen && posMs > 0) shared._vlcPosMs = posMs;
+    const grown = lengthAfterOverrun(shared._vlcPosMs / 1e3, shared._durationSec);
+    if (grown !== shared._durationSec) {
+      if (!shared._vlcOverrunLogged) {
+        shared._vlcOverrunLogged = true;
+        console.log(`[Adam VLC] playing past the reported ${shared._durationSec.toFixed(1)}s: the audio is longer, extending the length with it`);
       }
-      _durationSec = grown;
-      if (_mkInstance) bridgeDuration(_mkInstance, _durationSec);
+      shared._durationSec = grown;
+      if (_mkInstance) bridgeDuration(_mkInstance, shared._durationSec);
     }
-    if (_vlcPosMs !== prevPos) mkAudio.dispatchEvent(new Event("timeupdate"));
-    if (++_vlcTickCount % 4 === 0) {
+    if (shared._vlcPosMs !== prevPos) mkAudio.dispatchEvent(new Event("timeupdate"));
+    if (++shared._vlcTickCount % 4 === 0) {
       const status = reconcileVlcMprisStatus({
         state,
         positionMs: posMs,
-        reportedStatus: _rendererMprisStatus,
-        paused: _vlcPaused,
-        loading: _vlcLoading,
-        seeking: _vlcSeekFrozen
+        reportedStatus: shared._rendererMprisStatus,
+        paused: shared._vlcPaused,
+        loading: shared._vlcLoading,
+        seeking: shared._vlcSeekFrozen
       });
-      const update = { position: _vlcPosMs * 1e3 };
+      const update = { position: shared._vlcPosMs * 1e3 };
       if (status) {
         update.status = status;
-        _rendererMprisStatus = status;
+        shared._rendererMprisStatus = status;
       }
       window.adamBridge?.mprisUpdate?.(update);
     }
-    if (_seekBurstLog > 0) {
-      _seekBurstLog--;
-      const delta = posMs > 0 ? posMs - _vlcSeekTargetMs : null;
+    if (shared._seekBurstLog > 0) {
+      shared._seekBurstLog--;
+      const delta = posMs > 0 ? posMs - shared._vlcSeekTargetMs : null;
       const deltaStr = delta !== null ? ` \u0394=${delta >= 0 ? "+" : ""}${delta}ms` : "";
-      console.log(`[Adam VLC seek] poll  vlc.posMs=${posMs}ms  ui.pos=${_vlcPosMs}ms  target=${_vlcSeekTargetMs}ms${deltaStr}  state=${state}  frozen=${_vlcSeekFrozen}`);
-      if (delta !== null && delta < -5e3 && _seekBurstLog > 10 && _sessionId && !_vlcSeekFrozen) {
-        _seekBurstLog = 0;
-        const reloadMs = _vlcSeekTargetMs;
-        const seekRevision = _vlcSeekRevision;
+      console.log(`[Adam VLC seek] poll  vlc.posMs=${posMs}ms  ui.pos=${shared._vlcPosMs}ms  target=${shared._vlcSeekTargetMs}ms${deltaStr}  state=${state}  frozen=${shared._vlcSeekFrozen}`);
+      if (delta !== null && delta < -5e3 && shared._seekBurstLog > 10 && shared._sessionId && !shared._vlcSeekFrozen) {
+        shared._seekBurstLog = 0;
+        const reloadMs = shared._vlcSeekTargetMs;
+        const seekRevision = shared._vlcSeekRevision;
         console.warn(`[Adam VLC seek] rewind detected \u0394=${delta}ms \u2014 SeekReload fallback to ${reloadMs}ms`);
-        _vlcSeekFrozen = true;
-        _vlcPosMs = reloadMs;
+        shared._vlcSeekFrozen = true;
+        shared._vlcPosMs = reloadMs;
         fetch(`${ENGINE}/api/v1/vlc/load`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId: _sessionId, assetId: _currentAssetId, startMs: reloadMs }),
-          signal: _abortCtrl.signal
+          body: JSON.stringify({ sessionId: shared._sessionId, assetId: shared._currentAssetId, startMs: reloadMs }),
+          signal: shared._abortCtrl.signal
         }).then(() => {
-          if (seekRevision !== _vlcSeekRevision) return;
-          _vlcSeekFrozen = false;
-          _seekBurstLog = 20;
-          _vlcPrevState = null;
+          if (seekRevision !== shared._vlcSeekRevision) return;
+          shared._vlcSeekFrozen = false;
+          shared._seekBurstLog = 20;
+          shared._vlcPrevState = null;
         }).catch(() => {
-          if (seekRevision === _vlcSeekRevision) _vlcSeekFrozen = false;
+          if (seekRevision === shared._vlcSeekRevision) shared._vlcSeekFrozen = false;
         });
       }
-    } else if (_vlcTickCount % 20 === 0) {
+    } else if (shared._vlcTickCount % 20 === 0) {
       console.log(`[Adam VLC] pos=${posMs}ms state=${state}`);
     }
   }
   var _SESSION_KEEPALIVE_MS = 10 * 60 * 1e3;
   var _LONG_PAUSE_MS = 5 * 60 * 1e3;
   var _sessionLost = null;
-  var _lastPauseAt = 0;
   async function _touchSession() {
-    const sessionId = _sessionId;
+    const sessionId = shared._sessionId;
     if (!sessionId) return;
     try {
       const r = await fetch(
         `${ENGINE}/api/v1/playback/${encodeURIComponent(sessionId)}/touch`,
         { method: "POST", signal: AbortSignal.timeout(5e3) }
       );
-      if (r.status === 404 && _sessionId === sessionId && !_sessionLost) {
-        _sessionLost = { sessionId, adamId: _currentAssetId, positionSec: _resumeCurrentPositionSec() };
+      if (r.status === 404 && shared._sessionId === sessionId && !_sessionLost) {
+        _sessionLost = { sessionId, adamId: shared._currentAssetId, positionSec: _resumeCurrentPositionSec() };
         console.warn(`[Adam Engine] session ${sessionId} expired at ${_sessionLost.positionSec.toFixed(1)}s \u2014 will reopen on play`);
       }
     } catch (_) {
@@ -8512,7 +10767,7 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   async function _reopenCurrentTrack(positionSec) {
     const mk = _mkInstance;
-    const adamId = _currentAssetId;
+    const adamId = shared._currentAssetId;
     _sessionLost = null;
     if (!mk?.nowPlayingItem || !adamId) return false;
     _resumeSeekWhenReady(mk, { adamId, positionSec });
@@ -8524,131 +10779,131 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   function _vlcRetryFrom(posMs, mkAudio, delay) {
-    const sessionId = _sessionId;
-    const assetId = _currentAssetId;
+    const sessionId = shared._sessionId;
+    const assetId = shared._currentAssetId;
     setTimeout(async () => {
-      if (_sessionId !== sessionId || !_vlcMode) return;
+      if (shared._sessionId !== sessionId || !shared._vlcMode) return;
       try {
         const response = await fetch(`${ENGINE}/api/v1/vlc/load`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionId, assetId, startMs: posMs }),
-          signal: AbortSignal.any([AbortSignal.timeout(15e3), _abortCtrl.signal])
+          signal: AbortSignal.any([AbortSignal.timeout(15e3), shared._abortCtrl.signal])
         });
         if (response.status === 404) {
           _reopenCurrentTrack(posMs / 1e3);
           return;
         }
         if (!response.ok) throw new Error(`VLC reload: HTTP ${response.status}`);
-        if (_sessionId !== sessionId) return;
-        _vlcPosMs = posMs;
-        _vlcLoading = true;
+        if (shared._sessionId !== sessionId) return;
+        shared._vlcPosMs = posMs;
+        shared._vlcLoading = true;
       } catch (error) {
-        if (_sessionId === sessionId) console.warn("[Adam VLC] recovery failed:", error.message);
+        if (shared._sessionId === sessionId) console.warn("[Adam VLC] recovery failed:", error.message);
       } finally {
-        if (_sessionId === sessionId && _vlcMode) startVLCPoll(mkAudio);
+        if (shared._sessionId === sessionId && shared._vlcMode) startVLCPoll(mkAudio);
       }
     }, delay);
   }
   function _vlcHandleEnded(posMs, mkAudio, reason = "ended") {
     stopVLCPoll();
-    const trackEndMs = Math.round(_durationSec * 1e3);
-    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: _vlcRetryCount, sourceEof: _vlcSourceEof });
+    const trackEndMs = Math.round(shared._durationSec * 1e3);
+    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: shared._vlcRetryCount, sourceEof: shared._vlcSourceEof });
     if (end.action === "retry") {
-      _vlcRetryCount++;
-      if (end.fromMs === 0) _vlcSeekOffsetMs = 0;
-      console.warn(`[Adam VLC] ${end.fromMs === 0 ? "premature end" : "false end"} at ${posMs}ms (track=${trackEndMs}ms) \u2014 reloading to resume at ${end.fromMs}ms attempt ${_vlcRetryCount}`);
+      shared._vlcRetryCount++;
+      if (end.fromMs === 0) shared._vlcSeekOffsetMs = 0;
+      console.warn(`[Adam VLC] ${end.fromMs === 0 ? "premature end" : "false end"} at ${posMs}ms (track=${trackEndMs}ms) \u2014 reloading to resume at ${end.fromMs}ms attempt ${shared._vlcRetryCount}`);
       _vlcRetryFrom(end.fromMs, mkAudio, end.delayMs);
       return;
     }
     if (end.shortOfReported) {
       console.log(`[Adam VLC] the track's data ends at ${posMs}ms, short of the reported ${trackEndMs}ms \u2014 advancing`);
     }
-    if (_allowCDNTransition) {
+    if (shared._allowCDNTransition) {
       console.log("[Adam VLC] ended \u2014 _adamNext suppressed (CDN gate open)");
     } else {
       console.log("[Adam VLC] ended \u2192 _adamNext");
-      _adamNextRef?.().catch(() => {
+      shared._adamNextRef?.().catch(() => {
       });
     }
   }
   function _vlcHandleStateChange(state, prev, posMs, mkAudio) {
     if (state === "playing") {
-      _vlcPaused = false;
+      shared._vlcPaused = false;
       _stopLyricsFreeze();
-      const wasLoading = _vlcLoading;
-      _vlcLoading = false;
-      const fromSeek = _vlcPostSeek;
-      _vlcPostSeek = false;
+      const wasLoading = shared._vlcLoading;
+      shared._vlcLoading = false;
+      const fromSeek = shared._vlcPostSeek;
+      shared._vlcPostSeek = false;
       if (prev !== "paused" || fromSeek || wasLoading) mkAudio.dispatchEvent(new Event("playing"));
     }
     if (state === "paused") {
-      if (!_vlcPostSeek && !_vlcLoading) {
-        _vlcPaused = true;
+      if (!shared._vlcPostSeek && !shared._vlcLoading) {
+        shared._vlcPaused = true;
         mkAudio.dispatchEvent(new Event("pause"));
         _startLyricsFreeze(mkAudio);
       }
     }
     if (state === "error" || state === "ended" || state === "stopped" && (prev === "playing" || prev === "ended")) {
-      _vlcHandleEnded(Math.max(posMs, _vlcPosMs), mkAudio, state);
+      _vlcHandleEnded(Math.max(posMs, shared._vlcPosMs), mkAudio, state);
     }
   }
-  async function _vlcPollTick(mkAudio, mySession, generation = _vlcPollGeneration) {
-    if (_vlcFetching || generation !== _vlcPollGeneration) return;
-    _vlcFetching = true;
+  async function _vlcPollTick(mkAudio, mySession, generation = shared._vlcPollGeneration) {
+    if (shared._vlcFetching || generation !== shared._vlcPollGeneration) return;
+    shared._vlcFetching = true;
     const transportRevision = _vlcTransport.revision;
     try {
       const r = await fetch(`${ENGINE}/api/v1/vlc/time`, { signal: AbortSignal.timeout(4e3) });
       if (!r.ok) throw new Error(`VLC status: HTTP ${r.status}`);
-      if (_sessionId !== mySession || generation !== _vlcPollGeneration) return;
-      _vlcErrCount = 0;
+      if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration) return;
+      shared._vlcErrCount = 0;
       const { posMs, lengthMs, state, volume, muted, eof, audioPlayed } = await r.json();
-      if (_sessionId !== mySession || generation !== _vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return;
-      _vlcSyncVolume?.(volume, muted);
-      _vlcSourceEof = eof === true;
+      if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return;
+      shared._vlcSyncVolume?.(volume, muted);
+      shared._vlcSourceEof = eof === true;
       _vlcHandleLength(lengthMs);
       _vlcUpdatePosition(posMs, state, mkAudio);
-      if (!_vlcSeekFrozen && _vlcSilence.observe({ state, posMs, played: audioPlayed })) {
+      if (!shared._vlcSeekFrozen && _vlcSilence.observe({ state, posMs, played: audioPlayed })) {
         console.warn(`[Adam VLC] playing but silent at ${posMs}ms (no audio buffers played) \u2014 reloading`);
-        _vlcHandleEnded(Math.max(posMs, _vlcPosMs), mkAudio, "error");
+        _vlcHandleEnded(Math.max(posMs, shared._vlcPosMs), mkAudio, "error");
         return;
       }
-      if (state === _vlcPrevState) return;
-      const prev = _vlcPrevState;
-      _vlcPrevState = state;
-      console.log(`[Adam VLC] state: ${prev ?? "null"} \u2192 ${state}  posMs=${posMs}  frozen=${_vlcSeekFrozen}`);
-      if (_vlcSeekFrozen) return;
+      if (state === shared._vlcPrevState) return;
+      const prev = shared._vlcPrevState;
+      shared._vlcPrevState = state;
+      console.log(`[Adam VLC] state: ${prev ?? "null"} \u2192 ${state}  posMs=${posMs}  frozen=${shared._vlcSeekFrozen}`);
+      if (shared._vlcSeekFrozen) return;
       _vlcHandleStateChange(state, prev, posMs, mkAudio);
     } catch (_) {
-      if (_sessionId !== mySession || generation !== _vlcPollGeneration) return;
-      if (++_vlcErrCount === 5) mkAudio.dispatchEvent(new Event("waiting"));
+      if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration) return;
+      if (++shared._vlcErrCount === 5) mkAudio.dispatchEvent(new Event("waiting"));
     } finally {
-      if (generation === _vlcPollGeneration) _vlcFetching = false;
+      if (generation === shared._vlcPollGeneration) shared._vlcFetching = false;
     }
   }
-  var _vlcSilence = createSilenceWatch();
+  var _vlcSilence;
   function startVLCPoll(mkAudio) {
     stopVLCPoll();
     _vlcSilence.reset();
-    _vlcPrevState = null;
-    _vlcErrCount = 0;
-    _vlcTickCount = 0;
-    _vlcLengthSet = false;
-    _vlcSourceEof = false;
-    _vlcOverrunLogged = false;
-    _vlcFetching = false;
-    const mySession = _sessionId;
-    const generation = _vlcPollGeneration;
-    _vlcPollTimer = setInterval(() => _vlcPollTick(mkAudio, mySession, generation), T().poll);
+    shared._vlcPrevState = null;
+    shared._vlcErrCount = 0;
+    shared._vlcTickCount = 0;
+    shared._vlcLengthSet = false;
+    shared._vlcSourceEof = false;
+    shared._vlcOverrunLogged = false;
+    shared._vlcFetching = false;
+    const mySession = shared._sessionId;
+    const generation = shared._vlcPollGeneration;
+    shared._vlcPollTimer = setInterval(() => _vlcPollTick(mkAudio, mySession, generation), T().poll);
   }
   function waitForLossless(timeoutMs) {
-    if (_streamingQuality === "high-quality") return Promise.resolve();
-    if (_engineCaps.lossless || _losslessWaitDone) return Promise.resolve();
+    if (shared._streamingQuality === "high-quality") return Promise.resolve();
+    if (shared._engineCaps.lossless || shared._losslessWaitDone) return Promise.resolve();
     return new Promise((resolve) => {
       const deadline = Date.now() + timeoutMs;
       const tick = () => {
-        if (_engineCaps.lossless || Date.now() >= deadline) {
-          _losslessWaitDone = true;
+        if (shared._engineCaps.lossless || Date.now() >= deadline) {
+          shared._losslessWaitDone = true;
           resolve();
         } else {
           setTimeout(tick, 100);
@@ -8657,2181 +10912,206 @@ ${ALL_SVG} { opacity:0 !important; }
       tick();
     });
   }
-  function _prewarmScheduleRetry(reason) {
-    if (_nextAlacRetries >= 3) {
-      console.warn(`[Adam Gapless] ${reason} \u2014 max retries reached, giving up`);
-      return;
-    }
-    _nextAlacRetries++;
-    console.log(`[Adam Gapless] ${reason} \u2014 retry ${_nextAlacRetries}/3 in 5s`);
-    setTimeout(() => {
-      if (_nextAlacSession || !_nextAlacTried) return;
-      _nextAlacTried = false;
-    }, 5e3);
+  function initVlcPoll() {
+    _vlcSilence = createSilenceWatch();
   }
-  async function _hoverPrewarmById(adamId, isVideo = false) {
-    const mk = _mkInstance;
-    if (!mk) return;
-    if (_hoverSessions.has(adamId) || _hoverInflight.has(adamId)) return;
-    _hoverInflight.add(adamId);
-    try {
-      const sf = mk.storefrontId ?? "us";
-      const lossless = !isVideo && _engineCaps.lossless && _streamingQuality !== "high-quality";
-      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: adamId,
-          storefront: sf,
-          capabilities: { lossless, hiRes: lossless && _streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: isVideo },
-          ...isVideo ? { mvMaxHeight: _mvMaxHeight } : {},
-          token: mk.developerToken ?? "",
-          mediaUserToken: getMUT()
-        })
-      });
-      if (!sessResp.ok) return;
-      const sess = await sessResp.json();
-      if (_hoverSessions.size >= 4) {
-        const oldest = _hoverSessions.keys().next().value;
-        const { sess: old } = _hoverSessions.get(oldest);
-        if (old.sessionId !== _sessionId) deleteSession(old.sessionId);
-        _hoverSessions.delete(oldest);
-      }
-      _hoverSessions.set(adamId, { sess, isVideo });
-      console.log(`[Adam Hover] pre-warmed ${isVideo ? "MV" : "audio"} ${adamId} \u2192 ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
-    } catch (_) {
-    } finally {
-      _hoverInflight.delete(adamId);
-    }
-  }
-  var HOVER_INTENT_MS = 350;
-  function _installHoverPrewarm() {
-    let pendingId = null, timer = null;
-    const prewarmSoon = (id, isVideo = false) => {
-      if (id === pendingId) return;
-      clearTimeout(timer);
-      pendingId = id;
-      timer = setTimeout(() => {
-        pendingId = null;
-        _hoverPrewarmById(id, isVideo);
-      }, HOVER_INTENT_MS);
-    };
-    document.addEventListener("pointerenter", (e) => {
-      try {
-        let el3 = e.target;
-        for (let depth = 0; depth < 12 && el3; depth++) {
-          const did = el3.dataset?.id || el3.dataset?.contentId || el3.dataset?.songId;
-          if (did) {
-            const numId = did.startsWith("a.") ? did.slice(2) : did;
-            if (/^\d{7,12}$/.test(numId) && numId !== _currentAssetId) {
-              prewarmSoon(numId);
-              return;
-            }
-          }
-          if (el3.tagName === "A" && el3.href) {
-            const m = el3.href.match(/\/(\d{7,12})(?:[/?#]|$)/);
-            if (m && m[1] !== _currentAssetId) {
-              const isMV = el3.href.includes("/music-video/");
-              prewarmSoon(m[1], isMV);
-              return;
-            }
-          }
-          el3 = el3.parentElement;
-        }
-      } catch (_) {
-      }
-    }, { capture: true, passive: true });
-  }
-  async function _prewarmNextAlac() {
-    const mk = _mkInstance;
-    if (!mk) return;
-    const items = mk.queue?.items;
-    const pos = mk.queue?.position ?? -1;
-    if (!items || pos < 0 || pos + 1 >= items.length) return;
-    const nextItem = items[pos + 1];
-    const nextAdamId = extractItemId(nextItem);
-    if (!nextAdamId) return;
-    if (nextItem?.type === "music-videos" || nextItem?.type === "musicVideo" || nextItem?.type === "library-music-videos") return;
-    if (!_engineCaps.lossless || _streamingQuality === "high-quality") return;
-    const nextName = nextItem?.attributes?.name ?? nextAdamId;
-    console.log(`[Adam Gapless] opening session for "${nextName}" (${nextAdamId}) attempt=${_nextAlacRetries + 1}`);
-    const t0 = performance.now();
-    try {
-      const sf = mk.storefrontId ?? "us";
-      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: nextAdamId,
-          storefront: sf,
-          capabilities: { lossless: true, hiRes: _streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: false },
-          token: mk.developerToken ?? "",
-          mediaUserToken: getMUT()
-        })
-      });
-      if (!sessResp.ok) {
-        const permanent = sessResp.status === 401 || sessResp.status === 403 || sessResp.status === 404;
-        if (permanent) {
-          console.warn(`[Adam Gapless] session open failed ${sessResp.status} (permanent) \u2014 will not retry`);
-        } else {
-          _prewarmScheduleRetry(`session open failed ${sessResp.status}`);
-        }
-        return;
-      }
-      const sess = await sessResp.json();
-      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
-      if (sess.codec !== "alac") {
-        console.log(`[Adam Gapless] skipped \u2014 engine returned ${sess.codec} (not lossless) in ${elapsed}s \u2014 will not retry`);
-        deleteSession(sess.sessionId);
-        return;
-      }
-      _nextAlacSession = { adamId: nextAdamId, sess };
-      console.log(`[Adam Gapless] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s \u2014 kicking off disk cache download`);
-      fetch(`${ENGINE}/api/v1/playback/${sess.sessionId}/precache`, { method: "POST" }).then(_prewarmHandlePrecache).catch(() => console.warn("[Adam Gapless] precache request failed \u2014 VLC will download on first play"));
-    } catch (e) {
-      _prewarmScheduleRetry(`pre-warm error: ${e?.message}`);
-    }
-  }
-  async function _fetchAudioAnalysis(adamId, sf) {
-    try {
-      const params = new URLSearchParams({ sf: sf || "us" });
-      const r = await fetch(`${ENGINE}/api/v1/audioanalysis/${encodeURIComponent(adamId)}?${params}`);
-      if (!r.ok || r.status === 204) return;
-      const data = await r.json();
-      if (_currentAssetId === adamId) {
-        _audioAnalysis = data;
-        console.log(`[Adam AA] ${adamId} fadeOut=${data.fadeOut?.startMs}\u2013${data.fadeOut?.endMs}ms bpm=${data.bpm || "?"}`);
-      }
-    } catch {
-    }
-  }
-  async function _prewarmNextAac() {
-    const mk = _mkInstance;
-    if (!mk) return;
-    const items = mk.queue?.items;
-    const pos = mk.queue?.position ?? -1;
-    if (!items || pos < 0 || pos + 1 >= items.length) return;
-    const nextItem = items[pos + 1];
-    const nextAdamId = extractItemId(nextItem);
-    if (!nextAdamId) return;
-    if (nextItem?.type === "music-videos" || nextItem?.type === "musicVideo" || nextItem?.type === "library-music-videos") return;
-    if (_engineCaps.lossless && _streamingQuality !== "high-quality") return;
-    const nextName = nextItem?.attributes?.name ?? nextAdamId;
-    console.log(`[Adam Gapless AAC] opening session for "${nextName}" (${nextAdamId})`);
-    const t0 = performance.now();
-    try {
-      const sf = mk.storefrontId ?? "us";
-      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: nextAdamId,
-          storefront: sf,
-          capabilities: { lossless: false, atmos: _atmosOn, video: false },
-          token: mk.developerToken ?? "",
-          mediaUserToken: getMUT()
-        })
-      });
-      if (!sessResp.ok) return;
-      const sess = await sessResp.json();
-      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
-      _nextAacSession = { adamId: nextAdamId, sess };
-      console.log(`[Adam Gapless AAC] session ready ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
-    } catch (e) {
-      console.warn(`[Adam Gapless AAC] pre-warm error: ${e?.message}`);
-    }
-  }
-  async function _prewarmNextMv() {
-    const mk = _mkInstance;
-    if (!mk) return;
-    const items = mk.queue?.items;
-    const pos = mk.queue?.position ?? -1;
-    if (!items || pos < 0 || pos + 1 >= items.length) return;
-    const nextItem = items[pos + 1];
-    if (!isVideoType(nextItem?.type)) return;
-    const nextAdamId = extractItemId(nextItem);
-    if (!nextAdamId) return;
-    const nextName = nextItem?.attributes?.name ?? nextAdamId;
-    console.log(`[Adam Gapless MV] opening session for "${nextName}" (${nextAdamId})`);
-    const t0 = performance.now();
-    try {
-      const sf = mk.storefrontId ?? "us";
-      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: nextAdamId,
-          storefront: sf,
-          capabilities: { lossless: false, atmos: false, video: true },
-          mvMaxHeight: _mvMaxHeight,
-          token: mk.developerToken ?? "",
-          mediaUserToken: getMUT()
-        })
-      });
-      if (!sessResp.ok) return;
-      const sess = await sessResp.json();
-      const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
-      _nextMvSession = { adamId: nextAdamId, sess };
-      console.log(`[Adam Gapless MV] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
-    } catch (e) {
-      console.warn(`[Adam Gapless MV] pre-warm error: ${e?.message}`);
-    }
-  }
-  function _discardNextAacStream() {
-    if (!_nextAacStreamResp) return;
-    try {
-      _nextAacStreamResp.ctrl.abort();
-    } catch (_) {
-    }
-    try {
-      _nextAacStreamResp.resp?.body?.cancel();
-    } catch (_) {
-    }
-    _nextAacStreamResp = null;
-  }
-  function _prefetchNextAacStream() {
-    if (!_nextAacSession || _nextAacStreamResp) return;
-    const sess = _nextAacSession.sess;
-    if (!sess?.sessionId || sess.codec !== "aac") return;
-    const audioPath = sess.streams?.audio ?? `/api/v1/playback/${sess.sessionId}/audio`;
-    const streamBase = `${ENGINE}${audioPath}?raw=1`;
-    const ctrl = new AbortController();
-    fetch(streamBase, { signal: ctrl.signal }).then((resp) => {
-      if (!resp.ok) {
-        resp.body?.cancel();
-        return;
-      }
-      if (ctrl.signal.aborted) {
-        resp.body?.cancel();
-        return;
-      }
-      _nextAacStreamResp = { sessionId: sess.sessionId, resp, ctrl };
-      console.log(`[Adam Gapless AAC] stream pre-opened for ${sess.sessionId} \u2014 TTFB paid`);
-    }).catch(() => {
-    });
-  }
-  async function _handleNullNPIDF(mk) {
-    const tmpAudio = getMKAudio();
-    if (tmpAudio) {
-      try {
-        delete tmpAudio.load;
-      } catch (_) {
-      }
-    }
-    if (_allowCDNTransition) {
-      console.log("[NPIDF] null-item with CDN gate open \u2014 waiting for real NPIDF");
-      return null;
-    }
-    console.log("[NPIDF] null-item (station/queue transition) \u2014 load() shadow cleared, waiting for real NPIDF");
-    const genSnapshot = _generation;
-    await new Promise((r) => setTimeout(r, 200));
-    if (_generation !== genSnapshot) return null;
-    return mk.nowPlayingItem;
-  }
-  function _closeCDNGate(mk) {
-    if (!_allowCDNTransition) return;
-    _allowCDNTransition = false;
-    if (_externalPlayGateTimer) {
-      clearTimeout(_externalPlayGateTimer);
-      _externalPlayGateTimer = null;
-    }
-    if (_mkApiSaved) {
-      mk.play = _mkApiSaved.play;
-      mk.setQueue = _mkApiSaved.setQueue;
-      mk.changeToMediaAtIndex = _mkApiSaved.changeToMediaAtIndex;
-      _mkApiSaved = null;
-    }
-    if (_savedAacApiRestore) {
-      _savedAacApiRestore();
-      _savedAacApiRestore = null;
-    }
-    if (_savedGateTracingCleanup) {
-      _savedGateTracingCleanup();
-      _savedGateTracingCleanup = null;
-    }
-    _pendingExternalClickCatalogId = null;
-    _pendingExternalClickQueueIdx = -1;
-    _pendingPlaylistFetch = null;
-  }
-  var _sessionReleasePending = Promise.resolve();
-  function _resetPlaybackState() {
-    setPlayState(PLAY_STATE.IDLE, "reset");
-    if (_pipeCtrl) {
-      _pipeCtrl.abort();
-      _pipeCtrl = null;
-    }
-    if (_abortCtrl) {
-      _abortCtrl.abort();
-      _abortCtrl = null;
-    }
-    _ourBlobUrl = null;
-    if (_streamComplete && _activeMs?.readyState === "ended") {
-      _prevMs = _activeMs;
-      _prevSb = _activeSb;
-    } else {
-      _prevMs = null;
-      _prevSb = null;
-    }
-    _activeSb = null;
-    _activeMs = null;
-    _activeStreamBase = "";
-    _seekable = false;
-    _seekTarget = -Infinity;
-    _ourSeekPending = false;
-    _ourSeekTarget = -Infinity;
-    _streamComplete = false;
-    _chunkCache = null;
-    _msePaused = false;
-    if (_seekFetchCtrl) {
-      _seekFetchCtrl.abort();
-      _seekFetchCtrl = null;
-    }
-    _vlcMode = false;
-    window._adamVlcMode = false;
-    _syncVLCControls();
-    _vlcPosMs = 0;
-    _vlcPaused = false;
-    _stopLyricsFreeze();
-    _vlcSeekFrozen = false;
-    _vlcRetryCount = 0;
-    _vlcSeekOffsetMs = 0;
-    _vlcPrevState = null;
-    _vlcLoading = false;
-    _seekBurstLog = 0;
-    _vlcPostSeek = false;
-    _vlcWasPlaying = false;
-    _vlcSeekTargetMs = 0;
-    _vlcSyncVolume = null;
-    _scVlcReapply = null;
-    _nextAlacTried = false;
-    _nextAlacRetries = 0;
-    _audioAnalysis = null;
-    _nextAacTried = false;
-    _nextMvTried = false;
-    if (_vlcSeekTimer) {
-      clearTimeout(_vlcSeekTimer);
-      _vlcSeekTimer = null;
-    }
-    stopVLCPoll();
-    unbridgeDuration();
-    _sessionReleasePending = Promise.all([_sessionReleasePending, deleteSession(_sessionId)]).then(() => {
-    });
-    _sessionId = null;
-    _currentAssetId = null;
-    _durationSec = 0;
-    showQualityBadge(null);
-    return _sessionReleasePending;
-  }
-  async function _resolveSession(item, adamId, sf, mk) {
-    const isVideo = isVideoType(item.type);
-    if (adamId) _itemTypes.set(adamId, isVideo ? "music-videos" : "songs");
-    const losslessWanted = _engineCaps.lossless && _streamingQuality !== "high-quality";
-    if (!isVideo && losslessWanted && _nextAlacSession?.adamId === adamId) {
-      const sess = _nextAlacSession.sess;
-      _nextAlacSession = null;
-      console.log(`[Adam Gapless] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s (saved ~2\u20135s webplayback+CDN)`);
-      return sess;
-    }
-    if (!isVideo && !losslessWanted && _nextAacSession?.adamId === adamId) {
-      const sess = _nextAacSession.sess;
-      _nextAacSession = null;
-      console.log(`[Adam Gapless AAC] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
-      return sess;
-    }
-    if (isVideo && _nextMvSession?.adamId === adamId) {
-      const sess = _nextMvSession.sess;
-      _nextMvSession = null;
-      console.log(`[Adam Gapless MV] \u2713 HIT \u2014 using pre-warmed ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
-      return sess;
-    }
-    if (_hoverSessions.has(adamId)) {
-      const entry = _hoverSessions.get(adamId);
-      if (entry.isVideo === isVideo) {
-        _hoverSessions.delete(adamId);
-        console.log(`[Adam Hover] \u2713 HIT \u2014 using hover pre-warmed ${isVideo ? "MV" : "audio"} ${entry.sess.sessionId} codec=${entry.sess.codec} dur=${(entry.sess.durationMs / 1e3).toFixed(1)}s`);
-        return entry.sess;
-      }
-    }
-    if (isVideo) console.log(`[Adam MV quality] opening ${adamId} with a ${_mvMaxHeight >= 2160 ? "4K (2160p)" : _mvMaxHeight + "p"} limit`);
-    const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-      method: "POST",
-      signal: AbortSignal.timeout(2e4),
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        assetId: adamId,
-        storefront: sf,
-        capabilities: {
-          lossless: losslessWanted,
-          hiRes: losslessWanted && _streamingQuality === "hi-res-lossless",
-          atmos: _atmosOn,
-          video: isVideo
-        },
-        mvMaxHeight: _mvMaxHeight,
-        token: mk.developerToken ?? "",
-        mediaUserToken: getMUT()
-      })
-    });
-    if (!sessResp.ok) throw new Error(`Session ${sessResp.status}: ${await sessResp.text()}`);
-    return sessResp.json();
-  }
-  async function _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, durationSec, t0) {
-    if (pipeCtrl.signal.aborted) return;
-    const bufEnd = sb.buffered.length > 0 ? sb.buffered.end(sb.buffered.length - 1) : 0;
-    console.warn("[Adam MSE] pipe error \u2014 recovering from", bufEnd.toFixed(1) + "s:", err.message);
-    if (ms.readyState === "closed") {
-      console.error("[Adam MSE] ms=closed, no recovery");
-      return;
-    }
-    if (ms.readyState === "ended") console.warn("[Adam MSE] ms=ended (Chrome decode-error path) \u2014 attempting resume");
-    try {
-      const resumeUrl = bufEnd > 1 ? `${myStreamBase}&t=${bufEnd.toFixed(3)}` : myStreamBase;
-      const resp = await fetch(resumeUrl, { signal: pipeCtrl.signal });
-      if (!resp.ok || pipeCtrl.signal.aborted) {
-        resp?.body?.cancel();
-        return;
-      }
-      await pipeToSourceBuffer(sb, mkAudio, resp, pipeCtrl.signal, ms, durationSec, t0);
-    } catch (e2) {
-      if (!pipeCtrl.signal.aborted) {
-        console.error("[Adam MSE] recovery failed:", e2.message);
-        if (ms.readyState === "open") try {
-          ms.endOfStream();
-        } catch (_) {
-        }
-      }
-    }
-  }
-  async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
-    _seekable = sess.capabilities?.seekable ?? false;
-    _chunkCache = { sessionId: _sessionId, chunks: [], byteSize: 0 };
-    const audioPath = sess.streams?.audio ?? `/api/v1/playback/${_sessionId}/audio`;
-    const streamBase = `${ENGINE}${audioPath}?raw=1`;
-    _activeStreamBase = streamBase;
-    const ms = new MediaSource();
-    const blobUrl = URL.createObjectURL(ms);
-    _ourBlobUrl = blobUrl;
-    _prevMs = null;
-    _prevSb = null;
-    _nativeSrcSet.call(mkAudio, blobUrl);
-    delete mkAudio.load;
-    HTMLMediaElement.prototype.load.call(mkAudio);
-    mkAudio.load = () => {
-    };
-    try {
-      await new Promise((resolve, reject) => {
-        ctrl.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
-        ms.addEventListener("sourceopen", resolve, { once: true });
-      });
-    } finally {
-      URL.revokeObjectURL(blobUrl);
-    }
-    if (ctrl.signal.aborted) return;
-    if (_durationSec > 0) {
-      try {
-        ms.duration = _durationSec;
-      } catch (_) {
-      }
-    }
-    const sb = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
-    sb.addEventListener("error", () => {
-      console.error("[Adam MSE] SourceBuffer error \u2014 audio.error=" + (mkAudio.error ? mkAudio.error.code + " " + mkAudio.error.message : "none") + " src=" + (mkAudio.currentSrc ? mkAudio.currentSrc.slice(0, 24) : "(empty)") + " ms=" + ms.readyState + " updating=" + sb.updating + " buf=" + (sb.buffered.length > 0 ? sb.buffered.start(0).toFixed(1) + "-" + sb.buffered.end(sb.buffered.length - 1).toFixed(1) + "s" : "empty"));
-    });
-    _activeSb = sb;
-    _activeMs = ms;
-    const _nativeMSEPause = HTMLMediaElement.prototype.pause.bind(mkAudio);
-    _msePaused = false;
-    Object.defineProperty(mkAudio, "paused", {
-      get: () => _msePaused,
-      configurable: true
-    });
-    mkAudio.pause = () => {
-      _msePaused = true;
-      _nativeMSEPause();
-    };
-    mkAudio.addEventListener("loadedmetadata", function onMeta() {
-      try {
-        if (sb.buffered.length > 0 && sb.buffered.start(0) > mkAudio.currentTime + 0.1)
-          mkAudio.currentTime = sb.buffered.start(0);
-        else if (sb.buffered.length === 0)
-          sb.addEventListener("updateend", () => {
-            try {
-              if (sb.buffered.length > 0 && sb.buffered.start(0) > mkAudio.currentTime + 0.1) mkAudio.currentTime = sb.buffered.start(0);
-            } catch (_) {
-            }
-          }, { once: true });
-      } catch (_) {
-      }
-    }, { once: true });
-    _pipeCtrl = new AbortController();
-    const pipeCtrl = _pipeCtrl;
-    const myStreamBase = streamBase;
-    let pipeInput = streamBase;
-    if (_nextAacStreamResp?.sessionId === _sessionId) {
-      pipeInput = _nextAacStreamResp.resp;
-      _nextAacStreamResp = null;
-      console.log(`[Adam Gapless AAC] \u2713 stream HIT \u2014 using pre-opened response for ${_sessionId}`);
-    } else if (_nextAacStreamResp) {
-      _discardNextAacStream();
-    }
-    pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, _durationSec, t0).catch((err) => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, _durationSec, t0));
-    const onXfVol = () => _xfTrackUserVolume(mkAudio);
-    mkAudio.addEventListener("volumechange", onXfVol);
-    ctrl.signal.addEventListener(
-      "abort",
-      () => mkAudio.removeEventListener("volumechange", onXfVol),
-      { once: true }
-    );
-    _xfFadeIn(mkAudio);
-    let _gaplessArmed = false, _xfFadedOut = false;
-    const onGaplessTick = () => {
-      const trackSec = actualDurationSec({ elementDurationSec: mkAudio.duration, streamComplete: _streamComplete, reportedSec: _durationSec });
-      if (ctrl.signal.aborted || trackSec <= 0) return;
-      const remaining = trackSec - mkAudio.currentTime;
-      const analysisLeadSec = _audioAnalysis?.fadeOut ? Math.max(GAPLESS_STREAM_LEAD, (trackSec * 1e3 - _audioAnalysis.fadeOut.startMs) / 1e3) : GAPLESS_STREAM_LEAD;
-      if (!_gaplessArmed && remaining <= analysisLeadSec) {
-        _gaplessArmed = true;
-        _prefetchNextAacStream();
-        if (_crossfadeMode === "adaptive") _xfPlanAdaptive();
-      }
-      const analysisCrossfadeSec = _audioAnalysis?.fadeOut ? Math.max(1, (_audioAnalysis.fadeOut.endMs - _audioAnalysis.fadeOut.startMs) / 1e3) : null;
-      const effectiveCrossfadeSec = analysisCrossfadeSec ?? _crossfadeSec;
-      if (!_xfFadedOut && effectiveCrossfadeSec > 0 && remaining <= effectiveCrossfadeSec) {
-        const d = _xfDecision();
-        if (d === "fade") {
-          if (analysisCrossfadeSec != null) {
-            _xfFadedOut = true;
-            _xfFadeOut(mkAudio, remaining, analysisCrossfadeSec);
-          } else if (_crossfadeMode === "adaptive") {
-            const dur = _xfPlanSession === _sessionId && _xfPlannedSec != null ? _xfPlannedSec : _xfAdaptiveDuration();
-            if (remaining <= dur) {
-              _xfFadedOut = true;
-              _xfFadeOut(mkAudio, remaining, dur);
-            }
-          } else {
-            _xfFadedOut = true;
-            _xfFadeOut(mkAudio, remaining);
-          }
-        } else if (d === "skip-gapless") {
-          _xfFadedOut = true;
-          _xfSkipNextFadeIn = true;
-        } else if (d === "skip") {
-          _xfFadedOut = true;
-        }
-      }
-      if (_gaplessArmed && (_xfFadedOut || effectiveCrossfadeSec <= 0)) {
-        mkAudio.removeEventListener("timeupdate", onGaplessTick);
-      }
-    };
-    mkAudio.addEventListener("timeupdate", onGaplessTick);
-    ctrl.signal.addEventListener(
-      "abort",
-      () => mkAudio.removeEventListener("timeupdate", onGaplessTick),
-      { once: true }
-    );
-    const onSeeking = () => {
-      if (ctrl.signal.aborted) return;
-      if (!_ourSeekPending) return;
-      _ourSeekPending = false;
-      mseSeekToTime(_ourSeekTarget, mkAudio, sb, ms);
-    };
-    const tryPlay = () => {
-      if (ctrl.signal.aborted) return;
-      mkAudio.addEventListener("seeking", onSeeking);
-      if (_ourSeekPending) {
-        _ourSeekPending = false;
-        mseSeekToTime(_ourSeekTarget, mkAudio, sb, ms);
-        return;
-      }
-      _nativePlay().catch((e) => console.warn("[Adam MSE] play():", e));
-    };
-    if (mkAudio.readyState >= 3) tryPlay();
-    else mkAudio.addEventListener("canplay", tryPlay, { once: true });
-    const onAACEnded = () => {
-      if (ctrl.signal.aborted) return;
-      if (_allowCDNTransition) {
-        console.log("[Adam MSE] ended \u2014 _adamNext suppressed (CDN gate open)");
-        return;
-      }
-      console.log("[Adam MSE] audio ended \u2192 _adamNext");
-      _adamNextRef?.().catch(() => {
-      });
-    };
-    mkAudio.addEventListener("ended", onAACEnded);
-    ctrl.signal.addEventListener("abort", () => {
-      mkAudio.removeEventListener("seeking", onSeeking);
-      mkAudio.removeEventListener("canplay", tryPlay);
-      mkAudio.removeEventListener("ended", onAACEnded);
-      delete mkAudio.paused;
-      delete mkAudio.pause;
-      _msePaused = false;
-      unbridgeDuration();
-    }, { once: true });
-    console.log(`[Adam MSE] AAC stream open +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
-  }
-  async function _setupVLCPath(mkAudio, sess, adamId, ctrl, t0) {
-    _vlcTransport.reset(false);
-    _vlcMode = true;
-    window._adamVlcMode = true;
-    _syncVLCControls();
-    _allowCDNTransition = false;
-    const _silentMs = new MediaSource();
-    const _silentUrl = URL.createObjectURL(_silentMs);
-    _prevMs = null;
-    _prevSb = null;
-    _nativeSrcSet.call(mkAudio, _silentUrl);
-    delete mkAudio.load;
-    HTMLMediaElement.prototype.load.call(mkAudio);
-    mkAudio.load = () => {
-    };
-    _vlcPaused = false;
-    _syncVLCControls();
-    Object.defineProperty(mkAudio, "paused", {
-      get: () => _vlcPaused,
-      configurable: true
-    });
-    _vlcPosMs = 0;
-    Object.defineProperty(mkAudio, "currentTime", {
-      get: () => _vlcPosMs / 1e3,
-      set: () => {
-      },
-      configurable: true
-    });
-    let _vlcVolume = _vlcVolPersist;
-    let _vlcMuted = false;
-    let _vlcPreMuteVol = _vlcVolume;
-    let _vlcVolSetting = false;
-    let _vlcVolPostedAt = 0;
-    const _postVlcVol = (vol) => (_vlcVolPostedAt = performance.now(), fetch(`${ENGINE}/api/v1/vlc/volume`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ volume: Math.round(vol * _scFactor) })
-    }).catch(() => {
-    }));
-    _scVlcReapply = () => _postVlcVol(_vlcMuted ? 0 : _vlcVolume);
-    const _dispatchVolChange = () => {
-      if (_vlcVolSetting) return;
-      _vlcVolSetting = true;
-      try {
-        mkAudio.dispatchEvent(new Event("volumechange"));
-      } finally {
-        _vlcVolSetting = false;
-      }
-    };
-    _vlcSyncVolume = (volume, muted) => {
-      if (!Number.isFinite(volume)) return;
-      if (performance.now() - _vlcVolPostedAt < 1500) return;
-      if (Math.round(_vlcVolume * _scFactor) === volume && _vlcMuted === !!muted) return;
-      const requested = Math.round(volume / (_scFactor || 1));
-      _vlcVolume = requested;
-      _rememberVlcVolume(requested);
-      _vlcMuted = !!muted;
-      _dispatchVolChange();
-    };
-    Object.defineProperty(mkAudio, "volume", {
-      get: () => _vlcVolume / 100,
-      set: (v) => {
-        if (_vlcVolSetting) return;
-        const newVol = Math.max(0, Math.min(200, Math.round(v * 100)));
-        if (newVol === _vlcVolume) return;
-        _vlcVolume = newVol;
-        _rememberVlcVolume(newVol);
-        if (_vlcVolume > 0) _vlcMuted = false;
-        _postVlcVol(_vlcMuted ? 0 : _vlcVolume);
-        _dispatchVolChange();
-      },
-      configurable: true
-    });
-    Object.defineProperty(mkAudio, "muted", {
-      get: () => _vlcMuted,
-      set: (v) => {
-        _vlcMuted = !!v;
-        if (_vlcMuted) {
-          _vlcPreMuteVol = _vlcVolume || 100;
-          _postVlcVol(0);
-        } else {
-          _vlcVolume = _vlcPreMuteVol;
-          _rememberVlcVolume(_vlcVolume);
-          _postVlcVol(_vlcVolume);
-        }
-        _dispatchVolChange();
-      },
-      configurable: true
-    });
-    mkAudio.pause = () => {
-      if (_vlcTransport.desired !== true) return;
-      console.log(`[Adam VLC] pause() \u2192 pause`);
-      _vlcPaused = true;
-      mkAudio.dispatchEvent(new Event("pause"));
-      _startLyricsFreeze(mkAudio);
-    };
-    ctrl.signal.addEventListener("abort", () => {
-      unbridgeDuration();
-      stopVLCPoll();
-      _stopLyricsFreeze();
-      _vlcLoading = false;
-      URL.revokeObjectURL(_silentUrl);
-      delete mkAudio.paused;
-      delete mkAudio.currentTime;
-      delete mkAudio.volume;
-      delete mkAudio.muted;
-      delete mkAudio.pause;
-      _vlcPaused = false;
-    }, { once: true });
-    _vlcLoading = true;
-    const mkLive = window.MusicKit?.getInstance?.();
-    const vlcResp = sess.live ? await fetch(`${ENGINE}/api/v1/radio/play`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        stationId: sess.live.id,
-        stationHash: sess.live.hash,
-        token: mkLive?.developerToken ?? "",
-        mediaUserToken: mkLive?.musicUserToken ?? ""
-      }),
-      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(3e4)])
-    }) : await fetch(`${ENGINE}/api/v1/vlc/load`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId: _sessionId, assetId: adamId, startMs: 0 }),
-      signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(15e3)])
-    });
-    if (!vlcResp.ok) throw new Error(`VLC load: ${await vlcResp.text()}`);
-    if (ctrl.signal.aborted) return;
-    _postVlcVol(_vlcVolume);
-    if (ctrl.signal.aborted) return;
-    mkAudio.addEventListener("canplay", () => {
-      if (!ctrl.signal.aborted) {
-        _vlcPaused = false;
-        mkAudio.dispatchEvent(new Event("playing"));
-        if (_vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
-      }
-    }, { once: true });
-    mkAudio.dispatchEvent(new Event("canplay"));
-    if (_pendingVLCIntent !== null) {
-      const paused = _pendingVLCIntent;
-      _pendingVLCIntent = null;
-      await _requestVLCTransport(paused);
-      if (ctrl.signal.aborted) return;
-      if (paused) mkAudio.dispatchEvent(new Event("pause"));
-    }
-    const playerReady = new Promise((resolve, reject) => {
-      const cleanup = () => {
-        clearTimeout(timer);
-        mkAudio.removeEventListener("playing", done);
-        ctrl.signal.removeEventListener("abort", done);
-      };
-      const done = () => {
-        if (!ctrl.signal.aborted && _vlcLoading && !_vlcPaused) return;
-        cleanup();
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        cleanup();
-        reject(new Error("Timed out waiting for native audio"));
-      }, 2e4);
-      mkAudio.addEventListener("playing", done);
-      ctrl.signal.addEventListener("abort", done, { once: true });
-      done();
-    });
-    startVLCPoll(mkAudio);
-    await playerReady;
-    if (ctrl.signal.aborted) return;
-    console.log(`[Adam Engine] VLC playing +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
-  }
-  async function _triggerDirectPlay(adamId, mk) {
-    if (!adamId) return;
-    if (_isVideoId(adamId)) {
-      console.log(`[Adam DirectPlay] skip ${adamId} \u2014 music video, deferring to NPIDF path`);
-      return;
-    }
-    const mkAudio = getMKAudio();
-    if (!mkAudio) return;
-    const myGen = ++_generation;
-    _directPlayGen = myGen;
-    _directPlayAdamId = adamId;
-    const released = _resetPlaybackState();
-    setPlayState(PLAY_STATE.OPENING, `direct:${adamId}`);
-    if (!mkAudio.paused && !mkAudio.ended) mkAudio.pause();
-    _msePaused = false;
-    installPlayProxy(mkAudio);
-    const sf = mk.storefrontId ?? "us";
-    const t0 = performance.now();
-    console.log(`[Adam DirectPlay] \u2192 ${adamId} (pre-NPIDF fast path)`);
-    await Promise.all([released, waitForLossless(T().losslessWait)]);
-    if (genStale(myGen)) return;
-    try {
-      const losslessWanted = _engineCaps.lossless && _streamingQuality !== "high-quality";
-      const sessResp = await fetch(`${ENGINE}/api/v1/playback`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          assetId: adamId,
-          storefront: sf,
-          capabilities: { lossless: losslessWanted, hiRes: losslessWanted && _streamingQuality === "hi-res-lossless", atmos: _atmosOn, video: false },
-          mvMaxHeight: _mvMaxHeight,
-          token: mk.developerToken ?? "",
-          mediaUserToken: getMUT()
-        })
-      });
-      if (genStale(myGen)) return;
-      if (!sessResp.ok) {
-        console.error("[Adam DirectPlay] Session error:", sessResp.status);
-        _directPlayAdamId = null;
-        setPlayState(PLAY_STATE.IDLE, "direct:session-error");
-        return;
-      }
-      const sess = await sessResp.json();
-      if (genStale(myGen)) return;
-      if (sess.capabilities?.video || sess.codec !== "aac") {
-        _directPlayAdamId = null;
-        deleteSession(sess.sessionId);
-        setPlayState(PLAY_STATE.IDLE, "direct:codec-fallback");
-        if (_htcSkippedItem) {
-          const pendingItem = _htcSkippedItem;
-          _htcSkippedItem = null;
-          const pendingId = extractItemId(pendingItem);
-          if (pendingId === adamId) handleTrackChange(mk);
-        }
-        return;
-      }
-      const left = await leaveLossless({
-        live: _vlcLive,
-        nextMode: "aac",
-        stop: () => fetch(`${ENGINE}/api/v1/vlc/stop`, { method: "POST" })
-      });
-      if (genStale(myGen)) return;
-      if (!left.ok) throw new Error("Could not stop the previous lossless track");
-      if (left.stopped) _vlcLive = false;
-      _sessionId = sess.sessionId;
-      _directPlayAdamId = null;
-      _durationSec = (sess.durationMs ?? 0) / 1e3;
-      _currentAssetId = adamId;
-      _videoCodec = null;
-      _mvVideoHeights = [];
-      console.log(`[Adam DirectPlay] Session ${_sessionId} codec=${sess.codec} dur=${_durationSec.toFixed(1)}s +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
-      showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
-      bridgeDuration(mk, _durationSec);
-      _slInitForTrack(adamId);
-      _broadcastNowPlaying();
-      _allowCDNTransition = false;
-      setPlayState(PLAY_STATE.CDN_SETTLING, `direct:${adamId}`);
-      _abortCtrl = new AbortController();
-      setPlayState(PLAY_STATE.STREAMING, `direct:${adamId}`);
-      await _setupMSEPath(mkAudio, sess, mk, _abortCtrl, t0);
-      if (!genStale(myGen)) {
-        setPlayState(PLAY_STATE.COMPLETE, `direct:${adamId}`);
-        _directPlayAdamId = null;
-        if (!_nextAacTried && !_nextAacSession) {
-          _nextAacTried = true;
-          _prewarmNextAac().catch(() => {
-          });
-        }
-        if (!_nextMvTried && !_nextMvSession) {
-          _nextMvTried = true;
-          _prewarmNextMv().catch(() => {
-          });
-        }
-      }
-    } catch (err) {
-      if (!genStale(myGen)) {
-        console.error("[Adam DirectPlay] Error:", err);
-        _directPlayAdamId = null;
-        setPlayState(PLAY_STATE.IDLE, "direct:error");
-      }
-    }
-  }
-  function _htcConfirmDirectPlay(htcAdamId) {
-    if (!_directPlayAdamId || _directPlayAdamId !== htcAdamId || _directPlayGen !== _generation) return false;
-    _directPlayGen = 0;
-    _currentAssetId = htcAdamId;
-    if (_savedAacApiRestore) {
-      _savedAacApiRestore();
-      _savedAacApiRestore = null;
-    }
-    if (_savedGateTracingCleanup) {
-      _savedGateTracingCleanup();
-      _savedGateTracingCleanup = null;
-    }
-    if (_externalPlayGateTimer) {
-      clearTimeout(_externalPlayGateTimer);
-      _externalPlayGateTimer = null;
-    }
-    console.log(`[Adam Engine] NPIDF confirmed \u2014 direct play in progress/active for ${htcAdamId}, skipping re-open`);
-    return true;
-  }
-  function _htcDiscardStalePrewarms(adamId) {
-    if (_nextAlacSession && _nextAlacSession.adamId !== adamId) {
-      console.log(`[Adam Gapless] MISS \u2014 pre-warm was for ${_nextAlacSession.adamId}, playing ${adamId} \u2014 discarding`);
-      deleteSession(_nextAlacSession.sess.sessionId);
-      _nextAlacSession = null;
-    }
-    if (_nextAacSession && _nextAacSession.adamId !== adamId) {
-      deleteSession(_nextAacSession.sess.sessionId);
-      _nextAacSession = null;
-      _discardNextAacStream();
-    }
-    if (_nextMvSession && _nextMvSession.adamId !== adamId) {
-      console.log(`[Adam Gapless MV] MISS \u2014 pre-warm was for ${_nextMvSession.adamId}, playing ${adamId} \u2014 discarding`);
-      deleteSession(_nextMvSession.sess.sessionId);
-      _nextMvSession = null;
-    }
-  }
-  function _liveStationOf(item) {
-    const id = item?.id ?? item?.attributes?.playParams?.id;
-    const pp = item?.attributes?.playParams ?? {};
-    const live = item?.isLiveRadioStation === true || item?.attributes?.isLive === true || pp.format === "stream";
-    if (!live || typeof id !== "string" || !id.startsWith("ra.")) return null;
-    return { id, hash: pp.stationHash ?? "" };
-  }
-  async function handleTrackChange(mk) {
-    let item = mk.nowPlayingItem;
-    if (!item) {
-      item = await _handleNullNPIDF(mk);
-      if (!item) return false;
-    }
-    _adamLastGotoMs = performance.now();
-    _closeCDNGate(mk);
-    const _htcAdamId = extractItemId(item);
-    if (_htcConfirmDirectPlay(_htcAdamId)) {
-      _htcSkippedItem = item;
-      return true;
-    }
-    _htcSkippedItem = null;
-    _directPlayAdamId = null;
-    _directPlayGen = 0;
-    const myGen = ++_generation;
-    const released = _resetPlaybackState();
-    setPlayState(PLAY_STATE.OPENING, `htc:${_htcAdamId ?? "?"}`);
-    const adamId = extractItemId(item);
-    const sf = mk.storefrontId ?? "us";
-    if (!adamId) {
-      console.warn("[Adam Engine] No Adam ID");
-      return false;
-    }
-    _currentAssetId = adamId;
-    _slInitForTrack(adamId);
-    _htcDiscardStalePrewarms(adamId);
-    const t0 = performance.now();
-    console.log(`[Adam Engine] \u2192 ${item.attributes?.name ?? adamId} (id=${adamId} sf=${sf})`);
-    const mkAudio = getMKAudio();
-    if (mkAudio) {
-      if (!mkAudio.paused && !mkAudio.ended) mkAudio.pause();
-      mkAudio.load = () => {
-      };
-      installPlayProxy(mkAudio);
-    }
-    await Promise.all([released, waitForLossless(T().losslessWait)]);
-    if (genStale(myGen)) return false;
-    try {
-      const live = _liveStationOf(item);
-      const sess = live ? { sessionId: "radio:" + live.id, durationMs: 0, codec: "aac-live", live, capabilities: {}, videoHeights: [] } : await _resolveSession(item, adamId, sf, mk);
-      if (genStale(myGen)) {
-        queueMicrotask(() => {
-          if (_sessionId === sess.sessionId) return;
-          if (_sessionId !== null) {
-            deleteSession(sess.sessionId);
-            return;
-          }
-          setTimeout(() => {
-            if (_sessionId !== sess.sessionId) deleteSession(sess.sessionId);
-          }, 5e3);
-        });
-        return false;
-      }
-      _sessionId = sess.sessionId;
-      _durationSec = (sess.durationMs ?? 0) / 1e3;
-      _videoCodec = sess.capabilities?.videoCodec || null;
-      _mvVideoHeights = sess.videoHeights ?? [];
-      _audioAnalysis = null;
-      console.log(`[Adam Engine] Session ${_sessionId} codec=${sess.codec} dur=${_durationSec.toFixed(1)}s +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
-      {
-        const left = await leaveLossless({
-          live: _vlcLive,
-          nextMode: playbackMode(sess),
-          stop: () => fetch(`${ENGINE}/api/v1/vlc/stop`, { method: "POST" })
-        });
-        if (left.stopped) {
-          if (left.ok) _vlcLive = false;
-          else throw new Error("Could not stop the previous lossless track");
-          if (genStale(myGen)) return false;
-        }
-      }
-      showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
-      _broadcastNowPlaying();
-      _abortCtrl = new AbortController();
-      const ctrl = _abortCtrl;
-      if (sess.capabilities?.video) {
-        bridgeDuration(mk, _durationSec);
-        setPlayState(PLAY_STATE.STREAMING, `htc:mv:${adamId}`);
-        await startMVPipeline();
-        return !genStale(myGen);
-      }
-      if (!mkAudio) throw new Error("MK audio element not found");
-      bridgeDuration(mk, _durationSec);
-      if (sess.codec === "aac") {
-        _fetchAudioAnalysis(adamId, sf).catch(() => {
-        });
-        if (!_nextAacTried && !_nextAacSession) {
-          _nextAacTried = true;
-          _prewarmNextAac().catch(() => {
-          });
-        }
-        if (!_nextMvTried && !_nextMvSession) {
-          _nextMvTried = true;
-          _prewarmNextMv().catch(() => {
-          });
-        }
-        setPlayState(PLAY_STATE.STREAMING, `htc:aac:${adamId}`);
-        _eqSync().catch(() => {
-        });
-        await _setupMSEPath(mkAudio, sess, mk, ctrl, t0);
-      } else {
-        _vlcLive = true;
-        setPlayState(PLAY_STATE.STREAMING, `htc:alac:${adamId}`);
-        await _setupVLCPath(mkAudio, sess, adamId, ctrl, t0);
-      }
-      return !genStale(myGen) && !ctrl.signal.aborted;
-    } catch (err) {
-      if (genStale(myGen)) return false;
-      if (!_abortCtrl?.signal.aborted) {
-        const mk2 = window.MusicKit?.getInstance?.();
-        console.error(
-          "[Adam Engine] Playback error:",
-          err,
-          "\n  adamId=",
-          _currentAssetId,
-          "gen=",
-          myGen,
-          "currentGen=",
-          _generation,
-          "\n  mk.state=",
-          mk2?.playbackState,
-          "mk.item=",
-          mk2?.nowPlayingItem?.id ?? "null"
-        );
-      }
-      await _resetPlaybackState();
-      if (genStale(myGen)) return false;
-      if (mkAudio) delete mkAudio.load;
-      _adamToast(t("playbackFailed"));
-      return false;
-    }
-  }
-  var _HIST_KEY = "adam_play_history";
-  var _HIST_MAX = 50;
-  var _queueHistory = [];
-  async function _histLoadAsync() {
-    try {
-      const raw = await window.adamBridge?.storeRead(_HIST_KEY);
-      if (raw) {
-        const h = JSON.parse(raw);
-        if (Array.isArray(h)) {
-          _queueHistory = h;
-          return;
-        }
-      }
-    } catch (_) {
-    }
-    try {
-      const legacy = localStorage.getItem(_HIST_KEY);
-      if (legacy) {
-        const h = JSON.parse(legacy);
-        if (Array.isArray(h)) _queueHistory = h;
-        await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
-        localStorage.removeItem(_HIST_KEY);
-      }
-    } catch (_) {
-    }
-  }
-  async function _histSaveAsync() {
-    try {
-      await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
-    } catch (_) {
-    }
-  }
-  function _histPush(item) {
-    if (!item) return;
-    const entry = {
-      name: item.attributes?.name || "",
-      artist: item.attributes?.artistName || "",
-      artworkUrl: _histArtUrl(item.attributes?.artwork),
-      duration: _histFmtDur(item.attributes?.durationInMillis),
-      id: item.id,
-      catalogId: extractItemId(item),
-      ts: Date.now()
-    };
-    if (!entry.name || !entry.catalogId) return;
-    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
-    if (_queueHistory[0] && same(_queueHistory[0])) return;
-    _queueHistory = _queueHistory.filter((h) => !same(h));
-    _queueHistory.unshift(entry);
-    if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
-    _histSaveAsync();
-    _histRender();
-  }
-  function _histClear() {
-    _queueHistory = [];
-    window.adamBridge?.storeDelete(_HIST_KEY).catch(() => {
-    });
-    _histRender();
-  }
-  var _RESUME_KEY = "adam_resume_state";
-  var _RESUME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
-  var _resumeEnabled = true;
-  var _resumeState = null;
-  var _resumeDirty = false;
-  var _resumeFlushTimer = null;
-  function _resumeCurrentPositionSec() {
-    if (_vlcMode) return _vlcPosMs / 1e3;
-    if (_activeMvControls) return _activeMvControls.currentTime;
-    const a = getMKAudio();
-    return a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
-  }
-  function _resumeMark() {
-    if (!_resumeEnabled) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item || !_currentAssetId) return;
-    const a = item.attributes ?? {};
-    _resumeState = {
-      v: 2,
-      // Full queue snapshot: every container's song-id list, plus position.
-      containers: _sessionContainers.map((c) => ({ items: c.items.slice() })),
-      containerIdx: _sessionContainerIdx,
-      itemIdx: _sessionItemIdx,
-      shuffle: _mkInstance?.shuffleMode === 1,
-      repeat: _mkInstance?.repeatMode ?? 0,
-      adamId: _currentAssetId,
-      name: a.name || "",
-      artist: a.artistName || "",
-      artworkUrl: _histArtUrl(a.artwork, 128),
-      positionSec: Math.max(0, Math.round(_resumeCurrentPositionSec())),
-      durationSec: Math.round(_durationSec || (a.durationInMillis || 0) / 1e3),
-      savedAt: Date.now()
-    };
-    _resumeDirty = true;
-  }
-  async function _resumeFlush() {
-    if (!_resumeDirty || !_resumeState) return;
-    _resumeDirty = false;
-    try {
-      await window.adamBridge?.storeWrite(_RESUME_KEY, JSON.stringify(_resumeState));
-    } catch (_) {
-    }
-  }
-  function _resumeClear() {
-    _resumeState = null;
-    _resumeDirty = false;
-    window.adamBridge?.storeDelete(_RESUME_KEY).catch(() => {
-    });
-  }
-  function _resumeShowChip(mk, saved, keep = false) {
-    if (document.getElementById("adam-resume-chip")) return;
-    const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
-    const chip = document.createElement("div");
-    chip.id = "adam-resume-chip";
-    if (keep) chip.dataset.keep = "1";
-    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
-    if (saved.artworkUrl) {
-      const art = document.createElement("img");
-      art.src = saved.artworkUrl;
-      art.style.cssText = "width:44px;height:44px;border-radius:6px;flex-shrink:0;object-fit:cover;";
-      chip.appendChild(art);
-    }
-    const txt = document.createElement("div");
-    txt.style.cssText = "flex:1;min-width:0;";
-    const pos = `${Math.floor(saved.positionSec / 60)}:${String(saved.positionSec % 60).padStart(2, "0")}`;
-    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
-    const label = queueLen > 1 ? `Resume from ${pos} \xB7 ${queueLen} tracks` : `Resume from ${pos}`;
-    txt.innerHTML = `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
-    chip.appendChild(txt);
-    const playBtn = document.createElement("button");
-    playBtn.innerHTML = _svgPlaySm;
-    const _playBg = "rgb(var(--adam-ink,255 255 255) / 0.16)", _playBgHover = "rgb(var(--adam-ink,255 255 255) / 0.26)";
-    playBtn.style.cssText = `width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
-    playBtn.onmouseenter = () => {
-      playBtn.style.background = _playBgHover;
-    };
-    playBtn.onmouseleave = () => {
-      playBtn.style.background = _playBg;
-    };
-    playBtn.setAttribute("aria-label", "Resume playback");
-    const dismiss = document.createElement("button");
-    dismiss.innerHTML = _svgClose;
-    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;";
-    dismiss.setAttribute("aria-label", "Dismiss");
-    const onPlayback = () => {
-      if (mk.isPlaying) close();
-    };
-    const close = () => {
-      chip.style.opacity = "0";
-      chip.style.transform = "translateY(20px)";
-      setTimeout(() => chip.remove(), 300);
-      try {
-        mk.removeEventListener("playbackStateDidChange", onPlayback);
-      } catch (_) {
-      }
-      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
-      });
-    };
-    if (keep) {
-      try {
-        mk.addEventListener("playbackStateDidChange", onPlayback);
-      } catch (_) {
-      }
-    }
-    dismiss.onclick = close;
-    playBtn.onclick = () => {
-      close();
-      _resumePlay(mk, saved);
-    };
-    chip.append(playBtn, dismiss);
-    document.body.appendChild(chip);
-    requestAnimationFrame(() => {
-      chip.style.opacity = "1";
-      chip.style.transform = "translateY(0)";
-    });
-    if (!keep) setTimeout(() => {
-      if (document.getElementById("adam-resume-chip")) close();
-    }, 2e4);
-  }
-  function _resumeSeekWhenReady(mk, saved) {
-    if (!saved.positionSec) return;
-    let tries = 0;
-    const iv = setInterval(() => {
-      tries++;
-      const ready = _currentAssetId === saved.adamId && _durationSec > 0;
-      const sb = _activeSb;
-      const buffered = !!sb && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) > saved.positionSec + 2;
-      if (ready && (buffered || _streamComplete || tries > 120)) {
-        clearInterval(iv);
-        try {
-          mk.seekToTime(Math.min(saved.positionSec, _durationSec - 1));
-        } catch (_) {
-        }
-      } else if (tries > 160) {
-        clearInterval(iv);
-      }
-    }, 250);
-  }
-  async function _resumePlay(mk, saved) {
-    try {
-      const containers = Array.isArray(saved.containers) ? saved.containers : [];
-      const flatIds = containers.flatMap((c) => (c.items || []).slice());
-      if (containers.length) {
-        _sessionContainers = containers.map((c) => ({ items: (c.items || []).slice() }));
-        _sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, _sessionContainers.length - 1));
-        _sessionItemIdx = saved.itemIdx ?? 0;
-      }
-      if (typeof saved.shuffle === "boolean") {
-        try {
-          mk.shuffleMode = saved.shuffle ? 1 : 0;
-        } catch (_) {
-        }
-      }
-      if (Number.isFinite(saved.repeat)) {
-        try {
-          mk.repeatMode = saved.repeat;
-        } catch (_) {
-        }
-      }
-      const targetIdx = flatIds.indexOf(saved.adamId);
-      if (flatIds.length && targetIdx >= 0) {
-        await mk.setQueue({ songs: flatIds });
-        await mk.changeToMediaAtIndex(targetIdx);
-      } else {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-      }
-      _resumeSeekWhenReady(mk, saved);
-    } catch (e) {
-      console.warn("[Adam Resume] restore failed, falling back to single track:", e?.message);
-      try {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-        _resumeSeekWhenReady(mk, saved);
-      } catch (_) {
-      }
-    }
-  }
-  async function _resumeSetup(mk) {
-    try {
-      const raw = await window.adamBridge?.storeRead("resumeEnabled");
-      if (raw === "false" || raw === false) _resumeEnabled = false;
-    } catch (_) {
-    }
-    if (!_resumeFlushTimer) _resumeFlushTimer = setInterval(_resumeFlush, 15e3);
-    if (!window._adamSessionKeepalive) window._adamSessionKeepalive = setInterval(_touchSession, _SESSION_KEEPALIVE_MS);
-    window.addEventListener("pagehide", _resumeFlush);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) _resumeFlush();
-    });
-    window.adamBridge?.onFlushAndQuit?.(() => {
-      _resumeMark();
-      _resumeFlush();
-    });
-    const audio = getMKAudio();
-    if (audio) {
-      audio.addEventListener("timeupdate", _resumeMark);
-      audio.addEventListener("pause", () => {
-        _resumeMark();
-        _resumeFlush();
-      });
-    }
-    if (!_resumeEnabled) return;
-    let saved = null;
-    try {
-      const raw = await window.adamBridge?.storeRead(_RESUME_KEY);
-      if (raw) saved = JSON.parse(raw);
-    } catch (_) {
-    }
-    if (!saved?.adamId) return;
-    if (Date.now() - (saved.savedAt || 0) > _RESUME_MAX_AGE_MS) {
-      _resumeClear();
-      return;
-    }
-    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
-    const midTrack = saved.positionSec >= 5 && !(saved.durationSec && saved.positionSec > saved.durationSec - 5);
-    if (queueLen <= 1 && !midTrack) {
-      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
-      });
-      return;
-    }
-    let keep = false;
-    try {
-      const t2 = Number(await window.adamBridge?.storeRead("adam_mem_reload"));
-      keep = t2 > 0 && Date.now() - t2 < 12 * 3600 * 1e3;
-    } catch (_) {
-    }
-    _resumeShowChip(mk, saved, keep);
-  }
-  var _discordEnabled = false;
-  function _isPausedNow() {
-    if (_vlcMode) return _vlcPaused;
-    if (_activeMvControls) return _activeMvControls.paused;
-    return getMKAudio()?.paused ?? false;
-  }
-  function _deepLinkSetup(mk) {
-    window.adamBridge?.onOpenUrl?.((intent) => {
-      _deepLinkOpen(mk, intent).catch(() => {
-      });
-    });
-  }
-  function _discordUpdateNow() {
-    if (!_discordEnabled || !window.adamBridge?.discordUpdate) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item || !_currentAssetId) return;
-    const a = item.attributes ?? {};
-    const posSec = _resumeCurrentPositionSec();
-    const durSec = _durationSec || (a.durationInMillis || 0) / 1e3;
-    const playing = !_isPausedNow();
-    const startedAtMs = Date.now() - Math.round(posSec * 1e3);
-    const sf = _mkInstance?.storefrontId ?? "us";
-    const isVideo = isVideoType(item.type);
-    const itemType = isVideo ? "music-video" : "song";
-    const slug = (a.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
-    const appleUrl = `https://music.apple.com/${sf}/${itemType}/${slug}/${_currentAssetId}`;
-    window.adamBridge.discordUpdate({
-      name: a.name || "",
-      artist: a.artistName || "",
-      album: a.albumName || "",
-      artworkUrl: _histArtUrl(a.artwork, 512),
-      playing,
-      startedAtMs: playing ? startedAtMs : 0,
-      endsAtMs: playing && durSec ? startedAtMs + Math.round(durSec * 1e3) : 0,
-      appleUrl,
-      isVideo
-    });
-  }
-  async function _discordSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("discordEnabled");
-      _discordEnabled = raw === "true" || raw === true;
-    } catch (_) {
-    }
-    const audio = getMKAudio();
-    if (audio) {
-      audio.addEventListener("play", _discordUpdateNow);
-      audio.addEventListener("pause", _discordUpdateNow);
-    }
-    setInterval(() => {
-      if (_discordEnabled) _discordUpdateNow();
-    }, 1e4);
-    if (_discordEnabled) _discordUpdateNow();
-  }
-  var _lastfmConnected = false;
-  var _lbConnected = false;
-  var _scrobbleTimer = null;
-  async function _lastfmRefreshStatus() {
-    try {
-      const s = await window.adamBridge?.lastfmStatus();
-      _lastfmConnected = !!s?.connected;
-      return s;
-    } catch (_) {
-      return null;
-    }
-  }
-  async function _lbRefreshStatus() {
-    try {
-      const s = await window.adamBridge?.lbStatus();
-      _lbConnected = !!s?.connected;
-      return s;
-    } catch (_) {
-      return null;
-    }
-  }
-  function _scrobbleOnTrackChange() {
-    if (_scrobbleTimer) {
-      clearTimeout(_scrobbleTimer);
-      _scrobbleTimer = null;
-    }
-    if (!_lastfmConnected && !_lbConnected) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item) return;
-    const a = item.attributes ?? {};
-    const artist = a.artistName || "";
-    const track = a.name || "";
-    if (!artist || !track) return;
-    const durSec = _durationSec || (a.durationInMillis || 0) / 1e3;
-    const meta = {
-      artist,
-      track,
-      album: a.albumName || "",
-      albumArtist: a.albumArtistName || a.artistName || "",
-      duration: durSec || void 0
-    };
-    if (_lastfmConnected) window.adamBridge?.lastfmNowPlaying?.(meta);
-    if (_lbConnected) window.adamBridge?.lbNowPlaying?.(meta);
-    if (durSec && durSec < 30) return;
-    const thresholdSec = durSec ? Math.min(240, durSec / 2) : 60;
-    const startedAt = Date.now();
-    const myTimer = setTimeout(() => {
-      if (_scrobbleTimer !== myTimer) return;
-      _scrobbleTimer = null;
-      const scrob = { ...meta, timestamp: Math.floor(startedAt / 1e3) };
-      if (_lastfmConnected) window.adamBridge?.lastfmScrobble?.(scrob);
-      if (_lbConnected) window.adamBridge?.lbScrobble?.(scrob);
-    }, thresholdSec * 1e3);
-    _scrobbleTimer = myTimer;
-  }
-  async function _scrobbleSetup() {
-    await Promise.all([_lastfmRefreshStatus(), _lbRefreshStatus()]);
-  }
-  var _soundCheckEnabled = false;
-  var _scFactor = 1;
-  var _scVlcReapply = null;
-  var SC_TARGET_LKFS = -16;
-  var _audioCtx = null;
-  var _audioSrc = null;
-  var _audioGain = null;
-  var _audioAnalyser = null;
-  var _audioGraphFailed = false;
-  var _eqNodes = [];
-  var _eqState = { bands: [], preamp: 0 };
-  var _eqMv = /* @__PURE__ */ new Set();
-  function _eqChain(ctx, from) {
-    const nodes = [];
-    let tail = from;
-    const pre = ctx.createGain();
-    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
-    tail.connect(pre);
-    tail = pre;
-    nodes.push(pre);
-    for (const b of _eqState.bands) {
-      const f = ctx.createBiquadFilter();
-      f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
-      f.frequency.value = b.freq;
-      f.gain.value = b.gain;
-      f.Q.value = b.q;
-      tail.connect(f);
-      tail = f;
-      nodes.push(f);
-    }
-    return { nodes, tail };
-  }
-  function _eqAttachMv(el3) {
-    if (!_eqState.bands.length || !el3) return;
-    try {
-      const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const src = ctx.createMediaElementSource(el3);
-      const ent = { el: el3, src, ctx, nodes: [] };
-      const { nodes, tail } = _eqChain(ctx, src);
-      tail.connect(ctx.destination);
-      ent.nodes = nodes;
-      _eqMv.add(ent);
-      if (ctx.state === "suspended") ctx.resume().catch(() => {
-      });
-    } catch (e) {
-      console.warn("[Adam EQ] music video audio not routed:", e?.message);
-    }
-  }
-  async function _eqSync() {
-    let s = null;
-    try {
-      const r = await fetch(`${ENGINE}/api/v1/eq`);
-      if (r.ok) s = await r.json();
-    } catch (_) {
-      return;
-    }
-    _eqState = {
-      bands: (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0),
-      preamp: s?.preamp || 0
-    };
-    for (const ent of [..._eqMv]) {
-      try {
-        ent.src.disconnect();
-      } catch (_) {
-      }
-      for (const n of ent.nodes) {
-        try {
-          n.disconnect();
-        } catch (_) {
-        }
-      }
-      if (!ent.el.isConnected) {
-        _eqMv.delete(ent);
-        continue;
-      }
-      const { nodes, tail } = _eqChain(ent.ctx, ent.src);
-      tail.connect(ent.ctx.destination);
-      ent.nodes = nodes;
-    }
-    if (!_eqState.bands.length && !_audioGain) return;
-    if (!_ensureAudioGraph()) return;
-    try {
-      _audioAnalyser.disconnect();
-      for (const n of _eqNodes) {
-        try {
-          n.disconnect();
-        } catch (_) {
-        }
-      }
-      _eqNodes = [];
-      let tail = _audioAnalyser;
-      if (_eqState.bands.length) {
-        const c = _eqChain(_audioCtx, _audioAnalyser);
-        _eqNodes = c.nodes;
-        tail = c.tail;
-      }
-      tail.connect(_audioGain);
-    } catch (e) {
-      console.warn("[Adam EQ] could not apply:", e?.message);
-    }
-  }
-  window._adamEqSync = _eqSync;
-  window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
-  window._adamEqQuick = {
-    async refresh() {
-      try {
-        const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
-        const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
-        const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
-        window._adamEqQuickState = { available: !!anyEq, on };
-        window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
-      } catch (_) {
-      }
-    },
-    async toggle() {
-      const on = window._adamEqQuickState?.on;
-      try {
-        await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
-      } catch (_) {
-      }
-      this.refresh();
-    }
+
+  // src/playback/power.js
+  var LASTFM_API_KEY = "de5f164dcf024dc00e0aab05ba464d17";
+  var LASTFM_API_SECRET = "c03db782a5d29db42da06edcbf76d89a";
+  var _TIMINGS = {
+    full: { poll: 250, debounce: 150, losslessWait: 1500, sseWait: 4e3, qualityRace: 200, mkCheck: 50 },
+    reduced: { poll: 250, debounce: 150, losslessWait: 2e3, sseWait: 5e3, qualityRace: 250, mkCheck: 50 },
+    minimal: { poll: 300, debounce: 150, losslessWait: 2500, sseWait: 6e3, qualityRace: 300, mkCheck: 50 }
   };
-  registerEqEvents();
-  function _ensureAudioGraph() {
-    if (_audioGraphFailed) return false;
-    if (_audioGain) return true;
-    try {
-      const audio = getMKAudio();
-      if (!audio) return false;
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      _audioCtx = new Ctx();
-      _audioSrc = _audioCtx.createMediaElementSource(audio);
-      _audioAnalyser = _audioCtx.createAnalyser();
-      _audioAnalyser.fftSize = 1024;
-      _audioGain = _audioCtx.createGain();
-      _audioSrc.connect(_audioAnalyser);
-      _audioAnalyser.connect(_audioGain);
-      _audioGain.connect(_audioCtx.destination);
-      return true;
-    } catch (e) {
-      console.warn("[Adam Audio] WebAudio graph unavailable:", e?.message);
-      _audioGraphFailed = true;
-      _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
-      return false;
-    }
+  var BUF_POLL_MS = 250;
+  var _powerMode = "full";
+  var _isCharging = null;
+  var _sysPowerFloor = null;
+  function T() {
+    return _TIMINGS[_powerMode];
   }
-  async function _scFetchLoudness() {
-    if (!_sessionId) return NaN;
-    try {
-      const LIMIT = 262144;
-      const ctrl = new AbortController();
-      const resp = await fetch(
-        `${ENGINE}/api/v1/playback/${_sessionId}/audio?raw=1`,
-        { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: ctrl.signal }
-      );
-      if (!resp.ok) return NaN;
-      const reader = resp.body.getReader();
-      const parts = [];
-      let got = 0;
-      try {
-        while (got < LIMIT) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          parts.push(value);
-          got += value.length;
-        }
-      } finally {
-        ctrl.abort();
-        reader.cancel().catch(() => {
-        });
-      }
-      const head = new Uint8Array(Math.min(got, LIMIT));
-      let at = 0;
-      for (const part of parts) {
-        if (at >= head.length) break;
-        const take = part.subarray(0, head.length - at);
-        head.set(take, at);
-        at += take.length;
-      }
-      const dv = new DataView(head.buffer);
-      const box = _scFindPath(dv, 0, dv.byteLength, ["moov", "udta", "ludt"]) || _scFindPath(dv, 0, dv.byteLength, ["moov", "trak", "udta", "ludt"]);
-      if (!box) return NaN;
-      const leaf = _scFindBox(dv, box.start, box.end, "tlou") || _scFindBox(dv, box.start, box.end, "alou");
-      if (!leaf) return NaN;
-      return _scParseLoudnessBase(dv, leaf.start, leaf.end);
-    } catch (_) {
-      return NaN;
-    }
-  }
-  async function _scApplyForTrack() {
-    _scFactor = 1;
-    if (_audioGain) _audioGain.gain.value = 1;
-    if (!_soundCheckEnabled || !_sessionId) return;
-    const lkfs = await _scFetchLoudness();
-    if (!Number.isFinite(lkfs)) {
-      console.log("[Adam SoundCheck] no ludt loudness in stream");
-      return;
-    }
-    const factor = Math.max(0, Math.min(1, Math.pow(10, (SC_TARGET_LKFS - lkfs) / 20)));
-    _scFactor = factor;
-    console.log(`[Adam SoundCheck] loudness=${lkfs.toFixed(2)} LKFS \u2192 factor=${factor.toFixed(3)} (${(20 * Math.log10(factor || 1)).toFixed(2)} dB)`);
-    if (factor >= 0.999) return;
-    if (_vlcMode) {
-      _scVlcReapply?.();
-    } else if (_ensureAudioGraph()) {
-      try {
-        if (_audioCtx.state === "suspended") await _audioCtx.resume();
-      } catch (_) {
-      }
-      _audioGain.gain.value = factor;
-    }
-  }
-  function _scSetEnabled(on) {
-    _soundCheckEnabled = on;
-    if (on) {
-      _scApplyForTrack();
-      return;
-    }
-    _scFactor = 1;
-    if (_audioGain) _audioGain.gain.value = 1;
-    _scVlcReapply?.();
-  }
-  async function _scSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("soundCheckEnabled");
-      _soundCheckEnabled = raw === "true" || raw === true;
-    } catch (_) {
-    }
-  }
-  var _crossfadeMode = "off";
-  var _crossfadeManual = 6;
-  var XF_AUTO_SEC = 6;
-  var XF_ADAPT_MAX = 10;
-  var XF_ADAPT_MIN = 2;
-  var _crossfadeSec = 0;
-  var _xfBaseVol = null;
-  var _xfRamping = false;
-  var _xfTimer = null;
-  var _xfSkipNextFadeIn = false;
-  var _xfPreserveGapless = true;
-  var _xfStationEnabled = true;
-  var _xfRmsHist = [];
-  var _xfRmsBuf = null;
-  var _xfPlannedSec = null;
-  var _xfPlanSession = null;
-  var _xfDecodeCtx = null;
-  function _xfRecompute() {
-    _crossfadeSec = _crossfadeMode === "auto" ? XF_AUTO_SEC : _crossfadeMode === "adaptive" ? XF_ADAPT_MAX : _crossfadeMode === "manual" ? _crossfadeManual : 0;
-    if (_crossfadeSec <= 0) {
-      _xfCancel();
+  function _setPowerMode(mode) {
+    if (_sysPowerFloor === "full" && mode !== "full") return;
+    if (_sysPowerFloor === "reduced" && mode === "minimal") mode = "reduced";
+    if (mode === _powerMode) return;
+    if (_isCharging === true && mode !== "full") return;
+    _powerMode = mode;
+    console.log(`[Adam Power] mode=${mode} (floor=${_sysPowerFloor ?? "none"})`);
+    if (shared._vlcMode && shared._vlcPollTimer) {
       const a = getMKAudio();
-      if (a && _xfBaseVol != null) {
-        try {
-          a.volume = _xfBaseVol;
-        } catch (_) {
-        }
-      }
+      if (a) startVLCPoll(a);
     }
   }
-  function _xfCancel() {
-    if (_xfTimer) {
-      clearInterval(_xfTimer);
-      _xfTimer = null;
+  var _lastBatLevel = null;
+  function _recomputePowerMode() {
+    if (_isCharging === true) _setPowerMode("full");
+    else if (_isCharging === false && _lastBatLevel !== null)
+      _setPowerMode(_lastBatLevel > 0.25 ? "reduced" : "minimal");
+  }
+  var _lastLoggedFloor;
+  function _applySysPowerProfile(profile) {
+    if (!profile) {
+      _sysPowerFloor = null;
+    } else if (profile === "performance" || profile === "balanced") {
+      _sysPowerFloor = "full";
+    } else if (profile === "cool" || profile === "quiet") {
+      _sysPowerFloor = "reduced";
+    } else {
+      _sysPowerFloor = null;
     }
-    _xfRamping = false;
-  }
-  function _xfTrackUserVolume(audio) {
-    if (!_xfRamping) _xfBaseVol = audio.volume;
-  }
-  function _xfFadeInSec() {
-    return _crossfadeMode === "manual" ? _crossfadeManual : XF_AUTO_SEC;
-  }
-  function _xfSampleRms() {
-    if (!_ensureAudioGraph() || !_audioAnalyser) return null;
-    try {
-      if (_audioCtx.state === "suspended") _audioCtx.resume();
-    } catch (_) {
+    if (_sysPowerFloor !== _lastLoggedFloor) {
+      _lastLoggedFloor = _sysPowerFloor;
+      console.log(`[Adam Power] sys profile=${profile} \u2192 floor=${_sysPowerFloor ?? "none"}`);
     }
-    const n = _audioAnalyser.fftSize;
-    if (!_xfRmsBuf || _xfRmsBuf.length !== n) _xfRmsBuf = new Float32Array(n);
-    _audioAnalyser.getFloatTimeDomainData(_xfRmsBuf);
-    let s = 0;
-    for (let i = 0; i < n; i++) s += _xfRmsBuf[i] * _xfRmsBuf[i];
-    return Math.sqrt(s / n);
+    _recomputePowerMode();
   }
-  function _xfAnalyzeEnding(audioBuf) {
-    const sr = audioBuf.sampleRate;
-    const ch = audioBuf.getChannelData(0);
-    const tail = Math.min(12, audioBuf.duration);
-    const start = Math.max(0, ch.length - Math.floor(tail * sr));
-    const win = Math.max(1, Math.floor(sr * 0.5));
-    let peak = 0, final = 0;
-    for (let i = start; i < ch.length; i += win) {
-      let s = 0, n = 0;
-      for (let j = i; j < Math.min(i + win, ch.length); j++) {
-        s += ch[j] * ch[j];
-        n++;
-      }
-      const rms = Math.sqrt(s / Math.max(1, n));
-      final = rms;
-      if (rms > peak) peak = rms;
-    }
-    if (peak < 1e-4) return XF_ADAPT_MIN;
-    const ratio = final / peak;
-    if (ratio >= 0.7) return XF_ADAPT_MAX;
-    if (ratio <= 0.3) return XF_ADAPT_MIN;
-    return XF_ADAPT_MIN + (XF_ADAPT_MAX - XF_ADAPT_MIN) * ((ratio - 0.3) / 0.4);
-  }
-  async function _xfPlanAdaptive() {
-    if (_crossfadeMode !== "adaptive") return;
-    const cache = _chunkCache;
-    if (!cache || !cache.chunks || !cache.chunks.length) return;
-    if (_xfPlanSession === cache.sessionId && _xfPlannedSec != null) return;
-    try {
-      let total = 0;
-      for (const c of cache.chunks) total += c.byteLength;
-      const bytes = new Uint8Array(total);
-      let o = 0;
-      for (const c of cache.chunks) {
-        bytes.set(c, o);
-        o += c.byteLength;
-      }
-      if (!_xfDecodeCtx) _xfDecodeCtx = new (window.AudioContext || window.webkitAudioContext)();
-      const audioBuf = await _xfDecodeCtx.decodeAudioData(bytes.buffer);
-      _xfPlannedSec = _xfAnalyzeEnding(audioBuf);
-      _xfPlanSession = cache.sessionId;
-      console.log(`[Adam Crossfade] adaptive plan: ${_xfPlannedSec.toFixed(1)}s fade (session ${cache.sessionId})`);
-    } catch (e) {
-      console.log("[Adam Crossfade] adaptive offline analysis unavailable, using live sampling:", e?.message);
-    }
-  }
-  function _xfAdaptiveDuration() {
-    const rms = _xfSampleRms();
-    if (rms == null) return XF_AUTO_SEC;
-    const now = performance.now();
-    _xfRmsHist.push({ t: now, rms });
-    while (_xfRmsHist.length && now - _xfRmsHist[0].t > 3e3) _xfRmsHist.shift();
-    if (rms < 0.015) return XF_ADAPT_MIN;
-    const past = _xfRmsHist[0]?.rms ?? rms;
-    const ratio = past > 0 ? rms / past : 1;
-    if (ratio >= 0.7) return XF_ADAPT_MAX;
-    const f = Math.max(0, Math.min(1, (ratio - 0.3) / 0.4));
-    return XF_ADAPT_MIN + (XF_ADAPT_MAX - XF_ADAPT_MIN) * f;
-  }
-  function _xfDecision() {
-    if (_crossfadeSec <= 0) return "skip";
-    const mk = _mkInstance;
-    if (!mk) return "skip";
-    if ((mk.repeatMode ?? 0) === 1) return "skip";
-    const items = mk.queue?.items;
-    const pos = mk.queue?.position ?? -1;
-    if (!items || pos < 0) return "skip";
-    if (pos + 1 >= items.length) {
-      return _xfStationEnabled && (mk.autoplayEnabled ?? true) ? "wait" : "skip";
-    }
-    const nextItem = items[pos + 1];
-    const nextType = nextItem?.type ?? nextItem?.attributes?.playParams?.kind;
-    if (nextType && String(nextType).includes("video")) return "skip";
-    if (_xfPreserveGapless && _xfAreSequential(mk.nowPlayingItem?.attributes, nextItem?.attributes)) {
-      return "skip-gapless";
-    }
-    return "fade";
-  }
-  var XF_STEPS = 20;
-  var XF_MIN_STEP_MS = 200;
-  var XF_MAX_STEP_MS = 500;
-  function _xfRamp(audio, to, durSec, onDone) {
-    _xfCancel();
-    const from = audio.volume;
-    const rawMs = durSec * 1e3 / XF_STEPS;
-    const stepMs = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
-    const steps = Math.max(1, Math.round(durSec * 1e3 / stepMs));
-    let i = 0;
-    _xfRamping = true;
-    _xfTimer = setInterval(() => {
-      i++;
-      try {
-        audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
-      } catch (_) {
-      }
-      if (i >= steps) {
-        _xfCancel();
-        onDone?.();
-      }
-    }, stepMs);
-  }
-  function _xfFadeIn(audio) {
-    if (_crossfadeSec <= 0 || !audio) return;
-    _xfRmsHist = [];
-    _xfPlannedSec = null;
-    _xfPlanSession = null;
-    if (_xfSkipNextFadeIn) {
-      _xfSkipNextFadeIn = false;
-      return;
-    }
-    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
-    _xfRamping = true;
-    try {
-      audio.volume = 0;
-    } catch (_) {
-    }
-    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
-  }
-  function _xfFadeOut(audio, remainingSec, forceDur) {
-    if (_crossfadeSec <= 0 || !audio) return;
-    const len = forceDur != null ? forceDur : _crossfadeSec;
-    _xfRamp(audio, 0, Math.max(0.2, Math.min(len, remainingSec)));
-  }
-  function _xfSetMode(mode) {
-    _crossfadeMode = mode;
-    window.adamBridge?.setTweak("crossfade-mode", mode);
-    _xfRecompute();
-  }
-  function _xfSetManualSec(sec) {
-    _crossfadeManual = Math.max(0, Math.min(12, sec));
-    window.adamBridge?.setTweak("crossfade-sec", _crossfadeManual);
-    if (_crossfadeMode === "manual") _xfRecompute();
-  }
-  async function _xfSetup() {
-    try {
-      const prefs = await window.adamBridge?.getPrefs();
-      const v = Number(prefs?.["crossfade-sec"]);
-      if (Number.isFinite(v) && v >= 0) _crossfadeManual = Math.min(12, v);
-      const m = prefs?.["crossfade-mode"];
-      _crossfadeMode = m === "off" || m === "auto" || m === "adaptive" || m === "manual" ? m : _crossfadeManual > 0 ? "manual" : "off";
-      _xfRecompute();
-      if (prefs?.["xf-preserve-gapless"] === false) _xfPreserveGapless = false;
-      if (prefs?.["xf-station"] === false) _xfStationEnabled = false;
-    } catch (_) {
-    }
-  }
-  var _adamToastTimer = null;
-  function _adamToast(text) {
-    let el3 = document.getElementById("adam-toast");
-    if (!el3) {
-      el3 = document.createElement("div");
-      el3.id = "adam-toast";
-      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
-      document.body.appendChild(el3);
-    }
-    el3.textContent = text;
-    requestAnimationFrame(() => {
-      el3.style.opacity = "1";
-      el3.style.transform = "translateX(-50%) translateY(0)";
+  function initPower() {
+    navigator.getBattery?.().then((bat) => {
+      const upd = () => {
+        _isCharging = bat.charging;
+        _lastBatLevel = bat.level;
+        _recomputePowerMode();
+      };
+      bat.addEventListener("chargingchange", upd);
+      bat.addEventListener("levelchange", upd);
+      upd();
+    }).catch(() => {
+      _isCharging = true;
     });
-    clearTimeout(_adamToastTimer);
-    _adamToastTimer = setTimeout(() => {
-      el3.style.opacity = "0";
-      el3.style.transform = "translateX(-50%) translateY(10px)";
-    }, 1600);
-  }
-  var _lovedState = {};
-  var _reemitMpris = null;
-  var _pushMiniStateRef = null;
-  async function _toggleLove() {
-    const mk = _mkInstance, id = _currentAssetId;
-    if (!mk || !id) return;
-    try {
-      let loved = _lovedState[id];
-      if (loved === void 0) {
-        try {
-          const r = await mk.api.music(`/v1/me/ratings/songs/${id}`);
-          loved = r?.data?.data?.[0]?.attributes?.value === 1;
-        } catch (_) {
-          loved = false;
-        }
-      }
-      if (loved) {
-        await mk.api.music(`/v1/me/ratings/songs/${id}`, {}, { fetchOptions: { method: "DELETE" } });
-        _lovedState[id] = false;
-        _adamToast("Removed from Favourites");
-      } else {
-        await mk.api.music(
-          `/v1/me/ratings/songs/${id}`,
-          {},
-          { fetchOptions: { method: "PUT", body: JSON.stringify({ type: "rating", attributes: { value: 1 } }) } }
-        );
-        _lovedState[id] = true;
-        _adamToast("\u2665  Loved");
-      }
-      _reemitMpris?.();
-    } catch (e) {
-      console.warn("[Adam Love] toggle failed:", e?.message);
-      _adamToast("Could not update Favourite");
-    }
-  }
-  var _hotkeysEnabled = true;
-  var _HOTKEY_ACTIONS = [
-    { id: "playPause", label: "Play / Pause", def: " " },
-    { id: "seekForward", label: "Seek forward 10s", def: "ArrowRight" },
-    { id: "seekBack", label: "Seek back 10s", def: "ArrowLeft" },
-    { id: "volUp", label: "Volume up", def: "ArrowUp" },
-    { id: "volDown", label: "Volume down", def: "ArrowDown" },
-    { id: "love", label: "Love / Favourite", def: "l" }
-  ];
-  var _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map((a) => [a.id, a.def]));
-  function _hotkeyActionFor(key) {
-    const norm = _hotkeyNormalize(key);
-    for (const [id, k] of Object.entries(_hotkeyBindings)) {
-      if (_hotkeyNormalize(k) === norm) return id;
-    }
-    return null;
-  }
-  function _hotkeyAdjustVolume(delta) {
-    const a = getMKAudio();
-    if (!a) return;
-    const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
-    try {
-      a.volume = v;
-    } catch (_) {
-    }
-    _adamToast(`Volume ${Math.round(v * 100)}%`);
-  }
-  function _hotkeyRun(action) {
-    const mk = _mkInstance;
-    if (!mk) return;
-    const pos = _resumeCurrentPositionSec();
-    switch (action) {
-      case "playPause":
-        _isPausedNow() ? mk.play?.() : mk.pause?.();
-        break;
-      case "seekForward":
-        try {
-          mk.seekToTime(pos + 10);
-        } catch (_) {
-        }
-        break;
-      case "seekBack":
-        try {
-          mk.seekToTime(Math.max(0, pos - 10));
-        } catch (_) {
-        }
-        break;
-      case "volUp":
-        _hotkeyAdjustVolume(0.05);
-        break;
-      case "volDown":
-        _hotkeyAdjustVolume(-0.05);
-        break;
-      case "love":
-        _toggleLove();
-        break;
-    }
-  }
-  var _hotkeyCapture = null;
-  function _installMediaHotkeys() {
-    document.addEventListener("keydown", (e) => {
-      if (_hotkeyCapture) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const cb = _hotkeyCapture;
-        _hotkeyCapture = null;
-        cb(e.key === "Escape" ? null : e.key);
-        return;
-      }
-      if (!_hotkeysEnabled) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (_hotkeyTypingTarget(e.target)) return;
-      const action = _hotkeyActionFor(e.key);
-      if (!action) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      _hotkeyRun(action);
-    }, true);
-  }
-  async function _hotkeySaveBindings() {
-    try {
-      await window.adamBridge?.storeWrite("hotkeyBindings", JSON.stringify(_hotkeyBindings));
-    } catch (_) {
-    }
-  }
-  async function _hotkeysSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("hotkeysEnabled");
-      if (raw === "false" || raw === false) _hotkeysEnabled = false;
-      const b = await window.adamBridge?.storeRead("hotkeyBindings");
-      if (b) {
-        const parsed = JSON.parse(b);
-        for (const a of _HOTKEY_ACTIONS) if (parsed[a.id]) _hotkeyBindings[a.id] = parsed[a.id];
-      }
-    } catch (_) {
-    }
-    _installMediaHotkeys();
-  }
-  function _broadcastNowPlaying() {
-    try {
-      _discordUpdateNow();
-    } catch (_) {
-    }
-    try {
-      _scrobbleOnTrackChange();
-    } catch (_) {
-    }
-    try {
-      _resumeMark();
-      _resumeFlush();
-    } catch (_) {
-    }
-    try {
-      _scApplyForTrack();
-    } catch (_) {
-    }
-    try {
-      _pushMiniStateRef?.();
-    } catch (_) {
-    }
-  }
-  function _histRender() {
-    const section = document.getElementById("adam-history-section");
-    if (!section) return;
-    if (_queueHistory.length === 0) {
-      section.textContent = t("queueEmpty");
-      return;
-    }
-    section.innerHTML = `
-        <div class="adam-hs-list">
-        ${_queueHistory.slice(0, 30).map((h) => `
-            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
-                ${h.artworkUrl ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">` : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
-                <div class="adam-hs-meta">
-                    <div class="adam-hs-name">${_histEscape(h.name)}</div>
-                    <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
-                </div>
-                ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ""}
-            </button>`).join("")}
-        </div>`;
-  }
-  var _histEnabled = true;
-  function _histInject() {
-    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute("aria-controls");
-    const panel = panelId ? document.getElementById(panelId) : null;
-    const existing = document.getElementById("adam-history-section");
-    if (existing && (existing.parentElement !== panel || !_histEnabled)) existing.remove();
-    if (!panel) return;
-    if (!_histEnabled) {
-      panel.querySelector(".adam-queue-tabs")?.remove();
-      delete panel.dataset.adamQueueView;
-      return;
-    }
-    if (panel.querySelector("#adam-history-section")) return;
-    const div = document.createElement("div");
-    div.id = "adam-history-section";
-    div.hidden = true;
-    div.addEventListener("click", (e) => {
-      const item = e.target.closest(".adam-hs-item");
-      if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
-    });
-    const tabs = document.createElement("div");
-    tabs.className = "adam-queue-tabs";
-    tabs.setAttribute("role", "tablist");
-    tabs.setAttribute("aria-label", t("queueNext"));
-    const header = panel.querySelector(".side-panel-header-wrapper");
-    div.setAttribute("role", "tabpanel");
-    for (const [view, label] of [["queue", t("queueNext")], ["history", t("queueHistory")]]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.dataset.view = view;
-      button.id = `adam-queue-tab-${view}`;
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-selected", String(view === "queue"));
-      if (view === "history") {
-        button.setAttribute("aria-controls", div.id);
-        div.setAttribute("aria-labelledby", button.id);
-      }
-      button.tabIndex = view === "queue" ? 0 : -1;
-      button.addEventListener("click", () => {
-        panel.dataset.adamQueueView = view;
-        div.hidden = view !== "history";
-        for (const tab of tabs.children) {
-          tab.setAttribute("aria-selected", String(tab === button));
-          tab.tabIndex = tab === button ? 0 : -1;
-        }
+    ;
+    (function _pollSysPowerProfile() {
+      const fetch2 = () => window.adamBridge?.getPowerProfile().then(_applySysPowerProfile).catch(() => {
       });
-      tabs.appendChild(button);
-    }
-    tabs.addEventListener("keydown", (event) => {
-      const buttons = [...tabs.children];
-      const index = buttons.indexOf(event.target);
-      const rtl = getComputedStyle(tabs).direction === "rtl";
-      const step = event.key === "ArrowRight" ? rtl ? -1 : 1 : event.key === "ArrowLeft" ? rtl ? 1 : -1 : 0;
-      const target = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1) : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
-      if (!target) return;
-      event.preventDefault();
-      target.click();
-      target.focus();
-    });
-    panel.dataset.adamQueueView = "queue";
-    if (header) header.after(tabs);
-    else panel.prepend(tabs);
-    panel.appendChild(div);
-    _histRender();
-  }
-  async function setupQueueHistory(mk) {
-    _histInjectStyles();
-    window._adamHistClear = _histClear;
-    window._adamHistPlay = (catalogId2) => {
-      if (!catalogId2) return;
-      mk.setQueue({ song: catalogId2 }).then(() => mk.play()).catch(() => {
+      fetch2();
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) fetch2();
       });
-    };
-    try {
-      const pref = await window.adamBridge?.storeRead("historyEnabled");
-      if (pref !== null && pref !== void 0) _histEnabled = pref !== "false" && pref !== false;
-    } catch (_) {
-    }
-    await _histLoadAsync();
-    mk.addEventListener("nowPlayingItemWillChange", () => _histPush(mk.nowPlayingItem));
-    watchDomSettled(_histInject);
+      window.addEventListener("focus", fetch2);
+    })();
   }
+
+  // src/playback/capture.js
+  function initCapture() {
+    if (window._adamDebug) (function installAudioCapture() {
+      const CAP_LIMIT = 64 * 1024 * 1024;
+      window.__adamCapture = {
+        chunks: [],
+        // {n, path, size, b64, boxes, bufBefore, bufAfter, grew, t}
+        totalBytes: 0,
+        enabled: true
+      };
+      window.__adamParseMp4 = mp4ParseBoxes;
+      window.__adamCaptureChunk = function(path, n, value, bufBefore, bufAfter, grew) {
+        if (!window.__adamCapture.enabled) return;
+        const bytes = value instanceof Uint8Array ? value : new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        const HEADER = 8192;
+        const slice = bytes.slice(0, HEADER);
+        const hex = Array.from(slice).map((b) => b.toString(16).padStart(2, "0")).join("");
+        const boxes2 = window.__adamParseMp4(bytes);
+        window.__adamCapture.chunks.push({
+          n,
+          path,
+          size: value.byteLength,
+          capturedBytes: slice.length,
+          hex,
+          // first 8 KB as hex string
+          boxes: boxes2,
+          bufBefore,
+          bufAfter,
+          grew,
+          t: Date.now()
+        });
+        window.__adamCapture.totalBytes += value.byteLength;
+        window.__adamCapture.heldBytes = (window.__adamCapture.heldBytes || 0) + hex.length;
+        const held = window.__adamCapture.chunks;
+        while (window.__adamCapture.heldBytes > CAP_LIMIT && held.length > 1) {
+          window.__adamCapture.heldBytes -= held.shift().hex.length;
+        }
+      };
+      window.__adamDrainCapture = function() {
+        const out = window.__adamCapture.chunks.slice();
+        window.__adamCapture.chunks = [];
+        window.__adamCapture.heldBytes = 0;
+        return out;
+      };
+    })();
+    (() => {
+      const _suppress = (s) => typeof s === "string" && s.includes("eventQueue overflow");
+      for (const method of ["log", "warn", "error", "info"]) {
+        const _orig = console[method];
+        console[method] = (...args) => {
+          if (!_suppress(args[0])) _orig.apply(console, args);
+        };
+      }
+    })();
+  }
+
+  // src/playback/account.js
+  var _accountSheetInstance = null;
+  var _pendingCredentials = null;
+  function _accountSheet() {
+    return _accountSheetInstance ??= createAccountSheet({
+      deviceLabel: () => fetchDeviceLabel({ engine: ENGINE }),
+      onChangeDevice: () => {
+        _accountSheetInstance?.close();
+        const select = document.getElementById("adam-identity-select");
+        select?.scrollIntoView?.({ block: "center" });
+        select?.focus?.();
+      },
+      savedEmail: () => window.adamBridge?.drmSavedEmail?.() ?? "",
+      openUrl: (url) => window.adamBridge?.openExternal?.(url),
+      signIn: async (email, password, remember) => {
+        _pendingCredentials = { email, password, remember: remember === true };
+        try {
+          const r = await fetch(`${ENGINE}/api/v1/drm/authenticate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email, password })
+          });
+          if (!r.ok) {
+            _pendingCredentials = null;
+            return { ok: false, error: (await r.text().catch(() => "")).trim() || `HTTP ${r.status}` };
+          }
+        } catch (e) {
+          _pendingCredentials = null;
+          throw e;
+        }
+        return { ok: true };
+      },
+      fetchSnapshot: async () => {
+        const r = await fetch(`${ENGINE}/api/v1/drm/status`);
+        return r.ok ? r.json() : null;
+      },
+      submitCode: async (code) => {
+        const r = await fetch(`${ENGINE}/api/v1/drm/challenge`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reply: code })
+        });
+        return r.ok;
+      },
+      onDone: () => {
+        if (_pendingCredentials) window.adamBridge?.drmSaveCredentials(_pendingCredentials).catch(() => {
+        });
+        _pendingCredentials = null;
+        shared._onAccountSignedIn?.();
+      },
+      onCancel: () => {
+        _pendingCredentials = null;
+        fetch(`${ENGINE}/api/v1/drm/authenticate/cancel`, { method: "POST" }).catch(() => {
+        });
+        shared._onAccountSignedIn?.();
+      }
+    });
+  }
+
+  // src/playback/setup.js
   async function setup() {
     if (window.__adamEngineMounted) return;
     window.__adamEngineMounted = true;
     blockAppleCDN();
-    const _inGotoWindow = () => performance.now() - _adamLastGotoMs < 1e3 || _playState === PLAY_STATE.OPENING || _playState === PLAY_STATE.STREAMING;
+    const _inGotoWindow = () => performance.now() - shared._adamLastGotoMs < 1e3 || _playState === PLAY_STATE.OPENING || _playState === PLAY_STATE.STREAMING;
     const _isSpuriousDialog = (el3) => el3?.tagName === "DIALOG" && el3?.dataset?.testid === "dialog" && el3?.classList?.contains("error");
     const _origShowModal = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.showModal = function() {
@@ -10843,13 +11123,13 @@ ${ALL_SVG} { opacity:0 !important; }
           "\n  playState   =",
           _playState,
           "\n  generation  =",
-          _generation,
+          shared._generation,
           "\n  sessionId   =",
-          _sessionId,
+          shared._sessionId,
           "\n  adamId      =",
-          _currentAssetId,
+          shared._currentAssetId,
           "\n  allowCDN    =",
-          _allowCDNTransition,
+          shared._allowCDNTransition,
           "\n  mk.state    =",
           mk2?.playbackState,
           "\n  mk.item     =",
@@ -10883,12 +11163,12 @@ ${ALL_SVG} { opacity:0 !important; }
       const snap = msg?.payload?.snapshot;
       const gen = msg?.meta?.generation ?? "?";
       const why = msg?.meta?.reason ?? "?";
-      _snapshotEventId = msg?.meta?.id ?? -1;
+      shared._snapshotEventId = msg?.meta?.id ?? -1;
       if (snap?.capabilities) {
-        _engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
+        shared._engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
         _syncQualityFlags();
       }
-      console.log(`[Adam Engine] Engine ready \u2014 drm.session=${snap?.drm?.session ?? "unknown"} lossless=${_engineCaps.lossless} gen=${gen} reason=${why} snapshotId=${_snapshotEventId}`);
+      console.log(`[Adam Engine] Engine ready \u2014 drm.session=${snap?.drm?.session ?? "unknown"} lossless=${shared._engineCaps.lossless} gen=${gen} reason=${why} snapshotId=${shared._snapshotEventId}`);
     } catch (e) {
       console.warn("[Adam Engine] Engine snapshot timeout:", e.message, "\u2014 continuing");
     }
@@ -10896,9 +11176,9 @@ ${ALL_SVG} { opacity:0 !important; }
     _eqSync();
     window._adamEqQuick?.refresh();
     window.adamBridge?.getPrefs().then((p) => {
-      if (p["streaming-quality"]) _streamingQuality = p["streaming-quality"];
-      if (p["lossless-enabled"] === false) _streamingQuality = "high-quality";
-      if (p["dl-quality"] || p["downloads-quality"]) _downloadsQuality = p["dl-quality"] || p["downloads-quality"];
+      if (p["streaming-quality"]) shared._streamingQuality = p["streaming-quality"];
+      if (p["lossless-enabled"] === false) shared._streamingQuality = "high-quality";
+      if (p["dl-quality"] || p["downloads-quality"]) shared._downloadsQuality = p["dl-quality"] || p["downloads-quality"];
       _syncQualityFlags();
       syncToEngine(ENGINE, p).catch(() => {
       });
@@ -10914,26 +11194,26 @@ ${ALL_SVG} { opacity:0 !important; }
     registerEqEvents();
     window._adamEngine?.on("drm", (msg) => {
       const eventId = msg?.meta?.id ?? Infinity;
-      if (eventId <= _snapshotEventId) {
-        console.log(`[Adam Engine] DRM event ${eventId} skipped (predates snapshot ${_snapshotEventId})`);
+      if (eventId <= shared._snapshotEventId) {
+        console.log(`[Adam Engine] DRM event ${eventId} skipped (predates snapshot ${shared._snapshotEventId})`);
         return;
       }
       const snap = msg?.payload;
-      const wasLossless = _engineCaps.lossless;
+      const wasLossless = shared._engineCaps.lossless;
       const sess = snap?.state?.session ?? "unknown";
       if (snap?.capabilities) {
-        _engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
+        shared._engineCaps = { lossless: !!(snap.capabilities.cbcs ?? snap.capabilities.alac ?? snap.capabilities.lossless), atmos: !!snap.capabilities.atmos };
         _syncQualityFlags();
       }
-      console.log(`[Adam Engine] DRM state \u2192 session=${sess} lossless=${_engineCaps.lossless}`);
-      if (!wasLossless && _engineCaps.lossless) _losslessWaitDone = false;
+      console.log(`[Adam Engine] DRM state \u2192 session=${sess} lossless=${shared._engineCaps.lossless}`);
+      if (!wasLossless && shared._engineCaps.lossless) shared._losslessWaitDone = false;
       _accountSheet().onSnapshot(snap);
       const wantsCredentials = snap?.challenge?.type === "credentials";
-      if (wantsCredentials && !_credentialChallengeShown) {
+      if (wantsCredentials && !shared._credentialChallengeShown) {
         console.log("[Adam Engine] DRM credential challenge \u2014 opening sign-in form");
         window.__adamOpenEngineSettings?.();
       }
-      _credentialChallengeShown = wantsCredentials;
+      shared._credentialChallengeShown = wantsCredentials;
     });
     const mk = await waitForMusicKit();
     console.log("[Adam Engine] MusicKit ready");
@@ -11074,30 +11354,30 @@ ${ALL_SVG} { opacity:0 !important; }
     const _origMKPlay = mk.play.bind(mk);
     const _origMKPause = mk.pause.bind(mk);
     mk.play = async function() {
-      if (_vlcMode) {
-        if (_vlcPaused) {
+      if (shared._vlcMode) {
+        if (shared._vlcPaused) {
           console.log("[Adam VLC] mk.play() \u2192 resume");
           _requestVLCTransport(false);
         }
-      } else if (_activeMvControls) {
-        _msePaused = false;
-        _activeMvControls.play();
+      } else if (shared._activeMvControls) {
+        shared._msePaused = false;
+        shared._activeMvControls.play();
       } else {
-        _msePaused = false;
+        shared._msePaused = false;
       }
       return _origMKPlay().catch(() => {
       });
     };
     mk.pause = function() {
-      if (_vlcMode) {
+      if (shared._vlcMode) {
         console.log("[Adam VLC] mk.pause() \u2192 pause");
         _requestVLCTransport(true);
         getMKAudio()?.dispatchEvent(new Event("pause"));
-      } else if (_activeMvControls) {
-        _msePaused = true;
-        _activeMvControls.pause();
+      } else if (shared._activeMvControls) {
+        shared._msePaused = true;
+        shared._activeMvControls.pause();
       } else {
-        _msePaused = true;
+        shared._msePaused = true;
         getMKAudio()?.pause();
       }
       return _origMKPause();
@@ -11105,27 +11385,27 @@ ${ALL_SVG} { opacity:0 !important; }
     installMKSeekInterceptor(mk);
     const transportControls = installTransportControls({
       state: () => {
-        const ci = _sessionContainerIdx;
-        const ii = _sessionItemIdx;
-        const cur = _sessionContainers[ci];
+        const ci = shared._sessionContainerIdx;
+        const ii = shared._sessionItemIdx;
+        const cur = shared._sessionContainers[ci];
         return {
-          active: _vlcLive,
-          paused: _pendingVLCIntent ?? _vlcPaused,
+          active: shared._vlcLive,
+          paused: shared._pendingVLCIntent ?? shared._vlcPaused,
           canPrevious: !!cur,
-          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length || mk.queue?.playbackMode === 1)
+          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || ci + 1 < shared._sessionContainers.length || mk.queue?.playbackMode === 1)
         };
       },
       command: (action) => {
-        if (!_vlcMode && (action === "play" || action === "pause")) {
-          _pendingVLCIntent = action === "pause";
-          _syncVLCControls();
+        if (!shared._vlcMode && (action === "play" || action === "pause")) {
+          shared._pendingVLCIntent = action === "pause";
+          shared._syncVLCControls();
           return;
         }
-        const result = action === "play" ? mk.play() : action === "pause" ? mk.pause() : action === "next" ? _adamNextRef?.(true) : _adamPrevRef?.();
+        const result = action === "play" ? mk.play() : action === "pause" ? mk.pause() : action === "next" ? shared._adamNextRef?.(true) : shared._adamPrevRef?.();
         Promise.resolve(result).catch((error) => console.warn("[Adam] transport control:", error.message));
       }
     });
-    _syncVLCControls = transportControls.sync;
+    shared._syncVLCControls = transportControls.sync;
     let _adamAdvancing = false;
     let _adamQueuedGoto = null;
     let _adamNavRevision = 0;
@@ -11151,11 +11431,11 @@ ${ALL_SVG} { opacity:0 !important; }
       _adamQueuedGoto = null;
       _adamGotoTarget = null;
       _adamGotoTargetId = null;
-      _adamInGotoTransition = false;
-      _adamTransitioning = false;
-      _adamNavInternal = false;
-      _adamPendingCI = -1;
-      _adamPendingII = -1;
+      shared._adamInGotoTransition = false;
+      shared._adamTransitioning = false;
+      shared._adamNavInternal = false;
+      shared._adamPendingCI = -1;
+      shared._adamPendingII = -1;
       _clearAdvancing();
     }
     async function _adamGoto(ci, ii) {
@@ -11165,19 +11445,19 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       const navigationRevision = ++_adamNavRevision;
       _adamAdvancing = true;
-      _adamTransitioning = true;
-      _adamLastGotoMs = performance.now();
-      _adamNavInternal = true;
-      _adamPendingCI = ci;
-      _adamPendingII = ii;
+      shared._adamTransitioning = true;
+      shared._adamLastGotoMs = performance.now();
+      shared._adamNavInternal = true;
+      shared._adamPendingCI = ci;
+      shared._adamPendingII = ii;
       const targetFlat = _sessionFlatIdx(ci, ii);
       _adamGotoTarget = targetFlat;
-      _adamInGotoTransition = true;
+      shared._adamInGotoTransition = true;
       console.log("[Adam] _adamGoto ci=", ci, "ii=", ii, "flat=", targetFlat);
       stopVLCPoll();
       const _gotoAudio = getMKAudio();
-      if (_gotoAudio && _nativeSrcSet) {
-        _nativeSrcSet.call(_gotoAudio, "");
+      if (_gotoAudio && shared._nativeSrcSet) {
+        shared._nativeSrcSet.call(_gotoAudio, "");
         HTMLMediaElement.prototype.load.call(_gotoAudio);
       }
       if (_gotoAudio) {
@@ -11210,20 +11490,20 @@ ${ALL_SVG} { opacity:0 !important; }
         } catch (_) {
         }
       }
-      _proxyInstalled = false;
-      _vlcMode = false;
-      const targetSongId = _sessionContainers[ci]?.items[ii];
+      shared._proxyInstalled = false;
+      shared._vlcMode = false;
+      const targetSongId = shared._sessionContainers[ci]?.items[ii];
       _adamAdvancingTimer = setTimeout(() => {
         if (navigationRevision !== _adamNavRevision || _adamGotoTarget === null) return;
         ++_adamNavRevision;
         _adamGotoTarget = null;
         _adamGotoTargetId = null;
-        _adamInGotoTransition = false;
-        _allowCDNTransition = false;
-        _adamTransitioning = false;
-        _adamNavInternal = false;
-        _adamPendingCI = -1;
-        _adamPendingII = -1;
+        shared._adamInGotoTransition = false;
+        shared._allowCDNTransition = false;
+        shared._adamTransitioning = false;
+        shared._adamNavInternal = false;
+        shared._adamPendingCI = -1;
+        shared._adamPendingII = -1;
         _clearAdvancing();
       }, 6e3);
       const mkCurrentItems = mk.queue?.items ?? [];
@@ -11241,12 +11521,12 @@ ${ALL_SVG} { opacity:0 !important; }
           _clearAdvancing();
           _adamGotoTarget = null;
           _adamGotoTargetId = null;
-          _adamInGotoTransition = false;
-          _allowCDNTransition = false;
-          _adamTransitioning = false;
-          _adamNavInternal = false;
-          _adamPendingCI = -1;
-          _adamPendingII = -1;
+          shared._adamInGotoTransition = false;
+          shared._allowCDNTransition = false;
+          shared._adamTransitioning = false;
+          shared._adamNavInternal = false;
+          shared._adamPendingCI = -1;
+          shared._adamPendingII = -1;
           return;
         }
         const songIds = targetIsVideo ? allIds : allIds.filter((id) => !_isVideoId(id));
@@ -11287,13 +11567,13 @@ ${ALL_SVG} { opacity:0 !important; }
       if (_adamReadyRevision === navigationRevision) _clearAdvancing();
       _updateTransportButtons();
       const mkAudio = document.querySelector("audio");
-      if (mkAudio && !_vlcMode) mkAudio.dispatchEvent(new Event("waiting"));
+      if (mkAudio && !shared._vlcMode) mkAudio.dispatchEvent(new Event("waiting"));
     }
     async function _adamNext(manual = false) {
-      if (!manual && _adamInGotoTransition) return;
+      if (!manual && shared._adamInGotoTransition) return;
       const repeat = mk.repeatMode ?? 0;
-      const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0 ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
-      const cur = _sessionContainers[ci];
+      const [ci, ii] = _adamQueuedGoto ?? (shared._adamPendingCI >= 0 ? [shared._adamPendingCI, shared._adamPendingII] : [shared._sessionContainerIdx, shared._sessionItemIdx]);
+      const cur = shared._sessionContainers[ci];
       if (repeat === 1 && !manual) {
         if (ci >= 0) await _adamGoto(ci, ii);
         return;
@@ -11303,7 +11583,7 @@ ${ALL_SVG} { opacity:0 !important; }
         await _adamGoto(ci, ii + 1);
       } else if (repeat === 2) {
         await _adamGoto(ci, 0);
-      } else if (ci + 1 < _sessionContainers.length) {
+      } else if (ci + 1 < shared._sessionContainers.length) {
         await _adamGoto(ci + 1, 0);
       } else {
         const mkItems = mk.queue?.items ?? [];
@@ -11318,39 +11598,39 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     }
     async function _adamPrev() {
-      const [ci, ii] = _adamQueuedGoto ?? (_adamPendingCI >= 0 ? [_adamPendingCI, _adamPendingII] : [_sessionContainerIdx, _sessionItemIdx]);
+      const [ci, ii] = _adamQueuedGoto ?? (shared._adamPendingCI >= 0 ? [shared._adamPendingCI, shared._adamPendingII] : [shared._sessionContainerIdx, shared._sessionItemIdx]);
       if (ci < 0) return;
       if (ii > 0) {
         await _adamGoto(ci, ii - 1);
       } else if (ci > 0) {
-        await _adamGoto(ci - 1, _sessionContainers[ci - 1].items.length - 1);
+        await _adamGoto(ci - 1, shared._sessionContainers[ci - 1].items.length - 1);
       }
     }
     const _mkOrigSkipToNext = mk.skipToNextItem?.bind(mk);
     mk.skipToNextItem = () => _adamNext(true);
     mk.skipToPreviousItem = _adamPrev;
-    _adamNextRef = _adamNext;
-    _adamPrevRef = _adamPrev;
+    shared._adamNextRef = _adamNext;
+    shared._adamPrevRef = _adamPrev;
     function _ownedGoto(ids, startId, label, closeGate) {
       const items = ids.slice();
       const target = startId && items.includes(startId) ? startId : items[0];
-      let ci = _sessionContainers.findIndex((c) => c.items.length === items.length && c.items.every((v, i) => v === items[i]));
+      let ci = shared._sessionContainers.findIndex((c) => c.items.length === items.length && c.items.every((v, i) => v === items[i]));
       if (ci < 0) {
-        _sessionContainers.push({ items });
-        ci = _sessionContainers.length - 1;
+        shared._sessionContainers.push({ items });
+        ci = shared._sessionContainers.length - 1;
       }
-      const ii = Math.max(0, _sessionContainers[ci].items.indexOf(target));
+      const ii = Math.max(0, shared._sessionContainers[ci].items.indexOf(target));
       if (_ADAM_DEBUG) console.log(`[MK-DBG] ${label} \u2192 owned change: ${items.length} track(s) ci=${ci} ii=${ii} target=${target}`);
       if (closeGate) closeGate();
-      _allowCDNTransition = true;
+      shared._allowCDNTransition = true;
       return _adamGoto(ci, ii).then(() => _ADAM_DEBUG && console.log(`[MK-DBG] ${label} \u2192 owned change dispatched`)).catch((err) => _ADAM_DEBUG && console.log(`[MK-DBG] ${label} \u2192 owned change failed:`, err?.message || err));
     }
     async function _libraryAlbumGoto(desc, closeGate, fallback) {
       const revision = _adamNavRevision;
       const albumId = desc.albums[0];
-      const clickedId = _pendingExternalClickCatalogId;
-      clearTimeout(_externalPlayGateTimer);
-      _externalPlayGateTimer = setTimeout(closeGate, 2e4);
+      const clickedId = shared._pendingExternalClickCatalogId;
+      clearTimeout(shared._externalPlayGateTimer);
+      shared._externalPlayGateTimer = setTimeout(closeGate, 2e4);
       const signal = AbortSignal.timeout(8e3);
       const cached = fetch(`${ENGINE}/api/v1/library/albums/${encodeURIComponent(albumId)}/tracks`, {
         signal: AbortSignal.timeout(1e3)
@@ -11371,10 +11651,10 @@ ${ALL_SVG} { opacity:0 !important; }
           { clickedId, cachedTracks: result?.tracks ?? [] }
         ))]);
       } catch (err) {
-        if (revision !== _adamNavRevision || !_allowCDNTransition) return;
+        if (revision !== _adamNavRevision || !shared._allowCDNTransition) return;
         console.warn("[Adam Album] queue resolution failed:", err.message);
-        clearTimeout(_externalPlayGateTimer);
-        _externalPlayGateTimer = setTimeout(closeGate, mk.playbackState === 2 ? 65e3 : 45e3);
+        clearTimeout(shared._externalPlayGateTimer);
+        shared._externalPlayGateTimer = setTimeout(closeGate, mk.playbackState === 2 ? 65e3 : 45e3);
         try {
           return await fallback();
         } catch (error) {
@@ -11384,7 +11664,7 @@ ${ALL_SVG} { opacity:0 !important; }
       } finally {
         signal.removeEventListener("abort", rejectTimeout);
       }
-      if (revision !== _adamNavRevision || !_allowCDNTransition) return;
+      if (revision !== _adamNavRevision || !shared._allowCDNTransition) return;
       return _ownedGoto(queue.ids, queue.startId, "album/catalog", closeGate);
     }
     function _normalizeStartId(desc) {
@@ -11401,23 +11681,23 @@ ${ALL_SVG} { opacity:0 !important; }
           }
         }
       }
-      return _pendingExternalClickCatalogId || null;
+      return shared._pendingExternalClickCatalogId || null;
     }
     function _resolvePlaylistCatalogIds() {
-      if (!_pendingPlaylistFetch) return Promise.resolve([]);
+      if (!shared._pendingPlaylistFetch) return Promise.resolve([]);
       return Promise.race([
-        _pendingPlaylistFetch,
+        shared._pendingPlaylistFetch,
         new Promise((res) => setTimeout(() => res(null), 3e3))
       ]).then(
         (result) => (result?.tracks || []).map((t2) => t2.cid).filter((id) => id && /^\d{6,}$/.test(id))
       ).catch(() => []);
     }
     function _updateTransportButtons() {
-      const ci = _sessionContainerIdx, ii = _sessionItemIdx;
-      const cur = _sessionContainers[ci];
+      const ci = shared._sessionContainerIdx, ii = shared._sessionItemIdx;
+      const cur = shared._sessionContainers[ci];
       const repeat = mk.repeatMode ?? 0;
       const hasPrev = ci > 0 || ii > 0;
-      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || ci + 1 < _sessionContainers.length);
+      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || ci + 1 < shared._sessionContainers.length);
       for (const el3 of document.querySelectorAll(SKIP_SELECTOR)) {
         const direction = skipDirection(el3);
         if (!direction) continue;
@@ -11458,15 +11738,15 @@ ${ALL_SVG} { opacity:0 !important; }
         shuffle: mk.shuffleMode === 1
       });
     }
-    _reemitMpris = () => {
+    shared._reemitMpris = () => {
       try {
         sendMprisMetadata(mk.nowPlayingItem);
       } catch (_) {
       }
     };
     function sendMprisStatus(status, { isResume = false } = {}) {
-      const seeked = isResume && status === "Playing" && _vlcPosMs > 0;
-      _rendererMprisStatus = status;
+      const seeked = isResume && status === "Playing" && shared._vlcPosMs > 0;
+      shared._rendererMprisStatus = status;
       window.adamBridge?.mprisUpdate?.({ status, position: _mprisPosMs() * 1e3, seeked });
     }
     function _pushMiniState() {
@@ -11475,10 +11755,10 @@ ${ALL_SVG} { opacity:0 !important; }
         volume: a && Number.isFinite(a.volume) ? Math.round(a.volume * 100) : 100,
         repeat: mk.repeatMode ?? 0,
         shuffle: mk.shuffleMode === 1,
-        loved: !!_lovedState[_currentAssetId]
+        loved: !!_lovedState[shared._currentAssetId]
       });
     }
-    _pushMiniStateRef = _pushMiniState;
+    shared._pushMiniStateRef = _pushMiniState;
     window.adamBridge?.onMiniSync?.(() => {
       try {
         if (mk.nowPlayingItem) sendMprisMetadata(mk.nowPlayingItem);
@@ -11512,9 +11792,9 @@ ${ALL_SVG} { opacity:0 !important; }
           mk.shuffleMode = cmd.value ? 1 : 0;
         } else if (cmd.type === "setVolume") {
           const v = Math.max(0, Math.min(1, cmd.value / 100));
-          if (_activeMvControls) {
+          if (shared._activeMvControls) {
             try {
-              _activeMvControls.volume = v;
+              shared._activeMvControls.volume = v;
             } catch (_) {
             }
           } else {
@@ -11584,14 +11864,14 @@ ${ALL_SVG} { opacity:0 !important; }
         // any play-button class variant
         // NOTE: [aria-label*="Play"] removed — matches product-lockup nav links (false positive)
       );
-      if (!_vlcMode && _dbgPlaySel) {
-        console.log("[Adam AAC-GATE] click caught vlc=" + _vlcMode + " sel=" + (_dbgPlaySel?.dataset?.testid || _dbgPlaySel?.className?.toString()?.slice(0, 30) || "?"));
+      if (!shared._vlcMode && _dbgPlaySel) {
+        console.log("[Adam AAC-GATE] click caught vlc=" + shared._vlcMode + " sel=" + (_dbgPlaySel?.dataset?.testid || _dbgPlaySel?.className?.toString()?.slice(0, 30) || "?"));
         if (_dbgPlaySel?.dataset?.testid === "click-action" && (_dbgPlaySel?.href?.includes("/music-video/") || !!e.target?.closest?.('[class*="vertical-video"]'))) {
           console.log("[Adam AAC-GATE] MV click-action \u2014 skipping interceptor, allowing navigation");
           return;
         }
         _cancelNavigation();
-        if (_allowCDNTransition) return;
+        if (shared._allowCDNTransition) return;
         const _aacMkAudio = getMKAudio();
         if (_aacMkAudio) {
           try {
@@ -11611,11 +11891,11 @@ ${ALL_SVG} { opacity:0 !important; }
           } catch (_) {
           }
         }
-        _proxyInstalled = false;
-        _msePaused = false;
-        _ourBlobUrl = null;
-        _pendingExternalClickCatalogId = null;
-        _pendingExternalClickQueueIdx = -1;
+        shared._proxyInstalled = false;
+        shared._msePaused = false;
+        shared._ourBlobUrl = null;
+        shared._pendingExternalClickCatalogId = null;
+        shared._pendingExternalClickQueueIdx = -1;
         let aacCatalogId = null;
         let aacSetQueueDesc = null;
         let _domWalkIsMV = false;
@@ -11656,7 +11936,7 @@ ${ALL_SVG} { opacity:0 !important; }
           }
         } catch (_) {
         }
-        _pendingPlaylistFetch = null;
+        shared._pendingPlaylistFetch = null;
         let _aacPlaylistId = null;
         if (!aacCatalogId) {
           try {
@@ -11681,17 +11961,17 @@ ${ALL_SVG} { opacity:0 !important; }
           const m = location.href.match(/\/library\/playlist\/(p\.[A-Za-z0-9]+)/);
           if (m) {
             _aacPlaylistId = m[1];
-            _pendingPlaylistFetch = _prewarmLibraryPlaylist(_aacPlaylistId);
+            shared._pendingPlaylistFetch = _prewarmLibraryPlaylist(_aacPlaylistId);
           }
         } catch (_) {
         }
-        _pendingExternalClickCatalogId = aacCatalogId;
-        _directPlayPromise = aacCatalogId ? _triggerDirectPlay(aacCatalogId, mk) : null;
-        if (_directPlayPromise) _directPlayPromise.catch(() => {
+        shared._pendingExternalClickCatalogId = aacCatalogId;
+        shared._directPlayPromise = aacCatalogId ? _triggerDirectPlay(aacCatalogId, mk) : null;
+        if (shared._directPlayPromise) shared._directPlayPromise.catch(() => {
         });
         if (_ADAM_DEBUG) console.log("[Adam click] external play in AAC mode \u2014 opening CDN gate playbackState=" + mk.playbackState + " nowPlaying=" + (mk.nowPlayingItem?.attributes?.name || "null") + " catalogId=" + (aacCatalogId || "not-found") + (aacSetQueueDesc ? " desc=" + JSON.stringify(aacSetQueueDesc) : "") + (_aacPlaylistId ? " playlist=" + _aacPlaylistId + " (pre-fetching)" : "") + " target=" + (e.target?.tagName || "?") + " testId=" + (e.target?.closest("[data-testid]")?.dataset?.testid || "none") + " matched=" + (_dbgPlaySel?.dataset?.testid || _dbgPlaySel?.className?.toString()?.slice(0, 40) || "?"));
-        _allowCDNTransition = true;
-        if (_savedAacApiRestore) _savedAacApiRestore();
+        shared._allowCDNTransition = true;
+        if (shared._savedAacApiRestore) shared._savedAacApiRestore();
         const _aacMkApiSaved = {
           setQueue: mk.setQueue,
           changeToMediaAtIndex: mk.changeToMediaAtIndex
@@ -11699,25 +11979,25 @@ ${ALL_SVG} { opacity:0 !important; }
         const _aacRestoreApi = () => {
           mk.setQueue = _aacMkApiSaved.setQueue;
           mk.changeToMediaAtIndex = _aacMkApiSaved.changeToMediaAtIndex;
-          _savedAacApiRestore = null;
+          shared._savedAacApiRestore = null;
         };
-        _savedAacApiRestore = _aacRestoreApi;
+        shared._savedAacApiRestore = _aacRestoreApi;
         const _aacCloseGate = () => {
-          if (_externalPlayGateTimer) {
-            clearTimeout(_externalPlayGateTimer);
-            _externalPlayGateTimer = null;
+          if (shared._externalPlayGateTimer) {
+            clearTimeout(shared._externalPlayGateTimer);
+            shared._externalPlayGateTimer = null;
           }
-          _allowCDNTransition = false;
-          _pendingExternalClickCatalogId = null;
-          _pendingExternalClickQueueIdx = -1;
-          _pendingPlaylistFetch = null;
-          if (_savedAacApiRestore) {
-            _savedAacApiRestore();
-            _savedAacApiRestore = null;
+          shared._allowCDNTransition = false;
+          shared._pendingExternalClickCatalogId = null;
+          shared._pendingExternalClickQueueIdx = -1;
+          shared._pendingPlaylistFetch = null;
+          if (shared._savedAacApiRestore) {
+            shared._savedAacApiRestore();
+            shared._savedAacApiRestore = null;
           }
-          if (_savedGateTracingCleanup) {
-            _savedGateTracingCleanup();
-            _savedGateTracingCleanup = null;
+          if (shared._savedGateTracingCleanup) {
+            shared._savedGateTracingCleanup();
+            shared._savedGateTracingCleanup = null;
           }
         };
         const _aacOwnedGoto = (ids, startId, label) => _ownedGoto(ids, startId, label, _aacCloseGate);
@@ -11727,13 +12007,13 @@ ${ALL_SVG} { opacity:0 !important; }
           if (desc?.playlists && desc?.startWith?.id) {
             const startWithLid = desc.startWith?.id ?? null;
             if (_ADAM_DEBUG) console.log("[MK-DBG AAC] playlists \u2192 resolving pre-fetched tracks, startWithLid=" + startWithLid);
-            const fetchResult = _pendingPlaylistFetch ? Promise.race([_pendingPlaylistFetch, new Promise((res) => setTimeout(() => res(null), 3e3))]) : Promise.resolve(null);
+            const fetchResult = shared._pendingPlaylistFetch ? Promise.race([shared._pendingPlaylistFetch, new Promise((res) => setTimeout(() => res(null), 3e3))]) : Promise.resolve(null);
             return fetchResult.then((result) => {
               const tracks = result?.tracks || [];
               const catalogIds = tracks.map((t2) => t2.cid).filter((id) => id && /^\d{6,}$/.test(id));
               if (catalogIds.length > 1) {
                 const _lidNumeric = startWithLid?.startsWith("a.") ? startWithLid.slice(2) : startWithLid;
-                let startCid = _pendingExternalClickCatalogId || (/^\d{6,}$/.test(_lidNumeric) ? _lidNumeric : null);
+                let startCid = shared._pendingExternalClickCatalogId || (/^\d{6,}$/.test(_lidNumeric) ? _lidNumeric : null);
                 if (!startCid && startWithLid) {
                   const match = tracks.find((t2) => t2.lid === startWithLid || t2.lid === startWithLid.replace(/^[a-z]\./, ""));
                   startCid = match?.cid ?? null;
@@ -11742,8 +12022,8 @@ ${ALL_SVG} { opacity:0 !important; }
                 return _aacOwnedGoto(catalogIds, startCid, "playlist/local");
               }
               if (_ADAM_DEBUG) console.log("[MK-DBG AAC] playlists \u2192 cache cold, passthrough");
-              if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-              _externalPlayGateTimer = setTimeout(() => {
+              if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+              shared._externalPlayGateTimer = setTimeout(() => {
                 if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout)");
                 _aacCloseGate();
               }, 45e3);
@@ -11767,8 +12047,8 @@ ${ALL_SVG} { opacity:0 !important; }
             const swType = desc?.startWith?.type;
             if (swType === "albums") {
               if (_ADAM_DEBUG) console.log("[MK-DBG AAC] startWith type=albums, id=" + startWithId + " \u2192 fetching tracks");
-              if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-              _externalPlayGateTimer = setTimeout(() => {
+              if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+              shared._externalPlayGateTimer = setTimeout(() => {
                 if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout)");
                 _aacCloseGate();
               }, 2e4);
@@ -11799,8 +12079,8 @@ ${ALL_SVG} { opacity:0 !important; }
                   return _aacOwnedGoto(catalogIds, catalogIds[0], "playlists/startWith");
                 }
                 if (_ADAM_DEBUG) console.log("[MK-DBG AAC] playlist resolve empty, passthrough");
-                if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-                _externalPlayGateTimer = setTimeout(() => {
+                if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+                shared._externalPlayGateTimer = setTimeout(() => {
                   if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout)");
                   _aacCloseGate();
                 }, 45e3);
@@ -11821,8 +12101,8 @@ ${ALL_SVG} { opacity:0 !important; }
             const albumUrlId = typeof desc?.url === "string" ? desc.url.match(/\/album\/[^/?#]+\/(\d{6,})/)?.[1] : null;
             const mkInstAlbum = window.MusicKit?.getInstance?.();
             if (albumUrlId && mkInstAlbum?.storefrontId) {
-              if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-              _externalPlayGateTimer = setTimeout(() => {
+              if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+              shared._externalPlayGateTimer = setTimeout(() => {
                 if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout)");
                 _aacCloseGate();
               }, 2e4);
@@ -11836,8 +12116,8 @@ ${ALL_SVG} { opacity:0 !important; }
             }
             return _aacOwnedGoto([startWithId], startWithId, "startWith");
           }
-          if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-          _externalPlayGateTimer = setTimeout(() => {
+          if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+          shared._externalPlayGateTimer = setTimeout(() => {
             if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout after setQueue)");
             _aacCloseGate();
           }, 45e3);
@@ -11873,10 +12153,10 @@ ${ALL_SVG} { opacity:0 !important; }
           if (_aacGateAudioEl) _aacGateEvts.forEach((t2) => _aacGateAudioEl.removeEventListener(t2, _aacGateEvtHandler));
           mk.removeEventListener("playbackStateDidChange", _aacGateStateListener);
         };
-        if (typeof _savedGateTracingCleanup === "function") _savedGateTracingCleanup();
-        _savedGateTracingCleanup = _aacGateTracingCleanup;
-        if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-        _externalPlayGateTimer = setTimeout(() => {
+        if (typeof shared._savedGateTracingCleanup === "function") shared._savedGateTracingCleanup();
+        shared._savedGateTracingCleanup = _aacGateTracingCleanup;
+        if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+        shared._externalPlayGateTimer = setTimeout(() => {
           if (_ADAM_DEBUG) console.log("[Adam click] AAC CDN gate reset (safety timeout)");
           _aacCloseGate();
         }, 2e4);
@@ -11887,14 +12167,14 @@ ${ALL_SVG} { opacity:0 !important; }
         }
         return;
       }
-      if (_vlcMode && _dbgPlaySel) {
-        console.log("[Adam VLC-GATE] click caught vlc=" + _vlcMode + " saved=" + !!_mkApiSaved + " sel=" + (_dbgPlaySel?.dataset?.testid || _dbgPlaySel?.className?.toString()?.slice(0, 30) || "?"));
+      if (shared._vlcMode && _dbgPlaySel) {
+        console.log("[Adam VLC-GATE] click caught vlc=" + shared._vlcMode + " saved=" + !!shared._mkApiSaved + " sel=" + (_dbgPlaySel?.dataset?.testid || _dbgPlaySel?.className?.toString()?.slice(0, 30) || "?"));
         if (_dbgPlaySel?.dataset?.testid === "click-action" && (_dbgPlaySel?.href?.includes("/music-video/") || !!e.target?.closest?.('[class*="vertical-video"]'))) {
           console.log("[Adam VLC-GATE] MV click-action \u2014 skipping interceptor, allowing navigation");
           return;
         }
         _cancelNavigation();
-        if (_mkApiSaved) return;
+        if (shared._mkApiSaved) return;
         const mkAudioEl = getMKAudio();
         if (mkAudioEl) {
           try {
@@ -11914,10 +12194,10 @@ ${ALL_SVG} { opacity:0 !important; }
           } catch (_) {
           }
         }
-        _proxyInstalled = false;
+        shared._proxyInstalled = false;
         stopVLCPoll();
-        _pendingExternalClickCatalogId = null;
-        _pendingExternalClickQueueIdx = -1;
+        shared._pendingExternalClickCatalogId = null;
+        shared._pendingExternalClickQueueIdx = -1;
         try {
           let el3 = e.target;
           for (let depth = 0; depth < 12 && el3; depth++) {
@@ -11925,14 +12205,14 @@ ${ALL_SVG} { opacity:0 !important; }
             if (did) {
               const numId = did.startsWith("a.") ? did.slice(2) : did;
               if (/^\d{7,12}$/.test(numId)) {
-                _pendingExternalClickCatalogId = numId;
+                shared._pendingExternalClickCatalogId = numId;
                 break;
               }
             }
             if (el3.tagName === "A" && el3.href) {
               const m = el3.href.match(/\/(\d{7,12})(?:[/?#]|$)/);
               if (m) {
-                _pendingExternalClickCatalogId = m[1];
+                shared._pendingExternalClickCatalogId = m[1];
                 break;
               }
             }
@@ -11942,8 +12222,8 @@ ${ALL_SVG} { opacity:0 !important; }
         }
         try {
           const qItems = mk.queue?.items;
-          if (qItems?.length && _pendingExternalClickCatalogId) {
-            _pendingExternalClickQueueIdx = qItems.findIndex((it) => extractItemId(it) === _pendingExternalClickCatalogId);
+          if (qItems?.length && shared._pendingExternalClickCatalogId) {
+            shared._pendingExternalClickQueueIdx = qItems.findIndex((it) => extractItemId(it) === shared._pendingExternalClickCatalogId);
           }
           if (_ADAM_DEBUG && qItems?.length && !window._adamQueueItemDumped) {
             window._adamQueueItemDumped = true;
@@ -11965,23 +12245,23 @@ ${ALL_SVG} { opacity:0 !important; }
           }
         } catch (_) {
         }
-        _pendingPlaylistFetch = null;
+        shared._pendingPlaylistFetch = null;
         let _pendingPlaylistId = null;
         try {
           const m = location.href.match(/\/library\/playlist\/(p\.[A-Za-z0-9]+)/);
           if (m) {
             _pendingPlaylistId = m[1];
-            _pendingPlaylistFetch = _prewarmLibraryPlaylist(_pendingPlaylistId);
+            shared._pendingPlaylistFetch = _prewarmLibraryPlaylist(_pendingPlaylistId);
           }
         } catch (_) {
         }
-        if (_ADAM_DEBUG) console.log("[Adam click] external play while VLC active \u2014 opening CDN gate playbackState=" + mk.playbackState + " adamGotoTarget=" + _adamGotoTarget + " nowPlaying=" + (mk.nowPlayingItem?.attributes?.name || "null") + " catalogId=" + (_pendingExternalClickCatalogId || "not-found") + (_pendingPlaylistId ? " playlist=" + _pendingPlaylistId + " (pre-fetching)" : ""));
-        _allowCDNTransition = true;
-        _ourBlobUrl = null;
-        _mkApiSaved = { play: mk.play, setQueue: mk.setQueue, changeToMediaAtIndex: mk.changeToMediaAtIndex };
+        if (_ADAM_DEBUG) console.log("[Adam click] external play while VLC active \u2014 opening CDN gate playbackState=" + mk.playbackState + " adamGotoTarget=" + _adamGotoTarget + " nowPlaying=" + (mk.nowPlayingItem?.attributes?.name || "null") + " catalogId=" + (shared._pendingExternalClickCatalogId || "not-found") + (_pendingPlaylistId ? " playlist=" + _pendingPlaylistId + " (pre-fetching)" : ""));
+        shared._allowCDNTransition = true;
+        shared._ourBlobUrl = null;
+        shared._mkApiSaved = { play: mk.play, setQueue: mk.setQueue, changeToMediaAtIndex: mk.changeToMediaAtIndex };
         mk.play = (...a) => {
           console.log("[VLC-MK] mk.play() state=" + mk.playbackState);
-          const p = _mkApiSaved.play.apply(mk, a);
+          const p = shared._mkApiSaved.play.apply(mk, a);
           if (p?.then) p.then(() => console.log("[VLC-MK] mk.play() resolved"), (e2) => console.log("[VLC-MK] mk.play() rejected:", e2?.message || e2));
           return p;
         };
@@ -11989,7 +12269,7 @@ ${ALL_SVG} { opacity:0 !important; }
           console.log("[VLC-MK] mk.setQueue() args=" + JSON.stringify(a).slice(0, 200));
           const desc = a[0];
           if (desc?.albums?.length === 1 && desc.albums[0]?.startsWith("l.")) {
-            const original = _mkApiSaved.setQueue;
+            const original = shared._mkApiSaved.setQueue;
             return _libraryAlbumGoto(desc, () => _closeCDNGate(mk), () => original.apply(mk, a));
           }
           if (desc?.playlists && desc?.startWith?.id) {
@@ -11998,8 +12278,8 @@ ${ALL_SVG} { opacity:0 !important; }
             if (isLibraryTrack) {
               const startWithLid = targetId;
               const targetNumId = targetId.startsWith("a.") ? targetId.slice(2) : targetId;
-              const domCatalogId = _pendingExternalClickCatalogId || (/^\d{6,}$/.test(targetNumId) ? targetNumId : null);
-              const fetchPromise = _pendingPlaylistFetch ? Promise.race([_pendingPlaylistFetch, new Promise((res) => setTimeout(() => res(null), 3e3))]) : Promise.resolve(null);
+              const domCatalogId = shared._pendingExternalClickCatalogId || (/^\d{6,}$/.test(targetNumId) ? targetNumId : null);
+              const fetchPromise = shared._pendingPlaylistFetch ? Promise.race([shared._pendingPlaylistFetch, new Promise((res) => setTimeout(() => res(null), 3e3))]) : Promise.resolve(null);
               return fetchPromise.then((result) => {
                 const tracks = result?.tracks || [];
                 const catalogIds = tracks.map((t2) => t2.cid).filter((id) => id && /^\d{6,}$/.test(id));
@@ -12012,36 +12292,36 @@ ${ALL_SVG} { opacity:0 !important; }
                   if (_ADAM_DEBUG) console.log("[MK-DBG] setQueue \u2192 local cache: " + catalogIds.length + " tracks, startWith=" + catalogId2);
                   const pDesc = { songs: catalogIds };
                   if (catalogId2 && catalogIds.includes(catalogId2)) pDesc.startWith = { id: catalogId2 };
-                  const p2 = _mkApiSaved.setQueue.call(mk, pDesc);
+                  const p2 = shared._mkApiSaved.setQueue.call(mk, pDesc);
                   if (p2?.then) p2.then(() => _ADAM_DEBUG && console.log("[MK-DBG] local cache resolved"), (e2) => _ADAM_DEBUG && console.log("[MK-DBG] local cache rejected:", e2?.message || String(e2)));
                   return p2;
                 }
                 if (_ADAM_DEBUG) console.log("[MK-DBG] setQueue \u2192 passthrough (cache cold) startWithLid=" + startWithLid);
-                const p = _mkApiSaved.setQueue.apply(mk, a);
+                const p = shared._mkApiSaved.setQueue.apply(mk, a);
                 if (p?.then) p.then(() => _ADAM_DEBUG && console.log("[MK-DBG] passthrough resolved"), (e2) => _ADAM_DEBUG && console.log("[MK-DBG] passthrough rejected:", e2?.message || String(e2)));
                 return p;
               });
             }
           }
           const _vlcGotoById = (id) => {
-            if (_pendingExternalClickQueueIdx >= 0 && id) {
+            if (shared._pendingExternalClickQueueIdx >= 0 && id) {
               const mkQ = mk.queue?.items;
-              const slotIt = mkQ?.[_pendingExternalClickQueueIdx];
+              const slotIt = mkQ?.[shared._pendingExternalClickQueueIdx];
               if (slotIt && extractItemId(slotIt) === id) {
-                const ci2 = _sessionContainerIdx;
-                const cur2 = _sessionContainers[ci2];
+                const ci2 = shared._sessionContainerIdx;
+                const cur2 = shared._sessionContainers[ci2];
                 if (cur2) {
                   if (!cur2.items.includes(id)) cur2.items.push(id);
                   const ii = cur2.items.indexOf(id);
-                  console.log("[Adam VLC] \u2192 _adamGoto(" + ci2 + "," + ii + ") id=" + id + " via click-idx=" + _pendingExternalClickQueueIdx);
+                  console.log("[Adam VLC] \u2192 _adamGoto(" + ci2 + "," + ii + ") id=" + id + " via click-idx=" + shared._pendingExternalClickQueueIdx);
                   _adamGoto(ci2, ii).catch(() => {
                   });
                   return true;
                 }
               }
             }
-            for (let c = 0; c < _sessionContainers.length; c++) {
-              const ii = (_sessionContainers[c]?.items ?? []).indexOf(id);
+            for (let c = 0; c < shared._sessionContainers.length; c++) {
+              const ii = (shared._sessionContainers[c]?.items ?? []).indexOf(id);
               if (ii >= 0) {
                 console.log("[Adam VLC] \u2192 _adamGoto(" + c + "," + ii + ") id=" + id);
                 _adamGoto(c, ii).catch(() => {
@@ -12050,8 +12330,8 @@ ${ALL_SVG} { opacity:0 !important; }
               }
             }
             const mkQ2 = mk.queue?.items;
-            const ci = _sessionContainerIdx;
-            const cur = _sessionContainers[ci];
+            const ci = shared._sessionContainerIdx;
+            const cur = shared._sessionContainers[ci];
             if (cur && mkQ2?.length && mkQ2.findIndex((it) => extractItemId(it) === id) >= 0) {
               if (!cur.items.includes(id)) cur.items.push(id);
               const ii = cur.items.indexOf(id);
@@ -12069,16 +12349,16 @@ ${ALL_SVG} { opacity:0 !important; }
               console.log("[Adam VLC] url-setQueue \u2192 passthrough (not in queue, id=" + startId + ")");
             }
           }
-          const clickId = _pendingExternalClickCatalogId;
+          const clickId = shared._pendingExternalClickCatalogId;
           if (clickId) {
             if (_vlcGotoById(clickId)) return;
             console.log("[Adam VLC] setQueue(" + Object.keys(desc ?? {}).join("/") + ") \u2192 passthrough (id=" + clickId + " not in queue)");
           }
           console.log("[Adam VLC] passthrough with teardown \u2014 handing off to MK");
-          const _origSQ = _mkApiSaved.setQueue;
-          if (_externalPlayGateTimer) {
-            clearTimeout(_externalPlayGateTimer);
-            _externalPlayGateTimer = null;
+          const _origSQ = shared._mkApiSaved.setQueue;
+          if (shared._externalPlayGateTimer) {
+            clearTimeout(shared._externalPlayGateTimer);
+            shared._externalPlayGateTimer = null;
           }
           stopVLCPoll();
           unbridgeDuration();
@@ -12087,14 +12367,14 @@ ${ALL_SVG} { opacity:0 !important; }
             nextMode: "aac",
             stop: () => fetch(ENGINE + "/api/v1/vlc/stop", { method: "POST" })
           }).then((r) => {
-            if (r.ok) _vlcLive = false;
+            if (r.ok) shared._vlcLive = false;
           });
-          deleteSession(_sessionId);
-          _sessionId = null;
-          _currentAssetId = null;
-          _durationSec = 0;
+          deleteSession(shared._sessionId);
+          shared._sessionId = null;
+          shared._currentAssetId = null;
+          shared._durationSec = 0;
           showQualityBadge(null);
-          _vlcMode = false;
+          shared._vlcMode = false;
           const _ae = document.getElementById("apple-music-player");
           if (_ae) {
             for (const _p of ["load", "paused", "currentTime", "volume", "muted", "pause", "play"]) {
@@ -12110,18 +12390,18 @@ ${ALL_SVG} { opacity:0 !important; }
             } catch (_) {
             }
           }
-          mk.play = _mkApiSaved.play;
-          mk.setQueue = _mkApiSaved.setQueue;
-          mk.changeToMediaAtIndex = _mkApiSaved.changeToMediaAtIndex;
-          _mkApiSaved = null;
-          _allowCDNTransition = false;
-          _pendingExternalClickCatalogId = null;
-          _pendingExternalClickQueueIdx = -1;
+          mk.play = shared._mkApiSaved.play;
+          mk.setQueue = shared._mkApiSaved.setQueue;
+          mk.changeToMediaAtIndex = shared._mkApiSaved.changeToMediaAtIndex;
+          shared._mkApiSaved = null;
+          shared._allowCDNTransition = false;
+          shared._pendingExternalClickCatalogId = null;
+          shared._pendingExternalClickQueueIdx = -1;
           return _vlcStopped.then(() => _origSQ.apply(mk, a));
         };
         mk.changeToMediaAtIndex = (idx) => {
           console.log("[VLC-MK] mk.changeToMediaAtIndex(" + idx + ")");
-          const p = _mkApiSaved.changeToMediaAtIndex.call(mk, idx);
+          const p = shared._mkApiSaved.changeToMediaAtIndex.call(mk, idx);
           if (p?.then) p.then(() => console.log("[VLC-MK] ctmi(" + idx + ") resolved"), (e2) => console.log("[VLC-MK] ctmi(" + idx + ") rejected:", e2?.message || e2));
           return p;
         };
@@ -12138,34 +12418,34 @@ ${ALL_SVG} { opacity:0 !important; }
           if (_gateAudioEl) _gateEvts.forEach((t2) => _gateAudioEl.removeEventListener(t2, _gateEvtHandler));
           mk.removeEventListener("playbackStateDidChange", _gateStateListener);
         };
-        if (typeof _savedGateTracingCleanup === "function") _savedGateTracingCleanup();
-        _savedGateTracingCleanup = _gateTracingCleanup;
-        if (_externalPlayGateTimer) clearTimeout(_externalPlayGateTimer);
-        _externalPlayGateTimer = setTimeout(() => {
-          if (_mkApiSaved) {
-            mk.play = _mkApiSaved.play;
-            mk.setQueue = _mkApiSaved.setQueue;
-            mk.changeToMediaAtIndex = _mkApiSaved.changeToMediaAtIndex;
-            _mkApiSaved = null;
+        if (typeof shared._savedGateTracingCleanup === "function") shared._savedGateTracingCleanup();
+        shared._savedGateTracingCleanup = _gateTracingCleanup;
+        if (shared._externalPlayGateTimer) clearTimeout(shared._externalPlayGateTimer);
+        shared._externalPlayGateTimer = setTimeout(() => {
+          if (shared._mkApiSaved) {
+            mk.play = shared._mkApiSaved.play;
+            mk.setQueue = shared._mkApiSaved.setQueue;
+            mk.changeToMediaAtIndex = shared._mkApiSaved.changeToMediaAtIndex;
+            shared._mkApiSaved = null;
           }
-          if (_savedGateTracingCleanup) {
-            _savedGateTracingCleanup();
-            _savedGateTracingCleanup = null;
+          if (shared._savedGateTracingCleanup) {
+            shared._savedGateTracingCleanup();
+            shared._savedGateTracingCleanup = null;
           }
-          _pendingExternalClickCatalogId = null;
-          _pendingExternalClickQueueIdx = -1;
-          _pendingPlaylistFetch = null;
+          shared._pendingExternalClickCatalogId = null;
+          shared._pendingExternalClickQueueIdx = -1;
+          shared._pendingPlaylistFetch = null;
           const el3 = getMKAudio();
-          if (el3 && _vlcMode) {
+          if (el3 && shared._vlcMode) {
             el3.load = () => {
             };
-            Object.defineProperty(el3, "paused", { get: () => _vlcPaused, configurable: true });
-            Object.defineProperty(el3, "currentTime", { get: () => _vlcPosMs / 1e3, set: () => {
+            Object.defineProperty(el3, "paused", { get: () => shared._vlcPaused, configurable: true });
+            Object.defineProperty(el3, "currentTime", { get: () => shared._vlcPosMs / 1e3, set: () => {
             }, configurable: true });
             startVLCPoll(el3);
           }
-          _allowCDNTransition = false;
-          _externalPlayGateTimer = null;
+          shared._allowCDNTransition = false;
+          shared._externalPlayGateTimer = null;
           if (_ADAM_DEBUG) console.log("[Adam click] CDN gate reset (safety timeout)");
         }, 2e4);
       }
@@ -12187,10 +12467,10 @@ ${ALL_SVG} { opacity:0 !important; }
         if ((_qId(mk.queue?.items?.[curPos]) ?? null) !== snapNow) return;
         const newNext = _qId(mk.queue?.items?.[curPos + 1]);
         if (newNext && newNext !== snapNext) {
-          const ci = _sessionContainerIdx;
-          const cur2 = _sessionContainers[ci];
+          const ci = shared._sessionContainerIdx;
+          const cur2 = shared._sessionContainers[ci];
           const intraIdx = cur2 ? cur2.items.indexOf(newNext) : -1;
-          if (intraIdx >= 0 && intraIdx !== _sessionItemIdx + 1) {
+          if (intraIdx >= 0 && intraIdx !== shared._sessionItemIdx + 1) {
             console.log("[adam] track-click: non-linear same-playlist jump to ci=", ci, "ii=", intraIdx);
             _adamGoto(ci, intraIdx).catch(() => {
             });
@@ -12219,7 +12499,7 @@ ${ALL_SVG} { opacity:0 !important; }
     _hotkeysSetup();
     _installHoverPrewarm();
     mk.addEventListener("queueItemsDidChange", () => {
-      const activeCur = _sessionContainers[_sessionContainerIdx];
+      const activeCur = shared._sessionContainers[shared._sessionContainerIdx];
       if (!activeCur) return;
       const mkLive = mk.queue?.items ?? [];
       _recordItemTypes(mkLive);
@@ -12244,8 +12524,8 @@ ${ALL_SVG} { opacity:0 !important; }
     mk.addEventListener("nowPlayingItemDidChange", async () => {
       const eventRevision = ++trackEventRevision;
       const navigationRevision = _adamNavRevision;
-      const externalPlay = _allowCDNTransition;
-      console.log("[NPIDF] fired item=" + (mk.nowPlayingItem?.attributes?.name || "null") + " allowCDN=" + _allowCDNTransition + " adamGotoTarget=" + _adamGotoTarget);
+      const externalPlay = shared._allowCDNTransition;
+      console.log("[NPIDF] fired item=" + (mk.nowPlayingItem?.attributes?.name || "null") + " allowCDN=" + shared._allowCDNTransition + " adamGotoTarget=" + _adamGotoTarget);
       _npidfInFlight = true;
       try {
         await _npidfHandler(eventRevision, navigationRevision, externalPlay);
@@ -12262,22 +12542,22 @@ ${ALL_SVG} { opacity:0 !important; }
         const targetId = _adamGotoTargetId || extractItemId(targetItem);
         if (targetId && itemId !== targetId) {
           console.log("[Adam] NPIDF filtered: spurious event for", item2?.attributes?.name, "(advancing to idx", _adamGotoTarget, "target id", targetId, ")");
-          if (_allowCDNTransition || _mkApiSaved) {
-            if (_mkApiSaved) {
-              mk.play = _mkApiSaved.play;
-              mk.setQueue = _mkApiSaved.setQueue;
-              mk.changeToMediaAtIndex = _mkApiSaved.changeToMediaAtIndex;
-              if (typeof _savedGateTracingCleanup === "function") {
-                _savedGateTracingCleanup();
-                _savedGateTracingCleanup = null;
+          if (shared._allowCDNTransition || shared._mkApiSaved) {
+            if (shared._mkApiSaved) {
+              mk.play = shared._mkApiSaved.play;
+              mk.setQueue = shared._mkApiSaved.setQueue;
+              mk.changeToMediaAtIndex = shared._mkApiSaved.changeToMediaAtIndex;
+              if (typeof shared._savedGateTracingCleanup === "function") {
+                shared._savedGateTracingCleanup();
+                shared._savedGateTracingCleanup = null;
               }
-              _mkApiSaved = null;
+              shared._mkApiSaved = null;
             }
-            _allowCDNTransition = false;
-            clearTimeout(_externalPlayGateTimer);
-            _externalPlayGateTimer = null;
-            if (_adamPendingCI >= 0 && !_adamAdvancing) {
-              const rCI = _adamPendingCI, rII = _adamPendingII;
+            shared._allowCDNTransition = false;
+            clearTimeout(shared._externalPlayGateTimer);
+            shared._externalPlayGateTimer = null;
+            if (shared._adamPendingCI >= 0 && !_adamAdvancing) {
+              const rCI = shared._adamPendingCI, rII = shared._adamPendingII;
               console.log("[Adam] NPIDF filter: gate closed \u2014 retrying _adamGoto ci=", rCI, "ii=", rII);
               setTimeout(() => _adamGoto(rCI, rII), 250);
             }
@@ -12288,8 +12568,8 @@ ${ALL_SVG} { opacity:0 !important; }
         _adamAdvancingTimer = null;
         _adamGotoTarget = null;
         _adamGotoTargetId = null;
-        _adamInGotoTransition = false;
-        _adamTransitioning = false;
+        shared._adamInGotoTransition = false;
+        shared._adamTransitioning = false;
       }
       let item = mk.nowPlayingItem;
       if (!item) {
@@ -12300,46 +12580,46 @@ ${ALL_SVG} { opacity:0 !important; }
           if (item) break;
         }
       }
-      if (_mkApiSaved && item) {
-        clearTimeout(_externalPlayGateTimer);
-        _externalPlayGateTimer = null;
-        mk.play = _mkApiSaved.play;
-        mk.setQueue = _mkApiSaved.setQueue;
-        mk.changeToMediaAtIndex = _mkApiSaved.changeToMediaAtIndex;
-        _mkApiSaved = null;
-        if (typeof _savedGateTracingCleanup === "function") {
-          _savedGateTracingCleanup();
-          _savedGateTracingCleanup = null;
+      if (shared._mkApiSaved && item) {
+        clearTimeout(shared._externalPlayGateTimer);
+        shared._externalPlayGateTimer = null;
+        mk.play = shared._mkApiSaved.play;
+        mk.setQueue = shared._mkApiSaved.setQueue;
+        mk.changeToMediaAtIndex = shared._mkApiSaved.changeToMediaAtIndex;
+        shared._mkApiSaved = null;
+        if (typeof shared._savedGateTracingCleanup === "function") {
+          shared._savedGateTracingCleanup();
+          shared._savedGateTracingCleanup = null;
         }
-        _pendingExternalClickCatalogId = null;
-        _pendingExternalClickQueueIdx = -1;
-        _pendingPlaylistFetch = null;
-        _allowCDNTransition = false;
+        shared._pendingExternalClickCatalogId = null;
+        shared._pendingExternalClickQueueIdx = -1;
+        shared._pendingPlaylistFetch = null;
+        shared._allowCDNTransition = false;
       }
-      const wasInternal = _adamNavInternal;
-      _adamNavInternal = false;
+      const wasInternal = shared._adamNavInternal;
+      shared._adamNavInternal = false;
       if (item) {
         const songId = extractItemId(item);
-        if (wasInternal && _adamPendingCI >= 0) {
-          _sessionContainerIdx = _adamPendingCI;
-          _sessionItemIdx = _adamPendingII;
-          _adamPendingCI = -1;
-          _adamPendingII = -1;
+        if (wasInternal && shared._adamPendingCI >= 0) {
+          shared._sessionContainerIdx = shared._adamPendingCI;
+          shared._sessionItemIdx = shared._adamPendingII;
+          shared._adamPendingCI = -1;
+          shared._adamPendingII = -1;
         } else if (songId) {
-          const cur = _sessionContainers[_sessionContainerIdx];
-          if (cur && cur.items[_sessionItemIdx] === songId) {
-          } else if (cur && cur.items[_sessionItemIdx + 1] === songId) {
-            _sessionItemIdx++;
+          const cur = shared._sessionContainers[shared._sessionContainerIdx];
+          if (cur && cur.items[shared._sessionItemIdx] === songId) {
+          } else if (cur && cur.items[shared._sessionItemIdx + 1] === songId) {
+            shared._sessionItemIdx++;
           } else {
             const intraIdx = cur ? cur.items.indexOf(songId) : -1;
             if (intraIdx >= 0) {
-              _sessionItemIdx = intraIdx;
+              shared._sessionItemIdx = intraIdx;
             } else {
               let interIdx = -1;
               let interCI = -1;
-              for (let ci = _sessionContainers.length - 1; ci >= 0; ci--) {
-                if (ci === _sessionContainerIdx) continue;
-                const idx = _sessionContainers[ci].items.indexOf(songId);
+              for (let ci = shared._sessionContainers.length - 1; ci >= 0; ci--) {
+                if (ci === shared._sessionContainerIdx) continue;
+                const idx = shared._sessionContainers[ci].items.indexOf(songId);
                 if (idx >= 0) {
                   interCI = ci;
                   interIdx = idx;
@@ -12347,8 +12627,8 @@ ${ALL_SVG} { opacity:0 !important; }
                 }
               }
               if (interCI >= 0) {
-                _sessionContainerIdx = interCI;
-                _sessionItemIdx = interIdx;
+                shared._sessionContainerIdx = interCI;
+                shared._sessionItemIdx = interIdx;
               } else {
                 const mkItems2 = mk.queue?.items ?? [];
                 const mkPos2 = mk.queue?.position ?? 0;
@@ -12365,18 +12645,18 @@ ${ALL_SVG} { opacity:0 !important; }
                         curSet.add(id);
                       }
                     }
-                    _sessionItemIdx = cur.items.indexOf(songId);
+                    shared._sessionItemIdx = cur.items.indexOf(songId);
                   } else {
-                    _sessionContainers.push({ items: newIds });
-                    _sessionContainerIdx = _sessionContainers.length - 1;
-                    _sessionItemIdx = mkPos2;
+                    shared._sessionContainers.push({ items: newIds });
+                    shared._sessionContainerIdx = shared._sessionContainers.length - 1;
+                    shared._sessionItemIdx = mkPos2;
                   }
                 }
               }
             }
           }
         }
-        const activeCur = _sessionContainers[_sessionContainerIdx];
+        const activeCur = shared._sessionContainers[shared._sessionContainerIdx];
         if (activeCur) {
           const mkLive = mk.queue?.items ?? [];
           _recordItemTypes(mkLive);
@@ -12390,7 +12670,7 @@ ${ALL_SVG} { opacity:0 !important; }
           }
         }
       }
-      if (wasInternal || externalPlay || extractItemId(item) !== _currentAssetId) trackChangePending = handleTrackChange(mk);
+      if (wasInternal || externalPlay || extractItemId(item) !== shared._currentAssetId) trackChangePending = handleTrackChange(mk);
       const ready = await trackChangePending;
       if (eventRevision !== trackEventRevision) return;
       if (ready === false) {
@@ -12426,42 +12706,42 @@ ${ALL_SVG} { opacity:0 !important; }
         trackFallbackTimer = setTimeout(() => {
           const item = mk.nowPlayingItem;
           const id = extractItemId(item);
-          if (!id || String(id) === String(_currentAssetId) || String(id) === String(_directPlayAdamId)) return;
+          if (!id || String(id) === String(shared._currentAssetId) || String(id) === String(shared._directPlayAdamId)) return;
           if (_npidfInFlight) return;
-          if (item === _htcSkippedItem) return;
+          if (item === shared._htcSkippedItem) return;
           if (mk.playbackState !== PS?.loading && mk.playbackState !== PS?.playing) return;
           console.warn("[Adam Engine] recovering missing track-change event");
           handleTrackChange(mk).catch((e) => console.warn("[Adam Engine] track recovery:", e.message));
         }, 300);
       }
-      if (mk.playbackState === PS?.paused) _lastPauseAt = Date.now();
+      if (mk.playbackState === PS?.paused) shared._lastPauseAt = Date.now();
       if (mk.playbackState === PS?.playing) {
-        const pausedFor = _lastPauseAt ? Date.now() - _lastPauseAt : 0;
-        _lastPauseAt = 0;
+        const pausedFor = shared._lastPauseAt ? Date.now() - shared._lastPauseAt : 0;
+        shared._lastPauseAt = 0;
         const check = pausedFor > _LONG_PAUSE_MS ? _touchSession() : Promise.resolve();
         check.then(() => {
-          if (_sessionLost && _sessionLost.sessionId === _sessionId) _reopenCurrentTrack(_sessionLost.positionSec);
+          if (_sessionLost && _sessionLost.sessionId === shared._sessionId) _reopenCurrentTrack(_sessionLost.positionSec);
         });
       }
       const s = mk.playbackState;
       if (s === PS?.playing) {
-        if (!_vlcMode || _vlcPosMs > 0) sendMprisStatus("Playing", { isResume: _vlcPaused });
+        if (!shared._vlcMode || shared._vlcPosMs > 0) sendMprisStatus("Playing", { isResume: shared._vlcPaused });
       } else if (s === PS?.paused) {
         sendMprisStatus("Paused");
       } else if (s === PS?.stopped || s === PS?.none) {
         sendMprisStatus("Stopped");
       }
-      if (!_vlcMode) return;
+      if (!shared._vlcMode) return;
       if (s === PS?.playing) {
-        if (_vlcPaused) {
+        if (shared._vlcPaused) {
           console.log("[Adam VLC] playbackStateDidChange \u2192 playing \u2192 resume");
-          _vlcPaused = false;
+          shared._vlcPaused = false;
           fetch(`${ENGINE}/api/v1/vlc/resume`, { method: "POST" }).catch(() => {
           });
         }
       } else if (s === PS?.paused) {
         console.log("[Adam VLC] playbackStateDidChange \u2192 paused \u2192 pause");
-        _vlcPaused = true;
+        shared._vlcPaused = true;
         fetch(`${ENGINE}/api/v1/vlc/pause`, { method: "POST" }).catch(() => {
         });
       }
@@ -12473,183 +12753,188 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     if (mk.nowPlayingItem) handleTrackChange(mk);
   }
-  setup().catch((e) => console.error("[Adam Engine] setup:", e));
-  (function initSearchSuggestionsPortal() {
-    let portaled = null;
-    function positionPortal(el3) {
-      const bar = document.querySelector(".search-input-wrapper");
-      if (!bar) return;
-      const r = bar.getBoundingClientRect();
-      el3.style.setProperty("position", "fixed", "important");
-      el3.style.setProperty("top", r.bottom + 6 + "px", "important");
-      el3.style.setProperty("left", r.left + "px", "important");
-      el3.style.setProperty("width", r.width + "px", "important");
-      el3.style.setProperty("z-index", "9999", "important");
-    }
-    function doPortal(sugg) {
-      if (portaled === sugg) return;
-      portaled = sugg;
-      sugg.remove();
-      positionPortal(sugg);
-      document.body.appendChild(sugg);
-    }
-    function tryScan() {
-      const bar = document.querySelector(".search-input-wrapper");
-      if (!bar) return false;
-      const sugg = bar.querySelector('[class*="search-suggestions"]');
-      if (!sugg) return false;
-      doPortal(sugg);
-      return true;
-    }
-    const observer = new MutationObserver((mutations) => {
-      for (const m of mutations) {
-        for (const node of m.addedNodes) {
-          if (node.nodeType !== 1) continue;
-          const sugg = node.matches('[class*="search-suggestions"]') ? node : node.querySelector('[class*="search-suggestions"]');
-          if (sugg && sugg.closest(".search-input-wrapper")) {
-            doPortal(sugg);
-            return;
+  function initSetup() {
+    setup().catch((e) => console.error("[Adam Engine] setup:", e));
+  }
+
+  // src/playback/page-extras.js
+  function initPageExtras() {
+    (function initSearchSuggestionsPortal() {
+      let portaled = null;
+      function positionPortal(el3) {
+        const bar = document.querySelector(".search-input-wrapper");
+        if (!bar) return;
+        const r = bar.getBoundingClientRect();
+        el3.style.setProperty("position", "fixed", "important");
+        el3.style.setProperty("top", r.bottom + 6 + "px", "important");
+        el3.style.setProperty("left", r.left + "px", "important");
+        el3.style.setProperty("width", r.width + "px", "important");
+        el3.style.setProperty("z-index", "9999", "important");
+      }
+      function doPortal(sugg) {
+        if (portaled === sugg) return;
+        portaled = sugg;
+        sugg.remove();
+        positionPortal(sugg);
+        document.body.appendChild(sugg);
+      }
+      function tryScan() {
+        const bar = document.querySelector(".search-input-wrapper");
+        if (!bar) return false;
+        const sugg = bar.querySelector('[class*="search-suggestions"]');
+        if (!sugg) return false;
+        doPortal(sugg);
+        return true;
+      }
+      const observer = new MutationObserver((mutations) => {
+        for (const m of mutations) {
+          for (const node of m.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            const sugg = node.matches('[class*="search-suggestions"]') ? node : node.querySelector('[class*="search-suggestions"]');
+            if (sugg && sugg.closest(".search-input-wrapper")) {
+              doPortal(sugg);
+              return;
+            }
+          }
+          for (const node of m.removedNodes) {
+            if (node.nodeType !== 1) continue;
+            const gone = node.matches('[class*="search-suggestions"]') ? node : node.querySelector('[class*="search-suggestions"]');
+            if (gone === portaled) portaled = null;
           }
         }
-        for (const node of m.removedNodes) {
-          if (node.nodeType !== 1) continue;
-          const gone = node.matches('[class*="search-suggestions"]') ? node : node.querySelector('[class*="search-suggestions"]');
-          if (gone === portaled) portaled = null;
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      function wireSearchInput(input) {
+        if (!input || input._adamPortalWired) return;
+        input._adamPortalWired = true;
+        function startPoll() {
+          if (tryScan()) return;
+          let attempts = 0;
+          const t2 = setInterval(() => {
+            if (tryScan() || ++attempts >= 20) clearInterval(t2);
+          }, 30);
+        }
+        input.addEventListener("input", startPoll);
+        input.addEventListener("focus", startPoll);
+      }
+      function attachToSearchInput() {
+        wireSearchInput(document.querySelector(
+          "#search-input__text-field, .search-input__text-field"
+        ));
+      }
+      attachToSearchInput();
+      watchDomSettled(attachToSearchInput);
+      window.addEventListener("resize", () => {
+        if (portaled) positionPortal(portaled);
+      }, { passive: true });
+    })();
+    (function initTracklistStatsInHeader() {
+      let statsEl = null;
+      let restEl = null;
+      let lastText = null;
+      const COPYRIGHT = /^[℗©]/;
+      const DATE = /\b(19|20)\d{2}\b/;
+      const COUNT = /\d+\s*(songs?|videos?|episodes?|items?|tracks?)\b|\b\d+\s*(minutes?|mins?|hours?|hrs?|hr)\b/i;
+      function splitLines(text) {
+        const up = [], stay = [];
+        for (const raw of text.split("\n")) {
+          const line = raw.trim();
+          if (!line) continue;
+          if (!COPYRIGHT.test(line) && (COUNT.test(line) || DATE.test(line))) up.push(line);
+          else stay.push(line);
+        }
+        return { up, stay };
+      }
+      function sync() {
+        const header = document.querySelector('[class*="container-detail-header"]:not([class*="wrapper"])');
+        if (!header) {
+          if (statsEl) {
+            statsEl.remove();
+            statsEl = null;
+          }
+          if (restEl) {
+            restEl.remove();
+            restEl = null;
+          }
+          lastText = null;
+          return;
+        }
+        const headings = header.querySelector('[class*="headings"]:not([class*="primary"]):not([class*="secondary"])');
+        if (!headings) return;
+        const src = document.querySelector('[data-testid="tracklist-footer-description"]') || document.querySelector('[class*="tracklist-footer"] p[class*="description"]');
+        const text = src?.textContent ?? "";
+        const { up, stay } = splitLines(text);
+        if (!statsEl || !headings.contains(statsEl)) {
+          statsEl?.remove();
+          statsEl = document.createElement("p");
+          statsEl.id = "adam-tracklist-stats";
+          headings.appendChild(statsEl);
+          lastText = null;
+        }
+        if (src && (!restEl || restEl.previousElementSibling !== src)) {
+          restEl?.remove();
+          restEl = document.createElement("p");
+          restEl.id = "adam-tracklist-footer-rest";
+          src.after(restEl);
+          lastText = null;
+        }
+        if (text !== lastText) {
+          statsEl.textContent = up.join("\n");
+          statsEl.style.display = up.length ? "" : "none";
+          if (restEl) {
+            restEl.className = src.className;
+            restEl.textContent = stay.join("\n");
+            restEl.style.display = stay.length ? "" : "none";
+          }
+          lastText = text;
+        }
+        if (src) {
+          src.style.display = "none";
+          if (src.parentElement?.style.display === "none") src.parentElement.style.display = "";
         }
       }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-    function wireSearchInput(input) {
-      if (!input || input._adamPortalWired) return;
-      input._adamPortalWired = true;
-      function startPoll() {
-        if (tryScan()) return;
-        let attempts = 0;
-        const t2 = setInterval(() => {
-          if (tryScan() || ++attempts >= 20) clearInterval(t2);
-        }, 30);
-      }
-      input.addEventListener("input", startPoll);
-      input.addEventListener("focus", startPoll);
-    }
-    function attachToSearchInput() {
-      wireSearchInput(document.querySelector(
-        "#search-input__text-field, .search-input__text-field"
-      ));
-    }
-    attachToSearchInput();
-    watchDomSettled(attachToSearchInput);
-    window.addEventListener("resize", () => {
-      if (portaled) positionPortal(portaled);
-    }, { passive: true });
-  })();
-  (function initTracklistStatsInHeader() {
-    let statsEl = null;
-    let restEl = null;
-    let lastText = null;
-    const COPYRIGHT = /^[℗©]/;
-    const DATE = /\b(19|20)\d{2}\b/;
-    const COUNT = /\d+\s*(songs?|videos?|episodes?|items?|tracks?)\b|\b\d+\s*(minutes?|mins?|hours?|hrs?|hr)\b/i;
-    function splitLines(text) {
-      const up = [], stay = [];
-      for (const raw of text.split("\n")) {
-        const line = raw.trim();
-        if (!line) continue;
-        if (!COPYRIGHT.test(line) && (COUNT.test(line) || DATE.test(line))) up.push(line);
-        else stay.push(line);
-      }
-      return { up, stay };
-    }
-    function sync() {
-      const header = document.querySelector('[class*="container-detail-header"]:not([class*="wrapper"])');
-      if (!header) {
-        if (statsEl) {
-          statsEl.remove();
-          statsEl = null;
+      watchDomSettled(sync);
+    })();
+    (function trackNavWidth() {
+      let nav = null, ro = null;
+      const apply = () => {
+        if (nav) document.documentElement.style.setProperty("--adam-nav-w", nav.getBoundingClientRect().width + "px");
+      };
+      const find = () => {
+        const n = document.querySelector("nav.navigation");
+        if (n === nav) return;
+        nav = n;
+        ro?.disconnect();
+        if (nav) {
+          ro = new ResizeObserver(apply);
+          ro.observe(nav);
+          apply();
         }
-        if (restEl) {
-          restEl.remove();
-          restEl = null;
-        }
-        lastText = null;
-        return;
-      }
-      const headings = header.querySelector('[class*="headings"]:not([class*="primary"]):not([class*="secondary"])');
-      if (!headings) return;
-      const src = document.querySelector('[data-testid="tracklist-footer-description"]') || document.querySelector('[class*="tracklist-footer"] p[class*="description"]');
-      const text = src?.textContent ?? "";
-      const { up, stay } = splitLines(text);
-      if (!statsEl || !headings.contains(statsEl)) {
-        statsEl?.remove();
-        statsEl = document.createElement("p");
-        statsEl.id = "adam-tracklist-stats";
-        headings.appendChild(statsEl);
-        lastText = null;
-      }
-      if (src && (!restEl || restEl.previousElementSibling !== src)) {
-        restEl?.remove();
-        restEl = document.createElement("p");
-        restEl.id = "adam-tracklist-footer-rest";
-        src.after(restEl);
-        lastText = null;
-      }
-      if (text !== lastText) {
-        statsEl.textContent = up.join("\n");
-        statsEl.style.display = up.length ? "" : "none";
-        if (restEl) {
-          restEl.className = src.className;
-          restEl.textContent = stay.join("\n");
-          restEl.style.display = stay.length ? "" : "none";
-        }
-        lastText = text;
-      }
-      if (src) {
-        src.style.display = "none";
-        if (src.parentElement?.style.display === "none") src.parentElement.style.display = "";
-      }
-    }
-    watchDomSettled(sync);
-  })();
-  (function trackNavWidth() {
-    let nav = null, ro = null;
-    const apply = () => {
-      if (nav) document.documentElement.style.setProperty("--adam-nav-w", nav.getBoundingClientRect().width + "px");
-    };
-    const find = () => {
-      const n = document.querySelector("nav.navigation");
-      if (n === nav) return;
-      nav = n;
-      ro?.disconnect();
-      if (nav) {
-        ro = new ResizeObserver(apply);
-        ro.observe(nav);
-        apply();
-      }
-    };
-    find();
-    new MutationObserver(find).observe(document.documentElement, { childList: true, subtree: true });
-  })();
-  (function initArtTheme() {
-    const BODY_VARS = [
-      "--adam-nav-bg",
-      "--adam-nav-border",
-      "--adam-accent",
-      "--adam-accent-active",
-      "--keyColor",
-      "--adam-art-page-bg",
-      "--adam-art-glow-a",
-      "--adam-art-glow-b",
-      "--adam-art-raised",
-      "--adam-art-on-accent",
-      "--adam-art-src"
-    ];
-    const BG_LAYER_IDS = ["_adamBlurBg", "_adamAccentBg", "_adamCustomBg", "_adamArtBlur", "_adamArtBg"];
-    let enabled = true;
-    let lastSrc = null;
-    let token = 0;
-    const style = document.createElement("style");
-    style.id = "adam-art-theme-style";
-    style.textContent = `
+      };
+      find();
+      new MutationObserver(find).observe(document.documentElement, { childList: true, subtree: true });
+    })();
+    (function initArtTheme() {
+      const BODY_VARS = [
+        "--adam-nav-bg",
+        "--adam-nav-border",
+        "--adam-accent",
+        "--adam-accent-active",
+        "--keyColor",
+        "--adam-art-page-bg",
+        "--adam-art-glow-a",
+        "--adam-art-glow-b",
+        "--adam-art-raised",
+        "--adam-art-on-accent",
+        "--adam-art-src"
+      ];
+      const BG_LAYER_IDS = ["_adamBlurBg", "_adamAccentBg", "_adamCustomBg", "_adamArtBlur", "_adamArtBg"];
+      let enabled = true;
+      let lastSrc = null;
+      let token = 0;
+      const style = document.createElement("style");
+      style.id = "adam-art-theme-style";
+      style.textContent = `
         /* \u2500\u2500 hide Apple's full-page artwork wash \u2500\u2500 */
         [data-adam-page-art] { visibility: hidden !important; }
 
@@ -12786,344 +13071,352 @@ ${ALL_SVG} { opacity:0 !important; }
         /* \u2500\u2500 keyColor propagation for amp-* web components \u2500\u2500 */
         body[data-adam-art-theme] { --keyColor: var(--adam-accent); }
     `;
-    (document.head || document.documentElement).appendChild(style);
-    function markPageArt() {
-      const vw = innerWidth, vh = innerHeight;
-      for (const el3 of document.querySelectorAll(".artwork-component:not([data-adam-page-art]):not([data-adam-art-skip])")) {
-        if (el3.closest('[class*="lockup"], [class*="shelf"], nav, [class*="player"], [class*="lcd"], [class*="artwork__main"], [class*="artist-header"]')) {
-          el3.setAttribute("data-adam-art-skip", "");
-          continue;
+      (document.head || document.documentElement).appendChild(style);
+      function markPageArt() {
+        const vw = innerWidth, vh = innerHeight;
+        for (const el3 of document.querySelectorAll(".artwork-component:not([data-adam-page-art]):not([data-adam-art-skip])")) {
+          if (el3.closest('[class*="lockup"], [class*="shelf"], nav, [class*="player"], [class*="lcd"], [class*="artwork__main"], [class*="artist-header"]')) {
+            el3.setAttribute("data-adam-art-skip", "");
+            continue;
+          }
+          const r = el3.getBoundingClientRect();
+          if (r.width >= vw * 0.6 && r.height >= vh * 0.6) el3.setAttribute("data-adam-page-art", "");
         }
-        const r = el3.getBoundingClientRect();
-        if (r.width >= vw * 0.6 && r.height >= vh * 0.6) el3.setAttribute("data-adam-page-art", "");
       }
-    }
-    function ensureBgLayers() {
-      let ref = document.body.firstElementChild;
-      while (ref && BG_LAYER_IDS.includes(ref.id)) ref = ref.nextElementSibling;
-      if (!document.getElementById("_adamArtBg")) {
-        const l = document.createElement("div");
-        l.id = "_adamArtBg";
-        document.body.insertBefore(l, ref);
+      function ensureBgLayers() {
+        let ref = document.body.firstElementChild;
+        while (ref && BG_LAYER_IDS.includes(ref.id)) ref = ref.nextElementSibling;
+        if (!document.getElementById("_adamArtBg")) {
+          const l = document.createElement("div");
+          l.id = "_adamArtBg";
+          document.body.insertBefore(l, ref);
+        }
+        if (!document.getElementById("_adamArtBlur")) {
+          const l = document.createElement("div");
+          l.id = "_adamArtBlur";
+          document.body.insertBefore(l, document.getElementById("_adamArtBg"));
+        }
       }
-      if (!document.getElementById("_adamArtBlur")) {
-        const l = document.createElement("div");
-        l.id = "_adamArtBlur";
-        document.body.insertBefore(l, document.getElementById("_adamArtBg"));
+      function apply(roles, artSrc) {
+        const b = document.body.style;
+        b.setProperty("--adam-nav-bg", navColorWithAlphaVar(roles.navBg));
+        b.setProperty("--adam-nav-border", roles.border);
+        b.setProperty("--adam-accent", roles.accent);
+        b.setProperty("--adam-accent-active", roles.accentActive);
+        b.setProperty("--keyColor", roles.accent);
+        b.setProperty("--adam-art-page-bg", roles.pageBg);
+        b.setProperty("--adam-art-glow-a", roles.glowA);
+        b.setProperty("--adam-art-glow-b", roles.glowB);
+        b.setProperty("--adam-art-raised", roles.raised);
+        b.setProperty("--adam-art-on-accent", roles.onAccent);
+        b.setProperty("--adam-art-src", artSrc ? `url("${artSrc.replace(/"/g, "%22")}")` : "none");
+        ensureBgLayers();
+        document.body.setAttribute("data-adam-art-theme", "");
       }
-    }
-    function apply(roles, artSrc) {
-      const b = document.body.style;
-      b.setProperty("--adam-nav-bg", navColorWithAlphaVar(roles.navBg));
-      b.setProperty("--adam-nav-border", roles.border);
-      b.setProperty("--adam-accent", roles.accent);
-      b.setProperty("--adam-accent-active", roles.accentActive);
-      b.setProperty("--keyColor", roles.accent);
-      b.setProperty("--adam-art-page-bg", roles.pageBg);
-      b.setProperty("--adam-art-glow-a", roles.glowA);
-      b.setProperty("--adam-art-glow-b", roles.glowB);
-      b.setProperty("--adam-art-raised", roles.raised);
-      b.setProperty("--adam-art-on-accent", roles.onAccent);
-      b.setProperty("--adam-art-src", artSrc ? `url("${artSrc.replace(/"/g, "%22")}")` : "none");
-      ensureBgLayers();
-      document.body.setAttribute("data-adam-art-theme", "");
-    }
-    function clear() {
-      if (!document.body) return;
-      for (const v of BODY_VARS) document.body.style.removeProperty(v);
-      document.body.removeAttribute("data-adam-art-theme");
-    }
-    async function computeRoles(src, headerArt) {
+      function clear() {
+        if (!document.body) return;
+        for (const v of BODY_VARS) document.body.style.removeProperty(v);
+        document.body.removeAttribute("data-adam-art-theme");
+      }
+      async function computeRoles(src, headerArt) {
+        try {
+          const im = new Image();
+          im.crossOrigin = "anonymous";
+          im.src = src;
+          await im.decode();
+          const cv = document.createElement("canvas");
+          cv.width = cv.height = 40;
+          const cx = cv.getContext("2d", { willReadFrequently: true });
+          cx.drawImage(im, 0, 0, 40, 40);
+          const roles = paletteRoles(extractPalette(cx.getImageData(0, 0, 40, 40).data));
+          if (roles) return roles;
+        } catch (_) {
+        }
+        const hex = headerArt?.style.getPropertyValue("--artwork-bg-color").trim() ?? "";
+        const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+        if (!m) return null;
+        const [h, s, l] = rgbToHsl(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16));
+        return paletteRoles([{ h, s, l, weight: 1 }]);
+      }
+      async function sync() {
+        if (!document.body) return;
+        markPageArt();
+        if (!enabled) {
+          if (lastSrc !== null || document.body.hasAttribute("data-adam-art-theme")) {
+            clear();
+            lastSrc = null;
+            token++;
+          }
+          return;
+        }
+        const img = document.querySelector(".container-detail-header .artwork__main img");
+        let src = img ? img.currentSrc || "" : null;
+        if (img && (!src || /1x1\.gif$/.test(src))) {
+          img.addEventListener("load", sync, { once: true });
+          return;
+        }
+        if (!src) {
+          if (lastSrc !== null) {
+            clear();
+            lastSrc = null;
+            token++;
+          }
+          return;
+        }
+        if (src === lastSrc) return;
+        lastSrc = src;
+        const my = ++token;
+        const roles = await computeRoles(src, img?.closest(".artwork-component"));
+        if (my !== token || !enabled) return;
+        if (roles) apply(roles, src);
+        else clear();
+      }
+      window.addEventListener("adam:art-theme", (e) => {
+        enabled = !!e.detail;
+        lastSrc = null;
+        sync();
+      });
+      window.adamBridge?.getPrefs?.().then((p) => {
+        if (!document.body) return;
+        enabled = p?.artTheme !== false;
+        if (p?.artThemeMode) window.adamBridge.setTweak("artThemeMode", null);
+        const startupMode = p?.signedIn ? p?.themeMode || "accent" : "blur";
+        document.body.setAttribute("data-adam-mode", startupMode);
+        sync();
+      }).catch(() => {
+      });
+      watchDomSettled(sync);
+      window.addEventListener("resize", markPageArt, { passive: true });
+      (function hookMusicKit() {
+        const mk = window.MusicKit?.getInstance?.();
+        if (mk) {
+          mk.addEventListener("nowPlayingItemDidChange", sync);
+          mk.addEventListener("playbackStateDidChange", sync);
+          return;
+        }
+        document.addEventListener("musickitloaded", hookMusicKit, { once: true });
+        const t2 = setInterval(() => {
+          if (window.MusicKit?.getInstance?.()) {
+            hookMusicKit();
+            clearInterval(t2);
+          }
+        }, 500);
+        setTimeout(() => clearInterval(t2), 2e4);
+      })();
+    })();
+    window.addEventListener("unhandledrejection", (e) => {
+      const msg = e.reason?.message ?? "";
+      if (msg.includes("play() method was called without a previous") || msg.includes("lyrics are not being displayed") || msg.includes("lyrics are already being displayed")) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  // src/playback/debug-hooks.js
+  function initDebugHooks() {
+    window.adamClearSession = function() {
+      stopVLCPoll();
+      if (shared._pipeCtrl) {
+        shared._pipeCtrl.abort();
+        shared._pipeCtrl = null;
+      }
+      if (shared._abortCtrl) {
+        shared._abortCtrl.abort();
+        shared._abortCtrl = null;
+      }
+      if (shared._seekFetchCtrl) {
+        shared._seekFetchCtrl.abort();
+        shared._seekFetchCtrl = null;
+      }
+      deleteSession(shared._sessionId);
+      shared._sessionId = null;
+      shared._currentAssetId = null;
+      shared._durationSec = 0;
+      shared._vlcMode = false;
+      shared._vlcPosMs = 0;
+      shared._ourBlobUrl = null;
+      if (shared._nextAlacSession) {
+        deleteSession(shared._nextAlacSession.sess.sessionId);
+        shared._nextAlacSession = null;
+      }
+      shared._nextAlacTried = false;
+      shared._nextAlacRetries = 0;
+      if (shared._nextAacSession) {
+        deleteSession(shared._nextAacSession.sess.sessionId);
+        shared._nextAacSession = null;
+      }
+      shared._nextAacTried = false;
+      _discardNextAacStream();
+      if (shared._nextMvSession) {
+        deleteSession(shared._nextMvSession.sess.sessionId);
+        shared._nextMvSession = null;
+      }
+      shared._nextMvTried = false;
+      for (const [, { sess }] of _hoverSessions) deleteSession(sess.sessionId);
+      _hoverSessions.clear();
+      _hoverInflight.clear();
+      unbridgeDuration();
       try {
-        const im = new Image();
-        im.crossOrigin = "anonymous";
-        im.src = src;
-        await im.decode();
-        const cv = document.createElement("canvas");
-        cv.width = cv.height = 40;
-        const cx = cv.getContext("2d", { willReadFrequently: true });
-        cx.drawImage(im, 0, 0, 40, 40);
-        const roles = paletteRoles(extractPalette(cx.getImageData(0, 0, 40, 40).data));
-        if (roles) return roles;
+        _mkInstance?.pause?.();
       } catch (_) {
       }
-      const hex = headerArt?.style.getPropertyValue("--artwork-bg-color").trim() ?? "";
-      const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-      if (!m) return null;
-      const [h, s, l] = rgbToHsl(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16));
-      return paletteRoles([{ h, s, l, weight: 1 }]);
-    }
-    async function sync() {
-      if (!document.body) return;
-      markPageArt();
-      if (!enabled) {
-        if (lastSrc !== null || document.body.hasAttribute("data-adam-art-theme")) {
-          clear();
-          lastSrc = null;
-          token++;
-        }
-        return;
-      }
-      const img = document.querySelector(".container-detail-header .artwork__main img");
-      let src = img ? img.currentSrc || "" : null;
-      if (img && (!src || /1x1\.gif$/.test(src))) {
-        img.addEventListener("load", sync, { once: true });
-        return;
-      }
-      if (!src) {
-        if (lastSrc !== null) {
-          clear();
-          lastSrc = null;
-          token++;
-        }
-        return;
-      }
-      if (src === lastSrc) return;
-      lastSrc = src;
-      const my = ++token;
-      const roles = await computeRoles(src, img?.closest(".artwork-component"));
-      if (my !== token || !enabled) return;
-      if (roles) apply(roles, src);
-      else clear();
-    }
-    window.addEventListener("adam:art-theme", (e) => {
-      enabled = !!e.detail;
-      lastSrc = null;
-      sync();
-    });
-    window.adamBridge?.getPrefs?.().then((p) => {
-      if (!document.body) return;
-      enabled = p?.artTheme !== false;
-      if (p?.artThemeMode) window.adamBridge.setTweak("artThemeMode", null);
-      const startupMode = p?.signedIn ? p?.themeMode || "accent" : "blur";
-      document.body.setAttribute("data-adam-mode", startupMode);
-      sync();
-    }).catch(() => {
-    });
-    watchDomSettled(sync);
-    window.addEventListener("resize", markPageArt, { passive: true });
-    (function hookMusicKit() {
-      const mk = window.MusicKit?.getInstance?.();
-      if (mk) {
-        mk.addEventListener("nowPlayingItemDidChange", sync);
-        mk.addEventListener("playbackStateDidChange", sync);
-        return;
-      }
-      document.addEventListener("musickitloaded", hookMusicKit, { once: true });
-      const t2 = setInterval(() => {
-        if (window.MusicKit?.getInstance?.()) {
-          hookMusicKit();
-          clearInterval(t2);
-        }
-      }, 500);
-      setTimeout(() => clearInterval(t2), 2e4);
-    })();
-  })();
-  window.addEventListener("unhandledrejection", (e) => {
-    const msg = e.reason?.message ?? "";
-    if (msg.includes("play() method was called without a previous") || msg.includes("lyrics are not being displayed") || msg.includes("lyrics are already being displayed")) {
-      e.preventDefault();
-    }
-  });
-  window.adamClearSession = function() {
-    stopVLCPoll();
-    if (_pipeCtrl) {
-      _pipeCtrl.abort();
-      _pipeCtrl = null;
-    }
-    if (_abortCtrl) {
-      _abortCtrl.abort();
-      _abortCtrl = null;
-    }
-    if (_seekFetchCtrl) {
-      _seekFetchCtrl.abort();
-      _seekFetchCtrl = null;
-    }
-    deleteSession(_sessionId);
-    _sessionId = null;
-    _currentAssetId = null;
-    _durationSec = 0;
-    _vlcMode = false;
-    _vlcPosMs = 0;
-    _ourBlobUrl = null;
-    if (_nextAlacSession) {
-      deleteSession(_nextAlacSession.sess.sessionId);
-      _nextAlacSession = null;
-    }
-    _nextAlacTried = false;
-    _nextAlacRetries = 0;
-    if (_nextAacSession) {
-      deleteSession(_nextAacSession.sess.sessionId);
-      _nextAacSession = null;
-    }
-    _nextAacTried = false;
-    _discardNextAacStream();
-    if (_nextMvSession) {
-      deleteSession(_nextMvSession.sess.sessionId);
-      _nextMvSession = null;
-    }
-    _nextMvTried = false;
-    for (const [, { sess }] of _hoverSessions) deleteSession(sess.sessionId);
-    _hoverSessions.clear();
-    _hoverInflight.clear();
-    unbridgeDuration();
-    try {
-      _mkInstance?.pause?.();
-    } catch (_) {
-    }
-    console.log("[Adam] adamClearSession: all playback stopped and session released");
-  };
-  window.adamStartSession = async function(adamId, sf) {
-    const mk = _mkInstance;
-    if (!mk) {
-      console.warn("[Adam] adamStartSession: no MK instance");
-      return null;
-    }
-    const storefront = sf ?? mk.storefrontId ?? "us";
-    const losslessWanted = _engineCaps.lossless && _streamingQuality !== "high-quality";
-    console.log(`[Adam] adamStartSession adamId=${adamId} sf=${storefront} lossless=${losslessWanted}`);
-    const r = await fetch(`${ENGINE}/api/v1/playback`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        assetId: adamId,
-        storefront,
-        capabilities: { lossless: losslessWanted, atmos: _atmosOn, video: false },
-        token: mk.developerToken ?? "",
-        mediaUserToken: getMUT()
-      })
-    });
-    if (!r.ok) {
-      console.error(`[Adam] adamStartSession: engine ${r.status}`);
-      return null;
-    }
-    const sess = await r.json();
-    console.log(`[Adam] adamStartSession: session=${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
-    return sess;
-  };
-  window.adamGetQueueInfo = function() {
-    const mk = _mkInstance;
-    return {
-      items: mk?.queue?.items ?? [],
-      position: mk?.queue?.position ?? -1,
-      nowPlaying: mk?.nowPlayingItem ?? null,
-      storefrontId: mk?.storefrontId ?? "us",
-      sessionId: _sessionId,
-      codec: _vlcMode ? "alac/vlc" : "aac/mse",
-      durationSec: _durationSec,
-      posMs: _vlcPosMs
+      console.log("[Adam] adamClearSession: all playback stopped and session released");
     };
-  };
-  (function setupEngineSettings() {
-    if (!window.adamBridge) return;
-    async function fetchDRM() {
-      const r = await fetch(`${ENGINE}/api/v1/drm/status`);
-      return r.json();
-    }
-    function buildAccountSection(drm, onRefresh) {
-      const { wrap, body } = makeSection("Engine Account");
-      const drmState = drm?.state ?? drm ?? {};
-      const managerOk = drmState?.manager === "ready";
-      const processOk = drmState?.process === "running";
-      const isSignedIn = losslessReady(drm);
-      function renderState() {
-        body.innerHTML = "";
-        const row = document.createElement("div");
-        row.style.cssText = "display:flex;align-items:center;gap:10px;padding:11px 0;";
-        row.appendChild(dot(isSignedIn));
-        const text = document.createElement("div");
-        text.style.cssText = "flex:1;";
-        const main = document.createElement("div");
-        main.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
-        main.textContent = isSignedIn ? "Signed in" : "Not signed in";
-        if (isSignedIn) {
-          window.adamBridge?.drmSavedEmail?.().then((e) => {
-            if (e) main.textContent = `Signed in as ${e}`;
-          }).catch(() => {
-          });
-        }
-        text.appendChild(main);
-        if (!isSignedIn) {
-          const sub = document.createElement("div");
-          sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
-          if (!managerOk) {
-            sub.textContent = "DRM engine not ready. Check engine logs.";
-          } else if (!processOk) {
-            sub.textContent = "DRM backend not loaded. Restart the app.";
-          } else {
-            sub.textContent = "Sign in to enable lossless and hi-res playback";
-          }
-          text.appendChild(sub);
-        }
-        if (isSignedIn) {
-          const sub = document.createElement("div");
-          sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
-          sub.textContent = "Signing out removes your account from this computer. Signing in again here normally needs no code.";
-          text.appendChild(sub);
-        }
-        row.appendChild(text);
-        const btn = makeBtn(isSignedIn ? "Sign Out" : "Sign In\u2026");
-        btn.onclick = isSignedIn ? () => runSignOut("account", btn, "Signing out\u2026") : () => _accountSheet().openSignIn();
-        row.appendChild(btn);
-        body.appendChild(row);
-        const forgetRow = document.createElement("div");
-        forgetRow.style.cssText = "display:flex;align-items:center;gap:10px;padding:0 0 11px 18px;";
-        const forgetText = document.createElement("div");
-        forgetText.style.cssText = FF + "flex:1;font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);";
-        forgetText.textContent = "Forget this device: Apple will treat this computer as new.";
-        const forget = makeBtn("Forget This Device\u2026");
-        forget.style.fontSize = "12px";
-        forget.style.padding = "4px 10px";
-        let armed = false;
-        forget.onclick = () => {
-          if (!armed) {
-            armed = true;
-            forget.textContent = "Forget Device";
-            forget.style.background = "#fc3c44";
-            forget.onmouseenter = forget.onmouseleave = null;
-            forgetText.textContent = "The next sign-in will ask for a verification code. Click again to confirm.";
-            return;
-          }
-          runSignOut("device", forget, "Forgetting\u2026");
-        };
-        forgetRow.append(forgetText, forget);
-        body.appendChild(forgetRow);
-        if (_accountNote) {
-          const note = document.createElement("div");
-          note.style.cssText = FF + "font-size:11px;padding:0 0 11px 18px;color:" + (_accountNote.error ? "#ff6961" : "rgb(var(--adam-ink,255 255 255) / 0.45)") + ";";
-          note.textContent = _accountNote.text;
-          body.appendChild(note);
-          _accountNote = null;
-        }
+    window.adamStartSession = async function(adamId, sf) {
+      const mk = _mkInstance;
+      if (!mk) {
+        console.warn("[Adam] adamStartSession: no MK instance");
+        return null;
       }
-      async function runSignOut(scope, button, busyText) {
-        button.disabled = true;
-        button.textContent = busyText;
-        let res;
-        try {
-          res = await signOutFlow({
-            engine: ENGINE,
-            scope,
-            clearCredentials: window.adamBridge?.drmClearCredentials
-          });
-        } catch (e) {
-          res = { message: `Could not sign out: ${e?.message || e}` };
-        }
-        if (res.message) _accountNote = { text: res.message, error: true };
-        else if (res.note) _accountNote = { text: res.note, error: false };
-        onRefresh();
+      const storefront = sf ?? mk.storefrontId ?? "us";
+      const losslessWanted = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+      console.log(`[Adam] adamStartSession adamId=${adamId} sf=${storefront} lossless=${losslessWanted}`);
+      const r = await fetch(`${ENGINE}/api/v1/playback`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: adamId,
+          storefront,
+          capabilities: { lossless: losslessWanted, atmos: _atmosOn, video: false },
+          token: mk.developerToken ?? "",
+          mediaUserToken: getMUT()
+        })
+      });
+      if (!r.ok) {
+        console.error(`[Adam] adamStartSession: engine ${r.status}`);
+        return null;
       }
-      _onAccountSignedIn = onRefresh;
-      renderState();
-      return wrap;
-    }
-    function getDialog() {
-      let dlg = document.getElementById("adam-settings-dialog");
-      if (dlg) return dlg;
-      dlg = document.createElement("dialog");
-      dlg.id = "adam-settings-dialog";
-      const st = document.createElement("style");
-      st.textContent = `
+      const sess = await r.json();
+      console.log(`[Adam] adamStartSession: session=${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s`);
+      return sess;
+    };
+    window.adamGetQueueInfo = function() {
+      const mk = _mkInstance;
+      return {
+        items: mk?.queue?.items ?? [],
+        position: mk?.queue?.position ?? -1,
+        nowPlaying: mk?.nowPlayingItem ?? null,
+        storefrontId: mk?.storefrontId ?? "us",
+        sessionId: shared._sessionId,
+        codec: shared._vlcMode ? "alac/vlc" : "aac/mse",
+        durationSec: shared._durationSec,
+        posMs: shared._vlcPosMs
+      };
+    };
+  }
+
+  // src/playback/settings-panel.js
+  function initSettingsPanel() {
+    (function setupEngineSettings() {
+      if (!window.adamBridge) return;
+      async function fetchDRM() {
+        const r = await fetch(`${ENGINE}/api/v1/drm/status`);
+        return r.json();
+      }
+      function buildAccountSection(drm, onRefresh) {
+        const { wrap, body } = makeSection("Engine Account");
+        const drmState = drm?.state ?? drm ?? {};
+        const managerOk = drmState?.manager === "ready";
+        const processOk = drmState?.process === "running";
+        const isSignedIn = losslessReady(drm);
+        function renderState() {
+          body.innerHTML = "";
+          const row = document.createElement("div");
+          row.style.cssText = "display:flex;align-items:center;gap:10px;padding:11px 0;";
+          row.appendChild(dot(isSignedIn));
+          const text = document.createElement("div");
+          text.style.cssText = "flex:1;";
+          const main = document.createElement("div");
+          main.style.cssText = FF + "font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
+          main.textContent = isSignedIn ? "Signed in" : "Not signed in";
+          if (isSignedIn) {
+            window.adamBridge?.drmSavedEmail?.().then((e) => {
+              if (e) main.textContent = `Signed in as ${e}`;
+            }).catch(() => {
+            });
+          }
+          text.appendChild(main);
+          if (!isSignedIn) {
+            const sub = document.createElement("div");
+            sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
+            if (!managerOk) {
+              sub.textContent = "DRM engine not ready. Check engine logs.";
+            } else if (!processOk) {
+              sub.textContent = "DRM backend not loaded. Restart the app.";
+            } else {
+              sub.textContent = "Sign in to enable lossless and hi-res playback";
+            }
+            text.appendChild(sub);
+          }
+          if (isSignedIn) {
+            const sub = document.createElement("div");
+            sub.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);margin-top:2px;";
+            sub.textContent = "Signing out removes your account from this computer. Signing in again here normally needs no code.";
+            text.appendChild(sub);
+          }
+          row.appendChild(text);
+          const btn = makeBtn(isSignedIn ? "Sign Out" : "Sign In\u2026");
+          btn.onclick = isSignedIn ? () => runSignOut("account", btn, "Signing out\u2026") : () => _accountSheet().openSignIn();
+          row.appendChild(btn);
+          body.appendChild(row);
+          const forgetRow = document.createElement("div");
+          forgetRow.style.cssText = "display:flex;align-items:center;gap:10px;padding:0 0 11px 18px;";
+          const forgetText = document.createElement("div");
+          forgetText.style.cssText = FF + "flex:1;font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.38);";
+          forgetText.textContent = "Forget this device: Apple will treat this computer as new.";
+          const forget = makeBtn("Forget This Device\u2026");
+          forget.style.fontSize = "12px";
+          forget.style.padding = "4px 10px";
+          let armed = false;
+          forget.onclick = () => {
+            if (!armed) {
+              armed = true;
+              forget.textContent = "Forget Device";
+              forget.style.background = "#fc3c44";
+              forget.onmouseenter = forget.onmouseleave = null;
+              forgetText.textContent = "The next sign-in will ask for a verification code. Click again to confirm.";
+              return;
+            }
+            runSignOut("device", forget, "Forgetting\u2026");
+          };
+          forgetRow.append(forgetText, forget);
+          body.appendChild(forgetRow);
+          if (shared._accountNote) {
+            const note = document.createElement("div");
+            note.style.cssText = FF + "font-size:11px;padding:0 0 11px 18px;color:" + (shared._accountNote.error ? "#ff6961" : "rgb(var(--adam-ink,255 255 255) / 0.45)") + ";";
+            note.textContent = shared._accountNote.text;
+            body.appendChild(note);
+            shared._accountNote = null;
+          }
+        }
+        async function runSignOut(scope, button, busyText) {
+          button.disabled = true;
+          button.textContent = busyText;
+          let res;
+          try {
+            res = await signOutFlow({
+              engine: ENGINE,
+              scope,
+              clearCredentials: window.adamBridge?.drmClearCredentials
+            });
+          } catch (e) {
+            res = { message: `Could not sign out: ${e?.message || e}` };
+          }
+          if (res.message) shared._accountNote = { text: res.message, error: true };
+          else if (res.note) shared._accountNote = { text: res.note, error: false };
+          onRefresh();
+        }
+        shared._onAccountSignedIn = onRefresh;
+        renderState();
+        return wrap;
+      }
+      function getDialog() {
+        let dlg = document.getElementById("adam-settings-dialog");
+        if (dlg) return dlg;
+        dlg = document.createElement("dialog");
+        dlg.id = "adam-settings-dialog";
+        const st = document.createElement("style");
+        st.textContent = `
             #adam-settings-dialog {
                 position:fixed; inset:0; margin:auto;
                 width:clamp(min(660px,calc(100vw - 48px)),52vw,1040px);
@@ -13166,1676 +13459,1698 @@ ${ALL_SVG} { opacity:0 !important; }
             #adam-settings-dialog.adam-opening::backdrop { animation:_adam-bd-in  .28s ease forwards; }
             #adam-settings-dialog.adam-closing::backdrop { animation:_adam-bd-out .18s ease-in forwards; }
         `;
-      document.head.appendChild(st);
-      document.body.appendChild(dlg);
-      dlg.addEventListener("click", (e) => {
-        document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
-          m.style.display = "none";
-        });
-        if (e.target === dlg) closeSettings();
-      }, true);
-      return dlg;
-    }
-    function closeSettings() {
-      _hotkeyCapture = null;
-      const dlg = document.getElementById("adam-settings-dialog");
-      if (!dlg?.open) return;
-      dlg.classList.replace("adam-opening", "adam-closing") || dlg.classList.add("adam-closing");
-      let closed = false;
-      const finish = () => {
-        if (closed) return;
-        closed = true;
-        clearTimeout(fallback);
-        dlg.removeEventListener("animationend", onEnd);
-        dlg.classList.remove("adam-closing");
-        if (dlg.open) dlg.close();
-      };
-      const onEnd = (e) => {
-        if (e.target === dlg) finish();
-      };
-      const fallback = setTimeout(finish, 400);
-      dlg.addEventListener("animationend", onEnd);
-    }
-    function _adamMakeQualityDropdown(prefKey, prefs, qualityOpts, onChange) {
-      const saved = prefs[prefKey] ?? "lossless";
-      let current = saved;
-      const wrap = document.createElement("div");
-      wrap.style.cssText = "position:relative;display:inline-block;";
-      const btn = document.createElement("div");
-      btn.className = "adam-qdrop-btn";
-      const btnLabel = document.createElement("span");
-      btnLabel.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-      const chevron = document.createElement("span");
-      chevron.className = "adam-qdrop-chevron";
-      chevron.innerHTML = "&#9660;";
-      btn.append(btnLabel, chevron);
-      const menu = document.createElement("div");
-      menu.className = "adam-qdrop-menu";
-      menu.style.cssText += "display:none;position:absolute;top:calc(100% + 4px);right:0;left:auto;z-index:10;";
-      function setOption(value, save) {
-        current = value;
-        const opt = qualityOpts.find((o) => o.value === value);
-        btnLabel.textContent = opt ? opt.label : value;
-        const sv = String(value);
-        menu.querySelectorAll(".adam-qdrop-item").forEach((el3) => {
-          el3.classList.toggle("selected", el3.dataset.value === sv);
-        });
-        if (save) {
-          window.adamBridge?.setTweak(prefKey, value);
-          if (prefKey === "streaming-quality") {
-            _streamingQuality = value;
-            _syncQualityFlags();
-          }
-          if (prefKey === "dl-quality") _downloadsQuality = value;
-          onChange?.(value);
-        }
-      }
-      qualityOpts.forEach(({ value, label }) => {
-        const item = document.createElement("div");
-        item.className = "adam-qdrop-item";
-        item.dataset.value = value;
-        const accent = document.createElement("div");
-        accent.className = "adam-qdrop-accent";
-        const lbl = document.createElement("div");
-        lbl.className = "adam-qdrop-item-label";
-        lbl.textContent = label;
-        item.append(accent, lbl);
-        item.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          setOption(value, true);
-          menu.style.display = "none";
-        });
-        menu.appendChild(item);
-      });
-      setOption(current, false);
-      wrap.append(btn, menu);
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const open = menu.style.display !== "none";
-        document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
-          m.style.display = "none";
-        });
-        if (!open) {
-          menu.style.display = "block";
-          const sel = menu.querySelector(".selected");
-          if (sel) sel.scrollIntoView({ block: "nearest" });
-        }
-      });
-      return { wrap, setValue: (v) => setOption(v, false) };
-    }
-    function _buildEngineStatusSection(drm) {
-      const { wrap, body: stBody } = makeSection("Engine Status");
-      function spinner() {
-        const s = document.createElement("span");
-        s.className = "_adam-spinner";
-        return s;
-      }
-      function renderStatusRows(d) {
-        const st = d.state ?? {};
-        const proc = st.process ?? "unknown";
-        const procOk = proc === "running";
-        const procLoading = proc === "starting";
-        const fp = st.fairplay ?? "unknown";
-        const fpOk = fp === "ready";
-        const fpLoading = fp === "unknown" && procLoading;
-        const cbcs = d?.capabilities?.cbcs === true;
-        const sessOk = cbcs || fpOk;
-        const sessText = cbcs ? "active (cbcs)" : fpOk ? "valid" : "none";
-        const sessLoading = !sessOk && (procLoading || proc === "running");
-        return [
-          { label: "DRM process", ok: procOk, loading: procLoading, text: proc },
-          { label: "FairPlay", ok: fpOk, loading: fpLoading, text: fp.replace(/_/g, " ") },
-          {
-            label: "Session",
-            ok: sessOk,
-            loading: sessLoading,
-            text: sessText,
-            subtitle: "Authentication lease with Apple servers"
-          },
-          { label: "Backend", text: ((n) => n ? n[0].toUpperCase() + n.slice(1) : "Unknown")(d.backend?.selected), noDot: true }
-        ];
-      }
-      function applyStatusRow(v, { ok, loading, text, noDot }) {
-        v.innerHTML = "";
-        if (!noDot) v.appendChild(loading ? spinner() : dot(ok));
-        v.appendChild(document.createTextNode(text));
-      }
-      const valEls = [];
-      renderStatusRows(drm).forEach((row, i, arr) => {
-        const isLast = i === arr.length - 1;
-        const v = statusVal("", row.noDot ? void 0 : row.ok);
-        applyStatusRow(v, row);
-        valEls.push({ el: v, noDot: !!row.noDot });
-        stBody.appendChild(makeRow(row.label, v, row.subtitle, isLast));
-      });
-      const refreshRow = document.createElement("div");
-      refreshRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);margin-top:2px;";
-      const refreshBtn = makeBtn("Refresh");
-      refreshBtn.onclick = () => openSettings();
-      refreshRow.appendChild(refreshBtn);
-      stBody.appendChild(refreshRow);
-      const isResolved = (d) => {
-        const st = d.state ?? {};
-        return st.process === "running" && st.fairplay === "ready" && (st.session === "valid" || d?.capabilities?.cbcs === true);
-      };
-      if (!isResolved(drm)) {
-        const poll = setInterval(async () => {
-          if (!wrap.isConnected) {
-            clearInterval(poll);
-            return;
-          }
-          const d = await fetchDRM().catch(() => null);
-          if (!d) return;
-          renderStatusRows(d).forEach((row, i) => applyStatusRow(valEls[i].el, row));
-          if (accountSignedIn(d) !== accountSignedIn(drm) || losslessReady(d) !== losslessReady(drm)) {
-            clearInterval(poll);
-            openSettings();
-            return;
-          }
-          if (isResolved(d)) clearInterval(poll);
-        }, 2e3);
-      }
-      return wrap;
-    }
-    function _buildDisplaySection(prefs) {
-      const { wrap, body: dBody } = makeSection("Display");
-      const RST = FF + "border:none;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;";
-      function makeResetBtn(label, onClick) {
-        const b = document.createElement("button");
-        b.title = `Reset ${label}`;
-        b.innerHTML = _svgReset;
-        b.style.cssText = RST;
-        b.onmouseenter = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.8)";
-        b.onmouseleave = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.45)";
-        b.onclick = onClick;
-        return b;
-      }
-      const blurVal = document.createElement("span");
-      blurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
-      blurVal.textContent = `${cleanBlur(prefs.glassBlur)}px`;
-      const blurSl = document.createElement("input");
-      blurSl.type = "range";
-      blurSl.min = GLASS.blur.min;
-      blurSl.max = GLASS.blur.max;
-      blurSl.step = 4;
-      blurSl.value = cleanBlur(prefs.glassBlur);
-      blurSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
-      blurSl.oninput = () => {
-        blurVal.textContent = `${blurSl.value}px`;
-        window.adamBridge.setGlassBlur(+blurSl.value);
-      };
-      const blurR = document.createElement("div");
-      blurR.style.cssText = "display:flex;align-items:center;flex:1;";
-      blurR.appendChild(blurSl);
-      blurR.appendChild(blurVal);
-      blurR.appendChild(makeResetBtn("glass blur", () => {
-        blurSl.value = GLASS.blur.def;
-        blurVal.textContent = `${GLASS.blur.def}px`;
-        window.adamBridge.setGlassBlur(GLASS.blur.def);
-      }));
-      dBody.appendChild(makeRow("Glass blur", blurR, "Blur of the artwork that scrolls under the sidebar", false));
-      const bgBlurVal = document.createElement("span");
-      bgBlurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
-      bgBlurVal.textContent = `${prefs.bgBlur ?? 18}px`;
-      const bgBlurSl = document.createElement("input");
-      bgBlurSl.type = "range";
-      bgBlurSl.min = 0;
-      bgBlurSl.max = 60;
-      bgBlurSl.step = 2;
-      bgBlurSl.value = prefs.bgBlur ?? 18;
-      bgBlurSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
-      bgBlurSl.oninput = () => {
-        bgBlurVal.textContent = `${bgBlurSl.value}px`;
-        window.adamBridge.setBgBlur(+bgBlurSl.value);
-      };
-      const bgBlurR = document.createElement("div");
-      bgBlurR.style.cssText = "display:flex;align-items:center;flex:1;";
-      bgBlurR.appendChild(bgBlurSl);
-      bgBlurR.appendChild(bgBlurVal);
-      bgBlurR.appendChild(makeResetBtn("background blur", () => {
-        bgBlurSl.value = 18;
-        bgBlurVal.textContent = "18px";
-        window.adamBridge.setBgBlur(18);
-      }));
-      const bgBlurRow = makeRow("Background blur", bgBlurR, "Wallpaper blur (requires a wallpaper to be set)", false);
-      if (window.adamBridge.platform !== "win32") dBody.appendChild(bgBlurRow);
-      window.adamBridge.getThemeInfo().then((info) => {
-        if (info?.compositorBlur) bgBlurRow.remove();
-      }).catch(() => {
-      });
-      const navOpVal = document.createElement("span");
-      navOpVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
-      const navOpSl = document.createElement("input");
-      navOpSl.type = "range";
-      navOpSl.step = 0.01;
-      navOpSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
-      const navVals = { themeNavBgAlpha: prefs.themeNavBgAlpha, glassOpacity: prefs.glassOpacity };
-      let navMode = document.body.getAttribute("data-adam-mode") || "blur";
-      const navOpR = document.createElement("div");
-      navOpR.style.cssText = "display:flex;align-items:center;flex:1;";
-      const navOpRow = makeRow("Sidebar opacity", navOpR, sidebarOpacityControl(navMode).hint, false);
-      const navOpHint = navOpRow.firstChild.children[1];
-      function showNavOpacity() {
-        const c = sidebarOpacityControl(navMode);
-        navOpSl.min = c.min;
-        navOpSl.max = c.max;
-        const v = c.clean(navVals[c.pref]);
-        navOpSl.value = v;
-        navOpVal.textContent = Math.round(v * 100) + "%";
-        navOpHint.textContent = c.hint;
-      }
-      function setNavOpacity(v) {
-        const c = sidebarOpacityControl(navMode);
-        navVals[c.pref] = c.clean(v);
-        showNavOpacity();
-        window.adamBridge.setNavOpacity(navVals[c.pref]);
-      }
-      navOpSl.oninput = () => setNavOpacity(navOpSl.value);
-      navOpR.appendChild(navOpSl);
-      navOpR.appendChild(navOpVal);
-      navOpR.appendChild(makeResetBtn("sidebar opacity", () => setNavOpacity(sidebarOpacityControl(navMode).def)));
-      showNavOpacity();
-      const onThemeMode = (e) => {
-        if (!navOpSl.isConnected) {
-          window.removeEventListener("adam:theme-mode", onThemeMode);
-          return;
-        }
-        navMode = e.detail;
-        showNavOpacity();
-      };
-      window.addEventListener("adam:theme-mode", onThemeMode);
-      window.adamBridge.getThemeInfo().then((info) => {
-        if (info?.themeMode) {
-          navMode = info.themeMode;
-          showNavOpacity();
-        }
-      }).catch(() => {
-      });
-      dBody.appendChild(navOpRow);
-      const zoomVal = document.createElement("span");
-      zoomVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
-      zoomVal.textContent = `${Math.round((prefs.zoomFactor ?? 1) * 100)}%`;
-      const zoomSl = document.createElement("input");
-      zoomSl.type = "range";
-      zoomSl.min = 75;
-      zoomSl.max = 150;
-      zoomSl.step = 25;
-      zoomSl.value = Math.round((prefs.zoomFactor ?? 1) * 100);
-      zoomSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
-      zoomSl.oninput = () => {
-        zoomVal.textContent = `${zoomSl.value}%`;
-        window.adamBridge.setZoom(+zoomSl.value / 100);
-      };
-      const zoomR = document.createElement("div");
-      zoomR.style.cssText = "display:flex;align-items:center;flex:1;";
-      zoomR.appendChild(zoomSl);
-      zoomR.appendChild(zoomVal);
-      zoomR.appendChild(makeResetBtn("zoom", () => {
-        zoomSl.value = 100;
-        zoomVal.textContent = "100%";
-        window.adamBridge.setZoom(1);
-      }));
-      dBody.appendChild(makeRow("Zoom", zoomR, null, false));
-      const motionToggle = _adamIOSToggle(
-        prefs.reduceMotion === true,
-        (v) => window.adamBridge.setTweak("reduceMotion", v)
-      );
-      dBody.appendChild(makeRow(
-        "Reduce animations",
-        motionToggle,
-        "Use still artwork and fewer transitions. Restart required.",
-        false
-      ));
-      const toggle = _adamIOSToggle(
-        prefs.hideUpsell !== false,
-        (v) => window.adamBridge.setTweak("hideUpsell", v)
-      );
-      dBody.appendChild(makeRow("Hide upsell banners", toggle, null, false));
-      const radioToggle = _adamIOSToggle(
-        !!prefs.hideRadio,
-        (v) => window.adamBridge.setTweak("hideRadio", v)
-      );
-      dBody.appendChild(makeRow("Hide Radio", radioToggle, "Remove Radio from the sidebar", true));
-      return wrap;
-    }
-    async function _buildThemeSection(prefs) {
-      const { wrap, body: thBody } = makeSection("Theme");
-      const thInfo = await window.adamBridge.getThemeInfo().catch(() => ({ blurAvailable: true, themeMode: "accent", themePalette: null, defaultPalette: null, themePresets: [], customCssPath: null }));
-      const blurAvail = !!thInfo.blurAvailable;
-      const st = {
-        curMode: thInfo.themeMode || (blurAvail ? "blur" : "accent"),
-        curPalette: thInfo.themePalette,
-        thPresets: thInfo.themePresets || []
-      };
-      document.body.setAttribute("data-adam-mode", st.curMode);
-      function renderCustomCss(container) {
-        container.innerHTML = "";
-        const pathDiv = document.createElement("div");
-        pathDiv.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:10px 0;word-break:break-all;min-height:32px;";
-        pathDiv.textContent = thInfo.customCssPath || "No file selected";
-        container.appendChild(pathDiv);
-        const btnsRow = document.createElement("div");
-        btnsRow.style.cssText = "display:flex;gap:6px;padding-bottom:10px;";
-        const browseBtn = makeBtn("Browse & Import CSS");
-        browseBtn.onclick = async () => {
-          const fp = await window.adamBridge.importThemeCss();
-          if (fp) {
-            pathDiv.textContent = fp;
-            thInfo.customCssPath = fp;
-          }
-        };
-        const clearBtn = makeBtn("Clear");
-        clearBtn.onclick = () => {
-          window.adamBridge.setThemeMode("custom");
-          pathDiv.textContent = "No file selected";
-          thInfo.customCssPath = null;
-        };
-        const hint = document.createElement("div");
-        hint.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.28);padding-top:4px;";
-        hint.textContent = "See adam-custom.example.css in the project root for the template.";
-        btnsRow.appendChild(browseBtn);
-        btnsRow.appendChild(clearBtn);
-        container.appendChild(btnsRow);
-        container.appendChild(hint);
-      }
-      const thContentArea = document.createElement("div");
-      function renderThemeContent(mode) {
-        thContentArea.innerHTML = "";
-        if (mode === "blur" && thInfo.acrylic) {
-          _adamRenderAcrylicControls(thContentArea, thInfo.acrylic);
-        } else if (mode === "blur") {
-          const info = document.createElement("div");
-          info.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:12px 0;";
-          info.textContent = "Your wallpaper is blurred and shown behind the app. Adjust intensity with the Background blur slider above.";
-          thContentArea.appendChild(info);
-        } else if (mode === "accent") {
-          if (!st.curPalette) st.curPalette = thInfo.defaultPalette || {};
-          _adamRenderPaletteEditor(thContentArea, thInfo, st, _svgClose);
-        } else {
-          renderCustomCss(thContentArea);
-        }
-      }
-      const modeRow = document.createElement("div");
-      modeRow.style.cssText = "padding:12px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
-      const modeSeg = document.createElement("div");
-      modeSeg.style.cssText = "display:flex;background:rgb(var(--adam-ink,255 255 255) / 0.06);border-radius:8px;padding:2px;gap:2px;";
-      const thModes = [
-        { label: "Blur", value: "blur", disabled: false, tip: "" },
-        { label: "Accent", value: "accent", disabled: false, tip: "" },
-        { label: "Custom CSS", value: "custom", disabled: false, tip: "" }
-      ];
-      thModes.forEach(({ label, value, disabled, tip }) => {
-        const btn = document.createElement("button");
-        btn.textContent = label;
-        btn.disabled = disabled;
-        if (tip) btn.title = tip;
-        const isActive = value === st.curMode;
-        btn.style.cssText = `flex:1;padding:5px 0;border:none;border-radius:6px;${FF}font-size:12px;cursor:${disabled ? "not-allowed" : "pointer"};transition:background .15s,color .15s;` + (isActive ? "background:rgb(var(--adam-ink,255 255 255) / 0.18);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-weight:500;" : "background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.38);") + (disabled ? "opacity:0.3;" : "");
-        btn.onclick = () => {
-          if (disabled) return;
-          st.curMode = value;
-          modeSeg.querySelectorAll("button").forEach((b, i) => {
-            const a = thModes[i].value === st.curMode;
-            b.style.background = a ? "rgb(var(--adam-ink,255 255 255) / 0.18)" : "transparent";
-            b.style.color = a ? "rgb(var(--adam-ink,255 255 255) / 0.88)" : "rgb(var(--adam-ink,255 255 255) / 0.38)";
-            b.style.fontWeight = a ? "500" : "";
+        document.head.appendChild(st);
+        document.body.appendChild(dlg);
+        dlg.addEventListener("click", (e) => {
+          document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
+            m.style.display = "none";
           });
-          document.body.setAttribute("data-adam-mode", value);
-          window.adamBridge.setThemeMode(value);
-          window.dispatchEvent(new CustomEvent("adam:theme-mode", { detail: value }));
-          renderThemeContent(value);
+          if (e.target === dlg) closeSettings();
+        }, true);
+        return dlg;
+      }
+      function closeSettings() {
+        shared._hotkeyCapture = null;
+        const dlg = document.getElementById("adam-settings-dialog");
+        if (!dlg?.open) return;
+        dlg.classList.replace("adam-opening", "adam-closing") || dlg.classList.add("adam-closing");
+        let closed = false;
+        const finish = () => {
+          if (closed) return;
+          closed = true;
+          clearTimeout(fallback);
+          dlg.removeEventListener("animationend", onEnd);
+          dlg.classList.remove("adam-closing");
+          if (dlg.open) dlg.close();
         };
-        modeSeg.appendChild(btn);
-      });
-      modeRow.appendChild(modeSeg);
-      const artToggle = _adamIOSToggle(prefs.artTheme !== false, (v) => {
-        window.adamBridge.setTweak("artTheme", v);
-        window.dispatchEvent(new CustomEvent("adam:art-theme", { detail: v }));
-      });
-      const appearanceSel = makeThemedSelect(document, { compact: true, minWidth: 120 });
-      for (const [v, l] of [["dark", "Dark"], ["light", "Light"], ["system", "Match system"]]) appearanceSel.addOption(v, l);
-      appearanceSel.value = thInfo.themeAppearance || "system";
-      appearanceSel.onchange = () => window.adamBridge.setThemeAppearance(appearanceSel.value);
-      thBody.appendChild(makeRow("Appearance", appearanceSel.el || appearanceSel.wrap || appearanceSel, "Light, dark, or follow the system", false));
-      thBody.appendChild(makeRow("Album art theming", artToggle, "Colour album and playlist pages with a palette from their artwork", false));
-      const miniArtToggle = _adamIOSToggle(
-        prefs.miniArtTheme !== false,
-        (v) => window.adamBridge.setTweak("miniArtTheme", v)
-      );
-      thBody.appendChild(makeRow(
-        "Mini player album art theming",
-        miniArtToggle,
-        "Tint the mini player with the colours of the current album art",
-        false
-      ));
-      thBody.appendChild(modeRow);
-      thBody.appendChild(thContentArea);
-      renderThemeContent(st.curMode);
-      return wrap;
-    }
-    function _buildAudioSection(prefs, drmSignedIn, drmAvailable = true) {
-      const { wrap, body: aqBody } = makeSection("Audio Quality");
-      ensureDropdownStyles(document);
-      const losslessUsable = drmAvailable && drmSignedIn;
-      const losslessOn = prefs["lossless-enabled"] !== false && losslessUsable;
-      const qualityOpts = [
-        { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
-        { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
-        { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
-      ];
-      const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts);
-      if (!losslessOn) setSQ("high-quality");
-      const sqResetBtn = _adamMiniBtn(() => {
-        if (!losslessToggle._cb.checked) losslessToggle.click();
-        setSQ("lossless");
-        window.adamBridge?.setTweak("streaming-quality", "lossless");
-        _streamingQuality = "lossless";
-        _syncQualityFlags();
-      }, _svgReset);
-      if (!losslessUsable) {
-        sqResetBtn.style.opacity = "0.38";
-        sqResetBtn.style.pointerEvents = "none";
-      }
-      const sqInner = document.createElement("div");
-      sqInner.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
-      const sqQualityWrap = document.createElement("div");
-      sqQualityWrap.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
-      sqQualityWrap.append(sqWrap);
-      sqInner.append(sqQualityWrap, sqResetBtn);
-      function _applyLosslessRowState(on) {
-        sqQualityWrap.style.opacity = on ? "1" : "0.38";
-        sqQualityWrap.style.pointerEvents = on ? "" : "none";
-      }
-      _applyLosslessRowState(losslessOn);
-      const sqRow = makeRow(
-        "Streaming",
-        sqInner,
-        !drmAvailable ? "AAC only: this build has no DRM layer" : drmSignedIn ? null : "Sign in to Apple Music to stream lossless; AAC plays until then",
-        true
-      );
-      let _onLosslessChange = null;
-      const losslessToggle = _adamIOSToggle(losslessOn, (v) => {
-        window.adamBridge?.setTweak("lossless-enabled", v);
-        _applyLosslessRowState(v);
-        if (!v) {
-          setSQ("high-quality");
-          _streamingQuality = "high-quality";
-        } else {
-          const savedSQ = prefs["streaming-quality"] || "lossless";
-          setSQ(savedSQ);
-          _streamingQuality = savedSQ;
-        }
-        _syncQualityFlags();
-        _onLosslessChange?.(v);
-      });
-      if (!losslessUsable) {
-        losslessToggle.style.opacity = "0.4";
-        losslessToggle.style.pointerEvents = "none";
-        losslessToggle.title = drmAvailable ? "Sign in to Apple Music to use lossless" : "Lossless needs the DRM layer, which this build does not include";
-      }
-      aqBody.appendChild(makeRow(
-        "Lossless Audio",
-        losslessToggle,
-        !drmAvailable ? "Not available: this build has no DRM layer, so AAC plays" : drmSignedIn ? "Stream lossless audio (ALAC) when available" : "Sign in to Apple Music to enable; AAC plays until then",
-        false
-      ));
-      aqBody.appendChild(sqRow);
-      aqBody.appendChild(buildDirectOutputRow({ engine: ENGINE, bridge: window.adamBridge, prefs }));
-      const atmosToggle = _adamIOSToggle(!!prefs["atmos-enabled"], async (v) => {
-        if (!v) {
-          window.adamBridge?.setTweak("atmos-enabled", false);
-          await _atmosRefresh();
-          return;
-        }
-        const status = await fetch(`${ENGINE}/api/v1/cavern`).then((r) => r.ok ? r.json() : null).catch(() => null);
-        const cur = await window.adamBridge?.getPrefs() ?? {};
-        let ok = canEnableAtOnce(status, cur);
-        if (!ok) {
-          ok = await showAtmosPopup({ ENGINE, status, openUrl: (u) => window.adamBridge?.openExternal?.(u) });
-          if (ok) window.adamBridge?.setTweak("atmos-cavern-ok", true);
-        }
-        atmosToggle._cb.checked = ok;
-        window.adamBridge?.setTweak("atmos-enabled", ok);
-        await _atmosRefresh();
-      });
-      aqBody.appendChild(makeRow(
-        "Spatial Audio (Atmos)",
-        atmosToggle,
-        "Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it",
-        false
-      ));
-      aqBody.appendChild(buildLayoutRow({ ENGINE, makeRow }));
-      return { wrap, onLosslessChange: (fn) => {
-        _onLosslessChange = fn;
-      } };
-    }
-    async function _buildCacheSection() {
-      const { wrap, body: cBody } = makeSection("Playback Cache");
-      const cacheStats = await fetch(`${ENGINE}/api/v1/cache/stats`).then((r) => r.json()).catch(() => null);
-      const mvCacheInfo = await fetch(`${ENGINE}/api/v1/cache/mv`).then((r) => r.json()).catch(() => null);
-      const persist = cacheStats?.persistent;
-      if (persist?.available !== false) {
-        const usedMB = Math.round((persist?.sizeBytes ?? 0) / (1024 * 1024));
-        const limitMB = Math.round((persist?.limitBytes ?? 500 * 1024 * 1024) / (1024 * 1024));
-        const ttlDays = persist?.ttlDays ?? 5;
-        const songsSubhead = document.createElement("div");
-        songsSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:12px 0 4px;text-transform:uppercase;";
-        songsSubhead.textContent = "Songs";
-        cBody.appendChild(songsSubhead);
-        const pct2 = limitMB > 0 ? Math.min(100, Math.round(usedMB / limitMB * 100)) : 0;
-        const barWrap = document.createElement("div");
-        barWrap.style.cssText = "flex:1;";
-        const barBg = document.createElement("div");
-        barBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
-        const barFill = document.createElement("div");
-        barFill.style.cssText = `height:100%;width:${pct2}%;background:#fc3c44;border-radius:2px;`;
-        barBg.appendChild(barFill);
-        const barLabel = document.createElement("div");
-        barLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
-        barLabel.textContent = `${usedMB} MB / ${limitMB} MB`;
-        barWrap.appendChild(barBg);
-        barWrap.appendChild(barLabel);
-        cBody.appendChild(makeRow("Song cache used", barWrap, "Frequently played songs cached to disk", false));
-        const szVal = document.createElement("span");
-        szVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
-        szVal.textContent = `${limitMB} MB`;
-        const szSl = document.createElement("input");
-        szSl.type = "range";
-        szSl.min = 100;
-        szSl.max = 1e4;
-        szSl.step = 100;
-        szSl.value = limitMB;
-        szSl.style.cssText = "flex:1;accent-color:#fc3c44;";
-        szSl.oninput = () => {
-          szVal.textContent = `${szSl.value} MB`;
+        const onEnd = (e) => {
+          if (e.target === dlg) finish();
         };
-        szSl.onchange = () => {
-          const v = +szSl.value;
-          window.adamBridge?.setPref("persistLimitMB", v);
-          fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistLimitMB: v }) }).catch(() => {
+        const fallback = setTimeout(finish, 400);
+        dlg.addEventListener("animationend", onEnd);
+      }
+      function _adamMakeQualityDropdown(prefKey, prefs, qualityOpts, onChange) {
+        const saved = prefs[prefKey] ?? "lossless";
+        let current = saved;
+        const wrap = document.createElement("div");
+        wrap.style.cssText = "position:relative;display:inline-block;";
+        const btn = document.createElement("div");
+        btn.className = "adam-qdrop-btn";
+        const btnLabel = document.createElement("span");
+        btnLabel.style.cssText = "flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+        const chevron = document.createElement("span");
+        chevron.className = "adam-qdrop-chevron";
+        chevron.innerHTML = "&#9660;";
+        btn.append(btnLabel, chevron);
+        const menu = document.createElement("div");
+        menu.className = "adam-qdrop-menu";
+        menu.style.cssText += "display:none;position:absolute;top:calc(100% + 4px);right:0;left:auto;z-index:10;";
+        function setOption(value, save) {
+          current = value;
+          const opt = qualityOpts.find((o) => o.value === value);
+          btnLabel.textContent = opt ? opt.label : value;
+          const sv = String(value);
+          menu.querySelectorAll(".adam-qdrop-item").forEach((el3) => {
+            el3.classList.toggle("selected", el3.dataset.value === sv);
           });
-        };
-        const szResetBtn = _adamMiniBtn(() => {
-          szSl.value = 500;
-          szVal.textContent = "500 MB";
-          window.adamBridge?.setPref("persistLimitMB", 500);
-          fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistLimitMB: 500 }) }).catch(() => {
-          });
-        }, _svgReset);
-        const szRow = document.createElement("div");
-        szRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
-        szRow.append(szSl, szVal, szResetBtn);
-        cBody.appendChild(makeRow("Cache size limit", szRow, null, false));
-        const ttlInp = document.createElement("input");
-        ttlInp.type = "number";
-        ttlInp.min = 1;
-        ttlInp.max = 365;
-        ttlInp.value = ttlDays;
-        ttlInp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;";
-        ttlInp.onchange = () => {
-          const v = Math.max(1, +ttlInp.value || 5);
-          ttlInp.value = v;
-          window.adamBridge?.setPref("persistTTLDays", v);
-          fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: v }) }).catch(() => {
-          });
-        };
-        const ttlWrap = document.createElement("div");
-        ttlWrap.style.cssText = "display:flex;align-items:center;gap:6px;";
-        ttlWrap.appendChild(ttlInp);
-        const ttlUnit = document.createElement("span");
-        ttlUnit.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);";
-        ttlUnit.textContent = "days";
-        ttlWrap.appendChild(ttlUnit);
-        const ttlResetBtn = _adamMiniBtn(() => {
-          ttlInp.value = 5;
-          window.adamBridge?.setPref("persistTTLDays", 5);
-          fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: 5 }) }).catch(() => {
-          });
-        }, _svgReset);
-        ttlWrap.appendChild(ttlResetBtn);
-        cBody.appendChild(makeRow("Expiry", ttlWrap, "Songs unused longer than this are removed", false));
-        const clearRow = document.createElement("div");
-        clearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
-        const clearSongsBtn = makeBtn("Clear Songs");
-        clearSongsBtn.onclick = () => {
-          fetch(`${ENGINE}/api/v1/cache/playback?what=persistent`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
-          });
-        };
-        const clearAudioSegBtn = makeBtn("Clear Audio Cache");
-        clearAudioSegBtn.title = "Clears cached AAC audio HLS segments (~/.cache/adam/engine/segments/)";
-        clearAudioSegBtn.onclick = () => {
-          fetch(`${ENGINE}/api/v1/cache/playback?what=segments`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
-          });
-        };
-        clearRow.appendChild(clearSongsBtn);
-        clearRow.appendChild(clearAudioSegBtn);
-        cBody.appendChild(clearRow);
-      }
-      const mvSubhead = document.createElement("div");
-      mvSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.1);margin-top:2px;";
-      mvSubhead.textContent = "Music Video";
-      cBody.appendChild(mvSubhead);
-      const mvEnabled = mvCacheInfo?.enabled ?? true;
-      const mvMaxBytes = mvCacheInfo?.maxBytes ?? 2 * 1024 * 1024 * 1024;
-      const mvSizeBytes = mvCacheInfo?.sizeBytes ?? 0;
-      const mvMaxGB = +(mvMaxBytes / (1024 * 1024 * 1024)).toFixed(1);
-      const mvUsedMB = Math.round(mvSizeBytes / (1024 * 1024));
-      const mvMaxMBLabel = Math.round(mvMaxBytes / (1024 * 1024));
-      const mvPct = mvMaxBytes > 0 ? Math.min(100, Math.round(mvSizeBytes / mvMaxBytes * 100)) : 0;
-      const mvBarWrap = document.createElement("div");
-      mvBarWrap.style.cssText = "flex:1;";
-      const mvBarBg = document.createElement("div");
-      mvBarBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
-      const mvBarFill = document.createElement("div");
-      mvBarFill.style.cssText = `height:100%;width:${mvPct}%;background:#fc3c44;border-radius:2px;`;
-      mvBarBg.appendChild(mvBarFill);
-      const mvBarLabel = document.createElement("div");
-      mvBarLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
-      const mvQuality = mvCacheInfo?.quality;
-      mvBarLabel.textContent = mvQuality ? `${mvUsedMB} MB / ${mvMaxMBLabel} MB \xB7 ${mvQuality}` : `${mvUsedMB} MB / ${mvMaxMBLabel} MB`;
-      mvBarWrap.appendChild(mvBarBg);
-      mvBarWrap.appendChild(mvBarLabel);
-      cBody.appendChild(makeRow("Cache used", mvBarWrap, null, false));
-      const mvToggle = _adamIOSToggle(mvEnabled, (v) => {
-        mvCapSl.disabled = !v;
-        fetch(`${ENGINE}/api/v1/cache/mv`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ enabled: v })
-        }).catch(() => {
-        });
-      });
-      cBody.appendChild(makeRow("Cache MV segments", mvToggle, "Stores downloaded video segments so replays start instantly", false));
-      const mvMaxMB = Math.round(mvMaxGB * 1024);
-      const mvCapVal = document.createElement("span");
-      mvCapVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
-      mvCapVal.textContent = `${mvMaxMB} MB`;
-      const mvCapSl = document.createElement("input");
-      mvCapSl.type = "range";
-      mvCapSl.min = 512;
-      mvCapSl.max = 20480;
-      mvCapSl.step = 512;
-      mvCapSl.value = mvMaxMB;
-      mvCapSl.style.cssText = "flex:1;accent-color:#fc3c44;";
-      mvCapSl.disabled = !mvEnabled;
-      mvCapSl.oninput = () => {
-        mvCapVal.textContent = `${mvCapSl.value} MB`;
-      };
-      mvCapSl.onchange = () => {
-        fetch(`${ENGINE}/api/v1/cache/mv`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ maxBytes: Math.round(+mvCapSl.value * 1024 * 1024) })
-        }).catch(() => {
-        });
-      };
-      const mvCapResetBtn = _adamMiniBtn(() => {
-        mvCapSl.value = 2048;
-        mvCapVal.textContent = "2048 MB";
-        fetch(`${ENGINE}/api/v1/cache/mv`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxBytes: 2 * 1024 * 1024 * 1024 }) }).catch(() => {
-        });
-      }, _svgReset);
-      const mvCapRow = document.createElement("div");
-      mvCapRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
-      mvCapRow.append(mvCapSl, mvCapVal, mvCapResetBtn);
-      cBody.appendChild(makeRow("Capacity limit", mvCapRow, "LRU eviction \u2014 oldest segments removed when limit is reached", false));
-      const mvClearRow = document.createElement("div");
-      mvClearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
-      const mvClearBtn = makeBtn("Clear MV Cache");
-      mvClearBtn.onclick = () => {
-        fetch(`${ENGINE}/api/v1/cache/mv`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
-        });
-      };
-      mvClearRow.appendChild(mvClearBtn);
-      cBody.appendChild(mvClearRow);
-      return wrap;
-    }
-    function _buildContentMarkersRows(dlBody, prefs, makeRow2, makeIOSToggle, makeMiniBtn) {
-      dlBody.appendChild(_dlSubhead("Content Markers"));
-      function makeMarkerInput(prefKey, defaultVal) {
-        const inp = document.createElement("input");
-        inp.type = "text";
-        inp.value = prefs[prefKey] || defaultVal;
-        inp.maxLength = 8;
-        inp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
-        inp.onfocus = () => {
-          inp.style.borderColor = "rgba(252,60,68,0.5)";
-        };
-        inp.onblur = () => {
-          inp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.15)";
-        };
-        inp.oninput = () => window.adamBridge?.setTweak(prefKey, inp.value);
-        return inp;
-      }
-      function makeMarkerControl(prefKey, defaultVal) {
-        const inp = makeMarkerInput(prefKey, defaultVal);
-        const resetBtn = makeMiniBtn("", () => {
-          inp.value = defaultVal;
-          window.adamBridge?.setTweak(prefKey, defaultVal);
-        });
-        const w = document.createElement("div");
-        w.style.cssText = "display:flex;align-items:center;gap:6px;";
-        w.append(inp, resetBtn);
-        return w;
-      }
-      function makeDependentRow(label, control) {
-        const w = document.createElement("div");
-        w.style.cssText = "display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
-        const lbl = document.createElement("div");
-        lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
-        lbl.textContent = label;
-        if (control.style) control.style.marginLeft = "auto";
-        w.append(lbl, control);
-        return w;
-      }
-      function makeMarkerRow(label, prefKey, marker, hint, isLast) {
-        const on = prefKey === "explicit-enabled" ? prefs[prefKey] !== false : !!prefs[prefKey];
-        const inpRow = makeDependentRow("Marker text", makeMarkerControl(prefKey.replace("-enabled", "-marker"), marker));
-        inpRow.style.display = on ? "" : "none";
-        dlBody.appendChild(makeRow2(
-          label,
-          makeIOSToggle(on, (v) => {
-            window.adamBridge?.setTweak(prefKey, v);
-            inpRow.style.display = v ? "" : "none";
-          }),
-          hint,
-          isLast
-        ));
-        dlBody.appendChild(inpRow);
-      }
-      makeMarkerRow("Explicit content", "explicit-enabled", "[E]", "Add [E] to filenames of explicit tracks", false);
-      makeMarkerRow("Clean content", "clean-enabled", "[C]", "Add [C] to filenames of clean/censored tracks", false);
-      makeMarkerRow("Apple Digital Masters", "adm-enabled", "[M]", "Add [M] to filenames of tracks mastered for Apple Music", false);
-      dlBody.appendChild(makeRow2(
-        "Playlist metadata",
-        makeIOSToggle(!!prefs["use-songinfo-for-playlist"], (v) => window.adamBridge?.setTweak("use-songinfo-for-playlist", v)),
-        "Use original album track number and album name instead of playlist position when downloading a playlist",
-        true
-      ));
-    }
-    function _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable = true) {
-      const { wrap, body: dlBody } = makeSection("Downloads");
-      function makeIOSToggle(on, onChange) {
-        return _adamIOSToggle(on, onChange);
-      }
-      function makeMiniBtn(_, onClick) {
-        return _adamMiniBtn(onClick, _svgReset);
-      }
-      const losslessAllowed = drmSignedIn && prefs["lossless-enabled"] !== false;
-      let previewEl = null;
-      function updatePreview() {
-        if (!previewEl) return;
-        const trackTmpl = prefs["dl-filename-track"] || "{track_number:02d} - {title}";
-        const albumTmpl = prefs["dl-dirname-album"] || "{album_artist}/{year} - {album}";
-        previewEl.textContent = _dlRenderTemplate(albumTmpl) + "/" + _dlRenderTemplate(trackTmpl) + ".m4a";
-      }
-      function makeTemplateRow(label, presets, savedValue, prefKey, suffix) {
-        return _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview);
-      }
-      dlBody.appendChild(_dlSubhead("Filename"));
-      const TRACK_PRESETS = [
-        { value: "{track_number:02d} - {title}", label: "Track# - Title" },
-        { value: "{title}", label: "Title only" },
-        { value: "{artist} - {title}", label: "Artist - Title" }
-      ];
-      const ALBUM_PRESETS = [
-        { value: "{album_artist}/{year} - {album}", label: "Artist/Year - Album" },
-        { value: "{album_artist}/{album}", label: "Artist/Album" },
-        { value: "{album}", label: "Album only" }
-      ];
-      dlBody.appendChild(makeRow(
-        "Track filename",
-        makeTemplateRow("Track filename", TRACK_PRESETS, prefs["dl-filename-track"] || TRACK_PRESETS[0].value, "dl-filename-track", ".m4a"),
-        null,
-        false
-      ));
-      dlBody.appendChild(makeRow(
-        "Album folder",
-        makeTemplateRow("Album folder", ALBUM_PRESETS, prefs["dl-dirname-album"] || ALBUM_PRESETS[0].value, "dl-dirname-album", "/"),
-        null,
-        false
-      ));
-      const previewWrap = document.createElement("div");
-      previewWrap.style.cssText = FF + "font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;";
-      previewEl = previewWrap;
-      dlBody.appendChild(previewWrap);
-      updatePreview();
-      dlBody.appendChild(_dlSubhead("Format"));
-      const fullQualityOpts = [
-        { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
-        { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
-        { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
-      ];
-      const { wrap: dlQWrap, setValue: setDlQ } = _adamMakeQualityDropdown("dl-quality", prefs, fullQualityOpts);
-      if (!losslessAllowed) setDlQ("high-quality");
-      const dlQReset = makeMiniBtn("", () => {
-        if (!_dlLosslessOn) return;
-        setDlQ("lossless");
-        window.adamBridge?.setTweak("dl-quality", "lossless");
-      });
-      const dlQInner = document.createElement("div");
-      dlQInner.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
-      const dlQDropWrap = document.createElement("div");
-      dlQDropWrap.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
-      dlQDropWrap.appendChild(dlQWrap);
-      dlQInner.append(dlQDropWrap, dlQReset);
-      let _dlLosslessOn = losslessAllowed;
-      function applyDlLossless(on) {
-        _dlLosslessOn = on;
-        dlQDropWrap.style.opacity = on ? "1" : "0.38";
-        dlQDropWrap.style.pointerEvents = on ? "" : "none";
-        dlQReset.style.opacity = on ? "1" : "0.38";
-        if (!on) {
-          setDlQ("high-quality");
-        } else {
-          setDlQ(prefs["dl-quality"] || "lossless");
-        }
-      }
-      applyDlLossless(losslessAllowed);
-      dlBody.appendChild(makeRow(
-        "Quality",
-        dlQInner,
-        !drmSignedIn ? drmAvailable ? "Sign in to Apple Music to download lossless" : "Lossless downloads need the DRM layer, which this build does not include" : null,
-        true
-      ));
-      const ffmpegIndCtrl = document.createElement("div");
-      ffmpegIndCtrl.style.cssText = "display:flex;align-items:center;gap:6px;";
-      const ffmpegDot = document.createElement("span");
-      const ffmpegLabel = document.createElement("span");
-      ffmpegLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);";
-      ffmpegIndCtrl.append(ffmpegDot, ffmpegLabel);
-      const ffmpegRow = makeRow("FFmpeg", ffmpegIndCtrl, "Checking\u2026", false);
-      dlBody.appendChild(ffmpegRow);
-      const ffmpegSub = ffmpegRow.firstChild.children[1];
-      const ffmpegToggle = makeIOSToggle(!!prefs["dl-ffmpeg-enabled"], (v) => window.adamBridge?.setTweak("dl-ffmpeg-enabled", v));
-      dlBody.appendChild(makeRow("Convert with FFmpeg", ffmpegToggle, "Re-encode downloaded files with FFmpeg", false));
-      function applyFfmpeg(info) {
-        const found = info?.available === true;
-        const enc = info?.encoders;
-        const canEncode = !enc || enc.aac === true || enc.flac === true;
-        const usable = found && canEncode;
-        ffmpegDot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${usable ? "#34c759" : found ? "#ff9f0a" : "#ff3b30"};`;
-        const missing = !found && (!info?.error || info.error === "not found");
-        ffmpegLabel.textContent = found ? info.version || "Available" : missing ? "Not found" : "Not working";
-        ffmpegSub.textContent = !found ? missing ? "Install FFmpeg or set a custom path below" : info.error : !canEncode ? "This FFmpeg has no AAC or FLAC encoder, so it cannot re-encode downloads" : enc ? `Available for re-encoding (${[enc.aac && "AAC", enc.flac && "FLAC"].filter(Boolean).join(", ")})` : "Available for re-encoding";
-        ffmpegToggle.style.opacity = usable ? "" : "0.4";
-        ffmpegToggle.style.pointerEvents = usable ? "" : "none";
-        ffmpegToggle.title = usable ? "" : "FFmpeg is not available";
-        if (!usable) ffmpegToggle._cb.checked = false;
-      }
-      applyFfmpeg(tools?.ffmpeg);
-      let ffmpegCheck = 0;
-      function recheckFfmpeg(customPath) {
-        const mine = ++ffmpegCheck;
-        fetch(`${ENGINE}/api/v1/tools?ffmpegPath=${encodeURIComponent(customPath || "")}`).then((r) => r.json()).then((t2) => {
-          if (mine === ffmpegCheck) applyFfmpeg(t2?.ffmpeg);
-        }).catch(() => {
-        });
-      }
-      recheckFfmpeg(prefs["ffmpeg-path"]);
-      const ffmpegPathInp = document.createElement("input");
-      ffmpegPathInp.type = "text";
-      ffmpegPathInp.placeholder = "Default (from PATH)";
-      ffmpegPathInp.value = prefs["ffmpeg-path"] || "";
-      ffmpegPathInp.style.cssText = FF + "flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.07);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
-      ffmpegPathInp.onfocus = () => {
-        ffmpegPathInp.style.borderColor = "rgba(252,60,68,0.5)";
-      };
-      ffmpegPathInp.onblur = () => {
-        ffmpegPathInp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.14)";
-        const v = ffmpegPathInp.value.trim();
-        window.adamBridge?.setTweak("ffmpeg-path", v);
-        recheckFfmpeg(v);
-      };
-      const ffmpegPathRow = document.createElement("div");
-      ffmpegPathRow.style.cssText = "display:flex;align-items:center;gap:6px;flex:1;";
-      ffmpegPathRow.appendChild(ffmpegPathInp);
-      dlBody.appendChild(makeRow("FFmpeg path", ffmpegPathRow, "Leave blank to use system PATH", false));
-      const embedArtToggle = makeIOSToggle(prefs["dl-embed-art"] !== false, (v) => window.adamBridge?.setTweak("dl-embed-art", v));
-      dlBody.appendChild(makeRow("Embed artwork", embedArtToggle, null, false));
-      const motionArtToggle = makeIOSToggle(!!prefs["dl-motion-art"], (v) => window.adamBridge?.setTweak("dl-motion-art", v));
-      dlBody.appendChild(makeRow("Download animated artwork", motionArtToggle, "Save motion cover as a separate video file alongside the track", false));
-      dlBody.appendChild(_dlSubhead("Music Video"));
-      const MV_RES_OPTS = [
-        { value: "best", label: "Best Available" },
-        { value: "4k", label: "4K (2160p)" },
-        { value: "1080p", label: "1080p" },
-        { value: "720p", label: "720p" },
-        { value: "480p", label: "480p" }
-      ];
-      const { wrap: mvResDd } = _dlDropdown(MV_RES_OPTS, prefs["dl-mv-quality"] || "best", (v) => {
-        if (!drmSignedIn) return;
-        window.adamBridge?.setTweak("dl-mv-quality", v);
-      });
-      if (!drmSignedIn) {
-        mvResDd.style.opacity = "0.38";
-        mvResDd.style.pointerEvents = "none";
-      }
-      dlBody.appendChild(makeRow(
-        "Resolution",
-        mvResDd,
-        drmSignedIn ? null : "Music video downloads are available once the DRM session is ready",
-        false
-      ));
-      const ART_OPTS = [
-        { value: "600", label: "600 \xD7 600" },
-        { value: "1200", label: "1200 \xD7 1200" },
-        { value: "3000", label: "3000 \xD7 3000" }
-      ];
-      const { wrap: artDd } = _dlDropdown(ART_OPTS, prefs["dl-artwork-size"] || "1200", (v) => window.adamBridge?.setTweak("dl-artwork-size", v));
-      dlBody.appendChild(makeRow("Artwork size", artDd, null, false));
-      dlBody.appendChild(_dlSubhead("Lyrics"));
-      const lyricsToggle = makeIOSToggle(prefs["dl-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-lyrics", v));
-      dlBody.appendChild(makeRow("Embed lyrics", lyricsToggle, null, false));
-      const timedLyricsToggle = makeIOSToggle(prefs["dl-timed-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-timed-lyrics", v));
-      dlBody.appendChild(makeRow("Timed lyrics (SYLT)", timedLyricsToggle, null, false));
-      _buildContentMarkersRows(dlBody, prefs, makeRow, makeIOSToggle, makeMiniBtn);
-      dlBody.appendChild(_dlSubhead("Queue"));
-      dlBody.appendChild(makeRow(
-        "Retry on fail",
-        makeIOSToggle(prefs["retry-on-fail"] !== false, (v) => window.adamBridge?.setTweak("retry-on-fail", v)),
-        "Automatically retry a failed download",
-        false
-      ));
-      const RETRY_TIMEOUT_OPTS = [
-        { value: 15, label: "15 seconds" },
-        { value: 30, label: "30 seconds" },
-        { value: 60, label: "1 minute" },
-        { value: 300, label: "5 minutes" }
-      ];
-      const { wrap: retryToDd } = _dlDropdown(
-        RETRY_TIMEOUT_OPTS,
-        parseInt(prefs["retry-timeout"] ?? "30", 10),
-        (v) => window.adamBridge?.setTweak("retry-timeout", parseInt(v, 10))
-      );
-      dlBody.appendChild(makeRow("Retry after", retryToDd, null, false));
-      return { wrap, applyLossless: applyDlLossless };
-    }
-    async function _buildPlaybackSection(prefs) {
-      const { wrap, body } = makeSection("Playback");
-      const resumeRaw = await window.adamBridge?.storeRead("resumeEnabled").catch(() => null);
-      const resumeOn = resumeRaw !== "false" && resumeRaw !== false;
-      const resumeToggle = _adamIOSToggle(resumeOn, async (v) => {
-        _resumeEnabled = v;
-        await window.adamBridge?.storeWrite("resumeEnabled", String(v)).catch(() => {
-        });
-        if (!v) _resumeClear();
-      });
-      body.appendChild(makeRow(
-        "Resume on launch",
-        resumeToggle,
-        "Offer to restore your last queue and position on launch",
-        false
-      ));
-      const scRaw = await window.adamBridge?.storeRead("soundCheckEnabled").catch(() => null);
-      const scOn = scRaw === "true" || scRaw === true;
-      const scToggle = _adamIOSToggle(scOn, async (v) => {
-        await window.adamBridge?.storeWrite("soundCheckEnabled", String(v)).catch(() => {
-        });
-        _scSetEnabled(v);
-      });
-      body.appendChild(makeRow(
-        "Loudness Normalisation",
-        scToggle,
-        "Normalize track loudness to a consistent level (experimental)",
-        false
-      ));
-      const _xfModes = ["off", "auto", "adaptive", "manual"];
-      const xfModeInit = _xfModes.includes(prefs?.["crossfade-mode"]) ? prefs["crossfade-mode"] : (Number(prefs?.["crossfade-sec"]) || 0) > 0 ? "manual" : "off";
-      const xfManualInit = Math.min(12, Math.max(1, Number(prefs?.["crossfade-sec"]) || 6));
-      const xfVal = document.createElement("span");
-      xfVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
-      xfVal.textContent = `${xfManualInit}s`;
-      const xfSl = document.createElement("input");
-      xfSl.type = "range";
-      xfSl.min = 1;
-      xfSl.max = 12;
-      xfSl.step = 1;
-      xfSl.value = xfManualInit;
-      xfSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
-      xfSl.oninput = () => {
-        const v = +xfSl.value;
-        xfVal.textContent = `${v}s`;
-        _xfSetManualSec(v);
-      };
-      const xfSecInner = document.createElement("div");
-      xfSecInner.style.cssText = "display:flex;align-items:center;flex:1;";
-      xfSecInner.append(xfSl, xfVal);
-      const xfSecRow = makeRow("Duration", xfSecInner, null, false);
-      xfSecRow.style.paddingLeft = "14px";
-      const gaplessOn = prefs?.["xf-preserve-gapless"] !== false;
-      const gaplessToggle = _adamIOSToggle(gaplessOn, (v) => {
-        _xfPreserveGapless = v;
-        window.adamBridge?.setTweak("xf-preserve-gapless", v);
-      });
-      const gaplessRow = makeRow(
-        "Keep albums gapless",
-        gaplessToggle,
-        "Skip crossfade between consecutive tracks of the same album",
-        false
-      );
-      gaplessRow.style.paddingLeft = "14px";
-      const stationOn = prefs?.["xf-station"] !== false;
-      const stationToggle = _adamIOSToggle(stationOn, (v) => {
-        _xfStationEnabled = v;
-        window.adamBridge?.setTweak("xf-station", v);
-      });
-      const stationRow = makeRow(
-        "Crossfade autoplay & stations",
-        stationToggle,
-        "Wait for the next recommended track so it fades in consistently",
-        false
-      );
-      stationRow.style.paddingLeft = "14px";
-      const xfApplyMode = (mode) => {
-        xfSecRow.style.display = mode === "manual" ? "" : "none";
-        const on = mode !== "off";
-        gaplessRow.style.display = on ? "" : "none";
-        stationRow.style.display = on ? "" : "none";
-      };
-      const { wrap: xfModeWrap } = _adamMakeQualityDropdown("crossfade-mode", { "crossfade-mode": xfModeInit }, [
-        { value: "off", label: "Off" },
-        { value: "auto", label: "Automatic (Smart)" },
-        { value: "adaptive", label: "Automatic (Adaptive)" },
-        { value: "manual", label: "Manual" }
-      ], (mode) => {
-        _xfSetMode(mode);
-        xfApplyMode(mode);
-      });
-      body.appendChild(makeRow(
-        "Crossfade",
-        xfModeWrap,
-        "Off \xB7 Smart (fixed) \xB7 Adaptive (per-track) \xB7 Manual \u2014 AAC only",
-        false
-      ));
-      body.appendChild(xfSecRow);
-      body.appendChild(gaplessRow);
-      body.appendChild(stationRow);
-      xfApplyMode(xfModeInit);
-      const discordRaw = await window.adamBridge?.storeRead("discordEnabled").catch(() => null);
-      const discordOn = discordRaw === "true" || discordRaw === true;
-      const discordToggle = _adamIOSToggle(discordOn, async (v) => {
-        _discordEnabled = v;
-        await window.adamBridge?.storeWrite("discordEnabled", String(v)).catch(() => {
-        });
-        if (v) _discordUpdateNow();
-        else window.adamBridge?.discordDisable?.();
-      });
-      const { wrap: discordWrap, body: discordBody } = makeSection("Discord");
-      discordBody.appendChild(makeRow(
-        "Discord Rich Presence",
-        discordToggle,
-        "Show the current track on your Discord profile (requires a client ID in main.mjs)",
-        true
-      ));
-      return { wrap, discordWrap };
-    }
-    function _buildLinksSection() {
-      const { wrap, body } = makeSection("Links");
-      const intro = document.createElement("div");
-      intro.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
-      intro.textContent = `Choose which links open in Adam. adam:// links always work. Turning a scheme on makes Adam the app your system uses for it, replacing Apple's Music app or another player for those links. Plain https://music.apple.com links open in your browser; turn on music:// and use the "Open in Music" button on the website to send them here.`;
-      body.appendChild(intro);
-      const rows = document.createElement("div");
-      body.appendChild(rows);
-      const render = (list) => {
-        rows.textContent = "";
-        let group = null;
-        for (const s of list) {
-          if (s.group !== group) {
-            group = s.group;
-            const h = document.createElement("div");
-            h.textContent = s.groupTitle;
-            h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:12px 0 2px;";
-            rows.appendChild(h);
-          }
-          const toggle = _adamIOSToggle(s.enabled, async (v) => {
-            try {
-              render(await window.adamBridge.linksSet(s.scheme, v));
-            } catch (e) {
-              console.warn("[Adam Links] could not change", s.scheme, e?.message || e);
+          if (save) {
+            window.adamBridge?.setTweak(prefKey, value);
+            if (prefKey === "streaming-quality") {
+              shared._streamingQuality = value;
+              _syncQualityFlags();
             }
-          });
-          const status = !s.enabled ? "" : s.active ? " \xB7 active" : " \xB7 not active yet: check your system default apps";
-          rows.appendChild(makeRow(s.scheme + "://", toggle, s.note + status, false));
-        }
-      };
-      window.adamBridge?.linksGet?.().then(render).catch(() => {
-      });
-      return { wrap };
-    }
-    function _buildStartupSection() {
-      const { wrap, body } = makeSection("Startup");
-      const note = document.createElement("div");
-      note.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 8px;display:none;";
-      body.appendChild(note);
-      const rows = document.createElement("div");
-      body.appendChild(rows);
-      const info = document.createElement("div");
-      info.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;";
-      body.appendChild(info);
-      const render = (st) => {
-        rows.textContent = "";
-        rows.style.opacity = st.supported ? "" : "0.45";
-        rows.style.pointerEvents = st.supported ? "" : "none";
-        note.style.display = st.supported ? "none" : "";
-        note.textContent = st.reason || "";
-        const change = async (key, on) => {
-          try {
-            render(await window.adamBridge.startupSet(key, on));
-          } catch (e) {
-            console.warn("[Adam Startup] could not change", key, e?.message || e);
-            refresh();
+            if (prefKey === "dl-quality") shared._downloadsQuality = value;
+            onChange?.(value);
           }
+        }
+        qualityOpts.forEach(({ value, label }) => {
+          const item = document.createElement("div");
+          item.className = "adam-qdrop-item";
+          item.dataset.value = value;
+          const accent = document.createElement("div");
+          accent.className = "adam-qdrop-accent";
+          const lbl = document.createElement("div");
+          lbl.className = "adam-qdrop-item-label";
+          lbl.textContent = label;
+          item.append(accent, lbl);
+          item.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            setOption(value, true);
+            menu.style.display = "none";
+          });
+          menu.appendChild(item);
+        });
+        setOption(current, false);
+        wrap.append(btn, menu);
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const open = menu.style.display !== "none";
+          document.querySelectorAll(".adam-qdrop-menu").forEach((m) => {
+            m.style.display = "none";
+          });
+          if (!open) {
+            menu.style.display = "block";
+            const sel = menu.querySelector(".selected");
+            if (sel) sel.scrollIntoView({ block: "nearest" });
+          }
+        });
+        return { wrap, setValue: (v) => setOption(v, false) };
+      }
+      function _buildEngineStatusSection(drm) {
+        const { wrap, body: stBody } = makeSection("Engine Status");
+        function spinner() {
+          const s = document.createElement("span");
+          s.className = "_adam-spinner";
+          return s;
+        }
+        function renderStatusRows(d) {
+          const st = d.state ?? {};
+          const proc = st.process ?? "unknown";
+          const procOk = proc === "running";
+          const procLoading = proc === "starting";
+          const fp = st.fairplay ?? "unknown";
+          const fpOk = fp === "ready";
+          const fpLoading = fp === "unknown" && procLoading;
+          const cbcs = d?.capabilities?.cbcs === true;
+          const sessOk = cbcs || fpOk;
+          const sessText = cbcs ? "active (cbcs)" : fpOk ? "valid" : "none";
+          const sessLoading = !sessOk && (procLoading || proc === "running");
+          return [
+            { label: "DRM process", ok: procOk, loading: procLoading, text: proc },
+            { label: "FairPlay", ok: fpOk, loading: fpLoading, text: fp.replace(/_/g, " ") },
+            {
+              label: "Session",
+              ok: sessOk,
+              loading: sessLoading,
+              text: sessText,
+              subtitle: "Authentication lease with Apple servers"
+            },
+            { label: "Backend", text: ((n) => n ? n[0].toUpperCase() + n.slice(1) : "Unknown")(d.backend?.selected), noDot: true }
+          ];
+        }
+        function applyStatusRow(v, { ok, loading, text, noDot }) {
+          v.innerHTML = "";
+          if (!noDot) v.appendChild(loading ? spinner() : dot(ok));
+          v.appendChild(document.createTextNode(text));
+        }
+        const valEls = [];
+        renderStatusRows(drm).forEach((row, i, arr) => {
+          const isLast = i === arr.length - 1;
+          const v = statusVal("", row.noDot ? void 0 : row.ok);
+          applyStatusRow(v, row);
+          valEls.push({ el: v, noDot: !!row.noDot });
+          stBody.appendChild(makeRow(row.label, v, row.subtitle, isLast));
+        });
+        const refreshRow = document.createElement("div");
+        refreshRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);margin-top:2px;";
+        const refreshBtn = makeBtn("Refresh");
+        refreshBtn.onclick = () => openSettings();
+        refreshRow.appendChild(refreshBtn);
+        stBody.appendChild(refreshRow);
+        const isResolved = (d) => {
+          const st = d.state ?? {};
+          return st.process === "running" && st.fairplay === "ready" && (st.session === "valid" || d?.capabilities?.cbcs === true);
         };
-        rows.appendChild(makeRow(
-          "Launch at login",
-          _adamIOSToggle(st.launchAtLogin, (v) => change("launchAtLogin", v)),
-          "Start Adam when you sign in to your computer",
+        if (!isResolved(drm)) {
+          const poll = setInterval(async () => {
+            if (!wrap.isConnected) {
+              clearInterval(poll);
+              return;
+            }
+            const d = await fetchDRM().catch(() => null);
+            if (!d) return;
+            renderStatusRows(d).forEach((row, i) => applyStatusRow(valEls[i].el, row));
+            if (accountSignedIn(d) !== accountSignedIn(drm) || losslessReady(d) !== losslessReady(drm)) {
+              clearInterval(poll);
+              openSettings();
+              return;
+            }
+            if (isResolved(d)) clearInterval(poll);
+          }, 2e3);
+        }
+        return wrap;
+      }
+      function _buildDisplaySection(prefs) {
+        const { wrap, body: dBody } = makeSection("Display");
+        const RST = FF + "border:none;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.45);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;margin-left:6px;flex-shrink:0;";
+        function makeResetBtn(label, onClick) {
+          const b = document.createElement("button");
+          b.title = `Reset ${label}`;
+          b.innerHTML = _svgReset;
+          b.style.cssText = RST;
+          b.onmouseenter = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.8)";
+          b.onmouseleave = () => b.style.color = "rgb(var(--adam-ink,255 255 255) / 0.45)";
+          b.onclick = onClick;
+          return b;
+        }
+        const blurVal = document.createElement("span");
+        blurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
+        blurVal.textContent = `${cleanBlur(prefs.glassBlur)}px`;
+        const blurSl = document.createElement("input");
+        blurSl.type = "range";
+        blurSl.min = GLASS.blur.min;
+        blurSl.max = GLASS.blur.max;
+        blurSl.step = 4;
+        blurSl.value = cleanBlur(prefs.glassBlur);
+        blurSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
+        blurSl.oninput = () => {
+          blurVal.textContent = `${blurSl.value}px`;
+          window.adamBridge.setGlassBlur(+blurSl.value);
+        };
+        const blurR = document.createElement("div");
+        blurR.style.cssText = "display:flex;align-items:center;flex:1;";
+        blurR.appendChild(blurSl);
+        blurR.appendChild(blurVal);
+        blurR.appendChild(makeResetBtn("glass blur", () => {
+          blurSl.value = GLASS.blur.def;
+          blurVal.textContent = `${GLASS.blur.def}px`;
+          window.adamBridge.setGlassBlur(GLASS.blur.def);
+        }));
+        dBody.appendChild(makeRow("Glass blur", blurR, "Blur of the artwork that scrolls under the sidebar", false));
+        const bgBlurVal = document.createElement("span");
+        bgBlurVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
+        bgBlurVal.textContent = `${prefs.bgBlur ?? 18}px`;
+        const bgBlurSl = document.createElement("input");
+        bgBlurSl.type = "range";
+        bgBlurSl.min = 0;
+        bgBlurSl.max = 60;
+        bgBlurSl.step = 2;
+        bgBlurSl.value = prefs.bgBlur ?? 18;
+        bgBlurSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
+        bgBlurSl.oninput = () => {
+          bgBlurVal.textContent = `${bgBlurSl.value}px`;
+          window.adamBridge.setBgBlur(+bgBlurSl.value);
+        };
+        const bgBlurR = document.createElement("div");
+        bgBlurR.style.cssText = "display:flex;align-items:center;flex:1;";
+        bgBlurR.appendChild(bgBlurSl);
+        bgBlurR.appendChild(bgBlurVal);
+        bgBlurR.appendChild(makeResetBtn("background blur", () => {
+          bgBlurSl.value = 18;
+          bgBlurVal.textContent = "18px";
+          window.adamBridge.setBgBlur(18);
+        }));
+        const bgBlurRow = makeRow("Background blur", bgBlurR, "Wallpaper blur (requires a wallpaper to be set)", false);
+        if (window.adamBridge.platform !== "win32") dBody.appendChild(bgBlurRow);
+        window.adamBridge.getThemeInfo().then((info) => {
+          if (info?.compositorBlur) bgBlurRow.remove();
+        }).catch(() => {
+        });
+        const navOpVal = document.createElement("span");
+        navOpVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
+        const navOpSl = document.createElement("input");
+        navOpSl.type = "range";
+        navOpSl.step = 0.01;
+        navOpSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
+        const navVals = { themeNavBgAlpha: prefs.themeNavBgAlpha, glassOpacity: prefs.glassOpacity };
+        let navMode = document.body.getAttribute("data-adam-mode") || "blur";
+        const navOpR = document.createElement("div");
+        navOpR.style.cssText = "display:flex;align-items:center;flex:1;";
+        const navOpRow = makeRow("Sidebar opacity", navOpR, sidebarOpacityControl(navMode).hint, false);
+        const navOpHint = navOpRow.firstChild.children[1];
+        function showNavOpacity() {
+          const c = sidebarOpacityControl(navMode);
+          navOpSl.min = c.min;
+          navOpSl.max = c.max;
+          const v = c.clean(navVals[c.pref]);
+          navOpSl.value = v;
+          navOpVal.textContent = Math.round(v * 100) + "%";
+          navOpHint.textContent = c.hint;
+        }
+        function setNavOpacity(v) {
+          const c = sidebarOpacityControl(navMode);
+          navVals[c.pref] = c.clean(v);
+          showNavOpacity();
+          window.adamBridge.setNavOpacity(navVals[c.pref]);
+        }
+        navOpSl.oninput = () => setNavOpacity(navOpSl.value);
+        navOpR.appendChild(navOpSl);
+        navOpR.appendChild(navOpVal);
+        navOpR.appendChild(makeResetBtn("sidebar opacity", () => setNavOpacity(sidebarOpacityControl(navMode).def)));
+        showNavOpacity();
+        const onThemeMode = (e) => {
+          if (!navOpSl.isConnected) {
+            window.removeEventListener("adam:theme-mode", onThemeMode);
+            return;
+          }
+          navMode = e.detail;
+          showNavOpacity();
+        };
+        window.addEventListener("adam:theme-mode", onThemeMode);
+        window.adamBridge.getThemeInfo().then((info) => {
+          if (info?.themeMode) {
+            navMode = info.themeMode;
+            showNavOpacity();
+          }
+        }).catch(() => {
+        });
+        dBody.appendChild(navOpRow);
+        const zoomVal = document.createElement("span");
+        zoomVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
+        zoomVal.textContent = `${Math.round((prefs.zoomFactor ?? 1) * 100)}%`;
+        const zoomSl = document.createElement("input");
+        zoomSl.type = "range";
+        zoomSl.min = 75;
+        zoomSl.max = 150;
+        zoomSl.step = 25;
+        zoomSl.value = Math.round((prefs.zoomFactor ?? 1) * 100);
+        zoomSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
+        zoomSl.oninput = () => {
+          zoomVal.textContent = `${zoomSl.value}%`;
+          window.adamBridge.setZoom(+zoomSl.value / 100);
+        };
+        const zoomR = document.createElement("div");
+        zoomR.style.cssText = "display:flex;align-items:center;flex:1;";
+        zoomR.appendChild(zoomSl);
+        zoomR.appendChild(zoomVal);
+        zoomR.appendChild(makeResetBtn("zoom", () => {
+          zoomSl.value = 100;
+          zoomVal.textContent = "100%";
+          window.adamBridge.setZoom(1);
+        }));
+        dBody.appendChild(makeRow("Zoom", zoomR, null, false));
+        const motionToggle = _adamIOSToggle(
+          prefs.reduceMotion === true,
+          (v) => window.adamBridge.setTweak("reduceMotion", v)
+        );
+        dBody.appendChild(makeRow(
+          "Reduce animations",
+          motionToggle,
+          "Use still artwork and fewer transitions. Restart required.",
           false
         ));
-        rows.appendChild(makeRow(
-          "Start minimised",
-          _adamIOSToggle(st.startMinimized, (v) => change("startMinimized", v)),
-          "Open in the system tray instead of showing the window. Applies when launching at login.",
-          true
-        ));
-        const hints = [];
-        if (st.supported && st.note) hints.push(st.note);
-        if (st.supported && st.tray && !st.tray.likely && st.tray.message) hints.push(st.tray.message + " Until then, Start minimised puts the window in the taskbar instead.");
-        info.textContent = hints.join("\n\n");
-        info.style.display = hints.length ? "" : "none";
-      };
-      const refresh = () => window.adamBridge?.startupGet?.().then(render).catch(() => {
-      });
-      refresh();
-      return { wrap };
-    }
-    function _buildShortcutsSection() {
-      const { wrap, body } = makeSection("Keyboard Shortcuts");
-      const enToggle = _adamIOSToggle(_hotkeysEnabled, async (v) => {
-        _hotkeysEnabled = v;
-        await window.adamBridge?.storeWrite("hotkeysEnabled", String(v)).catch(() => {
-        });
-      });
-      body.appendChild(makeRow(
-        "In-app shortcuts",
-        enToggle,
-        "Control playback with the keyboard when the window is focused",
-        false
-      ));
-      const keyBtns = {};
-      for (const act of _HOTKEY_ACTIONS) {
-        const btn = makeBtn(_hotkeyKeyLabel(_hotkeyBindings[act.id]));
-        btn.style.minWidth = "58px";
-        keyBtns[act.id] = btn;
-        btn.onclick = () => {
-          btn.textContent = "Press a key\u2026";
-          _hotkeyCapture = (key) => {
-            if (key) {
-              _hotkeyBindings[act.id] = key;
-              _hotkeySaveBindings();
+        const toggle = _adamIOSToggle(
+          prefs.hideUpsell !== false,
+          (v) => window.adamBridge.setTweak("hideUpsell", v)
+        );
+        dBody.appendChild(makeRow("Hide upsell banners", toggle, null, false));
+        const radioToggle = _adamIOSToggle(
+          !!prefs.hideRadio,
+          (v) => window.adamBridge.setTweak("hideRadio", v)
+        );
+        dBody.appendChild(makeRow("Hide Radio", radioToggle, "Remove Radio from the sidebar", true));
+        return wrap;
+      }
+      async function _buildThemeSection(prefs) {
+        const { wrap, body: thBody } = makeSection("Theme");
+        const thInfo = await window.adamBridge.getThemeInfo().catch(() => ({ blurAvailable: true, themeMode: "accent", themePalette: null, defaultPalette: null, themePresets: [], customCssPath: null }));
+        const blurAvail = !!thInfo.blurAvailable;
+        const st = {
+          curMode: thInfo.themeMode || (blurAvail ? "blur" : "accent"),
+          curPalette: thInfo.themePalette,
+          thPresets: thInfo.themePresets || []
+        };
+        document.body.setAttribute("data-adam-mode", st.curMode);
+        function renderCustomCss(container) {
+          container.innerHTML = "";
+          const pathDiv = document.createElement("div");
+          pathDiv.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:10px 0;word-break:break-all;min-height:32px;";
+          pathDiv.textContent = thInfo.customCssPath || "No file selected";
+          container.appendChild(pathDiv);
+          const btnsRow = document.createElement("div");
+          btnsRow.style.cssText = "display:flex;gap:6px;padding-bottom:10px;";
+          const browseBtn = makeBtn("Browse & Import CSS");
+          browseBtn.onclick = async () => {
+            const fp = await window.adamBridge.importThemeCss();
+            if (fp) {
+              pathDiv.textContent = fp;
+              thInfo.customCssPath = fp;
             }
-            btn.textContent = _hotkeyKeyLabel(_hotkeyBindings[act.id]);
           };
-        };
-        body.appendChild(makeRow(act.label, btn, null, false));
-      }
-      const resetRow = document.createElement("div");
-      resetRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
-      const resetBtn = makeBtn("Reset to defaults");
-      resetBtn.onclick = () => {
-        for (const act of _HOTKEY_ACTIONS) {
-          _hotkeyBindings[act.id] = act.def;
-          if (keyBtns[act.id]) keyBtns[act.id].textContent = _hotkeyKeyLabel(act.def);
+          const clearBtn = makeBtn("Clear");
+          clearBtn.onclick = () => {
+            window.adamBridge.setThemeMode("custom");
+            pathDiv.textContent = "No file selected";
+            thInfo.customCssPath = null;
+          };
+          const hint = document.createElement("div");
+          hint.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.28);padding-top:4px;";
+          hint.textContent = "See adam-custom.example.css in the project root for the template.";
+          btnsRow.appendChild(browseBtn);
+          btnsRow.appendChild(clearBtn);
+          container.appendChild(btnsRow);
+          container.appendChild(hint);
         }
-        _hotkeySaveBindings();
-      };
-      resetRow.appendChild(resetBtn);
-      body.appendChild(resetRow);
-      return { wrap };
-    }
-    function _scrobbleNote(html) {
-      const n = document.createElement("div");
-      n.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
-      n.innerHTML = html;
-      n.querySelectorAll("a").forEach((a) => {
-        a.style.cssText = "color:#fc3c44;text-decoration:none;";
-        a.onclick = (e) => {
-          e.preventDefault();
-          window.adamBridge?.openExternal?.(a.getAttribute("href")) ?? window.open(a.getAttribute("href"));
-        };
-      });
-      return n;
-    }
-    async function _buildScrobbleSection() {
-      const { wrap, body } = makeSection("Scrobbling");
-      body.appendChild(_scrobbleSubhead("Last.fm"));
-      const lf = await window.adamBridge?.lastfmStatus().catch(() => null) ?? {};
-      if (LASTFM_API_KEY && (!lf.apiKey || !lf.secretSet)) {
-        await window.adamBridge?.lastfmSetCredentials({ apiKey: LASTFM_API_KEY, secret: LASTFM_API_SECRET }).catch(() => {
+        const thContentArea = document.createElement("div");
+        function renderThemeContent(mode) {
+          thContentArea.innerHTML = "";
+          if (mode === "blur" && thInfo.acrylic) {
+            _adamRenderAcrylicControls(thContentArea, thInfo.acrylic);
+          } else if (mode === "blur") {
+            const info = document.createElement("div");
+            info.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.4);padding:12px 0;";
+            info.textContent = "Your wallpaper is blurred and shown behind the app. Adjust intensity with the Background blur slider above.";
+            thContentArea.appendChild(info);
+          } else if (mode === "accent") {
+            if (!st.curPalette) st.curPalette = thInfo.defaultPalette || {};
+            _adamRenderPaletteEditor(thContentArea, thInfo, st, _svgClose);
+          } else {
+            renderCustomCss(thContentArea);
+          }
+        }
+        const modeRow = document.createElement("div");
+        modeRow.style.cssText = "padding:12px 0;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
+        const modeSeg = document.createElement("div");
+        modeSeg.style.cssText = "display:flex;background:rgb(var(--adam-ink,255 255 255) / 0.06);border-radius:8px;padding:2px;gap:2px;";
+        const thModes = [
+          { label: "Blur", value: "blur", disabled: false, tip: "" },
+          { label: "Accent", value: "accent", disabled: false, tip: "" },
+          { label: "Custom CSS", value: "custom", disabled: false, tip: "" }
+        ];
+        thModes.forEach(({ label, value, disabled, tip }) => {
+          const btn = document.createElement("button");
+          btn.textContent = label;
+          btn.disabled = disabled;
+          if (tip) btn.title = tip;
+          const isActive = value === st.curMode;
+          btn.style.cssText = `flex:1;padding:5px 0;border:none;border-radius:6px;${FF}font-size:12px;cursor:${disabled ? "not-allowed" : "pointer"};transition:background .15s,color .15s;` + (isActive ? "background:rgb(var(--adam-ink,255 255 255) / 0.18);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-weight:500;" : "background:transparent;color:rgb(var(--adam-ink,255 255 255) / 0.38);") + (disabled ? "opacity:0.3;" : "");
+          btn.onclick = () => {
+            if (disabled) return;
+            st.curMode = value;
+            modeSeg.querySelectorAll("button").forEach((b, i) => {
+              const a = thModes[i].value === st.curMode;
+              b.style.background = a ? "rgb(var(--adam-ink,255 255 255) / 0.18)" : "transparent";
+              b.style.color = a ? "rgb(var(--adam-ink,255 255 255) / 0.88)" : "rgb(var(--adam-ink,255 255 255) / 0.38)";
+              b.style.fontWeight = a ? "500" : "";
+            });
+            document.body.setAttribute("data-adam-mode", value);
+            window.adamBridge.setThemeMode(value);
+            window.dispatchEvent(new CustomEvent("adam:theme-mode", { detail: value }));
+            renderThemeContent(value);
+          };
+          modeSeg.appendChild(btn);
         });
-        Object.assign(lf, { apiKey: LASTFM_API_KEY, secretSet: true, configured: true });
+        modeRow.appendChild(modeSeg);
+        const artToggle = _adamIOSToggle(prefs.artTheme !== false, (v) => {
+          window.adamBridge.setTweak("artTheme", v);
+          window.dispatchEvent(new CustomEvent("adam:art-theme", { detail: v }));
+        });
+        const appearanceSel = makeThemedSelect(document, { compact: true, minWidth: 120 });
+        for (const [v, l] of [["dark", "Dark"], ["light", "Light"], ["system", "Match system"]]) appearanceSel.addOption(v, l);
+        appearanceSel.value = thInfo.themeAppearance || "system";
+        appearanceSel.onchange = () => window.adamBridge.setThemeAppearance(appearanceSel.value);
+        thBody.appendChild(makeRow("Appearance", appearanceSel.el || appearanceSel.wrap || appearanceSel, "Light, dark, or follow the system", false));
+        thBody.appendChild(makeRow("Album art theming", artToggle, "Colour album and playlist pages with a palette from their artwork", false));
+        const miniArtToggle = _adamIOSToggle(
+          prefs.miniArtTheme !== false,
+          (v) => window.adamBridge.setTweak("miniArtTheme", v)
+        );
+        thBody.appendChild(makeRow(
+          "Mini player album art theming",
+          miniArtToggle,
+          "Tint the mini player with the colours of the current album art",
+          false
+        ));
+        thBody.appendChild(modeRow);
+        thBody.appendChild(thContentArea);
+        renderThemeContent(st.curMode);
+        return wrap;
       }
-      const lfVal = document.createElement("div");
-      lfVal.style.cssText = "display:flex;align-items:center;gap:8px;";
-      const lfConnected = () => {
-        lfVal.innerHTML = "";
-        lfVal.appendChild(statusVal(lf.username || "connected", true));
-        const disc = makeBtn("Disconnect");
-        disc.onclick = async () => {
-          await window.adamBridge?.lastfmDisconnect();
-          _lastfmConnected = false;
-          openSettings();
-        };
-        lfVal.appendChild(disc);
-      };
-      const lfDisconnected = () => {
-        lfVal.innerHTML = "";
-        const connect = makeBtn("Connect");
-        connect.onclick = async () => {
-          const r = await window.adamBridge?.lastfmAuth();
-          if (r?.error) {
-            connect.textContent = "Error \u2014 retry";
+      function _buildAudioSection(prefs, drmSignedIn, drmAvailable = true) {
+        const { wrap, body: aqBody } = makeSection("Audio Quality");
+        ensureDropdownStyles(document);
+        const losslessUsable = drmAvailable && drmSignedIn;
+        const losslessOn = prefs["lossless-enabled"] !== false && losslessUsable;
+        const qualityOpts = [
+          { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
+          { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
+          { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
+        ];
+        const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts);
+        if (!losslessOn) setSQ("high-quality");
+        const sqResetBtn = _adamMiniBtn(() => {
+          if (!losslessToggle._cb.checked) losslessToggle.click();
+          setSQ("lossless");
+          window.adamBridge?.setTweak("streaming-quality", "lossless");
+          shared._streamingQuality = "lossless";
+          _syncQualityFlags();
+        }, _svgReset);
+        if (!losslessUsable) {
+          sqResetBtn.style.opacity = "0.38";
+          sqResetBtn.style.pointerEvents = "none";
+        }
+        const sqInner = document.createElement("div");
+        sqInner.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
+        const sqQualityWrap = document.createElement("div");
+        sqQualityWrap.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
+        sqQualityWrap.append(sqWrap);
+        sqInner.append(sqQualityWrap, sqResetBtn);
+        function _applyLosslessRowState(on) {
+          sqQualityWrap.style.opacity = on ? "1" : "0.38";
+          sqQualityWrap.style.pointerEvents = on ? "" : "none";
+        }
+        _applyLosslessRowState(losslessOn);
+        const sqRow = makeRow(
+          "Streaming",
+          sqInner,
+          !drmAvailable ? "AAC only: this build has no DRM layer" : drmSignedIn ? null : "Sign in to Apple Music to stream lossless; AAC plays until then",
+          true
+        );
+        let _onLosslessChange = null;
+        const losslessToggle = _adamIOSToggle(losslessOn, (v) => {
+          window.adamBridge?.setTweak("lossless-enabled", v);
+          _applyLosslessRowState(v);
+          if (!v) {
+            setSQ("high-quality");
+            shared._streamingQuality = "high-quality";
+          } else {
+            const savedSQ = prefs["streaming-quality"] || "lossless";
+            setSQ(savedSQ);
+            shared._streamingQuality = savedSQ;
+          }
+          _syncQualityFlags();
+          _onLosslessChange?.(v);
+        });
+        if (!losslessUsable) {
+          losslessToggle.style.opacity = "0.4";
+          losslessToggle.style.pointerEvents = "none";
+          losslessToggle.title = drmAvailable ? "Sign in to Apple Music to use lossless" : "Lossless needs the DRM layer, which this build does not include";
+        }
+        aqBody.appendChild(makeRow(
+          "Lossless Audio",
+          losslessToggle,
+          !drmAvailable ? "Not available: this build has no DRM layer, so AAC plays" : drmSignedIn ? "Stream lossless audio (ALAC) when available" : "Sign in to Apple Music to enable; AAC plays until then",
+          false
+        ));
+        aqBody.appendChild(sqRow);
+        aqBody.appendChild(buildDirectOutputRow({ engine: ENGINE, bridge: window.adamBridge, prefs }));
+        const atmosToggle = _adamIOSToggle(!!prefs["atmos-enabled"], async (v) => {
+          if (!v) {
+            window.adamBridge?.setTweak("atmos-enabled", false);
+            await _atmosRefresh();
             return;
           }
-          connect.textContent = "Finish connecting";
-          connect.onclick = async () => {
-            const s = await window.adamBridge?.lastfmSession(r.token);
-            if (s?.username) {
-              _lastfmConnected = true;
-              lf.username = s.username;
-              lfConnected();
-            } else {
-              connect.textContent = "Approve in the window, then retry";
-            }
+          const status = await fetch(`${ENGINE}/api/v1/cavern`).then((r) => r.ok ? r.json() : null).catch(() => null);
+          const cur = await window.adamBridge?.getPrefs() ?? {};
+          let ok = canEnableAtOnce(status, cur);
+          if (!ok) {
+            ok = await showAtmosPopup({ ENGINE, status, openUrl: (u) => window.adamBridge?.openExternal?.(u) });
+            if (ok) window.adamBridge?.setTweak("atmos-cavern-ok", true);
+          }
+          atmosToggle._cb.checked = ok;
+          window.adamBridge?.setTweak("atmos-enabled", ok);
+          await _atmosRefresh();
+        });
+        aqBody.appendChild(makeRow(
+          "Spatial Audio (Atmos)",
+          atmosToggle,
+          "Render Dolby Atmos tracks with Cavern. The first time, you are asked to accept its licence and download it",
+          false
+        ));
+        aqBody.appendChild(buildLayoutRow({ ENGINE, makeRow }));
+        return { wrap, onLosslessChange: (fn) => {
+          _onLosslessChange = fn;
+        } };
+      }
+      async function _buildCacheSection() {
+        const { wrap, body: cBody } = makeSection("Playback Cache");
+        const cacheStats = await fetch(`${ENGINE}/api/v1/cache/stats`).then((r) => r.json()).catch(() => null);
+        const mvCacheInfo = await fetch(`${ENGINE}/api/v1/cache/mv`).then((r) => r.json()).catch(() => null);
+        const persist = cacheStats?.persistent;
+        if (persist?.available !== false) {
+          const usedMB = Math.round((persist?.sizeBytes ?? 0) / (1024 * 1024));
+          const limitMB = Math.round((persist?.limitBytes ?? 500 * 1024 * 1024) / (1024 * 1024));
+          const ttlDays = persist?.ttlDays ?? 5;
+          const songsSubhead = document.createElement("div");
+          songsSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:12px 0 4px;text-transform:uppercase;";
+          songsSubhead.textContent = "Songs";
+          cBody.appendChild(songsSubhead);
+          const pct2 = limitMB > 0 ? Math.min(100, Math.round(usedMB / limitMB * 100)) : 0;
+          const barWrap = document.createElement("div");
+          barWrap.style.cssText = "flex:1;";
+          const barBg = document.createElement("div");
+          barBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
+          const barFill = document.createElement("div");
+          barFill.style.cssText = `height:100%;width:${pct2}%;background:#fc3c44;border-radius:2px;`;
+          barBg.appendChild(barFill);
+          const barLabel = document.createElement("div");
+          barLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
+          barLabel.textContent = `${usedMB} MB / ${limitMB} MB`;
+          barWrap.appendChild(barBg);
+          barWrap.appendChild(barLabel);
+          cBody.appendChild(makeRow("Song cache used", barWrap, "Frequently played songs cached to disk", false));
+          const szVal = document.createElement("span");
+          szVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
+          szVal.textContent = `${limitMB} MB`;
+          const szSl = document.createElement("input");
+          szSl.type = "range";
+          szSl.min = 100;
+          szSl.max = 1e4;
+          szSl.step = 100;
+          szSl.value = limitMB;
+          szSl.style.cssText = "flex:1;accent-color:#fc3c44;";
+          szSl.oninput = () => {
+            szVal.textContent = `${szSl.value} MB`;
           };
+          szSl.onchange = () => {
+            const v = +szSl.value;
+            window.adamBridge?.setPref("persistLimitMB", v);
+            fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistLimitMB: v }) }).catch(() => {
+            });
+          };
+          const szResetBtn = _adamMiniBtn(() => {
+            szSl.value = 500;
+            szVal.textContent = "500 MB";
+            window.adamBridge?.setPref("persistLimitMB", 500);
+            fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistLimitMB: 500 }) }).catch(() => {
+            });
+          }, _svgReset);
+          const szRow = document.createElement("div");
+          szRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
+          szRow.append(szSl, szVal, szResetBtn);
+          cBody.appendChild(makeRow("Cache size limit", szRow, null, false));
+          const ttlInp = document.createElement("input");
+          ttlInp.type = "number";
+          ttlInp.min = 1;
+          ttlInp.max = 365;
+          ttlInp.value = ttlDays;
+          ttlInp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:6px;border:none;font-size:13px;background:rgb(var(--adam-ink,255 255 255) / 0.12);color:rgb(var(--adam-ink,255 255 255) / 0.85);text-align:center;";
+          ttlInp.onchange = () => {
+            const v = Math.max(1, +ttlInp.value || 5);
+            ttlInp.value = v;
+            window.adamBridge?.setPref("persistTTLDays", v);
+            fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: v }) }).catch(() => {
+            });
+          };
+          const ttlWrap = document.createElement("div");
+          ttlWrap.style.cssText = "display:flex;align-items:center;gap:6px;";
+          ttlWrap.appendChild(ttlInp);
+          const ttlUnit = document.createElement("span");
+          ttlUnit.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);";
+          ttlUnit.textContent = "days";
+          ttlWrap.appendChild(ttlUnit);
+          const ttlResetBtn = _adamMiniBtn(() => {
+            ttlInp.value = 5;
+            window.adamBridge?.setPref("persistTTLDays", 5);
+            fetch(`${ENGINE}/api/v1/cache/config`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ persistTTLDays: 5 }) }).catch(() => {
+            });
+          }, _svgReset);
+          ttlWrap.appendChild(ttlResetBtn);
+          cBody.appendChild(makeRow("Expiry", ttlWrap, "Songs unused longer than this are removed", false));
+          const clearRow = document.createElement("div");
+          clearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
+          const clearSongsBtn = makeBtn("Clear Songs");
+          clearSongsBtn.onclick = () => {
+            fetch(`${ENGINE}/api/v1/cache/playback?what=persistent`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
+            });
+          };
+          const clearAudioSegBtn = makeBtn("Clear Audio Cache");
+          clearAudioSegBtn.title = "Clears cached AAC audio HLS segments (~/.cache/adam/engine/segments/)";
+          clearAudioSegBtn.onclick = () => {
+            fetch(`${ENGINE}/api/v1/cache/playback?what=segments`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
+            });
+          };
+          clearRow.appendChild(clearSongsBtn);
+          clearRow.appendChild(clearAudioSegBtn);
+          cBody.appendChild(clearRow);
+        }
+        const mvSubhead = document.createElement("div");
+        mvSubhead.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.1);margin-top:2px;";
+        mvSubhead.textContent = "Music Video";
+        cBody.appendChild(mvSubhead);
+        const mvEnabled = mvCacheInfo?.enabled ?? true;
+        const mvMaxBytes = mvCacheInfo?.maxBytes ?? 2 * 1024 * 1024 * 1024;
+        const mvSizeBytes = mvCacheInfo?.sizeBytes ?? 0;
+        const mvMaxGB = +(mvMaxBytes / (1024 * 1024 * 1024)).toFixed(1);
+        const mvUsedMB = Math.round(mvSizeBytes / (1024 * 1024));
+        const mvMaxMBLabel = Math.round(mvMaxBytes / (1024 * 1024));
+        const mvPct = mvMaxBytes > 0 ? Math.min(100, Math.round(mvSizeBytes / mvMaxBytes * 100)) : 0;
+        const mvBarWrap = document.createElement("div");
+        mvBarWrap.style.cssText = "flex:1;";
+        const mvBarBg = document.createElement("div");
+        mvBarBg.style.cssText = "height:4px;background:rgb(var(--adam-ink,255 255 255) / 0.12);border-radius:2px;overflow:hidden;margin-bottom:4px;";
+        const mvBarFill = document.createElement("div");
+        mvBarFill.style.cssText = `height:100%;width:${mvPct}%;background:#fc3c44;border-radius:2px;`;
+        mvBarBg.appendChild(mvBarFill);
+        const mvBarLabel = document.createElement("div");
+        mvBarLabel.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);";
+        const mvQuality = mvCacheInfo?.quality;
+        mvBarLabel.textContent = mvQuality ? `${mvUsedMB} MB / ${mvMaxMBLabel} MB \xB7 ${mvQuality}` : `${mvUsedMB} MB / ${mvMaxMBLabel} MB`;
+        mvBarWrap.appendChild(mvBarBg);
+        mvBarWrap.appendChild(mvBarLabel);
+        cBody.appendChild(makeRow("Cache used", mvBarWrap, null, false));
+        const mvToggle = _adamIOSToggle(mvEnabled, (v) => {
+          mvCapSl.disabled = !v;
+          fetch(`${ENGINE}/api/v1/cache/mv`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: v })
+          }).catch(() => {
+          });
+        });
+        cBody.appendChild(makeRow("Cache MV segments", mvToggle, "Stores downloaded video segments so replays start instantly", false));
+        const mvMaxMB = Math.round(mvMaxGB * 1024);
+        const mvCapVal = document.createElement("span");
+        mvCapVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);min-width:62px;text-align:right;white-space:nowrap;flex-shrink:0;";
+        mvCapVal.textContent = `${mvMaxMB} MB`;
+        const mvCapSl = document.createElement("input");
+        mvCapSl.type = "range";
+        mvCapSl.min = 512;
+        mvCapSl.max = 20480;
+        mvCapSl.step = 512;
+        mvCapSl.value = mvMaxMB;
+        mvCapSl.style.cssText = "flex:1;accent-color:#fc3c44;";
+        mvCapSl.disabled = !mvEnabled;
+        mvCapSl.oninput = () => {
+          mvCapVal.textContent = `${mvCapSl.value} MB`;
         };
-        lfVal.appendChild(connect);
-      };
-      (lf.connected ? lfConnected : lfDisconnected)();
-      body.appendChild(makeRow("Account", lfVal, "Log in and authorize Adam in the in-app Last.fm window", false));
-      body.appendChild(_scrobbleSubhead("ListenBrainz"));
-      const lb = await window.adamBridge?.lbStatus().catch(() => null) ?? {};
-      const lbCard = document.createElement("div");
-      lbCard.style.cssText = FF + "display:flex;flex-direction:column;margin:4px 0 8px;border-radius:8px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);overflow:hidden;";
-      const lbInner = document.createElement("div");
-      lbInner.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgb(var(--adam-ink,255 255 255) / 0.04);";
-      const lbLabel = document.createElement("span");
-      lbLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);flex:0 0 auto;margin-right:10px;";
-      lbLabel.textContent = "Account";
-      const lbRight = document.createElement("div");
-      lbRight.style.cssText = "display:flex;align-items:center;gap:8px;flex:1;";
-      lbInner.append(lbLabel, lbRight);
-      lbCard.appendChild(lbInner);
-      body.appendChild(lbCard);
-      body.appendChild(_scrobbleNote(
-        'Paste your token from <a href="https://listenbrainz.org/settings/">listenbrainz.org/settings</a> (the "User token" field). No app registration needed.'
-      ));
-      const lbRenderConnected = () => {
-        lbRight.innerHTML = "";
-        lbRight.appendChild(statusVal(lb.username || "connected", true));
-        const disc = makeBtn("Disconnect");
-        disc.onclick = async () => {
-          await window.adamBridge?.lbDisconnect();
-          _lbConnected = false;
-          openSettings();
+        mvCapSl.onchange = () => {
+          fetch(`${ENGINE}/api/v1/cache/mv`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ maxBytes: Math.round(+mvCapSl.value * 1024 * 1024) })
+          }).catch(() => {
+          });
         };
-        lbRight.appendChild(disc);
-      };
-      const lbRenderInput = () => {
-        lbRight.innerHTML = "";
-        const lbTokenInput = makeInput("password", "User token");
-        lbTokenInput.style.cssText = FF + "flex:1;background:transparent;border:none;outline:none;padding:4px 0;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
-        lbTokenInput.style.removeProperty("width");
-        const lbConnBtn = makeBtn("Connect");
-        lbConnBtn.onclick = async () => {
-          const tok = lbTokenInput.value.trim();
-          if (!tok) return;
-          lbConnBtn.textContent = "\u2026";
-          lbConnBtn.disabled = true;
-          await window.adamBridge?.lbSetToken(tok);
-          const s = await window.adamBridge?.lbStatus();
-          if (s?.connected) {
-            _lbConnected = true;
-            lb.username = s.username;
-            lb.connected = true;
-            lbRenderConnected();
+        const mvCapResetBtn = _adamMiniBtn(() => {
+          mvCapSl.value = 2048;
+          mvCapVal.textContent = "2048 MB";
+          fetch(`${ENGINE}/api/v1/cache/mv`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ maxBytes: 2 * 1024 * 1024 * 1024 }) }).catch(() => {
+          });
+        }, _svgReset);
+        const mvCapRow = document.createElement("div");
+        mvCapRow.style.cssText = "display:flex;align-items:center;flex:1;gap:8px;";
+        mvCapRow.append(mvCapSl, mvCapVal, mvCapResetBtn);
+        cBody.appendChild(makeRow("Capacity limit", mvCapRow, "LRU eviction \u2014 oldest segments removed when limit is reached", false));
+        const mvClearRow = document.createElement("div");
+        mvClearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
+        const mvClearBtn = makeBtn("Clear MV Cache");
+        mvClearBtn.onclick = () => {
+          fetch(`${ENGINE}/api/v1/cache/mv`, { method: "DELETE" }).then(() => openSettings()).catch(() => {
+          });
+        };
+        mvClearRow.appendChild(mvClearBtn);
+        cBody.appendChild(mvClearRow);
+        return wrap;
+      }
+      function _buildContentMarkersRows(dlBody, prefs, makeRow2, makeIOSToggle, makeMiniBtn) {
+        dlBody.appendChild(_dlSubhead("Content Markers"));
+        function makeMarkerInput(prefKey, defaultVal) {
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.value = prefs[prefKey] || defaultVal;
+          inp.maxLength = 8;
+          inp.style.cssText = FF + "width:60px;padding:4px 8px;border-radius:7px;text-align:center;background:rgb(var(--adam-ink,255 255 255) / 0.08);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.15);color:rgb(var(--adam-ink,255 255 255) / 0.88);font-size:12.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
+          inp.onfocus = () => {
+            inp.style.borderColor = "rgba(252,60,68,0.5)";
+          };
+          inp.onblur = () => {
+            inp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.15)";
+          };
+          inp.oninput = () => window.adamBridge?.setTweak(prefKey, inp.value);
+          return inp;
+        }
+        function makeMarkerControl(prefKey, defaultVal) {
+          const inp = makeMarkerInput(prefKey, defaultVal);
+          const resetBtn = makeMiniBtn("", () => {
+            inp.value = defaultVal;
+            window.adamBridge?.setTweak(prefKey, defaultVal);
+          });
+          const w = document.createElement("div");
+          w.style.cssText = "display:flex;align-items:center;gap:6px;";
+          w.append(inp, resetBtn);
+          return w;
+        }
+        function makeDependentRow(label, control) {
+          const w = document.createElement("div");
+          w.style.cssText = "display:flex;align-items:center;padding:9px 0 9px 14px;border-bottom:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);";
+          const lbl = document.createElement("div");
+          lbl.style.cssText = FF + "flex:1;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.45);";
+          lbl.textContent = label;
+          if (control.style) control.style.marginLeft = "auto";
+          w.append(lbl, control);
+          return w;
+        }
+        function makeMarkerRow(label, prefKey, marker, hint, isLast) {
+          const on = prefKey === "explicit-enabled" ? prefs[prefKey] !== false : !!prefs[prefKey];
+          const inpRow = makeDependentRow("Marker text", makeMarkerControl(prefKey.replace("-enabled", "-marker"), marker));
+          inpRow.style.display = on ? "" : "none";
+          dlBody.appendChild(makeRow2(
+            label,
+            makeIOSToggle(on, (v) => {
+              window.adamBridge?.setTweak(prefKey, v);
+              inpRow.style.display = v ? "" : "none";
+            }),
+            hint,
+            isLast
+          ));
+          dlBody.appendChild(inpRow);
+        }
+        makeMarkerRow("Explicit content", "explicit-enabled", "[E]", "Add [E] to filenames of explicit tracks", false);
+        makeMarkerRow("Clean content", "clean-enabled", "[C]", "Add [C] to filenames of clean/censored tracks", false);
+        makeMarkerRow("Apple Digital Masters", "adm-enabled", "[M]", "Add [M] to filenames of tracks mastered for Apple Music", false);
+        dlBody.appendChild(makeRow2(
+          "Playlist metadata",
+          makeIOSToggle(!!prefs["use-songinfo-for-playlist"], (v) => window.adamBridge?.setTweak("use-songinfo-for-playlist", v)),
+          "Use original album track number and album name instead of playlist position when downloading a playlist",
+          true
+        ));
+      }
+      function _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable = true) {
+        const { wrap, body: dlBody } = makeSection("Downloads");
+        function makeIOSToggle(on, onChange) {
+          return _adamIOSToggle(on, onChange);
+        }
+        function makeMiniBtn(_, onClick) {
+          return _adamMiniBtn(onClick, _svgReset);
+        }
+        const losslessAllowed = drmSignedIn && prefs["lossless-enabled"] !== false;
+        let previewEl = null;
+        function updatePreview() {
+          if (!previewEl) return;
+          const trackTmpl = prefs["dl-filename-track"] || "{track_number:02d} - {title}";
+          const albumTmpl = prefs["dl-dirname-album"] || "{album_artist}/{year} - {album}";
+          previewEl.textContent = _dlRenderTemplate(albumTmpl) + "/" + _dlRenderTemplate(trackTmpl) + ".m4a";
+        }
+        function makeTemplateRow(label, presets, savedValue, prefKey, suffix) {
+          return _adamMakeTemplateRow(label, presets, savedValue, prefKey, suffix, prefs, updatePreview);
+        }
+        dlBody.appendChild(_dlSubhead("Filename"));
+        const TRACK_PRESETS = [
+          { value: "{track_number:02d} - {title}", label: "Track# - Title" },
+          { value: "{title}", label: "Title only" },
+          { value: "{artist} - {title}", label: "Artist - Title" }
+        ];
+        const ALBUM_PRESETS = [
+          { value: "{album_artist}/{year} - {album}", label: "Artist/Year - Album" },
+          { value: "{album_artist}/{album}", label: "Artist/Album" },
+          { value: "{album}", label: "Album only" }
+        ];
+        dlBody.appendChild(makeRow(
+          "Track filename",
+          makeTemplateRow("Track filename", TRACK_PRESETS, prefs["dl-filename-track"] || TRACK_PRESETS[0].value, "dl-filename-track", ".m4a"),
+          null,
+          false
+        ));
+        dlBody.appendChild(makeRow(
+          "Album folder",
+          makeTemplateRow("Album folder", ALBUM_PRESETS, prefs["dl-dirname-album"] || ALBUM_PRESETS[0].value, "dl-dirname-album", "/"),
+          null,
+          false
+        ));
+        const previewWrap = document.createElement("div");
+        previewWrap.style.cssText = FF + "font-size:10.5px;color:rgb(var(--adam-ink,255 255 255) / 0.3);font-family:ui-monospace,monospace;padding:4px 0 10px;word-break:break-all;";
+        previewEl = previewWrap;
+        dlBody.appendChild(previewWrap);
+        updatePreview();
+        dlBody.appendChild(_dlSubhead("Format"));
+        const fullQualityOpts = [
+          { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
+          { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
+          { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
+        ];
+        const { wrap: dlQWrap, setValue: setDlQ } = _adamMakeQualityDropdown("dl-quality", prefs, fullQualityOpts);
+        if (!losslessAllowed) setDlQ("high-quality");
+        const dlQReset = makeMiniBtn("", () => {
+          if (!_dlLosslessOn) return;
+          setDlQ("lossless");
+          window.adamBridge?.setTweak("dl-quality", "lossless");
+        });
+        const dlQInner = document.createElement("div");
+        dlQInner.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
+        const dlQDropWrap = document.createElement("div");
+        dlQDropWrap.style.cssText = "flex:1;display:flex;align-items:center;gap:8px;";
+        dlQDropWrap.appendChild(dlQWrap);
+        dlQInner.append(dlQDropWrap, dlQReset);
+        let _dlLosslessOn = losslessAllowed;
+        function applyDlLossless(on) {
+          _dlLosslessOn = on;
+          dlQDropWrap.style.opacity = on ? "1" : "0.38";
+          dlQDropWrap.style.pointerEvents = on ? "" : "none";
+          dlQReset.style.opacity = on ? "1" : "0.38";
+          if (!on) {
+            setDlQ("high-quality");
           } else {
-            lbConnBtn.textContent = "Invalid";
-            lbConnBtn.disabled = false;
+            setDlQ(prefs["dl-quality"] || "lossless");
+          }
+        }
+        applyDlLossless(losslessAllowed);
+        dlBody.appendChild(makeRow(
+          "Quality",
+          dlQInner,
+          !drmSignedIn ? drmAvailable ? "Sign in to Apple Music to download lossless" : "Lossless downloads need the DRM layer, which this build does not include" : null,
+          true
+        ));
+        const ffmpegIndCtrl = document.createElement("div");
+        ffmpegIndCtrl.style.cssText = "display:flex;align-items:center;gap:6px;";
+        const ffmpegDot = document.createElement("span");
+        const ffmpegLabel = document.createElement("span");
+        ffmpegLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.7);";
+        ffmpegIndCtrl.append(ffmpegDot, ffmpegLabel);
+        const ffmpegRow = makeRow("FFmpeg", ffmpegIndCtrl, "Checking\u2026", false);
+        dlBody.appendChild(ffmpegRow);
+        const ffmpegSub = ffmpegRow.firstChild.children[1];
+        const ffmpegToggle = makeIOSToggle(!!prefs["dl-ffmpeg-enabled"], (v) => window.adamBridge?.setTweak("dl-ffmpeg-enabled", v));
+        dlBody.appendChild(makeRow("Convert with FFmpeg", ffmpegToggle, "Re-encode downloaded files with FFmpeg", false));
+        function applyFfmpeg(info) {
+          const found = info?.available === true;
+          const enc = info?.encoders;
+          const canEncode = !enc || enc.aac === true || enc.flac === true;
+          const usable = found && canEncode;
+          ffmpegDot.style.cssText = `display:inline-block;width:8px;height:8px;border-radius:50%;flex-shrink:0;background:${usable ? "#34c759" : found ? "#ff9f0a" : "#ff3b30"};`;
+          const missing = !found && (!info?.error || info.error === "not found");
+          ffmpegLabel.textContent = found ? info.version || "Available" : missing ? "Not found" : "Not working";
+          ffmpegSub.textContent = !found ? missing ? "Install FFmpeg or set a custom path below" : info.error : !canEncode ? "This FFmpeg has no AAC or FLAC encoder, so it cannot re-encode downloads" : enc ? `Available for re-encoding (${[enc.aac && "AAC", enc.flac && "FLAC"].filter(Boolean).join(", ")})` : "Available for re-encoding";
+          ffmpegToggle.style.opacity = usable ? "" : "0.4";
+          ffmpegToggle.style.pointerEvents = usable ? "" : "none";
+          ffmpegToggle.title = usable ? "" : "FFmpeg is not available";
+          if (!usable) ffmpegToggle._cb.checked = false;
+        }
+        applyFfmpeg(tools?.ffmpeg);
+        let ffmpegCheck = 0;
+        function recheckFfmpeg(customPath) {
+          const mine = ++ffmpegCheck;
+          fetch(`${ENGINE}/api/v1/tools?ffmpegPath=${encodeURIComponent(customPath || "")}`).then((r) => r.json()).then((t2) => {
+            if (mine === ffmpegCheck) applyFfmpeg(t2?.ffmpeg);
+          }).catch(() => {
+          });
+        }
+        recheckFfmpeg(prefs["ffmpeg-path"]);
+        const ffmpegPathInp = document.createElement("input");
+        ffmpegPathInp.type = "text";
+        ffmpegPathInp.placeholder = "Default (from PATH)";
+        ffmpegPathInp.value = prefs["ffmpeg-path"] || "";
+        ffmpegPathInp.style.cssText = FF + "flex:1;min-width:0;padding:5px 9px;border-radius:7px;background:rgb(var(--adam-ink,255 255 255) / 0.07);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255) / 0.85);font-size:11.5px;font-family:ui-monospace,monospace;outline:none;transition:border-color 0.15s;";
+        ffmpegPathInp.onfocus = () => {
+          ffmpegPathInp.style.borderColor = "rgba(252,60,68,0.5)";
+        };
+        ffmpegPathInp.onblur = () => {
+          ffmpegPathInp.style.borderColor = "rgb(var(--adam-ink,255 255 255) / 0.14)";
+          const v = ffmpegPathInp.value.trim();
+          window.adamBridge?.setTweak("ffmpeg-path", v);
+          recheckFfmpeg(v);
+        };
+        const ffmpegPathRow = document.createElement("div");
+        ffmpegPathRow.style.cssText = "display:flex;align-items:center;gap:6px;flex:1;";
+        ffmpegPathRow.appendChild(ffmpegPathInp);
+        dlBody.appendChild(makeRow("FFmpeg path", ffmpegPathRow, "Leave blank to use system PATH", false));
+        const embedArtToggle = makeIOSToggle(prefs["dl-embed-art"] !== false, (v) => window.adamBridge?.setTweak("dl-embed-art", v));
+        dlBody.appendChild(makeRow("Embed artwork", embedArtToggle, null, false));
+        const motionArtToggle = makeIOSToggle(!!prefs["dl-motion-art"], (v) => window.adamBridge?.setTweak("dl-motion-art", v));
+        dlBody.appendChild(makeRow("Download animated artwork", motionArtToggle, "Save motion cover as a separate video file alongside the track", false));
+        dlBody.appendChild(_dlSubhead("Music Video"));
+        const MV_RES_OPTS = [
+          { value: "best", label: "Best Available" },
+          { value: "4k", label: "4K (2160p)" },
+          { value: "1080p", label: "1080p" },
+          { value: "720p", label: "720p" },
+          { value: "480p", label: "480p" }
+        ];
+        const { wrap: mvResDd } = _dlDropdown(MV_RES_OPTS, prefs["dl-mv-quality"] || "best", (v) => {
+          if (!drmSignedIn) return;
+          window.adamBridge?.setTweak("dl-mv-quality", v);
+        });
+        if (!drmSignedIn) {
+          mvResDd.style.opacity = "0.38";
+          mvResDd.style.pointerEvents = "none";
+        }
+        dlBody.appendChild(makeRow(
+          "Resolution",
+          mvResDd,
+          drmSignedIn ? null : "Music video downloads are available once the DRM session is ready",
+          false
+        ));
+        const ART_OPTS = [
+          { value: "600", label: "600 \xD7 600" },
+          { value: "1200", label: "1200 \xD7 1200" },
+          { value: "3000", label: "3000 \xD7 3000" }
+        ];
+        const { wrap: artDd } = _dlDropdown(ART_OPTS, prefs["dl-artwork-size"] || "1200", (v) => window.adamBridge?.setTweak("dl-artwork-size", v));
+        dlBody.appendChild(makeRow("Artwork size", artDd, null, false));
+        dlBody.appendChild(_dlSubhead("Lyrics"));
+        const lyricsToggle = makeIOSToggle(prefs["dl-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-lyrics", v));
+        dlBody.appendChild(makeRow("Embed lyrics", lyricsToggle, null, false));
+        const timedLyricsToggle = makeIOSToggle(prefs["dl-timed-lyrics"] !== false, (v) => window.adamBridge?.setTweak("dl-timed-lyrics", v));
+        dlBody.appendChild(makeRow("Timed lyrics (SYLT)", timedLyricsToggle, null, false));
+        _buildContentMarkersRows(dlBody, prefs, makeRow, makeIOSToggle, makeMiniBtn);
+        dlBody.appendChild(_dlSubhead("Queue"));
+        dlBody.appendChild(makeRow(
+          "Retry on fail",
+          makeIOSToggle(prefs["retry-on-fail"] !== false, (v) => window.adamBridge?.setTweak("retry-on-fail", v)),
+          "Automatically retry a failed download",
+          false
+        ));
+        const RETRY_TIMEOUT_OPTS = [
+          { value: 15, label: "15 seconds" },
+          { value: 30, label: "30 seconds" },
+          { value: 60, label: "1 minute" },
+          { value: 300, label: "5 minutes" }
+        ];
+        const { wrap: retryToDd } = _dlDropdown(
+          RETRY_TIMEOUT_OPTS,
+          parseInt(prefs["retry-timeout"] ?? "30", 10),
+          (v) => window.adamBridge?.setTweak("retry-timeout", parseInt(v, 10))
+        );
+        dlBody.appendChild(makeRow("Retry after", retryToDd, null, false));
+        return { wrap, applyLossless: applyDlLossless };
+      }
+      async function _buildPlaybackSection(prefs) {
+        const { wrap, body } = makeSection("Playback");
+        const resumeRaw = await window.adamBridge?.storeRead("resumeEnabled").catch(() => null);
+        const resumeOn = resumeRaw !== "false" && resumeRaw !== false;
+        const resumeToggle = _adamIOSToggle(resumeOn, async (v) => {
+          shared._resumeEnabled = v;
+          await window.adamBridge?.storeWrite("resumeEnabled", String(v)).catch(() => {
+          });
+          if (!v) _resumeClear();
+        });
+        body.appendChild(makeRow(
+          "Resume on launch",
+          resumeToggle,
+          "Offer to restore your last queue and position on launch",
+          false
+        ));
+        const scRaw = await window.adamBridge?.storeRead("soundCheckEnabled").catch(() => null);
+        const scOn = scRaw === "true" || scRaw === true;
+        const scToggle = _adamIOSToggle(scOn, async (v) => {
+          await window.adamBridge?.storeWrite("soundCheckEnabled", String(v)).catch(() => {
+          });
+          _scSetEnabled(v);
+        });
+        body.appendChild(makeRow(
+          "Loudness Normalisation",
+          scToggle,
+          "Normalize track loudness to a consistent level (experimental)",
+          false
+        ));
+        const _xfModes = ["off", "auto", "adaptive", "manual"];
+        const xfModeInit = _xfModes.includes(prefs?.["crossfade-mode"]) ? prefs["crossfade-mode"] : (Number(prefs?.["crossfade-sec"]) || 0) > 0 ? "manual" : "off";
+        const xfManualInit = Math.min(12, Math.max(1, Number(prefs?.["crossfade-sec"]) || 6));
+        const xfVal = document.createElement("span");
+        xfVal.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);width:38px;text-align:right;";
+        xfVal.textContent = `${xfManualInit}s`;
+        const xfSl = document.createElement("input");
+        xfSl.type = "range";
+        xfSl.min = 1;
+        xfSl.max = 12;
+        xfSl.step = 1;
+        xfSl.value = xfManualInit;
+        xfSl.style.cssText = "flex:1;accent-color:#fc3c44;margin:0 10px;";
+        xfSl.oninput = () => {
+          const v = +xfSl.value;
+          xfVal.textContent = `${v}s`;
+          _xfSetManualSec(v);
+        };
+        const xfSecInner = document.createElement("div");
+        xfSecInner.style.cssText = "display:flex;align-items:center;flex:1;";
+        xfSecInner.append(xfSl, xfVal);
+        const xfSecRow = makeRow("Duration", xfSecInner, null, false);
+        xfSecRow.style.paddingLeft = "14px";
+        const gaplessOn = prefs?.["xf-preserve-gapless"] !== false;
+        const gaplessToggle = _adamIOSToggle(gaplessOn, (v) => {
+          shared._xfPreserveGapless = v;
+          window.adamBridge?.setTweak("xf-preserve-gapless", v);
+        });
+        const gaplessRow = makeRow(
+          "Keep albums gapless",
+          gaplessToggle,
+          "Skip crossfade between consecutive tracks of the same album",
+          false
+        );
+        gaplessRow.style.paddingLeft = "14px";
+        const stationOn = prefs?.["xf-station"] !== false;
+        const stationToggle = _adamIOSToggle(stationOn, (v) => {
+          shared._xfStationEnabled = v;
+          window.adamBridge?.setTweak("xf-station", v);
+        });
+        const stationRow = makeRow(
+          "Crossfade autoplay & stations",
+          stationToggle,
+          "Wait for the next recommended track so it fades in consistently",
+          false
+        );
+        stationRow.style.paddingLeft = "14px";
+        const xfApplyMode = (mode) => {
+          xfSecRow.style.display = mode === "manual" ? "" : "none";
+          const on = mode !== "off";
+          gaplessRow.style.display = on ? "" : "none";
+          stationRow.style.display = on ? "" : "none";
+        };
+        const { wrap: xfModeWrap } = _adamMakeQualityDropdown("crossfade-mode", { "crossfade-mode": xfModeInit }, [
+          { value: "off", label: "Off" },
+          { value: "auto", label: "Automatic (Smart)" },
+          { value: "adaptive", label: "Automatic (Adaptive)" },
+          { value: "manual", label: "Manual" }
+        ], (mode) => {
+          _xfSetMode(mode);
+          xfApplyMode(mode);
+        });
+        body.appendChild(makeRow(
+          "Crossfade",
+          xfModeWrap,
+          "Off \xB7 Smart (fixed) \xB7 Adaptive (per-track) \xB7 Manual \u2014 AAC only",
+          false
+        ));
+        body.appendChild(xfSecRow);
+        body.appendChild(gaplessRow);
+        body.appendChild(stationRow);
+        xfApplyMode(xfModeInit);
+        const discordRaw = await window.adamBridge?.storeRead("discordEnabled").catch(() => null);
+        const discordOn = discordRaw === "true" || discordRaw === true;
+        const discordToggle = _adamIOSToggle(discordOn, async (v) => {
+          shared._discordEnabled = v;
+          await window.adamBridge?.storeWrite("discordEnabled", String(v)).catch(() => {
+          });
+          if (v) _discordUpdateNow();
+          else window.adamBridge?.discordDisable?.();
+        });
+        const { wrap: discordWrap, body: discordBody } = makeSection("Discord");
+        discordBody.appendChild(makeRow(
+          "Discord Rich Presence",
+          discordToggle,
+          "Show the current track on your Discord profile (requires a client ID in main.mjs)",
+          true
+        ));
+        return { wrap, discordWrap };
+      }
+      function _buildLinksSection() {
+        const { wrap, body } = makeSection("Links");
+        const intro = document.createElement("div");
+        intro.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
+        intro.textContent = `Choose which links open in Adam. adam:// links always work. Turning a scheme on makes Adam the app your system uses for it, replacing Apple's Music app or another player for those links. Plain https://music.apple.com links open in your browser; turn on music:// and use the "Open in Music" button on the website to send them here.`;
+        body.appendChild(intro);
+        const rows = document.createElement("div");
+        body.appendChild(rows);
+        const render = (list) => {
+          rows.textContent = "";
+          let group = null;
+          for (const s of list) {
+            if (s.group !== group) {
+              group = s.group;
+              const h = document.createElement("div");
+              h.textContent = s.groupTitle;
+              h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:rgb(var(--adam-ink,255 255 255) / 0.5);padding:12px 0 2px;";
+              rows.appendChild(h);
+            }
+            const toggle = _adamIOSToggle(s.enabled, async (v) => {
+              try {
+                render(await window.adamBridge.linksSet(s.scheme, v));
+              } catch (e) {
+                console.warn("[Adam Links] could not change", s.scheme, e?.message || e);
+              }
+            });
+            const status = !s.enabled ? "" : s.active ? " \xB7 active" : " \xB7 not active yet: check your system default apps";
+            rows.appendChild(makeRow(s.scheme + "://", toggle, s.note + status, false));
           }
         };
-        lbRight.append(lbTokenInput, lbConnBtn);
-      };
-      if (lb.connected) lbRenderConnected();
-      else lbRenderInput();
-      return { wrap };
-    }
-    function _scrobbleSubhead(text) {
-      const h = document.createElement("div");
-      h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;";
-      h.textContent = text;
-      return h;
-    }
-    async function _buildHistorySection() {
-      const { wrap, body: histBody } = makeSection("History");
-      const histEnabledRaw = await window.adamBridge?.storeRead("historyEnabled").catch(() => null);
-      const histIsEnabled = histEnabledRaw !== "false" && histEnabledRaw !== false;
-      const histToggle = _adamIOSToggle(histIsEnabled, async (v) => {
-        _histEnabled = v;
-        await window.adamBridge?.storeWrite("historyEnabled", String(v)).catch(() => {
+        window.adamBridge?.linksGet?.().then(render).catch(() => {
         });
-        _histInject();
-      });
-      histBody.appendChild(makeRow("Show in Up Next panel", histToggle, "Display recently played tracks above the queue", false));
-      const histClearRow = document.createElement("div");
-      histClearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
-      const histClearBtn = makeBtn("Clear History");
-      histClearBtn.onclick = () => {
-        _histClear();
-        openSettings();
-      };
-      histClearRow.appendChild(histClearBtn);
-      histBody.appendChild(histClearRow);
-      return wrap;
-    }
-    async function _buildLibrarySection() {
-      const { wrap, body: libBody } = makeSection("Library");
-      const libStatus = await fetch(`${ENGINE}/api/v1/library/status`).then((r) => r.json()).catch(() => ({}));
-      const libSongs = libStatus.songs ?? 0;
-      const libPl = libStatus.playlists ?? 0;
-      const libAt = libStatus.syncedAt ? new Date(libStatus.syncedAt) : null;
-      const libAtStr = libAt && libAt.getFullYear() > 2e3 ? libAt.toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" }) : "Never";
-      const libStatEl = document.createElement("span");
-      libStatEl.style.cssText = FF + "color:rgb(var(--adam-ink,255 255 255) / 0.45);font-size:11px;";
-      libStatEl.textContent = libSongs > 0 ? `${libSongs} songs \xB7 ${libPl} playlists \xB7 synced ${libAtStr}` : "Not synced";
-      libBody.appendChild(makeRow("Local library cache", libStatEl, "Syncs your songs and playlists for instant queue-building", false));
-      const libSyncRow = document.createElement("div");
-      libSyncRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
-      const libSyncBtn = makeBtn("Sync Now");
-      const libSyncMsg = document.createElement("span");
-      libSyncMsg.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);flex:1;";
-      libSyncBtn.onclick = async () => {
-        libSyncBtn.disabled = true;
-        libSyncBtn.textContent = "Syncing\u2026";
-        libSyncMsg.textContent = "Fetching songs\u2026";
-        try {
-          const result = await window._syncLibraryViaJS((count, phase) => {
-            if (typeof phase === "string" && phase.startsWith("tracks:")) {
-              libSyncMsg.textContent = `Playlist tracks: ${phase.slice(7)}`;
-            } else if (phase === "playlists") {
-              libSyncMsg.textContent = `Songs done (${count}). Fetching playlists\u2026`;
-            } else {
-              libSyncMsg.textContent = `Songs: ${count}\u2026`;
+        return { wrap };
+      }
+      function _buildStartupSection() {
+        const { wrap, body } = makeSection("Startup");
+        const note = document.createElement("div");
+        note.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 8px;display:none;";
+        body.appendChild(note);
+        const rows = document.createElement("div");
+        body.appendChild(rows);
+        const info = document.createElement("div");
+        info.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:8px 0 2px;white-space:pre-wrap;user-select:text;display:none;";
+        body.appendChild(info);
+        const render = (st) => {
+          rows.textContent = "";
+          rows.style.opacity = st.supported ? "" : "0.45";
+          rows.style.pointerEvents = st.supported ? "" : "none";
+          note.style.display = st.supported ? "none" : "";
+          note.textContent = st.reason || "";
+          const change = async (key, on) => {
+            try {
+              render(await window.adamBridge.startupSet(key, on));
+            } catch (e) {
+              console.warn("[Adam Startup] could not change", key, e?.message || e);
+              refresh();
             }
+          };
+          rows.appendChild(makeRow(
+            "Launch at login",
+            _adamIOSToggle(st.launchAtLogin, (v) => change("launchAtLogin", v)),
+            "Start Adam when you sign in to your computer",
+            false
+          ));
+          rows.appendChild(makeRow(
+            "Start minimised",
+            _adamIOSToggle(st.startMinimized, (v) => change("startMinimized", v)),
+            "Open in the system tray instead of showing the window. Applies when launching at login.",
+            true
+          ));
+          const hints = [];
+          if (st.supported && st.note) hints.push(st.note);
+          if (st.supported && st.tray && !st.tray.likely && st.tray.message) hints.push(st.tray.message + " Until then, Start minimised puts the window in the taskbar instead.");
+          info.textContent = hints.join("\n\n");
+          info.style.display = hints.length ? "" : "none";
+        };
+        const refresh = () => window.adamBridge?.startupGet?.().then(render).catch(() => {
+        });
+        refresh();
+        return { wrap };
+      }
+      function _buildShortcutsSection() {
+        const { wrap, body } = makeSection("Keyboard Shortcuts");
+        const enToggle = _adamIOSToggle(shared._hotkeysEnabled, async (v) => {
+          shared._hotkeysEnabled = v;
+          await window.adamBridge?.storeWrite("hotkeysEnabled", String(v)).catch(() => {
           });
-          libSyncMsg.textContent = `Done \u2014 ${result.songs} songs, ${result.playlists} playlists`;
-          libStatEl.textContent = `${result.songs} songs \xB7 ${result.playlists} playlists \xB7 synced just now`;
-          libSyncBtn.textContent = "Sync Now";
-          libSyncBtn.disabled = false;
-        } catch (e) {
-          libSyncMsg.textContent = "Error: " + (e.message || String(e));
-          libSyncBtn.textContent = "Sync Now";
-          libSyncBtn.disabled = false;
+        });
+        body.appendChild(makeRow(
+          "In-app shortcuts",
+          enToggle,
+          "Control playback with the keyboard when the window is focused",
+          false
+        ));
+        const keyBtns = {};
+        for (const act of _HOTKEY_ACTIONS) {
+          const btn = makeBtn(_hotkeyKeyLabel(_hotkeyBindings[act.id]));
+          btn.style.minWidth = "58px";
+          keyBtns[act.id] = btn;
+          btn.onclick = () => {
+            btn.textContent = "Press a key\u2026";
+            shared._hotkeyCapture = (key) => {
+              if (key) {
+                _hotkeyBindings[act.id] = key;
+                _hotkeySaveBindings();
+              }
+              btn.textContent = _hotkeyKeyLabel(_hotkeyBindings[act.id]);
+            };
+          };
+          body.appendChild(makeRow(act.label, btn, null, false));
         }
-      };
-      libSyncRow.append(libSyncBtn, libSyncMsg);
-      libBody.appendChild(libSyncRow);
-      return wrap;
-    }
-    let _settingsPreload = null;
-    function _warmSettingsCache() {
-      _settingsPreload = Promise.all([
-        fetchDRM().catch(() => ({ state: {}, capabilities: {}, backend: {} })),
-        fetch(`${ENGINE}/api/v1/tools`).then((r) => r.json()).catch(() => ({})),
-        window.adamBridge.getPrefs().catch(() => ({})),
-        fetch(`${ENGINE}/api/v1/capabilities`).then((r) => r.json()).catch(() => ({}))
-      ]);
-      return _settingsPreload;
-    }
-    setTimeout(_warmSettingsCache, 600);
-    let _settingsGen = 0;
-    let _settingsTab = "account";
-    async function openSettings(tab) {
-      if (typeof tab === "string") _settingsTab = tab;
-      const myGen = ++_settingsGen;
-      const dlg = getDialog();
-      dlg.innerHTML = "";
-      const closeBtn = document.createElement("button");
-      closeBtn.id = "adam-settings-close";
-      closeBtn.textContent = "\u2715";
-      closeBtn.style.cssText = FF + "background:rgb(var(--adam-surface,30 30 32) / 0.85);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.13);border-radius:50%;width:26px;height:26px;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.6);font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;";
-      closeBtn.onmouseenter = () => {
-        closeBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.14)";
-        closeBtn.style.color = "#fff";
-      };
-      closeBtn.onmouseleave = () => {
-        closeBtn.style.background = "rgba(30,30,32,0.85)";
-        closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.6)";
-      };
-      closeBtn.onclick = closeSettings;
-      dlg.appendChild(closeBtn);
-      const titleBar = document.createElement("div");
-      titleBar.style.cssText = "display:flex;align-items:center;gap:10px;padding:4px 0 4px;margin-top:-26px;";
-      const title = document.createElement("h1");
-      title.textContent = "Adam Settings";
-      title.style.cssText = FF + "font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgb(var(--adam-ink,255 255 255) / 0.95);";
-      const savedBadge = document.createElement("span");
-      savedBadge.style.cssText = FF + "font-size:10px;color:#30d158;opacity:0;transition:opacity 0.3s;flex-shrink:0;";
-      savedBadge.textContent = "\u2713 Saved";
-      let _savedTimer = null;
-      titleBar.append(title, savedBadge);
-      dlg.appendChild(titleBar);
-      const _bridge = window.adamBridge;
-      if (_bridge._settingsRestore) _bridge._settingsRestore();
-      const _realSetTweak = _bridge.setTweak.bind(_bridge);
-      const _restoreProxy = () => {
-        _bridge.setTweak = _realSetTweak;
-        _bridge._settingsRestore = null;
-      };
-      _bridge._settingsRestore = _restoreProxy;
-      _bridge.setTweak = (k, v) => {
-        _realSetTweak(k, v);
-        savedBadge.style.opacity = "1";
-        clearTimeout(_savedTimer);
-        _savedTimer = setTimeout(() => {
-          savedBadge.style.opacity = "0";
-        }, 1400);
-      };
-      dlg.addEventListener("close", () => {
-        _restoreProxy();
-        _warmSettingsCache();
-      }, { once: true });
-      if (!dlg.open) {
-        dlg.classList.remove("adam-closing");
-        dlg.classList.add("adam-opening");
-        dlg.showModal();
-        dlg.addEventListener("animationend", () => dlg.classList.remove("adam-opening"), { once: true });
+        const resetRow = document.createElement("div");
+        resetRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
+        const resetBtn = makeBtn("Reset to defaults");
+        resetBtn.onclick = () => {
+          for (const act of _HOTKEY_ACTIONS) {
+            _hotkeyBindings[act.id] = act.def;
+            if (keyBtns[act.id]) keyBtns[act.id].textContent = _hotkeyKeyLabel(act.def);
+          }
+          _hotkeySaveBindings();
+        };
+        resetRow.appendChild(resetBtn);
+        body.appendChild(resetRow);
+        return { wrap };
       }
-      const [drm, [, tools], prefs] = await Promise.all([
-        fetchDRM().catch(() => ({ state: {}, capabilities: {}, backend: {} })),
-        _settingsPreload ?? _warmSettingsCache(),
-        window.adamBridge.getPrefs().catch(() => ({}))
-      ]);
-      _warmSettingsCache();
-      if (myGen !== _settingsGen) {
-        _restoreProxy();
-        return;
+      function _scrobbleNote(html) {
+        const n = document.createElement("div");
+        n.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.42);line-height:1.5;padding:2px 0 10px;";
+        n.innerHTML = html;
+        n.querySelectorAll("a").forEach((a) => {
+          a.style.cssText = "color:#fc3c44;text-decoration:none;";
+          a.onclick = (e) => {
+            e.preventDefault();
+            window.adamBridge?.openExternal?.(a.getAttribute("href")) ?? window.open(a.getAttribute("href"));
+          };
+        });
+        return n;
       }
-      const drmSignedIn = losslessReady(drm);
-      const drmAvailable = drm?.available !== false;
-      const [themeWrap, cacheWrap, { wrap: playbackWrap, discordWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
-        _buildThemeSection(prefs),
-        _buildCacheSection(),
-        _buildPlaybackSection(prefs),
-        _buildScrobbleSection().then((r) => r.wrap),
-        _buildHistorySection(),
-        _buildLibrarySection(),
-        buildIdentitySection({ engine: ENGINE, bridge: window.adamBridge })
-      ]);
-      if (myGen !== _settingsGen) {
-        _restoreProxy();
-        return;
-      }
-      const { wrap: audioWrap, onLosslessChange } = _buildAudioSection(prefs, drmSignedIn, drmAvailable);
-      const { wrap: dlWrap, applyLossless: applyDlLossless } = _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable);
-      onLosslessChange(applyDlLossless);
-      const privacyWrap = await buildTelemetrySection();
-      if (myGen !== _settingsGen) {
-        _restoreProxy();
-        return;
-      }
-      const sections = {
-        account: buildAccountSection(drm, openSettings),
-        identity: identityWrap,
-        audio: audioWrap,
-        eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
-        outputs: buildDevicesSection({ ENGINE }),
-        playback: playbackWrap,
-        discord: discordWrap,
-        display: _buildDisplaySection(prefs),
-        theme: themeWrap,
-        library: libraryWrap,
-        downloads: dlWrap,
-        cache: cacheWrap,
-        history: historyWrap,
-        scrobble: scrobbleWrap,
-        // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
-        // other desktops claim schemes from here.
-        links: window.adamBridge.platform !== "win32" ? _buildLinksSection().wrap : null,
-        engine: _buildEngineStatusSection(drm),
-        startup: _buildStartupSection().wrap,
-        shortcuts: _buildShortcutsSection().wrap,
-        privacy: privacyWrap,
-        backup: buildBackupSection(),
-        data: buildDataSection()
-      };
-      mountTabs(document, dlg, arrangeSections(sections), {
-        initial: _settingsTab,
-        onSelect: (id) => {
-          _settingsTab = id;
-          dlg.scrollTop = 0;
+      async function _buildScrobbleSection() {
+        const { wrap, body } = makeSection("Scrobbling");
+        body.appendChild(_scrobbleSubhead("Last.fm"));
+        const lf = await window.adamBridge?.lastfmStatus().catch(() => null) ?? {};
+        if (LASTFM_API_KEY && (!lf.apiKey || !lf.secretSet)) {
+          await window.adamBridge?.lastfmSetCredentials({ apiKey: LASTFM_API_KEY, secret: LASTFM_API_SECRET }).catch(() => {
+          });
+          Object.assign(lf, { apiKey: LASTFM_API_KEY, secretSet: true, configured: true });
         }
-      });
-    }
-    const COG_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:17%"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.05-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.03-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`;
-    const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:19%"><path d="M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z"/></svg>`;
-    const MINI_SVG = `<svg viewBox="0 0 14 11" fill="none" stroke="currentColor" width="100%" height="100%" style="display:block;padding:25% 22%;box-sizing:border-box"><rect x="0.75" y="0.75" width="12.5" height="9.5" rx="1.75" style="stroke-width:1;fill:none"/><rect x="7" y="5.5" width="6" height="4" rx="1" style="fill:currentColor;stroke:none"/></svg>`;
-    function findAccountRow() {
-      const nav = document.querySelector("nav.navigation") || document.querySelector("nav");
-      if (!nav) return null;
-      return nav.querySelector('[data-testid="account-menu"]') || nav.querySelector('[class*="account-menu"]') || nav.querySelector('[class*="account"]') || nav.querySelector('[class*="Account"]') || nav.querySelector('[aria-haspopup="true"]') || nav.querySelector('[aria-haspopup="menu"]') || // Last-resort: bottom-most li containing an img (profile photo)
-      [...nav.querySelectorAll("li")].reverse().find((li) => li.querySelector("img")) || null;
-    }
-    const _szN = 28;
-    let _cogResizeObs = null;
-    let _cogRow = null;
-    function mountSettingsCog() {
-      const accountRow = findAccountRow();
-      const nav = document.querySelector("nav.navigation") || document.querySelector("nav");
-      if (!accountRow || !nav) return;
-      let cog = document.getElementById("adam-settings-cog");
-      let dlBtn = document.getElementById("adam-downloads-btn");
-      let miniBtn = document.getElementById("adam-miniplayer-btn");
-      if (!cog) {
-        cog = document.createElement("button");
-        cog.id = "adam-settings-cog";
-        cog.title = "Adam Settings";
-        cog.innerHTML = COG_SVG;
-        _styleNavBtn(cog);
-        cog.onclick = (e) => {
-          e.stopPropagation();
+        const lfVal = document.createElement("div");
+        lfVal.style.cssText = "display:flex;align-items:center;gap:8px;";
+        const lfConnected = () => {
+          lfVal.innerHTML = "";
+          lfVal.appendChild(statusVal(lf.username || "connected", true));
+          const disc = makeBtn("Disconnect");
+          disc.onclick = async () => {
+            await window.adamBridge?.lastfmDisconnect();
+            shared._lastfmConnected = false;
+            openSettings();
+          };
+          lfVal.appendChild(disc);
+        };
+        const lfDisconnected = () => {
+          lfVal.innerHTML = "";
+          const connect = makeBtn("Connect");
+          connect.onclick = async () => {
+            const r = await window.adamBridge?.lastfmAuth();
+            if (r?.error) {
+              connect.textContent = "Error \u2014 retry";
+              return;
+            }
+            connect.textContent = "Finish connecting";
+            connect.onclick = async () => {
+              const s = await window.adamBridge?.lastfmSession(r.token);
+              if (s?.username) {
+                shared._lastfmConnected = true;
+                lf.username = s.username;
+                lfConnected();
+              } else {
+                connect.textContent = "Approve in the window, then retry";
+              }
+            };
+          };
+          lfVal.appendChild(connect);
+        };
+        (lf.connected ? lfConnected : lfDisconnected)();
+        body.appendChild(makeRow("Account", lfVal, "Log in and authorize Adam in the in-app Last.fm window", false));
+        body.appendChild(_scrobbleSubhead("ListenBrainz"));
+        const lb = await window.adamBridge?.lbStatus().catch(() => null) ?? {};
+        const lbCard = document.createElement("div");
+        lbCard.style.cssText = FF + "display:flex;flex-direction:column;margin:4px 0 8px;border-radius:8px;border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.12);overflow:hidden;";
+        const lbInner = document.createElement("div");
+        lbInner.style.cssText = "display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgb(var(--adam-ink,255 255 255) / 0.04);";
+        const lbLabel = document.createElement("span");
+        lbLabel.style.cssText = FF + "font-size:12px;color:rgb(var(--adam-ink,255 255 255) / 0.5);flex:0 0 auto;margin-right:10px;";
+        lbLabel.textContent = "Account";
+        const lbRight = document.createElement("div");
+        lbRight.style.cssText = "display:flex;align-items:center;gap:8px;flex:1;";
+        lbInner.append(lbLabel, lbRight);
+        lbCard.appendChild(lbInner);
+        body.appendChild(lbCard);
+        body.appendChild(_scrobbleNote(
+          'Paste your token from <a href="https://listenbrainz.org/settings/">listenbrainz.org/settings</a> (the "User token" field). No app registration needed.'
+        ));
+        const lbRenderConnected = () => {
+          lbRight.innerHTML = "";
+          lbRight.appendChild(statusVal(lb.username || "connected", true));
+          const disc = makeBtn("Disconnect");
+          disc.onclick = async () => {
+            await window.adamBridge?.lbDisconnect();
+            shared._lbConnected = false;
+            openSettings();
+          };
+          lbRight.appendChild(disc);
+        };
+        const lbRenderInput = () => {
+          lbRight.innerHTML = "";
+          const lbTokenInput = makeInput("password", "User token");
+          lbTokenInput.style.cssText = FF + "flex:1;background:transparent;border:none;outline:none;padding:4px 0;font-size:13px;color:rgb(var(--adam-ink,255 255 255) / 0.85);";
+          lbTokenInput.style.removeProperty("width");
+          const lbConnBtn = makeBtn("Connect");
+          lbConnBtn.onclick = async () => {
+            const tok = lbTokenInput.value.trim();
+            if (!tok) return;
+            lbConnBtn.textContent = "\u2026";
+            lbConnBtn.disabled = true;
+            await window.adamBridge?.lbSetToken(tok);
+            const s = await window.adamBridge?.lbStatus();
+            if (s?.connected) {
+              shared._lbConnected = true;
+              lb.username = s.username;
+              lb.connected = true;
+              lbRenderConnected();
+            } else {
+              lbConnBtn.textContent = "Invalid";
+              lbConnBtn.disabled = false;
+            }
+          };
+          lbRight.append(lbTokenInput, lbConnBtn);
+        };
+        if (lb.connected) lbRenderConnected();
+        else lbRenderInput();
+        return { wrap };
+      }
+      function _scrobbleSubhead(text) {
+        const h = document.createElement("div");
+        h.style.cssText = FF + "font-size:10px;font-weight:600;letter-spacing:0.06em;color:rgb(var(--adam-ink,255 255 255) / 0.35);padding:14px 0 4px;text-transform:uppercase;";
+        h.textContent = text;
+        return h;
+      }
+      async function _buildHistorySection() {
+        const { wrap, body: histBody } = makeSection("History");
+        const histEnabledRaw = await window.adamBridge?.storeRead("historyEnabled").catch(() => null);
+        const histIsEnabled = histEnabledRaw !== "false" && histEnabledRaw !== false;
+        const histToggle = _adamIOSToggle(histIsEnabled, async (v) => {
+          shared._histEnabled = v;
+          await window.adamBridge?.storeWrite("historyEnabled", String(v)).catch(() => {
+          });
+          _histInject();
+        });
+        histBody.appendChild(makeRow("Show in Up Next panel", histToggle, "Display recently played tracks above the queue", false));
+        const histClearRow = document.createElement("div");
+        histClearRow.style.cssText = "padding:10px 0;display:flex;gap:6px;";
+        const histClearBtn = makeBtn("Clear History");
+        histClearBtn.onclick = () => {
+          _histClear();
           openSettings();
         };
-        nav.appendChild(cog);
+        histClearRow.appendChild(histClearBtn);
+        histBody.appendChild(histClearRow);
+        return wrap;
       }
-      if (!dlBtn) {
-        dlBtn = document.createElement("button");
-        dlBtn.id = "adam-downloads-btn";
-        dlBtn.title = "Downloads";
-        dlBtn.innerHTML = DOWNLOAD_SVG;
-        _styleNavBtn(dlBtn);
-        dlBtn.onclick = (e) => {
-          e.stopPropagation();
-          window.__adamToggleDownloads?.();
+      async function _buildLibrarySection() {
+        const { wrap, body: libBody } = makeSection("Library");
+        const libStatus = await fetch(`${ENGINE}/api/v1/library/status`).then((r) => r.json()).catch(() => ({}));
+        const libSongs = libStatus.songs ?? 0;
+        const libPl = libStatus.playlists ?? 0;
+        const libAt = libStatus.syncedAt ? new Date(libStatus.syncedAt) : null;
+        const libAtStr = libAt && libAt.getFullYear() > 2e3 ? libAt.toLocaleDateString(void 0, { month: "short", day: "numeric", year: "numeric" }) : "Never";
+        const libStatEl = document.createElement("span");
+        libStatEl.style.cssText = FF + "color:rgb(var(--adam-ink,255 255 255) / 0.45);font-size:11px;";
+        libStatEl.textContent = libSongs > 0 ? `${libSongs} songs \xB7 ${libPl} playlists \xB7 synced ${libAtStr}` : "Not synced";
+        libBody.appendChild(makeRow("Local library cache", libStatEl, "Syncs your songs and playlists for instant queue-building", false));
+        const libSyncRow = document.createElement("div");
+        libSyncRow.style.cssText = "padding:10px 0;border-top:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.07);display:flex;align-items:center;gap:8px;flex-wrap:wrap;";
+        const libSyncBtn = makeBtn("Sync Now");
+        const libSyncMsg = document.createElement("span");
+        libSyncMsg.style.cssText = FF + "font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.4);flex:1;";
+        libSyncBtn.onclick = async () => {
+          libSyncBtn.disabled = true;
+          libSyncBtn.textContent = "Syncing\u2026";
+          libSyncMsg.textContent = "Fetching songs\u2026";
+          try {
+            const result = await window._syncLibraryViaJS((count, phase) => {
+              if (typeof phase === "string" && phase.startsWith("tracks:")) {
+                libSyncMsg.textContent = `Playlist tracks: ${phase.slice(7)}`;
+              } else if (phase === "playlists") {
+                libSyncMsg.textContent = `Songs done (${count}). Fetching playlists\u2026`;
+              } else {
+                libSyncMsg.textContent = `Songs: ${count}\u2026`;
+              }
+            });
+            libSyncMsg.textContent = `Done \u2014 ${result.songs} songs, ${result.playlists} playlists`;
+            libStatEl.textContent = `${result.songs} songs \xB7 ${result.playlists} playlists \xB7 synced just now`;
+            libSyncBtn.textContent = "Sync Now";
+            libSyncBtn.disabled = false;
+          } catch (e) {
+            libSyncMsg.textContent = "Error: " + (e.message || String(e));
+            libSyncBtn.textContent = "Sync Now";
+            libSyncBtn.disabled = false;
+          }
         };
-        nav.appendChild(dlBtn);
+        libSyncRow.append(libSyncBtn, libSyncMsg);
+        libBody.appendChild(libSyncRow);
+        return wrap;
       }
-      if (!miniBtn) {
-        miniBtn = document.createElement("button");
-        miniBtn.id = "adam-miniplayer-btn";
-        miniBtn.title = "Mini Player";
-        miniBtn.setAttribute("aria-label", "Mini Player");
-        miniBtn.innerHTML = MINI_SVG;
-        _styleNavBtn(miniBtn);
-        miniBtn.onclick = (e) => {
-          e.stopPropagation();
-          window.adamBridge?.toggleMiniPlayer?.();
+      let _settingsPreload = null;
+      function _warmSettingsCache() {
+        _settingsPreload = Promise.all([
+          fetchDRM().catch(() => ({ state: {}, capabilities: {}, backend: {} })),
+          fetch(`${ENGINE}/api/v1/tools`).then((r) => r.json()).catch(() => ({})),
+          window.adamBridge.getPrefs().catch(() => ({})),
+          fetch(`${ENGINE}/api/v1/capabilities`).then((r) => r.json()).catch(() => ({}))
+        ]);
+        return _settingsPreload;
+      }
+      setTimeout(_warmSettingsCache, 600);
+      let _settingsGen = 0;
+      let _settingsTab = "account";
+      async function openSettings(tab) {
+        if (typeof tab === "string") _settingsTab = tab;
+        const myGen = ++_settingsGen;
+        const dlg = getDialog();
+        dlg.innerHTML = "";
+        eqEditor.subs.clear();
+        const closeBtn = document.createElement("button");
+        closeBtn.id = "adam-settings-close";
+        closeBtn.textContent = "\u2715";
+        closeBtn.style.cssText = FF + "background:rgb(var(--adam-surface,30 30 32) / 0.85);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.13);border-radius:50%;width:26px;height:26px;cursor:pointer;color:rgb(var(--adam-ink,255 255 255) / 0.6);font-size:12px;display:flex;align-items:center;justify-content:center;margin-top:16px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:background 0.15s,color 0.15s;";
+        closeBtn.onmouseenter = () => {
+          closeBtn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.14)";
+          closeBtn.style.color = "#fff";
         };
-        nav.appendChild(miniBtn);
-      }
-      _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn);
-      _cogRow = accountRow;
-      if (!_cogResizeObs) {
-        _cogResizeObs = new ResizeObserver(() => {
-          const row = findAccountRow();
-          const n = document.querySelector("nav.navigation") || document.querySelector("nav");
-          const c = document.getElementById("adam-settings-cog");
-          const d = document.getElementById("adam-downloads-btn");
-          const m = document.getElementById("adam-miniplayer-btn");
-          if (row && n && c && d && m) _positionCogButtons(n, row, c, d, m);
+        closeBtn.onmouseleave = () => {
+          closeBtn.style.background = "rgba(30,30,32,0.85)";
+          closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.6)";
+        };
+        closeBtn.onclick = closeSettings;
+        dlg.appendChild(closeBtn);
+        const titleBar = document.createElement("div");
+        titleBar.style.cssText = "display:flex;align-items:center;gap:10px;padding:4px 0 4px;margin-top:-26px;";
+        const title = document.createElement("h1");
+        title.textContent = "Adam Settings";
+        title.style.cssText = FF + "font-size:17px;font-weight:700;letter-spacing:-0.3px;margin:0;color:rgb(var(--adam-ink,255 255 255) / 0.95);";
+        const savedBadge = document.createElement("span");
+        savedBadge.style.cssText = FF + "font-size:10px;color:#30d158;opacity:0;transition:opacity 0.3s;flex-shrink:0;";
+        savedBadge.textContent = "\u2713 Saved";
+        let _savedTimer = null;
+        titleBar.append(title, savedBadge);
+        dlg.appendChild(titleBar);
+        const _bridge = window.adamBridge;
+        if (_bridge._settingsRestore) _bridge._settingsRestore();
+        const _realSetTweak = _bridge.setTweak.bind(_bridge);
+        const _restoreProxy = () => {
+          _bridge.setTweak = _realSetTweak;
+          _bridge._settingsRestore = null;
+        };
+        _bridge._settingsRestore = _restoreProxy;
+        _bridge.setTweak = (k, v) => {
+          _realSetTweak(k, v);
+          savedBadge.style.opacity = "1";
+          clearTimeout(_savedTimer);
+          _savedTimer = setTimeout(() => {
+            savedBadge.style.opacity = "0";
+          }, 1400);
+        };
+        dlg.addEventListener("close", () => {
+          _restoreProxy();
+          _warmSettingsCache();
+        }, { once: true });
+        if (!dlg.open) {
+          dlg.classList.remove("adam-closing");
+          dlg.classList.add("adam-opening");
+          dlg.showModal();
+          dlg.addEventListener("animationend", () => dlg.classList.remove("adam-opening"), { once: true });
+        }
+        const [drm, [, tools], prefs] = await Promise.all([
+          fetchDRM().catch(() => ({ state: {}, capabilities: {}, backend: {} })),
+          _settingsPreload ?? _warmSettingsCache(),
+          window.adamBridge.getPrefs().catch(() => ({}))
+        ]);
+        _warmSettingsCache();
+        if (myGen !== _settingsGen) {
+          _restoreProxy();
+          return;
+        }
+        const drmSignedIn = losslessReady(drm);
+        const drmAvailable = drm?.available !== false;
+        const [themeWrap, cacheWrap, { wrap: playbackWrap, discordWrap }, scrobbleWrap, historyWrap, libraryWrap, identityWrap] = await Promise.all([
+          _buildThemeSection(prefs),
+          _buildCacheSection(),
+          _buildPlaybackSection(prefs),
+          _buildScrobbleSection().then((r) => r.wrap),
+          _buildHistorySection(),
+          _buildLibrarySection(),
+          buildIdentitySection({ engine: ENGINE, bridge: window.adamBridge })
+        ]);
+        if (myGen !== _settingsGen) {
+          _restoreProxy();
+          return;
+        }
+        const { wrap: audioWrap, onLosslessChange } = _buildAudioSection(prefs, drmSignedIn, drmAvailable);
+        const { wrap: dlWrap, applyLossless: applyDlLossless } = _buildDownloadsSection(prefs, tools, drmSignedIn, drmAvailable);
+        onLosslessChange(applyDlLossless);
+        const privacyWrap = await buildTelemetrySection();
+        if (myGen !== _settingsGen) {
+          _restoreProxy();
+          return;
+        }
+        const sections = {
+          account: buildAccountSection(drm, openSettings),
+          identity: identityWrap,
+          audio: audioWrap,
+          eq: buildEqSection({ ENGINE, onChange: () => window._adamEqSync?.() }),
+          outputs: buildDevicesSection({ ENGINE }),
+          playback: playbackWrap,
+          discord: discordWrap,
+          display: _buildDisplaySection(prefs),
+          theme: themeWrap,
+          library: libraryWrap,
+          downloads: dlWrap,
+          cache: cacheWrap,
+          history: historyWrap,
+          scrobble: scrobbleWrap,
+          // Windows hands out link types through Settings → Apps → Default apps (the installer lists them), so only the
+          // other desktops claim schemes from here.
+          links: window.adamBridge.platform !== "win32" ? _buildLinksSection().wrap : null,
+          engine: _buildEngineStatusSection(drm),
+          startup: _buildStartupSection().wrap,
+          shortcuts: _buildShortcutsSection().wrap,
+          privacy: privacyWrap,
+          backup: buildBackupSection(),
+          data: buildDataSection()
+        };
+        mountTabs(document, dlg, arrangeSections(sections), {
+          initial: _settingsTab,
+          onSelect: (id) => {
+            _settingsTab = id;
+            dlg.scrollTop = 0;
+          }
         });
       }
-      _cogResizeObs.observe(nav);
-      _cogResizeObs.observe(accountRow);
-    }
-    function _styleNavBtn(btn) {
-      const sz = _szN + "px";
-      btn.style.cssText = [
-        "position:absolute",
-        `width:${sz}`,
-        `height:${sz}`,
-        "border-radius:50%",
-        "border:none",
-        "background:rgb(var(--adam-ink,255 255 255) / 0.10)",
-        "color:rgb(var(--adam-ink,255 255 255) / 0.55)",
-        "cursor:pointer",
-        "display:flex",
-        "align-items:center",
-        "justify-content:center",
-        "transition:background 0.15s,color 0.15s",
-        "-webkit-app-region:no-drag",
-        "flex-shrink:0",
-        "box-sizing:border-box",
-        "z-index:200"
-      ].join(";");
-      btn.onmouseenter = () => {
-        btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.20)";
-        btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.9)";
-      };
-      btn.onmouseleave = () => {
-        btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.10)";
-        btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.55)";
-      };
-    }
-    function _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn) {
-      const navRect = nav.getBoundingClientRect();
-      const rowRect = accountRow.getBoundingClientRect();
-      if (!navRect.height || !rowRect.height) return;
-      const top = rowRect.top - navRect.top + (rowRect.height - _szN) / 2;
-      const gap = 8;
-      cog.style.top = `${top}px`;
-      cog.style.right = "10px";
-      dlBtn.style.top = `${top}px`;
-      dlBtn.style.right = `${10 + _szN + gap}px`;
-      miniBtn.style.top = `${top}px`;
-      miniBtn.style.right = `${10 + 2 * (_szN + gap)}px`;
-    }
-    watchDomSettled(() => {
-      if (_cogRow?.isConnected && document.getElementById("adam-settings-cog")?.isConnected && document.getElementById("adam-downloads-btn")?.isConnected && document.getElementById("adam-miniplayer-btn")?.isConnected) return;
-      if (findAccountRow()) mountSettingsCog();
-    });
-    window.__adamOpenEngineSettings = openSettings;
-  })();
+      const COG_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:17%"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.05-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.07.63-.07.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.04.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.03-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>`;
+      const DOWNLOAD_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" width="100%" height="100%" style="display:block;padding:19%"><path d="M11.9952,21.1159C12.3277,21.1159 12.6697,20.9829 12.8977,20.7359L19.12,14.5136C19.3765,14.2571 19.5,13.9531 19.5,13.6396C19.5,12.9462 19.006,12.4522 18.341,12.4522C17.9801,12.4522 17.6856,12.6042 17.4671,12.8322L15.3011,14.9791L13.1352,17.4395L13.2112,15.3781L13.2112,4.254C13.2112,3.5035 12.7172,3 11.9952,3C11.2733,3 10.7793,3.5035 10.7793,4.254L10.7793,15.3781L10.8648,17.4395L8.6894,14.9791L6.5329,12.8322C6.3049,12.6042 6.0199,12.4522 5.659,12.4522C4.994,12.4522 4.5,12.9462 4.5,13.6396C4.5,13.9531 4.6235,14.2571 4.88,14.5136L11.0928,20.7359C11.3303,20.9829 11.6628,21.1159 11.9952,21.1159Z"/></svg>`;
+      const MINI_SVG = `<svg viewBox="0 0 14 11" fill="none" stroke="currentColor" width="100%" height="100%" style="display:block;padding:25% 22%;box-sizing:border-box"><rect x="0.75" y="0.75" width="12.5" height="9.5" rx="1.75" style="stroke-width:1;fill:none"/><rect x="7" y="5.5" width="6" height="4" rx="1" style="fill:currentColor;stroke:none"/></svg>`;
+      function findAccountRow() {
+        const nav = document.querySelector("nav.navigation") || document.querySelector("nav");
+        if (!nav) return null;
+        return nav.querySelector('[data-testid="account-menu"]') || nav.querySelector('[class*="account-menu"]') || nav.querySelector('[class*="account"]') || nav.querySelector('[class*="Account"]') || nav.querySelector('[aria-haspopup="true"]') || nav.querySelector('[aria-haspopup="menu"]') || // Last-resort: bottom-most li containing an img (profile photo)
+        [...nav.querySelectorAll("li")].reverse().find((li) => li.querySelector("img")) || null;
+      }
+      const _szN = 28;
+      let _cogResizeObs = null;
+      let _cogRow = null;
+      function mountSettingsCog() {
+        const accountRow = findAccountRow();
+        const nav = document.querySelector("nav.navigation") || document.querySelector("nav");
+        if (!accountRow || !nav) return;
+        let cog = document.getElementById("adam-settings-cog");
+        let dlBtn = document.getElementById("adam-downloads-btn");
+        let miniBtn = document.getElementById("adam-miniplayer-btn");
+        if (!cog) {
+          cog = document.createElement("button");
+          cog.id = "adam-settings-cog";
+          cog.title = "Adam Settings";
+          cog.innerHTML = COG_SVG;
+          _styleNavBtn(cog);
+          cog.onclick = (e) => {
+            e.stopPropagation();
+            openSettings();
+          };
+          nav.appendChild(cog);
+        }
+        if (!dlBtn) {
+          dlBtn = document.createElement("button");
+          dlBtn.id = "adam-downloads-btn";
+          dlBtn.title = "Downloads";
+          dlBtn.innerHTML = DOWNLOAD_SVG;
+          _styleNavBtn(dlBtn);
+          dlBtn.onclick = (e) => {
+            e.stopPropagation();
+            window.__adamToggleDownloads?.();
+          };
+          nav.appendChild(dlBtn);
+        }
+        if (!miniBtn) {
+          miniBtn = document.createElement("button");
+          miniBtn.id = "adam-miniplayer-btn";
+          miniBtn.title = "Mini Player";
+          miniBtn.setAttribute("aria-label", "Mini Player");
+          miniBtn.innerHTML = MINI_SVG;
+          _styleNavBtn(miniBtn);
+          miniBtn.onclick = (e) => {
+            e.stopPropagation();
+            window.adamBridge?.toggleMiniPlayer?.();
+          };
+          nav.appendChild(miniBtn);
+        }
+        _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn);
+        _cogRow = accountRow;
+        if (!_cogResizeObs) {
+          _cogResizeObs = new ResizeObserver(() => {
+            const row = findAccountRow();
+            const n = document.querySelector("nav.navigation") || document.querySelector("nav");
+            const c = document.getElementById("adam-settings-cog");
+            const d = document.getElementById("adam-downloads-btn");
+            const m = document.getElementById("adam-miniplayer-btn");
+            if (row && n && c && d && m) _positionCogButtons(n, row, c, d, m);
+          });
+        }
+        _cogResizeObs.observe(nav);
+        _cogResizeObs.observe(accountRow);
+      }
+      function _styleNavBtn(btn) {
+        const sz = _szN + "px";
+        btn.style.cssText = [
+          "position:absolute",
+          `width:${sz}`,
+          `height:${sz}`,
+          "border-radius:50%",
+          "border:none",
+          "background:rgb(var(--adam-ink,255 255 255) / 0.10)",
+          "color:rgb(var(--adam-ink,255 255 255) / 0.55)",
+          "cursor:pointer",
+          "display:flex",
+          "align-items:center",
+          "justify-content:center",
+          "transition:background 0.15s,color 0.15s",
+          "-webkit-app-region:no-drag",
+          "flex-shrink:0",
+          "box-sizing:border-box",
+          "z-index:200"
+        ].join(";");
+        btn.onmouseenter = () => {
+          btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.20)";
+          btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.9)";
+        };
+        btn.onmouseleave = () => {
+          btn.style.background = "rgb(var(--adam-ink,255 255 255) / 0.10)";
+          btn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.55)";
+        };
+      }
+      function _positionCogButtons(nav, accountRow, cog, dlBtn, miniBtn) {
+        const navRect = nav.getBoundingClientRect();
+        const rowRect = accountRow.getBoundingClientRect();
+        if (!navRect.height || !rowRect.height) return;
+        const top = rowRect.top - navRect.top + (rowRect.height - _szN) / 2;
+        const gap = 8;
+        cog.style.top = `${top}px`;
+        cog.style.right = "10px";
+        dlBtn.style.top = `${top}px`;
+        dlBtn.style.right = `${10 + _szN + gap}px`;
+        miniBtn.style.top = `${top}px`;
+        miniBtn.style.right = `${10 + 2 * (_szN + gap)}px`;
+      }
+      watchDomSettled(() => {
+        if (_cogRow?.isConnected && document.getElementById("adam-settings-cog")?.isConnected && document.getElementById("adam-downloads-btn")?.isConnected && document.getElementById("adam-miniplayer-btn")?.isConnected) return;
+        if (findAccountRow()) mountSettingsCog();
+      });
+      window.__adamOpenEngineSettings = openSettings;
+    })();
+  }
+
+  // src/engine-playback.js
+  initBoot();
+  initPower();
+  initDomWatch();
+  initCapture();
+  initNativeHandles();
+  initVlcState();
+  initVlcTransport();
+  initPrewarmState();
+  initMkSession();
+  initQualityBadge();
+  initVlcPoll();
+  initCorePlayback();
+  initSoundCheck();
+  initHotkeys();
+  initSetup();
+  initPageExtras();
+  initDebugHooks();
+  initSettingsPanel();
 })();

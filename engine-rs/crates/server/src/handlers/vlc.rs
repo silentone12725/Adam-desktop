@@ -13,8 +13,8 @@ use serde_json::json;
 use super::playback::start_cache_download;
 use crate::app::{Handler, Request, Response};
 use crate::engine::Engine;
-use crate::source::Source;
 use crate::router::Mux;
+use crate::source::Source;
 
 fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
     Arc::new(f)
@@ -196,7 +196,7 @@ pub(crate) const VLC_SOURCE_WAIT: std::time::Duration = std::time::Duration::fro
 
 /// `awaitVLCSource`: [`open_vlc_source`] for a caller that must end up with a source. The one case that has none to give at
 /// once is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then
-/// the committed file is opened) or to give the key up (then a download of its own starts). 
+/// the committed file is opened) or to give the key up (then a download of its own starts).
 pub(crate) fn await_vlc_source(
     e: &Arc<Engine>,
     ctx: &adam_core::context::Context,
@@ -522,7 +522,11 @@ mod tests {
         let v: serde_json::Value = serde_json::from_slice(r.bytes()).expect("json");
         assert_eq!((v["posMs"].as_i64(), v["state"].as_str()), (Some(0), Some("stopped")));
         for p in ["pause", "resume", "stop"] {
-            assert_eq!(call(with_player(), "POST", &format!("/api/v1/vlc/{p}"), "").status, 200, "{p}");
+            assert_eq!(
+                call(with_player(), "POST", &format!("/api/v1/vlc/{p}"), "").status,
+                200,
+                "{p}"
+            );
         }
     }
 

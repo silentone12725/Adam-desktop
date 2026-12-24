@@ -280,3 +280,26 @@ fn the_fuzz_seeds_never_panic_the_index() {
         ix.timescale();
     }
 }
+
+#[test]
+fn a_box_that_cannot_be_walked_switches_the_index_off() {
+    let ix = MvDecIndexer::new();
+    let mut large = 1u32.to_be_bytes().to_vec();
+    large.extend_from_slice(b"free");
+    large.extend_from_slice(&16u64.to_be_bytes());
+    ix.feed(&large);
+    assert!(!ix.disabled(), "a header-only box with a 64-bit size is skipped");
+    ix.feed(&[0, 0, 0, 0, b'm', b'd', b'a', b't']);
+    assert!(ix.disabled(), "a box that runs to the end of the file");
+    ix.feed(&large);
+    let oversized = MvDecIndexer::new();
+    oversized.feed(&(u32::MAX - 1).to_be_bytes());
+    oversized.feed(b"moov");
+    for _ in 0..1100 {
+        oversized.feed(&[0; 64 * 1024]);
+        if oversized.disabled() {
+            break;
+        }
+    }
+    assert!(oversized.disabled(), "a misread size cannot collect without end");
+}

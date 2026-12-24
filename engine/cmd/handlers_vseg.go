@@ -261,7 +261,8 @@ func (s *APIServer) runVsegProducer(ctx context.Context, id, assetID string, sta
 	_ = ffOut.Close()
 
 	waitErr := cmd.Wait()
-	<-streamErr
+	// A download that failed part-way ends FFmpeg's input cleanly, so FFmpeg alone reports success.
+	sErr := <-streamErr
 
 	totalWritten := vs.spw.Written()
 
@@ -273,6 +274,8 @@ func (s *APIServer) runVsegProducer(ctx context.Context, id, assetID string, sta
 		producerErr = fmt.Errorf("copy ffmpeg output: %w", copyErr)
 	} else if waitErr != nil && ctx.Err() == nil {
 		producerErr = fmt.Errorf("ffmpeg: %w", waitErr)
+	} else if sErr != nil && ctx.Err() == nil {
+		producerErr = fmt.Errorf("video stream: %w", sErr)
 	}
 
 	vs.mu.Lock()

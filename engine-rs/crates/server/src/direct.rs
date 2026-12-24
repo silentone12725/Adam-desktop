@@ -9,17 +9,17 @@
 //! `GET /api/v1/audio/output`: a DSP-processed session, no cache file to read, a device that refuses the exact format, a device
 //! that went away (`Failed`). Nothing falls back silently.
 
-use std::io::{self, Read, Seek, SeekFrom};
 use std::collections::VecDeque;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::handlers::vlc::{AwaitErr, VLC_SOURCE_WAIT, await_vlc_source};
+use crate::source::Source;
 use adam_alac::{PcmStream, SymphoniaDecoder};
 use adam_playback::Session;
 use adam_player::{AbortFn, DspConfig, Player, PlayerConfig, PlayerEvent, PlayerState, Track};
 use adam_sink::{AudioOutputSink, status_label};
-use crate::handlers::vlc::{AwaitErr, VLC_SOURCE_WAIT, await_vlc_source};
-use crate::source::Source;
 use serde_json::{Value, json};
 
 use crate::app::{Request, Response};
@@ -172,19 +172,23 @@ impl SinkFactory for WasapiFactory {
         // lossless then goes through the system mixer, which is no longer bit-perfect. Never set it for listening.
         let c = self.choice.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let shared = !c.exclusive || std::env::var("ADAM_WASAPI_SHARED").is_ok_and(|v| v == "1");
-        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
-            device_id: c.device,
-            shared,
-        })))
+        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(
+            adam_sink_wasapi::WasapiConfig {
+                device_id: c.device,
+                shared,
+            },
+        )))
     }
 
     /// Lossy audio goes through the system mixer: it converts any rate or layout and does not silence other applications.
     fn make_shared(&self) -> Result<Box<dyn AudioOutputSink>, String> {
         let device_id = self.choice.lock().unwrap_or_else(|e| e.into_inner()).device.clone();
-        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(adam_sink_wasapi::WasapiConfig {
-            device_id,
-            shared: true,
-        })))
+        Ok(Box::new(adam_sink_wasapi::WasapiSink::new(
+            adam_sink_wasapi::WasapiConfig {
+                device_id,
+                shared: true,
+            },
+        )))
     }
 
     fn configure(&self, device: Option<String>, exclusive: bool) {
@@ -494,11 +498,13 @@ impl Direct {
         }
         let stream = crate::wavstream::WavStream::open(reader).map_err(|e| format!("reading the render: {e}"))?;
         if mode == "binaural-player" {
-            return Ok(match adam_player::Binaural::new(stream, &crate::hrirs::for_rate(48_000)) {
-                Ok(bed) => Track::new(bed).with_abort(abort),
-                // Neither 5.1 nor 7.1: played as it is.
-                Err(stream) => Track::new(stream).with_abort(abort),
-            });
+            return Ok(
+                match adam_player::Binaural::new(stream, &crate::hrirs::for_rate(48_000)) {
+                    Ok(bed) => Track::new(bed).with_abort(abort),
+                    // Neither 5.1 nor 7.1: played as it is.
+                    Err(stream) => Track::new(stream).with_abort(abort),
+                },
+            );
         }
         Ok(Track::new(stream).with_abort(abort))
     }
@@ -1154,7 +1160,11 @@ mod tests {
             bands: vec![peak.clone(), band("PK", 100.0, 9.0, false), band("??", 50.0, 3.0, true)],
         };
         let cfg = dsp_from_settings(&s);
-        assert_eq!(cfg.eq.bands.len(), 1, "a disabled band and an unknown kind are left out");
+        assert_eq!(
+            cfg.eq.bands.len(),
+            1,
+            "a disabled band and an unknown kind are left out"
+        );
         assert_eq!(cfg.eq.preamp_db, -3.0);
         // A 1 kHz tone comes out at the level the AutoEQ response says (plus the preamp).
         let rate = 48_000u32;
@@ -1207,9 +1217,13 @@ mod tests {
         let d = direct_with(&sink);
         let t = track(&d, stream(48_000, 1000));
         assert!(d.queue_next("s2", t, 21, false, 0).is_err(), "nothing plays yet");
-        d.begin("s1", track(&d, stream(48_000, 480_000)), 0, 10_000).expect("plays");
+        d.begin("s1", track(&d, stream(48_000, 480_000)), 0, 10_000)
+            .expect("plays");
         let t = track(&d, stream(48_000, 1000));
-        assert!(d.queue_next("s2", t, 21, true, 0).is_err(), "the playing track is on the other output");
+        assert!(
+            d.queue_next("s2", t, 21, true, 0).is_err(),
+            "the playing track is on the other output"
+        );
         assert!(d.owns("s1"));
         d.stop();
     }
@@ -1401,12 +1415,14 @@ mod tests {
         );
         assert_eq!(d.wants("ec3", "song", ""), Wants::No, "Atmos is not decoded here");
         assert_eq!(d.wants("alac", "mv", ""), Wants::No);
-        for mode in ["binaural", "binaural-lossless", "binaural-player", "speakers-51", "speakers-71"] {
-            assert_eq!(
-                d.wants("aac", "song", mode),
-                Wants::Yes,
-                "{mode} renders play natively"
-            );
+        for mode in [
+            "binaural",
+            "binaural-lossless",
+            "binaural-player",
+            "speakers-51",
+            "speakers-71",
+        ] {
+            assert_eq!(d.wants("aac", "song", mode), Wants::Yes, "{mode} renders play natively");
             assert_eq!(
                 d.wants("atmos", "song", mode),
                 Wants::Yes,
@@ -1935,5 +1951,46 @@ mod tests {
         let (start, n) = t.source.read_block(&mut out).unwrap().expect("data again");
         assert_eq!(start, 100);
         assert!(n > 0);
+    }
+
+    /// Only builds sinks: a device is opened by `open`, which this never calls.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_platform_factory_builds_a_sink_for_each_choice_of_output() {
+        let f = platform_factory().expect("linux has ALSA");
+        assert_eq!(f.name(), "alsa");
+        let d = Direct::new(Some(f.clone()));
+        if f.make(false).is_err() {
+            eprintln!("skipped: no libasound");
+            return;
+        }
+        let _ = d.output_devices();
+        for (device, exclusive) in [
+            (Some("null"), true),
+            (Some("null"), false),
+            (Some("pipewire:NODE=\"x\""), true),
+            (None, false),
+        ] {
+            d.set_output(device.map(str::to_owned), exclusive);
+            assert!(f.make(false).is_ok(), "{device:?} {exclusive}");
+            assert!(f.make_shared().is_ok(), "{device:?} {exclusive}");
+        }
+    }
+
+    #[test]
+    fn switches_reach_the_player_and_reasons_are_reported() {
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        d.set_pipewire(true);
+        d.begin("s", track(&d, stream(48_000, 48_000)), 0, 0).expect("plays");
+        d.set_eq(&adam_dsp::autoeq::Settings::default());
+        d.set_eq_enabled(false);
+        d.set_normalise(true);
+        assert!(d.is_active());
+        assert_eq!(d.owner().as_deref(), Some("s"));
+        d.note_bypass("an equalizer");
+        d.note_fallback("no buffer");
+        d.stop();
+        assert!(Direct::new(None).output_devices().is_empty());
     }
 }

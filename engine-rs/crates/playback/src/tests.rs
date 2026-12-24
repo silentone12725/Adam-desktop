@@ -1222,3 +1222,94 @@ fn the_session_json_has_the_go_names_order_and_omissions() {
     );
     assert_eq!(j, want);
 }
+
+/// Seekable, with a segment table: every seek starts two seconds early.
+struct Seekable;
+
+impl Source for Seekable {
+    fn stream(&self, _: &Context, w: &mut dyn Write) -> Result<()> {
+        w.write_all(b"WHOLE")?;
+        Ok(())
+    }
+    fn as_seekable(&self) -> Option<&dyn adam_core::pipeline::SeekableSource> {
+        Some(self)
+    }
+}
+
+impl adam_core::pipeline::SeekableSource for Seekable {
+    fn source_from(&self, start_sec: f64) -> (Arc<dyn Source>, f64) {
+        (Arc::new(FakeSource(b"TAIL".to_vec())), start_sec - 2.0)
+    }
+    fn as_segment_timing(&self) -> Option<&dyn adam_core::pipeline::SegmentTimingSource> {
+        Some(self)
+    }
+}
+
+impl adam_core::pipeline::SegmentTimingSource for Seekable {
+    fn segment_timings(&self) -> Vec<f64> {
+        vec![0.0, 10.0]
+    }
+}
+
+#[test]
+fn seeking_reports_where_it_starts_and_refuses_what_cannot_seek() {
+    let open: OpenFn = Arc::new(|_| {
+        Ok(Stream {
+            kind: StreamKind::Audio,
+            codec: Codec::Aac,
+            ..Stream::new(Arc::new(Seekable))
+        })
+    });
+    let m = manager_with(MediaSession {
+        kind: "song".into(),
+        tracks: vec![track(StreamKind::Audio, Codec::Aac, open)],
+        ..Default::default()
+    });
+    let id = m.open(&ctx(), &req("s")).unwrap().id.clone();
+    let mut out = Vec::new();
+    assert_eq!(
+        m.stream_from(&ctx(), &id, StreamKind::Audio, 30.0, &mut out).unwrap(),
+        28.0
+    );
+    assert_eq!(out, b"TAIL");
+    assert_eq!(m.get_seek_start(&id, StreamKind::Audio, 12.0), Some(10.0));
+    assert_eq!(m.get_segment_timings(&id, StreamKind::Audio), Some(vec![0.0, 10.0]));
+    let mut out = Vec::new();
+    m.stream_source(
+        &ctx(),
+        &id,
+        StreamKind::Audio,
+        Arc::new(FakeSource(b"PART".to_vec())),
+        &mut out,
+    )
+    .unwrap();
+    assert_eq!(out, b"PART");
+    assert!(!m.can_resume(&id, StreamKind::Audio));
+    let direct = m.prepare_direct_seek(&ctx(), &id, StreamKind::Audio, 1.0);
+    assert!(
+        direct
+            .err()
+            .is_some_and(|e| e.to_string().contains("no fragment-level seek"))
+    );
+    let resumed = m.stream_resumable(&ctx(), &id, StreamKind::Audio, &mut Vec::new(), None, &mut |_| {});
+    assert!(resumed.is_err(), "the source cannot resume");
+
+    // A stream that cannot seek, a kind the session lacks, a session that is not there.
+    let plain = manager_with(song_session());
+    let other = plain.open(&ctx(), &req("p")).unwrap().id.clone();
+    let err = plain.stream_from(&ctx(), &other, StreamKind::Audio, 1.0, &mut Vec::new());
+    assert!(err.unwrap_err().to_string().contains("not seekable"));
+    assert_eq!(plain.get_seek_start(&other, StreamKind::Audio, 1.0), None);
+    for (id, kind, why) in [
+        (id.as_str(), StreamKind::Video, "has no"),
+        ("gone", StreamKind::Audio, "not found"),
+    ] {
+        let says = |r: Result<()>| assert!(r.unwrap_err().to_string().contains(why), "{id} {why}");
+        says(m.stream_from(&ctx(), id, kind, 1.0, &mut Vec::new()).map(|_| ()));
+        says(m.prepare_direct_seek(&ctx(), id, kind, 1.0).map(|_| ()));
+        says(m.stream_source(&ctx(), id, kind, Arc::new(FakeSource(Vec::new())), &mut Vec::new()));
+        says(m.stream_resumable(&ctx(), id, kind, &mut Vec::new(), None, &mut |_| {}));
+        assert_eq!(m.get_segment_timings(id, kind), None);
+        assert!(!m.can_resume(id, kind));
+    }
+}

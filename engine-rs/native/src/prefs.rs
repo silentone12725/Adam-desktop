@@ -77,12 +77,9 @@ fn save() {
         let _ = std::fs::create_dir_all(d);
     }
     if let Ok(t) = serde_json::to_string_pretty(&*m) {
-        let _ = std::fs::write(&f, t);
-        // It holds session keys and tokens: for this user only.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600));
+        // It holds session keys and tokens: for this user only, and never half-written.
+        if let Err(e) = crate::load::write_private(&f, t.as_bytes()) {
+            log::warn!("settings not saved: {e}");
         }
     }
 }
