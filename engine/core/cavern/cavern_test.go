@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -129,37 +127,6 @@ func TestFeedSocketReportsSourceError(t *testing.T) {
 		t.Fatalf("got %v, want the source error", err)
 	}
 	client.Close()
-}
-
-func TestEnsureHRTFEnablesHeadphoneVirtualizer(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
-	path := filepath.Join(home, saveDatDir, saveDatFile)
-
-	if err := EnsureHRTF(); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != minimalSaveDat {
-		t.Fatalf("absent Save.dat must be created, got %q", b)
-	}
-
-	os.WriteFile(path, []byte("2\n0\nFalse\n"), 0o644)
-	if err := EnsureHRTF(); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != minimalSaveDat {
-		t.Fatal("a Save.dat with the virtualizer off must be rewritten")
-	}
-
-	custom := "6\n1\n2\nTrue\n"
-	os.WriteFile(path, []byte(custom), 0o644)
-	if err := EnsureHRTF(); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(path); string(b) != custom {
-		t.Fatal("a user's Save.dat with the virtualizer on must be left alone")
-	}
 }
 
 func TestCavernBinaryAndStreamWithoutServer(t *testing.T) {

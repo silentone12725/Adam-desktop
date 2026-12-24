@@ -16,19 +16,13 @@ pub fn register(dir: PathBuf, mux: &mut Mux<Handler>) {
     mux.handle("/fonts/", Arc::new(move |r| serve(&dir, &r)));
 }
 
-/// `path.Clean` for a slash-rooted path: dot segments resolved, no trailing slash except for the root.
+/// Go's `path.Clean` on a rooted path: the router's, without the trailing slash that one keeps.
 fn clean(p: &str) -> String {
-    let mut out: Vec<&str> = Vec::new();
-    for seg in p.split('/') {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                out.pop();
-            }
-            s => out.push(s),
-        }
+    let c = crate::router::clean_path(p);
+    match c.trim_end_matches('/') {
+        "" => "/".into(),
+        trimmed => trimmed.into(),
     }
-    format!("/{}", out.join("/"))
 }
 
 /// `mime.TypeByExtension` for what Go ships built in (the system tables are not consulted).

@@ -108,14 +108,6 @@ impl AccountTokenSource for DrmAccountAdapter {
         account.map(|a| (a.dev_token, a.music_token))
     }
 
-    fn progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)> {
-        self.dm.get_progressive_mv_url(ctx, adam_id)
-    }
-
-    fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
-        self.dm.decrypt_itun_samples(ctx, adam_id, samples)
-    }
-
     fn hls_url(&self, ctx: &Context, adam_id: u64) -> Option<Result<String>> {
         Some(self.dm.get_m3u8(ctx, adam_id))
     }
@@ -215,8 +207,6 @@ mod tests {
         // Signed out, the web player's token alone is not an account.
         assert!(adapter.music_token(&ctx).is_err());
         // The backend behind it has none of these: its errors come through.
-        assert!(adapter.progressive_mv_url(&ctx, 1).is_err());
-        assert!(adapter.decrypt_itun_samples(&ctx, 1, &[]).is_err());
         assert!(adapter.hls_url(&ctx, 1).is_some_and(|r| r.is_err()));
     }
 

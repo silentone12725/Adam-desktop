@@ -9,7 +9,6 @@ import { ENGINE } from './boot.js';
 import { T } from './power.js';
 import { _vlcVolPersist, _rememberVlcVolume } from './vlc-state.js';
 import { _itemTypes, _isVideoId, _startLyricsFreeze, _stopLyricsFreeze } from './session-queue.js';
-import { _slInitForTrack } from './synced-lyrics.js';
 import { _vlcTransport, _requestVLCTransport } from './vlc-transport.js';
 import { _hoverSessions, GAPLESS_STREAM_LEAD, _atmosOn } from './prewarm-state.js';
 import { installPlayProxy } from './cdn-block.js';
@@ -673,7 +672,6 @@ export async function _triggerDirectPlay(adamId, mk) {
         console.log(`[Adam DirectPlay] Session ${shared._sessionId} codec=${sess.codec} dur=${shared._durationSec.toFixed(1)}s +${((performance.now()-t0)/1000).toFixed(2)}s`);
         showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
         bridgeDuration(mk, shared._durationSec);
-        _slInitForTrack(adamId);
         _broadcastNowPlaying(); // Discord presence + Last.fm now-playing/scrobble + resume snapshot
 
         // Close CDN gate now — MK has had ~1s to fire NPIDF via its CDN URL.
@@ -778,8 +776,6 @@ export async function handleTrackChange(mk) {
     if (!adamId) { console.warn('[Adam Engine] No Adam ID'); return false; }
     shared._currentAssetId = adamId;
 
-    // Kick off syllable lyrics fetch for the new track (non-blocking).
-    _slInitForTrack(adamId);
 
     _htcDiscardStalePrewarms(adamId);
 

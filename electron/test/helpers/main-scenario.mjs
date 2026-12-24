@@ -85,8 +85,8 @@ win.webContents.emit('did-finish-load');
 await sleep(150);
 win.emit('ready-to-show');
 win.emit('move');
-app.emit('gpu-process-crashed', {}, false);
-app.emit('gpu-process-crashed', {}, true);
+app.emit('child-process-gone', {}, { type: 'GPU', reason: 'crashed' });
+app.emit('child-process-gone', {}, { type: 'GPU', reason: 'killed' });
 fake.electron.nativeTheme.emit('updated');
 for (const m of ['verbose', 'error', 'warning']) win.webContents.emit('console-message', { level: m, message: m });
 for (const ch of [...handlers.keys()]) {

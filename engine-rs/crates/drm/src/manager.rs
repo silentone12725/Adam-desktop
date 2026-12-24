@@ -424,12 +424,6 @@ impl DrmManager {
 
     // ── DRMProvider ──
 
-    /// Auto-starts the backend if a session exists.
-    pub fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>> {
-        self.ensure_running(ctx)?;
-        self.backend.decrypt_itun_samples(ctx, adam_id, samples)
-    }
-
     /// Wires in the media-user-token the web player gives the engine. With it, a profile that only ever signed in on the
     /// web has a session: it is what `ensure_running` and the eager start look for, and what the backend reads when there
     /// are no credential files.
@@ -1207,13 +1201,6 @@ impl DrmProvider for DrmManager {
         let info = self.backend.get_account(ctx)?;
         self.session.record_success();
         Ok(info)
-    }
-
-    fn get_progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)> {
-        self.ensure_running(ctx)?;
-        let r = self.backend.get_progressive_mv_url(ctx, adam_id)?;
-        self.session.record_success();
-        Ok(r)
     }
 }
 

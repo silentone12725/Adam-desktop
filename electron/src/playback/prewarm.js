@@ -8,6 +8,15 @@ import { _mkInstance } from './mk-session.js';
 import { deleteSession } from './quality-badge.js';
 import { shared } from './shared.js';
 
+// A session that arrives after the queue moved on: nothing will take it, so it is released, unless the engine shared it
+// with the track now playing.
+function _superseded(mk, adamId, sess) {
+    const items = mk.queue?.items, pos = mk.queue?.position ?? -1;
+    if (pos >= 0 && _extractItemId(items?.[pos + 1]) === adamId) return false;
+    if (_extractItemId(mk.nowPlayingItem) !== adamId && sess.sessionId !== shared._sessionId) deleteSession(sess.sessionId);
+    return true;
+}
+
 // ── Gapless ALAC pre-warm ─────────────────────────────────────────────────────
 // Creates an ALAC session for the next queue item and kicks off a background
 // disk-cache download on the engine side so VLC can load the track instantly.
@@ -161,6 +170,7 @@ export async function _prewarmNextAlac() {
             deleteSession(sess.sessionId);
             return;
         }
+        if (_superseded(mk, nextAdamId, sess)) return;
         shared._nextAlacSession = { adamId: nextAdamId, sess };
         console.log(`[Adam Gapless] session ready ${sess.sessionId} dur=${(sess.durationMs/1000).toFixed(1)}s in ${elapsed}s — kicking off disk cache download`);
         fetch(`${ENGINE}/api/v1/playback/${sess.sessionId}/precache`, { method: 'POST' })
@@ -223,6 +233,7 @@ export async function _prewarmNextAac() {
         if (!sessResp.ok) return;
         const sess = await sessResp.json();
         const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+        if (_superseded(mk, nextAdamId, sess)) return;
         shared._nextAacSession = { adamId: nextAdamId, sess };
         console.log(`[Adam Gapless AAC] session ready ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs/1000).toFixed(1)}s in ${elapsed}s`);
     } catch (e) {
@@ -261,6 +272,7 @@ export async function _prewarmNextMv() {
         if (!sessResp.ok) return;
         const sess = await sessResp.json();
         const elapsed = ((performance.now() - t0) / 1000).toFixed(2);
+        if (_superseded(mk, nextAdamId, sess)) return;
         shared._nextMvSession = { adamId: nextAdamId, sess };
         console.log(`[Adam Gapless MV] session ready ${sess.sessionId} dur=${(sess.durationMs/1000).toFixed(1)}s in ${elapsed}s`);
     } catch (e) {

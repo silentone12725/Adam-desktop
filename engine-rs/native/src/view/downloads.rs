@@ -120,9 +120,9 @@ fn fetch_thumb(url: &str) -> Option<PathBuf> {
     std::fs::create_dir_all(thumb_dir()).ok()?;
     let part = f.with_extension("part");
     let ok = std::process::Command::new("curl")
-        .args(["-sfL", "--max-time", "15", "-o"])
+        .args(["-sfL", "--proto", "=http,https", "--max-time", "15", "-o"])
         .arg(&part)
-        .arg(url)
+        .args(["--", url])
         .stdin(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success());

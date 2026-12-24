@@ -26,7 +26,6 @@ import './theme-mode.mjs';
 import './theme-presets.mjs';
 import './atomic-write.mjs';
 import './private-fs.mjs';
-import './range.mjs';
 import './load-failure.mjs';
 import './config-cleanup.mjs';
 import './wallpaper.mjs';

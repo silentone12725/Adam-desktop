@@ -111,7 +111,10 @@ static std::atomic<bool> g_recovery_active{false};
 extern "C" void recovery_set_active(int on)
 {
     g_recovery_active.store(on != 0);
-    if (!on) {
+    if (on) {
+        // A sign-out during a refresh that failed leaves Failed behind with its retry refused; a new session starts clean.
+        g_recovery_state.store(RecoveryState::Running);
+    } else {
         {
             std::lock_guard<std::mutex> lk(g_recovery_mtx);
             while (!g_recovery_q.empty()) g_recovery_q.pop();
@@ -254,7 +257,7 @@ extern "C" void start_recovery_thread(void)
 {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(recovery_worker).detach(); });
-    g_recovery_active.store(true);
+    recovery_set_active(1);
 }
 
 // ---------------------------------------------------------------------------

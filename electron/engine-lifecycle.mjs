@@ -12,7 +12,9 @@ export function isOwnedOrphan(pid, binary, dataDir, port, fs = { readFileSync, s
     if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) return false;
     try {
         const status = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
-        if (!/^PPid:\s+1$/m.test(status)) return false;
+        // Orphaned: reparented to init, or to a session's `systemd --user`, which adopts orphans as a subreaper.
+        const parent = Number(status.match(/^PPid:\s+(\d+)/m)?.[1]);
+        if (!(parent === 1 || (parent > 1 && fs.readFileSync(`/proc/${parent}/comm`, 'utf8').trim() === 'systemd'))) return false;
         const uid = Number(status.match(/^Uid:\s+(\d+)/m)?.[1]);
         if (uid !== process.getuid()) return false;
         const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;

@@ -539,9 +539,12 @@ export function createWindow() {
     // (after did-finish-load but before sub-frames), giving us a stable
     // document to inject into without the race of dom-ready.
 
+    // did-start-loading also fires without a new document: the earlier sheets are removed so they do not pile up.
+    let earlySheets = [];
     shared.win.webContents.on('did-start-loading', () => {
-        shared.win.webContents.insertCSS(earlyCss).catch(() => {});
-        shared.win.webContents.insertCSS(contextMenuCss).catch(() => {});
+        const contents = shared.win.webContents, old = earlySheets;
+        earlySheets = [earlyCss, contextMenuCss].map(css => contents.insertCSS(css).catch(() => null));
+        for (const sheet of old) sheet.then(key => key && contents.removeInsertedCSS(key)).catch(() => {});
     });
 
     let bundleInjected = false;

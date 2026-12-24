@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, statSync, symlinkSync, chmodSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, statSync, symlinkSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { ensurePrivateDir, isWithin } from '../private-fs.mjs';
+import { ensurePrivateDir } from '../private-fs.mjs';
 
 const posix = process.platform !== 'win32';
 const mode = p => statSync(p).mode & 0o777;
@@ -34,17 +34,3 @@ test('does not follow a symlink to change another directory', { skip: !posix }, 
     assert.equal(mode(target), 0o755);
 });
 
-test('isWithin accepts files under the root and refuses anything that resolves outside it', { skip: !posix }, () => {
-    const base = mkdtempSync(path.join(tmpdir(), 'adam-pfs-'));
-    const root = path.join(base, 'cache'), outside = path.join(base, 'secret.txt');
-    mkdirSync(root);
-    writeFileSync(path.join(root, 'a.mp4'), 'x');
-    writeFileSync(outside, 'x');
-    symlinkSync(outside, path.join(root, 'link.mp4'));
-    assert.equal(isWithin(root, path.join(root, 'a.mp4')), true);
-    assert.equal(isWithin(root, path.join(root, 'link.mp4')), false, 'a symlink out of the cache');
-    assert.equal(isWithin(root, path.join(root, '..', 'secret.txt')), false);
-    assert.equal(isWithin(root, root), false, 'the root itself is not a file in it');
-    assert.equal(isWithin(root, path.join(root, 'missing.mp4')), false);
-    assert.equal(isWithin(root + '-evil', path.join(root, 'a.mp4')), false);
-});

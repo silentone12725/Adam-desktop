@@ -433,11 +433,23 @@ impl Manager {
             return Ok(());
         }
         let real = resolve_existing(dir).map_err(|e| anyhow!("outputDir: {e}"))?;
-        let mut roots = self.roots.clone();
-        if let Some(more) = &self.more {
-            roots.extend(more().iter().filter_map(|r| resolve_existing(r).ok()));
-        }
-        if roots.iter().any(|root| path_within(&real, root)) {
+        // A hidden folder below a default root (~/.config, ~/.ssh) takes a folder the user picked by hand.
+        let hidden_below = |root: &std::path::PathBuf| {
+            std::path::Path::new(&real)
+                .strip_prefix(root)
+                .is_ok_and(|rel| rel.iter().any(|part| part.to_string_lossy().starts_with('.')))
+        };
+        let default = self
+            .roots
+            .iter()
+            .any(|root| path_within(&real, root) && !hidden_below(root));
+        let picked = self.more.as_ref().is_some_and(|more| {
+            more()
+                .iter()
+                .filter_map(|r| resolve_existing(r).ok())
+                .any(|root| path_within(&real, &root))
+        });
+        if default || picked {
             return Ok(());
         }
         Err(anyhow!(

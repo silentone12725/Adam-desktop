@@ -46,12 +46,6 @@ func (f *fakeDRM) GetM3U8(context.Context, uint64) (string, error) { return "htt
 func (f *fakeDRM) GetAccount(context.Context) (drm.AccountInfo, error) {
 	return drm.AccountInfo{DevToken: "dev", MusicToken: "file-mut", StorefrontID: "143441"}, nil
 }
-func (f *fakeDRM) GetProgressiveMVURL(context.Context, uint64) (string, string, error) {
-	return "https://mv", "key", nil
-}
-func (f *fakeDRM) DecryptItunSamples(_ context.Context, _ uint64, s [][]byte) ([][]byte, error) {
-	return s, nil
-}
 func (f *fakeDRM) DialCBCS(context.Context) (net.Conn, error) { return nil, errors.New("no cbcs") }
 func (f *fakeDRM) Events() <-chan drm.DRMEvent                { return f.events }
 
@@ -108,9 +102,6 @@ func TestDRMRoutesWithABackend(t *testing.T) {
 	}
 	if u, err := a.GetHLSURL(ctx, 1); err != nil || u != "https://m3u8" {
 		t.Errorf("hls: %q %v", u, err)
-	}
-	if u, k, err := a.GetProgressiveMVURL(ctx, 1); err != nil || u == "" || k == "" {
-		t.Errorf("mv: %q %q %v", u, k, err)
 	}
 	s.setMusicUserToken("web-token")
 	s.setMusicUserToken("")

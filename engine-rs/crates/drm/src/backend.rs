@@ -39,8 +39,6 @@ pub trait DrmProvider: Send + Sync {
     fn get_m3u8(&self, ctx: &Context, adam_id: u64) -> Result<String>;
     /// Cached account information (storefront, tokens).
     fn get_account(&self, ctx: &Context) -> Result<AccountInfo>;
-    /// A progressive video download URL and its downloadKey (base64 FairPlay token; empty if not available).
-    fn get_progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)>;
 }
 
 /// The kind of authentication prompt.
@@ -160,8 +158,6 @@ pub trait DrmBackend: Send + Sync {
     fn set_auth_source(&self, source: Arc<dyn AuthSource>);
     fn get_m3u8(&self, ctx: &Context, adam_id: u64) -> Result<String>;
     fn get_account(&self, ctx: &Context) -> Result<AccountInfo>;
-    fn get_progressive_mv_url(&self, ctx: &Context, adam_id: u64) -> Result<(String, String)>;
-    fn decrypt_itun_samples(&self, ctx: &Context, adam_id: u64, samples: &[Vec<u8>]) -> Result<Vec<Vec<u8>>>;
     /// Opens one CBCS decryption connection (satisfies `CbcsDialer`).
     fn dial_cbcs(&self, ctx: &Context) -> Result<Box<dyn Conn>>;
     /// Where the backend finds the account when there are no credential files (the web session). Optional.

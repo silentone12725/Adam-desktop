@@ -923,6 +923,8 @@ pub struct StreamingReader {
     /// Holds no reference (the file was gone): closing releases nothing.
     no_ref: bool,
     closed: AtomicBool,
+    /// Asked while waiting for the writer: true ends the read, as an abort does.
+    gone: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
 /// Cloneable handle that aborts one [`StreamingReader`] from another thread.
@@ -950,7 +952,15 @@ impl StreamingReader {
             aborted: Arc::new(AtomicBool::new(false)),
             no_ref,
             closed: AtomicBool::new(false),
+            gone: None,
         }
+    }
+
+    /// A read waiting for the writer also ends once `gone` says nobody wants the bytes: a client that left would
+    /// otherwise keep its thread until the download moved.
+    pub fn stop_when(mut self, gone: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.gone = Some(Box::new(gone));
+        self
     }
 
     pub fn abort_handle(&self) -> AbortHandle {
@@ -995,7 +1005,16 @@ impl Read for StreamingReader {
         let sw = &self.sw;
         let mut st = lock(&sw.st);
         while self.pos >= st.written && !st.done && !self.aborted.load(Ordering::SeqCst) {
-            st = sw.cond.wait(st).unwrap_or_else(|e| e.into_inner());
+            st = match &self.gone {
+                None => sw.cond.wait(st).unwrap_or_else(|e| e.into_inner()),
+                Some(gone) if gone() => return Err(io::Error::other(ReaderAborted)),
+                Some(_) => {
+                    sw.cond
+                        .wait_timeout(st, std::time::Duration::from_millis(200))
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0
+                }
+            };
         }
         if self.aborted.load(Ordering::SeqCst) {
             return Err(io::Error::other(ReaderAborted));

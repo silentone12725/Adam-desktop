@@ -132,6 +132,16 @@ func (s *APIServer) needDiskCache(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// stopIfReleased drops the producers of a session that ended while they were being set up: its release hook has already
+// run, so nothing else would stop them.
+func (s *APIServer) stopIfReleased(id string) bool {
+	if _, live := s.pm.GetSession(id); live {
+		return false
+	}
+	s.stopVsegSession(id)
+	return true
+}
+
 // ensureVsegSession returns an existing active session or creates a new vsegState
 // with a base (from-0) producer and returns it. Idempotent — concurrent callers
 // on the same session ID get the same active session.
@@ -190,6 +200,9 @@ func (s *APIServer) ensureVsegSession(id, assetID string) (*vsegSession, error) 
 	}
 
 	go s.runVsegProducer(ctx, id, assetID, 0, base)
+	if s.stopIfReleased(id) {
+		return nil, fmt.Errorf("session %s was released", id)
+	}
 	log.Printf("[vseg] base producer started id=%s assetID=%s", id, assetID)
 	return base, nil
 }
@@ -345,9 +358,8 @@ func (s *APIServer) setActiveVsegSession(id string, seek *vsegSession) {
 	if v, loaded := s.vsegStates.Load(id); loaded {
 		state = v.(*vsegState)
 	} else {
-		// Leave active unset: seeding it with `seek` made the swap below cancel the
-		// session it was installing.
-		state = &vsegState{}
+		// A published state always has a producer: a concurrent request reads active as soon as it can see the state.
+		state = &vsegState{active: seek}
 		actual, _ := s.vsegStates.LoadOrStore(id, state)
 		state = actual.(*vsegState)
 	}
@@ -357,7 +369,7 @@ func (s *APIServer) setActiveVsegSession(id string, seek *vsegSession) {
 	state.active = seek
 	state.mu.Unlock()
 
-	if old != nil && old != state.base {
+	if old != nil && old != state.base && old != seek {
 		old.cancel()
 	}
 }
@@ -446,6 +458,9 @@ func (s *APIServer) startVsegSessionFrom(id, assetID string, startSec float64) (
 	// Pass the original startSec, not actual: StreamFrom calls URLsFrom internally
 	// (which steps back one segment for overlap). Passing actual would step back twice.
 	go s.runVsegProducer(ctx, id, assetID, startSec, seek)
+	if s.stopIfReleased(id) {
+		return 0, fmt.Errorf("session %s was released", id)
+	}
 	log.Printf("[vseg] seek producer started id=%s startSec=%.3f actual=%.3f ephemeral=%v", id, startSec, actual, ephemeral)
 	return actual, nil
 }
@@ -493,6 +508,9 @@ func (s *APIServer) startVsegSessionDirect(id, assetID string, startSec float64)
 	s.setActiveVsegSession(id, vs)
 	holdBackgroundUntilPlayable(ctx, vs)
 	go s.runVsegDirectProducer(ctx, id, src, vs)
+	if s.stopIfReleased(id) {
+		return pipeline.DirectInfo{}, fmt.Errorf("session %s was released", id)
+	}
 
 	deadline := time.NewTimer(directFirstTimeout)
 	defer deadline.Stop()

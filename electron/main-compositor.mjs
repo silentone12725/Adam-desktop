@@ -1,7 +1,5 @@
 // Compositor detection and the wallpaper blur.
-import { default as path } from 'path';
-import { readFileSync, existsSync, statSync, readdirSync } from 'fs';
-import { default as os } from 'os';
+import { readFileSync, existsSync, statSync } from 'fs';
 import { IS_LINUX } from './platform.mjs';
 import { gnomeWallpaperPath } from './wallpaper.mjs';
 import { app, nativeImage, screen } from './main-env.mjs';
@@ -16,22 +14,6 @@ export let _desktop;
 export let _isKde;
 
 export let _isHyprland;
-
-// ── KDE Wayland: wallpaper-based software blur ───────────────────────────────
-// Reads the current wallpaper path from ~/.config/plasma-org.kde.plasma.desktop-appletsrc
-// and injects it as --adam-fallback-bg so the CSS blur ::before renders it blurred.
-// No desktopCapturer / xdg-portal dialog needed.
-function _kdeWallpaperPath() {
-    const cfgPath = path.join(os.homedir(), '.config', 'plasma-org.kde.plasma.desktop-appletsrc');
-    try {
-        const lines = readFileSync(cfgPath, 'utf8').split('\n');
-        for (const line of lines) {
-            const m = line.match(/^Image\s*=\s*(.+)/);
-            if (m) return m[1].trim().replace(/^file:\/\//, '');
-        }
-    } catch (_) {}
-    return null;
-}
 
 // Inject two fixed divs into body: a blurred wallpaper layer + dark tint.
 // position:fixed + prepend means they're behind all app content in DOM order.
@@ -89,12 +71,6 @@ export function _injectBlurLayer(bwin, dataUrl) {
         bg.style.backgroundImage = 'url("' + safe + '")';
     })()`).catch(() => {});}
 
-function _applyKdeWallpaperBlur(bwin) {
-    const wp = _kdeWallpaperPath();
-    if (!wp) { console.warn('[Adam] KDE wallpaper blur: no Image= found in plasma config'); return; }
-    _injectWallpaperFile(bwin, wp, 'KDE');
-}
-
 // The wallpaper currently drawn behind the interface in blur mode.
 let _blurWallpaper = '';
 
@@ -140,36 +116,6 @@ export async function _applyPlatformWallpaperBlur(bwin) {
     return _injectWallpaperFile(bwin, await gnomeWallpaperPath(), 'GNOME');
 }
 
-function _hyprlandWallpaperPath() {
-    // Caelestia keeps the current wallpaper's path in its state directory.
-    try {
-        const p = readFileSync(path.join(os.homedir(), '.local', 'state', 'caelestia', 'wallpaper', 'path.txt'), 'utf8').trim();
-        if (p && existsSync(p)) return p;
-    } catch {}
-    try {
-        const conf = path.join(os.homedir(), '.config', 'hypr', 'hyprpaper.conf');
-        for (const line of readFileSync(conf, 'utf8').split('\n')) {
-            const m = line.match(/^wallpaper\s*=\s*[^,]*,\s*(.+)/);
-            if (m) return m[1].trim();
-        }
-    } catch {}
-    try {
-        for (const name of ['awww', 'swww']) {
-            const root = path.join(os.homedir(), '.cache', name);
-            if (!existsSync(root)) continue;
-            const dirs = [root, ...readdirSync(root).map(d => path.join(root, d))].filter(d => statSync(d).isDirectory());
-            for (const dir of dirs) for (const f of readdirSync(dir)) {
-                const fp = path.join(dir, f);
-                if (!statSync(fp).isFile()) continue;
-                // The file holds the resize/filter words and the image path, NUL- or newline-separated.
-                const hit = readFileSync(fp, 'utf8').split(/[\0\n]/).map(x => x.trim()).find(x => x.startsWith('/') && existsSync(x));
-                if (hit) return hit;
-            }
-        }
-    } catch {}
-    return null;
-}
-
 // Hyprland blurs what is behind the window itself, so no wallpaper is drawn; the page only needs to know,
 // so the sidebar can be see-through (see :root[data-adam-compositor-blur] in engine-playback.js).
 export function _applyHyprlandWallpaperBlur(bwin) {
@@ -202,8 +148,8 @@ export function initCompositor() {
 
     // GPU crash → activate software blur regardless of compositor so the window
     // doesn't show a black void.
-    app.on('gpu-process-crashed', (_event, killed) => {
-        if (killed || !IS_LINUX) return;
+    app.on('child-process-gone', (_event, { type, reason }) => {
+        if (type !== 'GPU' || reason === 'clean-exit' || reason === 'killed' || !IS_LINUX) return;
         console.warn('[Adam] GPU process crashed — activating software blur fallback');
         shared._useSoftBlur = true;
         refreshBlurBg();

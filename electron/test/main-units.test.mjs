@@ -45,7 +45,7 @@ const secrets = await import('../main-secrets.mjs');
 const view = await import('../main-view.mjs');
 const theme = await import('../main-theme-apply.mjs');
 const compositor = await import('../main-compositor.mjs');
-const media = await import('../main-media.mjs');
+await import('../main-media.mjs');
 const lifecycle = await import('../main-lifecycle.mjs');
 const { shared } = await import('../main-shared.mjs');
 const { handlers, ipcMain, electron } = fake;
@@ -212,6 +212,5 @@ test('the DRM and export handlers answer the page', async () => {
         if (!/^drm:/.test(channel)) continue;
         for (const arg of [undefined, { email: 'a@b.test', password: 'p' }]) { try { await fn(trusted(), arg); } catch {} }
     }
-    await media.serveLocalMediaRange(path.join(fake.root, 'none'));
     assert.ok(calls.length);
 });

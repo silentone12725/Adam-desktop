@@ -127,6 +127,12 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 	}
 	// A newer load, or a caller that has gone away, makes this one stale: it must not
 	// replace what is playing. The source it opened is only released.
+	// The exact EQ reads the file with ffprobe first, so it is built before the player is locked. From here the wrapper owns
+	// the file source: closing it closes both.
+	playSrc, exact := s.exactEQSource(src)
+	if exact != nil {
+		src = playSrc
+	}
 	loaded, err := s.vlcLoads.runIfCurrent(loadSeq, func() error {
 		if r.Context().Err() != nil {
 			return errLoadAbandoned
@@ -135,7 +141,6 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 			return errLoadReleased
 		}
 		vlog.Printf("[vlc] load in-process session=%s startMs=%d", req.SessionID, req.StartMs)
-		playSrc, exact := s.exactEQSource(src)
 		if exact != nil {
 			s.vlcPlayer.SetEqualizer(0, nil) // the exact chain does the EQ: libvlc's own must stay flat
 		} else {

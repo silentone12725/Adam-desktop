@@ -40,7 +40,6 @@ import './engine/mpris-status.js';
 import './engine/mk-dom.js';
 import './engine/mse-buffer.js';
 import './engine/quality-popup.js';
-import './engine/lyrics-style.js';
 import './engine/queue-history-view.js';
 import './engine/soundcheck-mp4.js';
 import './engine/hotkeys-util.js';

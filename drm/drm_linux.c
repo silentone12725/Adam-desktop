@@ -179,31 +179,3 @@ char *drm_get_account(void)
     free(sf_e);
     return json;
 }
-
-/* ── HLS / progressive URL (delegated to Go layer) ───────────────────────── */
-
-char *drm_get_hls_url(uint64_t id)
-{
-    (void)id;
-    return NULL; /* Go provider builds the HLS URL from the catalog */
-}
-
-int drm_get_progressive_url(uint64_t id, char **url, char **dk, int *has_dec)
-{
-    (void)id;
-    (void)url;
-    (void)dk;
-    (void)has_dec;
-    return -1;
-}
-
-/* ── itun decryption (offline path — not used on streaming path) ──────────── */
-
-int drm_decrypt_itun(uint64_t id, uint8_t *data, uint32_t in_sz, uint32_t *out_sz)
-{
-    (void)id;
-    (void)data;
-    (void)in_sz;
-    (void)out_sz;
-    return -1; /* not supported on the clean-room path */
-}

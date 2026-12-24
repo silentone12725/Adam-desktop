@@ -7,7 +7,6 @@ pub mod download;
 pub mod errors;
 pub mod keycache;
 pub mod license;
-pub mod mvdec;
 pub mod mvindex;
 pub mod priority;
 pub mod radio;

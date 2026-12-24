@@ -5,22 +5,22 @@ import { IS_WIN } from './platform.mjs';
 import { createWinIntegration } from './win-integration.mjs';
 import { isLinkArg } from './deeplink.mjs';
 import { writeFileAtomicSync } from './atomic-write.mjs';
-import { ensurePrivateDir, isWithin } from './private-fs.mjs';
+import { ensurePrivateDir } from './private-fs.mjs';
 import { discordClearActivity, discordShutdown } from './ipc-discord.mjs';
 import {
-    app, session, Menu, nativeImage, globalShortcut, safeStorage, electronNet, CONFIG_DIR, logger,
+    app, session, Menu, nativeImage, globalShortcut, safeStorage, CONFIG_DIR, logger,
 } from './main-env.mjs';
 import { STORE_FILE, _storeCache, _storeWritesPending } from './main-store.mjs';
 import { linkSchemes, startup } from './main-flags.mjs';
 import { _dispatchDeepLink, _gotLock } from './main-links.mjs';
 import {
-    loopbackPin, ENGINE_PORT, startEngine, stopEngine, FAIRPLAY_LIB64, _fairplayFetch, ensureFairPlayLibs,
+    loopbackPin, startEngine, stopEngine, FAIRPLAY_LIB64, _fairplayFetch, ensureFairPlayLibs,
 } from './main-engine.mjs';
-import { createWindow } from './main-window.mjs';
+import { createWindow, _httpsHost } from './main-window.mjs';
 import { _onceUiReady, _navigationAllowed } from './main-ipc.mjs';
 import { _destroyMprisPlayer, createMprisPlayer } from './main-mpris.mjs';
 import { miniWin, createTray } from './main-mini.mjs';
-import { _mvPathCache, serveLocalMediaRange, _stopOutputWatch, startOutputWatch } from './main-media.mjs';
+import { _stopOutputWatch, startOutputWatch } from './main-media.mjs';
 import { shared } from './main-shared.mjs';
 
 // Sync-write the encrypted store to disk, cancelling any pending timer.
@@ -98,26 +98,20 @@ export function initLifecycle() {
 
         console.log('[Adam] Electron ready, process.type:', process.type);
         const s = session.fromPartition('persist:apple-music');
-        // This session loads remote pages, so the default of "yes to everything" would hand a
-        // compromised page the camera, microphone, location, USB and the clipboard. Deny the
-        // capabilities Apple Music has no use for; everything else it asks for is still granted.
-        const DENIED_PERMISSIONS = new Set([
-            'media', 'geolocation', 'midi', 'midiSysex', 'hid', 'serial', 'usb', 'bluetooth',
-            'display-capture', 'clipboard-read', 'idle-detection', 'fileSystem', 'window-management',
-            'openExternal', 'speaker-selection',
+        // This session loads remote pages, so the default of "yes to everything" would hand a compromised page the camera,
+        // microphone, location, USB and the clipboard. Only what playback, sign-in and sharing use is granted, and only to
+        // Apple origins.
+        const ALLOWED_PERMISSIONS = new Set([
+            'fullscreen', 'clipboard-sanitized-write', 'mediaKeySystem', 'persistent-storage', 'notifications',
+            'background-sync', 'storage-access', 'top-level-storage-access',
         ]);
-        // Sign-in embeds third-party storage from Apple pages, so storage access is granted to Apple
-        // origins only and denied everywhere else.
-        const isStorage = (perm) => perm === 'storage-access' || perm === 'top-level-storage-access';
-        s.setPermissionRequestHandler((wc, perm, cb) => {
-            const deny = DENIED_PERMISSIONS.has(perm) || (isStorage(perm) && !_navigationAllowed(wc?.getURL()));
-            if (deny) console.warn(`[Adam] denied permission request: ${perm}`);
-            cb(!deny);
+        s.setPermissionRequestHandler((wc, perm, cb, details) => {
+            const ok = ALLOWED_PERMISSIONS.has(perm) && _navigationAllowed(details?.requestingUrl || wc?.getURL());
+            if (!ok) console.warn(`[Adam] denied permission request: ${perm}`);
+            cb(!!ok);
         });
-        s.setPermissionCheckHandler((wc, perm, origin) => {
-            if (isStorage(perm)) return _navigationAllowed(origin) && _navigationAllowed(wc?.getURL());
-            return !DENIED_PERMISSIONS.has(perm);
-        });
+        s.setPermissionCheckHandler((wc, perm, origin) =>
+            ALLOWED_PERMISSIONS.has(perm) && !!_navigationAllowed(origin || wc?.getURL()));
 
         // Trust the engine's self-signed loopback cert so <video src="https://127.0.0.1:PORT/…">
         // loads. This lets MV video use a real HTTPS origin → Chrome's native, reliable
@@ -133,67 +127,14 @@ export function initLifecycle() {
             }, () => callback(-2));
         });
 
-        // Proxy adam-video://localhost/<path> → http://127.0.0.1:ENGINE_PORT/<path>.
-        // Must be registered on the Apple Music session (not defaultSession) since the
-        // BrowserWindow uses persist:apple-music. Range headers pass through so the
-        // browser's native byte-range seeking works on cached video replays.
-        s.protocol.handle('adam-video', async (request) => {
-            try {
-                const u = new URL(request.url);
-                const engineUrl = `https://127.0.0.1:${ENGINE_PORT}${u.pathname}${u.search}`;
-
-                // For a committed cache file, serve it DIRECTLY from disk with proper
-                // Range → 206 handling. Proxying byte ranges through electronNet.fetch
-                // mangles Range semantics for <video> (Chrome reports
-                // MEDIA_ERR_SRC_NOT_SUPPORTED, code=4) — the engine's 206 does not
-                // survive the fetch round-trip. Reading the local file ourselves is the
-                // known-good pattern for seekable media over a custom protocol.
-                const reqRange = request.headers.get('range');
-                if (u.pathname.endsWith('/video-dl')) {
-                    // Once we know the on-disk faststart path for this session, cache it
-                    // and serve every subsequent range request straight from disk — no
-                    // per-request info round-trip to the engine (that latency starves
-                    // Chrome's buffer during seeking → stalls → PIPELINE_ERROR_READ).
-                    let cachedPath = _mvPathCache.get(u.pathname);
-                    if (!cachedPath) {
-                        const info = await electronNet.fetch(engineUrl + '-info')
-                            .then(r => r.ok ? r.json() : null).catch(e => { console.error(`[adam-video] info fetch err=${e.message}`); return null; });
-                        if (info && info.cached && info.path && isWithin(path.join(app.getPath('cache'), 'adam'), info.path)) {
-                            cachedPath = info.path;
-                            _mvPathCache.set(u.pathname, cachedPath);
-                            // One entry per video watched; keep the newest 200 (a Map iterates oldest first).
-                            if (_mvPathCache.size > 200) _mvPathCache.delete(_mvPathCache.keys().next().value);
-                            console.log(`[adam-video] resolved path for ${u.pathname} → ${cachedPath}`);
-                        } else {
-                            console.log(`[adam-video] not cached yet (preparing) → 503`);
-                        }
-                    }
-                    if (cachedPath) {
-                        const local = serveLocalMediaRange(cachedPath, reqRange, request.method);
-                        // The file is gone (evicted, cleared): forget the path so the next request asks the engine again.
-                        if (local.status === 404) _mvPathCache.delete(u.pathname);
-                        return local;
-                    }
-                    // Not cached yet → fall through to the streaming proxy (returns 503).
-                }
-
-                const headers = {};
-                for (const [k, v] of request.headers) headers[k] = v;
-                const upstream = await electronNet.fetch(engineUrl, { method: request.method, headers });
-                console.log(`[adam-video] proxy upstream status=${upstream.status} ct=${upstream.headers.get('content-type')} cl=${upstream.headers.get('content-length')} cr=${upstream.headers.get('content-range')}`);
-                return upstream;
-            } catch (e) {
-                return new Response(`engine proxy error: ${e.message}`, { status: 502 });
-            }
-        });
-
         // The 256 MB cache cap is set at the top of this file, before the session is created.
         s.getCacheSize().then(size =>
             console.log('[Adam] Cache size:', Math.round(size / 1024 / 1024) + ' MB'));
 
         // ── Response header overrides ─────────────────────────────────────────────
         // Two jobs in one hook (single hook per session):
-        //   1. Strip CSP so our injected bundles run without restrictions.
+        //   1. Strip CSP on music.apple.com, so our injected bundles can reach the engine. Every other origin (sign-in
+        //      frames, third parties) keeps its own.
         //   2. Override cache headers so Chromium stores assets across restarts.
         //
         // Why aggressive image caching is safe:
@@ -210,7 +151,7 @@ export function initLifecycle() {
             const h = details.responseHeaders ?? {};
 
             // 1. Strip CSP
-            for (const name of Object.keys(h)) {
+            if (_httpsHost(details.url) === 'music.apple.com') for (const name of Object.keys(h)) {
                 if (/^content-security-policy(-report-only)?$/i.test(name)) delete h[name];
             }
 

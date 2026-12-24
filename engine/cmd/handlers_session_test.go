@@ -230,25 +230,6 @@ func TestDeletePlaybackReleasesAndAnnounces(t *testing.T) {
 	}
 }
 
-func TestDeletePlaybackRemovesAnEphemeralMVFile(t *testing.T) {
-	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return nil }})
-	sess := openSession(t, s, "mv-eph")
-	commitCacheFile(t, s.diskCache, "mv-eph", "mv-dl")
-	commitCacheFile(t, s.diskCache, "mv-keep", "mv-dl")
-	s.mvEphemeral.Store("mv-eph", struct{}{})
-
-	serveAPI(s, "DELETE", "/api/v1/playback/"+sess.ID, "")
-	if _, ok := s.diskCache.Path("mv-eph", "mv-dl"); ok {
-		t.Fatal("the file written under 'caching disabled' was kept")
-	}
-	if _, ok := s.diskCache.Path("mv-keep", "mv-dl"); !ok {
-		t.Fatal("an unrelated cache file was removed")
-	}
-	if _, still := s.mvEphemeral.Load("mv-eph"); still {
-		t.Fatal("the ephemeral marker was not cleared")
-	}
-}
-
 func TestPrecacheStatuses(t *testing.T) {
 	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return nil }})
 	if rec := serveAPI(s, "POST", "/api/v1/playback/nope/precache", ""); rec.Code != http.StatusNotFound {

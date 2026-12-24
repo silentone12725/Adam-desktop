@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"engine/core/prefetch"
 	"engine/utils/aacstream"
 )
 
@@ -20,7 +19,8 @@ func (s *APIServer) registerCacheRoutes(t *routeTable) {
 
 func (s *APIServer) handleCacheConfig(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10) // 4 KB
-	var cfg prefetch.CacheConfig
+	// Decoded over the current config, so a request naming one limit does not reset the others.
+	cfg := s.scheduler.GetCacheConfig()
 	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -30,6 +30,7 @@ func (s *APIServer) handleCacheConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.scheduler.SetCacheConfig(cfg)
+	aacstream.SetSegmentCacheMaxMB(cfg.PrewarmLimitMB)
 	if s.diskCache != nil {
 		s.diskCache.SetConfig(cfg.PersistLimitMB, cfg.PersistTTLDays)
 	}
@@ -38,10 +39,7 @@ func (s *APIServer) handleCacheConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *APIServer) handleCacheStats(w http.ResponseWriter, r *http.Request) {
 	cfg := s.scheduler.GetCacheConfig()
-	prewarmLimitBytes := cfg.PrewarmLimitMB * 1024 * 1024
-	if prewarmLimitBytes == 0 {
-		prewarmLimitBytes = 1024 * 1024 * 1024 // 1 GB default shown in UI
-	}
+	segmentBytes, segmentLimit := aacstream.SegmentCacheStats()
 
 	persistSection := map[string]any{"available": false}
 	if s.diskCache != nil {
@@ -63,8 +61,8 @@ func (s *APIServer) handleCacheStats(w http.ResponseWriter, r *http.Request) {
 		"persistent": persistSection,
 		"prewarm": map[string]any{
 			"entries":    s.scheduler.PrewarmCount(),
-			"sizeBytes":  0,
-			"limitBytes": prewarmLimitBytes,
+			"sizeBytes":  segmentBytes,
+			"limitBytes": segmentLimit,
 		},
 	})
 }

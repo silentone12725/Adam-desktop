@@ -5,12 +5,12 @@
 //! (see the guard) only stop other web pages.
 //!
 //! On Linux the kernel tells us who owns the client end of a loopback connection: the uid column of the socket's entry in
-//! `/proc/net/tcp{,6}`. [`PeerListener`] refuses connections from any uid other than the server's own (or root, who could do
+//! `/proc/net/tcp{,6}`. The server refuses connections from any uid other than the server's own (or root, who could do
 //! anything anyway). Where `/proc` can't be read the check is switched off with a warning rather than bricking the app;
 //! `ADAM_ALLOW_OTHER_USERS=1` switches it off deliberately.
 
 use std::io::{self, BufRead, BufReader};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -91,64 +91,6 @@ pub fn peer_uid_for(client: SocketAddr, server: SocketAddr, paths: &[PathBuf]) -
     Err(first_err.unwrap_or_else(|| format!("no socket entry for {client} -> {server}")))
 }
 
-type Lookup = Box<dyn Fn(&TcpStream) -> Result<u32, String> + Send + Sync>;
-type Allow = Box<dyn Fn(u32) -> bool + Send + Sync>;
-
-/// `peerUIDListener`: a listener that drops connections from other users.
-pub struct PeerListener {
-    pub listener: TcpListener,
-    lookup: Lookup,
-    allow: Allow,
-}
-
-impl PeerListener {
-    pub fn new(listener: TcpListener, lookup: Lookup, allow: Allow) -> PeerListener {
-        PeerListener {
-            listener,
-            lookup,
-            allow,
-        }
-    }
-
-    /// `Accept`: the next connection from an allowed user; the others are closed and logged.
-    pub fn accept(&self) -> io::Result<(TcpStream, SocketAddr)> {
-        loop {
-            let (c, addr) = self.listener.accept()?;
-            match (self.lookup)(&c) {
-                Ok(uid) if (self.allow)(uid) => return Ok((c, addr)),
-                Ok(uid) => eprintln!("WARN refusing connection from another user uid={uid}"),
-                Err(e) => eprintln!("WARN refusing connection: could not identify the client user err={e}"),
-            }
-            drop(c);
-        }
-    }
-}
-
-/// `guardListener`: applies the per-user check when it can be enforced. `None` means the check is off (and says why).
-pub fn guard_listener(listener: TcpListener, allow_other_users: bool) -> (Option<PeerListener>, TcpListener) {
-    // The check needs the socket table; where there is none it is off, with a warning.
-    let paths = proc_net_paths();
-    if allow_other_users {
-        eprintln!("WARN ADAM_ALLOW_OTHER_USERS=1: any local user can use the engine API");
-        return (None, listener);
-    }
-    if !paths[0].exists() {
-        eprintln!("WARN cannot identify local clients (no /proc/net/tcp); the engine API is open to every local user");
-        return (None, listener);
-    }
-    let euid = geteuid();
-    let l = listener.try_clone().expect("a listener clones");
-    (
-        Some(PeerListener::new(
-            l,
-            Box::new(move |c| peer_uid(c, &paths)),
-            Box::new(move |uid| uid == euid || uid == 0),
-        )),
-        listener,
-    )
-}
-
-/// The server's own user.
 /// Decides for one accepted connection (client address, server address) whether it may be served: `Ok(true)` for the engine's
 /// own user, `Ok(false)` for another one, `Err` when the user could not be identified.
 pub type PeerCheck = std::sync::Arc<dyn Fn(SocketAddr, SocketAddr) -> Result<bool, String> + Send + Sync>;
@@ -202,10 +144,9 @@ fn geteuid() -> u32 {
 #[cfg(test)]
 mod tests {
     use std::net::TcpStream;
-    use std::sync::mpsc::channel;
-    use std::time::Duration;
 
     use super::*;
+    use std::net::TcpListener;
 
     fn pair() -> (TcpStream, TcpStream, TcpListener) {
         let ln = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -224,57 +165,6 @@ mod tests {
         let (_client, server, _ln) = pair();
         let uid = peer_uid(&server, &proc_net_paths()).expect("peer_uid");
         assert_eq!(uid, geteuid());
-    }
-
-    #[test]
-    fn the_listener_admits_its_own_user_and_drops_others() {
-        if !proc_net_paths()[0].exists() {
-            return;
-        }
-        let run = |allow: Allow| -> bool {
-            let raw = TcpListener::bind("127.0.0.1:0").unwrap();
-            let addr = raw.local_addr().unwrap();
-            let paths = proc_net_paths();
-            let l = PeerListener::new(raw, Box::new(move |c| peer_uid(c, &paths)), allow);
-            let (tx, rx) = channel();
-            std::thread::spawn(move || {
-                if l.accept().is_ok() {
-                    let _ = tx.send(());
-                }
-            });
-            let _c = TcpStream::connect(addr).unwrap();
-            rx.recv_timeout(Duration::from_millis(300)).is_ok()
-        };
-        let me = geteuid();
-        assert!(
-            run(Box::new(move |uid| uid == me)),
-            "a connection from the server's own user was refused"
-        );
-        assert!(
-            !run(Box::new(|_| false)),
-            "a connection from a user that is not allowed was admitted"
-        );
-    }
-
-    #[test]
-    fn a_refused_connection_is_closed() {
-        let raw = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = raw.local_addr().unwrap();
-        let l = PeerListener::new(raw, Box::new(|_| Ok(4242)), Box::new(|_| false));
-        std::thread::spawn(move || {
-            let _ = l.accept();
-        });
-        let mut c = TcpStream::connect(addr).unwrap();
-        c.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-        let mut b = [0u8; 1];
-        match io::Read::read(&mut c, &mut b) {
-            Ok(0) => {}
-            Ok(_) => panic!("read returned data from a refused connection"),
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                panic!("a refused connection was left open")
-            }
-            Err(_) => {} // a reset closes it just as well
-        }
     }
 
     #[test]

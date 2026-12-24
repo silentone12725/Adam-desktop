@@ -47,12 +47,12 @@ async function setup() {
     //      already cleared by NPIDF — use a 1s timestamp window instead.
     // _adamLastGotoMs is declared at module scope (see its definition) so handleTrackChange can
     // stamp it too, not just this function.
-    // Suppress errors while: (a) within 1s of a goto call, OR (b) while a session is
-    // actively opening/streaming — VLC can take 2-5s to start, well past the 1s window.
+    // Suppress errors while: (a) within 1s of a goto call, (b) while a session is opening, OR (c) in the first seconds
+    // of streaming — VLC can take 2-5s to start, well past the 1s window. Later errors are real ones and are shown.
     const _inGotoWindow = () =>
         performance.now() - shared._adamLastGotoMs < 1000 ||
         _playState === PLAY_STATE.OPENING ||
-        _playState === PLAY_STATE.STREAMING;
+        (_playState === PLAY_STATE.STREAMING && performance.now() - shared._adamLastGotoMs < 8000);
     const _isSpuriousDialog = (el) =>
         el?.tagName === 'DIALOG' &&
         el?.dataset?.testid === 'dialog' &&

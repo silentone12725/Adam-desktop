@@ -10,10 +10,10 @@ after(fake.cleanup);
 await import('../main.mjs');
 const index = (pred) => calls.findIndex(pred);
 
-test('start-up order: command-line switches, then the lock; privileged scheme before ready', () => {
+test('start-up order: command-line switches, then the lock; no privileged scheme', () => {
     assert.ok(index((c) => c[0] === 'switch') >= 0);
     assert.ok(index((c) => c[0] === 'switch') < index((c) => c[0] === 'lock'));
-    assert.equal(called('schemes').length, 1);
+    assert.equal(called('schemes').length, 0);
     assert.equal(windows.length, 0, 'no window before ready');
 });
 
@@ -215,6 +215,8 @@ test('the session denies device permissions and trusts only the pinned loopback 
     const s = fake.sessions.get('persist:apple-music');
     const ask = (perm, url) => new Promise((r) => s.h.permissionRequest({ getURL: () => url }, perm, r));
     assert.equal(await ask('media', 'https://music.apple.com/'), false);
+    assert.equal(await ask('unknown-future-permission', 'https://music.apple.com/'), false);
+    assert.equal(await ask('notifications', 'https://evil.test/'), false);
     assert.equal(await ask('notifications', 'https://music.apple.com/'), true);
     assert.equal(await ask('storage-access', 'https://music.apple.com/'), true);
     assert.equal(await ask('storage-access', 'https://evil.test/'), false);
@@ -225,45 +227,15 @@ test('the session denies device permissions and trusts only the pinned loopback 
     assert.equal(await cert('127.0.0.1', 'not-a-certificate'), -2);
 });
 
-test('response headers: CSP removed, artwork and fingerprinted assets cached', () => {
+test('response headers: CSP removed on Apple Music only, artwork and fingerprinted assets cached', () => {
     const s = fake.sessions.get('persist:apple-music');
     const run = (url, responseHeaders) => { let out; s.h.headers({ url, responseHeaders }, (r) => { out = r.responseHeaders; }); return out; };
     assert.deepEqual(run('https://music.apple.com/', { 'Content-Security-Policy': ['x'], 'content-security-policy-report-only': ['y'] }), {});
+    assert.deepEqual(run('https://idmsa.apple.com/', { 'Content-Security-Policy': ['x'] }), { 'Content-Security-Policy': ['x'] });
     assert.match(run('https://is1-ssl.mzstatic.com/a.jpg', { 'Cache-Control': ['no-store'], Pragma: ['no-cache'] })['cache-control'][0], /max-age=604800/);
     assert.deepEqual(run('https://is1-ssl.mzstatic.com/a.jpg', { 'cache-control': ['max-age=999999999'] })['cache-control'], ['max-age=999999999']);
     assert.match(run('https://music.apple.com/x.js', { 'cache-control': ['no-cache'] })['cache-control'][0], /max-age=86400/);
     assert.deepEqual(run('https://music.apple.com/x.js', { 'cache-control': ['max-age=60'] })['cache-control'], ['max-age=60']);
-});
-
-test('adam-video: serves a committed file by byte range, else proxies the engine', async () => {
-    const handle = fake.sessions.get('persist:apple-music').h['adam-video'];
-    const { mkdirSync, writeFileSync, rmSync } = await import('node:fs');
-    const dir = `${app.getPath('cache')}/adam`;
-    mkdirSync(dir, { recursive: true });
-    const file = `${dir}/v.mp4`;
-    writeFileSync(file, '0123456789');
-    fake.electron.netAnswer = (url) => (url.endsWith('-info') ? new Response(JSON.stringify({ cached: true, path: file })) : new Response('up', { status: 503 }));
-    const get = (p, range, method) => handle(new Request('adam-video://localhost' + p, { method, headers: range ? { range } : {} }));
-    let r = await get('/a/video-dl', 'bytes=2-5');
-    assert.equal(r.status, 206);
-    assert.equal(await r.text(), '2345');
-    assert.equal(r.headers.get('content-range'), 'bytes 2-5/10');
-    r = await get('/a/video-dl');
-    assert.equal(await r.text(), '0123456789');
-    assert.equal((await get('/a/video-dl', 'bytes=50-')).status, 416);
-    assert.equal((await get('/a/video-dl', 'bytes=0-1', 'HEAD')).status, 206);
-    assert.equal((await get('/a/video-dl', null, 'HEAD')).status, 200);
-    r = await get('/a/video-dl');
-    await r.body.cancel('seek');
-    rmSync(file);
-    assert.equal((await get('/a/video-dl')).status, 404);
-    fake.electron.netAnswer = (url) => (url.endsWith('-info') ? new Response('{}') : new Response('up', { status: 503 }));
-    assert.equal((await get('/b/video-dl')).status, 503);
-    assert.equal((await get('/b/other', 'bytes=0-')).status, 503);
-    fake.electron.netAnswer = () => { throw new Error('refused'); };
-    assert.equal((await get('/c/other')).status, 502);
-    assert.equal((await get('/c/video-dl')).status, 502);
-    fake.electron.netAnswer = null;
 });
 
 test('settings backup and restore', async () => {
@@ -271,7 +243,11 @@ test('settings backup and restore', async () => {
     assert.ok(backup.prefs || backup);
     assert.equal((await invoke('settings:restore', 'not json')).ok, false);
     assert.equal((await invoke('settings:restore', 'x'.repeat(9 << 20))).ok, false);
+    const answer = fake.electron.dialog.answer;
+    assert.equal((await invoke('settings:restore', JSON.stringify(backup))).ok, false, 'not confirmed');
+    fake.electron.dialog.answer = { response: 1 };
     assert.equal((await invoke('settings:restore', JSON.stringify(backup))).ok, true);
+    fake.electron.dialog.answer = answer;
     assert.ok(Array.isArray(await invoke('audio:outputs')));
 });
 

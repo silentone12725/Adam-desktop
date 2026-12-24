@@ -1534,42 +1534,6 @@
     return pop;
   }
 
-  // src/engine/lyrics-style.js
-  function _ttmlMs(t2) {
-    if (!t2) return 0;
-    const p = t2.split(":").map(Number);
-    if (p.length === 3) return Math.round((p[0] * 3600 + p[1] * 60 + p[2]) * 1e3);
-    if (p.length === 2) return Math.round((p[0] * 60 + p[1]) * 1e3);
-    return Math.round(parseFloat(t2) * 1e3);
-  }
-  function _slApplyLineStyle(e, i, li) {
-    if (i === li) {
-      e.style.opacity = "1";
-      e.style.transform = "scale(1)";
-      e.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    } else if (i < li) {
-      e.style.opacity = "0.15";
-      e.style.transform = "scale(0.91)";
-    } else {
-      e.style.opacity = "0.22";
-      e.style.transform = "scale(0.93)";
-    }
-  }
-  function _slApplyWordStyle(sp, w, posMs, wi, lastWi) {
-    const on = posMs >= w.begin && (posMs < w.end || wi === lastWi);
-    const past = posMs >= w.end && wi < lastWi;
-    if (on) {
-      sp.style.color = "#fff";
-      sp.style.transform = "scale(1.06)";
-    } else if (past) {
-      sp.style.color = "rgb(var(--adam-ink,255 255 255) / 0.48)";
-      sp.style.transform = "scale(1)";
-    } else {
-      sp.style.color = "rgb(var(--adam-ink,255 255 255) / 0.28)";
-      sp.style.transform = "scale(1)";
-    }
-  }
-
   // src/engine/queue-history-view.js
   function _histArtUrl(artwork, size = 48) {
     if (!artwork?.url) return null;
@@ -5559,11 +5523,192 @@ ${ALL_SVG} { opacity:0 !important; }
     })();
   }
 
+  // src/playback/prewarm-state.js
+  var _hoverSessions = /* @__PURE__ */ new Map();
+  var _hoverInflight = /* @__PURE__ */ new Set();
+  var GAPLESS_STREAM_LEAD = 8;
+  var _atmosOn = false;
+  async function _atmosRefresh() {
+    try {
+      const [prefs, sp] = await Promise.all([
+        window.adamBridge?.getPrefs() ?? {},
+        fetch(`${ENGINE}/api/v1/spatial`).then((r) => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      _atmosOn = atmosWanted(prefs, sp);
+    } catch (_) {
+      _atmosOn = false;
+    }
+  }
+  function _syncQualityFlags() {
+    window._adamLossless = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+    window._adamHiRes = window._adamLossless && shared._streamingQuality === "hi-res-lossless";
+  }
+  function initPrewarmState() {
+    shared._seekTarget = -Infinity;
+    shared._ourSeekTarget = -Infinity;
+  }
+
+  // src/playback/cdn-block.js
+  function _warnIfOurSourceCleared(el3, how) {
+    if (!shared._activeMs || shared._activeMs.readyState === "closed" || !shared._ourBlobUrl) return;
+    if (how.startsWith("src=") && how !== 'src=""') return;
+    console.warn("[Adam MSE] our MediaSource is being detached by " + how + "\n" + (new Error().stack || "").split("\n").slice(2, 8).join("\n"));
+  }
+  function blockAppleCDN() {
+    if (window.__adamCDNBlocked) return;
+    window.__adamCDNBlocked = true;
+    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+    shared._nativeSrcSet = desc.set;
+    shared._nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
+    const isAppleCDN = (url) => url && !url.startsWith("blob:") && !url.startsWith("data:") && url !== "" && /mzstatic\.com|audio-ssl\.itunes\.apple\.com|akamaized\.net|cdn-apple\.com/i.test(url);
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      get: desc.get,
+      set(val) {
+        if (isAppleCDN(val) && !shared._allowCDNTransition) {
+          console.log("[Adam Engine] Blocked CDN src:", val.slice(0, 80));
+          return;
+        }
+        if (isAppleCDN(val) && shared._allowCDNTransition) {
+          console.log("[Adam Engine] CDN src THROUGH (gate open):", val.slice(0, 80));
+        }
+        if (shared._allowCDNTransition && val !== void 0) {
+          console.log('[AUDIO-SRC] gate-open src set \u2192 "' + String(val).slice(0, 60) + '"');
+        }
+        if (val?.startsWith("blob:") && (shared._ourBlobUrl ? val !== shared._ourBlobUrl : shared._adamInGotoTransition)) {
+          if (shared._adamInGotoTransition && !shared._ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
+          return;
+        }
+        _warnIfOurSourceCleared(this, "src=" + JSON.stringify(String(val).slice(0, 24)));
+        desc.set.call(this, val);
+      },
+      configurable: true,
+      enumerable: desc.enumerable
+    });
+    const realRemoveAttr = Element.prototype.removeAttribute;
+    Element.prototype.removeAttribute = function(name) {
+      if (name === "src" && this instanceof HTMLMediaElement) _warnIfOurSourceCleared(this, "removeAttribute(src)");
+      return realRemoveAttr.call(this, name);
+    };
+    const realSetAttr = HTMLMediaElement.prototype.setAttribute;
+    HTMLMediaElement.prototype.setAttribute = function(name, val) {
+      if (name === "src" && isAppleCDN(val) && !shared._allowCDNTransition) return;
+      return realSetAttr.call(this, name, val);
+    };
+    console.log("[Adam Engine] Apple CDN audio blocked");
+    _guardSourceBufferMethods();
+  }
+  var _playResolvers = [];
+  function installPlayProxy(mkAudio) {
+    if (shared._proxyInstalled) return;
+    shared._proxyInstalled = true;
+    shared._nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
+    const _resolvers = _playResolvers;
+    if (!mkAudio.__adamPlayingHook) {
+      mkAudio.__adamPlayingHook = true;
+      mkAudio.addEventListener("playing", () => {
+        const batch = _playResolvers.splice(0);
+        batch.forEach((r) => r());
+      });
+    }
+    mkAudio.play = () => {
+      if (shared._vlcMode) {
+        if (_vlcTransport.desired === true) return Promise.resolve();
+        console.log(`[Adam VLC] audio.play() \u2192 resume`);
+        shared._vlcPaused = false;
+        const p2 = new Promise((resolve) => _resolvers.push(resolve));
+        mkAudio.dispatchEvent(new Event("playing"));
+        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
+        return p2;
+      }
+      if (shared._msePaused) return new Promise(() => {
+      });
+      if (!shared._sessionId) {
+        if (!shared._directPlayAdamId) {
+          return new Promise((resolve) => _resolvers.push(resolve));
+        }
+        const p2 = new Promise((resolve) => _resolvers.push(resolve));
+        mkAudio.dispatchEvent(new Event("playing"));
+        return p2;
+      }
+      const p = new Promise((resolve) => _resolvers.push(resolve));
+      mkAudio.dispatchEvent(new Event("playing"));
+      shared._nativePlay().catch(() => {
+      });
+      return p;
+    };
+    console.log("[Adam Engine] Play proxy installed");
+  }
+  function installMKSeekInterceptor(mk) {
+    if (mk.__adamSeekIntercepted) return;
+    mk.__adamSeekIntercepted = true;
+    const _origSeek = mk.seekToTime.bind(mk);
+    mk.seekToTime = async function(seekSec) {
+      const audio = getMKAudio();
+      if (shared._vlcMode) {
+        const seekRevision = ++shared._vlcSeekRevision;
+        shared._vlcPosMs = Math.round(seekSec * 1e3);
+        shared._vlcSeekFrozen = true;
+        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${shared._vlcPosMs}ms  debounce-reset`);
+        if (audio) {
+          audio.dispatchEvent(new Event("seeking"));
+          audio.dispatchEvent(new Event("seeked"));
+        }
+        if (!shared._vlcSeekTimer) shared._vlcWasPlaying = !shared._vlcPaused;
+        clearTimeout(shared._vlcSeekTimer);
+        shared._vlcSeekTimer = setTimeout(async () => {
+          shared._vlcSeekTimer = null;
+          const seekTarget = shared._vlcPosMs;
+          shared._vlcSeekTargetMs = seekTarget;
+          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${shared._vlcWasPlaying}  uiPos=${shared._vlcPosMs}ms`);
+          let actualStartMs = seekTarget;
+          try {
+            const t0 = performance.now();
+            const seekResp = await fetch(`${ENGINE}/api/v1/vlc/seek`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ posMs: seekTarget, sessionId: shared._sessionId })
+            });
+            const rtt = (performance.now() - t0).toFixed(0);
+            const seekData = await seekResp.json().catch(() => ({}));
+            if (seekRevision !== shared._vlcSeekRevision) return;
+            actualStartMs = seekData.actualStartMs ?? seekTarget;
+            console.log(`[Adam VLC seek] \u25C4 RECV  target=${seekTarget}ms  engine.actualStart=${actualStartMs}ms  rtt=${rtt}ms`);
+            shared._vlcPosMs = seekTarget;
+          } catch (e) {
+            console.warn(`[Adam VLC seek] \u2717 ERROR`, e);
+          }
+          if (seekRevision !== shared._vlcSeekRevision) return;
+          shared._vlcSeekOffsetMs = 0;
+          shared._vlcPrevState = null;
+          shared._vlcSeekFrozen = false;
+          shared._seekBurstLog = 20;
+          if (shared._vlcWasPlaying) {
+            shared._vlcPaused = false;
+            shared._vlcPostSeek = true;
+            _requestVLCTransport(false);
+          }
+          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${shared._vlcPosMs}ms  postSeek=${shared._vlcPostSeek}`);
+          window.adamBridge?.mprisUpdate?.({ position: shared._vlcPosMs * 1e3, seeked: true });
+        }, T().debounce);
+      } else if (shared._activeMvControls) {
+        shared._activeMvControls.seekTo(seekSec);
+      } else {
+        if (!shared._mvGateOpen) {
+          console.log(`[Adam MV] seek blocked \u2014 A/V gate not open yet (seekSec=${seekSec.toFixed(2)})`);
+          return;
+        }
+        shared._ourSeekPending = true;
+        shared._ourSeekTarget = seekSec;
+        if (audio) shared._nativeCTSet.call(audio, seekSec);
+      }
+    };
+    console.log("[Adam Engine] MK seek interceptor installed");
+  }
+
   // src/playback/quality-badge.js
   var _losslessSVG = `<svg viewBox="0 0 69 44" xmlns="http://www.w3.org/2000/svg" style="height:12px;width:auto;display:block;flex-shrink:0"><path d="M36.8269026,4 C42.3794214,4 45.7184513,10.5183153 48.20334,17.4261699 L48.4450486,18.1066712 L48.6815356,18.788389 L48.9130884,19.4700271 C49.6770268,21.7405814 50.36352,23.9882073 51.0204784,25.9968947 C52.5296562,19.7123189 51.7381954,18.3629096 53.3551269,18.3629096 C53.9565751,18.3629096 54.5652965,18.7717786 54.5652965,19.5168498 C54.5652965,19.8184059 54.0740356,23.0143253 53.391361,26.2165815 L53.2651959,26.7982368 L53.1352128,27.3761743 C52.9156151,28.3341623 52.6817778,29.2605867 52.4420448,30.075084 C59.3914285,48.2833991 64.5514879,24.299737 65.134561,19.3973484 C65.2196627,18.6903693 65.7520794,18.3629223 66.2903224,18.3629223 C67.0092304,18.3629223 67.5985395,18.9043683 67.4862017,19.7191497 C66.2419581,27.647702 64.3284002,40 56.4607867,40 C52.1189889,40 49.6781873,36.6024859 47.7506208,32.7092263 C46.4116896,30.0790205 45.2734117,26.952661 44.2263394,23.8087368 L43.9767371,23.0541028 C43.8940827,22.8026091 43.811956,22.5512479 43.7303009,22.3002645 L43.4866946,21.5486922 C41.1040436,14.1741911 39.0830717,7.34159293 35.9851696,7.34159293 C34.4711899,7.34159293 33.3487598,8.92234593 33.2709954,8.92234593 C33.128169,8.92234593 33.0160746,8.27828447 31.602332,6.51365955 C32.9478242,4.97723054 34.8023002,4 36.8269026,4 Z M11.0614865,4.01937104 C23.4500006,4.01937104 24.5519172,36.7070003 31.5633281,36.7070003 C32.3865195,36.7070003 33.2738509,36.2079668 34.2437613,35.0776923 C34.7806086,35.9871115 35.3308882,36.7945268 35.9004521,37.5054184 C34.500923,39.1028534 32.7595403,39.9988275 30.578884,39.9988275 C22.7448451,39.9977315 19.3788608,26.8790797 16.4819088,18.0220558 C15.7996486,20.8631751 15.4455023,23.434387 15.3068631,24.5887478 C15.2208267,25.3223111 14.6831215,25.6566526 14.1414468,25.6566526 C13.5407541,25.6566526 12.9351571,25.2454896 12.9351571,24.5116332 C12.9351571,24.4569356 12.9385248,24.4004537 12.9455035,24.3422131 C13.346708,21.4307464 14.1551865,17.0196557 15.0604448,13.9441978 C13.8554484,10.7869356 12.3503425,7.33621492 10.1329104,7.33621492 C5.65625092,7.33621492 3.09261157,18.5867088 2.37169324,24.5887478 C2.28565683,25.3223111 1.74795163,25.6566526 1.20627691,25.6566526 C0.605597004,25.6566526 0,25.2454896 0,24.5116332 C0,24.4569356 0.00336770017,24.4004537 0.0103463944,24.3422131 C0.114233957,23.5883333 0.225608359,22.8207923 0.346678477,22.046953 L0.452878843,21.3822914 C0.470991821,21.2713147 0.48931555,21.1602523 0.50785647,21.0491258 L0.621759807,20.3817689 C2.0405473,12.2570738 4.68538356,4.01937104 11.0614865,4.01937104 Z M23.9155499,4.00146557 C26.1404345,4.00146557 28.5270839,5.15921632 30.5844926,7.87545613 C30.6994554,8.00734485 31.8526558,9.79953527 32.2166235,10.4208612 C33.474197,12.6992201 34.5694223,15.4837436 35.5796467,18.378952 L35.8413062,19.1364745 C38.7427747,27.6177062 40.980016,36.7463669 44.4650259,36.7463669 C45.2911112,36.7463669 46.1873164,36.2334422 47.1790849,35.0773864 C47.7158553,35.9867291 48.2660581,36.794068 48.835558,37.5049086 C47.4394606,39.099438 45.6989231,39.9988275 43.5140667,39.9988275 C31.1995909,39.9969924 29.8609621,7.32900175 23.0764932,7.32900175 C21.5454317,7.32900175 20.4138588,8.92244789 20.3357358,8.92244789 C20.1928455,8.92244789 20.0806102,8.27846289 18.6670468,6.51397816 C20.048649,4.9358122 21.9168263,4.00146557 23.9155499,4.00146557 Z" fill="white" fill-rule="nonzero"/></svg>`;
   var _svgPlaySm = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block;margin-left:1px"><path d="M6.483 21.466c.22 0 .432-.035.635-.107.203-.072.428-.179.674-.322L20.578 13.609c.438-.253.759-.498.963-.735.204-.237.305-.523.305-.859 0-.332-.101-.617-.305-.856-.204-.239-.525-.485-.963-.738L7.792 3c-.246-.142-.471-.25-.674-.324-.203-.073-.415-.11-.635-.11-.424 0-.777.153-1.058.458-.281.305-.422.723-.422 1.252v15.486c0 .53.141.946.422 1.249.281.304.634.455 1.058.455z" fill-rule="nonzero"/></svg>`;
   var _svgClose = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`;
-  var _svgCloseLg = `<svg width="20" height="20" viewBox="0 0 28 28" fill="currentColor" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M7.923 20.075c.132.128.284.214.459.256.174.043.347.043.519 0 .171-.042.319-.125.442-.248L14.002 15.424l4.653 4.656c.127.127.276.211.448.253.171.042.344.041.517-.001.174-.043.325-.129.453-.259.128-.128.213-.279.256-.451.043-.173.044-.345.003-.517-.041-.172-.124-.321-.249-.447L15.429 13.996l4.654-4.653c.125-.127.209-.276.251-.448.043-.171.042-.343-.002-.515-.045-.172-.131-.322-.259-.45-.132-.131-.283-.219-.455-.261-.172-.043-.344-.044-.515-.003-.172.041-.321.126-.448.254L14.002 12.574l-4.659-4.656c-.123-.125-.272-.208-.445-.249-.174-.041-.347-.041-.522 0-.174.041-.325.127-.453.259-.127.128-.21.279-.251.452-.041.174-.041.347 0 .519.041.173.122.32.243.441L12.574 13.996l-4.659 4.667c-.121.121-.204.268-.247.440-.044.171-.045.344-.003.519.042.174.128.325.258.453z" fill-rule="nonzero"/></svg>`;
   var _svgReset = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" style="display:block"><path d="M10.2 5.5A4.2 4.2 0 1 1 8.1 2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 0.5L8.5 2.2L6.5 2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   var _qualityBadgeInfo = { codec: null, sampleRate: null, bitDepth: null, spatialAudio: null };
   var _qualityBadgeEl = null;
@@ -5829,377 +5974,6 @@ ${ALL_SVG} { opacity:0 !important; }
       setInterval(_check, 300);
       window._syncNpBadge = _syncBadge;
     })();
-  }
-
-  // src/playback/synced-lyrics.js
-  var _slGen = 0;
-  var _slLines = null;
-  var _slRAFId = null;
-  var _slOverlay = null;
-  var _slLastPaint = 0;
-  var _slLinesEls = [];
-  var _slWordEls = [];
-  var _slCurLine = -1;
-  var _slActive = false;
-  function _parseTTML(ttml) {
-    const doc = new DOMParser().parseFromString(ttml, "text/xml");
-    if (doc.querySelector("parsererror")) return null;
-    const tt = doc.querySelector("tt");
-    if (!tt) return null;
-    let timing = "Line";
-    for (const a of tt.attributes) {
-      if (a.localName === "timing") {
-        timing = a.value;
-        break;
-      }
-    }
-    const out = [];
-    for (const p of doc.querySelectorAll("body p")) {
-      const begin = _ttmlMs(p.getAttribute("begin")), end = _ttmlMs(p.getAttribute("end"));
-      if (!end) continue;
-      let agent = "";
-      for (const a of p.attributes) {
-        if (a.localName === "agent") {
-          agent = a.value;
-          break;
-        }
-      }
-      const words = [];
-      if (timing === "Word") {
-        for (const child2 of p.childNodes) {
-          if (child2.nodeType === Node.TEXT_NODE) {
-            if (child2.textContent.trim()) words.push({ begin: 0, end: 0, text: child2.textContent, ws: true });
-          } else if (child2.nodeType === Node.ELEMENT_NODE) {
-            const wb = _ttmlMs(child2.getAttribute("begin")), we = _ttmlMs(child2.getAttribute("end"));
-            const text = child2.getAttribute("text") || child2.textContent;
-            words.push({ begin: wb, end: we, text, ws: !wb && !we && /^\s+$/.test(text) });
-          }
-        }
-      } else {
-        const text = (p.getAttribute("text") || p.textContent).trim();
-        if (text) words.push({ begin, end, text, ws: false });
-      }
-      if (words.some((w) => !w.ws)) out.push({ begin, end, agent, words, timing });
-    }
-    return out;
-  }
-  function _slStop() {
-    if (_slRAFId) {
-      cancelAnimationFrame(_slRAFId);
-      _slRAFId = null;
-    }
-    _slLines = null;
-    _slCurLine = -1;
-    _slWordEls = [];
-    _slLinesEls = [];
-  }
-  function _slHide() {
-    _slActive = false;
-    if (_slRAFId) {
-      cancelAnimationFrame(_slRAFId);
-      _slRAFId = null;
-    }
-    if (_slOverlay) {
-      _slOverlay.style.opacity = "0";
-      setTimeout(() => {
-        if (_slOverlay && !_slActive) _slOverlay.style.display = "none";
-      }, 350);
-    }
-  }
-  function _slBuildOverlay() {
-    if (_slOverlay) return;
-    const el3 = document.createElement("div");
-    el3.id = "adam-lyrics-overlay";
-    el3.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:99998;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,0.86);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);transition:opacity 0.35s;opacity:0;overflow:hidden;font-family:-apple-system,SF Pro Display,system-ui,sans-serif;box-sizing:border-box;";
-    const closeBtn = document.createElement("div");
-    closeBtn.innerHTML = _svgCloseLg;
-    closeBtn.style.cssText = "position:absolute;top:20px;right:24px;width:32px;height:32px;display:flex;align-items:center;justify-content:center;color:rgb(var(--adam-ink,255 255 255) / 0.45);cursor:pointer;user-select:none;transition:color 0.15s;z-index:1;border-radius:50%;";
-    closeBtn.onmouseenter = () => {
-      closeBtn.style.color = "#fff";
-    };
-    closeBtn.onmouseleave = () => {
-      closeBtn.style.color = "rgb(var(--adam-ink,255 255 255) / 0.45)";
-    };
-    closeBtn.onclick = () => _slHide();
-    const inner = document.createElement("div");
-    inner.id = "adam-sl-inner";
-    inner.style.cssText = "width:100%;max-width:700px;display:flex;flex-direction:column;align-items:center;gap:4px;padding:80px 32px 48px;box-sizing:border-box;overflow-y:auto;max-height:100%;scroll-behavior:smooth;scrollbar-width:none;";
-    el3.append(closeBtn, inner);
-    document.body.appendChild(el3);
-    _slOverlay = el3;
-  }
-  function _slRenderLines(lines) {
-    if (!_slOverlay) _slBuildOverlay();
-    const c = _slOverlay.querySelector("#adam-sl-inner");
-    c.innerHTML = "";
-    _slLinesEls = [];
-    _slWordEls = [];
-    _slCurLine = -1;
-    const FF2 = "-apple-system,SF Pro Display,system-ui,sans-serif";
-    for (const ld of lines) {
-      const lineEl = document.createElement("div");
-      lineEl.style.cssText = `display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:2px 4px;padding:8px 12px;border-radius:12px;transition:opacity 0.4s,transform 0.4s;opacity:0.22;transform:scale(0.93);font-size:clamp(17px,3vw,30px);font-weight:600;line-height:1.4;text-align:center;font-family:${FF2};cursor:default;width:100%;`;
-      const wordEls = [];
-      for (const w of ld.words) {
-        if (w.ws) {
-          const sp = document.createElement("span");
-          sp.style.cssText = "display:inline-block;min-width:5px;";
-          lineEl.appendChild(sp);
-          wordEls.push(null);
-          continue;
-        }
-        const span = document.createElement("span");
-        span.textContent = w.text;
-        span.style.cssText = "display:inline-block;border-radius:4px;padding:0 1px;transition:color 0.12s,transform 0.12s;color:rgb(var(--adam-ink,255 255 255) / 0.28);will-change:color,transform;";
-        lineEl.appendChild(span);
-        wordEls.push(span);
-      }
-      _slLinesEls.push(lineEl);
-      _slWordEls.push(wordEls);
-      c.appendChild(lineEl);
-    }
-  }
-  function _slUpdateHighlight(posMs) {
-    if (!_slLines || !_slLinesEls.length) return;
-    const lines = _slLines;
-    let li = lines.findIndex((l, i) => posMs >= l.begin && (posMs < l.end || i === lines.length - 1 && posMs >= l.begin));
-    if (li < 0 && posMs < lines[0].begin) li = -1;
-    if (li !== _slCurLine) {
-      _slCurLine = li;
-      for (let i = 0; i < _slLinesEls.length; i++) _slApplyLineStyle(_slLinesEls[i], i, li);
-    }
-    if (li >= 0 && _slWordEls[li]) {
-      const words = lines[li].words;
-      const wEls = _slWordEls[li];
-      const lastWi = words.reduce((a, w, i) => !w.ws ? i : a, -1);
-      for (let wi = 0; wi < words.length; wi++) {
-        const w = words[wi];
-        if (w.ws || !wEls[wi]) continue;
-        _slApplyWordStyle(wEls[wi], w, posMs, wi, lastWi);
-      }
-    }
-  }
-  function _slRAFLoop(ts) {
-    _slRAFId = requestAnimationFrame(_slRAFLoop);
-    if (!_slActive || !_slLines) return;
-    const minGapMs = _powerMode === "full" ? 33 : 66;
-    if (ts !== void 0 && ts - _slLastPaint < minGapMs) return;
-    _slLastPaint = ts ?? 0;
-    _slUpdateHighlight((_mkInstance?.currentPlaybackTime || 0) * 1e3);
-  }
-  async function _slInitForTrack(assetId) {
-    const gen = ++_slGen;
-    _slStop();
-    const slInner = _slOverlay?.querySelector("#adam-sl-inner");
-    if (slInner) slInner.innerHTML = "";
-    if (!assetId) return;
-    try {
-      const sf = encodeURIComponent(_mkInstance?.storefrontId ?? "us");
-      const id = encodeURIComponent(assetId);
-      let ttml = null;
-      for (const type of ["syllable-lyrics", "lyrics"]) {
-        const r = await fetch(`${ENGINE}/api/v1/lyrics/${id}?sf=${sf}&format=ttml&type=${type}`);
-        if (_slGen !== gen) return;
-        if (!r.ok) continue;
-        const t2 = await r.text();
-        if (_slGen !== gen) return;
-        if (t2 && t2.includes("<tt")) {
-          ttml = t2;
-          break;
-        }
-      }
-      if (!ttml || _slGen !== gen) return;
-      const lines = _parseTTML(ttml);
-      if (!lines?.length || _slGen !== gen) return;
-      _slLines = lines;
-      if (_slActive) {
-        _slRenderLines(lines);
-        if (!_slRAFId) _slRAFId = requestAnimationFrame(_slRAFLoop);
-      }
-    } catch (_) {
-    }
-  }
-
-  // src/playback/prewarm-state.js
-  var _hoverSessions = /* @__PURE__ */ new Map();
-  var _hoverInflight = /* @__PURE__ */ new Set();
-  var GAPLESS_STREAM_LEAD = 8;
-  var _atmosOn = false;
-  async function _atmosRefresh() {
-    try {
-      const [prefs, sp] = await Promise.all([
-        window.adamBridge?.getPrefs() ?? {},
-        fetch(`${ENGINE}/api/v1/spatial`).then((r) => r.ok ? r.json() : null).catch(() => null)
-      ]);
-      _atmosOn = atmosWanted(prefs, sp);
-    } catch (_) {
-      _atmosOn = false;
-    }
-  }
-  function _syncQualityFlags() {
-    window._adamLossless = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
-    window._adamHiRes = window._adamLossless && shared._streamingQuality === "hi-res-lossless";
-  }
-  function initPrewarmState() {
-    shared._seekTarget = -Infinity;
-    shared._ourSeekTarget = -Infinity;
-  }
-
-  // src/playback/cdn-block.js
-  function _warnIfOurSourceCleared(el3, how) {
-    if (!shared._activeMs || shared._activeMs.readyState === "closed" || !shared._ourBlobUrl) return;
-    if (how.startsWith("src=") && how !== 'src=""') return;
-    console.warn("[Adam MSE] our MediaSource is being detached by " + how + "\n" + (new Error().stack || "").split("\n").slice(2, 8).join("\n"));
-  }
-  function blockAppleCDN() {
-    if (window.__adamCDNBlocked) return;
-    window.__adamCDNBlocked = true;
-    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
-    shared._nativeSrcSet = desc.set;
-    shared._nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
-    const isAppleCDN = (url) => url && !url.startsWith("blob:") && !url.startsWith("data:") && url !== "" && /mzstatic\.com|audio-ssl\.itunes\.apple\.com|akamaized\.net|cdn-apple\.com/i.test(url);
-    Object.defineProperty(HTMLMediaElement.prototype, "src", {
-      get: desc.get,
-      set(val) {
-        if (isAppleCDN(val) && !shared._allowCDNTransition) {
-          console.log("[Adam Engine] Blocked CDN src:", val.slice(0, 80));
-          return;
-        }
-        if (isAppleCDN(val) && shared._allowCDNTransition) {
-          console.log("[Adam Engine] CDN src THROUGH (gate open):", val.slice(0, 80));
-        }
-        if (shared._allowCDNTransition && val !== void 0) {
-          console.log('[AUDIO-SRC] gate-open src set \u2192 "' + String(val).slice(0, 60) + '"');
-        }
-        if (val?.startsWith("blob:") && (shared._ourBlobUrl ? val !== shared._ourBlobUrl : shared._adamInGotoTransition)) {
-          if (shared._adamInGotoTransition && !shared._ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
-          return;
-        }
-        _warnIfOurSourceCleared(this, "src=" + JSON.stringify(String(val).slice(0, 24)));
-        desc.set.call(this, val);
-      },
-      configurable: true,
-      enumerable: desc.enumerable
-    });
-    const realRemoveAttr = Element.prototype.removeAttribute;
-    Element.prototype.removeAttribute = function(name) {
-      if (name === "src" && this instanceof HTMLMediaElement) _warnIfOurSourceCleared(this, "removeAttribute(src)");
-      return realRemoveAttr.call(this, name);
-    };
-    const realSetAttr = HTMLMediaElement.prototype.setAttribute;
-    HTMLMediaElement.prototype.setAttribute = function(name, val) {
-      if (name === "src" && isAppleCDN(val) && !shared._allowCDNTransition) return;
-      return realSetAttr.call(this, name, val);
-    };
-    console.log("[Adam Engine] Apple CDN audio blocked");
-    _guardSourceBufferMethods();
-  }
-  var _playResolvers = [];
-  function installPlayProxy(mkAudio) {
-    if (shared._proxyInstalled) return;
-    shared._proxyInstalled = true;
-    shared._nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
-    const _resolvers = _playResolvers;
-    if (!mkAudio.__adamPlayingHook) {
-      mkAudio.__adamPlayingHook = true;
-      mkAudio.addEventListener("playing", () => {
-        const batch = _playResolvers.splice(0);
-        batch.forEach((r) => r());
-      });
-    }
-    mkAudio.play = () => {
-      if (shared._vlcMode) {
-        if (_vlcTransport.desired === true) return Promise.resolve();
-        console.log(`[Adam VLC] audio.play() \u2192 resume`);
-        shared._vlcPaused = false;
-        const p2 = new Promise((resolve) => _resolvers.push(resolve));
-        mkAudio.dispatchEvent(new Event("playing"));
-        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
-        return p2;
-      }
-      if (shared._msePaused) return new Promise(() => {
-      });
-      if (!shared._sessionId) {
-        if (!shared._directPlayAdamId) {
-          return new Promise((resolve) => _resolvers.push(resolve));
-        }
-        const p2 = new Promise((resolve) => _resolvers.push(resolve));
-        mkAudio.dispatchEvent(new Event("playing"));
-        return p2;
-      }
-      const p = new Promise((resolve) => _resolvers.push(resolve));
-      mkAudio.dispatchEvent(new Event("playing"));
-      shared._nativePlay().catch(() => {
-      });
-      return p;
-    };
-    console.log("[Adam Engine] Play proxy installed");
-  }
-  function installMKSeekInterceptor(mk) {
-    if (mk.__adamSeekIntercepted) return;
-    mk.__adamSeekIntercepted = true;
-    const _origSeek = mk.seekToTime.bind(mk);
-    mk.seekToTime = async function(seekSec) {
-      const audio = getMKAudio();
-      if (shared._vlcMode) {
-        const seekRevision = ++shared._vlcSeekRevision;
-        shared._vlcPosMs = Math.round(seekSec * 1e3);
-        shared._vlcSeekFrozen = true;
-        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${shared._vlcPosMs}ms  debounce-reset`);
-        if (audio) {
-          audio.dispatchEvent(new Event("seeking"));
-          audio.dispatchEvent(new Event("seeked"));
-        }
-        if (!shared._vlcSeekTimer) shared._vlcWasPlaying = !shared._vlcPaused;
-        clearTimeout(shared._vlcSeekTimer);
-        shared._vlcSeekTimer = setTimeout(async () => {
-          shared._vlcSeekTimer = null;
-          const seekTarget = shared._vlcPosMs;
-          shared._vlcSeekTargetMs = seekTarget;
-          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${shared._vlcWasPlaying}  uiPos=${shared._vlcPosMs}ms`);
-          let actualStartMs = seekTarget;
-          try {
-            const t0 = performance.now();
-            const seekResp = await fetch(`${ENGINE}/api/v1/vlc/seek`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ posMs: seekTarget, sessionId: shared._sessionId })
-            });
-            const rtt = (performance.now() - t0).toFixed(0);
-            const seekData = await seekResp.json().catch(() => ({}));
-            if (seekRevision !== shared._vlcSeekRevision) return;
-            actualStartMs = seekData.actualStartMs ?? seekTarget;
-            console.log(`[Adam VLC seek] \u25C4 RECV  target=${seekTarget}ms  engine.actualStart=${actualStartMs}ms  rtt=${rtt}ms`);
-            shared._vlcPosMs = seekTarget;
-          } catch (e) {
-            console.warn(`[Adam VLC seek] \u2717 ERROR`, e);
-          }
-          if (seekRevision !== shared._vlcSeekRevision) return;
-          shared._vlcSeekOffsetMs = 0;
-          shared._vlcPrevState = null;
-          shared._vlcSeekFrozen = false;
-          shared._seekBurstLog = 20;
-          if (shared._vlcWasPlaying) {
-            shared._vlcPaused = false;
-            shared._vlcPostSeek = true;
-            _requestVLCTransport(false);
-          }
-          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${shared._vlcPosMs}ms  postSeek=${shared._vlcPostSeek}`);
-          window.adamBridge?.mprisUpdate?.({ position: shared._vlcPosMs * 1e3, seeked: true });
-        }, T().debounce);
-      } else if (shared._activeMvControls) {
-        shared._activeMvControls.seekTo(seekSec);
-      } else {
-        if (!shared._mvGateOpen) {
-          console.log(`[Adam MV] seek blocked \u2014 A/V gate not open yet (seekSec=${seekSec.toFixed(2)})`);
-          return;
-        }
-        shared._ourSeekPending = true;
-        shared._ourSeekTarget = seekSec;
-        if (audio) shared._nativeCTSet.call(audio, seekSec);
-      }
-    };
-    console.log("[Adam Engine] MK seek interceptor installed");
   }
 
   // src/playback/mse-pipe.js
@@ -6541,6 +6315,12 @@ ${ALL_SVG} { opacity:0 !important; }
   }
 
   // src/playback/prewarm.js
+  function _superseded(mk, adamId, sess) {
+    const items = mk.queue?.items, pos = mk.queue?.position ?? -1;
+    if (pos >= 0 && extractItemId(items?.[pos + 1]) === adamId) return false;
+    if (extractItemId(mk.nowPlayingItem) !== adamId && sess.sessionId !== shared._sessionId) deleteSession(sess.sessionId);
+    return true;
+  }
   function _prewarmScheduleRetry(reason) {
     if (shared._nextAlacRetries >= 3) {
       console.warn(`[Adam Gapless] ${reason} \u2014 max retries reached, giving up`);
@@ -6669,6 +6449,7 @@ ${ALL_SVG} { opacity:0 !important; }
         deleteSession(sess.sessionId);
         return;
       }
+      if (_superseded(mk, nextAdamId, sess)) return;
       shared._nextAlacSession = { adamId: nextAdamId, sess };
       console.log(`[Adam Gapless] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s \u2014 kicking off disk cache download`);
       fetch(`${ENGINE}/api/v1/playback/${sess.sessionId}/precache`, { method: "POST" }).then(_prewarmHandlePrecache).catch(() => console.warn("[Adam Gapless] precache request failed \u2014 VLC will download on first play"));
@@ -6719,6 +6500,7 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!sessResp.ok) return;
       const sess = await sessResp.json();
       const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
+      if (_superseded(mk, nextAdamId, sess)) return;
       shared._nextAacSession = { adamId: nextAdamId, sess };
       console.log(`[Adam Gapless AAC] session ready ${sess.sessionId} codec=${sess.codec} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
     } catch (e) {
@@ -6755,6 +6537,7 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!sessResp.ok) return;
       const sess = await sessResp.json();
       const elapsed = ((performance.now() - t0) / 1e3).toFixed(2);
+      if (_superseded(mk, nextAdamId, sess)) return;
       shared._nextMvSession = { adamId: nextAdamId, sess };
       console.log(`[Adam Gapless MV] session ready ${sess.sessionId} dur=${(sess.durationMs / 1e3).toFixed(1)}s in ${elapsed}s`);
     } catch (e) {
@@ -8595,7 +8378,6 @@ ${ALL_SVG} { opacity:0 !important; }
       console.log(`[Adam DirectPlay] Session ${shared._sessionId} codec=${sess.codec} dur=${shared._durationSec.toFixed(1)}s +${((performance.now() - t0) / 1e3).toFixed(2)}s`);
       showQualityBadge(sess.codec, sess.sampleRate, sess.bitDepth, sess.spatialAudio);
       bridgeDuration(mk, shared._durationSec);
-      _slInitForTrack(adamId);
       _broadcastNowPlaying();
       shared._allowCDNTransition = false;
       setPlayState(PLAY_STATE.CDN_SETTLING, `direct:${adamId}`);
@@ -8693,7 +8475,6 @@ ${ALL_SVG} { opacity:0 !important; }
       return false;
     }
     shared._currentAssetId = adamId;
-    _slInitForTrack(adamId);
     _htcDiscardStalePrewarms(adamId);
     const t0 = performance.now();
     console.log(`[Adam Engine] \u2192 ${item.attributes?.name ?? adamId} (id=${adamId} sf=${sf})`);
@@ -11111,7 +10892,7 @@ ${ALL_SVG} { opacity:0 !important; }
     if (window.__adamEngineMounted) return;
     window.__adamEngineMounted = true;
     blockAppleCDN();
-    const _inGotoWindow = () => performance.now() - shared._adamLastGotoMs < 1e3 || _playState === PLAY_STATE.OPENING || _playState === PLAY_STATE.STREAMING;
+    const _inGotoWindow = () => performance.now() - shared._adamLastGotoMs < 1e3 || _playState === PLAY_STATE.OPENING || _playState === PLAY_STATE.STREAMING && performance.now() - shared._adamLastGotoMs < 8e3;
     const _isSpuriousDialog = (el3) => el3?.tagName === "DIALOG" && el3?.dataset?.testid === "dialog" && el3?.classList?.contains("error");
     const _origShowModal = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.showModal = function() {

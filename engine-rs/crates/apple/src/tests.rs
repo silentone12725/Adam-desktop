@@ -828,60 +828,6 @@ fn an_mv_open_honours_a_cap_and_a_remembered_refusal() {
     crate::provider::forget_refusal(id);
 }
 
-struct Account {
-    url: Mutex<String>,
-    err: Mutex<bool>,
-    calls: Mutex<u32>,
-}
-
-impl AccountTokenSource for Account {
-    fn music_token(&self, _ctx: &Context) -> anyhow::Result<(String, String)> {
-        Ok((String::new(), String::new()))
-    }
-    fn progressive_mv_url(&self, _ctx: &Context, _id: u64) -> anyhow::Result<(String, String)> {
-        *self.calls.lock().unwrap() += 1;
-        if *self.err.lock().unwrap() {
-            anyhow::bail!("unsupported");
-        }
-        Ok((self.url.lock().unwrap().clone(), "k".into()))
-    }
-    fn decrypt_itun_samples(&self, _ctx: &Context, _id: u64, _s: &[Vec<u8>]) -> anyhow::Result<Vec<Vec<u8>>> {
-        Ok(Vec::new())
-    }
-}
-
-#[test]
-fn the_progressive_mv_url_is_opt_in() {
-    let _g = mv_guard();
-    let acct = Arc::new(Account {
-        url: Mutex::new("https://prog/clip.mp4".into()),
-        err: Mutex::new(false),
-        calls: Mutex::new(0),
-    });
-    let mut p = AppleMusicProvider::new(mv_router(), Arc::new(NoFairPlay::default()), None, Some(acct.clone()));
-    let ctx = Context::background();
-    p.getenv = |_| None;
-    let sess = p.open_mv(&ctx, &req("123", "t")).unwrap();
-    assert_eq!((*acct.calls.lock().unwrap(), sess.mv_progressive_url.as_str()), (0, ""));
-
-    p.getenv = |k| (k == "ADAM_MV_PROGRESSIVE").then(|| "1".to_string());
-    let sess = p.open_mv(&ctx, &req("123", "t")).unwrap();
-    assert_eq!(
-        (sess.mv_progressive_url.as_str(), sess.mv_download_key.as_str()),
-        ("https://prog/clip.mp4", "k")
-    );
-    *acct.err.lock().unwrap() = true;
-    let sess = p.open_mv(&ctx, &req("123", "t")).unwrap();
-    assert_eq!(sess.mv_progressive_url, "", "a failing progressive lookup is not fatal");
-    let before = *acct.calls.lock().unwrap();
-    let sess = p.open_mv(&ctx, &req("not-a-number", "t")).unwrap();
-    assert_eq!(
-        (sess.mv_progressive_url.as_str(), *acct.calls.lock().unwrap()),
-        ("", before),
-        "a non-numeric id skips the lookup"
-    );
-}
-
 #[test]
 fn an_expired_refusal_is_swept_when_another_is_recorded() {
     crate::provider::insert_old_refusal("old-refusal", 480);
@@ -1473,12 +1419,6 @@ struct HlsSource {
 impl AccountTokenSource for HlsSource {
     fn music_token(&self, _: &Context) -> anyhow::Result<(String, String)> {
         Ok((String::new(), String::new()))
-    }
-    fn progressive_mv_url(&self, _: &Context, _: u64) -> anyhow::Result<(String, String)> {
-        anyhow::bail!("unused")
-    }
-    fn decrypt_itun_samples(&self, _: &Context, _: u64, _: &[Vec<u8>]) -> anyhow::Result<Vec<Vec<u8>>> {
-        anyhow::bail!("unused")
     }
     fn hls_url(&self, _: &Context, id: u64) -> Option<anyhow::Result<String>> {
         self.asked.lock().unwrap().push(id);

@@ -104,14 +104,6 @@ func (a *drmAccountAdapter) GetHLSURL(ctx context.Context, adamID uint64) (strin
 	return a.dm.GetM3U8(ctx, adamID)
 }
 
-func (a *drmAccountAdapter) GetProgressiveMVURL(ctx context.Context, adamID uint64) (string, string, error) {
-	return a.dm.GetProgressiveMVURL(ctx, adamID)
-}
-
-func (a *drmAccountAdapter) DecryptItunSamples(ctx context.Context, adamID uint64, samples [][]byte) ([][]byte, error) {
-	return a.dm.DecryptItunSamples(ctx, adamID, samples)
-}
-
 // ── Request / response types ──────────────────────────────────────────────────
 
 // PlaybackRequest is the POST /api/v1/playback request body.
@@ -478,8 +470,7 @@ func (cb *circuitBreaker) State() string {
 type APIServer struct {
 	// Per-instance playback bookkeeping. These used to be package-level maps, which made two
 	// servers in one process share state; they belong to the server that owns the sessions.
-	vsegStates  sync.Map // sessionID → *vsegState: segmented-video producers
-	mvEphemeral sync.Map // assetID → struct{}: mv-dl files written under "caching disabled", deleted on session release
+	vsegStates sync.Map // sessionID → *vsegState: segmented-video producers
 
 	srv         *http.Server
 	tlsSrv      *http.Server // HTTPS listener on port+1 for <video src> byte-range seeking
