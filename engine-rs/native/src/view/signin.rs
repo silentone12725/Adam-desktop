@@ -1076,6 +1076,50 @@ mod tests {
         cx.run_until_parked();
         app.read_with(cx, |a, _| assert!(a.signin.as_ref().unwrap().error));
     }
+
+    /// At launch the remembered password is used only when the engine has no session, and what Apple says decides
+    /// whether it is kept.
+    #[gpui::test]
+    fn a_remembered_sign_in_is_tried_once_the_engine_has_no_session(cx: &mut gpui::TestAppContext) {
+        use std::sync::{Arc, Mutex};
+        let _g = crate::prefs::test_lock();
+        let status = Arc::new(Mutex::new(String::new()));
+        let sent = Arc::new(Mutex::new(0));
+        let (s2, n2) = (status.clone(), sent.clone());
+        let _e = crate::engine::fake::install(move |_, path, _| {
+            if path.ends_with("/drm/authenticate") {
+                *n2.lock().unwrap() += 1;
+                return Some((200, "{}".into()));
+            }
+            Some((200, s2.lock().unwrap().clone()))
+        });
+        let (app, cx) = cx.add_window_view(|_, cx| super::super::App::bare(crate::load::Source::New, true, "T".into(), cx));
+        let run = |cx: &mut gpui::VisualTestContext, first: &str, then: &str| {
+            crate::prefs::set("apple_id", "a@b.c".into());
+            crate::prefs::set("apple_id_verified", true.into());
+            super::keyring::store("a@b.c", "pw");
+            *status.lock().unwrap() = first.into();
+            app.update(cx, |a, cx| a.sign_in_again(cx));
+            cx.executor().advance_clock(std::time::Duration::from_secs(4));
+            cx.run_until_parked();
+            *status.lock().unwrap() = then.into();
+            for _ in 0..3 {
+                cx.executor().advance_clock(std::time::Duration::from_secs(3));
+                cx.run_until_parked();
+            }
+        };
+        let out = r#"{"state":{"authentication":"signed_out"},"timestamp":"1"}"#;
+        run(cx, r#"{"state":{"session":"valid"}}"#, out);
+        assert_eq!(*sent.lock().unwrap(), 0, "a session is there already");
+        run(cx, out, r#"{"state":{"authentication":"failed"},"timestamp":"2"}"#);
+        assert_eq!(*sent.lock().unwrap(), 1);
+        assert_eq!(crate::prefs::get_str("apple_id"), None, "a refused password is forgotten");
+        run(cx, out, r#"{"state":{"authentication":"failed"},"failure":{"kind":"timeout"},"timestamp":"3"}"#);
+        assert_eq!(crate::prefs::get_str("apple_id").as_deref(), Some("a@b.c"), "kept for another day");
+        run(cx, out, r#"{"state":{"authentication":"challenging"},"timestamp":"4"}"#);
+        assert!(!crate::prefs::get_bool("apple_id_verified", false), "a code is wanted: no more silent tries");
+        super::forget_saved();
+    }
 }
 
 #[cfg(test)]

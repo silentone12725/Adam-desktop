@@ -20,6 +20,8 @@ mod download_tests;
 #[cfg(test)]
 mod mvindex_tests;
 #[cfg(test)]
+mod radio_start_tests;
+#[cfg(test)]
 mod stream_tests;
 #[cfg(test)]
 mod tests;

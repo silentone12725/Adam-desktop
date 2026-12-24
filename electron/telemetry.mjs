@@ -235,7 +235,7 @@ const printable = (max) => str(max, /^[\x20-\x7E]+$/);
 // (paths, file-name templates, tokens, custom CSS) can be reported. `from` is the preference key, or a flag the caller
 // derives from the encrypted store (only whether something is on or connected, never its value).
 const CONFIG_BOOLS = {
-    lossless: 'lossless-enabled', artTheme: 'artTheme', launchAtLogin: 'autoLaunch', explicit: 'explicit-enabled', clean: 'clean-enabled',
+    lossless: 'lossless-enabled', artTheme: 'artTheme', launchAtLogin: 'launchAtLogin', explicit: 'explicit-enabled', clean: 'clean-enabled',
     adm: 'adm-enabled', sing: 'sing-enabled', convertFlac: 'convert-to-flac', dlFfmpeg: 'dl-ffmpeg-enabled', dlMotionArt: 'dl-motion-art',
     dlEmbedArt: 'dl-embed-art', dlLyrics: 'dl-lyrics', dlTimedLyrics: 'dl-timed-lyrics', hideRadio: 'hideRadio', hideUpsell: 'hideUpsell',
     hidePreviewBadge: 'hidePreviewBadge', reduceMotion: 'reduceMotion', retryOnFail: 'retry-on-fail', preserveGapless: 'xf-preserve-gapless',

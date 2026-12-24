@@ -26,6 +26,7 @@ const AUDIO_FRAGMENT_MS: u64 = 500;
 const MAX_MOOV: u64 = 64 << 20;
 
 /// Where bytes come from: the file's length and any range of it.
+#[allow(clippy::len_without_is_empty)] // a file length, not a collection
 pub trait RangeSource: Send + Sync {
     fn len(&self) -> u64;
     /// The bytes `start..end` (end exclusive, clamped to the length).
@@ -117,6 +118,7 @@ impl RangeFile {
         })
     }
 
+    #[allow(clippy::len_without_is_empty)] // a file length, not a collection
     pub fn len(&self) -> u64 {
         self.src.len()
     }
@@ -257,6 +259,9 @@ fn rebuild(b: &[u8], x: &B) -> Vec<u8> {
     out
 }
 
+/// More samples than a day of 60 fps video.
+const MAX_SAMPLES: usize = 6_000_000;
+
 /// The tracks of a progressive file's `moov` box (the whole box, header included).
 pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
     let top = kids(moov, 8, moov.len());
@@ -299,6 +304,10 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
             u32at(moov, stsz.s + 12).ok_or_else(bad)?,
             u32at(moov, stsz.s + 16).ok_or_else(bad)? as usize,
         );
+        // The counts come from the file: none may size a buffer or a loop beyond any real video.
+        if count > MAX_SAMPLES {
+            return Err(bad());
+        }
         let mut sizes = Vec::with_capacity(count);
         for i in 0..count {
             sizes.push(if fixed != 0 {
@@ -346,11 +355,7 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
                 u32at(moov, stts.s + 16 + 8 * i).ok_or_else(bad)?,
                 u32at(moov, stts.s + 20 + 8 * i).ok_or_else(bad)?,
             );
-            for _ in 0..n {
-                if durs.len() < count {
-                    durs.push(d);
-                }
-            }
+            durs.resize(durs.len() + (n as usize).min(count - durs.len()), d);
         }
         if durs.len() != count {
             return Err(bad());
@@ -374,10 +379,9 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
         let sync = get(b"stss").map(|s| {
             let mut v = vec![false; count];
             for e in 0..u32at(moov, s.s + 12).unwrap_or(0) as usize {
-                if let Some(n) = u32at(moov, s.s + 16 + 4 * e)
-                    && n >= 1
-                    && (n as usize) <= count
-                {
+                // Past the end of the box the table is over, whatever it claims.
+                let Some(n) = u32at(moov, s.s + 16 + 4 * e) else { break };
+                if n >= 1 && (n as usize) <= count {
                     v[n as usize - 1] = true;
                 }
             }
@@ -801,5 +805,53 @@ mod tests {
         let file = RangeFile::new(Box::new(Local(b"\0\0\0\x10ftypisom\0\0\0\0".to_vec())));
         assert!(open_tracks(&file).is_err());
         assert!(parse_tracks(&[0, 0, 0, 8, b'm', b'o', b'o', b'v']).is_err());
+    }
+
+    #[test]
+    fn a_damaged_index_is_an_error_and_never_a_panic() {
+        let d = tempfile::tempdir().unwrap();
+        let Some(whole) = sample(d.path(), 1) else {
+            eprintln!("skipped: no ffmpeg with libx264");
+            return;
+        };
+        let open = |bytes: Vec<u8>| {
+            let file = RangeFile::new(Box::new(Local(bytes)));
+            let Ok(tracks) = open_tracks(&file) else { return 0 };
+            for t in &tracks {
+                let mut r = FragReader::new(file.clone(), t.clone());
+                let from = r.fragment_at(500);
+                let mut out = Vec::new();
+                let _ = r.write_from(from, &mut out, &|| false);
+            }
+            tracks.len()
+        };
+        assert_eq!(open(whole.clone()), 2);
+        let data = whole.windows(4).position(|w| w == b"mdat").expect("mdat");
+        for len in (0..data.min(64)).chain((64..data).step_by(7)) {
+            assert!(open(whole[..len].to_vec()) <= 2);
+        }
+    }
+
+    #[test]
+    fn a_huge_entry_count_is_refused_quickly() {
+        let d = tempfile::tempdir().unwrap();
+        let Some(mut whole) = sample(d.path(), 1) else {
+            eprintln!("skipped: no ffmpeg with libx264");
+            return;
+        };
+        let at = whole
+            .windows(4)
+            .position(|w| w == b"stss")
+            .expect("a sync sample table");
+        whole[at + 8..at + 12].copy_from_slice(&u32::MAX.to_be_bytes());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = open_tracks(&RangeFile::new(Box::new(Local(whole))));
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
+            "still parsing"
+        );
     }
 }

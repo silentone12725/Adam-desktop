@@ -931,3 +931,40 @@ fn the_cache_this_engine_writes_has_the_dump_go_writes() {
         fs::write(out.join("manifest.json"), serde_json::to_vec_pretty(&got).unwrap()).unwrap();
     }
 }
+
+#[test]
+fn a_damaged_key_or_cache_leaves_an_empty_library_and_never_replaces_the_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = dir.path().join("library.key");
+    fs::write(&key, b"too short").unwrap();
+    let s = Store::new(dir.path());
+    let err = s.enc_key().unwrap_err().to_string();
+    assert!(err.contains("wrong length 9"), "{err}");
+    assert!(s.encrypt(b"x").is_err());
+    s.save();
+    assert_eq!(fs::read(&key).unwrap(), b"too short");
+    assert!(!dir.path().join("library.enc").exists());
+
+    fs::remove_file(&key).unwrap();
+    let s = Store::new(dir.path());
+    assert!(s.inner.decrypt(b"short").unwrap_err().to_string().contains("too short"));
+    let enc = dir.path().join("library.enc");
+    for plain in [&b"not json"[..], br#"{"version":999999}"#] {
+        fs::write(&enc, s.encrypt(plain).unwrap()).unwrap();
+        assert_eq!(Store::new(dir.path()).stats().0, 0);
+    }
+    // A save that cannot take the cache's place leaves no half file behind.
+    fs::remove_file(&enc).unwrap();
+    fs::create_dir_all(enc.join("in-the-way")).unwrap();
+    s.save();
+    assert!(enc.is_dir() && !dir.path().join("library.enc.tmp").exists());
+    // Nor one that cannot be written at all.
+    fs::create_dir(dir.path().join("library.enc.tmp")).unwrap();
+    s.save();
+    assert!(enc.is_dir());
+
+    let none = Store::without_database();
+    none.save();
+    none.wait_background();
+    assert!(!none.has_db() && none.conn().is_none());
+}

@@ -553,14 +553,13 @@ impl<R: Read + Seek> AacStream<R> {
         };
         let mut framed = head.to_vec();
         framed.extend_from_slice(&data);
-        if let Some(e) = self.ext.as_mut() {
-            if let Some(w) = e.stdin.as_mut() {
-                if w.write_all(&framed).is_err() {
-                    // ffmpeg went away: what it already made is still read, then the stream ends.
-                    e.stdin = None;
-                    e.fed_all = true;
-                }
-            }
+        if let Some(e) = self.ext.as_mut()
+            && let Some(w) = e.stdin.as_mut()
+            && w.write_all(&framed).is_err()
+        {
+            // ffmpeg went away: what it already made is still read, then the stream ends.
+            e.stdin = None;
+            e.fed_all = true;
         }
         Ok(true)
     }
@@ -588,7 +587,9 @@ impl<R: Read + Seek> AacStream<R> {
                 }
                 out.extend(
                     bytes[keep.start * frame_bytes..keep.end * frame_bytes]
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .map(|b| i32::from(i16::from_le_bytes([b[0], b[1]])) << 16),
                 );
                 return Ok(Some((start + keep.start as u64 - trim.start, keep.len())));

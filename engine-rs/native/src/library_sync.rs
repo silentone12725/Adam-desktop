@@ -6,7 +6,7 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 /// Pages fetched per list at most (100 items each), so a runaway `next` chain ends.
-const MAX_PAGES: usize = 300;
+const MAX_PAGES: usize = 2000;
 
 /// Every item of a library list, following Apple's `next` links.
 fn all(first: &str, get: &dyn Fn(&str) -> Result<Value>) -> Result<Vec<Value>> {
@@ -20,6 +20,8 @@ fn all(first: &str, get: &dyn Fn(&str) -> Result<Value>) -> Result<Vec<Value>> {
         }
         next = page["next"].as_str().filter(|n| n.starts_with("/v1/")).map(str::to_owned);
     }
+    // A list cut short must not replace the cached one.
+    anyhow::ensure!(next.is_none(), "the library list does not end: {first}");
     Ok(out)
 }
 
@@ -142,5 +144,13 @@ mod tests {
         assert!(due(Some(&s(10, true))));
         assert!(due(Some(&s(0, false))));
         assert!(!due(Some(&s(10, false))));
+    }
+
+    #[test]
+    fn a_list_that_never_ends_is_an_error_and_not_a_short_list() {
+        let got = all("/v1/me/library/songs", &|_| {
+            Ok(serde_json::json!({"data": [{}], "next": "/v1/me/library/songs?offset=100"}))
+        });
+        assert!(got.is_err());
     }
 }

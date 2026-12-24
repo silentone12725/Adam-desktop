@@ -282,9 +282,13 @@ fn item(res: &Value) -> Option<Item> {
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     // Albums and shelves name their wide loop one way, artists another.
-    let motion_wide = ["motionWideVideo21x9", "motionArtistWide16x9", "motionArtistFullscreen16x9"]
-        .iter()
-        .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
+    let motion_wide = [
+        "motionWideVideo21x9",
+        "motionArtistWide16x9",
+        "motionArtistFullscreen16x9",
+    ]
+    .iter()
+    .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
@@ -394,10 +398,8 @@ fn recommendation_items<'a>(rec: &'a Value, res: &Resources<'a>, depth: u8, shor
             recommendation_items(entry, res, depth + 1, short, out);
         } else if let Some(mut i) = item(entry) {
             // A category brick carries the short name ("Bollywood"), as the web player draws it.
-            if short {
-                if let Some(n) = owned(entry, &["attributes", "shortName"]) {
-                    i.name = n;
-                }
+            if short && let Some(n) = owned(entry, &["attributes", "shortName"]) {
+                i.name = n;
             }
             // "Made for You", "We Recommend", "New Release": the line over a Top Picks card.
             i.badge = owned(raw, &["meta", "reason", "stringForDisplay"])

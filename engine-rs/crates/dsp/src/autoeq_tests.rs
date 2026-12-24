@@ -589,3 +589,21 @@ fn a_cancelled_warm_stops_at_once() {
     t.eq.warm(&ctx, std::time::Duration::ZERO);
     assert!(!warming().running);
 }
+
+#[test]
+fn shelf_filters_lift_their_own_end_of_the_spectrum_only() {
+    let shelf = |kind: &str, freq: f64| Band {
+        kind: kind.into(),
+        freq,
+        gain: 6.0,
+        q: 0.7,
+        enabled: true,
+    };
+    let at = |b: &Band, f: f64| band_response_db(b, f);
+    let low = shelf("LSC", 200.0);
+    assert!((at(&low, 20.0) - 6.0).abs() < 0.3 && at(&low, 10_000.0).abs() < 0.3);
+    let high = shelf("HSC", 4_000.0);
+    assert!((at(&high, 20_000.0) - 6.0).abs() < 0.3 && at(&high, 100.0).abs() < 0.3);
+    assert_eq!(at(&shelf("??", 100.0), 100.0), 0.0);
+    assert_eq!(at(&shelf("PK", 0.0), 100.0), 0.0);
+}

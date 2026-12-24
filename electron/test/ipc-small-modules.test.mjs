@@ -453,10 +453,11 @@ test('view:nav-opacity writes the pref that belongs to the current theme', () =>
 
 // ── ipc-store ────────────────────────────────────────────────────────────────
 
-let storeSeq = 0;
+// One module instance (a ?run= copy per test would be dropped from the coverage report); the size tracker is keyed by
+// store object, so each harness's new store starts empty.
 async function storeHarness() {
     fake.ipc.reset();
-    const mod = await import(`../ipc-store.mjs?run=${storeSeq++}`);
+    const mod = await import('../ipc-store.mjs');
     const store = {};
     let flushes = 0;
     mod.registerStoreIpc({ storeLoad: async () => store, storeDirtyFlush: () => { flushes++; } });

@@ -53,7 +53,8 @@ fn socket_path() -> std::path::PathBuf {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_dir())
-        .unwrap_or_else(std::env::temp_dir);
+        // Not /tmp: another user could take the name first and receive the links.
+        .unwrap_or_else(crate::prefs::config_dir);
     base.join(format!("adam-native-{}.sock", profile_tag()))
 }
 
@@ -159,6 +160,9 @@ pub fn listen() -> Option<Receiver<Msg>> {
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::net::UnixListener;
         let path = socket_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
         let listener = match UnixListener::bind(&path) {
             Ok(l) => l,
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
@@ -264,5 +268,30 @@ mod tests {
         drop(client);
         t.join().unwrap();
         assert!(rx.try_recv().is_err());
+    }
+
+    /// Only with a throwaway runtime folder, so the running app's socket is never touched.
+    #[cfg(unix)]
+    #[test]
+    fn a_second_launch_reaches_the_listener_and_a_leftover_socket_is_replaced() {
+        if disabled() || std::env::var("XDG_RUNTIME_DIR").map_or(true, |d| d.starts_with("/run/")) {
+            return;
+        }
+        let _g = crate::prefs::test_lock();
+        cleanup();
+        assert!(!forward(&[Msg::Show]), "nothing listens yet");
+        let rx = listen().expect("first listener");
+        assert!(listen().is_none(), "a live copy holds the socket");
+        assert!(forward(&[Msg::Show, Msg::Link("adam://open/a/1".into())]));
+        let wait = std::time::Duration::from_secs(5);
+        assert_eq!(rx.recv_timeout(wait), Ok(Msg::Show));
+        assert_eq!(rx.recv_timeout(wait), Ok(Msg::Link("adam://open/a/1".into())));
+        cleanup();
+        // A file left by a copy that died does not stop the next one.
+        drop(std::os::unix::net::UnixListener::bind(socket_path()).unwrap());
+        assert!(socket_path().exists() && !forward(&[Msg::Show]));
+        assert!(listen().is_some());
+        cleanup();
+        assert!(!socket_path().exists());
     }
 }

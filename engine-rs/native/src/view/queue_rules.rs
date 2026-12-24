@@ -218,4 +218,43 @@ mod tests {
             assert_eq!(a.queue.len(), 3);
         });
     }
+
+    #[gpui::test]
+    fn a_broken_song_is_reloaded_where_it_was_and_a_rested_on_one_is_opened_ahead(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _n = crate::load::nettest::start(true, |_, _| (404, Vec::new()));
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = seen.clone();
+        let _e = crate::engine::fake::install(move |_, p, _| {
+            s.lock().unwrap().push(p.to_owned());
+            Some((200, r#"{"sessionId":"s1"}"#.into()))
+        });
+        let (app, cx) = crate::view::render_tests::open(cx);
+        app.update(cx, |a, cx| {
+            a.queue = vec![item("songs", "123"), item("songs", "456")];
+            a.queue_pos = 0;
+            assert!(!a.track_stopped(true, 40_000, 200_000, cx), "nothing is shown as playing");
+            let mut now = crate::view::render_tests::playing_now(0);
+            now.id = "123".into();
+            a.now = Some(now);
+            assert!(a.track_stopped(true, 40_000, 200_000, cx));
+            assert_eq!(a.pending_seek, Some(("123".into(), 40_000)));
+            assert_eq!(a.retried, Some(("123".into(), 1)));
+            assert!(a.has_next());
+            a.shuffle = true;
+            assert!(a.has_next(), "one has not been played yet");
+            // Resting on another song opens it ahead of the click; leaving it forgets that.
+            a.hover_song(&item("songs", "456"), true, cx);
+            assert_eq!(a.pointed.as_deref(), Some("456"));
+        });
+        cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        cx.run_until_parked();
+        app.update(cx, |a, cx| {
+            a.hover_song(&item("songs", "789"), false, cx);
+            assert_eq!(a.pointed.as_deref(), Some("456"), "another row's leaving changes nothing");
+            a.hover_song(&item("songs", "456"), false, cx);
+            assert_eq!(a.pointed, None);
+        });
+        assert!(seen.lock().unwrap().iter().any(|p| p == "/api/v1/playback"), "{:?}", seen.lock().unwrap());
+    }
 }

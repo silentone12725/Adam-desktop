@@ -1343,4 +1343,82 @@ fn a_cover_size_is_square_and_in_range() {
     assert!(art_problem("50", "50").is_some());
     assert!(art_problem("", "1200").is_some());
 }
+
+
+}
+
+/// A finished poll is applied: bad files are marked failed and retried, covers are kept, and a finished batch writes
+/// its playlist.
+#[cfg(test)]
+mod poll_tests {
+    use super::*;
+    use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn a_poll_marks_failed_checks_and_finishes_the_batch(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "[]".into())));
+        let dir = std::env::temp_dir().join(format!("adam-dl-apply-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::prefs::set("download-dir", serde_json::json!(dir.to_string_lossy()));
+        crate::prefs::set("retry-on-fail", serde_json::Value::Bool(true));
+        let (app, cx) = crate::view::render_tests::open(cx);
+        let done = |id: &str, asset: &str| dl::Job {
+            id: id.into(),
+            asset_id: asset.into(),
+            phase: Phase::Done,
+            percent: 100,
+            queue_pos: 0,
+            title: "Song".into(),
+            artist: "Ann".into(),
+            artwork: String::new(),
+            bytes_done: 1,
+            bytes_total: 1,
+            output: dir.join(format!("{asset}.m4a")).to_string_lossy().into_owned(),
+            error: String::new(),
+        };
+        app.update(cx, |a, cx| {
+            a.dl.batches.push(dl::Batch {
+                name: "Mix".into(),
+                playlist: true,
+                motion: Some(dir.join("no-such.m3u8").to_string_lossy().into_owned()),
+                assets: vec![("1".into(), 61_000), ("2".into(), 1000)],
+                m3u8_written: false,
+                motion_started: false,
+            });
+            a.dl.fetching.insert("u1".into());
+            let tick = Tick {
+                jobs: vec![done("j1", "1"), done("j2", "2")],
+                verdicts: vec![("j1".into(), Ok(())), ("j2".into(), Err("the file is empty".into()))],
+                thumbs: vec![("u1".into(), Some(dir.join("cover.jpg"))), ("u2".into(), None)],
+            };
+            assert!(a.dl_apply(tick, cx), "a failed job still waits for its retry");
+            assert!(a.dl.thumbs.contains_key("u1") && a.dl.fetching.is_empty());
+            assert_eq!(a.dl.jobs[1].phase, Phase::Failed);
+            assert_eq!(a.dl.jobs[1].error, "Check failed: the file is empty");
+            assert!(!a.dl.batches[0].m3u8_written && a.dl.batches[0].motion_started);
+            // With retrying off nothing is left to wait for: the playlist is written.
+            crate::prefs::set("retry-on-fail", serde_json::Value::Bool(false));
+            a.dl.open = false;
+            a.dl.polling = true;
+            let tick = Tick { jobs: vec![done("j1", "1"), done("j2", "2")], verdicts: Vec::new(), thumbs: Vec::new() };
+            assert!(!a.dl_apply(tick, cx), "nothing left to poll for");
+            assert!(!a.dl.polling && a.dl.batches[0].m3u8_written);
+        });
+        // The retry of a job the checks failed queues it again; one the engine failed uses its retry route.
+        do_retry("j2".into(), true, Some(serde_json::json!({"assetId": "2"})));
+        do_retry("j2".into(), false, None);
+        for _ in 0..200 {
+            if dir.join("Mix.m3u8").exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let list = std::fs::read_to_string(dir.join("Mix.m3u8")).expect("playlist file");
+        assert!(list.contains("Ann - Song"), "{list}");
+        for k in ["download-dir", "retry-on-fail"] {
+            crate::prefs::remove(k);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -159,4 +159,11 @@ mod tests {
         assert_eq!(shown("space"), "Space");
         assert_eq!(shown("l"), "L");
     }
+
+    #[test]
+    fn saved_keys_are_shown_with_names_people_read() {
+        assert_eq!(shown("ctrl-alt-shift-super-space"), "Ctrl + Alt + Shift + Super + Space");
+        assert_eq!(shown("left-right-up-down-escape"), "← + → + ↑ + ↓ + Esc");
+        assert_eq!(shown("x-enter"), "X + Enter");
+    }
 }

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+import { playbackSource } from '../helpers/playback-source.mjs';
+const source = playbackSource();
 const start = source.indexOf('async function handleTrackChange(');
 const body = source.slice(start, source.indexOf('\n}\n', start) + 2);
 function setup() {

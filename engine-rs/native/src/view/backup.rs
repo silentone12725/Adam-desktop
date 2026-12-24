@@ -181,4 +181,127 @@ mod tests {
         crate::prefs::remove("hide_radio");
         crate::prefs::remove("lb_token");
     }
+
+    use super::super::render_tests::open;
+    use crate::engine::fake;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    fn settle(cx: &mut VisualTestContext) {
+        for _ in 0..6 {
+            cx.executor().advance_clock(std::time::Duration::from_millis(100));
+            cx.run_until_parked();
+        }
+    }
+
+    fn scratch() -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("adam-backup-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[gpui::test]
+    fn settings_go_to_a_file_and_come_back(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = fake::install(|_, p, _| {
+            Some((200, if p == "/api/v1/eq/export" { "Preamp: -2 dB".into() } else { "{}".into() }))
+        });
+        let dir = scratch();
+        let file = dir.join("settings.json");
+        let (app, cx) = open(cx);
+        crate::prefs::set("hide_radio", true.into());
+        app.update(cx, |a, cx| a.export_settings(cx));
+        cx.run_until_parked();
+        let to = file.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        settle(cx);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("Preamp: -2 dB") && text.contains("hide_radio"));
+        // Writing over a folder fails and says so.
+        app.update(cx, |a, cx| a.export_settings(cx));
+        cx.run_until_parked();
+        let to = dir.clone();
+        cx.simulate_new_path_selection(move |_| Some(to));
+        settle(cx);
+        app.read_with(cx, |a, _| assert!(a.toast.is_some()));
+        crate::prefs::set("hide_radio", false.into());
+        app.update(cx, |a, cx| a.import_settings(cx));
+        cx.run_until_parked();
+        cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
+        settle(cx);
+        assert!(crate::prefs::get_bool("hide_radio", false));
+        assert!(fake::SEEN.lock().unwrap().iter().any(|r| r.1 == "/api/v1/eq/import"));
+        // A file that is no backup changes nothing.
+        std::fs::write(&file, "{}").unwrap();
+        crate::prefs::set("hide_radio", false.into());
+        app.update(cx, |a, cx| a.import_settings(cx));
+        cx.run_until_parked();
+        cx.simulate_path_prompt_response(|_| Some(vec![file.clone()]));
+        settle(cx);
+        assert!(!crate::prefs::get_bool("hide_radio", true));
+        crate::prefs::remove("hide_radio");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn a_stylesheet_is_taken_only_when_it_holds_theme_variables(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        crate::prefs::remove("custom_css");
+        let _e = fake::install(|_, _, _| Some((200, "{}".into())));
+        let dir = scratch().join("css");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (app, cx) = open(cx);
+        for (name, text, kept) in [
+            ("big.css", Some("x".repeat(300 << 10)), false),
+            ("none.css", Some("body {}".to_owned()), false),
+            ("missing.css", None, false),
+            ("good.css", Some(":root { --adam-accent: #123456; }".to_owned()), true),
+        ] {
+            let path = dir.join(name);
+            if let Some(t) = &text {
+                std::fs::write(&path, t).unwrap();
+            }
+            app.update(cx, |a, cx| a.import_css(cx));
+            cx.run_until_parked();
+            cx.simulate_path_prompt_response(|_| Some(vec![path]));
+            settle(cx);
+            assert_eq!(crate::prefs::get_str("custom_css").is_some(), kept, "{name}");
+        }
+        crate::theme::set_css("");
+        crate::prefs::remove("custom_css");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn model_a(locked: bool) -> crate::engine::Identity {
+        let mut i = crate::engine::Identity::default();
+        i.profile = "a".into();
+        i.locked = locked;
+        i
+    }
+
+    #[gpui::test]
+    fn the_device_model_changes_only_when_signed_out_and_different(cx: &mut TestAppContext) {
+        let _l = crate::prefs::test_lock();
+        let _e = fake::install(|m, p, _| match (m, p) {
+            ("GET", "/api/v1/drm/identity") => Some((200, r#"{"active":{"profile":"a","model":"A"},"presets":[{"profile":"b","model":"B"}]}"#.into())),
+            _ => Some((500, "no".into())),
+        });
+        let (app, cx) = open(cx);
+        let applies = || fake::SEEN.lock().unwrap().iter().filter(|r| r.1.ends_with("/apply")).count();
+        app.update(cx, |a, cx| {
+            a.set_model("b".into(), cx);
+            a.identity = Some(model_a(true));
+            a.set_model("a".into(), cx);
+            a.set_model(String::new(), cx);
+            a.set_model("b".into(), cx);
+        });
+        settle(cx);
+        assert_eq!(applies(), 0);
+        app.update(cx, |a, cx| {
+            a.identity = Some(model_a(false));
+            a.set_model("b".into(), cx);
+        });
+        settle(cx);
+        assert_eq!(applies(), 1);
+        app.read_with(cx, |a, _| assert!(a.toast.is_some()));
+    }
 }

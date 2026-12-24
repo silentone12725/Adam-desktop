@@ -236,3 +236,6 @@ drm/tests/subscription_status_test
 
 # Apple's SF Pro font files are not redistributed: copied beside a build by engine-rs/native/bundle-fonts.sh
 engine-rs/native/fonts/
+
+# temporary bundle built by electron/test/helpers/app-page.mjs
+electron/.test-bundle-*/

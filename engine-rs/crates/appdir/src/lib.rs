@@ -440,4 +440,21 @@ mod tests {
         symlink(&target.0, &link).unwrap();
         assert!(!private_dir(&link), "a symlink must not count as ours");
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_copy_used_across_file_systems_keeps_files_and_drops_links() {
+        let d = Tmp::new();
+        let (src, dst) = (d.p("src"), d.p("dst"));
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("sub/a"), b"a").unwrap();
+        std::os::unix::fs::symlink("/nowhere", src.join("link")).unwrap();
+        copy_all(&src, &dst).unwrap();
+        assert_eq!(fs::read(dst.join("sub/a")).unwrap(), b"a");
+        assert!(fs::symlink_metadata(dst.join("link")).is_err());
+        assert!(copy_all(&d.p("absent"), &dst).is_err());
+        remove_all(&src.join("sub/a")).unwrap();
+        remove_all(&src).unwrap();
+        assert!(!src.exists() && remove_all(&src).is_err());
+    }
 }

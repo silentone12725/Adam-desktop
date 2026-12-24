@@ -189,7 +189,8 @@ fn a_crossfade_overlaps_the_end_of_one_track_with_the_start_of_the_next() {
     let (a, b) = (0.4, 0.2);
     let rate = 48000u64;
     p.play(Track::new(Tone::new(48000, a, 0.0, 2.0))).unwrap();
-    p.queue_next_crossfade(Track::new(Tone::new(48000, b, 0.0, 2.0)), 500).unwrap();
+    p.queue_next_crossfade(Track::new(Tone::new(48000, b, 0.0, 2.0)), 500)
+        .unwrap();
     finish(&p, &sink);
     let h = sink.heard();
     let fade = rate / 2;
@@ -219,7 +220,8 @@ fn a_seek_or_a_new_track_cuts_immediately_and_a_track_that_is_too_short_is_not_f
     let sink = FakeSink::new().manual_clock(300).with_rates(&[44100, 48000]);
     let p = player(&sink);
     p.play(Track::new(Tone::new(48000, 0.4, 0.0, 1.0))).unwrap();
-    p.queue_next_crossfade(Track::new(Tone::new(44100, 0.2, 0.0, 1.0)), 500).unwrap();
+    p.queue_next_crossfade(Track::new(Tone::new(44100, 0.2, 0.0, 1.0)), 500)
+        .unwrap();
     finish(&p, &sink);
     assert_eq!(sink.heard().len(), (48000 + 44100) * 2);
 }
@@ -230,7 +232,8 @@ fn normalisation_does_not_disturb_a_crossfade_and_each_track_keeps_its_gain() {
     let p = player(&sink);
     p.set_normalise(true);
     p.play(Track::new(Tone::new(48000, 0.5, 997.0, 10.0))).unwrap();
-    p.queue_next_crossfade(Track::new(Tone::new(48000, 0.05, 997.0, 10.0)), 1000).unwrap();
+    p.queue_next_crossfade(Track::new(Tone::new(48000, 0.05, 997.0, 10.0)), 1000)
+        .unwrap();
     finish(&p, &sink);
     let h = sink.heard();
     assert_eq!(h.len() as u64, (48000 * 20 - 48000) * 2);

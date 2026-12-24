@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use anyhow::{Result, anyhow, bail};
 use bad_apple_core::context::Context;
 use bad_apple_core::pipeline::Source;
-use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::autoeq::AutoEq;
@@ -247,7 +247,17 @@ impl BedSource {
 
 impl Source for BedSource {
     fn stream(&self, ctx: &Context, w: &mut dyn Write) -> Result<()> {
-        let args = strings(&["-v", "error", "-i", "pipe:0", "-c:a", "pcm_f32le", "-f", "wav", "pipe:1"]);
+        let args = strings(&[
+            "-v",
+            "error",
+            "-i",
+            "pipe:0",
+            "-c:a",
+            "pcm_f32le",
+            "-f",
+            "wav",
+            "pipe:1",
+        ]);
         self.0.run_ffmpeg(ctx, w, &args)
     }
 }

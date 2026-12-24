@@ -1,11 +1,9 @@
 // main.mjs cannot be imported in a test (it needs Electron), so its logging contract is checked on the source.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mainSource } from './helpers/main-source.mjs';
 
-const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'main.mjs'), 'utf8');
+const src = mainSource();
 
 test('the logger is created and the console tee installed before the engine or window exist', () => {
     const at = (needle) => { const i = src.indexOf(needle); assert.ok(i >= 0, needle); return i; };

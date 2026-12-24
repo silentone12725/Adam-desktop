@@ -481,13 +481,9 @@ fn song_meta(id: &str) -> Option<SongMeta> {
         load::storefront().to_lowercase(),
         load::lang()
     );
-    let out = std::process::Command::new("curl")
-        .args(["-sf", "--max-time", "15", "-H"])
-        .arg(format!("Authorization: Bearer {dev}"))
-        .args(["-H", "Origin: https://music.apple.com"])
-        .arg(url)
-        .output()
-        .ok()?;
+    let mut c = std::process::Command::new("curl");
+    c.args(["-sf", "--max-time", "15", "-H", "Origin: https://music.apple.com"]).arg(url);
+    let out = load::curl_private(&mut c, &[("header", format!("Authorization: Bearer {dev}"))]).ok()?;
     parse_song(&serde_json::from_slice(&out.stdout).ok()?)
 }
 
@@ -652,3 +648,6 @@ mod tests {
         cx.run_until_parked();
     }
 }
+
+#[cfg(test)]
+mod desk_tests;

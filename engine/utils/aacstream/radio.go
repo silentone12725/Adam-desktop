@@ -217,8 +217,11 @@ type RadioStream struct {
 	err    error
 	done   bool
 	pos    int64
-	sent   int64
 }
+
+// radioBufMax bounds how far the fetch may run ahead of the listener (about two minutes of audio), so a paused
+// station does not grow without end.
+var radioBufMax = 4 << 20
 
 // StartRadio begins fetching and decrypting a station. The stream stays live until Abort or Close.
 func StartRadio(parent context.Context, stationID, stationHash, token, mut string) (*RadioStream, error) {
@@ -234,15 +237,25 @@ func StartRadio(parent context.Context, stationID, stationHash, token, mut strin
 	return rs, nil
 }
 
+// finish ends the stream; the first reason given stands.
 func (rs *RadioStream) finish(err error) {
 	rs.mu.Lock()
-	rs.err, rs.done = err, true
+	if !rs.done {
+		rs.err, rs.done = err, true
+	}
 	rs.mu.Unlock()
 	rs.cond.Broadcast()
 }
 
 func (rs *RadioStream) Write(p []byte) (int, error) {
 	rs.mu.Lock()
+	for rs.buf.Len() >= radioBufMax && !rs.done {
+		rs.cond.Wait()
+	}
+	if rs.done {
+		rs.mu.Unlock()
+		return 0, io.ErrClosedPipe
+	}
 	rs.buf.Write(p)
 	rs.mu.Unlock()
 	rs.cond.Broadcast()
@@ -250,6 +263,12 @@ func (rs *RadioStream) Write(p []byte) (int, error) {
 }
 
 func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut string) {
+	// The segments come from the network: a malformed one must end this stream, not the engine.
+	defer func() {
+		if r := recover(); r != nil {
+			rs.finish(fmt.Errorf("radio: bad stream: %v", r))
+		}
+	}()
 	master, err := radioGet(ctx, assets.PlaylistURL, nil)
 	if err != nil {
 		rs.finish(err)
@@ -347,6 +366,7 @@ func (rs *RadioStream) Read(p []byte) (int, error) {
 	if rs.buf.Len() > 0 {
 		n, _ := rs.buf.Read(p)
 		rs.pos += int64(n)
+		rs.cond.Broadcast() // room for the writer
 		return n, nil
 	}
 	if rs.err != nil {
@@ -391,8 +411,10 @@ func decryptToADTS(ctx context.Context, r io.Reader, key []byte, w io.Writer) er
 	}
 	freq, ch := 48000, byte(2)
 	if init.Moov != nil && len(init.Moov.Traks) > 0 {
-		if st := init.Moov.Traks[0].Mdia.Minf.Stbl.Stsd; st != nil && st.Mp4a != nil {
-			freq, ch = int(st.Mp4a.SampleRate), byte(st.Mp4a.ChannelCount)
+		if md := init.Moov.Traks[0].Mdia; md != nil && md.Minf != nil && md.Minf.Stbl != nil {
+			if st := md.Minf.Stbl.Stsd; st != nil && st.Mp4a != nil {
+				freq, ch = int(st.Mp4a.SampleRate), byte(st.Mp4a.ChannelCount)
+			}
 		}
 	}
 	for ctx.Err() == nil {

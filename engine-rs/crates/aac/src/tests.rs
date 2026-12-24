@@ -278,7 +278,7 @@ fn a_missing_ffmpeg_is_a_clear_error() {
     let mut s = AacStream::open_external(Cursor::new(file)).unwrap();
     s.ffmpeg_bin = "/nonexistent/ffmpeg".into();
     let r = s.read_block(&mut Vec::new());
-    let msg = r.err().expect("must fail").to_string();
+    let msg = r.expect_err("must fail").to_string();
     assert!(msg.contains("needs ffmpeg"), "{msg}");
 }
 
@@ -368,7 +368,7 @@ fn ffmpeg_killed_in_the_middle_of_a_stream_is_an_error_not_a_hang() {
             }
         }
     });
-    let msg = r.err().expect("a killed decoder is not a clean end").to_string();
+    let msg = r.expect_err("a killed decoder is not a clean end").to_string();
     assert!(msg.contains("ffmpeg stopped"), "{msg}");
 }
 
@@ -441,5 +441,42 @@ fn dropping_the_stream_kills_and_reaps_ffmpeg() {
     drop(s);
     if pid != 0 {
         assert!(pid_gone(pid));
+    }
+}
+
+#[test]
+fn a_damaged_file_is_an_error_and_never_a_panic() {
+    let Some(whole) = ffmpeg_aac(1) else {
+        eprintln!("skipped: no ffmpeg");
+        return;
+    };
+    let read = |bytes: Vec<u8>| -> u64 {
+        let Ok(mut s) = AacStream::open(Cursor::new(bytes)) else {
+            return 0;
+        };
+        let (mut frames, mut block) = (0u64, Vec::new());
+        for _ in 0..10_000 {
+            match s.read_block(&mut block) {
+                Ok(Some((_, n))) => frames += n as u64,
+                _ => break,
+            }
+        }
+        frames
+    };
+    let all = read(whole.clone());
+    assert!(all > 40_000, "{all}");
+    for len in (0..whole.len().min(1200)).chain((1200..whole.len()).step_by(211)) {
+        assert!(read(whole[..len].to_vec()) <= all);
+    }
+    let first_data = whole.windows(4).position(|w| w == b"mdat").expect("mdat");
+    for at in 0..first_data {
+        for value in [0x00u8, 0x01, 0x7f, 0xff] {
+            let mut bad = whole.clone();
+            bad[at] = value;
+            read(bad);
+        }
+        let mut bad = whole.clone();
+        bad[at..at + 4].copy_from_slice(&[0x7f, 0xff, 0xff, 0xf0]);
+        read(bad);
     }
 }

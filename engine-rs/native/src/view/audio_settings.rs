@@ -277,4 +277,54 @@ mod tests {
         crate::prefs::remove("crossfade");
         assert_eq!(xf_mode(), "off");
     }
+
+    #[gpui::test]
+    fn the_steppers_change_the_crossfade_and_the_other_lists_say_what_is_set(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+        let (app, cx) = open(cx);
+        crate::prefs::set("xf_mode", "manual".into());
+        crate::prefs::set("crossfade_s", 6.into());
+        cx.simulate_resize(gpui::size(gpui::px(1200.), gpui::px(1400.)));
+        app.update_in(cx, |a, _, cx| {
+            a.settings = Some(1);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // The row sits below the fold of the sheet: scroll it into view before clicking.
+        for _ in 0..2 {
+            let y = cx.debug_bounds("xf-less").expect("the stepper is drawn").center().y;
+            app.update_in(cx, |a, _, cx| {
+                let now = a.settings_scroll.offset();
+                a.settings_scroll.set_offset(gpui::point(now.x, now.y - (y - gpui::px(500.))));
+                cx.notify();
+            });
+            cx.run_until_parked();
+        }
+        for (id, want) in [("xf-less", 5), ("xf-more", 6), ("xf-more", 7)] {
+            let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("{id} is not drawn"));
+            cx.simulate_click(at.center(), gpui::Modifiers::none());
+            cx.run_until_parked();
+            assert_eq!(crate::prefs::get_i64("crossfade_s", 0), want, "{id} at {at:?}");
+        }
+        app.update_in(cx, |a, _, cx| {
+            assert_eq!(a.drop_choices("dd-model").0.len(), 1, "no engine, one entry that says so");
+            assert_eq!(a.drop_choices("dd-telemetry").0.len(), 3);
+            assert!(a.drop_choices("dd-target").0.len() >= 1);
+            assert!(a.drop_choices("dd-appearance").0.len() == 3);
+            a.drop_pick("dd-appearance", "light".into(), cx);
+            a.drop_pick("dd-dlquality", "aac".into(), cx);
+            a.drop_pick("dd-target", "Flat".into(), cx);
+            assert_eq!(a.eq.target, "Flat");
+            a.drop_pick("dd-device", String::new(), cx);
+            a.flip_audio("gapless", cx);
+            a.flip_audio("not-a-toggle", cx);
+        });
+        assert_eq!(crate::prefs::get_str("appearance").as_deref(), Some("light"));
+        assert_eq!(crate::prefs::get_bool("gapless", true), false);
+        assert_eq!(crate::prefs::get_str("output_device"), None);
+        for k in ["xf_mode", "crossfade_s", "appearance", "gapless", "dl-quality"] {
+            crate::prefs::remove(k);
+        }
+    }
 }

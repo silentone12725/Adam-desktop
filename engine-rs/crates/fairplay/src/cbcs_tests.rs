@@ -1059,4 +1059,50 @@ mod resume {
         );
         assert_ne!(base, fingerprint("https://cdn/x/track.m4a", &["skd://a".to_owned()]));
     }
+
+    #[test]
+    fn the_seekable_source_streams_the_whole_file_and_reports_what_goes_wrong() {
+        let f = fixtures().into_iter().next().unwrap();
+        let media = CbcsMedia {
+            file_url: "http://fixture/track.m4a".into(),
+            key_uris: f.keys.clone(),
+            kid_base64: String::new(),
+            segment_durations: vec![10.0; f.keys.len() + 5],
+        };
+        let seekable = |dial: bool| {
+            let mut e = env(&service(&f, 0), f.file.clone());
+            if !dial {
+                e.dialer = Arc::new(NoDial);
+            }
+            unchecked_seekable(cbcs_seekable_source(e, TEST_ADAM_ID, &media, f.duration_ms))
+        };
+        let good = seekable(true);
+        let mut plain = Vec::new();
+        source(&f, &service(&f, 0)).stream(&ctx(), &mut plain).unwrap();
+        assert!(good.as_seekable().is_some());
+        let mut out = Vec::new();
+        good.stream(&ctx(), &mut out).unwrap();
+        assert_eq!(out, plain);
+        let mut out = Vec::new();
+        let mut points = Vec::new();
+        let r = good.as_resumable().unwrap();
+        r.stream_resumable(&ctx(), &mut out, None, &mut |p| points.push(p.clone()))
+            .unwrap();
+        assert_eq!(out, plain);
+        // Resuming from the first point gives exactly the rest.
+        let mut rest = Vec::new();
+        r.stream_resumable(&ctx(), &mut rest, Some(&points[0]), &mut |_| {})
+            .unwrap();
+        assert_eq!(rest, plain[points[0].out_bytes as usize..]);
+        // Seeking past the last fragment the file holds is an error, not an empty success.
+        let (late, _) = good.source_from(10.0 * (f.keys.len() + 2) as f64);
+        let err = late.stream(&ctx(), &mut Vec::new()).unwrap_err().to_string();
+        assert!(err.contains("EOF before"), "{err}");
+        let bad = seekable(false);
+        assert!(bad.stream(&ctx(), &mut Vec::new()).is_err());
+        assert!(
+            bad.stream_resumable(&ctx(), &mut Vec::new(), None, &mut |_| {})
+                .is_err()
+        );
+    }
 }

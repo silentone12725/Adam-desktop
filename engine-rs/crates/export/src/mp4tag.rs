@@ -125,8 +125,8 @@ pub struct Tags {
 /// The major brands the tagger opens: go-mp4tag's list, plus the ISO base-media brands `iso3` to `iso9`. Apple's streams now
 /// carry `iso5` (the fragmented-MP4 brand), which go-mp4tag refuses, so every audio download failed its tag step.
 const FTYPS: [&[u8; 4]; 14] = [
-    b"M4A ", b"M4B ", b"dash", b"mp41", b"mp42", b"isom", b"iso2", b"avc1", b"iso3", b"iso4", b"iso5", b"iso6", b"iso7",
-    b"iso8",
+    b"M4A ", b"M4B ", b"dash", b"mp41", b"mp42", b"isom", b"iso2", b"avc1", b"iso3", b"iso4", b"iso5", b"iso6",
+    b"iso7", b"iso8",
 ];
 
 const CONTAINERS: [&str; 37] = [
@@ -842,7 +842,6 @@ fn move_mp4(src: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-
 /// An empty `meta` box (with its handler and an empty `ilst`), 53 bytes.
 fn empty_meta_box() -> Vec<u8> {
     let mut hdlr = Vec::new();
@@ -912,11 +911,16 @@ pub(crate) fn add_tag_boxes(path: &Path) -> Result<bool> {
     f.seek(SeekFrom::Start(m_start))?;
     f.read_exact(&mut body)?;
     // Where the missing piece goes, what it is, and the boxes (offsets in `body`) that grow with it.
-    let udta = children(&body[8..]).find(|(t, _, _)| t == b"udta").map(|(_, s, e)| (s + 8, e + 8));
+    let udta = children(&body[8..])
+        .find(|(t, _, _)| t == b"udta")
+        .map(|(_, s, e)| (s + 8, e + 8));
     let (at, add, grow) = match udta {
         None => (body.len(), empty_tag_boxes(), vec![0usize]),
         Some((us, ue)) => {
-            match children(&body[us + 8..ue]).find(|(t, _, _)| t == b"meta").map(|(_, s, e)| (s + us + 8, e + us + 8)) {
+            match children(&body[us + 8..ue])
+                .find(|(t, _, _)| t == b"meta")
+                .map(|(_, s, e)| (s + us + 8, e + us + 8))
+            {
                 None => (ue, empty_meta_box(), vec![0, us]),
                 Some((ms, me)) => {
                     // A `meta` box starts with four bytes of version and flags before its children.

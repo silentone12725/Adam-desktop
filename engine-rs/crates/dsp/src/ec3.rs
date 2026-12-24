@@ -311,4 +311,36 @@ mod tests {
         bad.extend_from_slice(&[0, 0, 0, 4, b'm', b'o', b'o', b'f']); // size 4 < header
         assert!(d.write_all(&bad).is_err());
     }
+
+    #[test]
+    fn long_and_open_ended_boxes_are_read_and_damaged_ones_refused() {
+        // A 64-bit box size, then an mdat that runs to the end of the stream.
+        let mut long = 1u32.to_be_bytes().to_vec();
+        long.extend_from_slice(b"free");
+        long.extend_from_slice(&20u64.to_be_bytes());
+        long.extend_from_slice(&[0; 4]);
+        let mut open = 0u32.to_be_bytes().to_vec();
+        open.extend_from_slice(b"mdat");
+        open.extend_from_slice(b"abc");
+        let file = [bx(b"ftyp", b"iso5"), long.clone(), open].concat();
+        assert!(demux(&[&file]).is_empty(), "no fragment announced any sample");
+        // The long size may arrive in pieces.
+        let mut d = Ec3Demux::new(Vec::new());
+        d.write_all(&bx(b"ftyp", b"iso5")).unwrap();
+        d.write_all(&long[..10]).unwrap();
+        d.write_all(&long[10..]).unwrap();
+        d.flush().unwrap();
+        d.get_mut().push(7);
+        assert_eq!(d.get_ref(), &[7]);
+
+        for bad in [
+            [bx(b"ftyp", b"iso5"), 4u32.to_be_bytes().to_vec(), b"free".to_vec()].concat(),
+            [bx(b"ftyp", b"iso5"), bx(b"moof", &3u32.to_be_bytes().repeat(2))].concat(),
+            [bx(b"ftyp", b"iso5"), bx(b"moof", &bx(b"traf", &bx(b"tfhd", &[0, 0])))].concat(),
+        ] {
+            assert!(Ec3Demux::new(Vec::new()).write_all(&bad).is_err());
+        }
+        // Not MP4 at all: passed through as it is.
+        assert_eq!(demux(&[b"\x0bwraw e-ac-3", b" more"]), b"\x0bwraw e-ac-3 more");
+    }
 }

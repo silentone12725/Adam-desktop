@@ -380,7 +380,7 @@ export function buildDevicesSection({ ENGINE, bridge = window.adamBridge, fetchF
                 const inp = makeInput('text', 'Name'); inp.value = d?.alias || ''; inp.style.cssText += 'width:150px;margin:0;';
                 lbl.replaceChildren(inp); inp.focus();
                 const done = async () => { try { await api(`/devices/${encodeURIComponent(r.key)}/alias`, json('PUT', { alias: inp.value })); } catch (e) { say(e.message, true); } render(); };
-                inp.onkeydown = e => { if (e.key === 'Enter') done(); else if (e.key === 'Escape') render(); };
+                inp.onkeydown = e => { if (e.key === 'Enter') done(); else if (e.key === 'Escape') { inp.onblur = null; render(); } };
                 inp.onblur = done;
             };
             row.append(lbl, setup, rename);

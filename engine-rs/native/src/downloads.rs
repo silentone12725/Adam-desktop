@@ -1132,6 +1132,55 @@ mod tests {
         assert!(!may_remove(&p, Path::new("/somewhere/else")));
         assert!(!may_remove(Path::new("/nonexistent/f.m4a"), Path::new("/nonexistent")));
     }
+
+    #[test]
+    fn every_phase_name_has_its_own_label() {
+        let labels: std::collections::HashSet<_> =
+            ["queued", "resolving", "downloading", "tagging", "moving", "done", "failed", "cancelled"]
+                .iter()
+                .map(|s| Phase::parse(s).label())
+                .collect();
+        assert_eq!(labels.len(), 8);
+        assert_eq!(Phase::parse("something new"), Phase::Queued);
+    }
+
+    #[test]
+    fn long_box_sizes_and_the_wide_header_are_read() {
+        let boxed = |ty: &[u8; 4], body: &[u8]| {
+            let mut b = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+            b.extend_from_slice(ty);
+            b.extend_from_slice(body);
+            b
+        };
+        let long = |ty: &[u8; 4], body: &[u8]| {
+            let mut b = 1u32.to_be_bytes().to_vec();
+            b.extend_from_slice(ty);
+            b.extend_from_slice(&((body.len() + 16) as u64).to_be_bytes());
+            b.extend_from_slice(body);
+            b
+        };
+        // Version 1: the timescale is at 20 and a 64-bit duration follows.
+        let mut mvhd = vec![0u8; 32];
+        mvhd[0] = 1;
+        mvhd[20..24].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd[24..32].copy_from_slice(&5000u64.to_be_bytes());
+        let moov = long(b"mvhd", &mvhd);
+        assert_eq!(mp4_facts(&moov).unwrap(), Facts { duration_ms: 5000, tagged: false });
+        assert!(mp4_facts(&boxed(b"mvhd", &mvhd[..24])).is_err(), "a wide header cut short");
+        let path = std::env::temp_dir().join(format!("adam-long-moov-{}.m4v", std::process::id()));
+        let mut file = long(b"mdat", &[0u8; 8]);
+        file.extend(long(b"moov", &moov));
+        std::fs::write(&path, &file).unwrap();
+        assert_eq!(verify(&path, 5000), Ok(()));
+        assert!(verify(&path, 60_000).is_err());
+        // A last box of size 0 runs to the end of the file.
+        let mut rest = 0u32.to_be_bytes().to_vec();
+        rest.extend_from_slice(b"moov");
+        rest.extend(&moov);
+        std::fs::write(&path, &rest).unwrap();
+        assert_eq!(verify(&path, 5000), Ok(()));
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 #[cfg(all(test, unix))]

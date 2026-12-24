@@ -2,13 +2,12 @@
 // function's real source is extracted by name and run in a sandbox with only the stubs it needs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import vm from 'node:vm';
 import { isSafeColor } from '../theme-presets.mjs';
+import { mainSource } from './helpers/main-source.mjs';
 
-const MAIN = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'main.mjs'), 'utf8');
+const MAIN = mainSource();
 
 function extractFn(name) {
     const m = new RegExp('function\\s+' + name + '\\s*\\(').exec(MAIN);

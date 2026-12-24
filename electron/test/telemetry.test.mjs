@@ -634,7 +634,7 @@ test('a window manager name travels in the os section and nothing odd does', () 
 
 test('configSummary reduces settings to on/off, names and coarse levels, and drops everything else', () => {
     const c = configSummary({ 'lossless-enabled': true, 'streaming-quality': 'lossless', 'crossfade-mode': 'auto', themeMode: 'blur', artTheme: false,
-        bgBlur: 40, glassOpacity: 0.5, zoomFactor: 110, autoLaunch: true, winAcrylic: { material: 'mica' }, 'crossfade-sec': 6,
+        bgBlur: 40, glassOpacity: 0.5, zoomFactor: 110, launchAtLogin: true, winAcrylic: { material: 'mica' }, 'crossfade-sec': 6,
         persistLimitMB: 20000, persistTTLDays: 3, 'dl-quality': 'alac', 'dl-artwork-size': 1200, 'explicit-enabled': false,
         'download-album-folder': '/home/me/x', 'ffmpeg-path': '/usr/bin/ffmpeg', 'dl-filename-track': '{artist}' }, 'win32', undefined,
     { discord: true, lastfm: false, listenbrainz: true });
