@@ -125,12 +125,17 @@ fn the_cache_survives_a_restart() {
     album.attributes.track_count = 3;
     let mut pl = item("p.1", "");
     pl.attributes.name = "Mix".into();
+    // Items from Apple arrive with everything it sent; a cache without that is read again.
+    let sent = |mut i: AmItem| {
+        i.raw = serde_json::json!({ "id": i.id });
+        i
+    };
     s.ingest(&IngestPayload {
         songs: vec![
-            song("i.3", "103", "l.album1", 2, 1),
-            song("i.1", "101", "l.album1", 1, 1),
-            song("i.2", "102", "l.album1", 1, 2),
-            song("i.2", "102", "l.album1", 1, 2), // a duplicate ID must not abort the ingest
+            sent(song("i.3", "103", "l.album1", 2, 1)),
+            sent(song("i.1", "101", "l.album1", 1, 1)),
+            sent(song("i.2", "102", "l.album1", 1, 2)),
+            sent(song("i.2", "102", "l.album1", 1, 2)), // a duplicate ID must not abort the ingest
         ],
         albums: vec![album],
         playlists: vec![pl],

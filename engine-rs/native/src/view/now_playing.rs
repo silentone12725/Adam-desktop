@@ -614,7 +614,7 @@ impl App {
                     .min_w(px(190.))
                     .p(px(5.))
                     .rounded(px(11.))
-                    .bg(rgba(0x2a2a2ee6))
+                    .bg(rgba(0x2a2a2e99))
                     .backdrop_blur(px(20.))
                     .border_1()
                     .border_color(lit(0.14))

@@ -67,7 +67,7 @@ pub struct AmRelationships {
 
 /// An item of an Apple Music API response (`amItem`).
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
+#[serde(default, remote = "Self")]
 pub struct AmItem {
     #[serde(deserialize_with = "null_default")]
     pub id: String,
@@ -77,6 +77,19 @@ pub struct AmItem {
     pub attributes: AmAttributes,
     #[serde(deserialize_with = "null_default")]
     pub relationships: AmRelationships,
+    /// The item exactly as Apple sent it, every attribute and relationship.
+    #[serde(skip)]
+    pub raw: serde_json::Value,
+}
+
+impl<'de> Deserialize<'de> for AmItem {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let raw = serde_json::Value::deserialize(d)?;
+        // The inherent `deserialize` that `remote = "Self"` derives.
+        let mut item = AmItem::deserialize(&raw).map_err(serde::de::Error::custom)?;
+        item.raw = raw;
+        Ok(item)
+    }
 }
 
 /// `IngestPayload`: what the renderer's library sync sends. The items match the Apple Music API response schema.
@@ -166,8 +179,25 @@ impl Store {
 fn ingest_tx(tx: &Transaction<'_>, p: &IngestPayload) -> rusqlite::Result<()> {
     // The lists are replaced whatever the payload holds, as Go does: a table kept for an empty list would leave the
     // previous account's playlists in the cache after a sign-in as someone else, or a deleted playlist for ever.
-    for q in ["DELETE FROM songs", "DELETE FROM albums", "DELETE FROM playlists"] {
+    for q in [
+        "DELETE FROM songs",
+        "DELETE FROM albums",
+        "DELETE FROM playlists",
+        "DELETE FROM metadata",
+    ] {
         tx.execute(q, [])?;
+    }
+    for item in p
+        .songs
+        .iter()
+        .chain(&p.albums)
+        .chain(&p.playlists)
+        .filter(|i| i.raw.is_object())
+    {
+        tx.execute(
+            "INSERT OR REPLACE INTO metadata(lid,json) VALUES(?,?)",
+            params![item.id, item.raw.to_string()],
+        )?;
     }
     for item in &p.songs {
         let album_id = item.relationships.albums.data.first().map_or("", |a| a.id.as_str());

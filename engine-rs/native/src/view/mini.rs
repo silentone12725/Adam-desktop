@@ -112,7 +112,7 @@ fn white(a: f32) -> Rgba {
 }
 
 impl Render for MiniPlayer {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let s = self.s.clone();
         let accent = rgb(0xfc3c44);
         let frac = if s.len_ms > 0 { (s.pos_ms as f32 / s.len_ms as f32).clamp(0., 1.) } else { 0. };
@@ -284,6 +284,8 @@ impl Render for MiniPlayer {
             .on_click(cx.listener(|this, _, _, cx| this.on_app(cx, |app, cx| app.toggle_mute(cx))));
         let controls = div().flex().items_center().mt(px(10.)).child(love).child(transport).child(volume);
 
+        // Nearly solid where nothing blurs what is behind the little window.
+        let blurs = crate::wallpaper::behind_window(window);
         let mut card = div()
             .id("mini-card")
             .relative()
@@ -292,7 +294,7 @@ impl Render for MiniPlayer {
             .rounded(px(16.))
             .border_1()
             .border_color(white(0.12))
-            .bg(rgba(0x000000d6))
+            .bg(rgba(if blurs { 0x0000008c } else { 0x000000d6 }))
             .px(px(16.))
             .py(px(12.))
             .flex()

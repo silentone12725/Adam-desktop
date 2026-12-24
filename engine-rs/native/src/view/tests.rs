@@ -808,3 +808,45 @@ fn the_create_station_button_starts_a_station(cx: &mut TestAppContext) {
         assert_eq!(a.source, Source::Station("ra.1007".into(), "Song 7 Station".into()));
     });
 }
+
+#[gpui::test]
+fn the_library_switcher_stands_as_far_from_downloads_as_the_account_does(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
+    let mut seen = 0;
+    for width in [700., 850., 1000., 1300., 1900.] {
+        cx.simulate_resize(gpui::size(px(width), px(800.)));
+        cx.run_until_parked();
+        let Some(toggle) = cx.debug_bounds("scope-toggle") else { continue };
+        let dl = cx.debug_bounds("dl-btn").expect("the button is laid out");
+        let account = cx.debug_bounds("acct").expect("the circle is laid out");
+        let (before, after) = (dl.left() - toggle.right(), account.left() - dl.right());
+        assert!((before - after).abs() <= px(1.), "{width}: {before:?} {after:?}");
+        seen += 1;
+    }
+    assert!(seen > 0);
+}
+
+#[gpui::test]
+fn the_search_page_runs_up_behind_its_bar(cx: &mut TestAppContext) {
+    let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
+    cx.run_until_parked();
+    let page = cx.debug_bounds("fig-page").expect("the page is laid out");
+    assert_eq!(page.top(), px(0.), "no strip above the page");
+    // Other pages keep their bar above them.
+    app.update(cx, |app, cx| {
+        app.source = Source::Home;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("fig-page").expect("the page is laid out").top() > px(0.));
+}
+
+#[gpui::test]
+fn the_window_ground_lets_the_blur_through(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| App::bare(Source::Home, true, "Tester".into(), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ground").is_some(), "the ground is laid out");
+    for solid in [crate::theme::GROUND, crate::theme::RAISED, crate::theme::MENU_GLASS] {
+        assert!(solid & 0xff < 0xc0, "{solid:08x} is see-through");
+    }
+}

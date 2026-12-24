@@ -27,6 +27,8 @@ fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
 /// `registerLibraryRoutes`.
 pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     let (a, b, c, d, f, g) = (e.clone(), e.clone(), e.clone(), e.clone(), e.clone(), e.clone());
+    let h = e.clone();
+    mux.handle("GET /api/v1/library/search", handler(move |r| search(&h, &r)));
     mux.handle("POST /api/v1/library/token", handler(move |r| token(&a, &r)));
     mux.handle("POST /api/v1/library/sync", handler(|_| sync()));
     mux.handle("POST /api/v1/library/ingest", handler(move |r| ingest(&b, &r)));
@@ -63,6 +65,15 @@ pub(crate) fn resolve_token(e: &Engine, r: &Request) -> Result<String, String> {
     }
     e.set_token(&t);
     Ok(t)
+}
+
+/// Ids of the cached library songs matching `term` (empty when nothing is cached).
+fn search(e: &Engine, r: &Request) -> Response {
+    let Some(s) = &e.lib_store else {
+        return not_initialised();
+    };
+    let ids = s.search_songs(&r.query("term"), 200).unwrap_or_default();
+    Response::json(200, &json!({ "ids": ids }))
 }
 
 /// Deprecated: sync is JS-driven through the ingest route.

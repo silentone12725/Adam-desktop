@@ -186,7 +186,7 @@ struct Ghost(String);
 
 impl Render for Ghost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        chip("name-ghost", self.0.clone(), 0.3).bg(crate::theme::surface(0x3a3a3cf0))
+        chip("name-ghost", self.0.clone(), 0.3).bg(crate::theme::surface(0x3a3a3c99))
     }
 }
 

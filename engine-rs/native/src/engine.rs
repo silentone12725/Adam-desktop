@@ -924,6 +924,17 @@ pub fn library_status() -> Option<LibraryStatus> {
 }
 
 /// Hands the engine the signed-in tokens (its library fetches use them), then the synced library.
+/// Ids of the songs in the cached library that match `term`; empty when there is no cache or no engine.
+pub fn library_search(term: &str) -> Vec<String> {
+    let q: String = term
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") })
+        .collect();
+    let Ok(body) = call("GET", &format!("/api/v1/library/search?term={q}"), None) else { return Vec::new() };
+    let v: Value = serde_json::from_str(&body).unwrap_or_default();
+    v["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(str::to_owned)).collect()
+}
+
 pub fn library_ingest(dev: &str, user: &str, payload: &Value) -> Result<()> {
     ensure()?;
     call("POST", "/api/v1/library/token", Some(&json!({ "musicUserToken": user, "developerToken": dev })))?;

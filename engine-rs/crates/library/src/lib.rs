@@ -124,6 +124,9 @@ mod rfc3339_or_zero {
 /// `diskCache`: the plaintext of `library.enc`.
 #[derive(Debug, Serialize, Deserialize)]
 struct DiskCache {
+    /// Library id -> the item as Apple sent it. Absent in a cache saved before it was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    metadata: Option<std::collections::BTreeMap<String, serde_json::Value>>,
     #[serde(default, skip_serializing_if = "is_zero_version")]
     version: i64,
     #[serde(default, deserialize_with = "gojson::opt_vec")]
@@ -206,6 +209,7 @@ const SCHEMA: &str = "
         lid TEXT PRIMARY KEY, cid TEXT, name TEXT, artist TEXT, track_count INTEGER
     );
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS metadata (lid TEXT PRIMARY KEY, json TEXT NOT NULL);
 ";
 
 impl Store {
@@ -447,6 +451,7 @@ impl Inner {
         let pls = queries::playlists_in_tx(&tx);
         let pl_tracks = queries::all_playlist_tracks_in_tx(&tx);
         let synced_at = queries::synced_at_in_tx(&tx);
+        let metadata = queries::metadata_in_tx(&tx);
         let revision: String = tx
             .query_row("SELECT value FROM meta WHERE key='revision'", [], |r| r.get(0))
             .unwrap_or_default();
@@ -480,6 +485,7 @@ impl Inner {
             playlists: pls,
             pl_tracks,
             synced_at,
+            metadata,
             revision,
         }) {
             Ok(p) => p,
@@ -538,6 +544,12 @@ fn load_tx(tx: &rusqlite::Transaction<'_>, dc: &DiskCache) -> rusqlite::Result<(
             ],
         )?;
     }
+    for (lid, json) in dc.metadata.iter().flatten() {
+        tx.execute(
+            "INSERT OR REPLACE INTO metadata(lid,json) VALUES(?,?)",
+            rusqlite::params![lid, json.to_string()],
+        )?;
+    }
     for al in dc.albums.iter().flatten() {
         tx.execute(
             "INSERT OR REPLACE INTO albums(lid,cid,name,artist,track_count) VALUES(?,?,?,?,?)",
@@ -560,7 +572,10 @@ fn load_tx(tx: &rusqlite::Transaction<'_>, dc: &DiskCache) -> rusqlite::Result<(
     }
     tx.execute(
         "INSERT OR REPLACE INTO meta(key,value) VALUES('synced_at',?)",
-        [dc.synced_at.map_or_else(|| ZERO_TIME.to_owned(), format_rfc3339)],
+        // A cache saved before the full metadata was kept counts as never synced, so the next start reads them.
+        [dc.synced_at
+            .filter(|_| dc.metadata.is_some() || dc.songs.iter().flatten().next().is_none())
+            .map_or_else(|| ZERO_TIME.to_owned(), format_rfc3339)],
     )?;
     if !dc.revision.is_empty() {
         tx.execute(

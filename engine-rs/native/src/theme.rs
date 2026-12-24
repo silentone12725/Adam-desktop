@@ -74,6 +74,10 @@ pub const MENU: u32 = 0x242426f0;
 pub const MENU_GLASS: u32 = 0x2424269a;
 
 pub const WELL: u32 = 0x00000038;
+/// The window's ground: see-through, so the blur behind the window (or the blurred wallpaper) shows.
+pub const GROUND: u32 = 0x1717178c;
+/// A raised control or panel on the ground.
+pub const RAISED: u32 = 0x30303099;
 /// The row under the pointer in a menu: a light neutral glass, clearly brighter than the menu.
 pub const MENU_HOVER: u32 = 0xffffff3d;
 #[allow(dead_code)]
@@ -118,6 +122,11 @@ pub fn surface(v: u32) -> Rgba {
 pub fn ink(a: f32) -> Rgba {
     let v = if light() { 0. } else { 1. };
     Rgba { r: v, g: v, b: v, a }
+}
+
+/// `c` no more opaque than `most`: a page or custom colour that still lets the blur through.
+pub fn sheer(c: Rgba, most: f32) -> Rgba {
+    Rgba { a: c.a.min(most), ..c }
 }
 
 pub fn tok(v: u32) -> Rgba {
