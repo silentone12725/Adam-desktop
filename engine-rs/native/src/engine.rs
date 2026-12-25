@@ -186,6 +186,9 @@ fn start_server() -> Result<Arc<ApiServer>> {
         .unwrap_or_else(|_| adam_core::config::ConfigSet::defaults());
     let no_drm = std::env::var("ADAM_NATIVE_NO_DRM").as_deref() == Ok("1");
     let drm_base_dir = drm_base_dir();
+    if !no_drm && !cfg!(test) {
+        crate::bundled::fetch_fairplay(std::path::Path::new(&drm_base_dir));
+    }
     let drm_binary_path = if no_drm {
         // Nothing to load from here: the engine reports "DRM backend unavailable" and runs without it.
         std::env::temp_dir().join("adam-native-no-drm").to_string_lossy().into_owned()

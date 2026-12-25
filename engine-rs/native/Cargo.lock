@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "adam-native"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "adam-ampapi",
  "adam-appdir",
@@ -314,7 +314,11 @@ dependencies = [
  "adam-localtime",
  "adam-server",
  "adam-streams",
+ "aes 0.8.4",
+ "aes-gcm",
  "anyhow",
+ "cbc 0.1.2",
+ "embed-resource",
  "env_logger",
  "getrandom 0.3.4",
  "gpui",
@@ -327,6 +331,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "sha2 0.10.9",
  "time",
  "url",
