@@ -12,7 +12,7 @@ CC = gcc
 AS = as
 CFLAGS = -Wall -Wextra -Werror -pedantic -std=c11 -fPIC -O2 -g -fno-stack-protector -Wno-format-truncation -Wno-deprecated-declarations -Wno-stringop-truncation
 HYBRIS_CFLAGS = $(CFLAGS) -Wno-pedantic
-LDFLAGS_LIB = -shared -lpthread -lcrypto -lssl -ldl -lm -lstdc++ -Wl,--no-as-needed -lcurl -Wl,--as-needed -Wl,-z,relro,-z,now
+LDFLAGS_LIB = -shared -lpthread -lcrypto -lssl -ldl -lm -lstdc++ -Wl,--no-as-needed -lcurl -Wl,--as-needed -Wl,-z,relro,-z,now,-z,noexecstack
 
 # libhybris-core.so (Git LFS) lives beside the sources; override on the command line to
 # build against another copy.
