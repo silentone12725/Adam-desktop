@@ -389,6 +389,12 @@ pub fn preload(
     Ok(id)
 }
 
+/// Takes back the preloaded track (the queue changed under it). True when the engine let it go.
+pub fn unqueue() -> bool {
+    let Ok(text) = call("POST", "/api/v1/vlc/unqueue", None) else { return false };
+    serde_json::from_str::<Value>(&text).is_ok_and(|v| v["removed"].as_bool() == Some(true))
+}
+
 /// Songs opened ahead because the pointer rested on them: the request and the session it got, oldest first.
 static HOVERED: std::sync::Mutex<Vec<(Value, String)>> = std::sync::Mutex::new(Vec::new());
 const MAX_HOVERED: usize = 4;
@@ -452,9 +458,13 @@ pub fn ensure() -> Result<()> {
 
 /// Stops playback and the engine (the sound card is released, the Apple session's lock is let go). Called on exit.
 pub fn shutdown() {
-    if let Some(Ok(srv)) = SERVER.get() {
-        srv.stop();
-    }
+    // Once: a second caller waits for the first to finish instead of racing it.
+    static STOPPED: std::sync::Once = std::sync::Once::new();
+    STOPPED.call_once(|| {
+        if let Some(Ok(srv)) = SERVER.get() {
+            srv.stop();
+        }
+    });
 }
 
 /// The body of `POST /api/v1/playback`: Atmos is asked for only when the setting is on (the engine then renders it to
@@ -636,8 +646,7 @@ pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> 
 /// The picture to show now, for the position the sound is at: poll it as often as the screen is drawn. `None` before the first
 /// frame is ready or when no video is playing.
 #[allow(dead_code)]
-pub fn mv_frame() -> Option<MvFrame> {
-    let pos = clock()?.pos_ms;
+pub fn mv_frame(pos: i64) -> Option<MvFrame> {
     MV.lock().ok()?.as_ref()?.frame_at(pos)
 }
 
@@ -1274,7 +1283,7 @@ mod answer_tests {
         stop();
         set_volume(50);
         mv_stop();
-        assert!(mv_frame().is_none());
+        assert!(mv_frame(0).is_none());
     }
 }
 
@@ -1386,7 +1395,7 @@ mod fake_engine_tests {
     fn a_video_cannot_start_without_the_real_engine() {
         let _e = engine();
         assert!(mv_start("1", "us", "d", "u", 720).is_err());
-        assert!(mv_frame().is_none() && mv_error().is_none());
+        assert!(mv_frame(0).is_none() && mv_error().is_none());
         mv_stop();
     }
 

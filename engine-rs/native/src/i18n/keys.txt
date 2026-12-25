@@ -217,8 +217,6 @@ Library synced
 Recently played
 Search results in tabs
 Split results into Top Results, Artists, Albums and Songs tabs, like on iPhone
-Music Video
-Station
 On
 Close
 Change
@@ -238,3 +236,317 @@ Window blur
 Show your desktop softly blurred behind the window. Turn off for a solid background
 Full screen (video)
 Picture in Picture
+Apple did not accept that
+Deleted from your library
+Sign-In Required
+Enter the password for {email}.
+Open {host}
+Remember my password on this computer
+Your password goes only to Apple. It’s saved on this computer only if you tick the box.
+Device
+Change…
+Recovery Options
+Volume {}%
+Auto
+Low
+Medium
+High
+Maximum
+{} px
+No folder: tracks go straight into the download folder
+Drag parts to reorder them. Tap a part to bracket or remove it, a separator to change it, + to add
+space
+That file is not an Adam settings backup
+Sign out to change the device model
+Saved
+Settings restored
+No theme variables found in that file
+Applied {} theme variables
+That file is too large
+Artwork is square: width and height must match
+Enter a size from 100 to 10000
+Queued for download
+Downloading 1 song
+Downloading {} songs
+{} active
+Clear done
+No downloads yet
+Auto-retry in {}s
+Retry
+Queued
+Resolving…
+Downloading
+Tagging…
+Saving…
+Done
+Failed
+Cancelled
+Sign in to download
+This song cannot be downloaded
+This cannot be downloaded
+Nothing to download here
+The engine would not queue the download ({} failed)
+Check failed: {}
+Playlist metadata
+Save an .m3u8 playlist file with downloaded playlists
+Sign in to download in lossless
+Convert to FLAC
+Save lossless downloads as FLAC files
+Embed artwork
+Store the cover art inside each file
+Download animated artwork
+Also save animated cover art as a video beside the song
+Resolution
+Music videos
+Artwork size
+Size of the saved cover art, in pixels
+Embed lyrics
+Store lyrics inside each file
+Timed lyrics (SYLT)
+Embed word-by-word lyrics and save a matching .lrc file
+Retry on fail
+Try again automatically if a download fails
+Retry after
+Delay before a failed download is retried
+Download folder
+Choose a folder within your home folder
+Choose a folder inside your home folder
+Track# - Title
+Title only
+Artist - Title
+Artist/Year - Album
+Artist/Album
+Album only
+High Quality (AAC 256 kbps)
+Lossless (ALAC up to 24-bit / 48 kHz)
+Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)
+Title
+Album artist
+Track #
+Disc #
+Release date
+Codec
+Explicit tag
+Label
+Copyright
+Song ID
+Album folder
+Track filename
+Share full stats
+Everything in Minimal, plus a one-way OS-user id, your connection-speed range (such as 25-100 Mbps), your interface language and how Adam was installed.
+Share minimal stats
+App version and channel, system and desktop, CPU, memory, graphics vendor, screen, which settings are on, whether lossless is available, and a one-way device id.
+Help improve Adam?
+Share statistics once a day so we can count how many devices use Adam and what hardware to optimise for. They are tied to a one-way device id, not to your name or account. Nothing is sent until you choose.
+No thanks
+Hide the exact data
+Show the exact data
+Never sent: your Apple account, library, playlists, listening history, file names, IP address (it is not stored), or any raw machine id or user name.
+You can change this any time in Settings. Turning it off also asks the server to delete what it holds for this device.
+{} bands
+, preamp {} dB
+Unavailable
+Find your headphones (for example “HD 650”)
+Apply
+Export
+Current equalizer
+One correction for every sound: lossless, AAC and Atmos
+Show EQ button
+A quick on/off button next to the back and forward arrows, shown while an EQ is set up
+EqualizerAPO file
+The same text format EasyEffects, Equalizer APO and AutoEq itself use
+There is no equalizer to turn on yet: pick your headphones below
+Equalizer turned off
+Applying…
+Applied the correction for {}
+Imported
+No headphones found
+Control playback with the keyboard when the window is focused
+Start minimised
+Launch quietly in the system tray, without opening a window
+Fixed Shortcuts
+Zoom in / out / reset
+Close a menu or sheet
+Play / pause, next, previous
+Media keys
+Discord Rich Presence
+Show what you’re listening to on your Discord profile
+Lossless Audio
+Play songs in Apple Lossless (ALAC) whenever available
+Streaming
+Spatial Audio (Atmos)
+Equalizer (AutoEQ)
+Resume on launch
+Pick up your queue where you left off when Adam opens
+Loudness Normalisation
+Play every track at a similar volume (experimental)
+Duration
+Keep albums gapless
+Play consecutive tracks from an album without crossfading
+Crossfade autoplay & stations
+Load the next suggested track in time to crossfade into it
+Video Cache
+Cache MV segments
+Keep watched videos on disk so they replay instantly
+Capacity limit
+Glass blur
+Sidebar opacity
+Reduce animations
+Show still artwork and tone down motion
+Animated covers
+Hide Radio
+Don’t show Radio in the sidebar
+Remove custom CSS
+Remove
+Album art theming
+Tint album and playlist pages with colours from their artwork
+Mini player album art theming
+Tint the mini player to match the current album artwork
+Local library cache
+Keep a copy of your library on this computer so queues load instantly
+Sync library
+Sync now
+Show in Up Next panel
+Show recently played songs above what’s up next
+Apple Music links
+adam:// links always work
+Turn one on to open those links with Adam
+Includes the “Open in Music” button on music.apple.com
+Secure variant of music://
+Older Apple Music and iTunes Store links
+Secure variant of itms://
+iTunes links
+iTunes Store and library links
+iTunes library link
+Secure variant of itals://
+iTunes video link
+Secure variant of itvls://
+iTunes Radio station links
+Other
+Shared iTunes libraries on your network. Adam can only show a notice
+Podcast subscriptions. Adam can only show a notice
+Usage statistics
+What is sent
+Basic shares an anonymous device ID, the app version, your system, hardware and screen, which settings are on and whether lossless works. Standard also shares a per-user ID, your interface language, how Adam was installed and an approximate download speed.
+Clear videos
+Sign in to stream in lossless. Until then, songs play in AAC
+How many moving covers play at once. Fewer uses less processor
+Choose where your music plays
+Remove songs saved for quick replay
+Remove songs loaded in advance
+Remove saved music video data
+Download your songs and playlists again
+Erase your recently played list
+Start from the adam-custom.example.css template
+Return to Adam’s standard appearance
+Back up your settings to a file
+Restore settings from a backup file
+Return every setting to its original value
+Blend one song into the next. Adaptive tunes the fade to each track
+Length of the fade when crossfade is set to Manual
+Choose Light or Dark, or match your system
+How strongly artwork behind the sidebar is blurred
+How solid the sidebar background appears
+When the cache is full, the oldest videos are removed first
+To change this, sign out first
+The device Apple sees when you sign in
+Help improve Adam by sharing anonymous usage data
+Forget this device
+You’ll need a verification code next time you sign in. Click again to confirm.
+Apple will see this computer as a new device
+Forget Device
+Forget This Device…
+Your active authorisation with Apple’s servers
+Space used by saved music videos
+Videos you haven’t watched in this long are removed
+The most disk space cached songs can use
+Songs you haven’t played in this long are removed
+{} d
+Dark
+Light
+System
+Basic
+Standard
+Automatic (Smart)
+Automatic (Adaptive)
+Manual
+Target curve: default for the headphone type
+Engine
+running
+not running
+ready
+unknown
+initializing
+failed
+signed in
+signed out
+signing in
+challenging
+available
+unavailable
+Next track
+Previous track
+Seek forward 10s
+Seek back 10s
+Volume up
+Volume down
+Love / Favourite
+Shuffle
+Repeat
+Playing Next
+Show/Hide Window
+Maximise/Restore
+Play/Pause
+Mini Player
+Hide Mini Player
+Restart App
+Exit
+Added to favourites
+Removed from favourites
+Suggesting less like this
+Suggest Less undone
+Could not change the favourite
+That link is not one Adam can open
+That song has no album page
+Could not find that song
+Could not change link handling: {}
+Shared iTunes libraries cannot be opened here
+Podcast subscriptions cannot be opened here
+Not Playing
+Choose something to play
+Hide translations
+Show translations
+Hide pronunciation
+Show pronunciation
+Spatial Audio
+Spatial Audio · Binaural
+Spatial Audio · Lossless Binaural
+Artist name
+Album name
+Search Playlist
+Search Artist
+Charts
+Genres
+Browse
+Heavy Rotation
+Recently Played
+More By {}
+You Might Also Like
+Apple did not answer the station request
+Apple has nothing there
+Last.fm did not answer
+no token
+start the connection first
+not approved yet
+that is not a token
+ListenBrainz did not answer
+ListenBrainz does not know that token
+Apple has blocked sign-ins for now after several wrong attempts. Wait a while, or reset your password, then try again.
+Apple needs you to accept its terms before this account can sign in. Accept them at account.apple.com, then try again.
+This Apple Account has not been used with Apple Music yet. Open music.apple.com, sign in once to set it up, then try again.
+Apple did not accept that verification code. Sign in again to get a new one.
+Apple did not accept that email and password. Check them and try again.
+Apple did not answer in time. Check your connection and try again.
+Apple did not accept the sign-in. Check your password and verification code, then try again.
+Sign-in is paused for {} more minutes to protect your Apple Account from being locked. Reset your password at iforgot.apple.com if you are unsure of it.
+Finish signing out first, then sign in again.

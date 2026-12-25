@@ -696,7 +696,7 @@ pub fn download_motion(ffmpeg: &str, url: &str, folder: &Path) -> Result<PathBuf
         return Ok(out);
     }
     let tmp = folder.join(".AnimatedArtwork.part.mp4");
-    let status = std::process::Command::new(ffmpeg)
+    let status = bad_apple_appdir::command(ffmpeg)
         .args(["-y", "-loglevel", "error", "-protocol_whitelist", "https,tls,tcp,crypto,file", "-i", url])
         .args(["-c", "copy", "-movflags", "+faststart"])
         .arg(&tmp)

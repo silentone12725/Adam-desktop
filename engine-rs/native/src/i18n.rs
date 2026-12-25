@@ -82,6 +82,16 @@ pub fn tr(en: &str) -> String {
     }
 }
 
+/// [`tr`] for a message from the engine, which may carry a number: the sign-in pause says how many minutes are left.
+pub fn tr_message(en: &str) -> String {
+    const PAUSE: &str = "Sign-in is paused for {} more minutes to protect your Apple Account from being locked. Reset your password at iforgot.apple.com if you are unsure of it.";
+    let (before, after) = PAUSE.split_once("{}").unwrap_or((PAUSE, ""));
+    match en.strip_prefix(before).and_then(|r| r.strip_suffix(after)) {
+        Some(n) => tr(PAUSE).replacen("{}", n, 1),
+        None => tr(en),
+    }
+}
+
 /// Whether the system language is written right to left.
 #[allow(dead_code)]
 pub fn is_rtl() -> bool {
@@ -127,25 +137,82 @@ mod tests {
     fn every_string_in_the_source_has_a_key() {
         let known: std::collections::HashSet<_> = keys().into_iter().collect();
         let mut missing = Vec::new();
-        for src in [
-            include_str!("view.rs"),
-            include_str!("view/audio_settings.rs"),
-            include_str!("view/figma.rs"),
-            include_str!("view/gapless.rs"),
-            include_str!("view/settings.rs"),
-            include_str!("view/signin.rs"),
-        ] {
-            for piece in src.split("i18n::tr(\"").skip(1) {
-                let Some(end) = piece.find("\")") else { continue };
-                let lit = piece[..end]
-                    .replace("\\u{2019}", "\u{2019}")
-                    .replace("\\u{2026}", "\u{2026}");
-                if !known.contains(lit.as_str()) {
-                    missing.push(lit);
+        let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
                 }
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                if !name.ends_with(".rs") || name.ends_with("tests.rs") || name == "i18n.rs" {
+                    continue;
+                }
+                let src = std::fs::read_to_string(&path).unwrap();
+                // inline test modules sit at the end of their file
+                let src = src.split("#[cfg(test)]\nmod tests {").next().unwrap();
+                missing.extend(translated(src).into_iter().filter(|l| !known.contains(l.as_str())));
             }
         }
         assert!(missing.is_empty(), "no key for {missing:?}");
+    }
+
+    /// The string literals `src` hands to `tr` or `tr_message`, unescaped.
+    fn translated(src: &str) -> Vec<String> {
+        let mut found = Vec::new();
+        for call in ["tr(", "tr_message("] {
+            for (at, _) in src.match_indices(call) {
+                if src[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                let Some(lit) = src[at + call.len()..].trim_start().strip_prefix('"') else {
+                    continue;
+                };
+                let mut out = String::new();
+                let mut chars = lit.chars();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '"' => break,
+                        '\\' => match chars.next() {
+                            Some('u') => {
+                                let hex: String = chars.by_ref().skip(1).take_while(|&c| c != '}').collect();
+                                out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+                            }
+                            // a line continuation also eats the next line's indent
+                            Some('\n') => {
+                                let rest = chars.as_str().trim_start();
+                                chars = rest.chars();
+                            }
+                            other => out.extend(other),
+                        },
+                        c => out.push(c),
+                    }
+                }
+                found.push(out);
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn keys_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for k in keys() {
+            assert!(seen.insert(k), "{k} is listed twice; the second copy wins");
+        }
+    }
+
+    #[test]
+    fn sentences_are_not_left_in_english() {
+        for tag in LANGS {
+            let t = parse(file(tag).unwrap());
+            for (i, k) in keys().iter().enumerate() {
+                if k.split_whitespace().count() >= 4 {
+                    assert_ne!(t[&i], *k, "{tag}: key {i}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -183,6 +183,8 @@ pub(crate) struct Inner {
     enc_path: PathBuf,
     /// The encryption key, loaded once.
     key: Mutex<Option<Vec<u8>>>,
+    /// The songs split into words for searching, with the database's change count they were read at.
+    pub(crate) search: Mutex<Option<(i64, Arc<Vec<queries::SearchRow>>)>>,
 }
 
 /// `Store`: the library cache over in-memory SQLite with encrypted persistence. Cheap to clone.
@@ -230,6 +232,7 @@ impl Store {
             });
         let store = Store {
             inner: Arc::new(Inner {
+                search: Default::default(),
                 db,
                 save_mu: Mutex::new(()),
                 bg: (Mutex::new(0), Condvar::new()),
@@ -246,6 +249,7 @@ impl Store {
     pub fn without_database() -> Store {
         Store {
             inner: Arc::new(Inner {
+                search: Default::default(),
                 db: None,
                 save_mu: Mutex::new(()),
                 bg: (Mutex::new(0), Condvar::new()),

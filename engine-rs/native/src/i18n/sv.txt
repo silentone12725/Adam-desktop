@@ -65,7 +65,7 @@
 64|Lossless-uppspelning
 65|Kräver ett inloggat Apple-konto
 66|Dolby Atmos spatialt ljud
-67|Binaural rendering för hörlurar
+67|Lyssna på Dolby Atmos-spår i 3D-ljud i dina hörlurar
 68|Equalizer
 69|Hörlurskorrigering (AutoEQ)
 70|Gäller bara den binaurala vägen
@@ -209,32 +209,344 @@
 208|Ljudutgången kunde inte spela upp detta
 209|Kan inte nå Apple Music. Kontrollera anslutningen
 210|Det gick inte att spela upp. Försök igen
-211|Library cache
-212|Songs, albums and playlists kept on this computer
-213|Syncing…
-214|Couldn't sync the library. Try again
-215|Library synced
-216|Recently played
-217|Search results in tabs
-218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
-219|Music Video
-220|Station
-221|On
-222|Close
-223|Change
-224|Search headphones…
-225|No matches
-226|No correction
-227|Searching…
-228|{} s
-229|Could not load that headphone
-230|Corrects the sound for your headphones
-231|Start Station
-232|There is no station for that
-233|Använd videocache
-234|aktiv
-235|Det gick inte att logga ut. Adam startas om för att slutföra…
-236|Oskärpa i fönstret
-237|Visar skrivbordet mjukt suddigt bakom fönstret. Stäng av för en heltäckande bakgrund
-238|Helskärm (video)
-239|Bild-i-bild
+211|Bibliotekscache
+212|Låtar, album och spellistor som sparats på den här datorn
+213|Synkroniserar…
+214|Det gick inte att synkronisera biblioteket. Försök igen
+215|Biblioteket synkroniserat
+216|Nyligen spelat
+217|Sökresultat i flikar
+218|Delar upp resultaten i flikarna Bästa träffar, Artister, Album och Låtar, som på iPhone
+219|På
+220|Stäng
+221|Ändra
+222|Sök hörlurar…
+223|Inga träffar
+224|Ingen korrigering
+225|Söker…
+226|{} s
+227|Det gick inte att läsa in de hörlurarna
+228|Korrigerar ljudet för dina hörlurar
+229|Starta station
+230|Det finns ingen station för det
+231|Använd videocache
+232|aktiv
+233|Det gick inte att logga ut. Adam startas om för att slutföra…
+234|Oskärpa i fönstret
+235|Visar skrivbordet mjukt suddigt bakom fönstret. Stäng av för en enfärgad bakgrund
+236|Helskärm (video)
+237|Bild i bild
+238|Apple godtog inte det
+239|Raderad från ditt bibliotek
+240|Inloggning krävs
+241|Ange lösenordet för {email}.
+242|Öppna {host}
+243|Kom ihåg mitt lösenord på den här datorn
+244|Ditt lösenord skickas bara till Apple. Det sparas på den här datorn endast om du kryssar i rutan.
+245|Enhet
+246|Ändra…
+247|Återställningsalternativ
+248|Volym {} %
+249|Auto
+250|Låg
+251|Medel
+252|Hög
+253|Max
+254|{} px
+255|Ingen mapp: spåren hamnar direkt i hämtningsmappen
+256|Dra delarna för att ändra ordning. Tryck på en del för att sätta parentes eller ta bort den, på en avgränsare för att byta den, + för att lägga till
+257|blanksteg
+258|Filen är ingen säkerhetskopia av Adams inställningar
+259|Logga ut för att byta enhetsmodell
+260|Sparat
+261|Inställningarna återställda
+262|Inga temavariabler hittades i filen
+263|{} temavariabler tillämpade
+264|Filen är för stor
+265|Omslag är kvadratiska: bredd och höjd måste vara lika
+266|Ange en storlek från 100 till 10000
+267|Köad för hämtning
+268|Hämtar 1 låt
+269|Hämtar {} låtar
+270|{} pågår
+271|Rensa klara
+272|Inga hämtningar ännu
+273|Nytt försök automatiskt om {} s
+274|Försök igen
+275|I kö
+276|Slår upp…
+277|Hämtar
+278|Taggar…
+279|Sparar…
+280|Klar
+281|Misslyckades
+282|Avbruten
+283|Logga in för att hämta
+284|Den här låten kan inte hämtas
+285|Det här kan inte hämtas
+286|Här finns inget att hämta
+287|Motorn kunde inte köa hämtningen ({} misslyckades)
+288|Kontrollen misslyckades: {}
+289|Metadata för spellistor
+290|Sparar en .m3u8-fil med hämtade spellistor
+291|Logga in för att hämta förlustfritt
+292|Konvertera till FLAC
+293|Sparar förlustfria hämtningar som FLAC-filer
+294|Bädda in omslag
+295|Sparar omslaget i varje fil
+296|Hämta animerat omslag
+297|Sparar även det animerade omslaget som video bredvid låten
+298|Upplösning
+299|Musikvideor
+300|Omslagets storlek
+301|Storlek på det sparade omslaget, i pixlar
+302|Bädda in låttexter
+303|Sparar låttexter i varje fil
+304|Synkade låttexter (SYLT)
+305|Bäddar in låttexter ord för ord och sparar en .lrc-fil
+306|Försök igen vid fel
+307|Försöker automatiskt igen om en hämtning misslyckas
+308|Försök igen efter
+309|Väntetid innan en misslyckad hämtning görs om
+310|Hämtningsmapp
+311|Välj en mapp i din hemmapp
+312|Välj en mapp inuti din hemmapp
+313|Spårnr - Titel
+314|Endast titel
+315|Artist - Titel
+316|Artist/År - Album
+317|Artist/Album
+318|Endast album
+319|Hög kvalitet (AAC 256 kbit/s)
+320|Förlustfritt (ALAC upp till 24 bitar / 48 kHz)
+321|Högupplöst förlustfritt (ALAC upp till 24 bitar / 192 kHz)
+322|Titel
+323|Albumartist
+324|Spårnr
+325|Skivnr
+326|Utgivningsdatum
+327|Codec
+328|Stötande innehåll-märkning
+329|Skivbolag
+330|Upphovsrätt
+331|Låt-ID
+332|Albummapp
+333|Spårets filnamn
+334|Dela fullständig statistik
+335|Allt i Minimal, plus ett oåterkalleligt id för systemanvändaren, ditt hastighetsintervall (t.ex. 25–100 Mbps), gränssnittets språk och hur Adam installerades.
+336|Dela minimal statistik
+337|Appversion och kanal, system och skrivbord, processor, minne, grafiktillverkare, skärm, påslagna inställningar, om förlustfritt finns och ett oåterkalleligt enhets-id.
+338|Hjälpa till att förbättra Adam?
+339|Dela statistik en gång om dagen så att vi kan räkna hur många enheter som använder Adam och vilken maskinvara vi bör optimera för. Den knyts till ett oåterkalleligt enhets-id, inte till ditt namn eller konto. Inget skickas förrän du har valt.
+340|Nej tack
+341|Dölj exakta data
+342|Visa exakta data
+343|Skickas aldrig: ditt Apple-konto, bibliotek, spellistor, lyssningshistorik, filnamn, IP-adress (sparas inte) eller något rått maskin-id eller användarnamn.
+344|Du kan ändra detta när som helst i Inställningar. Om du stänger av det ombeds servern även radera det den har om enheten.
+345|{} band
+346|, förförstärkning {} dB
+347|Inte tillgänglig
+348|Hitta dina hörlurar (till exempel ”HD 650”)
+349|Använd
+350|Exportera
+351|Aktuell equalizer
+352|En korrigering för allt ljud: förlustfritt, AAC och Atmos
+353|Visa EQ-knappen
+354|En snabb av/på-knapp bredvid pilarna bakåt och framåt, syns när en EQ är inställd
+355|EqualizerAPO-fil
+356|Samma textformat som EasyEffects, Equalizer APO och AutoEq använder
+357|Det finns ingen equalizer att slå på än: välj dina hörlurar nedan
+358|Equalizern avstängd
+359|Tillämpar…
+360|Korrigeringen för {} tillämpad
+361|Importerat
+362|Inga hörlurar hittades
+363|Styr uppspelningen med tangentbordet när fönstret är aktivt
+364|Starta minimerad
+365|Startar tyst i systemfältet utan att öppna ett fönster
+366|Fasta kortkommandon
+367|Zooma in / ut / återställ
+368|Stäng en meny eller ett blad
+369|Spela / pausa, nästa, föregående
+370|Medietangenter
+371|Discord Rich Presence
+372|Visa vad du lyssnar på i din Discord-profil
+373|Förlustfritt ljud
+374|Spelar låtar i Apple Lossless (ALAC) när det går
+375|Strömning
+376|Rumsligt ljud (Atmos)
+377|Equalizer (AutoEQ)
+378|Fortsätt vid start
+379|Fortsätter din kö där du slutade när Adam öppnas
+380|Jämn ljudvolym
+381|Spelar alla spår med liknande volym (experimentellt)
+382|Längd
+383|Album utan pauser
+384|Spelar spår i följd från ett album utan övertoning
+385|Övertoning för autospel och stationer
+386|Läser in nästa föreslagna spår i tid för övertoning
+387|Videocache
+388|Spara videosegment
+389|Behåller sedda videor på disken så att de spelas direkt igen
+390|Maximal storlek
+391|Glasoskärpa
+392|Sidofältets täckning
+393|Minska animeringar
+394|Visar stillbilder av omslag och dämpar rörelser
+395|Animerade omslag
+396|Dölj Radio
+397|Visa inte Radio i sidofältet
+398|Ta bort egen CSS
+399|Ta bort
+400|Tema från omslaget
+401|Tonar album- och spellistsidor i omslagets färger
+402|Minispelarens tema från omslaget
+403|Tonar minispelaren efter det aktuella albumomslaget
+404|Lokal bibliotekscache
+405|Behåller en kopia av biblioteket på datorn så att köer läses in direkt
+406|Synkronisera bibliotek
+407|Synkronisera nu
+408|Visa i panelen Spelas härnäst
+409|Visar nyligen spelade låtar ovanför nästa
+410|Apple Music-länkar
+411|adam://-länkar fungerar alltid
+412|Slå på en för att öppna de länkarna med Adam
+413|Inkluderar knappen ”Öppna i Musik” på music.apple.com
+414|Säker variant av music://
+415|Äldre länkar till Apple Music och iTunes Store
+416|Säker variant av itms://
+417|iTunes-länkar
+418|Länkar till iTunes Store och bibliotek
+419|Länk till iTunes-bibliotek
+420|Säker variant av itals://
+421|iTunes-videolänk
+422|Säker variant av itvls://
+423|Länkar till iTunes Radio-stationer
+424|Övrigt
+425|Delade iTunes-bibliotek på nätverket. Adam kan bara visa ett meddelande
+426|Podcastprenumerationer. Adam kan bara visa ett meddelande
+427|Användningsstatistik
+428|Vad som skickas
+429|Grundläggande delar ett anonymt enhets-id, appversionen, system, maskinvara och skärm, påslagna inställningar och om förlustfritt fungerar. Standard delar även ett id per användare, gränssnittets språk, hur Adam installerades och en ungefärlig hämtningshastighet.
+430|Rensa videor
+431|Logga in för att strömma förlustfritt. Tills dess spelas låtar i AAC
+432|Hur många rörliga omslag som spelas samtidigt. Färre belastar processorn mindre
+433|Välj var musiken spelas
+434|Tar bort låtar som sparats för snabb återspelning
+435|Tar bort låtar som lästs in i förväg
+436|Tar bort sparade data för musikvideor
+437|Hämtar dina låtar och spellistor igen
+438|Raderar listan över nyligen spelat
+439|Utgå från mallen adam-custom.example.css
+440|Återgå till Adams standardutseende
+441|Säkerhetskopiera inställningarna till en fil
+442|Återställ inställningar från en säkerhetskopia
+443|Återställer varje inställning till ursprungsvärdet
+444|Tonar en låt in i nästa. Adaptiv anpassar övertoningen efter varje spår
+445|Övertoningens längd i manuellt läge
+446|Välj ljust eller mörkt, eller följ systemet
+447|Hur suddigt omslaget bakom sidofältet är
+448|Hur tät sidofältets bakgrund ser ut
+449|När cachen är full tas de äldsta videorna bort först
+450|Logga ut först för att ändra
+451|Enheten som Apple ser när du loggar in
+452|Hjälp till att förbättra Adam genom att dela anonyma användningsdata
+453|Glöm den här enheten
+454|Du behöver en verifieringskod nästa gång du loggar in. Klicka igen för att bekräfta.
+455|Apple ser datorn som en ny enhet
+456|Glöm enheten
+457|Glöm den här enheten…
+458|Din aktiva behörighet hos Apples servrar
+459|Utrymme som sparade musikvideor använder
+460|Videor som inte setts på så länge tas bort
+461|Mest diskutrymme som cachade låtar får använda
+462|Låtar som inte spelats på så länge tas bort
+463|{} d
+464|Mörkt
+465|Ljust
+466|System
+467|Grundläggande
+468|Standard
+469|Automatiskt (smart)
+470|Automatiskt (adaptivt)
+471|Manuellt
+472|Målkurva: standard för hörlurstypen
+473|Motor
+474|körs
+475|körs inte
+476|klar
+477|okänt
+478|startar
+479|misslyckades
+480|inloggad
+481|utloggad
+482|loggar in
+483|väntar på verifiering
+484|tillgänglig
+485|inte tillgänglig
+486|Nästa spår
+487|Föregående spår
+488|Framåt 10 s
+489|Bakåt 10 s
+490|Höj volymen
+491|Sänk volymen
+492|Älska / Favorit
+493|Blanda
+494|Upprepa
+495|Spelas härnäst
+496|Visa/dölj fönstret
+497|Maximera/återställ
+498|Spela/pausa
+499|Minispelare
+500|Dölj minispelaren
+501|Starta om appen
+502|Avsluta
+503|Tillagd bland favoriter
+504|Borttagen från favoriter
+505|Färre sådana förslag
+506|”Föreslå mindre” ångrat
+507|Det gick inte att ändra favoriten
+508|Adam kan inte öppna den länken
+509|Låten har ingen albumsida
+510|Det gick inte att hitta låten
+511|Det gick inte att ändra länkhanteringen: {}
+512|Delade iTunes-bibliotek kan inte öppnas här
+513|Podcastprenumerationer kan inte öppnas här
+514|Inget spelas
+515|Välj något att lyssna på
+516|Dölj översättningar
+517|Visa översättningar
+518|Dölj uttal
+519|Visa uttal
+520|Rumsligt ljud
+521|Rumsligt ljud · Binauralt
+522|Rumsligt ljud · Förlustfritt binauralt
+523|Artistens namn
+524|Albumets namn
+525|Sök i spellistan
+526|Sök hos artisten
+527|Topplistor
+528|Genrer
+529|Bläddra
+530|Spelas ofta
+531|Nyligen spelat
+532|Mer av {}
+533|Du kanske också gillar
+534|Apple svarade inte på stationsförfrågan
+535|Apple har inget där
+536|Last.fm svarade inte
+537|ingen token
+538|starta anslutningen först
+539|inte godkänd än
+540|det där är ingen token
+541|ListenBrainz svarade inte
+542|ListenBrainz känner inte igen den token
+543|Apple har tills vidare spärrat inloggningen efter flera felaktiga försök. Vänta en stund eller återställ lösenordet och försök igen.
+544|Apple kräver att du godkänner villkoren innan kontot kan logga in. Godkänn dem på account.apple.com och försök igen.
+545|Det här Apple-kontot har inte använts med Apple Music än. Öppna music.apple.com, logga in en gång för att ställa in det och försök igen.
+546|Apple godtog inte verifieringskoden. Logga in igen för att få en ny.
+547|Apple godtog inte e-postadressen och lösenordet. Kontrollera dem och försök igen.
+548|Apple svarade inte i tid. Kontrollera anslutningen och försök igen.
+549|Apple godtog inte inloggningen. Kontrollera lösenordet och verifieringskoden och försök igen.
+550|Inloggningen är pausad i {} minuter till så att ditt Apple-konto inte spärras. Återställ lösenordet på iforgot.apple.com om du är osäker på det.
+551|Slutför utloggningen först och logga sedan in igen.

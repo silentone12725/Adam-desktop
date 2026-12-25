@@ -73,7 +73,7 @@ impl Saved {
             let _ = std::fs::create_dir_all(d);
         }
         // Through a temp file, so a crash mid-write cannot leave half a file.
-        let tmp = path.with_extension("tmp");
+        let tmp = path.with_extension(format!("{:?}.tmp", std::thread::current().id()));
         if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_err() {
             let _ = std::fs::remove_file(&tmp);
         }

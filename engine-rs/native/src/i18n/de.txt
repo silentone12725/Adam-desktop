@@ -65,7 +65,7 @@
 64|Lossless-Wiedergabe
 65|Erfordert einen angemeldeten Apple-Account
 66|Dolby Atmos Raumklang
-67|Binaurale Wiedergabe für Kopfhörer
+67|Dolby-Atmos-Titel in 3D-Klang über deine Kopfhörer hören
 68|Equalizer
 69|Kopfhörerkorrektur (AutoEQ)
 70|Gilt nur für den binauralen Pfad
@@ -209,32 +209,344 @@
 208|Der Audioausgang konnte dies nicht wiedergeben
 209|Apple Music ist nicht erreichbar. Prüfe deine Verbindung
 210|Wiedergabe nicht möglich. Versuche es erneut
-211|Library cache
-212|Songs, albums and playlists kept on this computer
-213|Syncing…
-214|Couldn't sync the library. Try again
-215|Library synced
-216|Recently played
-217|Search results in tabs
-218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
-219|Music Video
-220|Station
-221|On
-222|Close
-223|Change
-224|Search headphones…
-225|No matches
-226|No correction
-227|Searching…
-228|{} s
-229|Could not load that headphone
-230|Corrects the sound for your headphones
-231|Start Station
-232|There is no station for that
-233|Belegter Video-Cache
-234|aktiv
-235|Abmelden fehlgeschlagen. Adam wird neu gestartet, um es abzuschließen …
-236|Fensterunschärfe
-237|Zeigt den Schreibtisch weichgezeichnet hinter dem Fenster. Deaktivieren für einen deckenden Hintergrund
-238|Vollbild (Video)
-239|Bild-in-Bild
+211|Mediathek-Cache
+212|Auf diesem Computer gespeicherte Titel, Alben und Playlists
+213|Synchronisieren…
+214|Mediathek konnte nicht synchronisiert werden. Versuch es erneut
+215|Mediathek synchronisiert
+216|Zuletzt gehört
+217|Suchergebnisse in Tabs
+218|Teilt Ergebnisse wie auf dem iPhone in die Tabs Top-Ergebnisse, Künstler, Alben und Titel auf
+219|Ein
+220|Schließen
+221|Ändern
+222|Kopfhörer suchen…
+223|Keine Treffer
+224|Keine Korrektur
+225|Suchen…
+226|{} s
+227|Dieser Kopfhörer konnte nicht geladen werden
+228|Korrigiert den Klang für deine Kopfhörer
+229|Sender starten
+230|Dafür gibt es keinen Sender
+231|Belegter Video-Cache
+232|aktiv
+233|Abmelden fehlgeschlagen. Adam wird neu gestartet, um es abzuschließen…
+234|Fensterunschärfe
+235|Zeigt den Schreibtisch weich verschwommen hinter dem Fenster. Für einen festen Hintergrund ausschalten
+236|Vollbild (Video)
+237|Bild-in-Bild
+238|Apple hat das nicht akzeptiert
+239|Aus deiner Mediathek gelöscht
+240|Anmeldung erforderlich
+241|Gib das Passwort für {email} ein.
+242|{host} öffnen
+243|Passwort auf diesem Computer merken
+244|Dein Passwort geht nur an Apple. Es wird nur dann auf diesem Computer gespeichert, wenn du das Kästchen ankreuzt.
+245|Gerät
+246|Ändern…
+247|Wiederherstellungsoptionen
+248|Lautstärke {} %
+249|Auto
+250|Niedrig
+251|Mittel
+252|Hoch
+253|Maximal
+254|{} px
+255|Kein Ordner: Titel landen direkt im Download-Ordner
+256|Ziehe Teile, um sie neu anzuordnen. Tippe auf einen Teil, um ihn einzuklammern oder zu entfernen, auf ein Trennzeichen, um es zu ändern, + zum Hinzufügen
+257|Leerzeichen
+258|Diese Datei ist keine Sicherung der Adam-Einstellungen
+259|Melde dich ab, um das Gerätemodell zu ändern
+260|Gespeichert
+261|Einstellungen wiederhergestellt
+262|In dieser Datei wurden keine Theme-Variablen gefunden
+263|{} Theme-Variablen angewendet
+264|Diese Datei ist zu groß
+265|Cover sind quadratisch: Breite und Höhe müssen übereinstimmen
+266|Gib eine Größe von 100 bis 10000 ein
+267|Zum Download vorgemerkt
+268|1 Titel wird geladen
+269|{} Titel werden geladen
+270|{} aktiv
+271|Fertige entfernen
+272|Noch keine Downloads
+273|Automatischer neuer Versuch in {} s
+274|Erneut versuchen
+275|Wartet
+276|Wird ermittelt…
+277|Wird geladen
+278|Tags werden geschrieben…
+279|Wird gespeichert…
+280|Fertig
+281|Fehlgeschlagen
+282|Abgebrochen
+283|Zum Laden anmelden
+284|Dieser Titel kann nicht geladen werden
+285|Das kann nicht geladen werden
+286|Hier gibt es nichts zu laden
+287|Die Engine konnte den Download nicht einreihen ({} fehlgeschlagen)
+288|Prüfung fehlgeschlagen: {}
+289|Playlist-Metadaten
+290|Speichert zu geladenen Playlists eine .m3u8-Datei
+291|Zum verlustfreien Laden anmelden
+292|In FLAC umwandeln
+293|Speichert verlustfreie Downloads als FLAC-Dateien
+294|Cover einbetten
+295|Speichert das Cover in jeder Datei
+296|Animiertes Cover laden
+297|Speichert das animierte Cover zusätzlich als Video neben dem Titel
+298|Auflösung
+299|Musikvideos
+300|Cover-Größe
+301|Größe des gespeicherten Covers in Pixeln
+302|Songtexte einbetten
+303|Speichert Songtexte in jeder Datei
+304|Synchronisierte Songtexte (SYLT)
+305|Bettet Songtexte Wort für Wort ein und speichert eine .lrc-Datei
+306|Bei Fehler erneut versuchen
+307|Versucht fehlgeschlagene Downloads automatisch erneut
+308|Erneut versuchen nach
+309|Wartezeit, bevor ein fehlgeschlagener Download wiederholt wird
+310|Download-Ordner
+311|Wähle einen Ordner in deinem persönlichen Ordner
+312|Wähle einen Ordner innerhalb deines persönlichen Ordners
+313|Titelnr. - Titel
+314|Nur Titel
+315|Künstler - Titel
+316|Künstler/Jahr - Album
+317|Künstler/Album
+318|Nur Album
+319|Hohe Qualität (AAC 256 kbps)
+320|Verlustfrei (ALAC bis 24 Bit / 48 kHz)
+321|Hi-Res verlustfrei (ALAC bis 24 Bit / 192 kHz)
+322|Titel
+323|Albumkünstler
+324|Titelnr.
+325|CD-Nr.
+326|Veröffentlichungsdatum
+327|Codec
+328|Explicit-Kennzeichnung
+329|Label
+330|Copyright
+331|Titel-ID
+332|Albumordner
+333|Dateiname des Titels
+334|Alle Statistiken teilen
+335|Alles aus Minimal, dazu eine nicht rückrechenbare Kennung des Systemnutzers, dein Geschwindigkeitsbereich (z. B. 25-100 Mbps), die Oberflächensprache und wie Adam installiert wurde.
+336|Minimale Statistiken teilen
+337|App-Version und Kanal, System und Desktop, CPU, Arbeitsspeicher, Grafikhersteller, Bildschirm, aktivierte Einstellungen, ob verlustfreies Audio verfügbar ist und eine nicht rückrechenbare Gerätekennung.
+338|Helfen, Adam zu verbessern?
+339|Teile einmal täglich Statistiken, damit wir zählen können, wie viele Geräte Adam nutzen und für welche Hardware wir optimieren sollen. Sie sind an eine nicht rückrechenbare Gerätekennung gebunden, nicht an deinen Namen oder Account. Nichts wird gesendet, bevor du gewählt hast.
+340|Nein danke
+341|Genaue Daten ausblenden
+342|Genaue Daten anzeigen
+343|Nie gesendet: dein Apple Account, Mediathek, Playlists, Hörverlauf, Dateinamen, IP-Adresse (wird nicht gespeichert) oder eine unverschlüsselte Gerätekennung oder ein Benutzername.
+344|Du kannst das jederzeit in den Einstellungen ändern. Beim Ausschalten wird der Server auch gebeten, die Daten zu diesem Gerät zu löschen.
+345|{} Bänder
+346|, Vorverstärkung {} dB
+347|Nicht verfügbar
+348|Finde deine Kopfhörer (zum Beispiel „HD 650“)
+349|Anwenden
+350|Exportieren
+351|Aktueller Equalizer
+352|Eine Korrektur für jeden Klang: verlustfrei, AAC und Atmos
+353|EQ-Taste anzeigen
+354|Eine Taste zum schnellen Ein- und Ausschalten neben den Zurück- und Vorwärtspfeilen, sichtbar, wenn ein EQ eingerichtet ist
+355|EqualizerAPO-Datei
+356|Dasselbe Textformat, das EasyEffects, Equalizer APO und AutoEq verwenden
+357|Noch kein Equalizer zum Einschalten: Wähle unten deine Kopfhörer
+358|Equalizer ausgeschaltet
+359|Wird angewendet…
+360|Korrektur für {} angewendet
+361|Importiert
+362|Keine Kopfhörer gefunden
+363|Steuere die Wiedergabe per Tastatur, wenn das Fenster aktiv ist
+364|Minimiert starten
+365|Startet unauffällig im Infobereich, ohne ein Fenster zu öffnen
+366|Feste Kurzbefehle
+367|Vergrößern / verkleinern / zurücksetzen
+368|Menü oder Dialog schließen
+369|Wiedergabe / Pause, vor, zurück
+370|Medientasten
+371|Discord Rich Presence
+372|Zeigt in deinem Discord-Profil, was du hörst
+373|Verlustfreies Audio
+374|Spielt Titel in Apple Lossless (ALAC), wann immer verfügbar
+375|Streaming
+376|3D-Audio (Atmos)
+377|Equalizer (AutoEQ)
+378|Beim Start fortsetzen
+379|Setzt beim Öffnen von Adam die Warteschlange dort fort, wo du aufgehört hast
+380|Lautstärke angleichen
+381|Spielt alle Titel ähnlich laut (experimentell)
+382|Dauer
+383|Alben lückenlos
+384|Spielt aufeinanderfolgende Albumtitel ohne Überblendung
+385|Überblenden bei Autoplay und Sendern
+386|Lädt den nächsten vorgeschlagenen Titel rechtzeitig zum Überblenden
+387|Video-Cache
+388|Videosegmente zwischenspeichern
+389|Behält angesehene Videos auf der Festplatte, damit sie sofort erneut starten
+390|Maximale Größe
+391|Glasunschärfe
+392|Deckkraft der Seitenleiste
+393|Animationen reduzieren
+394|Zeigt stehende Cover und dämpft Bewegungen
+395|Animierte Cover
+396|Radio ausblenden
+397|Radio nicht in der Seitenleiste anzeigen
+398|Eigenes CSS entfernen
+399|Entfernen
+400|Farbthema nach Cover
+401|Tönt Album- und Playlist-Seiten in den Farben ihres Covers
+402|Farbthema des Miniplayers nach Cover
+403|Tönt den Miniplayer passend zum aktuellen Albumcover
+404|Lokaler Mediathek-Cache
+405|Behält eine Kopie deiner Mediathek auf diesem Computer, damit Warteschlangen sofort laden
+406|Mediathek synchronisieren
+407|Jetzt synchronisieren
+408|Im Bereich „Als Nächstes“ anzeigen
+409|Zeigt zuletzt gespielte Titel über den nächsten an
+410|Apple-Music-Links
+411|adam://-Links funktionieren immer
+412|Schalte einen ein, um diese Links mit Adam zu öffnen
+413|Schließt die Taste „In Musik öffnen“ auf music.apple.com ein
+414|Sichere Variante von music://
+415|Ältere Links zu Apple Music und iTunes Store
+416|Sichere Variante von itms://
+417|iTunes-Links
+418|Links zu iTunes Store und Mediathek
+419|Link zur iTunes-Mediathek
+420|Sichere Variante von itals://
+421|iTunes-Videolink
+422|Sichere Variante von itvls://
+423|Links zu iTunes-Radio-Sendern
+424|Sonstige
+425|Freigegebene iTunes-Mediatheken in deinem Netzwerk. Adam kann nur einen Hinweis anzeigen
+426|Podcast-Abos. Adam kann nur einen Hinweis anzeigen
+427|Nutzungsstatistiken
+428|Was gesendet wird
+429|Basis teilt eine anonyme Gerätekennung, die App-Version, dein System, Hardware und Bildschirm, aktivierte Einstellungen und ob verlustfreies Audio funktioniert. Standard teilt zusätzlich eine Nutzerkennung, die Oberflächensprache, wie Adam installiert wurde und eine ungefähre Downloadgeschwindigkeit.
+430|Videos löschen
+431|Melde dich an, um verlustfrei zu streamen. Bis dahin laufen Titel in AAC
+432|Wie viele bewegte Cover gleichzeitig laufen. Weniger belastet den Prozessor weniger
+433|Wähle, wo deine Musik abgespielt wird
+434|Entfernt Titel, die zum schnellen Wiederholen gespeichert sind
+435|Entfernt im Voraus geladene Titel
+436|Entfernt gespeicherte Musikvideodaten
+437|Lädt deine Titel und Playlists erneut
+438|Löscht die Liste der zuletzt gehörten Titel
+439|Beginne mit der Vorlage adam-custom.example.css
+440|Zurück zum Standardaussehen von Adam
+441|Sichert deine Einstellungen in eine Datei
+442|Stellt Einstellungen aus einer Sicherung wieder her
+443|Setzt jede Einstellung auf den ursprünglichen Wert zurück
+444|Blendet einen Titel in den nächsten. Adaptiv passt die Blende an jeden Titel an
+445|Länge der Blende, wenn auf Manuell gestellt
+446|Wähle Hell oder Dunkel oder folge dem System
+447|Wie stark das Cover hinter der Seitenleiste verschwimmt
+448|Wie deckend der Hintergrund der Seitenleiste wirkt
+449|Ist der Cache voll, werden die ältesten Videos zuerst entfernt
+450|Zum Ändern erst abmelden
+451|Das Gerät, das Apple bei der Anmeldung sieht
+452|Hilf, Adam mit anonymen Nutzungsdaten zu verbessern
+453|Dieses Gerät vergessen
+454|Bei der nächsten Anmeldung brauchst du einen Bestätigungscode. Zum Bestätigen erneut klicken.
+455|Apple sieht diesen Computer dann als neues Gerät
+456|Gerät vergessen
+457|Dieses Gerät vergessen…
+458|Deine aktive Autorisierung bei Apples Servern
+459|Von gespeicherten Musikvideos belegter Platz
+460|So lange nicht angesehene Videos werden entfernt
+461|Der maximale Speicherplatz für zwischengespeicherte Titel
+462|So lange nicht gehörte Titel werden entfernt
+463|{} T.
+464|Dunkel
+465|Hell
+466|System
+467|Basis
+468|Standard
+469|Automatisch (intelligent)
+470|Automatisch (adaptiv)
+471|Manuell
+472|Zielkurve: Standard für den Kopfhörertyp
+473|Engine
+474|läuft
+475|läuft nicht
+476|bereit
+477|unbekannt
+478|wird initialisiert
+479|fehlgeschlagen
+480|angemeldet
+481|abgemeldet
+482|Anmeldung läuft
+483|Bestätigung angefordert
+484|verfügbar
+485|nicht verfügbar
+486|Nächster Titel
+487|Vorheriger Titel
+488|10 s vor
+489|10 s zurück
+490|Lauter
+491|Leiser
+492|Lieben / Favorit
+493|Zufällig
+494|Wiederholen
+495|Als Nächstes
+496|Fenster ein-/ausblenden
+497|Maximieren/wiederherstellen
+498|Wiedergabe/Pause
+499|Miniplayer
+500|Miniplayer ausblenden
+501|App neu starten
+502|Beenden
+503|Zu Favoriten hinzugefügt
+504|Aus Favoriten entfernt
+505|Weniger davon wird vorgeschlagen
+506|„Weniger vorschlagen“ zurückgenommen
+507|Favorit konnte nicht geändert werden
+508|Diesen Link kann Adam nicht öffnen
+509|Dieser Titel hat keine Albumseite
+510|Dieser Titel wurde nicht gefunden
+511|Linkbehandlung konnte nicht geändert werden: {}
+512|Freigegebene iTunes-Mediatheken können hier nicht geöffnet werden
+513|Podcast-Abos können hier nicht geöffnet werden
+514|Keine Wiedergabe
+515|Wähle etwas zum Abspielen
+516|Übersetzungen ausblenden
+517|Übersetzungen anzeigen
+518|Aussprache ausblenden
+519|Aussprache anzeigen
+520|3D-Audio
+521|3D-Audio · Binaural
+522|3D-Audio · Binaural verlustfrei
+523|Künstlername
+524|Albumname
+525|Playlist durchsuchen
+526|Beim Künstler suchen
+527|Charts
+528|Genres
+529|Entdecken
+530|Heavy Rotation
+531|Zuletzt gespielt
+532|Mehr von {}
+533|Das könnte dir auch gefallen
+534|Apple hat die Senderanfrage nicht beantwortet
+535|Apple hat dort nichts
+536|Last.fm hat nicht geantwortet
+537|kein Token
+538|starte zuerst die Verbindung
+539|noch nicht bestätigt
+540|das ist kein Token
+541|ListenBrainz hat nicht geantwortet
+542|ListenBrainz kennt dieses Token nicht
+543|Apple hat Anmeldungen nach mehreren Fehlversuchen vorerst gesperrt. Warte etwas oder setze dein Passwort zurück und versuch es erneut.
+544|Apple verlangt, dass du die Bedingungen akzeptierst, bevor sich dieser Account anmelden kann. Akzeptiere sie auf account.apple.com und versuch es erneut.
+545|Dieser Apple Account wurde noch nicht mit Apple Music verwendet. Öffne music.apple.com, melde dich einmal an, um ihn einzurichten, und versuch es erneut.
+546|Apple hat diesen Bestätigungscode nicht akzeptiert. Melde dich erneut an, um einen neuen zu erhalten.
+547|Apple hat E-Mail und Passwort nicht akzeptiert. Prüfe sie und versuch es erneut.
+548|Apple hat nicht rechtzeitig geantwortet. Prüfe deine Verbindung und versuch es erneut.
+549|Apple hat die Anmeldung nicht akzeptiert. Prüfe Passwort und Bestätigungscode und versuch es erneut.
+550|Die Anmeldung pausiert noch {} Minuten, damit dein Apple Account nicht gesperrt wird. Setze dein Passwort auf iforgot.apple.com zurück, wenn du unsicher bist.
+551|Schließe zuerst die Abmeldung ab und melde dich dann erneut an.

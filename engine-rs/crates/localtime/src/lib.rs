@@ -2,7 +2,7 @@
 //!
 //! The Go engine marshals `time.Now()` in the local zone (`2026-12-08T19:54:37+05:30`), so timestamps the engine writes
 //! (and clients read) carry the local offset. `time` refuses to find it in a multi-threaded process, so it is asked of the
-//! C library (`localtime_r`, which honours `TZ` and `/etc/localtime`) or of Windows (`GetTimeZoneInformation`).
+//! C library (`localtime_r`, which honours `TZ` and `/etc/localtime`) or of Windows (`SystemTimeToTzSpecificLocalTime`).
 
 use time::{OffsetDateTime, UtcOffset};
 
@@ -21,23 +21,39 @@ fn offset_seconds(secs: i64) -> i32 {
 }
 
 #[cfg(windows)]
-fn offset_seconds(_secs: i64) -> i32 {
-    use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-    // The return values of GetTimeZoneInformation (windows-sys keeps them out of this module).
-    const TIME_ZONE_ID_STANDARD: u32 = 1;
-    const TIME_ZONE_ID_DAYLIGHT: u32 = 2;
-    // SAFETY: a plain-data struct that the call fills in.
+fn offset_seconds(secs: i64) -> i32 {
+    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows_sys::Win32::System::Time::{
+        FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime,
+    };
+    // A FILETIME counts 100 ns steps from 1601; this is 1970 in seconds since then.
+    const EPOCH_1970: i64 = 11_644_473_600;
+    let Some(ticks) = secs
+        .checked_add(EPOCH_1970)
+        .and_then(|s| s.checked_mul(10_000_000))
+        .filter(|t| *t >= 0)
+    else {
+        return 0;
+    };
+    let utc = FILETIME {
+        dwLowDateTime: ticks as u32,
+        dwHighDateTime: (ticks >> 32) as u32,
+    };
+    // SAFETY: plain-data structs filled by the calls, each valid for its call; a null zone means the current one.
     unsafe {
-        let mut tzi: TIME_ZONE_INFORMATION = std::mem::zeroed();
-        let id = GetTimeZoneInformation(&mut tzi);
-        // UTC = local + bias, in minutes
-        let bias = tzi.Bias
-            + match id {
-                TIME_ZONE_ID_STANDARD => tzi.StandardBias,
-                TIME_ZONE_ID_DAYLIGHT => tzi.DaylightBias,
-                _ => 0,
-            };
-        -bias * 60
+        let mut st: SYSTEMTIME = std::mem::zeroed();
+        let mut local_st: SYSTEMTIME = std::mem::zeroed();
+        let mut local: FILETIME = std::mem::zeroed();
+        // The zone's rule for that date, so a time on the other side of a daylight-saving change is right.
+        if FileTimeToSystemTime(&utc, &mut st) == 0
+            || SystemTimeToTzSpecificLocalTime(std::ptr::null(), &st, &mut local_st) == 0
+            || SystemTimeToFileTime(&local_st, &mut local) == 0
+        {
+            return 0;
+        }
+        let there = (i64::from(local.dwHighDateTime) << 32) | i64::from(local.dwLowDateTime);
+        // Both without the milliseconds a SYSTEMTIME drops.
+        ((there / 10_000_000) - (ticks / 10_000_000)) as i32
     }
 }
 

@@ -105,6 +105,10 @@ struct Open {
     granted: Granted,
     channels: usize,
     buf: Vec<u8>,
+    /// The last bytes written, so that what a pause had to drop can be written again (devices without hardware pause).
+    sent: std::collections::VecDeque<u8>,
+    /// What was dropped by the pause in progress.
+    replay: Vec<u8>,
 }
 
 pub struct AlsaSink {
@@ -260,6 +264,10 @@ impl AlsaSink {
                 Err(e) => return Err(SinkError::Io(std::io::Error::from_raw_os_error(e.abs()))),
             }
         }
+        // Two seconds is more than any device buffer.
+        o.sent.extend(&o.buf[..done * bps]);
+        let extra = o.sent.len().saturating_sub(2 * o.granted.rate as usize * bps);
+        o.sent.drain(..extra);
         Ok(done)
     }
 }
@@ -298,6 +306,8 @@ impl AlsaSink {
                         channels: usize::from(granted.channels),
                         granted,
                         buf: Vec::new(),
+                        sent: std::collections::VecDeque::new(),
+                        replay: Vec::new(),
                     });
                     self.paused = false;
                     self.soft_pause = false;
@@ -341,10 +351,11 @@ impl AudioOutputSink for AlsaSink {
     }
 
     fn delay_frames(&self) -> u64 {
-        self.open
-            .as_ref()
-            .and_then(|o| o.pcm.delay().ok())
-            .map_or(0, |d| d.max(0) as u64)
+        let Some(o) = self.open.as_ref() else { return 0 };
+        if self.paused && self.soft_pause {
+            return (o.replay.len() / (o.granted.format.bytes_per_sample() * o.channels).max(1)) as u64;
+        }
+        o.pcm.delay().map_or(0, |d| d.max(0) as u64)
     }
 
     fn pause(&mut self) {
@@ -358,6 +369,11 @@ impl AudioOutputSink for AlsaSink {
             self.soft_pause = true;
         }
         if self.soft_pause {
+            let bps = o.granted.format.bytes_per_sample() * o.channels;
+            let queued = o.pcm.delay().map_or(0, |d| d.max(0) as usize) * bps;
+            let from = o.sent.len().saturating_sub(queued);
+            o.replay = o.sent.drain(from..).collect();
+            o.sent.clear();
             let _ = o.pcm.drop_queued();
         }
     }
@@ -370,6 +386,13 @@ impl AudioOutputSink for AlsaSink {
         self.paused = false;
         if self.soft_pause {
             let _ = o.pcm.prepare();
+            let bps = (o.granted.format.bytes_per_sample() * o.channels).max(1);
+            o.buf = std::mem::take(&mut o.replay);
+            let frames = o.buf.len() / bps;
+            if frames > 0 {
+                // A device that fails here fails again on the next write, which reports it.
+                let _ = self.write_block(frames);
+            }
         } else {
             let _ = o.pcm.pause(false);
         }
@@ -382,6 +405,8 @@ impl AudioOutputSink for AlsaSink {
             let _ = o.pcm.pause(false);
             self.paused = false;
         }
+        o.sent.clear();
+        o.replay.clear();
         let _ = o.pcm.drop_queued();
         let _ = o.pcm.prepare();
     }

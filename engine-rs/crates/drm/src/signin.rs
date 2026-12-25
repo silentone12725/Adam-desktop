@@ -75,7 +75,10 @@ pub fn classify_sign_in_error(err: &str) -> SignInFailure {
     }
     let t = go_lower(raw);
     let has = |subs: &[&str]| subs.iter().any(|s| t.contains(s));
-    if has(&[
+    // Errors of this computer that read like Apple refusing the account: they must not start the sign-in pause.
+    if has(&["too many open files", "database is locked"]) {
+        failure(FailureKind::Unknown, raw, "")
+    } else if has(&[
         "forgot your password",
         "more than once",
         "too many",

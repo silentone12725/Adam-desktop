@@ -380,7 +380,7 @@ impl DrmManager {
         let weak = Arc::downgrade(&m);
         std::thread::spawn(move || {
             loop {
-                match events.recv_timeout(Duration::from_millis(50)) {
+                match events.recv_timeout(Duration::from_secs(1)) {
                     Ok(ev) => {
                         let Some(m) = weak.upgrade() else { return };
                         m.handle_event(ev);

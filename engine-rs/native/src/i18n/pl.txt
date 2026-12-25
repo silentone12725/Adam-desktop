@@ -65,7 +65,7 @@
 64|Odtwarzanie Lossless
 65|Wymaga zalogowanego konta Apple
 66|Dźwięk przestrzenny Dolby Atmos
-67|Renderowanie binauralne dla słuchawek
+67|Słuchaj utworów Dolby Atmos w dźwięku 3D na słuchawkach
 68|Korektor
 69|Korekcja słuchawek (AutoEQ)
 70|Dotyczy tylko ścieżki binauralnej
@@ -209,32 +209,344 @@
 208|Wyjście audio nie mogło tego odtworzyć
 209|Brak połączenia z Apple Music. Sprawdź połączenie
 210|Nie można odtworzyć. Spróbuj ponownie
-211|Library cache
-212|Songs, albums and playlists kept on this computer
-213|Syncing…
-214|Couldn't sync the library. Try again
-215|Library synced
-216|Recently played
-217|Search results in tabs
-218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
-219|Music Video
-220|Station
-221|On
-222|Close
-223|Change
-224|Search headphones…
-225|No matches
-226|No correction
-227|Searching…
-228|{} s
-229|Could not load that headphone
-230|Corrects the sound for your headphones
-231|Start Station
-232|There is no station for that
-233|Zajęta pamięć podręczna wideo
-234|aktywne
-235|Nie udało się wylogować. Adam uruchomi się ponownie, aby dokończyć…
-236|Rozmycie okna
-237|Pokazuje delikatnie rozmyty pulpit za oknem. Wyłącz, aby uzyskać jednolite tło
-238|Pełny ekran (wideo)
-239|Obraz w obrazie
+211|Pamięć podręczna biblioteki
+212|Utwory, albumy i playlisty zapisane na tym komputerze
+213|Synchronizowanie…
+214|Nie udało się zsynchronizować biblioteki. Spróbuj ponownie
+215|Biblioteka zsynchronizowana
+216|Ostatnio odtwarzane
+217|Wyniki wyszukiwania w kartach
+218|Dzieli wyniki na karty Najlepsze wyniki, Wykonawcy, Albumy i Utwory, jak na iPhonie
+219|Włączone
+220|Zamknij
+221|Zmień
+222|Szukaj słuchawek…
+223|Brak wyników
+224|Bez korekcji
+225|Szukanie…
+226|{} s
+227|Nie udało się wczytać tych słuchawek
+228|Koryguje dźwięk pod Twoje słuchawki
+229|Włącz stację
+230|Nie ma dla tego stacji
+231|Zajęta pamięć podręczna wideo
+232|aktywne
+233|Nie udało się wylogować. Adam uruchomi się ponownie, aby dokończyć…
+234|Rozmycie okna
+235|Pokazuje łagodnie rozmyty pulpit za oknem. Wyłącz, aby uzyskać jednolite tło
+236|Pełny ekran (wideo)
+237|Obraz w obrazie
+238|Apple tego nie zaakceptowało
+239|Usunięto z biblioteki
+240|Wymagane logowanie
+241|Wpisz hasło do {email}.
+242|Otwórz {host}
+243|Zapamiętaj moje hasło na tym komputerze
+244|Hasło trafia tylko do Apple. Jest zapisywane na tym komputerze tylko po zaznaczeniu pola.
+245|Urządzenie
+246|Zmień…
+247|Opcje odzyskiwania
+248|Głośność {}%
+249|Auto
+250|Niski
+251|Średni
+252|Wysoki
+253|Maksymalny
+254|{} px
+255|Bez folderu: utwory trafiają prosto do folderu pobierania
+256|Przeciągaj części, aby zmienić kolejność. Stuknij część, aby ująć ją w nawias lub usunąć, separator, aby go zmienić, + aby dodać
+257|spacja
+258|Ten plik nie jest kopią zapasową ustawień Adama
+259|Wyloguj się, aby zmienić model urządzenia
+260|Zapisano
+261|Przywrócono ustawienia
+262|W tym pliku nie znaleziono zmiennych motywu
+263|Zastosowano zmienne motywu: {}
+264|Ten plik jest za duży
+265|Okładka jest kwadratowa: szerokość i wysokość muszą być równe
+266|Wpisz rozmiar od 100 do 10000
+267|Dodano do kolejki pobierania
+268|Pobieranie 1 utworu
+269|Pobieranie utworów: {}
+270|Aktywne: {}
+271|Usuń ukończone
+272|Nie ma jeszcze pobrań
+273|Ponowna próba za {} s
+274|Ponów
+275|W kolejce
+276|Ustalanie…
+277|Pobieranie
+278|Dodawanie tagów…
+279|Zapisywanie…
+280|Gotowe
+281|Niepowodzenie
+282|Anulowano
+283|Zaloguj się, aby pobierać
+284|Tego utworu nie można pobrać
+285|Tego nie można pobrać
+286|Nie ma tu nic do pobrania
+287|Silnik nie mógł dodać pobrania do kolejki (niepowodzenia: {})
+288|Sprawdzenie nieudane: {}
+289|Metadane playlisty
+290|Zapisuje plik .m3u8 z pobranymi playlistami
+291|Zaloguj się, aby pobierać bezstratnie
+292|Konwertuj do FLAC
+293|Zapisuje bezstratne pobrania jako pliki FLAC
+294|Osadzaj okładkę
+295|Zapisuje okładkę w każdym pliku
+296|Pobieraj animowaną okładkę
+297|Zapisuje też animowaną okładkę jako wideo obok utworu
+298|Rozdzielczość
+299|Teledyski
+300|Rozmiar okładki
+301|Rozmiar zapisywanej okładki w pikselach
+302|Osadzaj teksty
+303|Zapisuje teksty utworów w każdym pliku
+304|Teksty synchronizowane (SYLT)
+305|Osadza teksty słowo po słowie i zapisuje plik .lrc
+306|Ponawiaj po błędzie
+307|Ponawia automatycznie, gdy pobieranie się nie powiedzie
+308|Ponów po
+309|Opóźnienie przed ponowieniem nieudanego pobierania
+310|Folder pobierania
+311|Wybierz folder w swoim katalogu domowym
+312|Wybierz folder znajdujący się w katalogu domowym
+313|Nr ścieżki - Tytuł
+314|Tylko tytuł
+315|Wykonawca - Tytuł
+316|Wykonawca/Rok - Album
+317|Wykonawca/Album
+318|Tylko album
+319|Wysoka jakość (AAC 256 kbps)
+320|Bezstratnie (ALAC do 24 bitów / 48 kHz)
+321|Hi-Res bezstratnie (ALAC do 24 bitów / 192 kHz)
+322|Tytuł
+323|Wykonawca albumu
+324|Nr ścieżki
+325|Nr płyty
+326|Data wydania
+327|Kodek
+328|Oznaczenie treści dla dorosłych
+329|Wytwórnia
+330|Prawa autorskie
+331|ID utworu
+332|Folder albumu
+333|Nazwa pliku ścieżki
+334|Udostępniaj pełne statystyki
+335|Wszystko z minimalnych oraz nieodwracalny identyfikator użytkownika systemu, przedział prędkości łącza (np. 25–100 Mbps), język interfejsu i sposób instalacji Adama.
+336|Udostępniaj minimalne statystyki
+337|Wersja i kanał aplikacji, system i pulpit, procesor, pamięć, producent grafiki, ekran, włączone ustawienia, dostępność dźwięku bezstratnego i nieodwracalny identyfikator urządzenia.
+338|Pomóc ulepszać Adama?
+339|Udostępniaj statystyki raz dziennie, abyśmy wiedzieli, ile urządzeń korzysta z Adama i pod jaki sprzęt go optymalizować. Są powiązane z nieodwracalnym identyfikatorem urządzenia, nie z Twoim nazwiskiem ani kontem. Nic nie jest wysyłane, dopóki nie wybierzesz.
+340|Nie, dziękuję
+341|Ukryj dokładne dane
+342|Pokaż dokładne dane
+343|Nigdy nie wysyłamy: konta Apple, biblioteki, playlist, historii słuchania, nazw plików, adresu IP (nie jest zapisywany) ani surowego identyfikatora komputera czy nazwy użytkownika.
+344|Możesz to zmienić w każdej chwili w Ustawieniach. Wyłączenie prosi też serwer o usunięcie danych o tym urządzeniu.
+345|Pasma: {}
+346|, przedwzmocnienie {} dB
+347|Niedostępne
+348|Znajdź swoje słuchawki (na przykład „HD 650”)
+349|Zastosuj
+350|Eksportuj
+351|Bieżący korektor
+352|Jedna korekcja dla każdego dźwięku: bezstratnego, AAC i Atmos
+353|Pokazuj przycisk EQ
+354|Szybki włącznik obok strzałek wstecz i dalej, widoczny, gdy EQ jest skonfigurowany
+355|Plik EqualizerAPO
+356|Ten sam format tekstowy, którego używają EasyEffects, Equalizer APO i AutoEq
+357|Nie ma jeszcze korektora do włączenia: wybierz słuchawki poniżej
+358|Korektor wyłączony
+359|Stosowanie…
+360|Zastosowano korekcję dla {}
+361|Zaimportowano
+362|Nie znaleziono słuchawek
+363|Steruj odtwarzaniem z klawiatury, gdy okno jest aktywne
+364|Uruchamiaj zminimalizowany
+365|Uruchamia się po cichu w zasobniku systemowym, bez otwierania okna
+366|Stałe skróty
+367|Powiększ / pomniejsz / przywróć
+368|Zamknij menu lub panel
+369|Odtwarzaj / pauza, następny, poprzedni
+370|Klawisze multimedialne
+371|Discord Rich Presence
+372|Pokazuj na profilu Discord, czego słuchasz
+373|Dźwięk bezstratny
+374|Odtwarza utwory w Apple Lossless (ALAC), gdy to możliwe
+375|Strumieniowanie
+376|Dźwięk przestrzenny (Atmos)
+377|Korektor (AutoEQ)
+378|Wznawiaj po uruchomieniu
+379|Po otwarciu Adama kontynuuje kolejkę od miejsca przerwania
+380|Wyrównywanie głośności
+381|Odtwarza wszystkie utwory z podobną głośnością (eksperymentalne)
+382|Długość
+383|Albumy bez przerw
+384|Odtwarza kolejne utwory z albumu bez przenikania
+385|Przenikanie w autoodtwarzaniu i stacjach
+386|Wczytuje następny proponowany utwór na czas, by przeniknąć do niego
+387|Pamięć podręczna wideo
+388|Zapisuj segmenty teledysków
+389|Przechowuje obejrzane wideo na dysku, aby odtwarzać je od razu
+390|Maksymalna pojemność
+391|Rozmycie szkła
+392|Krycie paska bocznego
+393|Ogranicz animacje
+394|Pokazuje nieruchome okładki i łagodzi ruch
+395|Animowane okładki
+396|Ukryj Radio
+397|Nie pokazuj Radia na pasku bocznym
+398|Usuń własny CSS
+399|Usuń
+400|Motyw z okładki
+401|Barwi strony albumów i playlist kolorami okładki
+402|Motyw miniodtwarzacza z okładki
+403|Barwi miniodtwarzacz pod okładkę bieżącego albumu
+404|Lokalna pamięć podręczna biblioteki
+405|Przechowuje kopię biblioteki na tym komputerze, aby kolejki wczytywały się od razu
+406|Synchronizacja biblioteki
+407|Synchronizuj teraz
+408|Pokazuj w panelu Następne
+409|Pokazuje ostatnio odtwarzane utwory nad następnymi
+410|Łącza Apple Music
+411|Łącza adam:// działają zawsze
+412|Włącz, aby otwierać te łącza w Adamie
+413|W tym przycisk „Otwórz w Muzyce” na music.apple.com
+414|Bezpieczny wariant music://
+415|Starsze łącza Apple Music i iTunes Store
+416|Bezpieczny wariant itms://
+417|Łącza iTunes
+418|Łącza iTunes Store i biblioteki
+419|Łącze biblioteki iTunes
+420|Bezpieczny wariant itals://
+421|Łącze wideo iTunes
+422|Bezpieczny wariant itvls://
+423|Łącza stacji iTunes Radio
+424|Inne
+425|Udostępnione biblioteki iTunes w sieci. Adam może tylko pokazać komunikat
+426|Subskrypcje podcastów. Adam może tylko pokazać komunikat
+427|Statystyki użycia
+428|Co jest wysyłane
+429|Podstawowe udostępniają anonimowy identyfikator urządzenia, wersję aplikacji, system, sprzęt i ekran, włączone ustawienia i działanie dźwięku bezstratnego. Standardowe dodatkowo identyfikator użytkownika, język interfejsu, sposób instalacji Adama i przybliżoną prędkość pobierania.
+430|Wyczyść wideo
+431|Zaloguj się, aby słuchać bezstratnie. Do tego czasu utwory grają w AAC
+432|Ile ruchomych okładek gra jednocześnie. Mniej mniej obciąża procesor
+433|Wybierz, gdzie gra muzyka
+434|Usuwa utwory zapisane do szybkiego ponownego odtworzenia
+435|Usuwa utwory wczytane z wyprzedzeniem
+436|Usuwa zapisane dane teledysków
+437|Pobiera ponownie utwory i playlisty
+438|Czyści listę ostatnio odtwarzanych
+439|Zacznij od szablonu adam-custom.example.css
+440|Przywraca standardowy wygląd Adama
+441|Zapisuje ustawienia do pliku
+442|Przywraca ustawienia z kopii zapasowej
+443|Przywraca wszystkim ustawieniom wartości początkowe
+444|Przenika jeden utwór w następny. Adaptacyjne dopasowuje przejście do utworu
+445|Długość przenikania w trybie ręcznym
+446|Wybierz jasny lub ciemny albo jak w systemie
+447|Jak mocno rozmyta jest okładka za paskiem bocznym
+448|Jak pełne wydaje się tło paska bocznego
+449|Gdy pamięć podręczna jest pełna, najpierw usuwane są najstarsze wideo
+450|Aby to zmienić, najpierw się wyloguj
+451|Urządzenie, które Apple widzi podczas logowania
+452|Pomóż ulepszać Adama, udostępniając anonimowe dane o użyciu
+453|Zapomnij to urządzenie
+454|Przy następnym logowaniu będzie potrzebny kod weryfikacyjny. Kliknij ponownie, aby potwierdzić.
+455|Apple uzna ten komputer za nowe urządzenie
+456|Zapomnij urządzenie
+457|Zapomnij to urządzenie…
+458|Twoja aktywna autoryzacja na serwerach Apple
+459|Miejsce zajęte przez zapisane teledyski
+460|Wideo nieoglądane przez ten czas są usuwane
+461|Największa ilość miejsca na dysku dla utworów w pamięci podręcznej
+462|Utwory niesłuchane przez ten czas są usuwane
+463|{} dni
+464|Ciemny
+465|Jasny
+466|Systemowy
+467|Podstawowe
+468|Standardowe
+469|Automatycznie (inteligentnie)
+470|Automatycznie (adaptacyjnie)
+471|Ręcznie
+472|Krzywa docelowa: domyślna dla typu słuchawek
+473|Silnik
+474|działa
+475|nie działa
+476|gotowe
+477|nieznany
+478|uruchamianie
+479|niepowodzenie
+480|zalogowano
+481|wylogowano
+482|logowanie
+483|oczekiwanie na weryfikację
+484|dostępne
+485|niedostępne
+486|Następny utwór
+487|Poprzedni utwór
+488|10 s do przodu
+489|10 s do tyłu
+490|Głośniej
+491|Ciszej
+492|Uwielbiam / Ulubione
+493|Losowo
+494|Powtarzaj
+495|Następne
+496|Pokaż/ukryj okno
+497|Maksymalizuj/przywróć
+498|Odtwórz/pauza
+499|Miniodtwarzacz
+500|Ukryj miniodtwarzacz
+501|Uruchom ponownie
+502|Zakończ
+503|Dodano do ulubionych
+504|Usunięto z ulubionych
+505|Mniej takich propozycji
+506|Cofnięto „Proponuj rzadziej”
+507|Nie udało się zmienić ulubionego
+508|Adam nie może otworzyć tego łącza
+509|Ten utwór nie ma strony albumu
+510|Nie udało się znaleźć tego utworu
+511|Nie udało się zmienić obsługi łączy: {}
+512|Udostępnionych bibliotek iTunes nie można tu otworzyć
+513|Subskrypcji podcastów nie można tu otworzyć
+514|Nic nie gra
+515|Wybierz coś do słuchania
+516|Ukryj tłumaczenia
+517|Pokaż tłumaczenia
+518|Ukryj wymowę
+519|Pokaż wymowę
+520|Dźwięk przestrzenny
+521|Dźwięk przestrzenny · Binauralny
+522|Dźwięk przestrzenny · Binauralny bezstratny
+523|Nazwa wykonawcy
+524|Nazwa albumu
+525|Szukaj w playliście
+526|Szukaj u wykonawcy
+527|Listy przebojów
+528|Gatunki
+529|Przeglądaj
+530|Często słuchane
+531|Ostatnio odtwarzane
+532|Więcej: {}
+533|Może Ci się spodobać
+534|Apple nie odpowiedziało na żądanie stacji
+535|Apple nic tam nie ma
+536|Last.fm nie odpowiedział
+537|brak tokenu
+538|najpierw rozpocznij łączenie
+539|jeszcze niezatwierdzone
+540|to nie jest token
+541|ListenBrainz nie odpowiedział
+542|ListenBrainz nie zna tego tokenu
+543|Apple na razie zablokowało logowanie po kilku błędnych próbach. Poczekaj chwilę lub zresetuj hasło i spróbuj ponownie.
+544|Apple wymaga zaakceptowania warunków, zanim to konto będzie mogło się zalogować. Zaakceptuj je na account.apple.com i spróbuj ponownie.
+545|To konto Apple nie było jeszcze używane w Apple Music. Otwórz music.apple.com, zaloguj się raz, aby je skonfigurować, i spróbuj ponownie.
+546|Apple nie zaakceptowało tego kodu weryfikacyjnego. Zaloguj się ponownie, aby otrzymać nowy.
+547|Apple nie zaakceptowało tego adresu e-mail i hasła. Sprawdź je i spróbuj ponownie.
+548|Apple nie odpowiedziało na czas. Sprawdź połączenie i spróbuj ponownie.
+549|Apple nie zaakceptowało logowania. Sprawdź hasło i kod weryfikacyjny i spróbuj ponownie.
+550|Logowanie jest wstrzymane jeszcze przez {} min, aby konto Apple nie zostało zablokowane. Jeśli nie masz pewności co do hasła, zresetuj je na iforgot.apple.com.
+551|Najpierw dokończ wylogowanie, a potem zaloguj się ponownie.

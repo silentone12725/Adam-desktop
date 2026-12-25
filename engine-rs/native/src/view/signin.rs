@@ -86,7 +86,7 @@ impl SignIn {
     }
 
     fn say(&mut self, text: impl Into<String>, error: bool) {
-        self.message = crate::i18n::tr(&text.into());
+        self.message = crate::i18n::tr_message(&text.into());
         self.error = error;
         self.fix_url = None;
     }
@@ -763,7 +763,11 @@ impl App {
         cx.spawn(async move |this, cx| {
             loop {
                 let status = cx.background_executor().spawn(async { engine::drm_status() }).await;
-                if let Some(v) = status {
+                if let Some(mut v) = status {
+                    // The session's age is new on every answer: left in, every look would be a change and a redraw.
+                    if let Some(o) = v.as_object_mut() {
+                        o.remove("sessionAgeMs");
+                    }
                     let text = v.to_string();
                     let alive = this.update(cx, |app, cx| {
                         if app.drm_seen != text {
@@ -1030,6 +1034,28 @@ mod tests {
             let s = a.signin.as_ref().unwrap();
             assert_eq!((s.password.as_str(), s.email.as_str(), s.field), ("p", "testx", 0), "Tab goes back to the email");
         });
+    }
+
+    #[gpui::test]
+    fn a_long_message_wraps_inside_the_sheet(cx: &mut TestAppContext) {
+        let (app, cx) = sheet(cx);
+        let mut drawn = |message: &str| {
+            app.update_in(cx, |a, _, cx| {
+                let s = a.signin.as_mut().unwrap();
+                (s.message, s.error) = (message.into(), true);
+                cx.notify();
+            });
+            cx.run_until_parked();
+            (cx.debug_bounds("si-msg").unwrap(), cx.debug_bounds("si-cancel").unwrap())
+        };
+        let (short, _) = drawn("No.");
+        let (long, cancel) = drawn(
+            "Sign-in is paused for 30 more minutes to protect your Apple Account from being locked. Reset your \
+             password at iforgot.apple.com if you are unsure of it.",
+        );
+        assert!(long.size.width <= short.size.width, "no wider than the sheet: {long:?}");
+        assert!(long.size.height > short.size.height * 2., "several lines: {long:?}");
+        assert!(long.bottom() < cancel.top(), "above the buttons");
     }
 
     #[gpui::test]

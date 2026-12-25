@@ -116,7 +116,8 @@ pub(crate) fn read_body(r: &mut impl Read, h: &Header) -> Result<Vec<u8>, Error>
         return Ok(Vec::new());
     }
     let body_len = h.size - h.hdrlen;
-    let mut body = Vec::new();
+    // Room for it at once, up to 64 MiB: the length comes from the file.
+    let mut body = Vec::with_capacity(body_len.min(1 << 26) as usize);
     // A length that does not fit an int64 reads nothing in Go (a negative LimitReader), so it fails below.
     let limit = if body_len > i64::MAX as u64 { 0 } else { body_len };
     r.take(limit)

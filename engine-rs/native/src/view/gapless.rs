@@ -75,6 +75,31 @@ impl App {
                 ..Gapless::default()
             };
         }
+        if !self.gapless.inflight && self.gapless.loaded.is_some() {
+            // Shuffle, repeat or an edit of the queue since: the song held behind this one is no longer the next.
+            let still = self.gapless.loaded.as_ref().is_some_and(|(_, id)| {
+                self.next_index().is_some_and(|n| self.queue[n].id == *id)
+            });
+            if !still {
+                self.gapless.inflight = true;
+                let gen_id = self.play_gen;
+                cx.spawn(async move |this, cx| {
+                    let removed = cx.background_executor().spawn(async { crate::engine::unqueue() }).await;
+                    let _ = this.update(cx, |app, _| {
+                        if app.play_gen != gen_id {
+                            return;
+                        }
+                        app.gapless.inflight = false;
+                        // Too late to take back: it plays, and is adopted when it does.
+                        if removed {
+                            app.gapless.loaded = None;
+                        }
+                    });
+                })
+                .detach();
+            }
+            return;
+        }
         let g = &self.gapless;
         if g.inflight || g.loaded.is_some() || len_ms <= 0 {
             return;

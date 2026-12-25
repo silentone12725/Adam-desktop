@@ -23,11 +23,12 @@ fn handler(f: impl Fn(Request) -> Response + Send + Sync + 'static) -> Handler {
 /// `registerVLCRoutes`.
 pub fn register(e: &Arc<Engine>, mux: &mut Mux<Handler>) {
     type Route = fn(&Arc<Engine>, &Request) -> Response;
-    let routes: [(&str, Route); 7] = [
+    let routes: [(&str, Route); 8] = [
         ("POST /api/v1/vlc/load", load),
         ("POST /api/v1/vlc/pause", pause),
         ("POST /api/v1/vlc/resume", resume),
         ("POST /api/v1/vlc/stop", stop),
+        ("POST /api/v1/vlc/unqueue", unqueue),
         ("GET /api/v1/vlc/time", time),
         ("POST /api/v1/vlc/seek", seek),
         ("POST /api/v1/vlc/volume", volume),
@@ -145,6 +146,11 @@ fn seek(e: &Arc<Engine>, r: &Request) -> Response {
     };
     crate::direct::seek(e, &req.session_id, req.pos_ms)
         .unwrap_or_else(|| Response::error(409, "session does not own the player"))
+}
+
+/// Takes back the track queued behind the one playing: `{"removed": false}` when there is none to take back.
+fn unqueue(e: &Arc<Engine>, _: &Request) -> Response {
+    Response::json(200, &json!({ "removed": e.direct.unqueue() }))
 }
 
 fn stop(e: &Arc<Engine>, _: &Request) -> Response {

@@ -199,14 +199,16 @@ impl Store {
         )
     }
 
-    /// Library song ids matching `term`, best first: songs whose title matches, then those matching by album (a film's
-    /// name finds its songs), then by artist, then by composer. Spelling is forgiving (see [`search_words`]), which Apple's search is not.
-    pub fn search_songs(&self, term: &str, limit: usize) -> Option<Vec<String>> {
-        let want = search_words(term);
-        if want.is_empty() {
-            return None;
-        }
+    /// Every song's searchable words, split again only when the database has changed.
+    fn search_rows(&self) -> Option<std::sync::Arc<Vec<SearchRow>>> {
         let conn = self.conn()?;
+        let changes: i64 = conn.query_row("SELECT total_changes()", [], |r| r.get(0)).ok()?;
+        let mut kept = self.inner.search.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, rows)) = kept.as_ref()
+            && *at == changes
+        {
+            return Some(rows.clone());
+        }
         let rows = collect(
             &conn,
             "SELECT s.lid, s.name, s.artist, s.album, coalesce(\
@@ -220,10 +222,28 @@ impl Store {
                 Ok((text(0)?, text(1)?, text(2)?, text(3)?, text(4)?))
             },
         )?;
-        let mut hits: Vec<(usize, u8, String)> = rows
-            .into_iter()
-            .filter_map(|(lid, name, artist, album, composer)| {
-                let fields = [name, album, artist, composer].map(|f| search_words(&f));
+        let rows: std::sync::Arc<Vec<SearchRow>> = std::sync::Arc::new(
+            rows.into_iter()
+                .map(|(lid, name, artist, album, composer)| {
+                    (lid, [name, album, artist, composer].map(|f| search_words(&f)))
+                })
+                .collect(),
+        );
+        *kept = Some((changes, rows.clone()));
+        Some(rows)
+    }
+
+    /// Library song ids matching `term`, best first: songs whose title matches, then those matching by album (a film's
+    /// name finds its songs), then by artist, then by composer. Spelling is forgiving (see [`search_words`]), which Apple's search is not.
+    pub fn search_songs(&self, term: &str, limit: usize) -> Option<Vec<String>> {
+        let want = search_words(term);
+        if want.is_empty() {
+            return None;
+        }
+        let rows = self.search_rows()?;
+        let mut hits: Vec<(usize, u8, &str)> = rows
+            .iter()
+            .filter_map(|(lid, fields)| {
                 // How far off the spelling is, using the first `n` fields; `None` when a word is nowhere in them.
                 let off = |n: usize| -> Option<usize> {
                     want.iter()
@@ -231,14 +251,14 @@ impl Store {
                         .sum()
                 };
                 let (rank, typos) = (1..=4).find_map(|n| off(n).map(|t| (n, t)))?;
-                Some((typos, rank as u8, lid))
+                Some((typos, rank as u8, lid.as_str()))
             })
             .collect();
         // Misspellings count only when nothing matches as typed.
         let best = hits.iter().map(|h| h.0).min().unwrap_or(0);
         hits.retain(|h| best > 0 || h.0 == 0);
         hits.sort_by_key(|h| (h.0, h.1)); // stable: album and track order within a rank
-        Some(hits.into_iter().take(limit).map(|h| h.2).collect())
+        Some(hits.into_iter().take(limit).map(|h| h.2.to_owned()).collect())
     }
 
     /// `Playlists`: every cached playlist.
@@ -294,6 +314,9 @@ impl Store {
 
 /// The words of a title or a search, lower-cased, with apostrophes dropped and doubled letters written once, so that
 /// "ranjhana" finds "Raanjhanaa".
+/// A song's id and the words of its title, album, artist and composer.
+pub(crate) type SearchRow = (String, [Vec<String>; 4]);
+
 fn search_words(s: &str) -> Vec<String> {
     s.to_lowercase()
         .replace(['\'', '’'], "")

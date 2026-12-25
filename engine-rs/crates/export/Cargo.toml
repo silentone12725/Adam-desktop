@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bad-apple-appdir = { path = "../appdir" }
 bad-apple-alac = { path = "../alac" }
 bad-apple-ampapi = { path = "../ampapi" }
 bad-apple-core = { path = "../core" }

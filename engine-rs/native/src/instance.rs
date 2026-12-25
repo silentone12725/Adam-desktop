@@ -87,6 +87,8 @@ pub fn forward(msgs: &[Msg]) -> bool {
         ) else {
             return false;
         };
+        // The port file may be stale and the port another program's: it is not waited for.
+        let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(3)));
         send_all(&mut s, secret, msgs)
     }
     #[cfg(not(any(unix, windows)))]
@@ -221,6 +223,10 @@ pub fn listen() -> Option<Receiver<Msg>> {
 
 /// Removes what `listen` left behind, at a clean exit.
 pub fn cleanup() {
+    // Without the single-instance rule the socket is another copy's.
+    if disabled() {
+        return;
+    }
     #[cfg(unix)]
     let _ = std::fs::remove_file(socket_path());
     #[cfg(windows)]

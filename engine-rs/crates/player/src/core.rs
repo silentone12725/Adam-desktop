@@ -63,6 +63,8 @@ pub(crate) enum DecCmd {
         frame: u64,
     },
     Stop,
+    /// Take back the tracks queued behind the one being heard.
+    Unqueue,
 }
 
 pub(crate) enum SinkCmd {
@@ -114,6 +116,8 @@ pub(crate) struct Core {
     pub rate: u32,
 
     pub next_ordinal: u64,
+    /// The answer to `DecCmd::Unqueue`: the track that stays when the ones after it were taken back.
+    pub unqueued: Option<Option<u64>>,
     pub aborts: Vec<(u64, AbortFn)>,
     /// `Item::End` is queued or consumed: the last track is on its way out.
     pub ending: bool,
@@ -157,6 +161,7 @@ impl Shared {
                 base_hint: (0, 0),
                 rate: 48000,
                 next_ordinal: 0,
+                unqueued: None,
                 aborts: Vec::new(),
                 ending: false,
                 volume: 100,

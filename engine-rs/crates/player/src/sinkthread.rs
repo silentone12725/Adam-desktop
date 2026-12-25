@@ -96,7 +96,14 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 if waited {
                     break Act::Idle;
                 }
-                g = sh.wait_timeout(g, Duration::from_millis(5));
+                // Only a playing device's delay moves. Commands wake the thread by themselves; a paused device is still
+                // looked at for events, a closed one hardly at all.
+                let idle = match (open.is_some(), sink_paused) {
+                    (false, _) => 500,
+                    (true, true) => 100,
+                    (true, false) => 5,
+                };
+                g = sh.wait_timeout(g, Duration::from_millis(idle));
                 waited = true;
             }
         };

@@ -12,6 +12,7 @@ description = "AAC-LC from the plain fMP4 the engine streams (songs and music-vi
 workspace = true
 
 [dependencies]
+bad-apple-appdir = { path = "../appdir" }
 bad-apple-alac = { path = "../alac" }
 bad-apple-mp4 = { path = "../mp4" }
 bad-apple-player = { path = "../player" }

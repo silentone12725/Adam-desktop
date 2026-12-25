@@ -181,12 +181,39 @@ impl Player {
         if end_consumed {
             return Err(PlayerError::TooLate);
         }
+        // Tracks played past cannot be read again, so their abort handles are let go.
+        let heard = g.position().0;
+        g.aborts.retain(|(o, _)| *o >= heard);
         let (mut slot, _) = Self::slot(&mut g, track);
         slot.xfade_ms = xfade_ms;
         let ordinal = slot.ordinal;
         g.dec_cmds.push_back(DecCmd::Queue(slot));
         self.sh.cv.notify_all();
         Ok(ordinal)
+    }
+
+    /// Takes back every track queued behind the one being heard. `false` when there is none, or when the next one has
+    /// already started to sound.
+    pub fn unqueue(&self) -> bool {
+        let mut g = self.sh.lock();
+        g.unqueued = None;
+        g.dec_cmds.push_back(DecCmd::Unqueue);
+        self.sh.cv.notify_all();
+        // The decoder takes commands between blocks; one stuck on a slow source is not waited for.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while g.unqueued.is_none() && !g.shutdown && std::time::Instant::now() < until {
+            g = self.sh.wait_timeout(g, std::time::Duration::from_millis(5));
+        }
+        let Some(Some(kept)) = g.unqueued.take() else {
+            return false;
+        };
+        let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut g.aborts).into_iter().partition(|(o, _)| *o > kept);
+        g.aborts = stay;
+        drop(g);
+        for (_, abort) in gone {
+            abort();
+        }
+        true
     }
 
     /// Sets the equalizer. Takes effect within a block or two; no effect on the samples when it is flat.

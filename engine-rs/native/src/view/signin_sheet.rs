@@ -104,6 +104,7 @@ impl App {
                 div()
                     .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
+                    .w_full()
                     .text_color(ink(1.))
                     .text_center()
                     .child(title),
@@ -128,7 +129,8 @@ impl App {
                         div()
                             .id(("si-choice", i))
                             .debug_selector(move || format!("si-choice-{i}"))
-                            .h(px(36.))
+                            .min_h(px(36.))
+                            .py(px(8.))
                             .px(px(12.))
                             .flex()
                             .items_center()
@@ -137,7 +139,7 @@ impl App {
                             .shadow_sm()
                             .text_size(px(13.))
                             .opacity(if s.busy { 0.45 } else { 1. })
-                            .child(label.clone())
+                            .child(div().flex_1().min_w_0().child(label.clone()))
                             .on_click(cx.listener(move |app, _, _, cx| app.signin_choice(i, cx))),
                     );
                 }
@@ -149,11 +151,11 @@ impl App {
                 .w_full()
                 .pt(px(8.))
                 .flex()
-                .flex_wrap()
+                .flex_col()
                 .gap(px(4.))
                 .text_size(px(12.))
                 .text_color(if s.error { tok(DESTRUCTIVE) } else { white(0.6) })
-                .child(s.message.clone());
+                .child(div().debug_selector(|| "si-msg".into()).w_full().child(s.message.clone()));
             if let Some(url) = s.fix_url.clone() {
                 let host = url.split('/').nth(2).unwrap_or_default().to_owned();
                 msg = msg.child(
@@ -381,7 +383,7 @@ impl App {
                                     .then(|| svg().path("icons/check.svg").size(px(11.)).text_color(rgb(0xffffff))),
                             ),
                     )
-                    .child(tr("Remember my password on this computer"))
+                    .child(div().flex_1().min_w_0().child(tr("Remember my password on this computer")))
                     .on_click(cx.listener(|app, _, _, cx| {
                         if let Some(s) = app.signin.as_mut()
                             && !s.busy
@@ -401,6 +403,7 @@ impl App {
             body = body.child(
                 note(format!("{}: {}", tr("Device"), s.device))
                     .flex()
+                    .flex_wrap()
                     .gap(px(6.))
                     .child(
                         link("si-device", tr("Change\u{2026}"), crate::theme::accent())
@@ -469,9 +472,12 @@ impl App {
         // The message sits between the boxes and the links, so it is drawn by the caller after these.
         body = body.child(
             div()
+                .w_full()
                 .pt(px(10.))
                 .flex()
+                .flex_wrap()
                 .items_center()
+                .justify_center()
                 .gap(px(6.))
                 .text_size(px(12.))
                 .text_color(white(0.5))

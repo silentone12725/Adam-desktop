@@ -46,8 +46,8 @@
 45|Prijava je završila prije nego što je kôd prihvaćen. Prijavite se ponovno.
 46|Prijava nije uspjela. Provjerite svoj Apple račun i zaporku.
 47|Pregled
-48|Račun pogona
-49|Stanje pogona
+48|Račun mehanizma
+49|Stanje mehanizma
 50|Sesija
 51|Pokretanje
 52|Otvori pri prijavi
@@ -65,7 +65,7 @@
 64|Lossless reprodukcija
 65|Zahtijeva prijavljen Apple račun
 66|Dolby Atmos prostorni zvuk
-67|Binauralno renderiranje za slušalice
+67|Slušajte Dolby Atmos pjesme u 3D zvuku na slušalicama
 68|Equalizer
 69|Korekcija slušalica (AutoEQ)
 70|Odnosi se samo na binauralni put
@@ -195,10 +195,10 @@
 194|Ograničenje veličine predmemorije
 195|Istek
 196|Povezan kao {}
-197|Odobri Adam u pregledniku, zatim pritisni Završi
-198|Prijavi se i ovlasti Adam
+197|Odobrite Adam u pregledniku, zatim pritisnite Završi
+198|Prijavite se i ovlastite Adam
 199|Povezano
-200|Kopiraj svoj korisnički token, zatim pritisni Zalijepi token
+200|Kopirajte svoj korisnički token, zatim pritisnite Zalijepi token
 201|Prekini vezu
 202|Poveži
 203|Završi
@@ -209,32 +209,344 @@
 208|Audio izlaz nije mogao reproducirati ovo
 209|Nije moguće povezati se s Apple Musicom. Provjerite vezu
 210|Reprodukcija nije uspjela. Pokušajte ponovno
-211|Library cache
-212|Songs, albums and playlists kept on this computer
-213|Syncing…
-214|Couldn't sync the library. Try again
-215|Library synced
-216|Recently played
-217|Search results in tabs
-218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
-219|Music Video
-220|Station
-221|On
-222|Close
-223|Change
-224|Search headphones…
-225|No matches
-226|No correction
-227|Searching…
-228|{} s
-229|Could not load that headphone
-230|Corrects the sound for your headphones
-231|Start Station
-232|There is no station for that
-233|Iskorištena video predmemorija
-234|aktivno
-235|Odjava nije uspjela. Adam se ponovno pokreće kako bi je dovršio…
-236|Zamućenje prozora
-237|Radna površina blago je zamućena iza prozora. Isključite za punu pozadinu
-238|Cijeli zaslon (video)
-239|Slika u slici
+211|Predmemorija medijateke
+212|Pjesme, albumi i playliste spremljeni na ovom računalu
+213|Sinkronizacija…
+214|Nije moguće sinkronizirati medijateku. Pokušajte ponovno
+215|Medijateka je sinkronizirana
+216|Nedavno reproducirano
+217|Rezultati pretrage u karticama
+218|Dijeli rezultate na kartice Najbolji rezultati, Izvođači, Albumi i Pjesme, kao na iPhoneu
+219|Uključeno
+220|Zatvori
+221|Promijeni
+222|Pretraži slušalice…
+223|Nema podudaranja
+224|Bez korekcije
+225|Pretraživanje…
+226|{} s
+227|Nije moguće učitati te slušalice
+228|Ispravlja zvuk za vaše slušalice
+229|Pokreni postaju
+230|Za to nema postaje
+231|Iskorištena videopredmemorija
+232|aktivno
+233|Odjava nije uspjela. Adam se ponovno pokreće kako bi je dovršio…
+234|Zamućenje prozora
+235|Radna površina blago je zamućena iza prozora. Isključite za punu pozadinu
+236|Cijeli zaslon (video)
+237|Slika u slici
+238|Apple to nije prihvatio
+239|Izbrisano iz vaše medijateke
+240|Potrebna je prijava
+241|Unesite lozinku za {email}.
+242|Otvori {host}
+243|Zapamti moju lozinku na ovom računalu
+244|Lozinka se šalje samo Appleu. Sprema se na ovom računalu samo ako označite okvir.
+245|Uređaj
+246|Promijeni…
+247|Mogućnosti oporavka
+248|Glasnoća {} %
+249|Automatski
+250|Nisko
+251|Srednje
+252|Visoko
+253|Najviše
+254|{} px
+255|Bez mape: pjesme idu izravno u mapu preuzimanja
+256|Povucite dijelove za promjenu redoslijeda. Dodirnite dio da ga stavite u zagrade ili uklonite, razdjelnik da ga promijenite, + za dodavanje
+257|razmak
+258|Ta datoteka nije sigurnosna kopija postavki Adama
+259|Odjavite se za promjenu modela uređaja
+260|Spremljeno
+261|Postavke su vraćene
+262|U toj datoteci nema varijabli teme
+263|Primijenjene varijable teme: {}
+264|Ta je datoteka prevelika
+265|Omot je kvadratan: širina i visina moraju biti jednake
+266|Unesite veličinu od 100 do 10000
+267|U redu za preuzimanje
+268|Preuzima se 1 pjesma
+269|Preuzimanje pjesama: {}
+270|Aktivno: {}
+271|Ukloni dovršeno
+272|Još nema preuzimanja
+273|Automatski ponovni pokušaj za {} s
+274|Pokušaj ponovno
+275|Na čekanju
+276|Razrješavanje…
+277|Preuzimanje
+278|Zapisivanje oznaka…
+279|Spremanje…
+280|Gotovo
+281|Nije uspjelo
+282|Otkazano
+283|Prijavite se za preuzimanje
+284|Ovu pjesmu nije moguće preuzeti
+285|Ovo nije moguće preuzeti
+286|Ovdje nema ničega za preuzimanje
+287|Mehanizam nije mogao staviti preuzimanje u red (neuspjelih: {})
+288|Provjera nije uspjela: {}
+289|Metapodaci playliste
+290|Sprema .m3u8 datoteku uz preuzete playliste
+291|Prijavite se za preuzimanje bez gubitaka
+292|Pretvori u FLAC
+293|Sprema preuzimanja bez gubitaka kao FLAC datoteke
+294|Ugradi omot
+295|Sprema sliku omota u svaku datoteku
+296|Preuzmi animirani omot
+297|Animirani omot sprema i kao video uz pjesmu
+298|Razlučivost
+299|Glazbeni videi
+300|Veličina omota
+301|Veličina spremljenog omota u pikselima
+302|Ugradi stihove
+303|Sprema stihove u svaku datoteku
+304|Vremenski usklađeni stihovi (SYLT)
+305|Ugrađuje stihove riječ po riječ i sprema .lrc datoteku
+306|Ponovi pri neuspjehu
+307|Automatski pokušava ponovno ako preuzimanje ne uspije
+308|Ponovi nakon
+309|Odgoda prije ponovnog pokušaja neuspjelog preuzimanja
+310|Mapa za preuzimanje
+311|Odaberite mapu unutar svoje osobne mape
+312|Odaberite mapu koja se nalazi u vašoj osobnoj mapi
+313|Br. pjesme - Naslov
+314|Samo naslov
+315|Izvođač - Naslov
+316|Izvođač/Godina - Album
+317|Izvođač/Album
+318|Samo album
+319|Visoka kvaliteta (AAC 256 kbps)
+320|Bez gubitaka (ALAC do 24 bita / 48 kHz)
+321|Hi-Res bez gubitaka (ALAC do 24 bita / 192 kHz)
+322|Naslov
+323|Izvođač albuma
+324|Br. pjesme
+325|Br. diska
+326|Datum objave
+327|Kodek
+328|Oznaka eksplicitnog sadržaja
+329|Izdavačka kuća
+330|Autorska prava
+331|ID pjesme
+332|Mapa albuma
+333|Naziv datoteke pjesme
+334|Dijeli potpune statistike
+335|Sve iz minimalnih te nepovratni ID korisnika sustava, raspon brzine veze (npr. 25-100 Mbps), jezik sučelja i način instalacije Adama.
+336|Dijeli minimalne statistike
+337|Verzija i kanal aplikacije, sustav i radna površina, procesor, memorija, proizvođač grafike, zaslon, uključene postavke, dostupnost zvuka bez gubitaka i nepovratni ID uređaja.
+338|Pomoći poboljšati Adam?
+339|Dijelite statistike jednom dnevno kako bismo znali koliko uređaja koristi Adam i za koji ga hardver optimizirati. Povezane su s nepovratnim ID-om uređaja, a ne s vašim imenom ili računom. Ništa se ne šalje dok ne odaberete.
+340|Ne, hvala
+341|Sakrij točne podatke
+342|Prikaži točne podatke
+343|Nikad se ne šalje: Apple račun, medijateka, playliste, povijest slušanja, nazivi datoteka, IP adresa (ne pohranjuje se) niti sirovi ID računala ili korisničko ime.
+344|To možete promijeniti bilo kada u Postavkama. Isključivanjem se od poslužitelja traži i brisanje podataka o ovom uređaju.
+345|Pojasevi: {}
+346|, pretpojačanje {} dB
+347|Nedostupno
+348|Pronađite svoje slušalice (na primjer „HD 650”)
+349|Primijeni
+350|Izvezi
+351|Trenutačni ekvilizator
+352|Jedna korekcija za sav zvuk: bez gubitaka, AAC i Atmos
+353|Prikaži gumb EQ
+354|Brzi prekidač pokraj strelica natrag i naprijed, vidljiv kad je EQ postavljen
+355|EqualizerAPO datoteka
+356|Isti tekstualni format koji koriste EasyEffects, Equalizer APO i AutoEq
+357|Još nema ekvilizatora za uključivanje: odaberite slušalice ispod
+358|Ekvilizator je isključen
+359|Primjenjuje se…
+360|Primijenjena korekcija za {}
+361|Uvezeno
+362|Slušalice nisu pronađene
+363|Upravljajte reprodukcijom tipkovnicom kad je prozor aktivan
+364|Pokreni minimizirano
+365|Tiho se pokreće u programskoj traci bez otvaranja prozora
+366|Fiksni prečaci
+367|Uvećaj / umanji / vrati
+368|Zatvori izbornik ili ploču
+369|Reprodukcija / pauza, sljedeća, prethodna
+370|Multimedijske tipke
+371|Discord Rich Presence
+372|Na Discord profilu prikazuje što slušate
+373|Zvuk bez gubitaka
+374|Reproducira pjesme u Apple Lossless (ALAC) kad god je moguće
+375|Streaming
+376|Prostorni zvuk (Atmos)
+377|Ekvilizator (AutoEQ)
+378|Nastavi pri pokretanju
+379|Otvaranjem Adama red se nastavlja ondje gdje ste stali
+380|Ujednačavanje glasnoće
+381|Sve pjesme reproducira sličnom glasnoćom (eksperimentalno)
+382|Trajanje
+383|Albumi bez stanki
+384|Uzastopne pjesme s albuma reproducira bez prijelaza
+385|Prijelaz pri automatskoj reprodukciji i postajama
+386|Sljedeću predloženu pjesmu učitava na vrijeme za prijelaz
+387|Videopredmemorija
+388|Spremaj dijelove glazbenih videa
+389|Pogledane videe čuva na disku za trenutačno ponavljanje
+390|Najveći kapacitet
+391|Zamućenje stakla
+392|Neprozirnost bočne trake
+393|Smanji animacije
+394|Prikazuje nepomične omote i ublažava kretanje
+395|Animirani omoti
+396|Sakrij Radio
+397|Ne prikazuj Radio na bočnoj traci
+398|Ukloni prilagođeni CSS
+399|Ukloni
+400|Tema prema omotu
+401|Boji stranice albuma i playlista bojama omota
+402|Tema mini playera prema omotu
+403|Boji mini player prema omotu trenutačnog albuma
+404|Lokalna predmemorija medijateke
+405|Čuva kopiju medijateke na ovom računalu kako bi se redovi učitali odmah
+406|Sinkronizacija medijateke
+407|Sinkroniziraj
+408|Prikaži na ploči Slijedi
+409|Prikazuje nedavno reproducirane pjesme iznad sljedećih
+410|Apple Music poveznice
+411|Poveznice adam:// uvijek rade
+412|Uključite za otvaranje tih poveznica u Adamu
+413|Uključuje gumb „Otvori u Glazbi” na music.apple.com
+414|Sigurna inačica music://
+415|Starije Apple Music i iTunes Store poveznice
+416|Sigurna inačica itms://
+417|iTunes poveznice
+418|Poveznice za iTunes Store i medijateku
+419|Poveznica na iTunes medijateku
+420|Sigurna inačica itals://
+421|Poveznica na iTunes video
+422|Sigurna inačica itvls://
+423|Poveznice na iTunes Radio postaje
+424|Ostalo
+425|Dijeljene iTunes medijateke na mreži. Adam može samo prikazati obavijest
+426|Pretplate na podcaste. Adam može samo prikazati obavijest
+427|Statistika korištenja
+428|Što se šalje
+429|Osnovno dijeli anonimni ID uređaja, verziju aplikacije, sustav, hardver i zaslon, uključene postavke i radi li zvuk bez gubitaka. Standardno dijeli i ID po korisniku, jezik sučelja, način instalacije Adama i približnu brzinu preuzimanja.
+430|Izbriši videe
+431|Prijavite se za streaming bez gubitaka. Do tada pjesme sviraju u AAC
+432|Koliko se pomičnih omota reproducira istodobno. Manje manje opterećuje procesor
+433|Odaberite gdje svira glazba
+434|Uklanja pjesme spremljene za brzo ponavljanje
+435|Uklanja unaprijed učitane pjesme
+436|Uklanja spremljene podatke glazbenih videa
+437|Ponovno preuzima vaše pjesme i playliste
+438|Briše popis nedavno reproduciranog
+439|Krenite od predloška adam-custom.example.css
+440|Vraća standardni izgled Adama
+441|Sprema sigurnosnu kopiju postavki u datoteku
+442|Vraća postavke iz sigurnosne kopije
+443|Vraća sve postavke na izvorne vrijednosti
+444|Stapa jednu pjesmu u sljedeću. Prilagodljivo podešava prijelaz svakoj pjesmi
+445|Trajanje prijelaza u ručnom načinu
+446|Odaberite svijetlo ili tamno ili prema sustavu
+447|Koliko je zamućen omot iza bočne trake
+448|Koliko puna djeluje pozadina bočne trake
+449|Kad se predmemorija napuni, prvo se uklanjaju najstariji videi
+450|Za promjenu se prvo odjavite
+451|Uređaj koji Apple vidi pri prijavi
+452|Pomozite poboljšati Adam dijeljenjem anonimnih podataka o korištenju
+453|Zaboravi ovaj uređaj
+454|Pri sljedećoj prijavi trebat ćete kod za potvrdu. Kliknite ponovno za potvrdu.
+455|Apple će ovo računalo smatrati novim uređajem
+456|Zaboravi uređaj
+457|Zaboravi ovaj uređaj…
+458|Vaša aktivna autorizacija na Appleovim poslužiteljima
+459|Prostor koji zauzimaju spremljeni glazbeni videi
+460|Videi koje toliko dugo niste gledali uklanjaju se
+461|Najviše prostora na disku za pjesme u predmemoriji
+462|Pjesme koje toliko dugo niste slušali uklanjaju se
+463|{} d
+464|Tamno
+465|Svijetlo
+466|Sustav
+467|Osnovno
+468|Standardno
+469|Automatski (pametno)
+470|Automatski (prilagodljivo)
+471|Ručno
+472|Ciljna krivulja: zadana za vrstu slušalica
+473|Mehanizam
+474|radi
+475|ne radi
+476|spremno
+477|nepoznato
+478|pokreće se
+479|nije uspjelo
+480|prijavljeni
+481|odjavljeni
+482|prijava u tijeku
+483|čeka potvrdu
+484|dostupno
+485|nedostupno
+486|Sljedeća pjesma
+487|Prethodna pjesma
+488|10 s naprijed
+489|10 s natrag
+490|Pojačaj
+491|Stišaj
+492|Obožavam / Omiljeno
+493|Izmiješaj
+494|Ponavljaj
+495|Slijedi
+496|Prikaži/sakrij prozor
+497|Maksimiziraj/vrati
+498|Reproduciraj/pauziraj
+499|Mini player
+500|Sakrij mini player
+501|Ponovno pokreni aplikaciju
+502|Izlaz
+503|Dodano u omiljene
+504|Uklonjeno iz omiljenih
+505|Manje takvih prijedloga
+506|„Predlaži manje” poništeno
+507|Nije moguće promijeniti omiljeno
+508|Adam ne može otvoriti tu poveznicu
+509|Ta pjesma nema stranicu albuma
+510|Nije moguće pronaći tu pjesmu
+511|Nije moguće promijeniti rukovanje poveznicama: {}
+512|Dijeljene iTunes medijateke ovdje se ne mogu otvoriti
+513|Pretplate na podcaste ovdje se ne mogu otvoriti
+514|Ništa ne svira
+515|Odaberite što slušati
+516|Sakrij prijevode
+517|Prikaži prijevode
+518|Sakrij izgovor
+519|Prikaži izgovor
+520|Prostorni zvuk
+521|Prostorni zvuk · Binauralni
+522|Prostorni zvuk · Binauralni bez gubitaka
+523|Ime izvođača
+524|Naziv albuma
+525|Pretraži playlistu
+526|Pretraži kod izvođača
+527|Ljestvice
+528|Žanrovi
+529|Pregledaj
+530|Često slušano
+531|Nedavno reproducirano
+532|Još od: {}
+533|Možda će vam se svidjeti
+534|Apple nije odgovorio na zahtjev za postaju
+535|Apple ondje nema ništa
+536|Last.fm nije odgovorio
+537|nema tokena
+538|prvo pokrenite povezivanje
+539|još nije odobreno
+540|to nije token
+541|ListenBrainz nije odgovorio
+542|ListenBrainz ne prepoznaje taj token
+543|Apple je nakon nekoliko pogrešnih pokušaja zasad blokirao prijave. Pričekajte malo ili ponovno postavite lozinku pa pokušajte opet.
+544|Prije prijave ovim računom treba prihvatiti Appleove uvjete. Prihvatite ih na account.apple.com i pokušajte ponovno.
+545|Ovaj Apple račun još nije korišten s Apple Musicom. Otvorite music.apple.com, prijavite se jednom radi postavljanja i pokušajte ponovno.
+546|Apple nije prihvatio taj kod za potvrdu. Prijavite se ponovno da dobijete novi.
+547|Apple nije prihvatio tu e-adresu i lozinku. Provjerite ih i pokušajte ponovno.
+548|Apple nije odgovorio na vrijeme. Provjerite vezu i pokušajte ponovno.
+549|Apple nije prihvatio prijavu. Provjerite lozinku i kod za potvrdu pa pokušajte ponovno.
+550|Prijava je pauzirana još {} min kako se vaš Apple račun ne bi zaključao. Ako niste sigurni u lozinku, ponovno je postavite na iforgot.apple.com.
+551|Najprije dovršite odjavu pa se prijavite ponovno.

@@ -244,7 +244,7 @@ impl App {
                 let shown = match p.sep.as_str() {
                     " - " => "-".to_owned(),
                     ". " => ".".to_owned(),
-                    " " => "space".to_owned(),
+                    " " => crate::i18n::tr("space"),
                     other => other.to_owned(),
                 };
                 built = built.child(

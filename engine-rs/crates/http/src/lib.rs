@@ -124,6 +124,9 @@ impl Client {
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
             .timeout_connect(Some(Duration::from_secs(10)))
+            // Kept open for the pages and pictures asked for side by side; ureq keeps three per host by itself.
+            .max_idle_connections(32)
+            .max_idle_connections_per_host(16)
             .build();
         Client {
             agent: ureq::Agent::new_with_config(config),

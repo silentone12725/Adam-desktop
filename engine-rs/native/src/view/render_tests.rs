@@ -91,7 +91,7 @@ pub(super) fn page_of(title: &str, head: Option<Item>) -> Page {
 pub(super) fn ready(app: &mut App, source: Source, page: Page, cx: &mut gpui::Context<App>) {
     app.source = source;
     app.state = State::Ready(Arc::new(Loaded {
-        page,
+        page: page.into(),
         art: HashMap::new(),
         loved: Default::default(),
     }));
@@ -262,7 +262,13 @@ fn the_music_video_page_and_player_work(cx: &mut TestAppContext) {
         );
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("mv-card").is_some(), "the page draws the video card");
+    let card = cx.debug_bounds("mv-card").expect("the page draws the video card");
+    assert!(cx.debug_bounds("mv-card-play").is_none(), "no play button until the pointer is on the picture");
+    cx.simulate_mouse_move(card.center(), None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    let disc = cx.debug_bounds("mv-card-play").expect("the card has a play button under the pointer");
+    let off = (disc.center().x - card.center().x).abs().max((disc.center().y - card.center().y).abs());
+    assert!(off < px(1.5), "the play button sits in the middle of the picture: {disc:?} in {card:?}");
     assert!(cx.debug_bounds("mv-layer").is_none(), "the player is closed");
 
     // Without a video engine (as in tests) the player closes at once: there is no preview clip to play instead.
@@ -628,6 +634,10 @@ fn a_swipe_moves_a_row_with_the_fingers_and_a_mostly_vertical_one_leaves_it(cx: 
         assert!(!app.swipe_row("q", -3., -30., max, cx), "a vertical gesture scrolls the page");
         assert!(!app.swipe_row("q", -30., -3., max, cx), "even when it drifts sideways later");
         assert_eq!(app.rows.get("q"), None);
+        // A swipe that begins with a tremor the other way is still the row's.
+        app.swipe_row("s", 0., -0.6, max, cx);
+        assert!(app.swipe_row("s", -12., -1., max, cx), "settled by where the fingers go, not their first twitch");
+        assert_eq!(app.rows.get("s").copied(), Some(-12.));
     });
 }
 
@@ -707,4 +717,89 @@ fn the_trays_playback_entries_drive_the_player(cx: &mut TestAppContext) {
         a.on_tray(TrayCmd::Previous, cx);
         assert_eq!(a.queue_pos, 1, "at the start of a song, Previous goes back one");
     });
+}
+
+#[gpui::test]
+fn a_long_toast_wraps_inside_the_window(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(700.), px(600.)));
+    let mut drawn = |text: &str| {
+        app.update_in(cx, |a, _, cx| a.show_toast(text.into(), cx));
+        cx.run_until_parked();
+        cx.debug_bounds("toast").unwrap()
+    };
+    let short = drawn("Saved");
+    let long = drawn(&"Apple did not accept that, and said why at some length. ".repeat(4));
+    assert!(long.left() >= px(0.) && long.right() <= px(700.), "inside the window: {long:?}");
+    assert!(long.size.height > short.size.height * 1.5, "more than one line: {long:?}");
+    for t in [short, long] {
+        assert!(t.right() > px(660.) && t.bottom() > px(450.) && t.bottom() < px(540.), "bottom right: {t:?}");
+    }
+}
+
+#[gpui::test]
+fn a_long_songs_list_builds_only_the_rows_near_the_window(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    let songs: Vec<Item> = (0..1500).map(|n| item("library-songs", n)).collect();
+    app.update_in(cx, |a, _, cx| {
+        let mut page = page_of("Songs", None);
+        page.sections = vec![section("library.songs", SectionKind::List, "Songs", songs)];
+        ready(a, Source::Library("songs"), page, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("song-0").is_some() && cx.debug_bounds("song-200").is_none(), "only the top is built");
+    app.update_in(cx, |a, _, cx| {
+        a.page_scroll.set_offset(point(px(0.), px(-58. * 700.)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("song-700").is_some() && cx.debug_bounds("song-0").is_none(), "scrolled rows are built");
+}
+
+/// Real two-finger events over a card, as the compositor sends them: the row moves, the page does not.
+#[gpui::test]
+fn two_fingers_over_a_shelf_scroll_it_sideways(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1000.), px(700.)));
+    app.update_in(cx, |a, _, cx| {
+        let cards: Vec<Item> = (0..20).map(|n| item("albums", n)).collect();
+        let mut page = page_of("Home", None);
+        page.sections = vec![section("shelf", SectionKind::Shelf, "Shelf", cards)];
+        ready(a, Source::Home, page, cx);
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("tile-0-1").expect("a card").center();
+    // A tremor first, then the swipe.
+    for (dx, dy) in [(0., -0.5), (-40., -3.), (-40., 2.)] {
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(point(px(dx), px(dy))),
+            ..Default::default()
+        });
+    }
+    app.read_with(cx, |a, _| {
+        assert!(a.rows.get("shelf0").copied().unwrap_or(0.) < -60., "the row moved: {:?}", a.rows);
+        assert_eq!(f32::from(a.page_scroll.offset().y), 0., "the page did not");
+    });
+}
+
+#[gpui::test]
+fn the_statistics_question_covers_the_window_until_answered(cx: &mut TestAppContext) {
+    let _g = crate::prefs::test_lock();
+    let (app, cx) = open(cx);
+    app.update(cx, |a, cx| {
+        a.consent = Some(Default::default());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let card = cx.debug_bounds("tel-card").expect("the question is on screen");
+    for id in ["tel-full", "tel-minimal", "tel-no", "tel-data"] {
+        let b = cx.debug_bounds(id).expect(id);
+        assert!(card.contains(&b.center()), "{id} is inside the card");
+    }
+    let no = cx.debug_bounds("tel-no").unwrap().center();
+    cx.simulate_click(no, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert!(app.read_with(cx, |a, _| a.consent.is_none()));
+    assert!(!crate::telemetry::enabled());
 }

@@ -65,7 +65,7 @@
 64|Lossless lejátszás
 65|Bejelentkezett Apple-fiókot igényel
 66|Dolby Atmos térhatású hang
-67|Binaurális megjelenítés fejhallgatóhoz
+67|Dolby Atmos zeneszámok 3D hangzással a fejhallgatón
 68|Hangszínszabályzó
 69|Fejhallgató-korrekció (AutoEQ)
 70|Csak a binaurális útvonalra vonatkozik
@@ -209,32 +209,344 @@
 208|A hangkimenet nem tudta lejátszani
 209|Az Apple Music nem érhető el. Ellenőrizd a kapcsolatot
 210|Nem sikerült lejátszani. Próbáld újra
-211|Library cache
-212|Songs, albums and playlists kept on this computer
-213|Syncing…
-214|Couldn't sync the library. Try again
-215|Library synced
-216|Recently played
-217|Search results in tabs
-218|Top Results, Artists, Albums, Songs as separate tabs, as in the phone app
-219|Music Video
-220|Station
-221|On
-222|Close
-223|Change
-224|Search headphones…
-225|No matches
-226|No correction
-227|Searching…
-228|{} s
-229|Could not load that headphone
-230|Corrects the sound for your headphones
-231|Start Station
-232|There is no station for that
-233|Használt videó-gyorsítótár
-234|aktív
-235|Nem sikerült kijelentkezni. Az Adam újraindul a befejezéshez…
-236|Ablak elmosása
-237|Az asztal finoman elmosva látszik az ablak mögött. Kapcsolja ki az egyszínű háttérhez
-238|Teljes képernyő (videó)
-239|Kép a képben
+211|Médiatár gyorsítótára
+212|Az ezen a számítógépen mentett dalok, albumok és lejátszási listák
+213|Szinkronizálás…
+214|Nem sikerült szinkronizálni a médiatárat. Próbálja újra
+215|Médiatár szinkronizálva
+216|Legutóbb lejátszott
+217|Keresési találatok lapokon
+218|A találatokat az iPhone-hoz hasonlóan Legjobb találatok, Előadók, Albumok és Dalok lapokra osztja
+219|Be
+220|Bezárás
+221|Módosítás
+222|Fejhallgató keresése…
+223|Nincs találat
+224|Nincs korrekció
+225|Keresés…
+226|{} mp
+227|Nem sikerült betölteni ezt a fejhallgatót
+228|A hangot a fejhallgatójához igazítja
+229|Állomás indítása
+230|Ehhez nincs állomás
+231|Használt videó-gyorsítótár
+232|aktív
+233|Nem sikerült kijelentkezni. Az Adam újraindul a befejezéshez…
+234|Ablak elmosása
+235|Finoman elmosott asztal az ablak mögött. Kapcsolja ki az egyszínű háttérhez
+236|Teljes képernyő (videó)
+237|Kép a képben
+238|Az Apple ezt nem fogadta el
+239|Törölve a médiatárból
+240|Bejelentkezés szükséges
+241|Írja be a(z) {email} jelszavát.
+242|{host} megnyitása
+243|Jelszó megjegyzése ezen a számítógépen
+244|A jelszó csak az Apple-höz jut el. Csak akkor mentődik ezen a számítógépen, ha bejelöli a négyzetet.
+245|Eszköz
+246|Módosítás…
+247|Helyreállítási lehetőségek
+248|Hangerő: {}%
+249|Automatikus
+250|Alacsony
+251|Közepes
+252|Magas
+253|Maximális
+254|{} px
+255|Nincs mappa: a számok közvetlenül a letöltési mappába kerülnek
+256|Húzza a részeket az átrendezéshez. Koppintson egy részre a zárójelezéshez vagy eltávolításhoz, az elválasztóra a cseréhez, a + hozzáad
+257|szóköz
+258|Ez a fájl nem az Adam beállításainak biztonsági mentése
+259|Az eszközmodell módosításához jelentkezzen ki
+260|Mentve
+261|Beállítások visszaállítva
+262|A fájlban nem található témaváltozó
+263|{} témaváltozó alkalmazva
+264|A fájl túl nagy
+265|A borító négyzetes: a szélességnek és a magasságnak egyeznie kell
+266|Adjon meg 100 és 10000 közötti méretet
+267|Letöltési sorba téve
+268|1 dal letöltése
+269|{} dal letöltése
+270|{} folyamatban
+271|Befejezettek törlése
+272|Még nincs letöltés
+273|Automatikus újrapróbálás {} mp múlva
+274|Újra
+275|Sorban áll
+276|Feloldás…
+277|Letöltés
+278|Címkézés…
+279|Mentés…
+280|Kész
+281|Sikertelen
+282|Megszakítva
+283|A letöltéshez jelentkezzen be
+284|Ez a dal nem tölthető le
+285|Ez nem tölthető le
+286|Itt nincs mit letölteni
+287|A motor nem tudta sorba tenni a letöltést ({} sikertelen)
+288|Az ellenőrzés sikertelen: {}
+289|Lejátszási lista metaadatai
+290|A letöltött lejátszási listák mellé .m3u8 fájlt ment
+291|A veszteségmentes letöltéshez jelentkezzen be
+292|Átalakítás FLAC formátumba
+293|A veszteségmentes letöltéseket FLAC fájlként menti
+294|Borító beágyazása
+295|A borítóképet minden fájlba elmenti
+296|Animált borító letöltése
+297|Az animált borítót videóként is menti a dal mellé
+298|Felbontás
+299|Zenei videók
+300|Borító mérete
+301|A mentett borítókép mérete képpontban
+302|Dalszöveg beágyazása
+303|A dalszöveget minden fájlba elmenti
+304|Időzített dalszöveg (SYLT)
+305|Szavankénti dalszöveget ágyaz be, és .lrc fájlt ment
+306|Újrapróbálás hiba esetén
+307|Sikertelen letöltéskor automatikusan újrapróbálja
+308|Újrapróbálás ennyi idő után
+309|Várakozás a sikertelen letöltés megismétlése előtt
+310|Letöltési mappa
+311|Válasszon mappát a saját mappáján belül
+312|Olyan mappát válasszon, amely a saját mappájában van
+313|Sorszám - Cím
+314|Csak cím
+315|Előadó - Cím
+316|Előadó/Év - Album
+317|Előadó/Album
+318|Csak album
+319|Magas minőség (AAC 256 kbps)
+320|Veszteségmentes (ALAC legfeljebb 24 bit / 48 kHz)
+321|Hi-Res veszteségmentes (ALAC legfeljebb 24 bit / 192 kHz)
+322|Cím
+323|Album előadója
+324|Sorszám
+325|Lemez száma
+326|Megjelenés dátuma
+327|Kodek
+328|Felnőtt tartalom jelölése
+329|Kiadó
+330|Szerzői jog
+331|Dalazonosító
+332|Albummappa
+333|Zeneszám fájlneve
+334|Teljes statisztika megosztása
+335|A minimális teljes tartalma, továbbá egy visszafejthetetlen rendszerfelhasználó-azonosító, a kapcsolat sebességsávja (pl. 25–100 Mbps), a felület nyelve és az Adam telepítési módja.
+336|Minimális statisztika megosztása
+337|Alkalmazásverzió és csatorna, rendszer és asztal, processzor, memória, videokártya gyártója, képernyő, bekapcsolt beállítások, elérhető-e a veszteségmentes hang, és egy visszafejthetetlen eszközazonosító.
+338|Segít az Adam fejlesztésében?
+339|Ossza meg naponta egyszer a statisztikát, hogy tudjuk, hány eszköz használja az Adamot, és milyen hardverre optimalizáljunk. Visszafejthetetlen eszközazonosítóhoz kötődik, nem a nevéhez vagy fiókjához. Amíg nem választ, semmit sem küldünk.
+340|Köszönöm, nem
+341|Pontos adatok elrejtése
+342|Pontos adatok megjelenítése
+343|Soha nem küldjük el: Apple-fiók, médiatár, lejátszási listák, zenehallgatási előzmények, fájlnevek, IP-cím (nem tároljuk), sem nyers gépazonosító vagy felhasználónév.
+344|Ezt bármikor módosíthatja a Beállításokban. A kikapcsolás arra is megkéri a szervert, hogy törölje az eszköz adatait.
+345|{} sáv
+346|, előerősítés: {} dB
+347|Nem érhető el
+348|Keresse meg fejhallgatóját (például „HD 650”)
+349|Alkalmaz
+350|Exportálás
+351|Jelenlegi hangszínszabályzó
+352|Egy korrekció minden hangra: veszteségmentes, AAC és Atmos
+353|EQ gomb megjelenítése
+354|Gyors be/ki gomb a vissza és előre nyilak mellett, beállított EQ esetén
+355|EqualizerAPO fájl
+356|Ugyanaz a szövegformátum, amelyet az EasyEffects, az Equalizer APO és az AutoEq használ
+357|Még nincs bekapcsolható hangszínszabályzó: válassza ki lent a fejhallgatóját
+358|Hangszínszabályzó kikapcsolva
+359|Alkalmazás…
+360|{} korrekciója alkalmazva
+361|Importálva
+362|Nem található fejhallgató
+363|Lejátszás vezérlése billentyűzettel, amikor az ablak aktív
+364|Indítás kis méretben
+365|Csendben, ablak nélkül indul a tálcán
+366|Rögzített billentyűparancsok
+367|Nagyítás / kicsinyítés / alaphelyzet
+368|Menü vagy panel bezárása
+369|Lejátszás / szünet, következő, előző
+370|Médiabillentyűk
+371|Discord Rich Presence
+372|A Discord-profilon megjeleníti, mit hallgat
+373|Veszteségmentes hang
+374|Apple Lossless (ALAC) formátumban játssza le a dalokat, amikor elérhető
+375|Streamelés
+376|Térbeli hang (Atmos)
+377|Hangszínszabályzó (AutoEQ)
+378|Folytatás indításkor
+379|Az Adam megnyitásakor onnan folytatja a sort, ahol abbahagyta
+380|Hangerő kiegyenlítése
+381|Minden számot hasonló hangerővel játszik le (kísérleti)
+382|Időtartam
+383|Albumok szünet nélkül
+384|Az album egymást követő számait átúsztatás nélkül játssza
+385|Átúsztatás automatikus lejátszásnál és állomásoknál
+386|Időben betölti a következő ajánlott számot az átúsztatáshoz
+387|Videó-gyorsítótár
+388|Zenei videók szakaszainak tárolása
+389|A megnézett videókat a lemezen tartja az azonnali újrajátszáshoz
+390|Legnagyobb kapacitás
+391|Üveg elmosása
+392|Oldalsáv fedése
+393|Animációk csökkentése
+394|Álló borítót mutat, és visszafogja a mozgást
+395|Animált borítók
+396|Rádió elrejtése
+397|Ne jelenjen meg a Rádió az oldalsávon
+398|Egyéni CSS eltávolítása
+399|Eltávolítás
+400|Téma a borítóból
+401|Az albumok és listák oldalait a borító színeire festi
+402|Minilejátszó témája a borítóból
+403|A minilejátszót az aktuális albumborítóhoz színezi
+404|Helyi médiatár-gyorsítótár
+405|A médiatár másolatát ezen a gépen tartja, hogy a sorok azonnal betöltődjenek
+406|Médiatár szinkronizálása
+407|Szinkronizálás most
+408|Megjelenítés a Következik panelen
+409|A nemrég lejátszott dalokat a következők felett mutatja
+410|Apple Music hivatkozások
+411|Az adam:// hivatkozások mindig működnek
+412|Kapcsoljon be egyet, hogy az Adam nyissa meg ezeket
+413|A music.apple.com „Megnyitás a Zenében” gombja is
+414|A music:// biztonságos változata
+415|Régebbi Apple Music és iTunes Store hivatkozások
+416|Az itms:// biztonságos változata
+417|iTunes hivatkozások
+418|iTunes Store és médiatár hivatkozásai
+419|iTunes-médiatár hivatkozása
+420|Az itals:// biztonságos változata
+421|iTunes videóhivatkozás
+422|Az itvls:// biztonságos változata
+423|iTunes Radio állomások hivatkozásai
+424|Egyéb
+425|Megosztott iTunes-médiatárak a hálózaton. Az Adam csak értesítést tud mutatni
+426|Podcast-előfizetések. Az Adam csak értesítést tud mutatni
+427|Használati statisztika
+428|Mit küldünk
+429|Az Alap névtelen eszközazonosítót, az alkalmazás verzióját, a rendszert, hardvert és képernyőt, a bekapcsolt beállításokat és a veszteségmentes hang működését osztja meg. A Normál ezen felül felhasználónkénti azonosítót, a felület nyelvét, a telepítés módját és a hozzávetőleges letöltési sebességet is.
+430|Videók törlése
+431|A veszteségmentes streameléshez jelentkezzen be. Addig a dalok AAC-ben szólnak
+432|Hány mozgó borító fusson egyszerre. A kevesebb kíméli a processzort
+433|Válassza ki, hol szóljon a zene
+434|Törli a gyors újrajátszáshoz mentett dalokat
+435|Törli az előre betöltött dalokat
+436|Törli a mentett zeneivideó-adatokat
+437|Újra letölti dalait és lejátszási listáit
+438|Törli a nemrég lejátszottak listáját
+439|Induljon az adam-custom.example.css sablonból
+440|Visszaállítja az Adam alapmegjelenését
+441|Fájlba menti a beállításokat
+442|Visszaállítja a beállításokat egy mentésből
+443|Minden beállítást az eredeti értékére állít
+444|Egymásba úsztatja a dalokat. Az Adaptív számonként igazítja az átúsztatást
+445|Az átúsztatás hossza Kézi módban
+446|Válasszon világos vagy sötét módot, vagy kövesse a rendszert
+447|Mennyire legyen elmosva a borító az oldalsáv mögött
+448|Mennyire legyen tömör az oldalsáv háttere
+449|Ha megtelt a gyorsítótár, a legrégebbi videók törlődnek először
+450|A módosításhoz előbb jelentkezzen ki
+451|Ezt az eszközt látja az Apple bejelentkezéskor
+452|Segítsen névtelen használati adatokkal fejleszteni az Adamot
+453|Eszköz elfelejtése
+454|A következő bejelentkezéskor ellenőrző kód kell. Kattintson újra a megerősítéshez.
+455|Az Apple új eszközként látja majd ezt a számítógépet
+456|Elfelejtés
+457|Eszköz elfelejtése…
+458|Aktív jogosultsága az Apple szerverein
+459|A mentett zenei videók által foglalt hely
+460|Az ennyi ideje nem nézett videók törlődnek
+461|A gyorsítótárazott dalok legfeljebb ennyi helyet foglalhatnak
+462|Az ennyi ideje nem hallgatott dalok törlődnek
+463|{} nap
+464|Sötét
+465|Világos
+466|Rendszer
+467|Alap
+468|Normál
+469|Automatikus (okos)
+470|Automatikus (adaptív)
+471|Kézi
+472|Célgörbe: a fejhallgatótípus alapértéke
+473|Motor
+474|fut
+475|nem fut
+476|kész
+477|ismeretlen
+478|indul
+479|sikertelen
+480|bejelentkezve
+481|kijelentkezve
+482|bejelentkezés folyamatban
+483|ellenőrzésre vár
+484|elérhető
+485|nem érhető el
+486|Következő szám
+487|Előző szám
+488|10 mp előre
+489|10 mp vissza
+490|Hangosítás
+491|Halkítás
+492|Imádom / Kedvenc
+493|Keverés
+494|Ismétlés
+495|Következik
+496|Ablak megjelenítése/elrejtése
+497|Teljes méret/visszaállítás
+498|Lejátszás/szünet
+499|Minilejátszó
+500|Minilejátszó elrejtése
+501|Alkalmazás újraindítása
+502|Kilépés
+503|Hozzáadva a kedvencekhez
+504|Eltávolítva a kedvencek közül
+505|Kevesebb ilyet fogunk ajánlani
+506|„Kevesebbet ajánljon” visszavonva
+507|Nem sikerült módosítani a kedvencet
+508|Az Adam nem tudja megnyitni ezt a hivatkozást
+509|Ennek a dalnak nincs albumoldala
+510|Nem található ez a dal
+511|Nem sikerült módosítani a hivatkozások kezelését: {}
+512|A megosztott iTunes-médiatárak itt nem nyithatók meg
+513|A podcast-előfizetések itt nem nyithatók meg
+514|Nincs lejátszás
+515|Válasszon valamit hallgatnivalónak
+516|Fordítások elrejtése
+517|Fordítások megjelenítése
+518|Kiejtés elrejtése
+519|Kiejtés megjelenítése
+520|Térbeli hang
+521|Térbeli hang · Binaurális
+522|Térbeli hang · Veszteségmentes binaurális
+523|Előadó neve
+524|Album neve
+525|Keresés a listában
+526|Keresés az előadónál
+527|Toplisták
+528|Műfajok
+529|Tallózás
+530|Sokat hallgatott
+531|Legutóbb lejátszott
+532|Továbbiak tőle: {}
+533|Ezek is tetszhetnek
+534|Az Apple nem válaszolt az állomáskérésre
+535|Az Apple-nél ott nincs semmi
+536|A Last.fm nem válaszolt
+537|nincs token
+538|előbb indítsa el a kapcsolódást
+539|még nincs jóváhagyva
+540|ez nem token
+541|A ListenBrainz nem válaszolt
+542|A ListenBrainz nem ismeri ezt a tokent
+543|Az Apple több hibás próbálkozás után egyelőre letiltotta a bejelentkezést. Várjon kicsit vagy állítsa vissza a jelszavát, majd próbálja újra.
+544|A bejelentkezés előtt el kell fogadnia az Apple feltételeit ezzel a fiókkal. Fogadja el az account.apple.com oldalon, majd próbálja újra.
+545|Ezt az Apple-fiókot még nem használták az Apple Musicban. Nyissa meg a music.apple.com oldalt, jelentkezzen be egyszer a beállításhoz, majd próbálja újra.
+546|Az Apple nem fogadta el az ellenőrző kódot. Jelentkezzen be újra, hogy újat kapjon.
+547|Az Apple nem fogadta el az e-mail-címet és a jelszót. Ellenőrizze, majd próbálja újra.
+548|Az Apple nem válaszolt időben. Ellenőrizze a kapcsolatot, majd próbálja újra.
+549|Az Apple nem fogadta el a bejelentkezést. Ellenőrizze a jelszót és az ellenőrző kódot, majd próbálja újra.
+550|A bejelentkezés még {} percig szünetel, hogy Apple-fiókja ne záródjon le. Ha nem biztos a jelszavában, állítsa vissza az iforgot.apple.com oldalon.
+551|Előbb fejezze be a kijelentkezést, majd jelentkezzen be újra.

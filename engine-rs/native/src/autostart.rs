@@ -52,10 +52,22 @@ fn reg(args: &[String]) -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// What the registry said, so that drawing Settings does not run `reg` at every frame: 0 unasked, 1 off, 2 on.
+#[cfg(windows)]
+static KNOWN: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
 pub fn enabled() -> bool {
     #[cfg(windows)]
     {
-        reg(&["query".into(), RUN_KEY.into(), "/v".into(), "Adam".into()])
+        use std::sync::atomic::Ordering::Relaxed;
+        match KNOWN.load(Relaxed) {
+            0 => {
+                let on = reg(&["query".into(), RUN_KEY.into(), "/v".into(), "Adam".into()]);
+                KNOWN.store(1 + u8::from(on), Relaxed);
+                on
+            }
+            v => v == 2,
+        }
     }
     #[cfg(not(windows))]
     {
@@ -66,6 +78,8 @@ pub fn enabled() -> bool {
 pub fn set(on: bool) {
     #[cfg(windows)]
     {
+        // Asked again after the change: it may not have taken.
+        KNOWN.store(0, std::sync::atomic::Ordering::Relaxed);
         if on {
             if let Ok(exe) = std::env::current_exe() {
                 reg(&reg_add_args(&exe));

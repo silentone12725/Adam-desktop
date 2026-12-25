@@ -43,7 +43,7 @@ fn save_to(path: &std::path::Path, list: &[Item]) {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    let tmp = path.with_extension("tmp");
+    let tmp = path.with_extension(format!("{:?}.tmp", std::thread::current().id()));
     if std::fs::write(&tmp, text).is_ok() && std::fs::rename(&tmp, path).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -60,8 +60,22 @@ pub fn record(item: &Item) {
     save_to(&path, &list);
 }
 
-pub fn recent() -> Vec<Item> {
-    load_from(&file())
+/// Read again only when the file has changed: the Up Next panel asks at every frame.
+pub fn recent() -> std::sync::Arc<Vec<Item>> {
+    type Stamp = (std::path::PathBuf, Option<std::time::SystemTime>, u64);
+    static KEPT: std::sync::Mutex<Option<(Stamp, std::sync::Arc<Vec<Item>>)>> = std::sync::Mutex::new(None);
+    let path = file();
+    let meta = std::fs::metadata(&path).ok();
+    let stamp = (path.clone(), meta.as_ref().and_then(|m| m.modified().ok()), meta.map_or(0, |m| m.len()));
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((s, list)) = kept.as_ref()
+        && *s == stamp
+    {
+        return list.clone();
+    }
+    let list = std::sync::Arc::new(load_from(&path));
+    *kept = Some((stamp, list.clone()));
+    list
 }
 
 pub fn clear() {
