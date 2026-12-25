@@ -15,7 +15,7 @@ print("Active          today   7 days  30 days")
 for name in ("devices", "users"):
     a = d[name]
     print(f"{name:<14}{a['d1']:>7}{a['d7']:>9}{a['d30']:>9}")
-for title, key in (("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byEngine"), ("RAM (GB)", "byRam"),
+for title, key in (("App (native or Electron)", "byClient"), ("OS", "byOs"), ("App version", "byVersion"), ("Engine", "byEngine"), ("RAM (GB)", "byRam"),
                    ("Download speed (Mbps)", "byNetwork"), ("GPU vendor (the one doing the work)", "byGpu"), ("Integrated GPU", "byIgpu"), ("Discrete GPU", "byDgpu"),
                    ("Linux distribution", "byDistro"), ("Desktop environment", "byDesktop"), ("Display server", "bySession"), ("Window manager / compositor", "byWm"),
                    ("Linux stack: distro | desktop | window manager | display server | GPU | blur path", "byLinuxStack"), ("Lossless on", "byLossless"), ("Streaming quality", "byQuality"), ("Crossfade", "byCrossfade"), ("Theme mode", "byTheme"),
