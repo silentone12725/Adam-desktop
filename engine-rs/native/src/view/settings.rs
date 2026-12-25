@@ -460,6 +460,8 @@ impl App {
                         crate::i18n::tr("Signed in as {}").replacen("{}", &self.account, 1),
                         "Sign Out",
                     )
+                } else if self.web_only {
+                    (crate::i18n::tr("Signed in on the web. Songs play in AAC"), "Sign In")
                 } else {
                     (crate::i18n::tr("Not signed in"), "Sign In")
                 };
@@ -488,6 +490,41 @@ impl App {
                         }))
                         .into_any_element(),
                 ));
+                // Only AAC wanted: Apple's own page will do. Not offered once signed in through the app.
+                if !self.signed_in || self.web_only {
+                    let found = crate::web_signin::available();
+                    let (note, action) = match (self.web_only, found, self.web_waiting.is_some()) {
+                        (true, ..) => ("Signed in on the web. Songs play in AAC", Some("Sign Out")),
+                        (false, false, _) => ("Needs Chrome, Chromium or Edge. Not available in the Flatpak", None),
+                        (false, true, true) => ("Waiting for you to sign in on Apple’s page…", Some("Cancel")),
+                        (false, true, false) => ("Sign in on Apple’s own page in your browser. Songs play in AAC", Some("Open browser")),
+                    };
+                    let sign_out = self.web_only;
+                    let text = div()
+                        .child(div().text_size(px(13.)).child(crate::i18n::tr("Web sign-in")))
+                        .child(div().text_size(px(11.)).text_color(white(0.5)).child(crate::i18n::tr(note)));
+                    let button = action.map(|action| {
+                        div()
+                            .id("st-web")
+                            .h(px(24.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .rounded(px(R_CONTROL))
+                            .text_size(px(13.))
+                            .bg(white(0.1))
+                            .cursor_pointer()
+                            .child(crate::i18n::tr(action))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                if sign_out {
+                                    app.sign_out(cx);
+                                } else {
+                                    app.web_sign_in(cx);
+                                }
+                            }))
+                    });
+                    card = card.child(line(text, button.map_or_else(|| div().into_any_element(), |b| b.into_any_element())));
+                }
             }
             for (ri, row) in rows.iter().enumerate() {
                 let sub = |s: &str| {

@@ -223,7 +223,7 @@ fn cookie_value(plain: &[u8], host: &str) -> Option<String> {
     value.iter().all(|b| b.is_ascii_graphic()).then(|| String::from_utf8_lossy(value).into_owned())
 }
 
-fn percent_decoded(text: &str) -> String {
+pub(crate) fn percent_decoded(text: &str) -> String {
     let mut out = Vec::with_capacity(text.len());
     let mut rest = text.as_bytes();
     while let Some((&b, tail)) = rest.split_first() {
@@ -243,7 +243,7 @@ fn percent_decoded(text: &str) -> String {
 }
 
 /// Base64-like text only: it goes into request headers.
-fn is_token(t: &str) -> bool {
+pub(crate) fn is_token(t: &str) -> bool {
     (16..=4096).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=._-".contains(&b))
 }
 

@@ -303,6 +303,8 @@ pub struct App {
     signin: Option<SignIn>,
     /// The usage-statistics question, until answered.
     consent: Option<consent::Consent>,
+    /// A sign-in on Apple's web page is waiting; set it to give up.
+    web_waiting: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     signin_gen: usize,
     /// Apple's questions that were cancelled or answered with Retry: never asked again, even by a new sheet.
     signin_dismissed: std::collections::HashSet<u64>,
@@ -608,6 +610,7 @@ impl App {
             toast_gen: 0,
             signin: None,
             consent: None,
+            web_waiting: None,
             signin_gen: 0,
             signin_dismissed: Default::default(),
             signin_focus: false,
@@ -2138,6 +2141,43 @@ impl App {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Opens Apple's web page in the computer's browser to sign in there, or gives up on the one that is waiting.
+    fn web_sign_in(&mut self, cx: &mut Context<Self>) {
+        use std::sync::atomic::Ordering;
+        if let Some(stop) = &self.web_waiting {
+            stop.store(true, Ordering::SeqCst);
+            return;
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.web_waiting = Some(stop.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::web_signin::sign_in(&stop).and_then(|found| {
+                        let Some((token, storefront)) = found else { return Ok(false) };
+                        load::save_web_session(&token, &storefront)?;
+                        Ok(true)
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |app, cx| {
+                app.web_waiting = None;
+                match done {
+                    Ok(true) => app.finish_signin(cx),
+                    Ok(false) => {}
+                    Err(e) => {
+                        log::warn!("web sign-in: {e:#}");
+                        app.show_toast(crate::i18n::tr("Couldn’t sign in on the web"), cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Signs the engine out and clears what the signed-in session showed.

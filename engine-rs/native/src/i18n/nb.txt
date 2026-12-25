@@ -550,3 +550,10 @@
 549|Apple godtok ikke påloggingen. Kontroller passordet og bekreftelseskoden og prøv igjen.
 550|Pålogging er satt på pause i {} minutter til, så Apple-kontoen din ikke blir sperret. Tilbakestill passordet på iforgot.apple.com hvis du er usikker på det.
 551|Fullfør utloggingen først, og logg deretter på igjen.
+552|Nettpålogging
+553|Logget på via nettet. Sanger spilles i AAC
+554|Krever Chrome, Chromium eller Edge. Ikke tilgjengelig i Flatpak
+555|Venter på at du logger på Apples side…
+556|Logg på via Apples side i nettleseren. Sanger spilles i AAC
+557|Åpne nettleser
+558|Kunne ikke logge på via nettet

@@ -550,3 +550,10 @@
 549|Apple heeft het inloggen niet geaccepteerd. Controleer je wachtwoord en verificatiecode en probeer het nogmaals.
 550|Inloggen is nog {} minuten gepauzeerd om te voorkomen dat je Apple Account wordt geblokkeerd. Stel je wachtwoord opnieuw in op iforgot.apple.com als je er niet zeker van bent.
 551|Rond eerst het uitloggen af en log daarna opnieuw in.
+552|Inloggen via web
+553|Ingelogd via web. Nummers worden in AAC afgespeeld
+554|Vereist Chrome, Chromium of Edge. Niet beschikbaar in de Flatpak
+555|Wachten tot je inlogt op de pagina van Apple…
+556|Log in op de pagina van Apple in je browser. Nummers worden in AAC afgespeeld
+557|Browser openen
+558|Inloggen via web is mislukt

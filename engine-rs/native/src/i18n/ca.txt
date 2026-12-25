@@ -550,3 +550,10 @@
 549|Apple no ha acceptat l'inici de sessió. Comprova la contrasenya i el codi de verificació i torna-ho a provar.
 550|L'inici de sessió queda en pausa {} minuts més perquè no es bloqui el teu compte d'Apple. Si no estàs segur de la contrasenya, restableix-la a iforgot.apple.com.
 551|Primer acaba de tancar la sessió i després torna a iniciar-la.
+552|Inici de sessió web
+553|Sessió iniciada al web. Les cançons es reprodueixen en AAC
+554|Cal Chrome, Chromium o Edge. No disponible al Flatpak
+555|S’està esperant que iniciïs la sessió a la pàgina d’Apple…
+556|Inicia la sessió a la pàgina d’Apple al navegador. Les cançons es reprodueixen en AAC
+557|Obre el navegador
+558|No s’ha pogut iniciar la sessió al web
