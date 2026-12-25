@@ -552,7 +552,7 @@
 551|Rond eerst het uitloggen af en log daarna opnieuw in.
 552|Inloggen via web
 553|Ingelogd via web. Nummers worden in AAC afgespeeld
-554|Vereist Chrome, Chromium of Edge. Niet beschikbaar in de Flatpak
+554|Vereist Chrome, Chromium of Edge
 555|Wachten tot je inlogt op de pagina van Apple…
 556|Log in op de pagina van Apple in je browser. Nummers worden in AAC afgespeeld
 557|Browser openen

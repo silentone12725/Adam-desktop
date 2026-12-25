@@ -495,7 +495,7 @@ impl App {
                     let found = crate::web_signin::available();
                     let (note, action) = match (self.web_only, found, self.web_waiting.is_some()) {
                         (true, ..) => ("Signed in on the web. Songs play in AAC", Some("Sign Out")),
-                        (false, false, _) => ("Needs Chrome, Chromium or Edge. Not available in the Flatpak", None),
+                        (false, false, _) => ("Needs Chrome, Chromium or Edge", None),
                         (false, true, true) => ("Waiting for you to sign in on Apple’s page…", Some("Cancel")),
                         (false, true, false) => ("Sign in on Apple’s own page in your browser. Songs play in AAC", Some("Open browser")),
                     };

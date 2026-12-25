@@ -24,21 +24,53 @@ pub fn available() -> bool {
     *FOUND.get_or_init(|| browser().is_some())
 }
 
-/// The browser to use, if there is one. A Flatpak sandbox sees none of the computer's.
+/// A Flatpak sandbox holds no browser: the computer's own is found and started through `flatpak-spawn`.
+fn sandboxed() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+/// The browser to use, if there is one.
 pub fn browser() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("ADAM_BROWSER") {
         return Some(PathBuf::from(p));
     }
-    if Path::new("/.flatpak-info").exists() {
-        return None;
+    if sandboxed() {
+        return host_browser();
     }
     candidates().into_iter().find(|p| p.is_file())
 }
 
 #[cfg(not(windows))]
+const NAMES: [&str; 9] = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
+    "microsoft-edge-stable", "microsoft-edge", "brave-browser", "brave", "vivaldi-stable"];
+
+#[cfg(not(windows))]
+fn host_browser() -> Option<PathBuf> {
+    let find = format!("for b in {}; do command -v \"$b\" && exit 0; done; exit 1", NAMES.join(" "));
+    let out = adam_appdir::command("flatpak-spawn").args(["--host", "sh", "-c", &find]).output().ok()?;
+    let path = String::from_utf8(out.stdout).ok()?;
+    let path = path.lines().next()?.trim();
+    (out.status.success() && path.starts_with('/')).then(|| PathBuf::from(path))
+}
+
+#[cfg(windows)]
+fn host_browser() -> Option<PathBuf> {
+    None
+}
+
+/// The command that starts `exe`: from a sandbox, on the computer, with the two pipe ends passed through and the
+/// browser ended if this side goes away.
+fn launcher(exe: &Path, sandboxed: bool) -> std::process::Command {
+    if !sandboxed {
+        return adam_appdir::command(exe);
+    }
+    let mut c = adam_appdir::command("flatpak-spawn");
+    c.args(["--host", "--watch-bus", "--forward-fd=3", "--forward-fd=4"]).arg(exe);
+    c
+}
+
+#[cfg(not(windows))]
 fn candidates() -> Vec<PathBuf> {
-    const NAMES: [&str; 9] = ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser",
-        "microsoft-edge-stable", "microsoft-edge", "brave-browser", "brave", "vivaldi-stable"];
     let path = std::env::var_os("PATH").unwrap_or_default();
     NAMES.iter().flat_map(|n| std::env::split_paths(&path).map(move |d| d.join(n))).collect()
 }
@@ -90,7 +122,7 @@ impl Browser {
     fn open(exe: &Path, profile: &Path, page: &str, extra: &[&str]) -> Result<Browser> {
         let (their_read, to) = std::io::pipe()?;
         let (from, their_write) = std::io::pipe()?;
-        let mut c = adam_appdir::command(exe);
+        let mut c = launcher(exe, sandboxed());
         // The packaged app adds its own libraries to the search path; the computer's browser must not load them.
         c.env_remove("LD_LIBRARY_PATH")
             .arg("--remote-debugging-pipe")
@@ -228,6 +260,15 @@ mod tests {
         assert_eq!(signed_in_cookies(&cookies(&[(".evilapple.com", "media-user-token", "0123456789abcdefgh")])), None);
         let both = cookies(&[(".music.apple.com", "media-user-token", "0123456789abcdef%3D"), (".apple.com", "itua", "IN")]);
         assert_eq!(signed_in_cookies(&both), Some(("0123456789abcdef=".into(), "in".into())));
+    }
+
+    #[test]
+    fn a_sandbox_starts_the_computers_browser_with_the_pipe() {
+        let args = |c: std::process::Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let inside = launcher(Path::new("/usr/bin/chromium"), true);
+        assert_eq!(inside.get_program(), "flatpak-spawn");
+        assert_eq!(args(inside), ["--host", "--watch-bus", "--forward-fd=3", "--forward-fd=4", "/usr/bin/chromium"]);
+        assert_eq!(launcher(Path::new("/usr/bin/chromium"), false).get_program(), "/usr/bin/chromium");
     }
 
     /// Run by hand against a real browser: `ADAM_BROWSER=/usr/bin/google-chrome-stable cargo test -- --ignored real_browser`.

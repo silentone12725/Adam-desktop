@@ -552,7 +552,7 @@
 551|Primer acaba de tancar la sessió i després torna a iniciar-la.
 552|Inici de sessió web
 553|Sessió iniciada al web. Les cançons es reprodueixen en AAC
-554|Cal Chrome, Chromium o Edge. No disponible al Flatpak
+554|Cal Chrome, Chromium o Edge
 555|S’està esperant que iniciïs la sessió a la pàgina d’Apple…
 556|Inicia la sessió a la pàgina d’Apple al navegador. Les cançons es reprodueixen en AAC
 557|Obre el navegador

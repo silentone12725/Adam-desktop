@@ -552,7 +552,7 @@
 551|Selesaikan log keluar dahulu, kemudian log masuk semula.
 552|Daftar masuk web
 553|Telah daftar masuk di web. Lagu dimainkan dalam AAC
-554|Memerlukan Chrome, Chromium atau Edge. Tidak tersedia dalam Flatpak
+554|Memerlukan Chrome, Chromium atau Edge
 555|Menunggu anda daftar masuk di halaman Apple…
 556|Daftar masuk di halaman Apple dalam pelayar anda. Lagu dimainkan dalam AAC
 557|Buka pelayar

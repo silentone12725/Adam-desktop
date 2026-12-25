@@ -552,7 +552,7 @@
 551|Completa prima l’uscita, poi accedi di nuovo.
 552|Accesso web
 553|Accesso eseguito sul web. I brani vengono riprodotti in AAC
-554|Richiede Chrome, Chromium o Edge. Non disponibile nel Flatpak
+554|Richiede Chrome, Chromium o Edge
 555|In attesa dell’accesso sulla pagina di Apple…
 556|Accedi dalla pagina di Apple nel tuo browser. I brani vengono riprodotti in AAC
 557|Apri il browser
