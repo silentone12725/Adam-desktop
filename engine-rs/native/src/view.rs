@@ -94,11 +94,12 @@ pub(crate) fn load_fonts(cx: &mut gpui::App) {
     if let Some(d) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("fonts"))) {
         dirs.insert(0, d);
     }
+    dirs.extend(crate::bundled::fallback_fonts());
     for dir in dirs {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut faces: Vec<std::borrow::Cow<'static, [u8]>> = Vec::new();
         for e in rd.flatten() {
-            let ok = e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "otf" | "ttf"));
+            let ok = e.path().extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x, "otf" | "ttf" | "ttc"));
             if let (true, Ok(b)) = (ok, std::fs::read(e.path())) {
                 faces.push(b.into());
             }

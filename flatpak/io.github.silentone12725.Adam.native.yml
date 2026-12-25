@@ -1,0 +1,54 @@
+# Flatpak packaging for the native app (self-hosted: a .flatpak bundle on the GitHub release). The same app id as the
+# Electron package, so installing it over that one keeps the settings and the sign-in.
+# Build with scripts/package-native-linux.sh flatpak, from the files scripts/build-native-linux.sh lays out.
+app-id: io.github.silentone12725.Adam
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+command: adam
+separate-locales: false
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Downloads, and the launch-at-login entry, are real files of the user's.
+  - --filesystem=xdg-music
+  - --filesystem=~/.config/autostart:create
+  # The keyring, to read what the Electron app saved (and to keep the sign-in).
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.kde.kwalletd6
+  - --own-name=org.mpris.MediaPlayer2.*
+  # Discord Rich Presence: the host socket and the Flatpak/Snap variants.
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+  - --filesystem=xdg-run/snap.discord:create
+modules:
+  - name: adam
+    buildsystem: simple
+    build-options:
+      no-debuginfo: true
+      strip: false
+    build-commands:
+      - mkdir -p /app/adam
+      - cp -a linux/. /app/adam/
+      - install -Dm755 adam-native.sh /app/bin/adam
+      - install -Dm644 io.github.silentone12725.Adam.desktop /app/share/applications/io.github.silentone12725.Adam.desktop
+      - install -Dm644 io.github.silentone12725.Adam.metainfo.xml /app/share/metainfo/io.github.silentone12725.Adam.metainfo.xml
+      - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/io.github.silentone12725.Adam.png
+    sources:
+      - type: dir
+        path: linux
+        dest: linux
+      - type: file
+        path: adam-native.sh
+      - type: file
+        path: io.github.silentone12725.Adam.desktop
+      - type: file
+        path: io.github.silentone12725.Adam.metainfo.xml
+      - type: file
+        path: icon-512.png

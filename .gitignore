@@ -242,3 +242,6 @@ electron/.test-bundle-*/
 
 # Research scratch: holds a live session and built probes.
 spike/
+
+# Native app build scratch (containers).
+.native-build/
