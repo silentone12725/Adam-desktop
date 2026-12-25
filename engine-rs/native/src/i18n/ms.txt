@@ -550,3 +550,10 @@
 549|Apple tidak menerima log masuk. Semak kata laluan dan kod pengesahan anda, kemudian cuba lagi.
 550|Log masuk dijeda {} minit lagi supaya akaun Apple anda tidak dikunci. Tetapkan semula kata laluan di iforgot.apple.com jika anda tidak pasti.
 551|Selesaikan log keluar dahulu, kemudian log masuk semula.
+552|Daftar masuk web
+553|Telah daftar masuk di web. Lagu dimainkan dalam AAC
+554|Memerlukan Chrome, Chromium atau Edge. Tidak tersedia dalam Flatpak
+555|Menunggu anda daftar masuk di halaman Apple…
+556|Daftar masuk di halaman Apple dalam pelayar anda. Lagu dimainkan dalam AAC
+557|Buka pelayar
+558|Tidak dapat daftar masuk di web

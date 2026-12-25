@@ -550,3 +550,10 @@
 549|Apple oturum açmayı kabul etmedi. Parolanızı ve doğrulama kodunu kontrol edip yeniden deneyin.
 550|Apple hesabınız kilitlenmesin diye oturum açma {} dakika daha duraklatıldı. Parolanızdan emin değilseniz iforgot.apple.com adresinde sıfırlayın.
 551|Önce oturumu kapatmayı bitirin, sonra yeniden oturum açın.
+552|Web oturumu açma
+553|Web’de oturum açıldı. Şarkılar AAC olarak çalınır
+554|Chrome, Chromium veya Edge gerekir. Flatpak’te kullanılamaz
+555|Apple sayfasında oturum açmanız bekleniyor…
+556|Tarayıcınızda Apple’ın sayfasından oturum açın. Şarkılar AAC olarak çalınır
+557|Tarayıcıyı aç
+558|Web’de oturum açılamadı
