@@ -51,6 +51,9 @@ mkdir -p "$OUT/hybris-linker" "$OUT/android-stubs" "$OUT/ffmpeg" "$OUT/openssl-f
 install -m755 "$WORK/target/release/adam-native" "$OUT/adam"
 strip "$OUT/adam"
 cp "$WORK/drm/libdrm_client.so" "$OUT/"
+# Newer glibc refuses to load a library that asks for an executable stack: lossless would be off on those systems.
+! readelf -lW "$OUT/libdrm_client.so" | grep -q 'GNU_STACK.*RWE' ||
+    { echo "libdrm_client.so asks for an executable stack" >&2; exit 1; }
 cp "$WORK/drm/hybris-linker/q.so" "$OUT/hybris-linker/"
 cp "$WORK/drm/stubs/out/"*.so "$OUT/android-stubs/"
 cp "$REPO/drm/fairplay-libs.lock" "$REPO/scripts/fetch-fairplay-libs.sh" "$OUT/"
