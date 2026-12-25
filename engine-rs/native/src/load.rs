@@ -216,7 +216,7 @@ fn session() -> Option<Session> {
             dirs.extend(start.ancestors().map(|a| Some(a.join("drm/files")).filter(|d| ours(d))));
         }
     }
-    let dir = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file())?;
+    let Some(dir) = dirs.into_iter().flatten().find(|d| d.join("MUSIC_TOKEN").is_file()) else { return web_session() };
     let read = |n: &str| {
         std::fs::read_to_string(dir.join(n))
             .map(|s| s.trim().to_owned())
@@ -227,6 +227,43 @@ fn session() -> Option<Session> {
         token,
         storefront: read("STOREFRONT_ID"),
     })
+}
+
+/// Where a sign-in carried over from the Electron app's web player is kept: a token on one line, the storefront on the
+/// next. It is kept apart from the lossless session, whose folder the engine clears when nobody is signed in to it.
+fn web_session_file() -> Option<PathBuf> {
+    // Tests read only the file they name.
+    #[cfg(test)]
+    return std::env::var_os("ADAM_WEB_SESSION").map(PathBuf::from);
+    #[cfg(not(test))]
+    Some(crate::prefs::dir().join("web-session"))
+}
+
+fn web_session() -> Option<Session> {
+    let text = std::fs::read_to_string(web_session_file()?).ok()?;
+    let mut lines = text.lines().map(str::trim);
+    let token = lines.next().filter(|t| !t.is_empty())?.to_owned();
+    let storefront = lines.next().filter(|s| !s.is_empty()).map_or_else(locale_storefront, str::to_owned);
+    Some(Session { token, storefront })
+}
+
+pub fn save_web_session(token: &str, storefront: &str) -> std::io::Result<()> {
+    let file = web_session_file().ok_or(std::io::ErrorKind::NotFound)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    write_private(&file, format!("{token}\n{storefront}\n").as_bytes())
+}
+
+pub fn forget_web_session() {
+    if let Some(file) = web_session_file() {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+/// Signed in through the web player's token alone: songs play in AAC, and lossless is still to be signed in to.
+pub fn web_only() -> bool {
+    web_session().is_some_and(|w| session().is_some_and(|s| s.token == w.token))
 }
 
 /// Whether there is a signed-in session on this machine.

@@ -1806,7 +1806,7 @@ impl App {
             }
         }
         // Signing out is in the account button's menu.
-        let account = (!self.signed_in).then(|| {
+        let account = (!self.signed_in || self.web_only).then(|| {
             div()
                 .id("f-signin")
                 .mt(px(14.))

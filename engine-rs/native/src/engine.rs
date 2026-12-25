@@ -473,6 +473,10 @@ pub fn shutdown() {
 /// The body of `POST /api/v1/playback`: Atmos is asked for only when the setting is on (the engine then renders it to
 /// binaural stereo for headphones), and lossless only when Lossless Audio is on (off: the engine opens AAC).
 fn start_body(asset_id: &str, storefront: &str, token: &str, user_token: &str, atmos: bool, (lossless, hi_res): (bool, bool)) -> Value {
+    // With only the web player's sign-in there is nothing to decrypt lossless or Atmos with: asked for, the engine
+    // would wait for a setup that never comes.
+    let web = crate::load::web_only();
+    let (atmos, lossless, hi_res) = (atmos && !web, lossless && !web, hi_res && !web);
     json!({
         "assetId": asset_id,
         "storefront": storefront,
