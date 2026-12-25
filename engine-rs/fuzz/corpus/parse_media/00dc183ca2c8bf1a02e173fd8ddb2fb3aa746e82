@@ -1,0 +1,14 @@
+#EXTM3U
+#EXT--PXAM:u8
+# Synthetic ALAC CBCS byterange playlist matching the realES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="2"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+///ÿÿ,KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X Synthetic ALAC CBCS byterange playlist matching the realES,URI="skd://i2@4777476
+track_m.mp4
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:1241658@7076268
+track_m.mp4
+#EXT-X-ENDLURI00
+fil#e. media_unemncrypted.mp

@@ -1,0 +1,9 @@
+# media_unencrtepyd. Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="нннннннннннннннннннннннннннннннннннннннннннннннннннннннinit.mp4"
+#EXTINF:6.00,
+seg1.mp4
+#EXT-X-ENDLIST

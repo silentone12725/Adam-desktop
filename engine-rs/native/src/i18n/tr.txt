@@ -1,0 +1,552 @@
+0|Şarkı Adı
+1|Süre
+2|Düzenle
+3|Oturumu Kapat
+4|Oturum Aç
+5|Ara...
+6|Yükleniyor…
+7|Çalan bir şey yok
+8|Apple Hesabınızla oturum açın
+9|Lossless ve Hi-Res Lossless, Apple’ın ayrı bir oturum açma gerektiren FairPlay’ini kullanır.
+10|Doğrulama Kodunu Girin
+11|Doğrulama kodu diğer aygıtlarınıza gönderildi. Devam etmek için girin.
+12|Apple Hesabınız veya parolanız kabul edilmedi.
+13|Doğrulama kodunu nasıl alacağınızı seçin.
+14|E-posta veya Telefon Numarası
+15|Parola
+16|Parolanız yalnızca Apple’a gönderilir ve bu bilgisayarda saklanmaz.
+17|Kodu yeniden gönder
+18|Aygıtlarınıza erişemiyor musunuz?
+19|Bana SMS ile doğrulama kodu gönder
+20|Kod yok mu? Apple, bu Apple Hesabında oturum açmış diğer aygıtlarınızda gösterir; ayrıca iPhone veya iPad’de Ayarlar > adınız > Oturum Açma ve Güvenlik bölümünden de okunabilir.
+21|Devam
+22|Oturum Açmayı İptal Et
+23|İptal
+24|Ayarlar
+25|En Çok Çalınan Şarkılar
+26|Sıradaki şarkı yok
+27|Yeniden gönderiliyor…
+28|SMS gönderiliyor…
+29|Müzik
+30|Son Aramalar
+31|Temizle
+32|Burada hiçbir şey yok.
+33|{} olarak oturum açıldı
+34|Oturum açılmadı
+35|Arayüz ölçeği %{}
+36|Arayüz ölçeği
+37|Apple Kimliğinizi ve parolanızı girin.
+38|Oturum açılıyor…
+39|Doğrulanıyor…
+40|Gönderiliyor…
+41|Gönderilemedi. Tekrar deneyin.
+42|Apple Hesabınızı ve parolanızı kontrol edip tekrar deneyin.
+43|Oturum açma zaman aşımına uğradı. Tekrar deneyin.
+44|Kod yanlış. Aygıtlarınıza gönderilen yeni kodu girin.
+45|Oturum açma, kod kabul edilmeden bitti. Yeniden oturum açın.
+46|Oturum açılamadı. Apple Hesabınızı ve parolanızı kontrol edin.
+47|Genel Bakış
+48|Motor Hesabı
+49|Motor Durumu
+50|Oturum
+51|Başlangıç
+52|Oturum açılınca başlat
+53|Bilgisayarda oturum açtığınızda Adam’ı başlat
+54|Tepside çalışmaya devam et
+55|Pencereyi kapatmak müziği durdurmaz
+56|Klavye Kısayolları
+57|Oynat / Duraklat
+58|Sonraki
+59|Önceki
+60|Dinlediklerimi göster
+61|Ses
+62|Ses Kalitesi
+63|Akış kalitesi
+64|Lossless oynatma
+65|Oturum açmış bir Apple Hesabı gerekir
+66|Dolby Atmos uzamsal ses
+67|Dolby Atmos parçalarını kulaklığınızda 3B sesle dinleyin
+68|Ekolayzır
+69|Kulaklık düzeltmesi (AutoEQ)
+70|Yalnızca binaural yola uygulanır
+71|Kulaklıklar
+72|Çıkışlar
+73|Çıkış aygıtı
+74|Sistem varsayılanı
+75|Doğrudan çıkış
+76|Sistem karıştırıcısını atla
+77|Oynatma
+78|Çapraz geçiş
+79|Kapalı
+80|Boşluksuz oynatma
+81|Sonraki şarkıyı hazırla
+82|Sound Check
+83|Şarkılar arasında ses düzeyini eşitle
+84|Oynatma Önbelleği
+85|Çalınan şarkıları diskte tut
+86|Daha hızlı tekrar oynatma
+87|Şarkıları temizle
+88|Hazırlananları temizle
+89|Görünüm
+90|Ekran
+91|Kenar çubuğunu göster
+92|Hareketli kapaklar
+93|Kartlarda hareketli kapaklar
+94|Tema
+95|Vurgu
+96|Bulanıklık
+97|Özel CSS
+98|İçe aktar…
+99|Kitaplık ve İndirmeler
+100|Kitaplık
+101|Yerel kitaplık önbelleği tut
+102|Bu bilgisayarda şifrelenmiş
+103|İndirmeler
+104|Dosya adı
+105|Kalite
+106|Kapak
+107|Video
+108|Mevcut en iyi
+109|Geçmiş
+110|Dinleme geçmişini tut
+111|Geçmişi temizle
+112|Scrobbling
+113|Bağlı değil
+114|Bağlantılar
+115|Apple Music bağlantılarını Adam’da aç
+116|Sistem ve Veriler
+117|Kimlik
+118|Aygıt modeli
+119|Gizlilik
+120|Anonim kullanım istatistiklerini paylaş
+121|Yedekleme
+122|Ayarları dışa aktar
+123|Dışa aktar…
+124|Ayarları içe aktar
+125|Veriler
+126|Tüm ayarları sıfırla
+127|Sıfırla
+128|Ara
+129|Ana Sayfa
+130|Yeni
+131|Radyo
+132|Son Eklenenler
+133|Şarkılar
+134|Sanatçılar
+135|Albümler
+136|Videolar
+137|Çalma Listeleri
+138|Tüm Çalma Listeleri
+139|Kitaplığınız
+140|Kategorilere Göz At
+141|Oynat
+142|Sonra Oynat
+143|Son Oynat
+144|Çalma Listesine Ekle
+145|Bağlantıyı Kopyala
+146|Sıradaki
+147|Sözler
+148|Sanatçı
+149|Albüm
+150|Tür
+151|Yıl
+152|Sizin İçin
+153|Sesi Kapat
+154|Sesi Aç
+155|Favori
+156|Kitaplıktan Sil
+157|Göster
+158|Gizle
+159|Aç
+160|İndir
+161|Son Kullanılanlar
+162|Yeni Çalma Listesi
+163|Eklenecek bir şey yok
+164|Çalan bir şey yok
+165|Daha Az Öner
+166|İstasyon
+167|Küratör
+168|Müzik Videosu
+169|Müzik Videoları
+170|Plak Şirketi
+171|Sonuç
+172|İleri sarılamadı
+173|En İyi Seçimler
+174|Son Çıkan
+175|Başlangıç Albümleri
+176|Yok
+177|Artan
+178|Azalan
+179|Sözler yükleniyor…
+180|Bu şarkı için söz yok
+181|Oynatıcı oraya gitmedi
+182|Şarkı
+183|Çalma Listesi
+184|Etkinlik
+185|Şu An Yayında
+186|Kullanılan şarkı önbelleği
+187|Sık çalınan şarkılar diske kaydedilir
+188|Motor çalışmıyor
+189|Asla
+190|Motor bunu kabul etmedi
+191|Ayarlar sıfırlandı
+192|Temizlendi
+193|Motor çalışmıyor
+194|Önbellek boyutu sınırı
+195|Sona erme
+196|{} olarak bağlandı
+197|Adam'ı tarayıcıda onaylayın, sonra Bitir'e basın
+198|Giriş yapın ve Adam'a izin verin
+199|Bağlandı
+200|Kullanıcı belirtecinizi kopyalayın, sonra Belirteci yapıştır'a basın
+201|Bağlantıyı kes
+202|Bağlan
+203|Bitir
+204|Belirteci yapıştır
+205|Canlı
+206|Çalmak için oturum açın
+207|Burada çalınacak bir şey yok
+208|Ses çıkışı bunu çalamadı
+209|Apple Music'e ulaşılamıyor. Bağlantınızı kontrol edin
+210|Çalınamadı. Tekrar deneyin
+211|Arşiv önbelleği
+212|Bu bilgisayara kaydedilen şarkılar, albümler ve listeler
+213|Eşzamanlanıyor…
+214|Arşiv eşzamanlanamadı. Yeniden deneyin
+215|Arşiv eşzamanlandı
+216|Son çalınanlar
+217|Arama sonuçları sekmelerde
+218|Sonuçları iPhone’daki gibi En İyi Sonuçlar, Sanatçılar, Albümler ve Şarkılar sekmelerine ayırır
+219|Açık
+220|Kapat
+221|Değiştir
+222|Kulaklık ara…
+223|Eşleşme yok
+224|Düzeltme yok
+225|Aranıyor…
+226|{} sn
+227|Bu kulaklık yüklenemedi
+228|Sesi kulaklığınıza göre düzeltir
+229|İstasyonu Başlat
+230|Bunun için bir istasyon yok
+231|Kullanılan video önbelleği
+232|etkin
+233|Oturum kapatılamadı. Tamamlamak için Adam yeniden başlatılıyor…
+234|Pencere bulanıklığı
+235|Pencerenin arkasında masaüstünüzü yumuşakça bulanık gösterir. Düz arka plan için kapatın
+236|Tam ekran (video)
+237|Resim içinde resim
+238|Apple bunu kabul etmedi
+239|Arşivinizden silindi
+240|Oturum Açmanız Gerekiyor
+241|{email} için parolayı girin.
+242|{host} sitesini aç
+243|Parolamı bu bilgisayarda hatırla
+244|Parolanız yalnızca Apple’a gider. Kutuyu işaretlerseniz bu bilgisayara kaydedilir.
+245|Aygıt
+246|Değiştir…
+247|Kurtarma Seçenekleri
+248|Ses %{}
+249|Otomatik
+250|Düşük
+251|Orta
+252|Yüksek
+253|En yüksek
+254|{} px
+255|Klasör yok: parçalar doğrudan indirme klasörüne gider
+256|Yeniden sıralamak için parçaları sürükleyin. Paranteze almak veya kaldırmak için bir parçaya, değiştirmek için ayırıcıya dokunun, eklemek için +
+257|boşluk
+258|Bu dosya bir Adam ayar yedeği değil
+259|Aygıt modelini değiştirmek için oturumu kapatın
+260|Kaydedildi
+261|Ayarlar geri yüklendi
+262|Bu dosyada tema değişkeni bulunamadı
+263|{} tema değişkeni uygulandı
+264|Bu dosya çok büyük
+265|Kapak resmi karedir: genişlik ve yükseklik aynı olmalı
+266|100 ile 10000 arasında bir boyut girin
+267|İndirme sırasına alındı
+268|1 şarkı indiriliyor
+269|{} şarkı indiriliyor
+270|{} etkin
+271|Bitenleri temizle
+272|Henüz indirme yok
+273|{} sn sonra otomatik yeniden denenecek
+274|Yeniden dene
+275|Sırada
+276|Çözümleniyor…
+277|İndiriliyor
+278|Etiketleniyor…
+279|Kaydediliyor…
+280|Bitti
+281|Başarısız
+282|İptal edildi
+283|İndirmek için oturum açın
+284|Bu şarkı indirilemiyor
+285|Bu indirilemiyor
+286|Burada indirilecek bir şey yok
+287|Motor indirmeyi sıraya alamadı ({} başarısız)
+288|Denetim başarısız: {}
+289|Liste üst verileri
+290|İndirilen listelerle birlikte bir .m3u8 dosyası kaydeder
+291|Kayıpsız indirmek için oturum açın
+292|FLAC’e dönüştür
+293|Kayıpsız indirmeleri FLAC dosyası olarak kaydeder
+294|Kapağı göm
+295|Kapak resmini her dosyanın içine kaydeder
+296|Hareketli kapağı indir
+297|Hareketli kapak resmini de şarkının yanına video olarak kaydeder
+298|Çözünürlük
+299|Müzik videoları
+300|Kapak boyutu
+301|Kaydedilen kapak resminin piksel boyutu
+302|Sözleri göm
+303|Şarkı sözlerini her dosyanın içine kaydeder
+304|Zamanlı sözler (SYLT)
+305|Sözleri sözcük sözcük gömer ve bir .lrc dosyası kaydeder
+306|Hatada yeniden dene
+307|İndirme başarısız olursa otomatik olarak yeniden dener
+308|Yeniden deneme süresi
+309|Başarısız indirme yeniden denenmeden önceki bekleme
+310|İndirme klasörü
+311|Ana klasörünüzün içinden bir klasör seçin
+312|Ana klasörünüzde bulunan bir klasör seçin
+313|Parça No - Başlık
+314|Yalnızca başlık
+315|Sanatçı - Başlık
+316|Sanatçı/Yıl - Albüm
+317|Sanatçı/Albüm
+318|Yalnızca albüm
+319|Yüksek Kalite (AAC 256 kb/sn)
+320|Kayıpsız (ALAC, 24 bit / 48 kHz’e kadar)
+321|Hi-Res Kayıpsız (ALAC, 24 bit / 192 kHz’e kadar)
+322|Başlık
+323|Albüm sanatçısı
+324|Parça No
+325|Disk No
+326|Çıkış tarihi
+327|Kodek
+328|Müstehcen içerik etiketi
+329|Plak şirketi
+330|Telif hakkı
+331|Şarkı kimliği
+332|Albüm klasörü
+333|Parça dosya adı
+334|Tüm istatistikleri paylaş
+335|Asgari’deki her şeye ek olarak geri döndürülemez bir sistem kullanıcısı kimliği, bağlantı hızı aralığınız (örneğin 25-100 Mbps), arayüz dili ve Adam’ın nasıl kurulduğu.
+336|Asgari istatistikleri paylaş
+337|Uygulama sürümü ve kanalı, sistem ve masaüstü, işlemci, bellek, grafik üreticisi, ekran, açık ayarlar, kayıpsızın kullanılabilir olup olmadığı ve geri döndürülemez bir aygıt kimliği.
+338|Adam’ı geliştirmeye yardım eder misiniz?
+339|Günde bir kez istatistik paylaşın; böylece Adam’ı kaç aygıtın kullandığını ve hangi donanım için iyileştirmemiz gerektiğini bilelim. Veriler adınıza veya hesabınıza değil, geri döndürülemez bir aygıt kimliğine bağlıdır. Siz seçene kadar hiçbir şey gönderilmez.
+340|Hayır, teşekkürler
+341|Tam verileri gizle
+342|Tam verileri göster
+343|Asla gönderilmez: Apple hesabınız, arşiviniz, listeleriniz, dinleme geçmişiniz, dosya adları, IP adresi (saklanmaz), ham makine kimliği veya kullanıcı adı.
+344|Bunu istediğiniz zaman Ayarlar’dan değiştirebilirsiniz. Kapattığınızda sunucudan bu aygıta ait verileri silmesi de istenir.
+345|{} bant
+346|, ön yükseltme {} dB
+347|Kullanılamıyor
+348|Kulaklığınızı bulun (örneğin “HD 650”)
+349|Uygula
+350|Dışa aktar
+351|Geçerli ekolayzır
+352|Tüm sesler için tek düzeltme: kayıpsız, AAC ve Atmos
+353|EQ düğmesini göster
+354|EQ ayarlıyken geri ve ileri oklarının yanında görünen hızlı açma/kapama düğmesi
+355|EqualizerAPO dosyası
+356|EasyEffects, Equalizer APO ve AutoEq’in kullandığı metin biçimiyle aynı
+357|Henüz açılacak bir ekolayzır yok: aşağıdan kulaklığınızı seçin
+358|Ekolayzır kapatıldı
+359|Uygulanıyor…
+360|{} için düzeltme uygulandı
+361|İçe aktarıldı
+362|Kulaklık bulunamadı
+363|Pencere etkinken çalmayı klavyeyle denetleyin
+364|Simge durumunda başlat
+365|Pencere açmadan sistem tepsisinde sessizce başlar
+366|Sabit kısayollar
+367|Yakınlaştır / uzaklaştır / sıfırla
+368|Menüyü veya paneli kapat
+369|Çal / duraklat, sonraki, önceki
+370|Ortam tuşları
+371|Discord Rich Presence
+372|Discord profilinizde ne dinlediğinizi gösterir
+373|Kayıpsız ses
+374|Şarkıları mümkün olduğunda Apple Lossless (ALAC) olarak çalar
+375|Yayın akışı
+376|Uzamsal Ses (Atmos)
+377|Ekolayzır (AutoEQ)
+378|Açılışta devam et
+379|Adam açıldığında sıranıza kaldığınız yerden devam eder
+380|Ses düzeyi dengeleme
+381|Tüm parçaları benzer ses düzeyinde çalar (deneysel)
+382|Süre
+383|Albümler kesintisiz
+384|Bir albümün ardışık parçalarını geçişsiz çalar
+385|Otomatik çalma ve istasyonlarda çapraz geçiş
+386|Sıradaki önerilen parçayı geçişe yetişecek şekilde yükler
+387|Video önbelleği
+388|Video parçalarını önbelleğe al
+389|İzlenen videoları hemen yeniden oynatmak için diskte tutar
+390|En fazla kapasite
+391|Cam bulanıklığı
+392|Kenar çubuğu opaklığı
+393|Animasyonları azalt
+394|Sabit kapak resmi gösterir ve hareketi yumuşatır
+395|Hareketli kapaklar
+396|Radyo’yu gizle
+397|Kenar çubuğunda Radyo’yu gösterme
+398|Özel CSS’i kaldır
+399|Kaldır
+400|Kapak resmine göre tema
+401|Albüm ve liste sayfalarını kapak renkleriyle boyar
+402|Mini oynatıcı kapak teması
+403|Mini oynatıcıyı geçerli albüm kapağına göre renklendirir
+404|Yerel arşiv önbelleği
+405|Sıralar anında yüklensin diye arşivinizin bir kopyasını bu bilgisayarda tutar
+406|Arşivi eşzamanla
+407|Şimdi eşzamanla
+408|Sıradaki panelinde göster
+409|Son çalınan şarkıları sıradakilerin üstünde gösterir
+410|Apple Music bağlantıları
+411|adam:// bağlantıları her zaman çalışır
+412|Bu bağlantıları Adam ile açmak için birini açın
+413|music.apple.com’daki “Müzik’te Aç” düğmesini içerir
+414|music:// için güvenli sürüm
+415|Eski Apple Music ve iTunes Store bağlantıları
+416|itms:// için güvenli sürüm
+417|iTunes bağlantıları
+418|iTunes Store ve arşiv bağlantıları
+419|iTunes arşivi bağlantısı
+420|itals:// için güvenli sürüm
+421|iTunes video bağlantısı
+422|itvls:// için güvenli sürüm
+423|iTunes Radio istasyon bağlantıları
+424|Diğer
+425|Ağınızdaki paylaşılan iTunes arşivleri. Adam yalnızca bir bildirim gösterebilir
+426|Podcast abonelikleri. Adam yalnızca bir bildirim gösterebilir
+427|Kullanım istatistikleri
+428|Neler gönderilir
+429|Temel; anonim bir aygıt kimliği, uygulama sürümü, sistem, donanım ve ekran, açık ayarlar ve kayıpsızın çalışıp çalışmadığını paylaşır. Standart ayrıca kullanıcı başına bir kimlik, arayüz dili, Adam’ın nasıl kurulduğu ve yaklaşık indirme hızını paylaşır.
+430|Videoları temizle
+431|Kayıpsız dinlemek için oturum açın. O zamana dek şarkılar AAC olarak çalınır
+432|Aynı anda kaç hareketli kapak oynatılacağı. Daha azı işlemciyi daha az yorar
+433|Müziğin nerede çalınacağını seçin
+434|Hızlı yeniden çalma için kaydedilen şarkıları siler
+435|Önceden yüklenen şarkıları siler
+436|Kaydedilen müzik videosu verilerini siler
+437|Şarkılarınızı ve listelerinizi yeniden indirir
+438|Son çalınanlar listesini siler
+439|adam-custom.example.css şablonundan başlayın
+440|Adam’ın standart görünümüne döner
+441|Ayarlarınızı bir dosyaya yedekler
+442|Ayarları bir yedekten geri yükler
+443|Tüm ayarları ilk değerine döndürür
+444|Bir şarkıyı sonrakine karıştırır. Uyarlanabilir, geçişi her parçaya göre ayarlar
+445|Geçiş Elle ayarındayken süresi
+446|Açık ya da Koyu seçin veya sisteme uyun
+447|Kenar çubuğunun arkasındaki kapağın ne kadar bulanık olduğu
+448|Kenar çubuğu arka planının ne kadar dolgun göründüğü
+449|Önbellek dolunca önce en eski videolar silinir
+450|Değiştirmek için önce oturumu kapatın
+451|Oturum açtığınızda Apple’ın gördüğü aygıt
+452|Anonim kullanım verisi paylaşarak Adam’ı geliştirmeye yardım edin
+453|Bu aygıtı unut
+454|Bir dahaki oturum açışınızda doğrulama kodu gerekecek. Onaylamak için yeniden tıklayın.
+455|Apple bu bilgisayarı yeni bir aygıt olarak görecek
+456|Aygıtı unut
+457|Bu aygıtı unut…
+458|Apple sunucularındaki etkin yetkilendirmeniz
+459|Kaydedilen müzik videolarının kapladığı alan
+460|Bu süre boyunca izlenmeyen videolar silinir
+461|Önbellekteki şarkıların kullanabileceği en fazla disk alanı
+462|Bu süre boyunca çalınmayan şarkılar silinir
+463|{} gün
+464|Koyu
+465|Açık
+466|Sistem
+467|Temel
+468|Standart
+469|Otomatik (akıllı)
+470|Otomatik (uyarlanabilir)
+471|Elle
+472|Hedef eğri: kulaklık türünün varsayılanı
+473|Motor
+474|çalışıyor
+475|çalışmıyor
+476|hazır
+477|bilinmiyor
+478|başlatılıyor
+479|başarısız
+480|oturum açık
+481|oturum kapalı
+482|oturum açılıyor
+483|doğrulama bekleniyor
+484|kullanılabilir
+485|kullanılamıyor
+486|Sonraki parça
+487|Önceki parça
+488|10 sn ileri
+489|10 sn geri
+490|Sesi aç
+491|Sesi kıs
+492|Bayıldım / Favori
+493|Karıştır
+494|Yinele
+495|Sıradaki
+496|Pencereyi göster/gizle
+497|Ekranı kapla/geri al
+498|Çal/duraklat
+499|Mini oynatıcı
+500|Mini oynatıcıyı gizle
+501|Uygulamayı yeniden başlat
+502|Çık
+503|Favorilere eklendi
+504|Favorilerden çıkarıldı
+505|Bunun gibileri daha az önerilecek
+506|“Daha Az Öner” geri alındı
+507|Favori değiştirilemedi
+508|Adam bu bağlantıyı açamıyor
+509|Bu şarkının albüm sayfası yok
+510|Bu şarkı bulunamadı
+511|Bağlantı işleme değiştirilemedi: {}
+512|Paylaşılan iTunes arşivleri burada açılamaz
+513|Podcast abonelikleri burada açılamaz
+514|Bir şey çalmıyor
+515|Dinlemek için bir şey seçin
+516|Çevirileri gizle
+517|Çevirileri göster
+518|Okunuşu gizle
+519|Okunuşu göster
+520|Uzamsal Ses
+521|Uzamsal Ses · Binaural
+522|Uzamsal Ses · Kayıpsız binaural
+523|Sanatçı adı
+524|Albüm adı
+525|Listede ara
+526|Sanatçıda ara
+527|Listeler
+528|Türler
+529|Göz at
+530|Sık çalınanlar
+531|Son çalınanlar
+532|{}: daha fazlası
+533|Bunları da beğenebilirsiniz
+534|Apple istasyon isteğini yanıtlamadı
+535|Apple’da orada bir şey yok
+536|Last.fm yanıt vermedi
+537|belirteç yok
+538|önce bağlantıyı başlatın
+539|henüz onaylanmadı
+540|bu bir belirteç değil
+541|ListenBrainz yanıt vermedi
+542|ListenBrainz bu belirteci tanımıyor
+543|Apple, birkaç hatalı denemeden sonra oturum açmayı şimdilik engelledi. Biraz bekleyin veya parolanızı sıfırlayıp yeniden deneyin.
+544|Bu hesapla oturum açmadan önce Apple’ın koşullarını kabul etmeniz gerekiyor. account.apple.com adresinde kabul edip yeniden deneyin.
+545|Bu Apple hesabı henüz Apple Music ile kullanılmamış. music.apple.com’u açıp ayarlamak için bir kez oturum açın, sonra yeniden deneyin.
+546|Apple bu doğrulama kodunu kabul etmedi. Yenisini almak için yeniden oturum açın.
+547|Apple bu e-posta ve parolayı kabul etmedi. Kontrol edip yeniden deneyin.
+548|Apple zamanında yanıt vermedi. Bağlantınızı kontrol edip yeniden deneyin.
+549|Apple oturum açmayı kabul etmedi. Parolanızı ve doğrulama kodunu kontrol edip yeniden deneyin.
+550|Apple hesabınız kilitlenmesin diye oturum açma {} dakika daha duraklatıldı. Parolanızdan emin değilseniz iforgot.apple.com adresinde sıfırlayın.
+551|Önce oturumu kapatmayı bitirin, sonra yeniden oturum açın.

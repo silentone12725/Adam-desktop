@@ -143,13 +143,14 @@ func GetLibraryPlaylistTracksContext(ctx context.Context, id, language, token, m
 			return nil, err
 		}
 		var page LibraryPlaylistTrackResp
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, fmt.Errorf("library playlist HTTP %d", resp.StatusCode)
+		}
 		decErr := json.NewDecoder(resp.Body).Decode(&page)
 		resp.Body.Close()
 		if decErr != nil {
 			return nil, decErr
-		}
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("library playlist HTTP %d", resp.StatusCode)
 		}
 		out.Data = append(out.Data, page.Data...)
 		if strings.HasPrefix(page.Next, "/") {

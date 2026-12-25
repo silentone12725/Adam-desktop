@@ -1,0 +1,8 @@
+# master_video.m3u8
+# Master playlist with 2 video variants upID prioeoÿÿÿÿÿÿÿ80.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BAN4001f,mp4a.40.2",RESOLtUTION=1280x720,AUDIO="audio-stereo-256"
+video_and 2 audio alternatives.
+# Tests iant (by ÔGroupID prioriyy + _0)
+#   - Video 1280x720  @ 30.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BAN4001f,mp4a.40.2",RESOLtUTION=1280x720,AUDIO="audio-stereo-256"
+vide$o_1280x720.m3u8

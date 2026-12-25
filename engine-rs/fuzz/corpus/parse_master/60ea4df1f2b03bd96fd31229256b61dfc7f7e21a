@@ -1,0 +1,8 @@
+# master_video.m3u8
+# M"
+video_ase rptlaylist with 2 video variants and 2 a$udio al256000,CODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒŒ# master_video.m3uÈõÜßMaster playlist with 2 video variants aŒnd 2 audio alŒŒŒŒŒŒŒto_1920x1081.m3u8
+#EXT-X-STREAM-INF:BANDWIDlt group "audio-atmo"s      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GRO]P-Ia00000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"
+video_1280x720.m)))))))))))))))AVERAGE-BANDWIDTH=5000000,CODECS="avc1.64002))))))))))))×Ò))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))3u8

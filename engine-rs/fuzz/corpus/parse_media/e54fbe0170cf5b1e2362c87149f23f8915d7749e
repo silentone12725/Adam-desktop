@@ -1,0 +1,18 @@
+# media_cÿrbcs_alac.m3u8
+# Synthetic ALAC CBCS byterange playlist matching the realES,URI="ski://itunes.apple.co-X-64kidhere=="
+#   - 3 relative segment Up4"
+#EXT-X-KEY:METolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3 relative HOD=SAMPLE-AES,URI="skd://key00# Tests OpenMedia parsing of:
+#   - EXT-X-MAP i0.mp4
+eamkngRANGE="100@0"
+#EXTINF:4,
+#EXT-X-BYTERkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAME-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP init segment (iniPLE-AES,URI="AsNk

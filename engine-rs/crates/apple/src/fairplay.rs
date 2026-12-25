@@ -1,0 +1,51 @@
+//! The seam to the FairPlay layer (`engine/core/fairplay`), which is ported with the DRM crates. The provider
+//! only needs what these traits name: a licence for an encrypted playlist, the sources that read a playlist's
+//! segments, and the CBCS key warm-up.
+
+use std::sync::Arc;
+
+use adam_core::context::Context;
+use adam_core::pipeline::{Decryptor, Source};
+use adam_hls::{CbcsMedia, Media};
+use anyhow::Result;
+
+/// `fairplay.LicenseRequest`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LicenseRequest {
+    pub asset_id: String,
+    pub kid_base64: String,
+    pub uri_prefix: String,
+    pub token: String,
+    pub media_user_token: String,
+}
+
+/// `fairplay.ErrLicenceRefused`: the licence server refused the key. A video that fails with it is retried on a
+/// lower tier; look for it with [`adam_core::is`]. The type lives in `adam-core` so the streams crate can produce it.
+pub use adam_core::LicenceRefused;
+
+pub use adam_core::cbcs::{CbcsDialer, Conn};
+
+/// What the Apple provider uses of the FairPlay package.
+pub trait FairPlay: Send + Sync {
+    /// `LicenseProvider.Open`: acquires the licence for an encrypted media playlist and returns its decryptor.
+    fn open_license(&self, ctx: &Context, req: &LicenseRequest) -> Result<Arc<dyn Decryptor>>;
+    /// `PassthroughDecryptor`: for a playlist with no content-level encryption.
+    fn passthrough_decryptor(&self) -> Arc<dyn Decryptor>;
+    /// `HLSSeekableSource`: a seekable source over the media playlist's segments.
+    fn hls_seekable_source(&self, med: &Media) -> Arc<dyn Source>;
+    /// `HLSMVVideoSource`: the same for a music video's video track, with its own cache.
+    fn hls_mv_video_source(&self, med: &Media) -> Arc<dyn Source>;
+    /// `CBCSSeekableSource`: a seekable source that decrypts a CBCS file through `dialer`.
+    fn cbcs_seekable_source(
+        &self,
+        asset_id: &str,
+        dialer: &Arc<dyn CbcsDialer>,
+        media: &CbcsMedia,
+        duration_ms: i64,
+    ) -> Arc<dyn Source>;
+    /// `WarmCBCSKey`: opens a throwaway connection so the key is cached before the stream needs it. Blocks, so the
+    /// provider calls it on a thread of its own.
+    fn warm_cbcs_key(&self, dialer: &Arc<dyn CbcsDialer>, asset_id: &str, key_uri: &str);
+    /// `FirstAudioKeyURI`: the track's own content key (the first one that is not the shared prefetch key), or "".
+    fn first_audio_key_uri(&self, key_uris: &[String]) -> String;
+}

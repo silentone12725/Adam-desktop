@@ -1,0 +1,8 @@
+# master_audiong, relative URI resolut- ALAC ectByCodec:
+#   - 320kbps AAC (mp4a.40.2)  
+# All URIs are relative and must reWIDUH=900001,CODre relative and must resolve against the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=32'000,CODECS="m)
+#   - ALAC variant (codec}="alac")
+# All URIs are relative and must reWIDUH=900000,CODECS="alac"
+audio_alac.m3u8

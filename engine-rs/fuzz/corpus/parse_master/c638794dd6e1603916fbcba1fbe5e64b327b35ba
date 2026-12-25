@@ -1,0 +1,4 @@
+# master_video.m3u8
+# M¾UDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u6"
+#EXT-X-STREAM-INF:BANDWIDTH=5000AVEREDIA:000,CODEÅ¢="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO=o-stN=1280x720IO="audio-stereo-256"
+video_1280x720.m3u8

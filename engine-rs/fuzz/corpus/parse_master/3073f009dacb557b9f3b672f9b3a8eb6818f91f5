@@ -1,0 +1,11 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiply.
+# filterStreamingKeyDelivrmye ust strip the identity key line].
+#EXTM2U
+#EXT-X-VERSION:7
+#EXT-X-TAR="https://play.itunes.apple.com/i#EXT-X-STREAMTARGETDURATION:6
+#EXT-XGE:2s resolved to a3415880@2
+#EXT-X-VERSION:6435896
+t
+#EXTrack_m.mp4
+#

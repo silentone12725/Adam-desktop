@@ -46,6 +46,7 @@ param(
     [string]$Msys = 'C:\msys64\ucrt64\bin',
     [string]$HybrisDir = '',       # nightly: a libhybris-win build directory (libhybris-core.dll, hybris-linker\q.so)
     [string]$EngineExe = '',       # a prebuilt engine.exe (cgo + adamplay_backend, e.g. cross-compiled on Linux) to pack instead of building one
+    [string]$RustEngineExe = '',   # engine-rs.exe (cargo build --release -p adam-server): packed beside engine.exe, chosen with ADAM_ENGINE_IMPL=rust
     [switch]$SkipInstaller,
     [string]$Pfx = '',                    # a code-signing certificate (.pfx): sign the binaries and the installer
     [string]$PfxPasswordFile = '',        # a text file holding the password (a trailing line break is ignored)
@@ -177,6 +178,13 @@ if ($EngineExe) {
     } finally { Pop-Location }
 }
 
+# The Rust engine travels beside the Go one while both are supported: it opens libdrm_client.dll at run time
+# (nothing is linked), so a plain `cargo build --release -p adam-server` on Windows is all it takes.
+if ($RustEngineExe) {
+    if (-not (Test-Path $RustEngineExe)) { throw "-RustEngineExe: $RustEngineExe not found" }
+    Copy-Item $RustEngineExe "$Out\engine-rs.exe"
+}
+
 # ── 3. Runtime DLLs ──────────────────────────────────────────────────────────
 Write-Host '[3/6] runtime DLLs'
 Copy-Item "$Repo\drm\libdrm_client.dll" $Out
@@ -192,7 +200,7 @@ if ($HybrisDir) {
 # libcrypto plus every MSYS2 DLL that it or the packed binaries (engine, DRM DLL, hybris core) import, transitively;
 # system DLLs are skipped. libdrm_client.dll and libhybris-core.dll need libstdc++, libgcc_s and libwinpthread.
 $queue = [System.Collections.Queue]::new(); $queue.Enqueue('libcrypto-3-x64.dll'); $seen = @{}
-foreach ($bin in 'engine.exe', 'libdrm_client.dll', 'libhybris-core.dll') {
+foreach ($bin in 'engine.exe', 'engine-rs.exe', 'libdrm_client.dll', 'libhybris-core.dll') {
     if (Test-Path "$Out\$bin") {
         & "$Msys\objdump.exe" -p "$Out\$bin" | Select-String 'DLL Name' | ForEach-Object { $queue.Enqueue(($_ -split ':')[1].Trim()) }
     }
@@ -273,7 +281,7 @@ try {
     if ($Sign) {
         $signImported = Import-SigningCert $Pfx $signPlain
         # Our own binaries are signed here; electron-builder signs the app exe, the uninstaller and the installer.
-        foreach ($f in "$Out\engine.exe", "$Out\libdrm_client.dll", "$Out\libhybris-core.dll", "$Electron\native\composition-backdrop.dll") {
+        foreach ($f in "$Out\engine.exe", "$Out\engine-rs.exe", "$Out\libdrm_client.dll", "$Out\libhybris-core.dll", "$Electron\native\composition-backdrop.dll") {
             if (Test-Path $f) { Write-Host "  signing $(Split-Path $f -Leaf)"; Sign-File $f }
         }
         $env:ADAM_SIGNTOOL = $signtool.FullName

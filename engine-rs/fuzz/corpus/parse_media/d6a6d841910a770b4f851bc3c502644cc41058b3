@@ -1,0 +1,25 @@
+BYTERANGE:eight in _WxH_ path upID priority + _grN_ rank).
+#   - Video 0960x1080 @ 5Mbps  (path contains _1920x1080)
+#   - Video 1280x720  @ 3M0bps  (path contains _1280x440-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 segmentXTEs.#
+M3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXTÙ#Ò«¾­¸ºTDURATION:6
+#EXT-X-MAP:URI="i?it.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-MEDIA:p4
+#EXTINF:6.0,
+sEXT-X-MAP:URI="in.OUP-ION=1280x720,A?UDIO="audio-stereo-256440-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 =segments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-MEDIA:p4
+#EXTINF:6.0,
+sEXT-X-MAP:URI="in.OUP-ION=/280x720,A?UDIO="audio-stereo-256"
+v"
+video_1280x720.m3u8

@@ -6,13 +6,11 @@
 // Run:  node --test electron/test/improvements.decision.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+import { playbackSource } from './helpers/playback-source.mjs';
+import { mainSource } from './helpers/main-source.mjs';
 
-const dir = path.dirname(fileURLToPath(import.meta.url));
-const PB   = readFileSync(path.join(dir, '..', 'src', 'engine-playback.js'), 'utf8');
-const MAIN = readFileSync(path.join(dir, '..', 'main.mjs'), 'utf8');
+const PB   = playbackSource();
+const MAIN = mainSource();
 
 // numConst reads `const NAME = <number>;` (allowing `<<` shift expressions).
 function numConst(src, name) {

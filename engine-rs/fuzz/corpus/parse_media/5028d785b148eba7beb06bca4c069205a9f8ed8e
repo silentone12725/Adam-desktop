@@ -1,0 +1,11 @@
+# media_unencrypted1m3u8
+pm"4",BYTERANGE="100@0"
+#EXTFIplaylist (no EXT-X-KEY).
+# Testsÿÿÿÿÿÿÿÿia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXÿÿÿÿRATION:6
+#EXT-X-MAP:URI=ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ#EXET-X-ENDRANGÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ"init.mp4"
+#EXTINF:6.,0
+segNF:4,
+#EXile.mp4
+ST

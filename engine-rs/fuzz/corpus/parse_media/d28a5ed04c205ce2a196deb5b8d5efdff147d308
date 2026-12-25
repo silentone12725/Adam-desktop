@@ -1,0 +1,7 @@
+# media_cbcs_alac.m3u8
+# Synthetic ALAC CBCS byterange playlist matching the realES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="0"
+#ETXINF:,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AESカ슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬슬쉥カ첦TTTTTTTカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカカapple.streamingkeydelivery",KEYFRANGE:2297048@707626투땷ack_m.mp4
+#EXT-X-ENDkeyT

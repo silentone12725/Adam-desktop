@@ -1,0 +1,9 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-SION_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.comidtnieCODECS="avc1.640028,mp4ESOLUTION=1920x1080,AUDIO="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWISelectVideo,AVERAGE-BANDWIDTH=3000000,CODECS="avc____________REAM-INF:#EXT-X-MAP:URI="in.timp4":METHOD=p4"
+#EWT-X-KEY#EXTM3U
+#EXT-X-I-FRAME-STREAM-INF:#EXT-X-MAP:URI="in.timp4":METHOD=SAM,BYROLUTION=1280x720,AUDIO=®
+track_m.mp4
+#EXT-X-ENDLIST

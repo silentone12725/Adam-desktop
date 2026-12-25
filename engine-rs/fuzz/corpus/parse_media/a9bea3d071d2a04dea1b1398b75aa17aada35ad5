@@ -1,0 +1,15 @@
+# mediedia_cbcs_mixed_keys.m3u8
+# Playlist with multip# media_cbcs_mixedTM3U
+#EXT-X-MAP:thetic ALAC CBCS byterange playlist matching the realES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=
+track_m.mp4
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2298792@47774lt76
+track_m.mp4ip(e ÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷÷EXT-o
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2297048@7076268
+X-Ktrack_mr.mp4
+#EXET-X-ENDLIST

@@ -1,0 +1,4 @@
+#EXT-OATCLS-SCTE35:#EXT-X-MEDETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYNAERTGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identi:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"/abc",KEYFORMAT="identity",IV=0xdenes.apple.com/P000000000/s1/e1"

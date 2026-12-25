@@ -1,0 +1,14 @@
+#EXT-OATCLS-SCTE35:@EXT-X-MEDðETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYNAEÿs OpenMaster variant parsing, relative URI resolution, and SelectByCod (mp4a.40.2)SelectByCodec:
+#   - 320kbps AAC (mp4a.40.2)  -> ARGETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-Xhighest AAC bandwidth
+# @  - 256kbps AAC (mp4  -> ARGETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-Xhighest AAC bandwidth
+# @  - 256kbps AAC (mp4a.40.2)
+#   - ALAC variant (codecs="alac")
+# All URIsTHOD=SAMPLE-AES,URI="https://playð.itunes.apple.com/identi:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:ME}HOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identtyKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef00000000deadbeef0#WV-VIDEO-FORMAT0000000
+#EXT-X-KED=SAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1"

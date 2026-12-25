@@ -1,0 +1,11 @@
+# master_video.m4u8
+# DTH=0000000,A15
+VERAGE-B#Ä¤§«Ò§Ò²EDIAÿ:audio-atmosN,AUDIO=EXTM3U
+#EXT-XM3U
+#EXT-X-MEDIA:TYPE=AUDIO,ìROUP-ID="'audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA::TYPE=AUDIO,GROE=AUDIO,ìROUP-ID="'audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA::TYPE=AUDIO,EROUP-ID="audio-atmosN,"AME="DCESOLUTION=192-MEDIA:TYPE=AUDIO,ìROUP-ID="'audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA::TYPE=AUDIO,GROE=AUDIO,ìROUP-ID="'audio-sterao-256",NASOLUTION=1920x1080,AUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,ìROUP-ID="'audio-sterao-25WIDTH=5000000,AVERAGE-B#EXT-X"""""_gr1_.m3u8"
+#EXT-X-MEDIA::TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="AtO="audio-stereo-25vi"7
+deo_1280x720.m3u8

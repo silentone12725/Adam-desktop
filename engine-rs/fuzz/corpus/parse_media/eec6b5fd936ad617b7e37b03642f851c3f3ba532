@@ -1,0 +1,11 @@
+#EXT-SCTE35:ypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing / FairPlay).
+# T›sts Ope"
+#EXT-X-OEY:METHOD=ivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0very"
+#EXTINF:6.0,žseg0.mp4
+#EXTINF:6.0,
+s-X-ENDLIST

@@ -1,0 +1,6 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-KEY formats: stremats: mingkeydelivery,URI="skd://itunes.apple.comT="com.appm.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.95183KEY:METHOD=SAMPLE-AES,URI="skd://itunes.aX-KEY:METH±»Â®AMP27/c6amingkeydelivernes.apple.com/P000000000/s1/6735,
+#EXT-Z-BYTERANGE:2341580@2435896
+trac$k_m.mp4
+#EXT-X-ENDLIST

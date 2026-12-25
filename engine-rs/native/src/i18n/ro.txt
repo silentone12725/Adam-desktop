@@ -1,0 +1,552 @@
+0|Titlul melodiei
+1|Durată
+2|Editează
+3|Deconectare
+4|Conectare
+5|Caută...
+6|Se încarcă…
+7|Nimic nu rulează
+8|Conectează-te cu contul tău Apple
+9|Lossless și Hi-Res Lossless folosesc FairPlay de la Apple, care necesită o conectare separată.
+10|Introdu codul de verificare
+11|Un cod de verificare a fost trimis pe celelalte dispozitive ale tale. Introdu-l pentru a continua.
+12|Contul Apple sau parola nu au fost acceptate.
+13|Alege cum vrei să primești codul de verificare.
+14|E-mail sau număr de telefon
+15|Parolă
+16|Parola ta este trimisă doar către Apple și nu este păstrată pe acest computer.
+17|Retrimite codul
+18|Nu poți accesa dispozitivele?
+19|Trimite-mi un cod de verificare prin SMS
+20|Nu ai cod? Apple îl afișează pe celelalte dispozitive conectate la acest cont Apple și poate fi citit și în Setări > numele tău > Conectare și securitate pe un iPhone sau iPad.
+21|Continuă
+22|Anulează conectarea
+23|Anulează
+24|Setări
+25|Melodii de top
+26|Nicio melodie următoare
+27|Se retrimite…
+28|Se trimite SMS-ul…
+29|Muzică
+30|Căutări recente
+31|Șterge
+32|Nimic aici.
+33|Conectat ca {}
+34|Neconectat
+35|Scara interfeței {}%
+36|Scara interfeței
+37|Introdu ID-ul Apple și parola.
+38|Se conectează…
+39|Se verifică…
+40|Se trimite…
+41|Nu s-a putut trimite. Încearcă din nou.
+42|Verifică contul Apple și parola, apoi încearcă din nou.
+43|Conectarea a expirat. Încearcă din nou.
+44|Cod incorect. Introdu noul cod trimis pe dispozitivele tale.
+45|Conectarea s-a încheiat înainte ca codul să fie acceptat. Conectează-te din nou.
+46|Nu te-ai putut conecta. Verifică contul Apple și parola.
+47|Prezentare generală
+48|Contul motorului
+49|Starea motorului
+50|Sesiune
+51|Pornire
+52|Deschide la conectare
+53|Pornește Adam când te conectezi la computer
+54|Rămâi activ în zona de notificare
+55|Închiderea ferestrei lasă muzica să ruleze
+56|Comenzi rapide de la tastatură
+57|Redă / Pauză
+58|Următoarea
+59|Anterioara
+60|Arată ce ascult
+61|Audio
+62|Calitate audio
+63|Calitate streaming
+64|Redare Lossless
+65|Necesită un cont Apple conectat
+66|Audio spațial Dolby Atmos
+67|Ascultă piese Dolby Atmos cu sunet 3D în căști
+68|Egalizator
+69|Corecție căști (AutoEQ)
+70|Se aplică doar căii binaurale
+71|Căști
+72|Ieșiri
+73|Dispozitiv de ieșire
+74|Implicit al sistemului
+75|Ieșire directă
+76|Ocolește mixerul sistemului
+77|Redare
+78|Tranziție încrucișată
+79|Dezactivat
+80|Redare fără pauze
+81|Pregătește melodia următoare
+82|Sound Check
+83|Egalizează volumul între melodii
+84|Cache de redare
+85|Păstrează pe disc melodiile redate
+86|Reluări mai rapide
+87|Șterge melodiile
+88|Șterge cele pregătite
+89|Aspect
+90|Afișaj
+91|Arată bara laterală
+92|Coperți animate
+93|Coperți în mișcare pe carduri
+94|Temă
+95|Accent
+96|Neclaritate
+97|CSS personalizat
+98|Importă…
+99|Bibliotecă și descărcări
+100|Bibliotecă
+101|Păstrează un cache local al bibliotecii
+102|Criptat pe acest computer
+103|Descărcări
+104|Nume fișier
+105|Calitate
+106|Copertă
+107|Video
+108|Cea mai bună disponibilă
+109|Istoric
+110|Păstrează istoricul de ascultare
+111|Șterge istoricul
+112|Scrobbling
+113|Neconectat
+114|Linkuri
+115|Deschide linkurile Apple Music în Adam
+116|Sistem și date
+117|Identitate
+118|Model dispozitiv
+119|Confidențialitate
+120|Partajează statistici anonime de utilizare
+121|Copie de rezervă
+122|Exportă setările
+123|Exportă…
+124|Importă setările
+125|Date
+126|Resetează toate setările
+127|Resetează
+128|Caută
+129|Acasă
+130|Nou
+131|Radio
+132|Adăugate recent
+133|Melodii
+134|Artiști
+135|Albume
+136|Videoclipuri
+137|Playlisturi
+138|Toate playlisturile
+139|Biblioteca ta
+140|Răsfoiește categoriile
+141|Redă
+142|Redă următoarea
+143|Redă ultima
+144|Adaugă la playlist
+145|Copiază linkul
+146|Urmează
+147|Versuri
+148|Artist
+149|Album
+150|Gen
+151|An
+152|Făcut pentru tine
+153|Dezactivează sunetul
+154|Activează sunetul
+155|Favorit
+156|Șterge din bibliotecă
+157|Arată
+158|Ascunde
+159|Deschide
+160|Descarcă
+161|Recente
+162|Playlist nou
+163|Nimic de adăugat
+164|Nimic nu rulează
+165|Sugerează mai puțin
+166|Stație
+167|Curator
+168|Videoclip muzical
+169|Videoclipuri muzicale
+170|Casă de discuri
+171|Rezultat
+172|Nu s-a putut derula
+173|Alegeri de top
+174|Ultima lansare
+175|Albume esențiale
+176|Niciunul
+177|Crescător
+178|Descrescător
+179|Se încarcă versurile…
+180|Nu există versuri pentru această melodie
+181|Playerul nu s-a mutat acolo
+182|Melodie
+183|Playlist
+184|Activitate
+185|În direct acum
+186|Memorie cache de melodii folosită
+187|Melodiile redate des sunt păstrate pe disc
+188|Motorul nu rulează
+189|Niciodată
+190|Motorul nu a acceptat
+191|Setări resetate
+192|Golit
+193|Motorul nu rulează
+194|Limita dimensiunii cache
+195|Expirare
+196|Conectat ca {}
+197|Aprobă Adam în browser, apoi apasă Terminat
+198|Autentifică-te și autorizează Adam
+199|Conectat
+200|Copiază token-ul de utilizator, apoi apasă Lipește token
+201|Deconectează
+202|Conectează
+203|Terminat
+204|Lipește token
+205|Live
+206|Autentifică-te pentru a reda
+207|Nu există nimic de redat aici
+208|Ieșirea audio nu a putut reda acest conținut
+209|Nu se poate conecta la Apple Music. Verifică conexiunea
+210|Nu s-a putut reda. Încearcă din nou
+211|Cache bibliotecă
+212|Piese, albume și playlisturi salvate pe acest computer
+213|Se sincronizează…
+214|Biblioteca nu s-a putut sincroniza. Încearcă din nou
+215|Bibliotecă sincronizată
+216|Redate recent
+217|Rezultatele căutării în file
+218|Împarte rezultatele în filele Cele mai bune, Artiști, Albume și Piese, ca pe iPhone
+219|Activat
+220|Închide
+221|Modifică
+222|Caută căști…
+223|Nicio potrivire
+224|Fără corecție
+225|Se caută…
+226|{} s
+227|Căștile respective nu s-au putut încărca
+228|Corectează sunetul pentru căștile tale
+229|Pornește postul
+230|Nu există un post pentru aceasta
+231|Cache video folosit
+232|activ
+233|Deconectarea nu a reușit. Adam repornește pentru a o finaliza…
+234|Estompare fereastră
+235|Arată desktopul ușor estompat în spatele ferestrei. Dezactivează pentru un fundal uni
+236|Ecran complet (video)
+237|Imagine în imagine
+238|Apple nu a acceptat cererea
+239|Șters din biblioteca ta
+240|Este necesară autentificarea
+241|Introdu parola pentru {email}.
+242|Deschide {host}
+243|Ține minte parola pe acest computer
+244|Parola ajunge doar la Apple. Se salvează pe acest computer numai dacă bifezi caseta.
+245|Dispozitiv
+246|Modifică…
+247|Opțiuni de recuperare
+248|Volum {}%
+249|Automat
+250|Scăzut
+251|Mediu
+252|Ridicat
+253|Maxim
+254|{} px
+255|Fără dosar: piesele ajung direct în dosarul de descărcări
+256|Trage părțile pentru a le reordona. Atinge o parte pentru a o pune în paranteze sau a o elimina, un separator pentru a-l schimba, + pentru a adăuga
+257|spațiu
+258|Fișierul nu este o copie de rezervă a configurărilor Adam
+259|Deconectează-te pentru a schimba modelul dispozitivului
+260|Salvat
+261|Configurări restaurate
+262|Nu s-au găsit variabile de temă în fișier
+263|S-au aplicat {} variabile de temă
+264|Fișierul este prea mare
+265|Coperta este pătrată: lățimea și înălțimea trebuie să fie egale
+266|Introdu o dimensiune între 100 și 10000
+267|Adăugat la coada de descărcare
+268|Se descarcă 1 piesă
+269|Se descarcă {} piese
+270|{} active
+271|Șterge cele terminate
+272|Încă nu există descărcări
+273|Reîncercare automată în {} s
+274|Reîncearcă
+275|În coadă
+276|Se rezolvă…
+277|Se descarcă
+278|Se adaugă etichetele…
+279|Se salvează…
+280|Gata
+281|Eșuat
+282|Anulat
+283|Autentifică-te pentru a descărca
+284|Această piesă nu poate fi descărcată
+285|Acesta nu poate fi descărcat
+286|Aici nu este nimic de descărcat
+287|Motorul nu a putut pune descărcarea în coadă ({} eșuate)
+288|Verificarea a eșuat: {}
+289|Metadate playlist
+290|Salvează un fișier .m3u8 cu playlisturile descărcate
+291|Autentifică-te pentru a descărca lossless
+292|Convertește în FLAC
+293|Salvează descărcările lossless ca fișiere FLAC
+294|Încorporează coperta
+295|Stochează coperta în fiecare fișier
+296|Descarcă coperta animată
+297|Salvează și coperta animată ca videoclip lângă piesă
+298|Rezoluție
+299|Videoclipuri muzicale
+300|Dimensiunea copertei
+301|Dimensiunea copertei salvate, în pixeli
+302|Încorporează versurile
+303|Stochează versurile în fiecare fișier
+304|Versuri sincronizate (SYLT)
+305|Încorporează versurile cuvânt cu cuvânt și salvează un fișier .lrc
+306|Reîncearcă la eșec
+307|Încearcă automat din nou dacă o descărcare eșuează
+308|Reîncearcă după
+309|Întârzierea înainte de reluarea unei descărcări eșuate
+310|Dosar de descărcare
+311|Alege un dosar din dosarul tău personal
+312|Alege un dosar aflat în dosarul tău personal
+313|Nr. piesă - Titlu
+314|Doar titlul
+315|Artist - Titlu
+316|Artist/An - Album
+317|Artist/Album
+318|Doar albumul
+319|Calitate înaltă (AAC 256 kbps)
+320|Lossless (ALAC până la 24 de biți / 48 kHz)
+321|Hi-Res Lossless (ALAC până la 24 de biți / 192 kHz)
+322|Titlu
+323|Artistul albumului
+324|Nr. piesă
+325|Nr. disc
+326|Data lansării
+327|Codec
+328|Marcaj explicit
+329|Casă de discuri
+330|Drepturi de autor
+331|ID piesă
+332|Dosarul albumului
+333|Numele fișierului piesei
+334|Partajează statisticile complete
+335|Tot ce e în Minim, plus un ID ireversibil al utilizatorului de sistem, intervalul vitezei conexiunii (de ex. 25-100 Mbps), limba interfeței și modul în care a fost instalat Adam.
+336|Partajează statisticile minime
+337|Versiunea și canalul aplicației, sistemul și desktopul, procesorul, memoria, producătorul grafic, ecranul, configurările active, dacă este disponibil lossless și un ID ireversibil al dispozitivului.
+338|Ajuți la îmbunătățirea Adam?
+339|Partajează statistici o dată pe zi ca să putem număra câte dispozitive folosesc Adam și pentru ce hardware să optimizăm. Sunt legate de un ID ireversibil al dispozitivului, nu de numele sau contul tău. Nu se trimite nimic până nu alegi.
+340|Nu, mulțumesc
+341|Ascunde datele exacte
+342|Arată datele exacte
+343|Nu se trimit niciodată: contul Apple, biblioteca, playlisturile, istoricul de ascultare, numele fișierelor, adresa IP (nu este stocată) sau vreun ID de mașină ori nume de utilizator în clar.
+344|Poți schimba asta oricând în Configurări. Dezactivarea cere și serverului să șteargă datele acestui dispozitiv.
+345|{} benzi
+346|, preamplificare {} dB
+347|Indisponibil
+348|Găsește-ți căștile (de exemplu „HD 650”)
+349|Aplică
+350|Exportă
+351|Egalizatorul curent
+352|O singură corecție pentru orice sunet: lossless, AAC și Atmos
+353|Arată butonul EQ
+354|Un buton rapid de pornire/oprire lângă săgețile înapoi și înainte, vizibil când e configurat un EQ
+355|Fișier EqualizerAPO
+356|Același format text folosit de EasyEffects, Equalizer APO și AutoEq
+357|Încă nu există un egalizator de pornit: alege-ți căștile mai jos
+358|Egalizator oprit
+359|Se aplică…
+360|S-a aplicat corecția pentru {}
+361|Importat
+362|Nu s-au găsit căști
+363|Controlează redarea din tastatură când fereastra este activă
+364|Pornește minimizat
+365|Pornește discret în zona de notificare, fără a deschide o fereastră
+366|Scurtături fixe
+367|Mărește / micșorează / resetează
+368|Închide un meniu sau un panou
+369|Redare / pauză, următoarea, anterioara
+370|Taste media
+371|Discord Rich Presence
+372|Arată pe profilul Discord ce asculți
+373|Audio lossless
+374|Redă piesele în Apple Lossless (ALAC) când este disponibil
+375|Streaming
+376|Audio spațial (Atmos)
+377|Egalizator (AutoEQ)
+378|Reluare la pornire
+379|Continuă coada de unde ai rămas când deschizi Adam
+380|Normalizarea volumului
+381|Redă toate piesele la un volum asemănător (experimental)
+382|Durată
+383|Albume fără pauze
+384|Redă piesele consecutive dintr-un album fără tranziție
+385|Tranziție la redarea automată și posturi
+386|Încarcă din timp următoarea piesă sugerată pentru tranziție
+387|Cache video
+388|Păstrează segmentele videoclipurilor
+389|Păstrează pe disc videoclipurile văzute pentru reluare instantanee
+390|Capacitate maximă
+391|Estompare sticlă
+392|Opacitatea barei laterale
+393|Reduce animațiile
+394|Arată coperte statice și atenuează mișcarea
+395|Coperte animate
+396|Ascunde Radio
+397|Nu arăta Radio în bara laterală
+398|Elimină CSS personalizat
+399|Elimină
+400|Temă după copertă
+401|Colorează paginile de album și playlist după copertă
+402|Tema miniplayerului după copertă
+403|Colorează miniplayerul după coperta albumului curent
+404|Cache local al bibliotecii
+405|Păstrează o copie a bibliotecii pe acest computer ca să încarce cozile instantaneu
+406|Sincronizează biblioteca
+407|Sincronizează acum
+408|Arată în panoul Urmează
+409|Arată piesele redate recent deasupra celor următoare
+410|Linkuri Apple Music
+411|Linkurile adam:// funcționează mereu
+412|Activează unul pentru a deschide acele linkuri cu Adam
+413|Include butonul „Deschide în Muzică” de pe music.apple.com
+414|Variantă securizată a music://
+415|Linkuri Apple Music și iTunes Store mai vechi
+416|Variantă securizată a itms://
+417|Linkuri iTunes
+418|Linkuri iTunes Store și bibliotecă
+419|Link de bibliotecă iTunes
+420|Variantă securizată a itals://
+421|Link video iTunes
+422|Variantă securizată a itvls://
+423|Linkuri de posturi iTunes Radio
+424|Altele
+425|Biblioteci iTunes partajate în rețea. Adam poate doar să afișeze o notificare
+426|Abonamente la podcasturi. Adam poate doar să afișeze o notificare
+427|Statistici de utilizare
+428|Ce se trimite
+429|De bază partajează un ID anonim al dispozitivului, versiunea aplicației, sistemul, hardware-ul și ecranul, configurările active și dacă lossless funcționează. Standard partajează și un ID per utilizator, limba interfeței, modul de instalare și viteza aproximativă de descărcare.
+430|Șterge videoclipurile
+431|Autentifică-te pentru streaming lossless. Până atunci, piesele se redau în AAC
+432|Câte coperte animate rulează odată. Mai puține solicită mai puțin procesorul
+433|Alege unde se redă muzica
+434|Elimină piesele salvate pentru reluare rapidă
+435|Elimină piesele încărcate în avans
+436|Elimină datele salvate ale videoclipurilor
+437|Descarcă din nou piesele și playlisturile
+438|Șterge lista celor redate recent
+439|Pornește de la șablonul adam-custom.example.css
+440|Revine la aspectul standard Adam
+441|Salvează configurările într-un fișier
+442|Restaurează configurările dintr-o copie de rezervă
+443|Readuce toate configurările la valorile inițiale
+444|Îmbină o piesă cu următoarea. Adaptiv potrivește tranziția fiecărei piese
+445|Durata tranziției în modul Manual
+446|Alege Luminos sau Întunecat ori urmează sistemul
+447|Cât de estompată e coperta din spatele barei laterale
+448|Cât de plin apare fundalul barei laterale
+449|Când cache-ul e plin, cele mai vechi videoclipuri se șterg primele
+450|Pentru a schimba, deconectează-te mai întâi
+451|Dispozitivul pe care îl vede Apple la autentificare
+452|Ajută la îmbunătățirea Adam partajând date anonime de utilizare
+453|Uită acest dispozitiv
+454|La următoarea autentificare vei avea nevoie de un cod de verificare. Apasă din nou pentru confirmare.
+455|Apple va considera acest computer un dispozitiv nou
+456|Uită dispozitivul
+457|Uită acest dispozitiv…
+458|Autorizarea ta activă pe serverele Apple
+459|Spațiul ocupat de videoclipurile salvate
+460|Videoclipurile nevăzute atâta timp se șterg
+461|Spațiul maxim pe disc pentru piesele din cache
+462|Piesele neascultate atâta timp se șterg
+463|{} z
+464|Întunecat
+465|Luminos
+466|Sistem
+467|De bază
+468|Standard
+469|Automat (inteligent)
+470|Automat (adaptiv)
+471|Manual
+472|Curba țintă: implicită pentru tipul de căști
+473|Motor
+474|rulează
+475|oprit
+476|pregătit
+477|necunoscut
+478|se inițializează
+479|eșuat
+480|autentificat
+481|deconectat
+482|se autentifică
+483|așteaptă verificarea
+484|disponibil
+485|indisponibil
+486|Piesa următoare
+487|Piesa anterioară
+488|10 s înainte
+489|10 s înapoi
+490|Volum mai tare
+491|Volum mai încet
+492|Ador / Favorită
+493|Aleatoriu
+494|Repetă
+495|Urmează
+496|Arată/ascunde fereastra
+497|Maximizează/restaurează
+498|Redare/pauză
+499|Miniplayer
+500|Ascunde miniplayerul
+501|Repornește aplicația
+502|Ieșire
+503|Adăugat la favorite
+504|Eliminat din favorite
+505|Vei primi mai puține sugestii ca aceasta
+506|„Sugerează mai puțin” a fost anulat
+507|Favorita nu s-a putut modifica
+508|Adam nu poate deschide acel link
+509|Piesa nu are pagină de album
+510|Piesa nu a fost găsită
+511|Gestionarea linkurilor nu s-a putut modifica: {}
+512|Bibliotecile iTunes partajate nu pot fi deschise aici
+513|Abonamentele la podcasturi nu pot fi deschise aici
+514|Nu se redă nimic
+515|Alege ceva de ascultat
+516|Ascunde traducerile
+517|Arată traducerile
+518|Ascunde pronunția
+519|Arată pronunția
+520|Audio spațial
+521|Audio spațial · Binaural
+522|Audio spațial · Binaural lossless
+523|Numele artistului
+524|Numele albumului
+525|Caută în playlist
+526|Caută la artist
+527|Topuri
+528|Genuri
+529|Răsfoiește
+530|Ascultate des
+531|Redate recent
+532|Mai multe de la {}
+533|S-ar putea să îți placă
+534|Apple nu a răspuns la cererea de post
+535|Apple nu are nimic acolo
+536|Last.fm nu a răspuns
+537|niciun token
+538|începe mai întâi conectarea
+539|încă neaprobat
+540|acesta nu este un token
+541|ListenBrainz nu a răspuns
+542|ListenBrainz nu recunoaște tokenul
+543|Apple a blocat deocamdată autentificările după mai multe încercări greșite. Așteaptă puțin sau resetează parola, apoi încearcă din nou.
+544|Apple cere să accepți condițiile înainte ca acest cont să se poată autentifica. Acceptă-le pe account.apple.com, apoi încearcă din nou.
+545|Acest cont Apple nu a fost folosit încă cu Apple Music. Deschide music.apple.com, autentifică-te o dată pentru configurare, apoi încearcă din nou.
+546|Apple nu a acceptat codul de verificare. Autentifică-te din nou pentru a primi altul.
+547|Apple nu a acceptat adresa de e-mail și parola. Verifică-le și încearcă din nou.
+548|Apple nu a răspuns la timp. Verifică conexiunea și încearcă din nou.
+549|Apple nu a acceptat autentificarea. Verifică parola și codul de verificare, apoi încearcă din nou.
+550|Autentificarea este suspendată încă {} minute ca să nu ți se blocheze contul Apple. Resetează parola pe iforgot.apple.com dacă nu ești sigur de ea.
+551|Finalizează mai întâi deconectarea, apoi autentifică-te din nou.

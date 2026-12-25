@@ -1,0 +1,552 @@
+0|Nama Lagu
+1|Masa
+2|Edit
+3|Log Keluar
+4|Log Masuk
+5|Cari...
+6|Memuatkan…
+7|Tiada apa yang dimainkan
+8|Log masuk dengan Akaun Apple anda
+9|Lossless dan Hi-Res Lossless menggunakan FairPlay Apple, yang memerlukan log masuk tersendiri.
+10|Masukkan Kod Pengesahan
+11|Kod pengesahan telah dihantar ke peranti anda yang lain. Masukkan untuk meneruskan.
+12|Akaun Apple atau kata laluan anda tidak diterima.
+13|Pilih cara menerima kod pengesahan.
+14|E-mel atau Nombor Telefon
+15|Kata Laluan
+16|Kata laluan anda hanya dihantar kepada Apple dan tidak disimpan pada komputer ini.
+17|Hantar semula kod
+18|Tidak dapat mengakses peranti anda?
+19|Hantar kod pengesahan kepada saya melalui SMS
+20|Tiada kod? Apple memaparkannya pada peranti anda yang lain yang log masuk ke Akaun Apple ini, dan kod juga boleh dibaca dalam Tetapan > nama anda > Log Masuk & Keselamatan pada iPhone atau iPad.
+21|Teruskan
+22|Batal Log Masuk
+23|Batal
+24|Tetapan
+25|Lagu Teratas
+26|Tiada lagu seterusnya
+27|Menghantar semula…
+28|Menghantar SMS…
+29|Muzik
+30|Carian Terkini
+31|Kosongkan
+32|Tiada apa-apa di sini.
+33|Log masuk sebagai {}
+34|Belum log masuk
+35|Skala antara muka {}%
+36|Skala antara muka
+37|Masukkan ID Apple dan kata laluan anda.
+38|Sedang log masuk…
+39|Mengesahkan…
+40|Menghantar…
+41|Tidak dapat dihantar. Cuba lagi.
+42|Semak Akaun Apple dan kata laluan anda, kemudian cuba lagi.
+43|Log masuk tamat masa. Cuba lagi.
+44|Kod salah. Masukkan kod baharu yang dihantar ke peranti anda.
+45|Log masuk berakhir sebelum kod diterima. Log masuk semula.
+46|Tidak dapat log masuk. Semak Akaun Apple dan kata laluan anda.
+47|Gambaran Keseluruhan
+48|Akaun Enjin
+49|Status Enjin
+50|Sesi
+51|Permulaan
+52|Buka semasa log masuk
+53|Mulakan Adam apabila anda log masuk ke komputer
+54|Terus berjalan dalam dulang
+55|Menutup tetingkap membiarkan muzik terus dimainkan
+56|Pintasan Papan Kekunci
+57|Main / Jeda
+58|Seterusnya
+59|Sebelumnya
+60|Tunjukkan apa yang saya dengar
+61|Audio
+62|Kualiti Audio
+63|Kualiti penstriman
+64|Main balik Lossless
+65|Memerlukan Akaun Apple yang telah log masuk
+66|Audio ruang Dolby Atmos
+67|Dengar lagu Dolby Atmos dengan bunyi 3D pada fon kepala anda
+68|Penyama
+69|Pembetulan fon kepala (AutoEQ)
+70|Hanya terpakai pada laluan binaural
+71|Fon Kepala
+72|Output
+73|Peranti output
+74|Lalai sistem
+75|Output terus
+76|Langkau pengadun sistem
+77|Main Balik
+78|Pudar silang
+79|Mati
+80|Main balik tanpa jeda
+81|Sediakan lagu seterusnya
+82|Sound Check
+83|Samakan kelantangan antara lagu
+84|Cache Main Balik
+85|Simpan lagu yang dimainkan pada cakera
+86|Main semula lebih pantas
+87|Kosongkan lagu
+88|Kosongkan yang disediakan
+89|Penampilan
+90|Paparan
+91|Tunjukkan bar sisi
+92|Karya seni beranimasi
+93|Muka depan bergerak pada kad
+94|Tema
+95|Aksen
+96|Kabur
+97|CSS Tersuai
+98|Import…
+99|Pustaka & Muat Turun
+100|Pustaka
+101|Simpan cache pustaka setempat
+102|Disulitkan pada komputer ini
+103|Muat Turun
+104|Nama fail
+105|Kualiti
+106|Karya seni
+107|Video
+108|Terbaik yang ada
+109|Sejarah
+110|Simpan sejarah mendengar
+111|Kosongkan sejarah
+112|Scrobbling
+113|Tidak disambungkan
+114|Pautan
+115|Buka pautan Apple Music dalam Adam
+116|Sistem dan Data
+117|Identiti
+118|Model peranti
+119|Privasi
+120|Kongsi statistik penggunaan tanpa nama
+121|Sandaran
+122|Eksport tetapan
+123|Eksport…
+124|Import tetapan
+125|Data
+126|Tetapkan semula semua tetapan
+127|Tetapkan Semula
+128|Cari
+129|Laman Utama
+130|Baharu
+131|Radio
+132|Baru Ditambah
+133|Lagu
+134|Artis
+135|Album
+136|Video
+137|Senarai Main
+138|Semua Senarai Main
+139|Pustaka Anda
+140|Layari Kategori
+141|Main
+142|Main Seterusnya
+143|Main Terakhir
+144|Tambah ke Senarai Main
+145|Salin Pautan
+146|Seterusnya
+147|Lirik
+148|Artis
+149|Album
+150|Genre
+151|Tahun
+152|Dibuat untuk Anda
+153|Senyap
+154|Nyahsenyap
+155|Kegemaran
+156|Padam daripada Pustaka
+157|Tunjuk
+158|Sembunyi
+159|Buka
+160|Muat Turun
+161|Terkini
+162|Senarai Main Baharu
+163|Tiada apa untuk ditambah
+164|Tiada apa yang dimainkan
+165|Cadangkan Kurang
+166|Stesen
+167|Kurator
+168|Video Muzik
+169|Video Muzik
+170|Label Rakaman
+171|Hasil
+172|Tidak dapat mencari kedudukan
+173|Pilihan Teratas
+174|Keluaran Terkini
+175|Album Penting
+176|Tiada
+177|Menaik
+178|Menurun
+179|Memuatkan lirik…
+180|Tiada lirik untuk lagu ini
+181|Pemain tidak bergerak ke sana
+182|Lagu
+183|Senarai Main
+184|Aktiviti
+185|Sedang Disiarkan
+186|Cache lagu digunakan
+187|Lagu yang kerap dimainkan disimpan pada cakera
+188|Enjin tidak berjalan
+189|Tidak pernah
+190|Enjin tidak menerimanya
+191|Tetapan ditetapkan semula
+192|Dikosongkan
+193|Enjin tidak berjalan
+194|Had saiz cache
+195|Tamat tempoh
+196|Disambungkan sebagai {}
+197|Luluskan Adam dalam pelayar, kemudian tekan Selesai
+198|Log masuk dan benarkan Adam
+199|Disambungkan
+200|Salin token pengguna anda, kemudian tekan Tampal token
+201|Putuskan sambungan
+202|Sambung
+203|Selesai
+204|Tampal token
+205|Langsung
+206|Log masuk untuk bermain
+207|Tiada apa-apa untuk dimainkan di sini
+208|Output audio tidak dapat memainkan ini
+209|Tidak dapat menyambung ke Apple Music. Semak sambungan anda
+210|Tidak dapat dimainkan. Cuba lagi
+211|Cache pustaka
+212|Lagu, album dan senarai main yang disimpan pada komputer ini
+213|Menyegerak…
+214|Tidak dapat menyegerakkan pustaka. Cuba lagi
+215|Pustaka disegerakkan
+216|Baru dimainkan
+217|Hasil carian dalam tab
+218|Bahagikan hasil kepada tab Hasil Teratas, Artis, Album dan Lagu, seperti pada iPhone
+219|Hidup
+220|Tutup
+221|Ubah
+222|Cari fon kepala…
+223|Tiada padanan
+224|Tiada pembetulan
+225|Mencari…
+226|{} s
+227|Tidak dapat memuatkan fon kepala itu
+228|Membetulkan bunyi untuk fon kepala anda
+229|Mulakan Stesen
+230|Tiada stesen untuk itu
+231|Cache video digunakan
+232|aktif
+233|Tidak dapat log keluar. Memulakan semula Adam untuk menyelesaikannya…
+234|Kabur tetingkap
+235|Paparkan desktop yang dikaburkan lembut di belakang tetingkap. Matikan untuk latar padu
+236|Skrin penuh (video)
+237|Gambar dalam gambar
+238|Apple tidak menerimanya
+239|Dipadam daripada pustaka anda
+240|Log Masuk Diperlukan
+241|Masukkan kata laluan untuk {email}.
+242|Buka {host}
+243|Ingat kata laluan saya pada komputer ini
+244|Kata laluan anda hanya dihantar kepada Apple. Ia disimpan pada komputer ini hanya jika anda menandakan kotak.
+245|Peranti
+246|Ubah…
+247|Pilihan Pemulihan
+248|Kelantangan {}%
+249|Auto
+250|Rendah
+251|Sederhana
+252|Tinggi
+253|Maksimum
+254|{} px
+255|Tiada folder: trek terus masuk ke folder muat turun
+256|Seret bahagian untuk menyusun semula. Ketik bahagian untuk mengurungnya atau membuangnya, pemisah untuk menukarnya, + untuk menambah
+257|ruang
+258|Fail itu bukan sandaran tetapan Adam
+259|Log keluar untuk menukar model peranti
+260|Disimpan
+261|Tetapan dipulihkan
+262|Tiada pemboleh ubah tema ditemui dalam fail itu
+263|{} pemboleh ubah tema digunakan
+264|Fail itu terlalu besar
+265|Kulit berbentuk segi empat sama: lebar dan tinggi mesti sama
+266|Masukkan saiz dari 100 hingga 10000
+267|Dalam giliran muat turun
+268|Memuat turun 1 lagu
+269|Memuat turun {} lagu
+270|{} aktif
+271|Kosongkan yang selesai
+272|Belum ada muat turun
+273|Cuba semula automatik dalam {} s
+274|Cuba lagi
+275|Dalam giliran
+276|Memproses…
+277|Memuat turun
+278|Menambah tag…
+279|Menyimpan…
+280|Selesai
+281|Gagal
+282|Dibatalkan
+283|Log masuk untuk memuat turun
+284|Lagu ini tidak boleh dimuat turun
+285|Ini tidak boleh dimuat turun
+286|Tiada apa-apa untuk dimuat turun di sini
+287|Enjin tidak dapat memasukkan muat turun ke giliran ({} gagal)
+288|Semakan gagal: {}
+289|Metadata senarai main
+290|Simpan fail .m3u8 bersama senarai main yang dimuat turun
+291|Log masuk untuk memuat turun lossless
+292|Tukar kepada FLAC
+293|Simpan muat turun lossless sebagai fail FLAC
+294|Benamkan kulit
+295|Simpan gambar kulit di dalam setiap fail
+296|Muat turun kulit beranimasi
+297|Simpan juga kulit beranimasi sebagai video di sebelah lagu
+298|Resolusi
+299|Video muzik
+300|Saiz kulit
+301|Saiz gambar kulit yang disimpan, dalam piksel
+302|Benamkan lirik
+303|Simpan lirik di dalam setiap fail
+304|Lirik disegerakkan (SYLT)
+305|Benamkan lirik perkataan demi perkataan dan simpan fail .lrc
+306|Cuba lagi jika gagal
+307|Cuba lagi secara automatik jika muat turun gagal
+308|Cuba lagi selepas
+309|Lengah sebelum muat turun yang gagal dicuba semula
+310|Folder muat turun
+311|Pilih folder dalam folder rumah anda
+312|Pilih folder yang berada di dalam folder rumah anda
+313|No. trek - Tajuk
+314|Tajuk sahaja
+315|Artis - Tajuk
+316|Artis/Tahun - Album
+317|Artis/Album
+318|Album sahaja
+319|Kualiti Tinggi (AAC 256 kbps)
+320|Lossless (ALAC sehingga 24-bit / 48 kHz)
+321|Hi-Res Lossless (ALAC sehingga 24-bit / 192 kHz)
+322|Tajuk
+323|Artis album
+324|No. trek
+325|No. cakera
+326|Tarikh keluaran
+327|Codec
+328|Tanda eksplisit
+329|Label rakaman
+330|Hak cipta
+331|ID lagu
+332|Folder album
+333|Nama fail trek
+334|Kongsi statistik penuh
+335|Semua dalam Minimum, serta ID pengguna sistem sehala, julat kelajuan sambungan anda (seperti 25-100 Mbps), bahasa antara muka dan cara Adam dipasang.
+336|Kongsi statistik minimum
+337|Versi dan saluran apl, sistem dan desktop, CPU, memori, vendor grafik, skrin, tetapan yang dihidupkan, sama ada lossless tersedia dan ID peranti sehala.
+338|Bantu tambah baik Adam?
+339|Kongsi statistik sekali sehari supaya kami dapat mengira berapa banyak peranti menggunakan Adam dan perkakasan mana yang perlu dioptimumkan. Ia dikaitkan dengan ID peranti sehala, bukan nama atau akaun anda. Tiada apa-apa dihantar sehingga anda memilih.
+340|Tidak, terima kasih
+341|Sembunyikan data tepat
+342|Tunjukkan data tepat
+343|Tidak sekali-kali dihantar: akaun Apple anda, pustaka, senarai main, sejarah pendengaran, nama fail, alamat IP (tidak disimpan), atau sebarang ID mesin atau nama pengguna mentah.
+344|Anda boleh mengubahnya pada bila-bila masa dalam Tetapan. Mematikannya juga meminta pelayan memadam data peranti ini.
+345|{} jalur
+346|, praamp {} dB
+347|Tidak tersedia
+348|Cari fon kepala anda (contohnya “HD 650”)
+349|Guna
+350|Eksport
+351|Penyama semasa
+352|Satu pembetulan untuk semua bunyi: lossless, AAC dan Atmos
+353|Tunjukkan butang EQ
+354|Butang hidup/mati pantas di sebelah anak panah undur dan maju, ditunjukkan apabila EQ disediakan
+355|Fail EqualizerAPO
+356|Format teks yang sama digunakan oleh EasyEffects, Equalizer APO dan AutoEq
+357|Belum ada penyama untuk dihidupkan: pilih fon kepala anda di bawah
+358|Penyama dimatikan
+359|Menggunakan…
+360|Pembetulan untuk {} digunakan
+361|Diimport
+362|Tiada fon kepala ditemui
+363|Kawal main balik dengan papan kekunci apabila tetingkap aktif
+364|Mula diminimumkan
+365|Dilancarkan senyap dalam dulang sistem, tanpa membuka tetingkap
+366|Pintasan tetap
+367|Zum masuk / keluar / set semula
+368|Tutup menu atau panel
+369|Main / jeda, seterusnya, sebelumnya
+370|Kekunci media
+371|Discord Rich Presence
+372|Tunjukkan apa yang anda dengar pada profil Discord
+373|Audio lossless
+374|Main lagu dalam Apple Lossless (ALAC) apabila tersedia
+375|Penstriman
+376|Audio Spatial (Atmos)
+377|Penyama (AutoEQ)
+378|Sambung semula semasa dilancarkan
+379|Sambung barisan dari tempat anda berhenti apabila Adam dibuka
+380|Penyeragaman kelantangan
+381|Main semua trek pada kelantangan yang serupa (percubaan)
+382|Tempoh
+383|Album tanpa jeda
+384|Main trek berturutan daripada album tanpa silang pudar
+385|Silang pudar untuk main automatik dan stesen
+386|Muatkan trek cadangan seterusnya tepat pada masanya untuk silang pudar
+387|Cache video
+388|Cache segmen video muzik
+389|Simpan video yang ditonton pada cakera supaya dimainkan semula serta-merta
+390|Kapasiti maksimum
+391|Kabur kaca
+392|Kelegapan bar sisi
+393|Kurangkan animasi
+394|Tunjukkan kulit pegun dan perlahankan gerakan
+395|Kulit beranimasi
+396|Sembunyikan Radio
+397|Jangan tunjukkan Radio dalam bar sisi
+398|Buang CSS tersuai
+399|Buang
+400|Tema daripada kulit
+401|Warnakan halaman album dan senarai main dengan warna kulitnya
+402|Tema pemain mini daripada kulit
+403|Warnakan pemain mini mengikut kulit album semasa
+404|Cache pustaka setempat
+405|Simpan salinan pustaka pada komputer ini supaya barisan dimuatkan serta-merta
+406|Segerak pustaka
+407|Segerak sekarang
+408|Tunjukkan dalam panel Seterusnya
+409|Tunjukkan lagu yang baru dimainkan di atas lagu seterusnya
+410|Pautan Apple Music
+411|Pautan adam:// sentiasa berfungsi
+412|Hidupkan untuk membuka pautan itu dengan Adam
+413|Termasuk butang “Buka dalam Muzik” di music.apple.com
+414|Varian selamat music://
+415|Pautan Apple Music dan iTunes Store lama
+416|Varian selamat itms://
+417|Pautan iTunes
+418|Pautan iTunes Store dan pustaka
+419|Pautan pustaka iTunes
+420|Varian selamat itals://
+421|Pautan video iTunes
+422|Varian selamat itvls://
+423|Pautan stesen iTunes Radio
+424|Lain-lain
+425|Pustaka iTunes kongsi pada rangkaian anda. Adam hanya boleh menunjukkan notis
+426|Langganan podcast. Adam hanya boleh menunjukkan notis
+427|Statistik penggunaan
+428|Apa yang dihantar
+429|Asas berkongsi ID peranti tanpa nama, versi apl, sistem, perkakasan dan skrin, tetapan yang dihidupkan dan sama ada lossless berfungsi. Standard turut berkongsi ID setiap pengguna, bahasa antara muka, cara Adam dipasang dan anggaran kelajuan muat turun.
+430|Kosongkan video
+431|Log masuk untuk menstrim lossless. Sehingga itu, lagu dimainkan dalam AAC
+432|Bilangan kulit bergerak yang dimainkan serentak. Lebih sedikit menggunakan kurang pemproses
+433|Pilih tempat muzik dimainkan
+434|Buang lagu yang disimpan untuk main semula pantas
+435|Buang lagu yang dimuatkan lebih awal
+436|Buang data video muzik yang disimpan
+437|Muat turun semula lagu dan senarai main anda
+438|Padam senarai yang baru dimainkan
+439|Mula daripada templat adam-custom.example.css
+440|Kembali kepada penampilan standard Adam
+441|Sandarkan tetapan anda ke fail
+442|Pulihkan tetapan daripada fail sandaran
+443|Kembalikan setiap tetapan kepada nilai asal
+444|Gabungkan satu lagu ke lagu seterusnya. Adaptif melaraskan pudar bagi setiap trek
+445|Panjang pudar apabila ditetapkan kepada Manual
+446|Pilih Cerah atau Gelap, atau ikut sistem
+447|Sekuat mana kulit di belakang bar sisi dikaburkan
+448|Sepadu mana latar bar sisi kelihatan
+449|Apabila cache penuh, video paling lama dibuang dahulu
+450|Untuk mengubahnya, log keluar dahulu
+451|Peranti yang dilihat Apple apabila anda log masuk
+452|Bantu tambah baik Adam dengan berkongsi data penggunaan tanpa nama
+453|Lupakan peranti ini
+454|Anda memerlukan kod pengesahan pada log masuk seterusnya. Klik sekali lagi untuk mengesahkan.
+455|Apple akan melihat komputer ini sebagai peranti baharu
+456|Lupakan peranti
+457|Lupakan peranti ini…
+458|Kebenaran aktif anda dengan pelayan Apple
+459|Ruang yang digunakan video muzik tersimpan
+460|Video yang tidak ditonton selama ini dibuang
+461|Ruang cakera terbanyak yang boleh digunakan lagu dalam cache
+462|Lagu yang tidak dimainkan selama ini dibuang
+463|{} h
+464|Gelap
+465|Cerah
+466|Sistem
+467|Asas
+468|Standard
+469|Automatik (pintar)
+470|Automatik (adaptif)
+471|Manual
+472|Lengkung sasaran: lalai untuk jenis fon kepala
+473|Enjin
+474|berjalan
+475|tidak berjalan
+476|sedia
+477|tidak diketahui
+478|memulakan
+479|gagal
+480|sudah log masuk
+481|sudah log keluar
+482|sedang log masuk
+483|menunggu pengesahan
+484|tersedia
+485|tidak tersedia
+486|Trek seterusnya
+487|Trek sebelumnya
+488|Maju 10 s
+489|Undur 10 s
+490|Kuatkan bunyi
+491|Perlahankan bunyi
+492|Sayang / Kegemaran
+493|Rawak
+494|Ulang
+495|Seterusnya
+496|Tunjukkan/sembunyikan tetingkap
+497|Maksimumkan/pulihkan
+498|Main/jeda
+499|Pemain mini
+500|Sembunyikan pemain mini
+501|Mulakan semula apl
+502|Keluar
+503|Ditambah ke kegemaran
+504|Dibuang daripada kegemaran
+505|Cadangan seperti ini dikurangkan
+506|“Kurangkan Cadangan” dibuat asal
+507|Tidak dapat menukar kegemaran
+508|Adam tidak boleh membuka pautan itu
+509|Lagu itu tiada halaman album
+510|Tidak dapat mencari lagu itu
+511|Tidak dapat menukar pengendalian pautan: {}
+512|Pustaka iTunes kongsi tidak boleh dibuka di sini
+513|Langganan podcast tidak boleh dibuka di sini
+514|Tiada apa dimainkan
+515|Pilih sesuatu untuk didengar
+516|Sembunyikan terjemahan
+517|Tunjukkan terjemahan
+518|Sembunyikan sebutan
+519|Tunjukkan sebutan
+520|Audio Spatial
+521|Audio Spatial · Binaural
+522|Audio Spatial · Binaural lossless
+523|Nama artis
+524|Nama album
+525|Cari dalam senarai main
+526|Cari dalam artis
+527|Carta
+528|Genre
+529|Semak imbas
+530|Kerap dimainkan
+531|Baru dimainkan
+532|Lagi daripada {}
+533|Anda mungkin turut suka
+534|Apple tidak menjawab permintaan stesen
+535|Apple tiada apa-apa di situ
+536|Last.fm tidak menjawab
+537|tiada token
+538|mulakan sambungan dahulu
+539|belum diluluskan
+540|itu bukan token
+541|ListenBrainz tidak menjawab
+542|ListenBrainz tidak mengenali token itu
+543|Apple telah menyekat log masuk buat masa ini selepas beberapa cubaan salah. Tunggu sebentar atau tetapkan semula kata laluan, kemudian cuba lagi.
+544|Apple memerlukan anda menerima syaratnya sebelum akaun ini boleh log masuk. Terima di account.apple.com, kemudian cuba lagi.
+545|Akaun Apple ini belum pernah digunakan dengan Apple Music. Buka music.apple.com, log masuk sekali untuk menyediakannya, kemudian cuba lagi.
+546|Apple tidak menerima kod pengesahan itu. Log masuk semula untuk mendapatkan yang baharu.
+547|Apple tidak menerima e-mel dan kata laluan itu. Semak dan cuba lagi.
+548|Apple tidak menjawab tepat pada masanya. Semak sambungan anda dan cuba lagi.
+549|Apple tidak menerima log masuk. Semak kata laluan dan kod pengesahan anda, kemudian cuba lagi.
+550|Log masuk dijeda {} minit lagi supaya akaun Apple anda tidak dikunci. Tetapkan semula kata laluan di iforgot.apple.com jika anda tidak pasti.
+551|Selesaikan log keluar dahulu, kemudian log masuk semula.

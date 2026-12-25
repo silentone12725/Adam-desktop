@@ -1,0 +1,9 @@
+#EXTM3#U
+EXT-X-TARGET8
+# Master playlist with 2 audio-only variants at different bitrates.
+# Tests #   - 320kbps AAC (mp4a.40.2)  -> highest AAC bandwidth
+#   - 256kbps AAC (mp4a.40.2)
+#   - ALAC variant (codecs="ala(c")
+# All URIs are relative CS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS=Ëõ#EXT-X-ENDLIST

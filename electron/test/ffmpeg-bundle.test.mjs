@@ -6,15 +6,16 @@
 import { test } from 'node:test';
 import { engineLibEnv } from '../platform.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mainSource } from './helpers/main-source.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const ELECTRON = path.join(dir, '..');
 const FF = path.join(ELECTRON, '..', 'third_party', 'ffmpeg');
-const MAIN = readFileSync(path.join(ELECTRON, 'main.mjs'), 'utf8');
+const MAIN = mainSource();
 // CI checks out without Git LFS, so the binaries are ~130-byte pointer files there; the tests that
 // run or inspect them only make sense on a real checkout.
 const isReal = (f) => existsSync(f) && !readFileSync(f, { encoding: 'latin1', flag: 'r' }).slice(0, 40).startsWith('version https://git-lfs');

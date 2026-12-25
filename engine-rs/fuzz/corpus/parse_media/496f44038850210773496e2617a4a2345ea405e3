@@ -1,0 +1,16 @@
+# mediza_encrypted.m3u8
+# Encrypted medÿrÿÿXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"ð#EXT-X-KEw:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==vvvvvvvvvvvvvvvvvvvvv|vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",KEYFORMAT="c#m.apple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.s4RmIp resolved to absolute
+XTINF:2.0,&
+seg1ÿÿlaylistte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"ð#EXT-X-KEw:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv#EXT-X-ENDLI%vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvrvvvvvvvvvvvvvvvvvvv",KEYFORMAT="c#m.ap.lptsereamingk#EXT-X-BYTERANGE:2432024!eydelivery"
+#EXTINF:6.0,
+,eg0.s4RmIp resolved to absolute
+XTINF:6.0,&
+seg1.mp4
+#ST

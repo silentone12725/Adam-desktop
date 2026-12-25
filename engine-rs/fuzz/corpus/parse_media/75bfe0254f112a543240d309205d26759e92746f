@@ -1,0 +1,17 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLEрES / FairPlaynit.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="ї-TARGETDURATION:6
+#EXT-X-MTINF:9AP:URI="init.mp4"
+#EXTINF:6.0,
+seg0.mp4оооомооооооооооооооооооооооооооооооооооооооооооооооооооооооЃоооооооооооооооооооskd://key001", KIDBase64="base64kidhere=="
+#   - 3 relative sgment URIs resolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-!X-elivery"
+#EXTINF:6.0,
+seg0.mp5
+#TEIXNF:6.0,
+seg1mp4
+#EXTINF:6.0,
+segb2.mp4
+#EXT-X-ENDLIST

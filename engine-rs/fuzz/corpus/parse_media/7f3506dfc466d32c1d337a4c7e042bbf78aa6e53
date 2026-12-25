@@ -1,0 +1,11 @@
+#EXANGE:24320ÿrack_m.mp4
+#EXT-X-KEY:MmÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿIÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ24@3872
+track_m.mp4
+#EXT-X-KEY:.mp4
+#EXT-X-KEY:Mmÿÿÿÿÿÿÿÿÿÿÿÿÿ# master_video.m3u8
+# Master 
+#EXT-X-MEDIA-SEQUENCE:WIDTH=5000000,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLU256"
+vid4@3872
+track_m.mp4
+#EXT-X-KEYMmp4
+#EXT-X-KEY:#EME0,AUDIO=T#W"aXV-

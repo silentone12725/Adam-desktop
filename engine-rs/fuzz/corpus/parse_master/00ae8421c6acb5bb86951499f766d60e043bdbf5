@@ -1,0 +1,11 @@
+# master#EXT-X-MEDIA-SEQUENCE:_auainst the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"
+cudio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=275446,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-00,CODECS="mp4a.40.2"
+cudio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTHOOOÐÐÐÐÐÐÐÐÐÐÐÐÐÐÐÐÐster varÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿiaÿSTREn

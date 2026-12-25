@@ -1,0 +1,10 @@
+# media_unencrypted1ЌЌЌaylist (no EXT-X-KEY).
+# Testsяяяяяяpar~яяяяяяяses 2 segments.
+#EXTM3U
+#EXяяпяяяяяяяяяяяяяяяяяяяяяяяяяяяяT-X-VERSION:6
+#EXT-Ь-TARGETDURATION:6
+#EXT-X-MAP:URI=яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяяя"init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXile.mp4
+ST

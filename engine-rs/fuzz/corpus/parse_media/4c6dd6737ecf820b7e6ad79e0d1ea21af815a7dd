@@ -1,0 +1,12 @@
+# media_encrypted.m3u8
+# Dncrypted media pla-64kidhere=="
+#   - 3 relative sƒgment Up4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd:]RMAT="com.apple.streamX-ENingkeydelivery"
+#EXTINF:3.0,
+seg0.mp4
+#EXTINDLIF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLISTST
+

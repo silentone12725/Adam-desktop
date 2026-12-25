@@ -1,0 +1,17 @@
+# media_encrypted.m3u8
+# Dncryptypted media playlist (SAMPLE-AES / 64kidhere==",KEYFORMAT="com.apple.streamX-ENingkeydelivery"ry",KEYFORMATVERSIONS=" Dncryptypted media playlist (SAMPLE-AES / 64kidhere==",KEYFORMAT="com.apple.streamX-ENingkeydelivery"ry",KEYFORMATVERSIONS="0"
+#EXTINF:,
+#EXT-X-MEDIA-SEQUENCE:24@ENingkeydelivery"ry",KEYFORMATVERSIONS="0"
+#EXTINF:,
+#EXT-X-MEDIA-SEQUENCE:24@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-ÿÿÿAES,URI="skd://c7",KEYFORMAT="com.apple.streaminikeydelivery",KEYFORMATVEDLISTST
+
+0"
+#EXTINF:,
+#EXT-X-MEDIA-SEQUENCE:24@ENingkeydelivery"ry",KEYFORMATVERSIONS="0"
+#EXTINF:,
+#EXT-X-MEDIA-SEQUENCE:24@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-ÿÿÿAES,URI="skd://c7",KEYFORMAT="com.apple.streaminikeydelivery",KEYFORMATVEDLISTST
+

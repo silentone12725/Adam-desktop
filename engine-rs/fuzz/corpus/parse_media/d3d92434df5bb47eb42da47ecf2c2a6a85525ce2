@@ -1,0 +1,16 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM3U
+#EXT-X-MAP:URI=init.pm"4",BYTERANGE="100@0"
+#EXTIpla(no EXT-X-KEY).
+# Tests OpenMedivale ase Encr#EXT-X-BYTERANGE:229872 segments.
+#EXTM3U
+#EXÿypted.m3u8
+# Encrypted media playlist (SAMPLE-ESA / FairPlay).
+# Tests OpenMedia parsin#EXTM3U
+#EXT-X-MAP:URI="iWV-VIDEO-FORMATEXTT-X-VEni<.mp4",BYTERANGE="100@0"
+#EXTINF:4,
+#EXT-X-BYTERANGE:500@100
+fi‘šT-X.-ENDRANGGE="1°0@0"
+#Eil4mmp4ep.S
+
+T

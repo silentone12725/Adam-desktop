@@ -1,0 +1,552 @@
+0|Tên bài hát
+1|Thời gian
+2|Sửa
+3|Đăng xuất
+4|Đăng nhập
+5|Tìm kiếm...
+6|Đang tải…
+7|Không có gì đang phát
+8|Đăng nhập bằng tài khoản Apple của bạn
+9|Lossless và Hi-Res Lossless dùng FairPlay của Apple, cần đăng nhập riêng.
+10|Nhập mã xác minh
+11|Mã xác minh đã được gửi đến các thiết bị khác của bạn. Nhập mã để tiếp tục.
+12|Tài khoản Apple hoặc mật khẩu của bạn không được chấp nhận.
+13|Chọn cách nhận mã xác minh.
+14|Email hoặc số điện thoại
+15|Mật khẩu
+16|Mật khẩu của bạn chỉ được gửi đến Apple và không được lưu trên máy tính này.
+17|Gửi lại mã
+18|Không truy cập được thiết bị của bạn?
+19|Gửi cho tôi mã xác minh qua SMS
+20|Không có mã? Apple hiển thị mã trên các thiết bị khác đã đăng nhập tài khoản Apple này, và bạn cũng có thể xem mã trong Cài đặt > tên của bạn > Đăng nhập và bảo mật trên iPhone hoặc iPad.
+21|Tiếp tục
+22|Hủy đăng nhập
+23|Hủy
+24|Cài đặt
+25|Bài hát hàng đầu
+26|Không có bài hát tiếp theo
+27|Đang gửi lại…
+28|Đang gửi SMS…
+29|Nhạc
+30|Tìm kiếm gần đây
+31|Xóa
+32|Không có gì ở đây.
+33|Đã đăng nhập với tên {}
+34|Chưa đăng nhập
+35|Tỷ lệ giao diện {}%
+36|Tỷ lệ giao diện
+37|Nhập ID Apple và mật khẩu của bạn.
+38|Đang đăng nhập…
+39|Đang xác minh…
+40|Đang gửi…
+41|Không thể gửi. Hãy thử lại.
+42|Kiểm tra tài khoản Apple và mật khẩu của bạn rồi thử lại.
+43|Đăng nhập đã hết thời gian. Hãy thử lại.
+44|Mã không đúng. Nhập mã mới đã gửi đến thiết bị của bạn.
+45|Đăng nhập đã kết thúc trước khi mã được chấp nhận. Hãy đăng nhập lại.
+46|Không thể đăng nhập. Kiểm tra tài khoản Apple và mật khẩu của bạn.
+47|Tổng quan
+48|Tài khoản bộ máy
+49|Trạng thái bộ máy
+50|Phiên
+51|Khởi động
+52|Mở khi đăng nhập
+53|Khởi động Adam khi bạn đăng nhập vào máy tính
+54|Tiếp tục chạy trong khay hệ thống
+55|Đóng cửa sổ vẫn giữ nhạc đang phát
+56|Phím tắt
+57|Phát / Tạm dừng
+58|Tiếp theo
+59|Trước
+60|Hiển thị nhạc tôi đang nghe
+61|Âm thanh
+62|Chất lượng âm thanh
+63|Chất lượng phát trực tuyến
+64|Phát Lossless
+65|Cần tài khoản Apple đã đăng nhập
+66|Âm thanh không gian Dolby Atmos
+67|Nghe bản nhạc Dolby Atmos với âm thanh 3D trên tai nghe
+68|Bộ cân bằng âm
+69|Hiệu chỉnh tai nghe (AutoEQ)
+70|Chỉ áp dụng cho chế độ binaural
+71|Tai nghe
+72|Đầu ra
+73|Thiết bị đầu ra
+74|Mặc định của hệ thống
+75|Đầu ra trực tiếp
+76|Bỏ qua bộ trộn của hệ thống
+77|Phát lại
+78|Chuyển mờ dần
+79|Tắt
+80|Phát liền mạch
+81|Chuẩn bị bài hát tiếp theo
+82|Sound Check
+83|Cân bằng âm lượng giữa các bài hát
+84|Bộ nhớ đệm phát lại
+85|Giữ bài hát đã phát trên đĩa
+86|Phát lại nhanh hơn
+87|Xóa bài hát
+88|Xóa mục đã chuẩn bị
+89|Giao diện
+90|Màn hình
+91|Hiển thị thanh bên
+92|Ảnh bìa động
+93|Bìa chuyển động trên thẻ
+94|Chủ đề
+95|Màu nhấn
+96|Làm mờ
+97|CSS tùy chỉnh
+98|Nhập…
+99|Thư viện và tải xuống
+100|Thư viện
+101|Giữ bộ nhớ đệm thư viện cục bộ
+102|Được mã hóa trên máy tính này
+103|Tải xuống
+104|Tên tệp
+105|Chất lượng
+106|Ảnh bìa
+107|Video
+108|Tốt nhất hiện có
+109|Lịch sử
+110|Giữ lịch sử nghe
+111|Xóa lịch sử
+112|Scrobbling
+113|Chưa kết nối
+114|Liên kết
+115|Mở liên kết Apple Music trong Adam
+116|Hệ thống và dữ liệu
+117|Nhận dạng
+118|Kiểu thiết bị
+119|Quyền riêng tư
+120|Chia sẻ thống kê sử dụng ẩn danh
+121|Sao lưu
+122|Xuất cài đặt
+123|Xuất…
+124|Nhập cài đặt
+125|Dữ liệu
+126|Đặt lại tất cả cài đặt
+127|Đặt lại
+128|Tìm kiếm
+129|Trang chủ
+130|Mới
+131|Radio
+132|Mới thêm gần đây
+133|Bài hát
+134|Nghệ sĩ
+135|Album
+136|Video
+137|Danh sách phát
+138|Tất cả danh sách phát
+139|Thư viện của bạn
+140|Duyệt danh mục
+141|Phát
+142|Phát tiếp theo
+143|Phát sau cùng
+144|Thêm vào danh sách phát
+145|Sao chép liên kết
+146|Tiếp theo
+147|Lời bài hát
+148|Nghệ sĩ
+149|Album
+150|Thể loại
+151|Năm
+152|Dành cho bạn
+153|Tắt tiếng
+154|Bật tiếng
+155|Yêu thích
+156|Xóa khỏi thư viện
+157|Hiện
+158|Ẩn
+159|Mở
+160|Tải xuống
+161|Gần đây
+162|Danh sách phát mới
+163|Không có gì để thêm
+164|Không có gì đang phát
+165|Đề xuất ít hơn
+166|Trạm
+167|Người tuyển chọn
+168|Video ca nhạc
+169|Video ca nhạc
+170|Hãng đĩa
+171|Kết quả
+172|Không thể tua
+173|Lựa chọn hàng đầu
+174|Bản phát hành mới nhất
+175|Album thiết yếu
+176|Không có
+177|Tăng dần
+178|Giảm dần
+179|Đang tải lời bài hát…
+180|Không có lời cho bài hát này
+181|Trình phát không chuyển đến đó
+182|Bài hát
+183|Danh sách phát
+184|Hoạt động
+185|Đang phát sóng
+186|Bộ nhớ đệm bài hát đã dùng
+187|Bài hát nghe thường xuyên được lưu trên đĩa
+188|Công cụ chưa chạy
+189|Không bao giờ
+190|Công cụ không chấp nhận
+191|Đã đặt lại cài đặt
+192|Đã xóa
+193|Công cụ chưa chạy
+194|Giới hạn dung lượng bộ nhớ đệm
+195|Hết hạn
+196|Đã kết nối với tên {}
+197|Cho phép Adam trong trình duyệt, rồi nhấn Hoàn tất
+198|Đăng nhập và cho phép Adam
+199|Đã kết nối
+200|Sao chép mã thông báo người dùng, rồi nhấn Dán mã thông báo
+201|Ngắt kết nối
+202|Kết nối
+203|Hoàn tất
+204|Dán mã thông báo
+205|Trực tiếp
+206|Đăng nhập để phát
+207|Không có gì để phát ở đây
+208|Đầu ra âm thanh không thể phát nội dung này
+209|Không thể kết nối với Apple Music. Hãy kiểm tra kết nối
+210|Không thể phát. Hãy thử lại
+211|Bộ nhớ đệm thư viện
+212|Bài hát, album và danh sách phát đã lưu trên máy tính này
+213|Đang đồng bộ…
+214|Không thể đồng bộ thư viện. Hãy thử lại
+215|Đã đồng bộ thư viện
+216|Đã phát gần đây
+217|Kết quả tìm kiếm theo tab
+218|Chia kết quả thành các tab Kết quả hàng đầu, Nghệ sĩ, Album và Bài hát, như trên iPhone
+219|Bật
+220|Đóng
+221|Thay đổi
+222|Tìm tai nghe…
+223|Không có kết quả
+224|Không hiệu chỉnh
+225|Đang tìm…
+226|{} giây
+227|Không thể tải tai nghe đó
+228|Hiệu chỉnh âm thanh cho tai nghe của bạn
+229|Bắt đầu đài
+230|Không có đài nào cho mục đó
+231|Bộ nhớ đệm video đã dùng
+232|đang hoạt động
+233|Không thể đăng xuất. Đang khởi động lại Adam để hoàn tất…
+234|Làm mờ cửa sổ
+235|Hiện màn hình nền được làm mờ nhẹ phía sau cửa sổ. Tắt để dùng nền đặc
+236|Toàn màn hình (video)
+237|Hình trong hình
+238|Apple không chấp nhận yêu cầu đó
+239|Đã xóa khỏi thư viện của bạn
+240|Yêu cầu đăng nhập
+241|Nhập mật khẩu cho {email}.
+242|Mở {host}
+243|Ghi nhớ mật khẩu trên máy tính này
+244|Mật khẩu chỉ được gửi đến Apple. Mật khẩu chỉ được lưu trên máy tính này nếu bạn đánh dấu vào ô.
+245|Thiết bị
+246|Thay đổi…
+247|Tùy chọn khôi phục
+248|Âm lượng {}%
+249|Tự động
+250|Thấp
+251|Trung bình
+252|Cao
+253|Tối đa
+254|{} px
+255|Không có thư mục: bản nhạc vào thẳng thư mục tải về
+256|Kéo các phần để sắp xếp lại. Chạm vào một phần để đặt trong ngoặc hoặc xóa, chạm dấu phân cách để đổi, + để thêm
+257|dấu cách
+258|Tệp đó không phải bản sao lưu cài đặt Adam
+259|Đăng xuất để đổi kiểu thiết bị
+260|Đã lưu
+261|Đã khôi phục cài đặt
+262|Không tìm thấy biến chủ đề trong tệp đó
+263|Đã áp dụng {} biến chủ đề
+264|Tệp đó quá lớn
+265|Ảnh bìa hình vuông: chiều rộng và chiều cao phải bằng nhau
+266|Nhập kích thước từ 100 đến 10000
+267|Đã xếp hàng tải về
+268|Đang tải 1 bài hát
+269|Đang tải {} bài hát
+270|{} đang chạy
+271|Xóa mục đã xong
+272|Chưa có mục tải về
+273|Tự động thử lại sau {} giây
+274|Thử lại
+275|Đang chờ
+276|Đang phân giải…
+277|Đang tải
+278|Đang gắn thẻ…
+279|Đang lưu…
+280|Xong
+281|Thất bại
+282|Đã hủy
+283|Đăng nhập để tải về
+284|Không thể tải bài hát này
+285|Không thể tải mục này
+286|Không có gì để tải ở đây
+287|Bộ máy không thể xếp mục tải vào hàng ({} thất bại)
+288|Kiểm tra thất bại: {}
+289|Siêu dữ liệu danh sách phát
+290|Lưu tệp .m3u8 cùng danh sách phát đã tải
+291|Đăng nhập để tải lossless
+292|Chuyển sang FLAC
+293|Lưu bản tải lossless dưới dạng tệp FLAC
+294|Nhúng ảnh bìa
+295|Lưu ảnh bìa bên trong mỗi tệp
+296|Tải ảnh bìa động
+297|Lưu cả ảnh bìa động dưới dạng video cạnh bài hát
+298|Độ phân giải
+299|Video nhạc
+300|Kích thước ảnh bìa
+301|Kích thước ảnh bìa được lưu, tính bằng pixel
+302|Nhúng lời bài hát
+303|Lưu lời bài hát bên trong mỗi tệp
+304|Lời đồng bộ (SYLT)
+305|Nhúng lời theo từng từ và lưu tệp .lrc
+306|Thử lại khi lỗi
+307|Tự động thử lại nếu tải thất bại
+308|Thử lại sau
+309|Thời gian chờ trước khi thử lại mục tải thất bại
+310|Thư mục tải về
+311|Chọn một thư mục trong thư mục chính của bạn
+312|Chọn thư mục nằm bên trong thư mục chính của bạn
+313|Số bài - Tên bài
+314|Chỉ tên bài
+315|Nghệ sĩ - Tên bài
+316|Nghệ sĩ/Năm - Album
+317|Nghệ sĩ/Album
+318|Chỉ album
+319|Chất lượng cao (AAC 256 kbps)
+320|Lossless (ALAC tối đa 24-bit / 48 kHz)
+321|Hi-Res Lossless (ALAC tối đa 24-bit / 192 kHz)
+322|Tên bài
+323|Nghệ sĩ album
+324|Số bài
+325|Số đĩa
+326|Ngày phát hành
+327|Codec
+328|Nhãn nội dung nhạy cảm
+329|Hãng đĩa
+330|Bản quyền
+331|ID bài hát
+332|Thư mục album
+333|Tên tệp bản nhạc
+334|Chia sẻ thống kê đầy đủ
+335|Mọi mục ở mức Tối thiểu, thêm ID người dùng hệ điều hành một chiều, khoảng tốc độ kết nối (ví dụ 25-100 Mbps), ngôn ngữ giao diện và cách Adam được cài đặt.
+336|Chia sẻ thống kê tối thiểu
+337|Phiên bản và kênh ứng dụng, hệ thống và màn hình nền, CPU, bộ nhớ, hãng đồ họa, màn hình, cài đặt đang bật, có lossless hay không và ID thiết bị một chiều.
+338|Giúp cải thiện Adam?
+339|Chia sẻ thống kê mỗi ngày một lần để chúng tôi biết có bao nhiêu thiết bị dùng Adam và cần tối ưu cho phần cứng nào. Dữ liệu gắn với ID thiết bị một chiều, không gắn với tên hay tài khoản của bạn. Không có gì được gửi cho đến khi bạn chọn.
+340|Không, cảm ơn
+341|Ẩn dữ liệu chính xác
+342|Hiện dữ liệu chính xác
+343|Không bao giờ gửi: tài khoản Apple, thư viện, danh sách phát, lịch sử nghe, tên tệp, địa chỉ IP (không được lưu) hay bất kỳ ID máy hoặc tên người dùng thô nào.
+344|Bạn có thể thay đổi bất cứ lúc nào trong Cài đặt. Khi tắt, máy chủ cũng được yêu cầu xóa dữ liệu của thiết bị này.
+345|{} dải
+346|, khuếch đại trước {} dB
+347|Không khả dụng
+348|Tìm tai nghe của bạn (ví dụ “HD 650”)
+349|Áp dụng
+350|Xuất
+351|Bộ chỉnh âm hiện tại
+352|Một hiệu chỉnh cho mọi âm thanh: lossless, AAC và Atmos
+353|Hiện nút EQ
+354|Nút bật/tắt nhanh cạnh mũi tên lùi và tiến, hiện khi đã thiết lập EQ
+355|Tệp EqualizerAPO
+356|Cùng định dạng văn bản mà EasyEffects, Equalizer APO và AutoEq sử dụng
+357|Chưa có bộ chỉnh âm để bật: hãy chọn tai nghe bên dưới
+358|Đã tắt bộ chỉnh âm
+359|Đang áp dụng…
+360|Đã áp dụng hiệu chỉnh cho {}
+361|Đã nhập
+362|Không tìm thấy tai nghe
+363|Điều khiển phát bằng bàn phím khi cửa sổ đang hoạt động
+364|Khởi động thu nhỏ
+365|Chạy lặng lẽ trong khay hệ thống, không mở cửa sổ
+366|Phím tắt cố định
+367|Phóng to / thu nhỏ / đặt lại
+368|Đóng menu hoặc bảng
+369|Phát / tạm dừng, tiếp, trước
+370|Phím phương tiện
+371|Discord Rich Presence
+372|Hiện nội dung bạn đang nghe trên hồ sơ Discord
+373|Âm thanh lossless
+374|Phát bài hát bằng Apple Lossless (ALAC) khi có thể
+375|Phát trực tuyến
+376|Âm thanh không gian (Atmos)
+377|Bộ chỉnh âm (AutoEQ)
+378|Tiếp tục khi mở
+379|Tiếp tục hàng đợi từ chỗ đang dở khi mở Adam
+380|Cân bằng âm lượng
+381|Phát mọi bản nhạc ở âm lượng tương đương (thử nghiệm)
+382|Thời lượng
+383|Album liền mạch
+384|Phát các bài liên tiếp trong album không chuyển mờ
+385|Chuyển mờ cho tự động phát và đài
+386|Tải bài gợi ý tiếp theo kịp lúc để chuyển mờ
+387|Bộ nhớ đệm video
+388|Lưu đệm các đoạn video nhạc
+389|Giữ video đã xem trên đĩa để phát lại ngay
+390|Dung lượng tối đa
+391|Độ mờ kính
+392|Độ đục thanh bên
+393|Giảm hiệu ứng chuyển động
+394|Hiện ảnh bìa tĩnh và giảm chuyển động
+395|Ảnh bìa động
+396|Ẩn Radio
+397|Không hiện Radio trên thanh bên
+398|Xóa CSS tùy chỉnh
+399|Xóa
+400|Chủ đề theo ảnh bìa
+401|Nhuộm trang album và danh sách phát theo màu ảnh bìa
+402|Chủ đề trình phát mini theo ảnh bìa
+403|Nhuộm trình phát mini theo ảnh bìa album hiện tại
+404|Bộ nhớ đệm thư viện cục bộ
+405|Giữ bản sao thư viện trên máy này để hàng đợi tải tức thì
+406|Đồng bộ thư viện
+407|Đồng bộ ngay
+408|Hiện trong bảng Tiếp theo
+409|Hiện bài vừa phát phía trên bài tiếp theo
+410|Liên kết Apple Music
+411|Liên kết adam:// luôn hoạt động
+412|Bật để mở các liên kết đó bằng Adam
+413|Gồm cả nút “Mở trong Nhạc” trên music.apple.com
+414|Biến thể bảo mật của music://
+415|Liên kết Apple Music và iTunes Store cũ
+416|Biến thể bảo mật của itms://
+417|Liên kết iTunes
+418|Liên kết iTunes Store và thư viện
+419|Liên kết thư viện iTunes
+420|Biến thể bảo mật của itals://
+421|Liên kết video iTunes
+422|Biến thể bảo mật của itvls://
+423|Liên kết đài iTunes Radio
+424|Khác
+425|Thư viện iTunes chia sẻ trong mạng. Adam chỉ có thể hiện thông báo
+426|Đăng ký podcast. Adam chỉ có thể hiện thông báo
+427|Thống kê sử dụng
+428|Những gì được gửi
+429|Cơ bản chia sẻ ID thiết bị ẩn danh, phiên bản ứng dụng, hệ thống, phần cứng và màn hình, cài đặt đang bật và lossless có hoạt động không. Tiêu chuẩn còn chia sẻ ID theo người dùng, ngôn ngữ giao diện, cách cài Adam và tốc độ tải xuống ước tính.
+430|Xóa video
+431|Đăng nhập để nghe lossless. Cho đến lúc đó, bài hát phát ở AAC
+432|Số ảnh bìa động phát cùng lúc. Càng ít càng đỡ tốn bộ xử lý
+433|Chọn nơi phát nhạc
+434|Xóa bài hát đã lưu để phát lại nhanh
+435|Xóa bài hát đã tải trước
+436|Xóa dữ liệu video nhạc đã lưu
+437|Tải lại bài hát và danh sách phát của bạn
+438|Xóa danh sách đã phát gần đây
+439|Bắt đầu từ mẫu adam-custom.example.css
+440|Trở về giao diện chuẩn của Adam
+441|Sao lưu cài đặt ra tệp
+442|Khôi phục cài đặt từ tệp sao lưu
+443|Đưa mọi cài đặt về giá trị ban đầu
+444|Hòa bài này vào bài sau. Thích ứng chỉnh độ chuyển theo từng bản nhạc
+445|Độ dài chuyển mờ khi đặt Thủ công
+446|Chọn Sáng hoặc Tối, hoặc theo hệ thống
+447|Mức làm mờ ảnh bìa phía sau thanh bên
+448|Độ đặc của nền thanh bên
+449|Khi bộ đệm đầy, video cũ nhất bị xóa trước
+450|Để thay đổi, hãy đăng xuất trước
+451|Thiết bị Apple thấy khi bạn đăng nhập
+452|Giúp cải thiện Adam bằng cách chia sẻ dữ liệu sử dụng ẩn danh
+453|Quên thiết bị này
+454|Lần đăng nhập sau bạn sẽ cần mã xác minh. Bấm lại để xác nhận.
+455|Apple sẽ coi máy tính này là thiết bị mới
+456|Quên thiết bị
+457|Quên thiết bị này…
+458|Ủy quyền đang hoạt động của bạn với máy chủ Apple
+459|Dung lượng video nhạc đã lưu chiếm dụng
+460|Video không xem trong thời gian này sẽ bị xóa
+461|Dung lượng đĩa tối đa cho bài hát lưu đệm
+462|Bài hát không phát trong thời gian này sẽ bị xóa
+463|{} ngày
+464|Tối
+465|Sáng
+466|Hệ thống
+467|Cơ bản
+468|Tiêu chuẩn
+469|Tự động (thông minh)
+470|Tự động (thích ứng)
+471|Thủ công
+472|Đường cong đích: mặc định theo loại tai nghe
+473|Bộ máy
+474|đang chạy
+475|không chạy
+476|sẵn sàng
+477|không rõ
+478|đang khởi tạo
+479|thất bại
+480|đã đăng nhập
+481|đã đăng xuất
+482|đang đăng nhập
+483|đang chờ xác minh
+484|khả dụng
+485|không khả dụng
+486|Bài tiếp theo
+487|Bài trước
+488|Tới 10 giây
+489|Lùi 10 giây
+490|Tăng âm lượng
+491|Giảm âm lượng
+492|Yêu thích / Ưa thích
+493|Trộn bài
+494|Lặp lại
+495|Tiếp theo
+496|Hiện/ẩn cửa sổ
+497|Phóng to/khôi phục
+498|Phát/tạm dừng
+499|Trình phát mini
+500|Ẩn trình phát mini
+501|Khởi động lại ứng dụng
+502|Thoát
+503|Đã thêm vào mục ưa thích
+504|Đã xóa khỏi mục ưa thích
+505|Sẽ gợi ý ít hơn những mục như vậy
+506|Đã hoàn tác “Gợi ý ít hơn”
+507|Không thể thay đổi mục ưa thích
+508|Adam không thể mở liên kết đó
+509|Bài hát đó không có trang album
+510|Không tìm thấy bài hát đó
+511|Không thể thay đổi cách xử lý liên kết: {}
+512|Không thể mở thư viện iTunes chia sẻ tại đây
+513|Không thể mở đăng ký podcast tại đây
+514|Không phát gì
+515|Chọn nội dung để nghe
+516|Ẩn bản dịch
+517|Hiện bản dịch
+518|Ẩn phiên âm
+519|Hiện phiên âm
+520|Âm thanh không gian
+521|Âm thanh không gian · Binaural
+522|Âm thanh không gian · Binaural lossless
+523|Tên nghệ sĩ
+524|Tên album
+525|Tìm trong danh sách phát
+526|Tìm trong nghệ sĩ
+527|Bảng xếp hạng
+528|Thể loại
+529|Duyệt
+530|Nghe nhiều
+531|Đã phát gần đây
+532|Thêm từ {}
+533|Có thể bạn cũng thích
+534|Apple không trả lời yêu cầu đài
+535|Apple không có gì ở đó
+536|Last.fm không trả lời
+537|không có mã thông báo
+538|hãy bắt đầu kết nối trước
+539|chưa được phê duyệt
+540|đó không phải mã thông báo
+541|ListenBrainz không trả lời
+542|ListenBrainz không nhận ra mã đó
+543|Apple tạm thời chặn đăng nhập sau nhiều lần thử sai. Hãy đợi một lúc hoặc đặt lại mật khẩu rồi thử lại.
+544|Apple yêu cầu bạn chấp nhận điều khoản trước khi tài khoản này đăng nhập được. Chấp nhận tại account.apple.com rồi thử lại.
+545|Tài khoản Apple này chưa từng dùng với Apple Music. Mở music.apple.com, đăng nhập một lần để thiết lập rồi thử lại.
+546|Apple không chấp nhận mã xác minh đó. Đăng nhập lại để nhận mã mới.
+547|Apple không chấp nhận email và mật khẩu đó. Kiểm tra rồi thử lại.
+548|Apple không trả lời kịp. Kiểm tra kết nối rồi thử lại.
+549|Apple không chấp nhận đăng nhập. Kiểm tra mật khẩu và mã xác minh rồi thử lại.
+550|Đăng nhập tạm dừng thêm {} phút để tài khoản Apple của bạn không bị khóa. Đặt lại mật khẩu tại iforgot.apple.com nếu bạn không chắc.
+551|Hãy đăng xuất xong trước, rồi đăng nhập lại.

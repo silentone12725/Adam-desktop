@@ -1,0 +1,9 @@
+# master_audio.m3uer playlist wi3U
+#EXT-X-STREAM-INF:BA4a.40th 3 audioURL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,COmp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4hvc1.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="alac"
+audio_alac.m3u8

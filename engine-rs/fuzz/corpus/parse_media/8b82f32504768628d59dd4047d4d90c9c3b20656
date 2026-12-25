@@ -1,0 +1,9 @@
+# t URIs resolved toob salute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-XEYFþÿÿþORMAT="com.appmp4Ñ
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+segb2.mp4
+#EXT-X-MAP#

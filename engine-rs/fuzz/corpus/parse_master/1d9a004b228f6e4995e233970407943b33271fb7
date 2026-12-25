@@ -1,0 +1,8 @@
+# media_cbcs_alac.m3u8
+# Synthetic ALAC CBCS byte#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15t different bitrates.
+# Tpted.m3u8
+tByCodec:
+#   - 32bk0ps AAC (mp4a.40.2# media_unencry# master_audio.m3u8
+# Master playlist w)  -> highP:URI="track_m.mp5",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd:est A//itAu

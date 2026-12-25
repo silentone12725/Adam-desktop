@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 video vUUUUUUUUUUUUUUUUUUUUUUUUUariants and 2 audio alternatives.
+# Tests SelectVideoVarkant (bytereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BAN4001f,mp4a.40.2",RESOLtUTION=1280x720,AUDIO="audio-stereo-256"
+v_e1ido280x720.m3u8

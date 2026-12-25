@@ -1,0 +1,552 @@
+0|Títol
+1|Durada
+2|Edita
+3|Tanca la sessió
+4|Inicia la sessió
+5|Cerca...
+6|S’està carregant…
+7|No s’està reproduint res
+8|Inicia la sessió amb el teu compte d’Apple
+9|Lossless i Hi-Res Lossless fan servir FairPlay d’Apple, que requereix el seu propi inici de sessió.
+10|Introdueix el codi de verificació
+11|S’ha enviat un codi de verificació als teus altres dispositius. Introdueix-lo per continuar.
+12|No s’ha acceptat el teu compte d’Apple o la contrasenya.
+13|Tria com vols rebre el codi de verificació.
+14|Correu electrònic o número de telèfon
+15|Contrasenya
+16|La teva contrasenya només s’envia a Apple i no es desa en aquest ordinador.
+17|Torna a enviar el codi
+18|No pots accedir als teus dispositius?
+19|Envia’m un codi de verificació per SMS
+20|No tens el codi? Apple el mostra als teus altres dispositius amb la sessió iniciada en aquest compte d’Apple, i també es pot llegir a Configuració > el teu nom > Inici de sessió i seguretat en un iPhone o iPad.
+21|Continua
+22|Cancel·la l’inici de sessió
+23|Cancel·la
+24|Configuració
+25|Cançons principals
+26|No hi ha cançons següents
+27|S’està tornant a enviar…
+28|S’està enviant l’SMS…
+29|Música
+30|Cerques recents
+31|Esborra
+32|No hi ha res aquí.
+33|Sessió iniciada com a {}
+34|Sessió no iniciada
+35|Escala de la interfície {}%
+36|Escala de la interfície
+37|Introdueix el teu ID d’Apple i la contrasenya.
+38|S’està iniciant la sessió…
+39|S’està verificant…
+40|S’està enviant…
+41|No s’ha pogut enviar. Torna-ho a provar.
+42|Comprova el teu compte d’Apple i la contrasenya i torna-ho a provar.
+43|L’inici de sessió ha caducat. Torna-ho a provar.
+44|Codi incorrecte. Introdueix el codi nou enviat als teus dispositius.
+45|L’inici de sessió ha acabat abans que s’acceptés el codi. Torna a iniciar la sessió.
+46|No s’ha pogut iniciar la sessió. Comprova el teu compte d’Apple i la contrasenya.
+47|Resum
+48|Compte del motor
+49|Estat del motor
+50|Sessió
+51|Inici
+52|Obre en iniciar la sessió
+53|Inicia Adam quan inicies la sessió a l’ordinador
+54|Mantén en execució a la safata
+55|Si tanques la finestra, la música continua sonant
+56|Dreceres de teclat
+57|Reprodueix / Pausa
+58|Següent
+59|Anterior
+60|Mostra què estic escoltant
+61|Àudio
+62|Qualitat d’àudio
+63|Qualitat de transmissió
+64|Reproducció Lossless
+65|Requereix un compte d’Apple amb la sessió iniciada
+66|Àudio espacial Dolby Atmos
+67|Escolta pistes Dolby Atmos amb so 3D als auriculars
+68|Equalitzador
+69|Correcció d’auriculars (AutoEQ)
+70|Només s’aplica a la ruta binaural
+71|Auriculars
+72|Sortides
+73|Dispositiu de sortida
+74|Predeterminat del sistema
+75|Sortida directa
+76|Omet el mesclador del sistema
+77|Reproducció
+78|Fosa encadenada
+79|Desactivat
+80|Reproducció sense pauses
+81|Prepara la cançó següent
+82|Sound Check
+83|Iguala el volum entre cançons
+84|Memòria cau de reproducció
+85|Conserva al disc les cançons reproduïdes
+86|Repeticions més ràpides
+87|Esborra cançons
+88|Esborra les preparades
+89|Aspecte
+90|Pantalla
+91|Mostra la barra lateral
+92|Caràtules animades
+93|Caràtules en moviment a les targetes
+94|Tema
+95|Accent
+96|Desenfocament
+97|CSS personalitzat
+98|Importa…
+99|Biblioteca i baixades
+100|Biblioteca
+101|Conserva una memòria cau local de la biblioteca
+102|Xifrada en aquest ordinador
+103|Baixades
+104|Nom del fitxer
+105|Qualitat
+106|Caràtula
+107|Vídeo
+108|La millor disponible
+109|Historial
+110|Conserva l’historial d’escolta
+111|Esborra l’historial
+112|Scrobbling
+113|No connectat
+114|Enllaços
+115|Obre els enllaços d’Apple Music a Adam
+116|Sistema i dades
+117|Identitat
+118|Model del dispositiu
+119|Privadesa
+120|Comparteix estadístiques d’ús anònimes
+121|Còpia de seguretat
+122|Exporta la configuració
+123|Exporta…
+124|Importa la configuració
+125|Dades
+126|Restableix tota la configuració
+127|Restableix
+128|Cerca
+129|Inici
+130|Novetats
+131|Ràdio
+132|Afegit recentment
+133|Cançons
+134|Artistes
+135|Àlbums
+136|Vídeos
+137|Llistes
+138|Totes les llistes
+139|La teva biblioteca
+140|Explora les categories
+141|Reprodueix
+142|Reprodueix a continuació
+143|Reprodueix al final
+144|Afegeix a la llista
+145|Copia l’enllaç
+146|A continuació
+147|Lletra
+148|Artista
+149|Àlbum
+150|Gènere
+151|Any
+152|Fet per a tu
+153|Silencia
+154|Activa el so
+155|Preferit
+156|Elimina de la biblioteca
+157|Mostra
+158|Amaga
+159|Obre
+160|Baixa
+161|Recents
+162|Llista nova
+163|Res a afegir
+164|No s’està reproduint res
+165|Suggereix-ne menys
+166|Emissora
+167|Curador
+168|Videoclip
+169|Videoclips
+170|Segell discogràfic
+171|Resultat
+172|No s’ha pogut cercar
+173|Seleccions principals
+174|Darrer llançament
+175|Àlbums essencials
+176|Cap
+177|Ascendent
+178|Descendent
+179|S’està carregant la lletra…
+180|No hi ha lletra per a aquesta cançó
+181|El reproductor no s’ha mogut allà
+182|Cançó
+183|Llista
+184|Activitat
+185|En directe ara
+186|Memòria cau de cançons usada
+187|Les cançons més escoltades es desen al disc
+188|El motor no s'està executant
+189|Mai
+190|El motor no ho ha acceptat
+191|Configuració restablerta
+192|Netejat
+193|El motor no s'està executant
+194|Límit de la memòria cau
+195|Caducitat
+196|Connectat com a {}
+197|Aprova Adam al navegador i prem Finalitza
+198|Inicia la sessió i autoritza Adam
+199|Connectat
+200|Copia el teu testimoni d'usuari i prem Enganxa el testimoni
+201|Desconnecta
+202|Connecta
+203|Finalitza
+204|Enganxa el testimoni
+205|En directe
+206|Inicia la sessió per reproduir-ho
+207|No hi ha res per reproduir
+208|La sortida d'àudio no ha pogut reproduir això
+209|No es pot connectar amb Apple Music. Comprova la connexió
+210|No s'ha pogut reproduir. Torna-ho a provar
+211|Memòria cau de la biblioteca
+212|Cançons, àlbums i llistes desats en aquest ordinador
+213|Sincronitzant…
+214|No s'ha pogut sincronitzar la biblioteca. Torna-ho a provar
+215|Biblioteca sincronitzada
+216|Reproduït recentment
+217|Resultats de la cerca en pestanyes
+218|Divideix els resultats en les pestanyes Resultats principals, Artistes, Àlbums i Cançons, com a l'iPhone
+219|Activat
+220|Tanca
+221|Canvia
+222|Cerca auriculars…
+223|Cap coincidència
+224|Sense correcció
+225|Cercant…
+226|{} s
+227|No s'han pogut carregar aquests auriculars
+228|Corregeix el so per als teus auriculars
+229|Inicia l'emissora
+230|No hi ha cap emissora per a això
+231|Memòria cau de vídeo utilitzada
+232|actiu
+233|No s'ha pogut tancar la sessió. Adam es reinicia per completar-ho…
+234|Difuminat de la finestra
+235|Mostra l'escriptori suaument difuminat darrere la finestra. Desactiva-ho per tenir un fons opac
+236|Pantalla completa (vídeo)
+237|Imatge sobre imatge
+238|Apple no ho ha acceptat
+239|S'ha suprimit de la teva biblioteca
+240|Cal iniciar sessió
+241|Introdueix la contrasenya de {email}.
+242|Obre {host}
+243|Recorda la meva contrasenya en aquest ordinador
+244|La contrasenya només s'envia a Apple. Només es desa en aquest ordinador si marques la casella.
+245|Dispositiu
+246|Canvia…
+247|Opcions de recuperació
+248|Volum {}%
+249|Automàtic
+250|Baix
+251|Mitjà
+252|Alt
+253|Màxim
+254|{} px
+255|Sense carpetes: les pistes van directament a la carpeta de baixades
+256|Arrossega les parts per reordenar-les. Toca una part per posar-la entre parèntesis o treure-la, un separador per canviar-lo, + per afegir
+257|espai
+258|Aquest fitxer no és una còpia de seguretat de la configuració d'Adam
+259|Tanca la sessió per canviar el model de dispositiu
+260|Desat
+261|Configuració restaurada
+262|No s'ha trobat cap variable de tema en aquest fitxer
+263|S'han aplicat {} variables de tema
+264|Aquest fitxer és massa gran
+265|La caràtula és quadrada: l'amplada i l'alçada han de coincidir
+266|Introdueix una mida de 100 a 10000
+267|A la cua de baixades
+268|Baixant 1 cançó
+269|Baixant {} cançons
+270|{} actives
+271|Esborra les acabades
+272|Encara no hi ha baixades
+273|Reintent automàtic d'aquí a {} s
+274|Torna-ho a provar
+275|A la cua
+276|Resolent…
+277|Baixant
+278|Etiquetant…
+279|Desant…
+280|Fet
+281|Ha fallat
+282|Cancel·lat
+283|Inicia sessió per baixar
+284|Aquesta cançó no es pot baixar
+285|Això no es pot baixar
+286|Aquí no hi ha res per baixar
+287|El motor no ha pogut posar la baixada a la cua ({} fallades)
+288|La comprovació ha fallat: {}
+289|Metadades de la llista
+290|Desa un fitxer .m3u8 amb les llistes baixades
+291|Inicia sessió per baixar sense pèrdua
+292|Converteix a FLAC
+293|Desa les baixades sense pèrdua com a fitxers FLAC
+294|Incrusta la caràtula
+295|Desa la imatge de la caràtula dins de cada fitxer
+296|Baixa la caràtula animada
+297|Desa també la caràtula animada com a vídeo al costat de la cançó
+298|Resolució
+299|Vídeos musicals
+300|Mida de la caràtula
+301|Mida de la caràtula desada, en píxels
+302|Incrusta la lletra
+303|Desa la lletra dins de cada fitxer
+304|Lletra sincronitzada (SYLT)
+305|Incrusta la lletra paraula per paraula i desa un fitxer .lrc
+306|Reintenta si falla
+307|Torna-ho a provar automàticament si una baixada falla
+308|Reintenta després de
+309|Espera abans de reintentar una baixada fallida
+310|Carpeta de baixades
+311|Tria una carpeta dins de la teva carpeta personal
+312|Tria una carpeta que sigui dins de la teva carpeta personal
+313|Núm. de pista - Títol
+314|Només el títol
+315|Artista - Títol
+316|Artista/Any - Àlbum
+317|Artista/Àlbum
+318|Només l'àlbum
+319|Alta qualitat (AAC 256 kbps)
+320|Sense pèrdua (ALAC fins a 24 bits / 48 kHz)
+321|Hi-Res sense pèrdua (ALAC fins a 24 bits / 192 kHz)
+322|Títol
+323|Artista de l'àlbum
+324|Núm. de pista
+325|Núm. de disc
+326|Data de llançament
+327|Còdec
+328|Marca de contingut explícit
+329|Segell discogràfic
+330|Drets d'autor
+331|ID de la cançó
+332|Carpeta de l'àlbum
+333|Nom del fitxer de la pista
+334|Comparteix les estadístiques completes
+335|Tot el de Mínim, més un ID irreversible de l'usuari del sistema, l'interval de velocitat de la connexió (p. ex. 25-100 Mbps), l'idioma de la interfície i com s'ha instal·lat Adam.
+336|Comparteix les estadístiques mínimes
+337|Versió i canal de l'aplicació, sistema i escriptori, processador, memòria, fabricant gràfic, pantalla, opcions activades, si hi ha so sense pèrdua i un ID irreversible del dispositiu.
+338|Vols ajudar a millorar Adam?
+339|Comparteix estadístiques un cop al dia perquè puguem comptar quants dispositius fan servir Adam i per a quin maquinari optimitzar. Van lligades a un ID irreversible del dispositiu, no al teu nom ni compte. No s'envia res fins que triïs.
+340|No, gràcies
+341|Amaga les dades exactes
+342|Mostra les dades exactes
+343|No s'envia mai: el compte d'Apple, la biblioteca, les llistes, l'historial d'escolta, els noms de fitxer, l'adreça IP (no es desa) ni cap ID de màquina o nom d'usuari en brut.
+344|Ho pots canviar quan vulguis a Configuració. En desactivar-ho també es demana al servidor que suprimeixi les dades d'aquest dispositiu.
+345|{} bandes
+346|, preamplificació {} dB
+347|No disponible
+348|Cerca els teus auriculars (per exemple “HD 650”)
+349|Aplica
+350|Exporta
+351|Equalitzador actual
+352|Una sola correcció per a tot el so: sense pèrdua, AAC i Atmos
+353|Mostra el botó EQ
+354|Un botó ràpid d'activació al costat de les fletxes enrere i endavant, visible quan hi ha un EQ configurat
+355|Fitxer EqualizerAPO
+356|El mateix format de text que fan servir EasyEffects, Equalizer APO i AutoEq
+357|Encara no hi ha cap equalitzador per activar: tria els teus auriculars a sota
+358|Equalitzador desactivat
+359|Aplicant…
+360|S'ha aplicat la correcció per a {}
+361|Importat
+362|No s'han trobat auriculars
+363|Controla la reproducció amb el teclat quan la finestra és activa
+364|Inicia minimitzat
+365|S'obre discretament a la safata del sistema, sense obrir cap finestra
+366|Dreceres fixes
+367|Amplia / redueix / restableix
+368|Tanca un menú o un full
+369|Reprodueix / pausa, següent, anterior
+370|Tecles multimèdia
+371|Discord Rich Presence
+372|Mostra al perfil de Discord què escoltes
+373|Àudio sense pèrdua
+374|Reprodueix les cançons en Apple Lossless (ALAC) quan és possible
+375|Reproducció en línia
+376|Àudio espacial (Atmos)
+377|Equalitzador (AutoEQ)
+378|Reprèn en iniciar
+379|Continua la cua on la vas deixar quan s'obre Adam
+380|Normalització del volum
+381|Reprodueix totes les pistes a un volum semblant (experimental)
+382|Durada
+383|Àlbums sense pauses
+384|Reprodueix les pistes consecutives d'un àlbum sense fosa encadenada
+385|Fosa encadenada en reproducció automàtica i emissores
+386|Carrega a temps la pista suggerida següent per a la fosa
+387|Memòria cau de vídeo
+388|Desa els segments de vídeos musicals
+389|Conserva al disc els vídeos vistos per tornar-los a veure a l'instant
+390|Capacitat màxima
+391|Difuminat del vidre
+392|Opacitat de la barra lateral
+393|Redueix les animacions
+394|Mostra caràtules fixes i atenua el moviment
+395|Caràtules animades
+396|Amaga la ràdio
+397|No mostris Ràdio a la barra lateral
+398|Treu el CSS personalitzat
+399|Treu
+400|Tema a partir de la caràtula
+401|Tenyeix les pàgines d'àlbum i llista amb els colors de la caràtula
+402|Tema del minireproductor segons la caràtula
+403|Tenyeix el minireproductor segons la caràtula de l'àlbum actual
+404|Memòria cau local de la biblioteca
+405|Desa una còpia de la biblioteca en aquest ordinador perquè les cues carreguin a l'instant
+406|Sincronització de la biblioteca
+407|Sincronitza ara
+408|Mostra al tauler A continuació
+409|Mostra les cançons recents a sobre de les següents
+410|Enllaços d'Apple Music
+411|Els enllaços adam:// sempre funcionen
+412|Activa'n un per obrir aquests enllaços amb Adam
+413|Inclou el botó “Obre a Música” de music.apple.com
+414|Variant segura de music://
+415|Enllaços antics d'Apple Music i iTunes Store
+416|Variant segura d'itms://
+417|Enllaços d'iTunes
+418|Enllaços d'iTunes Store i de la biblioteca
+419|Enllaç a la biblioteca d'iTunes
+420|Variant segura d'itals://
+421|Enllaç a vídeos d'iTunes
+422|Variant segura d'itvls://
+423|Enllaços a emissores d'iTunes Radio
+424|Altres
+425|Biblioteques d'iTunes compartides a la xarxa. Adam només pot mostrar un avís
+426|Subscripcions a pòdcasts. Adam només pot mostrar un avís
+427|Estadístiques d'ús
+428|Què s'envia
+429|Bàsic comparteix un ID anònim del dispositiu, la versió de l'aplicació, el sistema, el maquinari i la pantalla, les opcions activades i si el so sense pèrdua funciona. Estàndard comparteix a més un ID per usuari, l'idioma de la interfície, com s'ha instal·lat Adam i la velocitat de baixada aproximada.
+430|Esborra els vídeos
+431|Inicia sessió per escoltar sense pèrdua. Mentrestant les cançons sonen en AAC
+432|Quantes caràtules en moviment es reprodueixen alhora. Menys carreguen menys el processador
+433|Tria on sona la música
+434|Elimina les cançons desades per tornar-les a reproduir ràpidament
+435|Elimina les cançons carregades amb antelació
+436|Elimina les dades desades de vídeos musicals
+437|Torna a baixar les cançons i llistes
+438|Esborra la llista de reproduïdes recentment
+439|Comença amb la plantilla adam-custom.example.css
+440|Torna a l'aspecte estàndard d'Adam
+441|Fes una còpia de la configuració en un fitxer
+442|Restaura la configuració des d'una còpia
+443|Torna totes les opcions als valors originals
+444|Fon una cançó amb la següent. Adaptativa ajusta la fosa a cada pista
+445|Durada de la fosa en mode Manual
+446|Tria clar o fosc, o segueix el sistema
+447|Com de difuminada es veu la caràtula darrere la barra lateral
+448|Com d'opac es veu el fons de la barra lateral
+449|Quan la memòria cau és plena, primer s'eliminen els vídeos més antics
+450|Per canviar-ho, tanca primer la sessió
+451|El dispositiu que Apple veu quan inicies sessió
+452|Ajuda a millorar Adam compartint dades d'ús anònimes
+453|Oblida aquest dispositiu
+454|Al proper inici de sessió et caldrà un codi de verificació. Torna a fer clic per confirmar.
+455|Apple considerarà aquest ordinador un dispositiu nou
+456|Oblida el dispositiu
+457|Oblida aquest dispositiu…
+458|La teva autorització activa als servidors d'Apple
+459|Espai que ocupen els vídeos musicals desats
+460|S'eliminen els vídeos que fa tant que no veus
+461|L'espai màxim de disc per a cançons en memòria cau
+462|S'eliminen les cançons que fa tant que no escoltes
+463|{} d
+464|Fosc
+465|Clar
+466|Sistema
+467|Bàsic
+468|Estàndard
+469|Automàtica (intel·ligent)
+470|Automàtica (adaptativa)
+471|Manual
+472|Corba objectiu: la predeterminada del tipus d'auriculars
+473|Motor
+474|en marxa
+475|aturat
+476|a punt
+477|desconegut
+478|s'està iniciant
+479|ha fallat
+480|sessió iniciada
+481|sessió tancada
+482|iniciant sessió
+483|esperant verificació
+484|disponible
+485|no disponible
+486|Pista següent
+487|Pista anterior
+488|Avança 10 s
+489|Retrocedeix 10 s
+490|Apuja el volum
+491|Abaixa el volum
+492|M'encanta / Preferida
+493|Aleatori
+494|Repeteix
+495|A continuació
+496|Mostra/amaga la finestra
+497|Maximitza/restaura
+498|Reprodueix/pausa
+499|Minireproductor
+500|Amaga el minireproductor
+501|Reinicia l'aplicació
+502|Surt
+503|Afegit a preferits
+504|Tret de preferits
+505|Es suggeriran menys coses així
+506|S'ha desfet “Suggereix menys”
+507|No s'ha pogut canviar el preferit
+508|Adam no pot obrir aquest enllaç
+509|Aquesta cançó no té pàgina d'àlbum
+510|No s'ha trobat aquesta cançó
+511|No s'ha pogut canviar la gestió d'enllaços: {}
+512|Aquí no es poden obrir biblioteques d'iTunes compartides
+513|Aquí no es poden obrir subscripcions a pòdcasts
+514|No sona res
+515|Tria alguna cosa per escoltar
+516|Amaga les traduccions
+517|Mostra les traduccions
+518|Amaga la pronunciació
+519|Mostra la pronunciació
+520|Àudio espacial
+521|Àudio espacial · Binaural
+522|Àudio espacial · Binaural sense pèrdua
+523|Nom de l'artista
+524|Nom de l'àlbum
+525|Cerca a la llista
+526|Cerca a l'artista
+527|Llistes d'èxits
+528|Gèneres
+529|Explora
+530|Escoltat sovint
+531|Reproduït recentment
+532|Més de {}
+533|També et pot agradar
+534|Apple no ha respost a la petició de l'emissora
+535|Apple no hi té res
+536|Last.fm no ha respost
+537|cap testimoni
+538|inicia primer la connexió
+539|encara no s'ha aprovat
+540|això no és un testimoni
+541|ListenBrainz no ha respost
+542|ListenBrainz no reconeix aquest testimoni
+543|Apple ha blocat els inicis de sessió de moment després de diversos intents erronis. Espera una estona o restableix la contrasenya i torna-ho a provar.
+544|Apple necessita que n'acceptis les condicions abans que aquest compte pugui iniciar sessió. Accepta-les a account.apple.com i torna-ho a provar.
+545|Aquest compte d'Apple encara no s'ha fet servir amb Apple Music. Obre music.apple.com, inicia sessió un cop per configurar-lo i torna-ho a provar.
+546|Apple no ha acceptat aquest codi de verificació. Torna a iniciar sessió per obtenir-ne un de nou.
+547|Apple no ha acceptat aquest correu i contrasenya. Revisa'ls i torna-ho a provar.
+548|Apple no ha respost a temps. Comprova la connexió i torna-ho a provar.
+549|Apple no ha acceptat l'inici de sessió. Comprova la contrasenya i el codi de verificació i torna-ho a provar.
+550|L'inici de sessió queda en pausa {} minuts més perquè no es bloqui el teu compte d'Apple. Si no estàs segur de la contrasenya, restableix-la a iforgot.apple.com.
+551|Primer acaba de tancar la sessió i després torna a iniciar-la.

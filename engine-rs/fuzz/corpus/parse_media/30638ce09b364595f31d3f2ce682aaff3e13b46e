@@ -1,0 +1,8 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM3U
+#EXT-X-MAP:URI="in.timp4",BY#EXT-X--________________________________________________________________="100@0"
+#EXst (no EXT-X-KEY).
+# Tests OpenMedXTINF:6.0,
+seg1.mp4
+#EXET-X-ENDRANGALI:500@100file.mp4
+ST

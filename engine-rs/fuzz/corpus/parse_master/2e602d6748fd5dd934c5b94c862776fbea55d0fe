@@ -1,0 +1,22 @@
+# master_video.m3u8
+#EXT-X-I-FRAMcontanis_1 280x720)
+#  -  Audio alt group "audio-stereo-256" (URI Audio alt group "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "auŠio-aÿÿÿÿÿÿÿtmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-ath conto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no MXT-X-KEhas- _gr1_)
+#   - Audio Ÿ“TREAM-INF:BANDWIDTH=2‹ß˜“p "deo.m3u8
+#EXT-X-I-FR.Mcontanis_1 280x720)
+#   - Audio alt group "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "auŠio-aÿÿÿÿÿÿÿtmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-ath conto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no MXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil nto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXWIDTH=3000000,AVERAGE-BANDWIDTH=300

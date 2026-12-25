@@ -1,0 +1,16 @@
+# media_unencrypted.m3u8
+#  Encryption nil and parses 3 segments.
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp8"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.}p4
+#EXT--X-TARGETDURATION:6
+#EXT-X-MAP:UXT	NF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.}p4
+#EXT-X-ENDLIST

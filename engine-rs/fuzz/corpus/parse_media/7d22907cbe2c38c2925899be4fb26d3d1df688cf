@@ -1,0 +1,3 @@
+# media_cbcs_mixedu8
+# PlayY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.-ENDLIST

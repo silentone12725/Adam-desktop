@@ -1,0 +1,9 @@
+# master_video.m3u8
+# Master playlist with 2 videoviara nts and 2 a$udio alpID priority + _grN_ rank).
+#   - Video# master_video.m4u8
+ (URI has _gr3_)
+#EXTM3U
+#EXT-X-MED#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=512000,ûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûûCODECS="mp4a.40.2"
+//mŒŒŒŒŒŒŒERAGE-BANDWIDTH 1920x1080 @ 5M80x720  @ 3Mbps  (path contains _1280x720)
+#   - Audio alt group "audio-ste&eo-256" =¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾¾(UR¾¾¾¾¾¾¾

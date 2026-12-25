@@ -1,0 +1,622 @@
+# package	test	status	rust_tests	behaviour	reason (optional)
+engine/internal/ring	TestBuffer_EmptySnapshot	ported	ring::tests::empty_snapshot	
+engine/internal/ring	TestBuffer_RecordAndSnapshot	ported	ring::tests::record_and_snapshot	
+engine/internal/ring	TestBuffer_Wraps	ported	ring::tests::wraps	
+engine/internal/ring	TestBuffer_Stats	ported	ring::tests::stats	
+engine/internal/ring	TestBuffer_EmptyStats	ported	ring::tests::empty_stats	
+engine/internal/ring	TestBuffer_ConcurrentSafe	ported	ring::tests::concurrent_safe	
+engine/utils/mvlabel	TestSetGetConcurrent	ported	mvlabel::tests::set_get_concurrent	
+engine/internal/appdir	TestFreshInstallJustReturnsTheNewDirectory	ported	tests::fresh_install_just_returns_the_new_directory	
+engine/internal/appdir	TestLegacyConfigDirectoriesAreMergedIntoTheNewOne	ported	tests::legacy_directories_are_merged_into_the_new_one	
+engine/internal/appdir	TestMergeNeverOverwritesAndKeepsWhatItCannotMove	ported	tests::merge_never_overwrites_and_keeps_what_it_cannot_move	
+engine/internal/appdir	TestMergeRecursesIntoDirectoriesPresentOnBothSides	ported	tests::merge_recurses_into_directories_present_on_both_sides	
+engine/internal/appdir	TestResultIsCachedAndStable	ported	tests::result_is_cached_and_stable	
+engine/internal/appdir	TestMoveInto	ported	tests::move_into_moves_but_never_overwrites	
+engine/internal/appdir	TestPrivateTempIsOwnerOnly	ported	tests::private_temp_is_owner_only	
+engine/internal/appdir	TestPrivateTempRefusesAnotherUsersDirectory	ported	tests::private_temp_refuses_another_users_directory	
+engine/core/media	TestReconcileDurationMs	ported	media::tests::reconcile_duration	
+engine/core/pipeline	TestRunTurnsPanicsIntoErrors	ported	pipeline::tests::panics_become_errors	
+engine/core/pipeline	TestRunReleasesSourceWhenStageStopsEarly	ported	pipeline::tests::source_is_released_when_a_stage_stops_early	
+engine/core/pipeline	TestRun_ZeroStages	ported	pipeline::tests::zero_stages	
+engine/core/pipeline	TestRun_OneStage	ported	pipeline::tests::one_stage	
+engine/core/pipeline	TestRun_ThreeStages	ported	pipeline::tests::three_stages_run_in_order	
+engine/core/pipeline	TestRun_ContextCancel	ported	pipeline::tests::cancelled_context	
+engine/core/pipeline	TestRun_SourceError	ported	pipeline::tests::source_error_comes_out_of_the_stage_chain	
+engine/core/pipeline	TestRun_StageError	ported	pipeline::tests::stage_error	
+engine/core/pipeline	TestRun_LargePayload	ported	pipeline::tests::large_payload_is_not_corrupted	
+engine/core/pipeline	TestRun_DecryptStage	ported	pipeline::tests::decrypt_stage_calls_the_decryptor	
+engine/core/diskcache	TestSetConfigAndLimits	ported	tests::set_config_and_limits	
+engine/core/diskcache	TestStatsRemoveAndClear	ported	tests::stats_remove_and_clear	
+engine/core/diskcache	TestClearOnMissingDirErrors	ported	tests::clear_on_a_missing_dir_errors	
+engine/core/diskcache	TestDiscardRemovesTempAndFreesKey	ported	tests::discard_removes_the_temp_and_frees_the_key	
+engine/core/diskcache	TestDiscardAfterCommitKeepsTheEntry	ported	tests::a_committed_entry_survives_later_cleanup	
+engine/core/diskcache	TestEvictExpiredHonoursTTL	ported	tests::evict_expired_honours_the_ttl	
+engine/core/diskcache	TestExpiredEntryIsAMissForGetAndPath	ported	tests::expired_entry_is_a_miss_for_get_and_path	
+engine/core/diskcache	TestEvictRemovesOldestFirstUntilUnderLimit	ported	tests::evict_removes_oldest_first_until_under_the_limit	
+engine/core/diskcache	TestEvictWithoutLimitIsNoOp	ported	tests::evict_without_a_limit_is_a_no_op	
+engine/core/diskcache	TestGetDuringConcurrentEvictionNeverReturnsHalfAFile	ported	tests::get_during_concurrent_eviction_never_returns_half_a_file	
+engine/core/diskcache	TestStreamingWrittenAndReaderSizeAndSeek	ported	tests::streaming_written_and_reader_size_and_seek	
+engine/core/diskcache	TestCommitRenameFailureCleansUp	ported	tests::commit_rename_failure_cleans_up	
+engine/core/diskcache	TestStreamingFinishIsSingleShot	ported	tests::streaming_finish_is_single_shot	
+engine/core/diskcache	TestCommitPublishesTheWholeFile	ported	tests::commit_publishes_the_whole_file	
+engine/core/diskcache	TestEvictReclaimsOnlyStaleTmpFiles	ported	tests::evict_reclaims_only_stale_tmp_files	
+engine/core/diskcache	TestRemoveInFlightDropsUnfinishedDownloadsOnly	ported	tests::remove_in_flight_drops_unfinished_downloads_only	
+engine/core/diskcache	TestFilenameStaysInsideDir	ported	tests::filename_stays_inside_the_dir	
+engine/core/diskcache	TestReaderAfterCommitAndLastReaderGoneStillReads	ported	tests::reader_after_commit_and_last_reader_gone_still_reads	
+engine/core/diskcache	TestReaderOfDiscardedWriterIsAbortedNotBroken	ported	tests::reader_of_a_discarded_writer_is_aborted_not_broken	
+engine/core/diskcache	TestStreamingPutWriter_BasicReadWrite	ported	tests::streaming_basic_read_write	
+engine/core/diskcache	TestStreamingPutWriter_DiscardPropagatesError	ported	tests::streaming_discard_propagates_the_error	
+engine/core/diskcache	TestStreamingPutWriter_MultipleReaders	ported	tests::streaming_multiple_readers	
+engine/core/diskcache	TestStreamingPutWriter_NewReaderAt	ported	tests::streaming_new_reader_at	
+engine/core/diskcache	TestStreamingPutWriter_GetStreaming	ported	tests::streaming_get_streaming	
+engine/core/diskcache	TestStreamingPutWriter_InFlightBlocksSecondPut	ported	tests::streaming_in_flight_blocks_a_second_put	
+engine/core/diskcache	TestStreamingReader_SeekPastWrittenBlocksUntilData	ported	tests::streaming_reader_seek_past_written_blocks_until_data	
+engine/core/diskcache	TestStreamingReader_AbortUnblocksRead	ported	tests::streaming_reader_abort_unblocks_read	
+engine/core/diskcache	TestStreamingPutWriter_NewReaderIfActiveAfterCommit	ported	tests::streaming_new_reader_if_active_after_commit	
+engine/core/diskcache	TestCommitKeepsKeyClaimedUntilRenamed	ported	tests::commit_keeps_the_key_claimed_until_renamed	
+engine/core/diskcache	TestPathHitRefreshesRecency	ported	tests::path_hit_refreshes_recency	
+engine/core/diskcache	TestEvictCoalescesConcurrentRequests	ported	tests::evict_coalesces_concurrent_requests	
+engine/core/diskcache	TestStreamingReaderCloseIdempotent	ported	tests::reader_close_is_idempotent	
+engine/core/diskcache	TestStreamingReaderCloseKeepsWriterReference	ported	tests::reader_close_keeps_the_writer_reference	
+engine/core/diskcache	TestStreamingReaderClosePreservesDiscardError	ported	tests::reader_close_preserves_the_discard_error	
+engine/core/diskcache	TestStreamingReaderCloseCommittedWriterRelease	ported	tests::reader_close_committed_writer_release	
+engine/internal/pq	TestPriorityThenFIFO	ported	pq::tests::priority_then_fifo	
+engine/internal/pq	TestFIFOManyEqual	ported	pq::tests::fifo_many_equal	
+engine/internal/pq	TestDuplicatePushRejected	ported	pq::tests::duplicate_push_rejected	
+engine/internal/pq	TestUpdateQueuedAndPopped	ported	pq::tests::update_queued_and_popped	
+engine/internal/pq	TestUpdateKeepsSequence	ported	pq::tests::update_keeps_sequence	
+engine/internal/pq	TestRemoveQueuedAndPopped	ported	pq::tests::remove_queued_and_popped	
+engine/internal/pq	TestSnapshotSorted	ported	pq::tests::snapshot_sorted	
+engine/internal/pq	TestPopBlocksUntilPush	ported	pq::tests::pop_blocks_until_push	
+engine/internal/pq	TestCloseWakesAndDrains	ported	pq::tests::close_wakes_and_drains	
+engine/internal/pq	TestConcurrentProducersConsumers	ported	pq::tests::concurrent_producers_and_consumers	
+engine/core/diskcache	TestImprovement03_StreamingCacheServesBeforeCommit	ported	tests::streaming_cache_serves_before_commit	
+engine/core/diskcache	TestAAC_TTFB_StreamingVsFullDownload	ported	tests::aac_ttfb_streaming_vs_full_download	
+engine/core/diskcache	TestCompatWrite	covered-by-another-test	tests::writes_the_same_files_the_go_engine_does	Go writes the diskcache fixture that the Rust reads_the_cache_directory_the_go_engine_wrote test consumes
+engine/core/diskcache	TestCompatRead	covered-by-another-test	tests::compat_export	Go verifies a diskcache directory written by Rust (ADAM_COMPAT_WRITE then ADAM_COMPAT_READ)
+engine/cmd	TestConfigCompatWrite	covered-by-another-test	config::tests::matches_yaml_v2_on_every_go_fixture_case	Go records what yaml.v2 makes of 28 config.yaml inputs; the Rust test asserts the same outcome for each
+engine/core/hls	TestOpenMaster_AudioVariants	ported	go_tests::open_master_audio_variants	
+engine/core/hls	TestOpenMaster_VideoWithAlts	ported	go_tests::open_master_video_with_alts	
+engine/core/hls	TestOpenMaster_RelativeURLs	ported	go_tests::open_master_relative_urls	
+engine/core/hls	TestOpenMaster_MediaPlaylistFallback	ported	go_tests::open_master_media_playlist_fallback	
+engine/core/hls	TestOpenMedia_Encrypted	ported	go_tests::open_media_encrypted	
+engine/core/hls	TestOpenMedia_Unencrypted	ported	go_tests::open_media_unencrypted	
+engine/core/hls	TestOpenMedia_AllURLs	ported	go_tests::open_media_all_urls	
+engine/core/hls	TestSelectByCodec_Match	ported	go_tests::select_by_codec_match	
+engine/core/hls	TestSelectByCodec_NoMatch	ported	go_tests::select_by_codec_no_match	
+engine/core/hls	TestSelectAudioVariant_FirstPriority	ported	go_tests::select_audio_variant_first_priority	
+engine/core/hls	TestSelectAudioVariant_RankWins	ported	go_tests::select_audio_variant_rank_wins	
+engine/core/hls	TestSelectAudioVariant_NoMatch	ported	go_tests::select_audio_variant_no_match_falls_back_to_the_first	
+engine/core/hls	TestSelectAudioVariant_EmptyAlternatives	ported	go_tests::select_audio_variant_empty_alternatives	
+engine/core/hls	TestSelectVideoVariantWithCodec_4K_HEVC	ported	go_tests::select_video_variant_4k_hevc	
+engine/core/hls	TestSelectVideoVariantWithCodec_1080_PrefersH264	ported	go_tests::select_video_variant_1080_prefers_h264	
+engine/core/hls	TestVideoHeights_Includes4K	ported	go_tests::video_heights_includes_4k	
+engine/core/hls	TestOpenMediaCBCS_ALACByterange	ported	go_tests::open_media_cbcs_alac_byterange	
+engine/core/hls	TestOpenMediaCBCS_FileURLAbsolute	ported	go_tests::open_media_cbcs_file_url_is_absolute	
+engine/core/hls	TestOpenMediaCBCS_FiltersMixedKeys	ported	go_tests::open_media_cbcs_filters_mixed_keys	
+engine/core/hls	TestFilterStreamingKeyDelivery_KeepsStreamingKeyDelivery	ported	go_tests::filter_keeps_streaming_key_delivery	
+engine/core/hls	TestFilterStreamingKeyDelivery_StripsNonStreamingKeyDelivery	ported	go_tests::filter_strips_non_streaming_key_delivery	
+engine/core/hls	TestFilterStreamingKeyDelivery_NoKeysPassthrough	ported	go_tests::filter_passes_through_a_playlist_with_no_keys	
+engine/core/hls	TestSelectVideoVariantWithCodec_AboveCeiling_DoesNotPickLowerHEVC	ported	go_tests::select_video_variant_above_ceiling_does_not_pick_lower_hevc	
+engine/core/hls	TestSelectVideoVariantWithCodec_NoCodecsAttribute	ported	go_tests::select_video_variant_without_a_codecs_attribute	
+engine/core/hls	TestParseMaster_ALACFormat	ported	go_tests::parse_master_alac_format	
+engine/core/hls	TestSelectALAC	ported	go_tests::select_alac	
+engine/core/hls	TestURLsFromPastEndReportsLastSegmentsStart	ported	go_tests::urls_from_past_the_end_reports_the_last_segments_start	
+engine/core/hls	TestVideoFallback	ported	go_tests::video_fallback	
+engine/core/hls	TestVariantHeight	ported	go_tests::variant_height	
+engine/core/hls	TestParseMasterKeepsHDCPLevel	ported	go_tests::parse_master_keeps_hdcp_level	
+engine/core/hls	TestParseMasterKeepsAllowedCPC	ported	go_tests::parse_master_keeps_allowed_cpc	
+engine/core/hls	TestCPCSummary	ported	go_tests::cpc_summary_names_the_key_systems	
+engine/core/hls	TestParseMediaRecordsKeyInfo	ported	go_tests::parse_media_records_key_info	
+engine/core/hls	TestMasterVariantFor	ported	go_tests::master_variant_for	
+engine/core/hls	FuzzParseMedia	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_media.rs, seeded with the Go seeds and the playlist fixtures (about 470,000 runs, no crash); the seeds and every prefix of 600 recorded playlists also run as ordinary tests
+engine/core/hls	FuzzParseMaster	covered-by-another-test	go_tests::fuzz_seeds_and_corpus_do_not_panic;tests::no_prefix_of_any_recorded_playlist_panics	cargo-fuzz target engine-rs/fuzz/fuzz_targets/parse_master.rs, seeded the same way (about 520,000 runs, no crash); it also runs the selection functions on whatever parses
+engine/core/hls	BenchmarkOpenMaster	inapplicable			benchmark
+engine/core/hls	BenchmarkOpenMedia	inapplicable			benchmark
+engine/core/hls	TestCompatWrite	covered-by-another-test	tests::agrees_with_go_on_the_recorded_playlists	Go records what parseMedia, parseMaster and parseMediaCBCS (and every selection function) make of 28,548 playlists; the Rust test asserts the same result for each
+engine/internal/m3u8safe	TestDecodeFromMalformedMapDoesNotPanic	ported	m3u8::tests::a_malformed_map_is_an_error_not_a_panic	
+engine/internal/m3u8safe	TestDecodeFromValid	ported	m3u8::tests::decodes_a_valid_playlist	
+engine/internal/m3u8safe	TestScanCompatWrite	covered-by-another-test	goparse::tests::agrees_with_go_strconv_and_sscanf_on_the_recorded_corpus	Go records strconv and fmt.Sscanf results on 13,706 inputs; the Rust test asserts the same outcome for each
+engine/internal/safehttp	TestRedactURL	ported	safehttp::tests::redact_url_drops_secrets_and_does_not_echo_an_unparsable_url	
+engine/internal/safehttp	TestURLCompatWrite	covered-by-another-test	gourl::tests::agrees_with_go_net_url_on_the_recorded_corpus	Go records net/url Parse, ResolveReference and RedactURL results on 10,832 inputs; the Rust test asserts the same for each
+engine/internal/safehttp	TestCheckRedirectStripsTokensOnHostChange	ported	safehttp::tests::tokens_are_stripped_when_the_host_changes_and_kept_when_it_does_not	
+engine/internal/safehttp	TestCheckRedirectRefusesDowngradeAndLoops	ported	safehttp::tests::a_downgrade_and_a_loop_are_refused	
+engine/internal/safehttp	TestClientEndToEndStripsToken	ported	tests::a_cross_host_redirect_does_not_carry_the_token	Runs against two local servers through adam-http's client
+engine/utils/alacstream	TestSanitizeInitRejectsUnusableTracks	ported	tests::sanitize_init_rejects_unusable_tracks	
+engine/utils/alacstream	TestSanitizeInitCollapsesDuplicateEntriesAndAddsMvex	ported	tests::sanitize_init_collapses_duplicate_entries_and_adds_mvex	
+engine/utils/alacstream	TestMP4CompatWrite	covered-by-another-test	tests::init_segments_agree_with_go;tests::framing_agrees_with_go;tests::encryption_boxes_agree_with_go;tests::transform_init_agrees_with_go	Go records DecodeBox/Encode on 4,812 box streams, ReadInitSegment+SanitizeInit on 2,100 init segments, 8,800 encryption boxes TransformInit on 1,800 encrypted init segments, ReadNextFragment/GetFullSamples/Encode/RemoveEncryptionBoxes on 1,800 fragments and DecryptFragment on 4,050; the Rust tests assert the same for each
+engine/utils/alacstream	TestTransformInitOnAClearInit	ported	tests::transform_init_on_a_clear_init	
+engine/utils/alacstream	TestFilterSbgpSgpdRemovesOnlyEncryptionGroups	ported	tests::filter_sbgp_sgpd_removes_only_encryption_groups	
+engine/utils/alacstream	TestFilterSbgpSgpd_Empty	ported	tests::filter_sbgp_sgpd_empty	
+engine/utils/alacstream	TestReadInitSegment_StandardOrder	ported	tests::read_init_segment_standard_order	
+engine/utils/alacstream	TestReadInitSegment_UnknownBoxBeforeSequence	ported	tests::read_init_segment_skips_an_unknown_box_before_the_sequence	
+engine/utils/alacstream	TestReadInitSegment_MultipleUnknownBoxes	ported	tests::read_init_segment_skips_several_unknown_boxes	
+engine/utils/alacstream	TestReadInitSegment_MoovOnly	ported	tests::read_init_segment_moov_only	
+engine/utils/alacstream	TestReadInitSegment_NoMoov	ported	tests::read_init_segment_without_a_moov_is_an_error	
+engine/utils/alacstream	TestReadInitSegment_OffsetAdvances	ported	tests::read_init_segment_offset_advances	
+engine/utils/alacstream	TestReadInitSegment_OffsetAdvancesWithSkippedBoxes	ported	tests::read_init_segment_offset_counts_the_skipped_boxes	
+engine/utils/alacstream	TestSwitchKeys_WritesFourZeroBytes	ported	tests::switch_keys_writes_four_zero_bytes	
+engine/utils/alacstream	TestClose_WritesFiveZeroBytes	ported	tests::close_writes_five_zero_bytes_and_closes	
+engine/utils/alacstream	TestSendString_LengthPrefixEncoding	ported	tests::send_string_length_prefix_encoding	
+engine/utils/alacstream	TestSwitchKeysThenSendString	ported	tests::switch_keys_then_send_string	
+engine/utils/alacstream	TestReadNextFragment_EmptyStream	ported	tests::read_next_fragment_on_an_empty_stream_is_a_clean_end	
+engine/utils/alacstream	TestReadNextFragment_MoofMdat	ported	tests::read_next_fragment_reads_moof_and_mdat	
+engine/utils/alacstream	TestCbcsDecryptSampleFullSampleALAC	ported	tests::cbcs_decrypt_sample_full_sample_alac	
+engine/utils/alacstream	TestCbcsDecryptSampleStripePatternWithSubsamples	ported	tests::cbcs_decrypt_sample_stripe_pattern_with_subsamples	
+engine/utils/alacstream	TestCbcsDecryptSamplesDecryptsEverySample	ported	tests::cbcs_decrypt_samples_decrypts_every_sample	
+engine/utils/alacstream	TestSwitchKeysAndSendStringWireFormat	ported	tests::switch_keys_and_send_string_wire_format	
+engine/utils/alacstream	TestCbcsDecryptSampleRejectsOversizedSubsample	ported	tests::cbcs_decrypt_sample_rejects_an_oversized_subsample	
+engine/utils/alacstream	TestCbcsDecryptSamplesRejectsShortSenc	ported	tests::cbcs_decrypt_samples_rejects_a_short_senc	
+engine/utils/alacstream	TestDecryptFragmentRejectsMalformedInput	ported	tests::decrypt_fragment_rejects_malformed_input	
+engine/utils/alacstream	TestDecryptFragmentLeavesAnUnencryptedTrackAlone	ported	tests::decrypt_fragment_leaves_an_unencrypted_track_alone	
+engine/utils/ampapi	TestAlbumAndPlaylistRejectEmptyData	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	Go's recorded calls include empty `data` replies for album, playlist and playlist-ctx; Rust gets the same error text
+engine/utils/ampapi	TestAlbumFollowsTrackPagination	covered-by-another-test	tests::fetchers_send_and_return_what_go_does;tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails	recorded album calls with next pages return the same tracks and requests; a failing page fails the album
+engine/utils/ampapi	TestCatalogFetchersBuildTheRequest	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	3,000 recorded calls compare every URL, query string and header byte for byte with Go's
+engine/utils/ampapi	TestCatalogFetchersEscapeCallerValuesAndReportFailures	ported	tests::caller_values_are_escaped_into_the_path;tests::fetchers_send_and_return_what_go_does	
+engine/utils/ampapi	TestCompatWrite	covered-by-another-test	tests::response_types_decode_and_write_as_go_does;tests::fetchers_send_and_return_what_go_does	Go writes the decode and calls fixtures the two Rust tests replay
+engine/utils/ampapi	TestFetchTrackPagesCapsRunawayPagination	ported	tests::runaway_pagination_stops_at_the_page_cap	
+engine/utils/ampapi	TestFetchTrackPagesFollowsNextAndSendsMUT	ported	tests::track_pages_follow_next_and_send_the_user_token_on_every_page	
+engine/utils/ampapi	TestGetRecommendations	covered-by-another-test	tests::fetchers_send_and_return_what_go_does;tests::token_scrape_and_recommendation_errors	recorded recommendation calls (all kinds, options, missing tokens) match; the status error carries status and body
+engine/utils/ampapi	TestGetTokenFailures	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	recorded token scripts cover a missing script, a missing token and the failed fetch stopping a fetcher
+engine/utils/ampapi	TestGetTokenScrapesTheDeveloperToken	ported	tests::token_scrape_and_recommendation_errors;tests::fetchers_send_and_return_what_go_does	
+engine/utils/ampapi	TestLibraryPlaylistTracks	covered-by-another-test	tests::fetchers_send_and_return_what_go_does	recorded library playlist calls: refusal without a user token, paging, relative next links, empty, 401 and malformed replies
+engine/utils/ampapi	TestPlaylistKeepsPartialTracksWhenALaterPageFails	ported	tests::a_playlist_keeps_its_partial_tracks_but_an_album_fails_when_a_page_fails	
+engine/utils/lyrics	TestBuildSyllabicAnnotationsKeepsBothLines	ported	tests::syllabic_annotations_keep_both_lines	
+engine/utils/lyrics	TestCompatWrite	covered-by-another-test	tests::conversions_agree_with_go_on_every_document;tests::malformed_xml_is_reported_the_way_go_reports_it;tests::time_values_agree_with_go;tests::get_context_sends_and_returns_what_go_does	Go writes the convert, soup, times and fetch fixtures the four Rust tests replay
+engine/utils/lyrics	TestContainsCJK	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	converted documents mix CJK and Latin text; the transliteration is chosen only for CJK text, and every result is compared with Go's
+engine/utils/lyrics	TestConvertersRejectMalformedTTML	ported	tests::converters_reject_malformed_ttml;tests::malformed_xml_is_reported_the_way_go_reports_it	
+engine/utils/lyrics	TestFindTransTextIgnoresTransliterationSection	ported	tests::translation_comes_from_its_own_section_and_never_from_the_transliteration	
+engine/utils/lyrics	TestFindTransTextMissingTranslationIsEmpty	ported	tests::translation_comes_from_its_own_section_and_never_from_the_transliteration	
+engine/utils/lyrics	TestGetContextBuildsTheRequestAndConvertsEveryFormat	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	600 recorded calls compare the URL, every header and the converted text for each format
+engine/utils/lyrics	TestGetContextEscapesPathPartsFromTheCaller	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded calls with slashes, spaces and non-ASCII in the storefront, id, type and language compare the URL byte for byte
+engine/utils/lyrics	TestGetContextFallsBackToLocalizations	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded replies with an empty ttml return ttmlLocalizations
+engine/utils/lyrics	TestGetContextReportsTheStatusNotTheBody	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded replies without data give `failed to get lyrics: HTTP <status>`; the body is decoded whatever the status
+engine/utils/lyrics	TestGetContextRequiresAUserToken	covered-by-another-test	tests::get_context_sends_and_returns_what_go_does	recorded calls with a short user token are refused before any request
+engine/utils/lyrics	TestGetContextTransportErrorAndCancellation	covered-by-another-test	tests::a_transport_error_is_returned	a transport error is returned; cancellation is the adam-http client's own check (its a_cancelled_context_returns_at_once test)
+engine/utils/lyrics	TestMsToSubTime	covered-by-another-test	tests::time_values_agree_with_go	sub-time formatting is compared with Go for every time value, negative and overflowing ones included
+engine/utils/lyrics	TestParseLRCBeginTimeFractions	ported	tests::begin_time_fractions_are_read_by_digit_position	
+engine/utils/lyrics	TestParseSyllableTimeFormats	covered-by-another-test	tests::time_values_agree_with_go	the three syllable time formats are compared with Go for every time value
+engine/utils/lyrics	TestParseTtmlMs	ported	tests::begin_time_fractions_are_read_by_digit_position;tests::time_values_agree_with_go	
+engine/utils/lyrics	TestSubtitleConvertersEdgeCases	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	SRT and VTT output for untimed, empty, attribute-text and malformed documents is compared with Go's
+engine/utils/lyrics	TestSyllableConverterSkipsComments	ported	tests::the_syllable_converter_skips_comments	
+engine/utils/lyrics	TestSyllableLyricsWithAnnotations	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	word-timed documents with transliteration and translation sections are compared with Go's
+engine/utils/lyrics	TestTextForRefusesKeysThatWouldBreakThePath	ported	tests::a_key_with_path_syntax_is_not_looked_up	
+engine/utils/lyrics	TestTtmlToLrcAddsTranslationAndTransliteration	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	line-timed documents with both annotation sections are compared with Go's
+engine/utils/lyrics	TestTtmlToLrcUntimedAndMissingTimes	covered-by-another-test	tests::conversions_agree_with_go_on_every_document	untimed documents and documents with missing or bad times are compared with Go's, errors included
+engine/core/apple	TestAudioFormatFields	ported	tests::small_helpers	
+engine/core/apple	TestAuthSeekableOpenerSendsTheUserTokens	ported	tests::the_auth_opener_sends_the_user_tokens	
+engine/core/apple	TestCBCSOpenerBuildsALosslessStream	ported	tests::the_cbcs_opener_builds_a_lossless_stream_with_no_stages	
+engine/core/apple	TestCompatWrite	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go;tests::log_lines_and_helpers_agree_with_go	Go writes the web and fmt fixtures the two Rust tests replay
+engine/core/apple	TestDeclaredDurationMs	covered-by-another-test	tests::small_helpers;tests::log_lines_and_helpers_agree_with_go	the declared duration is compared with Go for random segment lists, including zero and negative ones
+engine/core/apple	TestDescribeVariantsListsEachTierWithItsProtection	ported	tests::the_quality_line_and_the_variant_list_read_as_expected;tests::log_lines_and_helpers_agree_with_go	
+engine/core/apple	TestFirstVideoVariantPrefersTheMastersEntry	ported	tests::small_helpers	
+engine/core/apple	TestFixtureWebplaybackResponseParses	ported	tests::the_recorded_webplayback_response_parses	
+engine/core/apple	TestFmtArtwork	ported	tests::small_helpers;tests::log_lines_and_helpers_agree_with_go	
+engine/core/apple	TestFmtArtwork_NoPlaceholders	ported	tests::small_helpers;tests::log_lines_and_helpers_agree_with_go	
+engine/core/apple	TestNewProviderWithCBCS	covered-by-another-test	tests::a_provider_built_by_the_public_constructor_opens_songs	the constructor returns a working provider; the Go test inspected unexported fields, which Rust holds privately
+engine/core/apple	TestOpenMVBuildsAVideoAndAudioSession	ported	tests::an_mv_session_has_a_video_and_an_audio_track	
+engine/core/apple	TestOpenMVHonoursACapAndARefusal	ported	tests::an_mv_open_honours_a_cap_and_a_remembered_refusal	
+engine/core/apple	TestOpenMVLookupFailures	ported	tests::mv_lookup_failures_are_named	
+engine/core/apple	TestOpenMVProgressiveURLIsOptIn	ported	tests::the_progressive_mv_url_is_opt_in	
+engine/core/apple	TestOpenRoutesVideoRequestsToTheMVPath	ported	tests::open_routes_video_requests_to_the_mv_path	
+engine/core/apple	TestOpenSongAACGoesThroughWebplayback	ported	tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for	
+engine/core/apple	TestOpenSongAtmosAndFallbacks	ported	tests::atmos_and_its_fallbacks	
+engine/core/apple	TestOpenSongLosslessNeedsADialer	ported	tests::lossless_needs_a_dialer_and_a_playable_master	
+engine/core/apple	TestOpenSongLosslessSelection	ported	tests::lossless_reports_the_playlists_real_format	
+engine/core/apple	TestOpenSongMasterPlaylistFailures	ported	tests::lossless_needs_a_dialer_and_a_playable_master	
+engine/core/apple	TestOpenSongNotFoundVariants	ported	tests::a_song_that_is_not_found_says_so	
+engine/core/apple	TestOpenSongTokenHandling	ported	tests::a_supplied_token_loses_its_bearer_prefix_and_a_missing_one_is_fetched_once	
+engine/core/apple	TestOpenSongWebplaybackFailure	ported	tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for	
+engine/core/apple	TestQualityLineSaysWhatWasRequestedAndWhatPlays	ported	tests::the_quality_line_and_the_variant_list_read_as_expected;tests::log_lines_and_helpers_agree_with_go	
+engine/core/apple	TestRememberRefusalSweepsExpiredEntries	ported	tests::an_expired_refusal_is_swept_when_another_is_recorded	
+engine/core/apple	TestSeekableOpenerAsksForALicenceWhenEncrypted	ported	tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it	
+engine/core/apple	TestSeekableOpenerReportsAMissingPlaylist	ported	tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it	
+engine/core/apple	TestSeekableOpenerWithAClearPlaylist	ported	tests::a_clear_playlist_needs_no_licence_and_an_encrypted_one_asks_for_it	
+engine/core/apple	TestTraitSet	covered-by-another-test	tests::lossless_reports_the_playlists_real_format;tests::atmos_and_its_fallbacks	the trait lookup is a slice search inside open_song; the trait-driven codec choices are tested through it
+engine/core/apple	TestTraitSet_Empty	covered-by-another-test	tests::aac_goes_through_webplayback_even_when_lossless_is_asked_for	a song with no audioTraits falls to AAC
+engine/core/apple	TestVideoOpenDoesNotFallBackOnOtherErrors	ported	tests::only_a_refusal_moves_down_a_tier	
+engine/core/apple	TestVideoOpenFailsWhenEveryTierIsRefused	ported	tests::the_fallback_keeps_going_and_fails_when_every_tier_is_refused	
+engine/core/apple	TestVideoOpenFallsBackWhenTheLicenceIsRefused	ported	tests::a_refused_licence_moves_a_video_down_a_tier_and_is_remembered	
+engine/core/apple	TestVideoOpenKeepsWorkingDownTheTiers	ported	tests::the_fallback_keeps_going_and_fails_when_every_tier_is_refused	
+engine/core/apple	TestWebplaybackAssetURL	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded replies with every flavor compare the asset URL and the error text with Go's
+engine/core/apple	TestWebplaybackFailures	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded 401 and 503 replies, malformed JSON, empty lists and wrong-typed fields compare their error text with Go's
+engine/core/apple	TestWebplaybackRequestAndParsing	covered-by-another-test	tests::webplayback_requests_and_replies_agree_with_go	recorded requests compare the URL, headers and JSON body (country upper-cased except for us) with Go's
+engine/core/drm	TestCompatWrite	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile;tests::classification_agrees_with_go	Go writes the deviceinfo and classify fixtures the two Rust tests replay
+engine/core/drm	TestNewInstallGetsItsOwnStableDeviceID	ported	tests::a_new_install_gets_its_own_stable_device_id	
+engine/core/drm	TestExistingSessionKeepsTheSharedID	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded directories with session-ready and no device-id give the legacy ID
+engine/core/drm	TestCorruptDeviceIDIsReplaced	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded directories with invalid device-id contents get a fresh ID
+engine/core/drm	TestDeviceInfoPinsTheEnglishLocale	ported	tests::a_new_install_gets_its_own_stable_device_id	
+engine/core/drm	TestDeviceProfileSelectsTheModelAndNothingElse	covered-by-another-test	tests::device_info_agrees_with_go_for_every_directory_and_profile	recorded profile files and environment values (presets in any case, free-form models, bad ones, padded ones) give Go's device string
+engine/core/drm	TestDeviceProfilePresetsAreWellFormed	ported	tests::every_preset_is_usable_and_only_the_default_is_samsung	
+engine/core/drm	TestSessionLock_Exclusive	ported	tests::only_one_engine_holds_the_session_lock	
+engine/core/drm	TestSessionLock_EmptyDirIsNoop	ported	tests::only_one_engine_holds_the_session_lock	
+engine/core/drm	TestNormalizeStorefrontID	ported	tests::storefront_ids_lose_their_platform_suffix	
+engine/core/drm	TestReadMusicToken_NoCache	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	every recorded operation sequence reads the token fresh from the file or the web session
+engine/core/drm	TestWebTokenIsReadButIsNotASession	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with a web session and no session-ready marker read the token and report no session
+engine/core/drm	TestLoginDatabaseAloneIsNotASession	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories holding only mpl_db report no session
+engine/core/drm	TestClearSessionLeavesNoLogoutMarker	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	every recorded clear leaves the directory without a logout marker, compared file by file with Go's
+engine/core/drm	TestCompletePendingLogoutFinishesAnInterruptedLogout	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with a marker or backstops are finished by complete, compared file by file
+engine/core/drm	TestCompletePendingLogoutHonoursTheScope	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	device markers remove the device files and account markers keep them, in recorded directories
+engine/core/drm	TestSeveralRequestsMergeIntoOnePass	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with several requests merge to the strongest scope in one pass
+engine/core/drm	TestFailedDeleteKeepsTheRequest	ported	tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing	
+engine/core/drm	TestMarkerWriteFailureChangesNothing	ported	tests::a_failed_delete_keeps_the_request_and_a_failed_marker_write_changes_nothing	
+engine/core/drm	TestWriteDurableLeavesNoTemp	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	no recorded directory ends with a .tmp left by a marker write
+engine/core/drm	TestBackstopRecoveredByTheNextProcess	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded directories with backstop files are recovered by a fresh manager
+engine/core/drm	TestClearSessionKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep device-id, adi.pb, IC-Info.sids and fsi.pdat
+engine/core/drm	TestSignOutKeepsDeviceIdentity	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory	recorded clears keep the device identity files
+engine/core/drm	TestForgetDeviceGivesANewDevice	covered-by-another-test	tests::session_state_and_sign_out_agree_with_go_on_every_directory;tests::device_info_agrees_with_go_for_every_directory_and_profile	a device-scope pass removes device-id, and the next device string gets a fresh ID
+engine/core/drm	TestCompatBundleWrite	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	Go writes the bundle fixture the Rust test replays
+engine/core/drm	TestCompatIdentityWrite	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation;tests::labels_agree_with_go	Go writes the identity and labels fixtures the Rust tests replay
+engine/core/drm	TestRustBundlesOpen	covered-by-another-test	tests::bundles_written_here_open_here_and_in_go	Go opens the bundles the Rust test wrote
+engine/core/drm	TestIdentityLabelValidation	covered-by-another-test	tests::labels_agree_with_go	every label of the pool, valid and not, gives Go's result and text
+engine/core/drm	TestIdentityActiveDescribesWithoutLeaking	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded Active results never carry the Android ID or a record
+engine/core/drm	TestIdentitySaveListDeleteAndLimits	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saves, lists and deletes, including duplicates, label clashes and the order of the list
+engine/core/drm	TestIdentitySaveWithNoIdentityYetCreatesOne	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saves from a folder with no device-id create one
+engine/core/drm	TestIdentityDamagedSavedFolderIsIgnoredNotHalfLoaded	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded saved folders with bad metadata or files are left out of the list
+engine/core/drm	TestIdentityRestoreReplacesEveryFile	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded restores compare every file of the folder with Go's
+engine/core/drm	TestIdentitySetPreset	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded presets, the environment lock and unknown names
+engine/core/drm	TestIdentityPresetListIsStable	covered-by-another-test	tests::the_identity_store_agrees_with_go_on_every_folder_and_operation	recorded preset names and info
+engine/core/drm	TestBundleRoundTripLeavesTheActiveIdentityAlone	ported	tests::a_bundle_round_trips_and_leaves_the_active_identity_alone	
+engine/core/drm	TestBundleExportOfASavedIdentityAndAnIdentityWithoutRecords	covered-by-another-test	tests::bundles_written_here_open_here_and_in_go;tests::bundles_open_and_fail_exactly_as_they_do_in_go	exports with and without Apple records open in both engines
+engine/core/drm	TestBundleImportRenamesATakenLabel	ported	tests::an_imported_label_that_is_taken_gets_a_number	
+engine/core/drm	TestBundlePassphraseRules	ported	tests::passphrases_are_checked_and_failures_are_throttled	
+engine/core/drm	TestBundleAllFailuresLookTheSame	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	every recorded failure, from a wrong passphrase to a hostile zip, has the one error text
+engine/core/drm	TestBundleThrottlesRepeatedFailures	ported	tests::passphrases_are_checked_and_failures_are_throttled	
+engine/core/drm	TestBundleRejectsHostileZips	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded outer zips with comments, extra fields, flags, links, devices, duplicate or extra entries and flipped headers are accepted and refused as Go does
+engine/core/drm	TestBundleCraftedButValidIsAccepted	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded crafted bundles with valid crypto (deflate, order, setuid, descriptors) are accepted
+engine/core/drm	TestBundleRejectsBadInnerContent	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded inner zips with extra names, traversal, links, a size lie, a zip bomb and wrong hashes are refused
+engine/core/drm	TestManifestStrictness	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded manifests with unknown fields, duplicates, wrong types, bad dates, base64, iterations and file tables
+engine/core/drm	TestBundleExportIsAParsableZipWithAReadableManifest	ported	tests::a_bundle_round_trips_and_leaves_the_active_identity_alone	
+engine/core/drm	TestStrictZipLimitsOnTheirOwn	covered-by-another-test	tests::bundles_open_and_fail_exactly_as_they_do_in_go	recorded zips at and past every size limit
+engine/core/drm	TestAuthCoordinatorAbortedSignInRaisesNoCredentialForm	covered-by-another-test	manager_tests::an_aborted_sign_in_raises_no_credential_form	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthCoordinatorCanceledChallengeDoesNotLeakReply	covered-by-another-test	manager_tests::a_cancelled_challenge_does_not_leak_a_reply	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthCoordinatorRejectsUnsolicitedAndDuplicateReplies	covered-by-another-test	manager_tests::the_coordinator_rejects_unsolicited_and_duplicate_replies	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthCoordinatorUnattendedSignInNeverPromptsForACode	covered-by-another-test	manager_tests::an_unattended_sign_in_never_prompts_for_a_code	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthCoordinatorWithdrawsAChallengeThatEnds	covered-by-another-test	manager_tests::a_challenge_that_ends_is_withdrawn	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthenticateForgetsCredentials	covered-by-another-test	manager_tests::a_finished_sign_in_forgets_the_credentials	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAuthenticateRefusesWhilePausedAndCancelIsNotAFailure	covered-by-another-test	manager_tests::authenticate_refuses_while_paused_and_a_cancel_is_not_a_failure	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestBackstopWrittenDuringCleanupIsNotLost	covered-by-another-test	manager_tests::a_backstop_written_during_cleanup_is_not_lost	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestCancelSignInOnlyActsOnARunningSignIn	covered-by-another-test	manager_tests::cancel_sign_in_only_acts_on_a_running_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChallengeKeepsReplySentRightAfterAnnouncement	covered-by-another-test	manager_tests::a_reply_sent_right_after_the_announcement_is_kept	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityConcurrentCallers	covered-by-another-test	manager_tests::concurrent_identity_changes_run_one_at_a_time	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityKeepsASignInOutWhileItRuns	covered-by-another-test	manager_tests::an_identity_change_keeps_sign_ins_out_while_it_runs	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityRefusesUnlessSignedOut	covered-by-another-test	manager_tests::an_identity_change_refuses_unless_signed_out	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityRefusesWhileASignInRunsOrALogoutIsPending	covered-by-another-test	manager_tests::an_identity_change_refuses_while_a_sign_in_runs_or_a_sign_out_is_pending	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityReportsAFailedStepAndStillReopensTheGate	covered-by-another-test	manager_tests::a_failed_identity_step_is_reported_and_the_gate_still_reopens	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityRestoresASavedIdentityAndKeepsItsAndroidID	covered-by-another-test	manager_tests::an_identity_change_can_restore_a_saved_identity	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChangeIdentityWipesThenAppliesBeforeTheGateReopens	covered-by-another-test	manager_tests::an_identity_change_wipes_then_applies_before_the_gate_reopens	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestCrashBudgetCountsOnlyConsecutiveCrashes	covered-by-another-test	manager_tests::the_crash_budget_counts_only_consecutive_crashes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestDirectorySyncFailureKeepsTheGateClosed	covered-by-another-test	manager_tests::a_directory_sync_failure_keeps_the_gate_closed	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestFailedReplayBlocksSignInUntilItSucceeds	covered-by-another-test	manager_tests::a_failed_replay_blocks_sign_in_until_it_succeeds	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestFailedSignOutWipeLeavesReplaying	covered-by-another-test	manager_tests::a_failed_wipe_leaves_the_sign_out_replaying	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestGateAndMarkerAreAtomicForSignIn	covered-by-another-test	manager_tests::the_gate_and_the_marker_are_one_step_for_a_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestInitialStatusIsStoppedNotUnknown	covered-by-another-test	manager_tests::the_initial_status_is_stopped_not_unknown	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestLogoutDuringVerificationCodeIsImmediateAndComplete	covered-by-another-test	manager_tests::a_sign_out_during_the_verification_code_wait_returns_promptly_and_completely	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestLogoutWipesEvenWhenStopFails	covered-by-another-test	manager_tests::a_sign_out_wipes_even_when_stop_fails	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerBackendStartError	covered-by-another-test	manager_tests::a_backend_start_error_reaches_the_caller	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerDisableHiRes	covered-by-another-test	manager_tests::hi_res_can_be_switched_off_by_the_embedder	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerIntentionalStopNoCrash	covered-by-another-test	manager_tests::an_intentional_stop_is_not_a_crash	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerLogoutResetsState	covered-by-another-test	manager_tests::logout_resets_the_state_and_removes_the_session	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestNoStartDuringSignOut	covered-by-another-test	manager_tests::nothing_starts_during_a_sign_out	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestNoteWebSessionAfterShutdownDoesNothing	covered-by-another-test	manager_tests::a_web_session_after_shutdown_does_nothing	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestOnlyOneSignInAtATime	covered-by-another-test	manager_tests::only_one_sign_in_runs_at_a_time	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSecondSignOutWaitsAndRunsItsOwnScope	covered-by-another-test	manager_tests::a_second_sign_out_waits_and_runs_its_own_scope	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerStateStringIsTotal	covered-by-another-test	manager_tests::every_state_has_a_name_and_zero_is_unknown	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestDRMStateStrings	covered-by-another-test	manager_tests::every_state_has_a_name_and_zero_is_unknown	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerCapabilitiesOnFairPlayReady	covered-by-another-test	manager_tests::capabilities_follow_fairplay_and_logout_clears_them	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerChallengeFieldClearedAfterLogin	covered-by-another-test	manager_tests::a_challenge_stays_only_while_the_state_is_challenging	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestMergeClearsCapabilitiesWhenFairPlayFails	covered-by-another-test	manager_tests::an_unrelated_update_keeps_a_waiting_challenge_and_a_failed_fairplay_clears_capabilities	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestMergeKeepsPendingChallengeAcrossUnrelatedUpdates	covered-by-another-test	manager_tests::an_unrelated_update_keeps_a_waiting_challenge_and_a_failed_fairplay_clears_capabilities	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestFairPlayReadyEventCarriesCapabilities	covered-by-another-test	manager_tests::the_fairplay_ready_event_carries_the_capabilities_and_the_emit_order_never_regresses_them	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestEmitOrderNeverRegressesCapabilities	covered-by-another-test	manager_tests::the_fairplay_ready_event_carries_the_capabilities_and_the_emit_order_never_regresses_them	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestAnsweredChallengeIsWithdrawn	covered-by-another-test	manager_tests::challenges_are_numbered_and_an_answered_one_is_withdrawn	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestChallengesAreNumbered	covered-by-another-test	manager_tests::challenges_are_numbered_and_an_answered_one_is_withdrawn	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerAuthenticateForwardsCredentials	covered-by-another-test	manager_tests::authenticate_stops_a_running_backend_and_forwards_the_credentials	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerAuthenticateStopsRunningBackend	covered-by-another-test	manager_tests::authenticate_stops_a_running_backend_and_forwards_the_credentials	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerCrashTriggersRestart	covered-by-another-test	manager_tests::a_crash_restarts_the_backend_and_too_many_give_up	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerMaxCrashRestarts	covered-by-another-test	manager_tests::a_crash_restarts_the_backend_and_too_many_give_up	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerInitialStateWithSession	covered-by-another-test	manager_tests::the_initial_state_reflects_the_session_on_disk	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestManagerInitialStateWithoutSession	covered-by-another-test	manager_tests::the_initial_state_reflects_the_session_on_disk	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestClassifyOutageIsNotALockedAccount	covered-by-another-test	manager_tests::classification_of_outages_and_the_pause_after_rejections	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestClassifySignInError	covered-by-another-test	manager_tests::classification_of_outages_and_the_pause_after_rejections	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestParseStateFile	covered-by-another-test	tests::state_strings_and_snapshots_agree_with_go	every state string maps to the same snapshot as in Go (recorded fixture)
+engine/core/drm	TestLogoutKeepsTheIDAndForgetDeviceRenewsIt	covered-by-another-test	manager_tests::a_sign_out_keeps_the_device_identity;manager_tests::forgetting_the_device_gives_a_new_one	sign-out keeps the device id and forget-device renews it
+engine/core/drm	TestChangeIdentityRefusesAfterShutdown	covered-by-another-test	manager_tests::a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged	a closed manager refuses an identity change
+engine/core/drm	TestCompletePendingLogoutKeepsALiveSession	covered-by-another-test	manager_tests::clearing_the_session_leaves_no_marker_and_a_pending_logout_is_finished	a pending logout is finished without touching a live session
+engine/core/drm	TestServeCBCSKeySwitchKeepsConnection	ported	cbcs_serve_tests::a_key_switch_over_a_real_pipe_and_the_client_closing	
+engine/core/drm	TestServeCBCSKeyOpenFailureEndsSession	ported	cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error	
+engine/core/drm	TestCBCSKeySwitchKeepsTheConnectionAndUsesEachKey	ported	cbcs_serve_tests::a_key_switch_keeps_the_connection_and_uses_each_key	
+engine/core/drm	TestCBCSEmptyAdamIDEndsTheSession	ported	cbcs_serve_tests::an_empty_adam_id_ends_the_session	
+engine/core/drm	TestCBCSTruncatedInputIsAnErrorNotACleanEnd	ported	cbcs_serve_tests::truncated_input_is_an_error_not_a_clean_end	
+engine/core/drm	TestCBCSOpenKeyFailureEndsTheSession	ported	cbcs_serve_tests::a_key_that_will_not_open_ends_the_session_with_that_error	
+engine/core/drm	TestCBCSOversizedSampleIsRefusedBeforeAllocating	ported	cbcs_serve_tests::an_oversized_sample_is_refused_before_allocating	
+engine/core/drm	TestCBCSNeverPanicsOrHangsOnRandomBytes	ported	cbcs_serve_tests::random_bytes_never_panic_or_hang	
+engine/core/drm	TestQuiesceWaitsForInFlightCalls	ported	adamplay::tests::stop_waits_for_calls_still_inside_the_library	
+engine/core/drm	TestQuiesceGivesUpOnAStuckCall	ported	adamplay::tests::stop_gives_up_on_a_stuck_call	
+engine/core/drm	TestEnterRejectsContextsFromAPreviousRun	ported	adamplay::tests::a_context_from_a_previous_run_is_refused	
+engine/core/drm	TestSessionManagerHasSession	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSessionManagerRecordSuccess	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSessionManagerClearResetsLastSuccess	covered-by-another-test	manager_tests::the_session_manager_validity_follows_has_session_and_recorded_successes	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSetupErrors	covered-by-another-test	manager_tests::setup_errors_are_recognised_by_their_message	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestShutdownIsAbsorbing	covered-by-another-test	manager_tests::shutdown_is_absorbing	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSignInPauseAfterRepeatedRejections	covered-by-another-test	manager_tests::classification_of_outages_and_the_pause_after_rejections	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestSignOutStillBehavesAsBefore	covered-by-another-test	manager_tests::a_closed_manager_refuses_a_change_and_plain_sign_outs_pass_through_unchanged	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStaleMarkerIsConsumedBeforeSignIn	covered-by-another-test	manager_tests::a_stale_marker_is_consumed_before_a_sign_in_and_the_new_session_survives	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStateStringsOnlyReportSignedInOnceFairPlayIsUp	covered-by-another-test	manager_tests::state_strings_only_report_signed_in_once_fairplay_is_up	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStateVocabulariesDoNotOverlap	covered-by-another-test	manager_tests::the_state_vocabularies_do_not_overlap	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestStuckSignInTakesTheRestartPath	covered-by-another-test	manager_tests::a_stuck_sign_in_takes_the_restart_path	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestVerificationDigits	covered-by-another-test	manager_tests::verification_codes_keep_only_their_digits	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebSessionDoesNotAnswerForAQueuedSignIn	covered-by-another-test	manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebSessionDoesNotAnswerForARunningSignIn	covered-by-another-test	manager_tests::the_web_token_does_not_answer_for_a_running_or_queued_sign_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWebTokenStartsTheBackendOnlyWhenSignedIn	covered-by-another-test	manager_tests::a_web_token_starts_the_backend_only_when_signed_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWrongPasswordDialogNeverReportsSignedIn	covered-by-another-test	manager_tests::a_wrong_password_dialog_never_reports_signed_in	behaviour ported from the Go test into the named Rust test
+engine/core/drm	TestWrongVerificationCodeIsNotAWrongPassword	covered-by-another-test	manager_tests::a_wrong_verification_code_is_not_a_wrong_password	behaviour ported from the Go test into the named Rust test
+engine/core/fairplay	TestEffectiveKeyURI	ported	cbcs_tests::effective_key_uri_is_the_last_declared_key	
+engine/core/fairplay	TestSendKeyHandshakeBytes	ported	cbcs_tests::a_handshake_is_the_wrappers_header_and_never_a_switch	
+engine/core/fairplay	TestSendFragKeyStartsWithFragmentZeroKey	ported	cbcs_tests::fragment_zero_sends_its_key_and_the_next_switches_away_from_the_sentinel	
+engine/core/fairplay	TestUpstreamKeyURIs	ported	cbcs_tests::upstream_key_uris_ignore_tags_after_the_first_content_key	
+engine/core/fairplay	TestCBCSSourceFromPastEnd	ported	cbcs_tests::a_seek_past_the_end_lands_on_the_last_segment	
+engine/core/fairplay	TestSendFragKeyArmsEachConnectionAfresh	ported	cbcs_tests::each_connection_is_armed_afresh	
+engine/core/fairplay	TestPatchAlacFragmentWithoutMoofIsANoOp	ported	cbcs_tests::patching_a_fragment_without_a_moof_changes_nothing	
+engine/core/fairplay	TestWarmCBCSKeyOpensOnlyTrackKeys	ported	cbcs_tests::warming_opens_only_track_keys	
+engine/core/fairplay	TestStallDetector_ProgressResetsTimer	ported	cbcs_tests::progress_restarts_the_stall_window	
+engine/core/fairplay	TestStallDetector_TimerFires	ported	cbcs_tests::a_silent_body_times_out	
+engine/core/fairplay	TestStallDetector_TimerNotStoppedOnEOF	ported	cbcs_tests::the_end_of_the_body_is_not_a_timeout	
+engine/core/fairplay	TestStallDetector_SmallReadsDoNotReset	ported	cbcs_tests::small_reads_do_not_restart_the_window	
+engine/core/fairplay	TestCBCSSource_RetryOnHTTPFailure	ported	cbcs_tests::a_failing_download_is_attempted_exactly_three_times	
+engine/core/fairplay	TestCBCSSource_CancelDuringRetryBackoff	ported	cbcs_tests::cancelling_during_the_backoff_returns_promptly	
+engine/core/fairplay	TestCBCSSource_CancelBeforeFirstAttempt	ported	cbcs_tests::a_context_cancelled_before_the_first_attempt_ends_at_once	
+engine/core/fairplay	TestCBCSSource_HTTP404IsError	ported	cbcs_tests::a_404_is_an_error_that_says_so	
+engine/core/fairplay	TestRefreshIfNeeded_IdleReconnectsSocketDialers	ported	cbcs_tests::an_idle_socket_connection_is_reconnected	
+engine/core/fairplay	TestRefreshIfNeeded_IdleKeepsInProcessPipe	ported	cbcs_tests::an_idle_in_process_pipe_is_kept	
+engine/core/fairplay	TestCBCSPipelineDecryptsPrefetchAndContentKeys	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	full stream through the prefetch and content keys: output bytes and keys opened equal Go's
+engine/core/fairplay	TestCBCSSeekStartsMidTrackWithTheContentKey	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	seek cases: output bytes, actual start and keys opened equal Go's
+engine/core/fairplay	TestCBCSIgnoresTagsAfterFirstContentKey	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	the late-content-key case: later tags never reach the service
+engine/core/fairplay	TestCBCSUnknownKeyFailsInsteadOfEmittingCiphertext	covered-by-another-test	cbcs_tests::streams_decrypt_and_seek_byte_for_byte_like_go	the unknown-key case fails with the same output prefix
+engine/core/fairplay	TestPatchAlacFragmentSumsEveryTrun	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	400 recorded fragments incl. 11-run moofs: next decode time and bytes equal Go's
+engine/core/fairplay	TestPatchAlacFragmentShiftsDataOffsetsWhenTfdtGrows	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	tfdt v0 to v1 growth: patched bytes equal Go's
+engine/core/fairplay	TestPatchAlacFragmentNormalisesTrackAndSequence	covered-by-another-test	cbcs_tests::fragments_patch_the_way_go_patches_them	tfhd track and sample description index and mfhd sequence: bytes equal Go's
+engine/core/fairplay	TestPatchMoovDuration	covered-by-another-test	cbcs_tests::the_moov_duration_is_patched_the_way_go_patches_it	60 recorded init segments: patched bytes equal Go's
+engine/utils/aacstream/cdm	TestInitConstantsPrefersConfiguredIdentity	ported	wv::identity_tests::the_configured_identity_is_preferred_to_the_built_in_one	
+engine/utils/aacstream/cdm	TestGenerateIdentityProducesValidStructures	ported	wv::identity_tests::a_generated_identity_is_a_valid_key_and_a_well_formed_client_id	
+engine/utils/aacstream/cdm	TestGenerateIdentityTwoCallsProduceDifferentKeys	ported	wv::identity_tests::two_generated_identities_differ	
+engine/utils/aacstream/cdm	TestInitConstantsGeneratesAndPersistsOnFirstRun	ported	wv::identity_tests::the_first_run_generates_and_persists_when_asked_and_the_second_loads_it	
+engine/utils/aacstream/cdm	TestWriteFileAtomic	ported	wv::identity_tests::files_are_replaced_atomically_with_the_right_mode_and_no_temp_left	
+engine/utils/aacstream/cdm	TestInitConstantsMigratesLegacyIdentityAndDoesNotGenerate	ported	wv::identity_tests::a_legacy_identity_is_migrated_and_nothing_is_generated_unasked	
+engine/utils/aacstream/cdm	TestInitConstantsConcurrentCallersAgree	ported	wv::identity_tests::concurrent_callers_agree_on_the_stored_identity	
+engine/utils/aacstream/cdm	TestCorruptIdentityFallsThroughToTheNextSource	ported	wv::identity_tests::a_corrupt_identity_falls_through_to_the_next_source	
+engine/utils/aacstream/cdm	TestValidKey	ported	wv::identity_tests::valid_key_accepts_only_parseable_rsa_keys	
+engine/utils/aacstream/cdm	TestPersistIdentityReportsEachFailingStep	ported	wv::identity_tests::persisting_reports_each_failing_step	
+engine/utils/aacstream/cdm	TestWriteFileAtomicLeavesNoTempFileWhenTheRenameFails	ported	wv::identity_tests::a_failed_rename_leaves_no_temp_file	
+engine/utils/aacstream/cdm	TestInitConstantsLoadsPersistedIdentityOnSecondRun	covered-by-another-test	wv::identity_tests::the_first_run_generates_and_persists_when_asked_and_the_second_loads_it	a second call loads what the first one wrote
+engine/utils/aacstream/cdm	TestNewCDMRejectsBadInput	ported	wv::cdm_tests::new_cdm_rejects_bad_input	
+engine/utils/aacstream/cdm	TestNewDefaultCDMUsesTheSelectedIdentity	ported	wv::cdm_tests::the_default_cdm_uses_the_selected_identity	
+engine/utils/aacstream/cdm	TestSessionIDShapeAndUniqueness	ported	wv::cdm_tests::session_ids_have_the_expected_shape_and_differ	
+engine/utils/aacstream/cdm	TestGetLicenseRequestIsSignedAndComplete	ported	wv::cdm_tests::the_request_is_signed_and_complete	
+engine/utils/aacstream/cdm	TestGetLicenseRequestRejectsACorruptClientID	ported	wv::cdm_tests::a_corrupt_client_id_is_an_error	
+engine/utils/aacstream/cdm	TestPrivacyModeEncryptsTheClientID	ported	wv::cdm_tests::privacy_mode_encrypts_the_client_id	
+engine/utils/aacstream/cdm	TestGetLicenseKeysDecryptsContentKeys	ported	wv::cdm_tests::content_keys_decrypt_and_short_keys_lose_their_padding	
+engine/utils/aacstream/cdm	TestGetLicenseKeysRejectsHostileResponses	ported	wv::cdm_tests::hostile_responses_are_errors_not_panics	
+engine/utils/aacstream/cdm	TestGetLicenseKeysRejectsAnUnusableSessionKey	ported	wv::cdm_tests::an_unusable_session_key_is_an_error	
+engine/utils/aacstream/cdm	TestCompatCDMWrite	covered-by-another-test	wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open	Go writes the CDM fixture the Rust test replays
+engine/utils/aacstream/cdm	TestRustCDMOpens	covered-by-another-test	wv::cdm_tests::rust_requests_and_licences_open_in_go	Go verifies and opens what the Rust test wrote
+engine/utils/aacstream/cdm	TestDumpWidevineDescriptor	covered-by-another-test	wv::cdm_tests::requests_go_built_verify_and_licences_go_built_open	Go writes the descriptor the Rust build generates its messages from; decoding Go's requests and licences exercises it
+engine/utils/aacstream/wvkey	TestGetKeyRejectsBadInit	ported	wvkey_tests::a_bad_init_is_an_error	
+engine/utils/aacstream/wvkey	TestGetKeyUsesTheHooksAndReturnsTheContentKey	ported	wvkey_tests::the_hooks_are_used_and_the_content_key_comes_back	
+engine/utils/aacstream/wvkey	TestGetKeyPostsTheRequestWithoutHooks	ported	wvkey_tests::without_hooks_the_request_is_posted_and_the_zero_iv_is_used	
+engine/utils/aacstream/wvkey	TestGetKeyPropagatesServerAndHookFailures	ported	wvkey_tests::server_and_hook_failures_propagate	
+engine/utils/aacstream	TestKeyLRUEvictsLeastRecentlyUsed	covered-by-another-test	aacstream::tests::the_key_lru_evicts_the_least_recently_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyLRUStoreReplacesAndDeleteRemoves	covered-by-another-test	aacstream::tests::the_key_lru_replaces_and_deletes	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyLRUStaysBoundedUnderConcurrentUse	covered-by-another-test	aacstream::tests::the_key_lru_stays_bounded_under_concurrent_use	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestCacheKeyFor_Distinct	covered-by-another-test	aacstream::tests::cache_keys_are_deterministic_and_distinct	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestCacheKeyFor_Deterministic	covered-by-another-test	aacstream::tests::cache_keys_are_deterministic_and_distinct	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_RemovesFromCache	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_NoOpWhenAbsent	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestInvalidateKey_Idempotent	covered-by-another-test	aacstream::tests::invalidating_a_key_removes_it_and_is_idempotent	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyCache_StoreAndLoad	covered-by-another-test	aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAutoInvalidateOnDecryptFailure	covered-by-another-test	aacstream::tests::a_stored_key_comes_back_and_a_decrypt_failure_evicts_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestKeyCache_ConcurrentSafe	covered-by-another-test	aacstream::tests::the_key_cache_is_safe_under_concurrency	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHoldBackgroundParksBackgroundButNotPriority	covered-by-another-test	aacstream::tests::a_hold_parks_background_downloads_but_not_priority_ones	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHoldBackgroundIsBoundedAndNests	covered-by-another-test	aacstream::tests::holds_are_bounded_and_nest	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestWaitBackgroundHonoursCancellation	covered-by-another-test	aacstream::tests::waiting_honours_cancellation	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheRoundTripAndCounters	covered-by-another-test	aacstream::tests::the_segment_cache_round_trips_and_counts	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheDisabledAtZero	covered-by-another-test	aacstream::tests::a_zero_size_cache_stores_and_indexes_nothing	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheDetectsCorruption	covered-by-another-test	aacstream::tests::corruption_is_a_miss_and_the_file_is_deleted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheEvictsLeastRecentlyUsed	covered-by-another-test	aacstream::tests::the_least_recently_used_entry_is_evicted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSegmentCacheWarmFromDisk	covered-by-another-test	aacstream::tests::a_restart_reindexes_the_files_and_removes_old_temp_files	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGlobalCachesAndClear	covered-by-another-test	aacstream::tests::the_global_caches_work_and_clearing_one_leaves_the_other	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestSetMaxBytesClampsNegative	covered-by-another-test	aacstream::tests::a_negative_mv_cache_size_disables_it	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestImportHasNoFilesystemSideEffects	covered-by-another-test	aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestHelperDoesNothing	covered-by-another-test	aacstream::tests::nothing_touches_the_filesystem_until_a_cache_is_used	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestStableCacheKey	covered-by-another-test	aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestStableCacheKeyKeepsByteRange	covered-by-another-test	aacstream::tests::the_stable_cache_key_drops_rotating_queries_and_keeps_ranges	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGetPSSHPreservesPaddedAndUnpaddedKID	covered-by-another-test	aacstream::tests::the_pssh_keeps_padded_and_unpadded_key_ids	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestGetPSSHRejectsInvalidKIDLength	covered-by-another-test	aacstream::tests::a_key_id_of_the_wrong_length_is_refused_and_the_placeholder_becomes_zeros	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestMarksARefusedLicence	covered-by-another-test	aacstream::tests::a_refused_licence_is_marked_and_keeps_its_message	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestRejectsErrorCode	covered-by-another-test	aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAfterRequestAcceptsValidResponse	covered-by-another-test	aacstream::tests::an_error_code_is_refused_and_a_valid_answer_is_accepted	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestBeforeRequestSendsTrackParams	covered-by-another-test	aacstream::tests::the_licence_request_carries_the_track_parameters	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestBeforeRequestWithoutParamsErrors	covered-by-another-test	aacstream::tests::a_request_without_parameters_is_an_error	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyFetchesCachesAndRefreshes	covered-by-another-test	aacstream::tests::a_key_is_fetched_cached_refreshed_and_refetched_after_invalidation	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyDoesNotCacheFailures	covered-by-another-test	aacstream::tests::failures_are_not_cached	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyCollapsesConcurrentRequests	covered-by-another-test	aacstream::tests::simultaneous_opens_of_one_track_ask_apple_once	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestAcquireKeyWaiterStopsWhenItsContextEnds	covered-by-another-test	aacstream::tests::a_waiter_stops_when_its_own_context_ends	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestWarmLicensePoolDoesNotFailWithoutANetwork	covered-by-another-test	aacstream::tests::warming_the_pool_never_fails	behaviour ported from the Go test into the named Rust test
+engine/utils/aacstream	TestRetryHelpers	covered-by-another-test	aacstream::tests::the_retry_helpers_stop_when_they_should	behaviour ported from the Go test into the named Rust test
+engine/cmd	TestParseRangeStart	ported	handlers::playback::tests::range_starts_parse_like_go	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestFirstByteWriterSetHeaderOnlyBeforeTheFirstByte	covered-by-another-test	stream::tests::bytes_flow_with_the_headers_of_the_first_one	headers are decided with the first byte, never after	
+engine/cmd	TestCreatePlaybackValidation	ported	handlers::session_tests::create_playback_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCreatePlaybackOpensASessionAndAnnouncesIt	ported	handlers::session_tests::create_playback_opens_a_session_and_announces_it	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCreatePlaybackFailureStatusesAndCircuitBreaker	ported	handlers::session_tests::create_playback_failure_statuses_and_the_circuit_breaker	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackReleasesAndAnnounces	ported	handlers::session_tests::delete_playback_releases_and_announces	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackRemovesAnEphemeralMVFile	ported	handlers::session_tests::delete_playback_removes_an_ephemeral_mv_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrecacheStatuses	ported	handlers::session_tests::precache_statuses	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrecacheStartsABackgroundDownload	ported	handlers::session_tests::precache_starts_a_background_download	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioServesACommittedCacheFileWithRanges	ported	handlers::session_tests::audio_serves_a_committed_cache_file_with_ranges	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioCacheMissStreamsWhileCachingThenReplaysFromCache	ported	handlers::session_tests::audio_cache_miss_streams_while_caching_then_replays_from_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioCacheMissFailureBeforeAnyByteIsABadGatewayAndCachesNothing	ported	handlers::session_tests::audio_cache_miss_failure_before_any_byte_is_a_bad_gateway_and_caches_nothing	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAudioWhileAnotherSessionIsCachingTheSameTrackStreamsUncached	ported	handlers::session_tests::audio_while_another_session_is_caching_the_same_track_streams_uncached	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestALACRangeRequestsDuringADownloadInProgress	ported	handlers::session_tests::alac_range_requests_during_a_download_in_progress	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenFailureClassification	ported	handlers::playback::tests::open_failure_classification	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestContentFailuresDoNotAccumulate	ported	handlers::playback::tests::content_failures_do_not_accumulate	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVAudioStreamDefersHeadersUntilFirstByte	ported	handlers::session_tests::an_mv_audio_stream_defers_its_headers_until_the_first_byte	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCountingWriterCountsBytesActuallyWritten	ported	handlers::playback::tests::the_counting_writer_counts_the_bytes_actually_written	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackTouchKeepsSessionAlive	ported	handlers::session_tests::a_touch_keeps_a_session_alive_and_an_unknown_one_is_404	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDeletePlaybackOnlyStopsTheOwningVLCSession	ported	handlers::session_tests::delete_playback_only_stops_the_owning_vlc_session	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheConfigValidation	ported	handlers::data_tests::cache_config_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheConfigAppliesToSchedulerAndDiskCache	ported	handlers::data_tests::cache_config_applies_to_the_scheduler_and_the_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCacheStatsWithoutAndWithDiskCache	ported	handlers::data_tests::cache_stats_without_and_with_a_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCachePlaybackDeleteClearsOnlyWhatWasAsked	ported	handlers::data_tests::cache_playback_delete_clears_only_what_was_asked	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCachePlaybackDeleteWithoutDiskCache	ported	handlers::data_tests::cache_playback_delete_without_a_disk_cache	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVCacheEndpoints	ported	handlers::data_tests::mv_cache_endpoints	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestUnknownJobIsNotFoundForStatusAndCancel	ported	handlers::data_tests::an_unknown_job_is_not_found_for_status_and_cancel	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackContextSubmitsAJob	ported	handlers::data_tests::playback_context_submits_a_job	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackContextRejectsBadBodies	ported	handlers::data_tests::playback_context_rejects_bad_bodies	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryEndpointsWithoutAStore	ported	handlers::data_tests::library_endpoints_without_a_store	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibrarySyncIsGone	ported	handlers::data_tests::library_sync_is_gone	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryTokenStoresBothTokens	ported	handlers::data_tests::library_token_stores_both_tokens	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryIngestThenQuery	ported	handlers::data_tests::library_ingest_then_query	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryIngestRejectsBadBody	ported	handlers::data_tests::library_ingest_rejects_a_bad_body	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLibraryPlaylistTracksInvalidAndUncachedIDs	ported	handlers::data_tests::library_playlist_tracks_invalid_and_uncached_ids	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMEndpointsWithoutABackend	ported	handlers::data_tests::drm_endpoints_without_a_backend	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMRequestValidation	ported	handlers::data_tests::drm_request_validation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMStatusReportsSessionAgeOnceFairPlayWasReady	ported	handlers::data_tests::drm_status_reports_the_session_age_once_fairplay_was_ready	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogRoutesRejectMalformedIDsAndStorefronts	ported	handlers::data_tests::catalog_routes_reject_malformed_ids_and_storefronts	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLyricsRejectsAnythingThatCouldEscapeThePathSegment	ported	handlers::data_tests::lyrics_reject_anything_that_could_escape_the_path_segment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMetricsAveragesAndP95	ported	handlers::data_tests::metrics_averages_and_p95	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRuntimeStatsIncludesSchedulerOnlyWhenPresent	ported	handlers::data_tests::runtime_stats_include_the_scheduler_only_when_present	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStatusEndpoint	ported	handlers::data_tests::the_status_endpoint	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogParamsValidation	covered-by-another-test	handlers::data_tests::catalog_routes_reject_malformed_ids_and_storefronts	catalogParams refuses a malformed id or storefront before any upstream call	
+engine/cmd	TestLyricsParamsValidation	covered-by-another-test	handlers::data_tests::lyrics_reject_anything_that_could_escape_the_path_segment	the lyrics id, storefront and type are validated as plain path segments	
+engine/cmd	TestEveryVLCEndpointAnswers503WithoutAPlayer	ported	handlers::vlc::tests::without_libvlc_every_route_is_unavailable	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCSessionGateOwnership	covered-by-another-test	gates::tests::the_vlc_gate	the gate owns exactly the session it was given, never the empty id, and nothing once cleared	
+engine/cmd	TestOpenVLCSourceWithoutADiskCacheFallsBackToHTTP	ported	handlers::misc_tests::open_vlc_source_without_a_disk_cache_falls_back_to_http	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceReadsACommittedFile	ported	handlers::misc_tests::open_vlc_source_reads_a_committed_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceStartsADownloadAndStreamsItWhileItGrows	ported	handlers::misc_tests::open_vlc_source_starts_a_download_and_streams_it_while_it_grows	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceJoinsADownloadAlreadyInProgress	ported	handlers::misc_tests::open_vlc_source_joins_a_download_already_in_progress	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey	ported	handlers::misc_tests::open_vlc_source_falls_back_when_a_plain_precache_holds_the_key	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateNeedsCredentials	ported	handlers::misc_tests::export_create_needs_credentials	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateRejectsBadRequests	ported	handlers::misc_tests::export_create_rejects_bad_requests	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportCreateAfterTheQueueClosedIsRejectedAndDowngradesUndecryptableQuality	ported	handlers::misc_tests::export_create_after_the_queue_closed_is_rejected	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportJobLookupsForUnknownIDs	ported	handlers::misc_tests::export_job_lookups_for_unknown_ids	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportRetryNeedsCredentialsThenReportsUnknownJobs	ported	handlers::misc_tests::export_retry_needs_credentials_then_reports_unknown_jobs	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestAcceptLanguageIsReducedToTheFirstTag	ported	handlers::misc_tests::accept_language_is_reduced_to_the_first_tag	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMediaUserTokenAndStorefrontComeFromTheSessionFiles	ported	handlers::misc_tests::the_media_user_token_and_storefront_come_from_the_session_files	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestTokensSurviveConcurrentUse	ported	handlers::misc_tests::tokens_survive_concurrent_use	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestExportRootsDefaultToHomeAndHonourTheEnvironment	ported	handlers::misc_tests::export_roots_default_to_home_and_honour_the_environment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPrivateTempDirIsPrivate	ported	handlers::misc_tests::the_private_temp_dir_is_private	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventBusIDsAreStrictlyOrdered	covered-by-another-test	events::tests::ids_increase,events::tests::unsubscribing_closes_the_channel	ids are strictly ordered and an unsubscribed channel closes	
+engine/cmd	TestCORSHeadersForPrivateNetworkPreflight	covered-by-another-test	guard::tests::private_network_access_is_echoed,guard::tests::the_cors_guard	a private-network preflight answers 204 with Allow-Private-Network and Last-Event-ID in the allowed headers	
+engine/cmd	TestLoopbackHostAndOriginParsing	covered-by-another-test	guard::tests::the_host_rule_is_exact,guard::tests::local_origins_are_an_opt_in	only loopback hosts pass and only the engine's own port is an allowed loopback origin	
+engine/cmd	TestLoadConfig	ported	handlers::misc_tests::load_config_reports_missing_and_malformed_files_and_defaults_the_storefront	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLogColorTagsOnlyOnATerminal	ported	logcolor::tests::colour_tags_only_on_a_terminal	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestMVPrefsRoundTripThroughTheirFile	ported	handlers::mvprefs::tests::prefs_round_trip_through_their_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStreamingMediaNeverHangsOnAClosedContext	ported	handlers::misc_tests::streaming_media_never_hangs_on_a_closed_context	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPickedExportRoots	ported	handlers::misc_tests::the_picked_export_roots_are_read_from_the_file_electron_writes	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestHandleExportPriority_BadRequestAndNotFound	ported	handlers::misc_tests::export_priority_bad_request_and_not_found	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDowngradeExportCapabilities	ported	handlers::export::tests::downgrade_export_capabilities_table	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDiskAudioCache_TailOnlyWhileStreaming	ported	adapters::tests::a_tail_exists_only_while_a_playback_download_is_running	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDiskAudioCache_TailErrorsOnDiscard	ported	adapters::tests::a_tail_errors_when_the_producer_discards	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMCapabilitiesAreNoneWithoutALayer	ported	engine::tests::drm_capabilities_are_none_without_a_layer	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDRMAvailabilityIsReportedForABuildWithoutDRM	covered-by-another-test	handlers::system::tests::a_build_without_drm_says_so,handlers::data_tests::drm_status_reports_the_session_age_once_fairplay_was_ready	capabilities and the DRM status both say available=false for a build with no DRM layer	
+engine/cmd	TestIdentityStateRouteHidesSecretsAndIssuesAToken	ported	handlers::identity_tests::the_state_route_hides_secrets_and_issues_a_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityChangesNeedTheToken	ported	handlers::identity_tests::changes_need_the_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyPresetWipesTheOldIdentity	ported	handlers::identity_tests::applying_a_preset_wipes_the_old_identity	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyIsRefusedWhileSignedIn	ported	handlers::identity_tests::applying_is_refused_while_signed_in	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityApplyValidatesTheTarget	ported	handlers::identity_tests::applying_validates_the_target	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentitySaveApplyAndRestoreFlow	ported	handlers::identity_tests::save_apply_and_restore_flow	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentitySaveRejectsBadLabels	ported	handlers::identity_tests::saving_rejects_bad_labels	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityExportImportOverHTTP	ported	handlers::identity_tests::export_and_import_over_http	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityRoutesAnswer503WithoutDRM	ported	handlers::identity_tests::identity_routes_answer_503_without_drm	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityTokenRotatesButTheLastOneStillWorks	ported	handlers::identity_tests::the_token_rotates_but_the_last_one_still_works	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestIdentityFailuresNeverEchoInternalDetail	ported	handlers::identity_tests::failures_never_echo_internal_detail	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPreflightAllowsTheIdentityTokenHeader	ported	handlers::identity_tests::the_preflight_allows_the_identity_token_header	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsStartWithASnapshotThenDeliverLiveEvents	ported	handlers::system::tests::the_stream_opens_with_a_snapshot_then_live_events	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsReplayWhatTheClientMissed	covered-by-another-test	handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs	a client that reconnects with Last-Event-ID gets the events it missed, in order	
+engine/cmd	TestEventsAskTheClientToResyncWhenItsHistoryIsUnknown	covered-by-another-test	handlers::system::tests::a_reconnect_replays_and_a_stale_id_resyncs	an id this bus never issued gets replay.truncated with history_evicted	
+engine/cmd	TestEventsIgnoreAMalformedLastEventID	ported	handlers::system::tests::a_malformed_last_event_id_behaves_like_a_first_connect	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEventsUnsubscribeWhenTheClientLeaves	covered-by-another-test	handlers::system::tests::the_stream_ends_with_the_client_or_the_server	the stream ends and unsubscribes when the client leaves	
+engine/cmd	TestEventsEndWhenTheServerShutsDown	covered-by-another-test	handlers::system::tests::the_stream_ends_with_the_client_or_the_server	the stream ends when the server shuts down	
+engine/cmd	TestEventsTellASlowClientToReconnect	ported	handlers::system::tests::a_slow_consumer_is_told_to_reconnect	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartServesTheAPIOverPinnedLoopbackTLSAndStopReleasesThePort	ported	assemble::tests::start_serves_over_pinned_loopback_tls_and_stop_releases_the_port	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartFailsCleanlyWhenThePortIsTaken	ported	assemble::tests::start_fails_cleanly_when_the_port_is_taken	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartReleasesThePortWhenThePinnedCertCannotBePublished	ported	assemble::tests::start_releases_the_port_when_the_pinned_cert_cannot_be_published	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestEpoch_StartsAtGenerationOne	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	a new epoch starts at generation 1 with reason engine-start	
+engine/cmd	TestEpoch_AdvanceIncrementsGeneration	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	each advance increments the generation and records its reason	
+engine/cmd	TestEpoch_CurrentReturnsLatest	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	current reflects the latest advance	
+engine/cmd	TestEpoch_SinceIsRecentTimestamp	covered-by-another-test	lifecycle::tests::the_epoch_starts_at_generation_one_and_advances_with_its_reason	since is the time the epoch began	
+engine/cmd	TestLifecycle_DRMReadySinceZeroBeforeReady	ported	lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLifecycle_OnFairPlayReadySetsTimestamp	covered-by-another-test	lifecycle::tests::the_ready_time_is_unset_before_ready_and_set_to_now_after	ready sets the timestamp to now	
+engine/cmd	TestLifecycle_OnFairPlayReadySchedulesCallback	ported	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLifecycle_OnFairPlayReadyCancelsOldTimer	covered-by-another-test	lifecycle::tests::the_refresh_callback_fires_once_when_it_is_due,lifecycle::tests::a_lost_session_cancels_its_timer	a second ready snapshot does not double-fire the refresh and a lost session cancels its timer	
+engine/cmd	TestLifecycle_OnDRMStateChangedIdempotent	covered-by-another-test	lifecycle::tests::the_epoch_advances_only_when_the_session_changes	the epoch advances only when the DRM session string changes	
+engine/cmd	TestRecommendationsProxiesAndSendsTokens	ported	handlers::catalog::tests::recommendations_proxy_the_feed_and_send_both_tokens	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsRoutesToKindPaths	ported	handlers::catalog::tests::recommendation_kinds_route_to_their_own_paths	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsValidationAndAuth	ported	handlers::catalog::tests::recommendations_validate_their_query_and_need_a_user_token	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRecommendationsMapsUpstreamErrors	ported	handlers::catalog::tests::upstream_errors_map_to_their_own_status_or_a_bad_gateway	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestInvalidateALACCacheRemovesOnlyALACFilesOnce	ported	gates::tests::invalidating_the_alac_cache_removes_only_alac_files_once	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestInvalidateALACCacheToleratesMissingDir	ported	gates::tests::invalidating_the_alac_cache_tolerates_a_missing_folder	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCEndpointsWithoutLibVLC	covered-by-another-test	handlers::vlc::tests::without_libvlc_every_route_is_unavailable	every VLC endpoint answers 503 without a player instead of failing on a missing one	
+engine/cmd	TestHandshakeNoiseFilterDropsOnlyEOFHandshakes	inapplicable		Go's http.Server ErrorLog filter for aborted TLS handshakes; the Rust server (hyper and rustls) logs no handshake noise	go-runtime
+engine/cmd	TestMaxBytesReader_OversizedBodyRejects	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a body over the limit is refused with a 400	
+engine/cmd	TestMaxBytesReader_ExactSizeBodyAccepted	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a body of exactly the limit is read	
+engine/cmd	TestMaxBytesReader_SmallBodyAccepted	covered-by-another-test	handlers::cache::tests::the_body_limit_is_exact	a small body is read	
+engine/cmd	TestFmtArtworkURL_SubstitutesSize	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	the artwork template takes the size for {w} and {h}	
+engine/cmd	TestFmtArtworkURL_ZeroWidth	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	a zero size is substituted as 0	
+engine/cmd	TestArtworkSizeClamp_BelowMin	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes below 50 become 50	
+engine/cmd	TestArtworkSizeClamp_AboveMax	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes above 3000 become 3000	
+engine/cmd	TestArtworkSizeClamp_InRange	covered-by-another-test	handlers::metadata::tests::artwork_urls_take_their_size_and_the_size_is_clamped	sizes in range are unchanged	
+engine/cmd	TestStreamsFromTraits_AAConlyBaseline	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	no traits gives the AAC baseline only	
+engine/cmd	TestStreamsFromTraits_Lossless	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	lossless adds ALAC beside AAC	
+engine/cmd	TestStreamsFromTraits_Atmos	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	atmos adds E-AC-3	
+engine/cmd	TestStreamsFromTraits_HiRes	covered-by-another-test	handlers::metadata::tests::the_streams_of_a_song_follow_its_traits	hi-res ALAC has a sample rate and a bit depth	
+engine/cmd	TestHandleMetrics_ResponseShape	ported	handlers::data_tests::the_metrics_response_has_its_documented_shape	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestImprovement02_TranscodePathAdvertisesNoRanges	ported	stream::tests::the_transcode_path_advertises_no_ranges	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestImprovement04_FlushesOnEveryWrite	covered-by-another-test	stream::tests::every_write_is_its_own_chunk	every write reaches the client as a chunk of its own	
+engine/cmd	TestImprovement04_CoalescingIsSafeAtFragmentBoundaries	ported	stream::tests::coalescing_is_safe_only_at_fragment_boundaries	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestScannerFlagsSecretInterpolation	ported	nosecretlog::tests::the_scanner_flags_secret_interpolation	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestNoSecretInterpolatedIntoLogs	ported	nosecretlog::tests::no_secret_is_interpolated_into_the_logs	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRouteTableRecordsEveryRoute	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly,handlers::route_tests::every_registered_pattern_is_reached_by_a_sample_request	exactly the 69 API routes and /fonts/ are registered and each sample request reaches its own pattern	
+engine/cmd	TestWiredRoutesAreTheRecordedAPIRoutes	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly	the registered routes are the recorded API routes, no more and no fewer	
+engine/cmd	TestNoRouteRegisteredOutsideTheWrapper	ported	handlers::route_tests::no_route_is_registered_outside_the_handlers	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRouteInventoryIsCurrent	covered-by-another-test	handlers::inventory_tests::the_routes_are_the_go_inventory_exactly	the checked-in route inventory equals what the server registers	
+engine/cmd	TestEveryDocumentedRouteIsRegisteredWithItsMethod	ported	handlers::route_tests::every_documented_route_is_registered_with_its_method	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestRoutesRejectTheWrongMethod	ported	handlers::route_tests::routes_reject_the_wrong_method	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPprofIsRegisteredOnlyInDebugMode	inapplicable		Go's net/http/pprof debug routes are not ported; Rust may add its own diagnostics later	race-or-pprof
+engine/cmd	TestUnknownRoutesAreNotFoundBehindTheGuard	ported	handlers::route_tests::unknown_routes_are_not_found_behind_the_guard	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestGuardWrapsEveryRoute	ported	handlers::route_tests::the_guard_wraps_every_route	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestParseSeekSeconds	ported	handlers::vseg::tests::seek_times_must_be_finite_and_not_negative	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestCatalogIDRe	ported	handlers::library::tests::catalog_id_pattern_matches_go	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestWaitForGrowth	ported	handlers::vseg::tests::waiting_for_growth_ends_with_the_client_and_wakes_on_new_bytes	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPinnedCancelKeepsFileReadableAfterCommit	ported	handlers::vseg::tests::a_pinned_cancel_keeps_the_file_readable_after_commit	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVLCGate	covered-by-another-test	gates::tests::the_vlc_gate	only the current session may drive the player	
+engine/cmd	TestVLCGateConcurrent	covered-by-another-test	gates::tests::the_vlc_gate_is_safe_to_share	the gate is safe to share between threads	
+engine/cmd	TestAudioForUnknownAndVideoOnlySessions	ported	handlers::session_tests::audio_for_unknown_and_video_only_sessions	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitServesTheInitSegment	ported	handlers::vseg::tests::the_init_segment_is_served	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitWhenTheProducerFailedOrEndedEmpty	ported	handlers::vseg::tests::init_when_the_producer_failed_or_ended_empty	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitStopsWaitingWhenTheClientLeaves	ported	handlers::vseg::tests::init_stops_waiting_when_the_client_leaves	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSegmentsAreServedByIndexAndBoundsAreChecked	ported	handlers::vseg::tests::segments_are_served_by_index_and_bounds_are_checked	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSegmentOfAFailedProducerIsAnError	ported	handlers::vseg::tests::the_segment_of_a_failed_producer_is_an_error	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegHandlersRequireAVideoSession	ported	handlers::vseg::tests::the_handlers_require_a_video_session	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegManifest	ported	handlers::vseg::tests::the_manifest	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegSeekValidationAndInstantSeekFromBase	ported	handlers::vseg::tests::seek_validation_and_an_instant_seek_from_base	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegStopCancelsProducersAndForgetsTheState	ported	handlers::vseg::tests::a_stop_cancels_the_producers_and_forgets_the_state	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestSetActiveVsegSessionReplacesOnlySeekProducers	ported	handlers::vseg::tests::setting_the_active_producer_replaces_only_seek_producers	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegFinishWithErrMarksTheSessionFailedAndDiscardsTheFile	ported	handlers::vseg::tests::a_setup_failure_marks_the_session_failed_and_discards_the_file	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegInitKindFlipsOnlyWhenTheKindChanges	ported	handlers::vseg::tests::the_init_kind_reports_only_a_flip	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartVsegSessionFromWithoutASeekableStream	ported	handlers::vseg::tests::a_video_seek_on_a_session_with_no_video_stream_is_refused	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestLoadCachedSeekOfAMissingEntryFails	ported	handlers::vseg::tests::loading_a_missing_cached_seek_fails	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDirectSeekServesFragmentsWithoutFFmpeg	ported	handlers::vseg::tests::a_direct_seek_serves_fragments_without_ffmpeg	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestVsegCodecIsCopyable	ported	handlers::vseg::tests::the_video_codec_is_the_first_of_the_codecs_string	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestDirectSeekDisabledByRequestOrEnv	ported	handlers::vseg::tests::direct_seeks_can_be_disabled_by_request_or_environment	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestStartVsegSessionDirectReportsPlanFailure	ported	handlers::vseg::tests::a_failed_direct_plan_is_reported_so_the_handler_can_fall_back	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestSessionReleaseStopsVsegProducers	ported	handlers::vseg::tests::releasing_a_session_stops_its_vseg_producers	behaviour ported from the Go test into the named Rust test	
+engine/cmd	TestPlaybackLive	ported	live_tests::live_playback	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/cmd	TestItunLive	ported	live_tests::live_itun_progressive_url	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path (the retired download and in-place decrypt steps are not ported: handlers_itun.go is empty in Go)	
+engine/cmd	TestPeerSIDMatchAcceptsAClientRunningAsTheSameUser	inapplicable		A Windows-only test of the owner-SID lookup through GetExtendedTcpTable; the Windows peer check is a Phase 7 item for the native Windows CI job	other-os-stub
+engine/core/e2e	TestIntegration_ALAC	ported	live::live_integration_alac	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/core/e2e	TestIntegration_AAC	ported	live::live_integration_aac	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/core/e2e	TestIntegration_Atmos	ported	live::live_integration_atmos	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/core/e2e	TestIntegration_ConcurrentSessions	ported	live::live_integration_concurrent_sessions	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/core/e2e	TestIntegration_CancelMidStream	ported	live::live_integration_cancel_mid_stream	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	
+engine/core/e2e	TestIntegration_MV4K	ported	live::live_integration_mv_4k	ported as an ignored live test that runs only with credentials in the environment; compiled and exercised here only as far as its skip path	

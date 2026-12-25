@@ -1,0 +1,12 @@
+# master_videogments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿD-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0#WV-CYPHER-VERSIONsEXT-X-MAP:URI="in.timp4",BYTERANGE=" @ 3Mbps  (path contains _1280x440)
+#   - Aus"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-ION=1280x720,AUDIO="audio-stereo-256"
+video_1280x720.m3u8

@@ -1,0 +1,6 @@
+#EXT-OATCLS-SCTE3515
+#ter_video.m3u8
+# Master playlist with 2 video 1_.m3u8"
+#EXT-X-MEDIA:TYP///E=A#   - Video 128UDIO,GROUP-IURI="YYYYYYY(YYYYYYYYYYYYP-ID="a5dio-atmoIO,GROUPsN,"AME="Atmos",URI="audio_a_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP--ID-ID="

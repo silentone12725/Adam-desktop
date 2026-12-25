@@ -1,0 +1,12 @@
+# media_encrypted.m3u8
+# Encrypted medÿrÿÿXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"ð#EXT-X-KEw:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhe:e==vvvvvvvvvvvvvvvvvvvvvvvURI="skd://key001,base64kidhe:e==vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",KEYFORMAT="c#m.apple.streamingkeydelivery"
+#EXTINF:5.0,
+seg0.s4RmIp resolved to absolute
+X#EXTM3U
+#EXT--PXAM:u8
+# Synthetic ALAC CBCS byterange playlist matching TINF:6.0,&
+seg1ÿÿlay!listte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARthe GETre

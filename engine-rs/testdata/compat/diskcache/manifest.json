@@ -1,0 +1,44 @@
+{
+  "entries": [
+    {
+      "asset": "1440857781",
+      "qualifier": "alac",
+      "name": "1440857781-alac.m4a",
+      "size": 14,
+      "sha256": "3e05577a9a4d20e737bb252dd8a22f0bb21a3814af3578c6c73f3dcc9949d4ba"
+    },
+    {
+      "asset": "1440857781",
+      "qualifier": "aac",
+      "name": "1440857781-aac.m4a",
+      "size": 9,
+      "sha256": "fcb4fcd5a94458c77e209eff44f638ba0f5be754f4a654dd5af9fb361cc44b34"
+    },
+    {
+      "asset": "1440857781",
+      "qualifier": "alac_raw",
+      "name": "1440857781-alac_raw.m4a",
+      "size": 9,
+      "sha256": "9ab366ad455508d5f47b0128d7d243a2c0e4f5ce399b5f85cd10b343e745a4dc"
+    },
+    {
+      "asset": "i.weird/id..\\x",
+      "qualifier": "../q",
+      "name": "i_weird_id___x-___q.m4a",
+      "size": 14,
+      "sha256": "453a51b787c190e051c073f9d5c2fb6168820fc63c77d690b23efca64d5bea3a"
+    },
+    {
+      "asset": "ünï",
+      "qualifier": "atmos",
+      "name": "_n_-atmos.m4a",
+      "size": 10,
+      "sha256": "85d5580c548fe1ab3ec11962e04240cd94708a747caef392fb44c97463e1b06f"
+    }
+  ],
+  "tmp": [
+    "unfinished-alac.m4a.tmp"
+  ],
+  "bytes": 56,
+  "count": 5
+}

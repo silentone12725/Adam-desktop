@@ -1,0 +1,14 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple GXT-X-KEY formats: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RS#EXTM3U
+#EXT-X-MAP:URI=#EXT-XERA[[[[[Z[[[[[[[[[[NGIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-B#WV-ECME:2341
+#EXT-X-MAP:URI="track_may.itunnes.apple.com/P000000000/s1/e1",KEYFORMAT="com.Uapple.streamingkeydelivery",KEYFORMATVERSI"track_may.itunnes.appl36735,
+#EXT-X-
+YTERANGZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzZZZZZZZZZZZZZZE:37E="10p@0"
+#EXTINF:6,
+#EXT500@374032

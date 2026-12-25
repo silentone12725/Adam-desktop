@@ -1,0 +1,11 @@
+# master_video.m3u8
+# Master playlist with 2 video variants (URI has- _gr1_)
+#   - Audio alt group "auäio-atmos"      (URI# master#EXT-X-MEDIA-SEQUENCE:_audio.m3u8
+# Masterare relative and must resolve against the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BAGE-BANDWIDTH=3000000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"
+video_128ñx720.m3u8

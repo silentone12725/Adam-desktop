@@ -1,0 +1,552 @@
+0|Názov skladby
+1|Čas
+2|Upraviť
+3|Odhlásiť sa
+4|Prihlásiť sa
+5|Hľadať...
+6|Načítava sa…
+7|Nič sa neprehráva
+8|Prihláste sa svojím účtom Apple
+9|Lossless a Hi-Res Lossless používajú Apple FairPlay, ktorý vyžaduje vlastné prihlásenie.
+10|Zadajte overovací kód
+11|Overovací kód bol odoslaný na vaše ďalšie zariadenia. Zadajte ho a pokračujte.
+12|Váš účet Apple alebo heslo nebolo prijaté.
+13|Vyberte, ako chcete získať overovací kód.
+14|E-mail alebo telefónne číslo
+15|Heslo
+16|Vaše heslo sa odosiela iba Applu a neukladá sa v tomto počítači.
+17|Odoslať kód znova
+18|Nemáte prístup k svojim zariadeniam?
+19|Poslať overovací kód SMS správou
+20|Nemáte kód? Apple ho zobrazí na vašich ďalších zariadeniach prihlásených v tomto účte Apple a dá sa zistiť aj v Nastaveniach > vaše meno > Prihlásenie a zabezpečenie na iPhone alebo iPade.
+21|Pokračovať
+22|Zrušiť prihlásenie
+23|Zrušiť
+24|Nastavenia
+25|Najhranejšie skladby
+26|Žiadne ďalšie skladby
+27|Odosiela sa znova…
+28|Odosiela sa SMS…
+29|Hudba
+30|Nedávne hľadania
+31|Vymazať
+32|Nič tu nie je.
+33|Prihlásený ako {}
+34|Neprihlásený
+35|Mierka rozhrania {} %
+36|Mierka rozhrania
+37|Zadajte svoje Apple ID a heslo.
+38|Prihlasuje sa…
+39|Overuje sa…
+40|Odosiela sa…
+41|Odoslanie zlyhalo. Skúste to znova.
+42|Skontrolujte svoj účet Apple a heslo a skúste to znova.
+43|Prihlásenie vypršalo. Skúste to znova.
+44|Nesprávny kód. Zadajte nový kód odoslaný na vaše zariadenia.
+45|Prihlásenie skončilo skôr, než bol kód prijatý. Prihláste sa znova.
+46|Prihlásenie zlyhalo. Skontrolujte svoj účet Apple a heslo.
+47|Prehľad
+48|Účet modulu
+49|Stav modulu
+50|Relácia
+51|Spustenie
+52|Otvoriť pri prihlásení
+53|Spustiť Adam pri prihlásení do počítača
+54|Nechať bežať v oznamovacej oblasti
+55|Po zatvorení okna hudba ďalej hrá
+56|Klávesové skratky
+57|Prehrať / Pozastaviť
+58|Ďalšia
+59|Predchádzajúca
+60|Zobraziť, čo počúvam
+61|Zvuk
+62|Kvalita zvuku
+63|Kvalita streamovania
+64|Prehrávanie Lossless
+65|Vyžaduje prihlásený účet Apple
+66|Priestorový zvuk Dolby Atmos
+67|Počúvajte skladby Dolby Atmos v 3D zvuku v slúchadlách
+68|Ekvalizér
+69|Korekcia slúchadiel (AutoEQ)
+70|Vzťahuje sa len na binaurálnu cestu
+71|Slúchadlá
+72|Výstupy
+73|Výstupné zariadenie
+74|Predvolené v systéme
+75|Priamy výstup
+76|Obísť systémový mixér
+77|Prehrávanie
+78|Prelínanie
+79|Vypnuté
+80|Prehrávanie bez medzier
+81|Pripraviť ďalšiu skladbu
+82|Sound Check
+83|Vyrovnať hlasitosť medzi skladbami
+84|Vyrovnávacia pamäť prehrávania
+85|Ponechať prehrané skladby na disku
+86|Rýchlejšie opakované prehratie
+87|Vymazať skladby
+88|Vymazať pripravené
+89|Vzhľad
+90|Displej
+91|Zobraziť bočný panel
+92|Animované obaly
+93|Pohyblivé obaly na kartách
+94|Motív
+95|Zvýraznenie
+96|Rozostrenie
+97|Vlastné CSS
+98|Importovať…
+99|Knižnica a sťahovanie
+100|Knižnica
+101|Ponechať lokálnu vyrovnávaciu pamäť knižnice
+102|Šifrované v tomto počítači
+103|Sťahovanie
+104|Názov súboru
+105|Kvalita
+106|Obal
+107|Video
+108|Najlepšia dostupná
+109|História
+110|Ponechať históriu počúvania
+111|Vymazať históriu
+112|Scrobbling
+113|Nepripojené
+114|Odkazy
+115|Otvárať odkazy Apple Music v Adame
+116|Systém a údaje
+117|Identita
+118|Model zariadenia
+119|Súkromie
+120|Zdieľať anonymné štatistiky používania
+121|Záloha
+122|Exportovať nastavenia
+123|Exportovať…
+124|Importovať nastavenia
+125|Údaje
+126|Obnoviť všetky nastavenia
+127|Obnoviť
+128|Hľadať
+129|Domov
+130|Nové
+131|Rádio
+132|Nedávno pridané
+133|Skladby
+134|Interpreti
+135|Albumy
+136|Videá
+137|Playlisty
+138|Všetky playlisty
+139|Vaša knižnica
+140|Prehliadať kategórie
+141|Prehrať
+142|Prehrať ďalej
+143|Prehrať ako posledné
+144|Pridať do playlistu
+145|Kopírovať odkaz
+146|Ďalej
+147|Text
+148|Interpret
+149|Album
+150|Žáner
+151|Rok
+152|Vytvorené pre vás
+153|Stlmiť
+154|Zrušiť stlmenie
+155|Obľúbené
+156|Odstrániť z knižnice
+157|Zobraziť
+158|Skryť
+159|Otvoriť
+160|Stiahnuť
+161|Nedávne
+162|Nový playlist
+163|Nie je čo pridať
+164|Nič sa neprehráva
+165|Navrhovať menej
+166|Stanica
+167|Kurátor
+168|Videoklip
+169|Videoklipy
+170|Vydavateľstvo
+171|Výsledok
+172|Pretočenie zlyhalo
+173|Najlepšie tipy
+174|Najnovšie vydanie
+175|Základné albumy
+176|Žiadne
+177|Vzostupne
+178|Zostupne
+179|Načítava sa text…
+180|Pre túto skladbu nie je text
+181|Prehrávač sa tam nepresunul
+182|Skladba
+183|Playlist
+184|Aktivita
+185|Práve vysiela
+186|Využitá vyrovnávacia pamäť skladieb
+187|Často prehrávané skladby sú uložené na disku
+188|Modul nebeží
+189|Nikdy
+190|Modul to neprijal
+191|Nastavenia obnovené
+192|Vymazané
+193|Modul nebeží
+194|Limit veľkosti vyrovnávacej pamäte
+195|Platnosť
+196|Pripojené ako {}
+197|Schváľte Adam v prehliadači a stlačte Dokončiť
+198|Prihláste sa a autorizujte Adam
+199|Pripojené
+200|Skopírujte svoj používateľský token a stlačte Vložiť token
+201|Odpojiť
+202|Pripojiť
+203|Dokončiť
+204|Vložiť token
+205|Naživo
+206|Na prehratie sa prihláste
+207|Nie je čo prehrať
+208|Zvukový výstup to nedokázal prehrať
+209|Apple Music nie je dostupná. Skontrolujte pripojenie
+210|Nedá sa prehrať. Skúste to znova
+211|Vyrovnávacia pamäť knižnice
+212|Skladby, albumy a playlisty uložené v tomto počítači
+213|Synchronizácia…
+214|Knižnicu sa nepodarilo synchronizovať. Skúste to znova
+215|Knižnica synchronizovaná
+216|Nedávno prehrané
+217|Výsledky hľadania na kartách
+218|Rozdelí výsledky na karty Najlepšie výsledky, Interpreti, Albumy a Skladby ako na iPhone
+219|Zapnuté
+220|Zavrieť
+221|Zmeniť
+222|Hľadať slúchadlá…
+223|Žiadne zhody
+224|Bez korekcie
+225|Hľadanie…
+226|{} s
+227|Tieto slúchadlá sa nepodarilo načítať
+228|Upraví zvuk pre vaše slúchadlá
+229|Spustiť stanicu
+230|Na to nie je žiadna stanica
+231|Využitá vyrovnávacia pamäť videí
+232|aktívne
+233|Odhlásenie zlyhalo. Adam sa reštartuje, aby ho dokončil…
+234|Rozmazanie okna
+235|Za oknom je jemne rozmazaná plocha. Vypnutím získate plné pozadie
+236|Celá obrazovka (video)
+237|Obraz v obraze
+238|Apple to neprijal
+239|Vymazané z vašej knižnice
+240|Vyžaduje sa prihlásenie
+241|Zadajte heslo pre {email}.
+242|Otvoriť {host}
+243|Zapamätať heslo v tomto počítači
+244|Heslo sa posiela iba Applu. V tomto počítači sa uloží, len ak začiarknete políčko.
+245|Zariadenie
+246|Zmeniť…
+247|Možnosti obnovenia
+248|Hlasitosť {} %
+249|Automaticky
+250|Nízke
+251|Stredné
+252|Vysoké
+253|Maximálne
+254|{} px
+255|Bez priečinka: skladby idú priamo do priečinka sťahovania
+256|Potiahnutím častí zmeníte poradie. Ťuknutím na časť ju dáte do zátvoriek alebo odstránite, ťuknutím na oddeľovač ho zmeníte, + pridá
+257|medzera
+258|Tento súbor nie je zálohou nastavení Adama
+259|Ak chcete zmeniť model zariadenia, odhláste sa
+260|Uložené
+261|Nastavenia obnovené
+262|V súbore sa nenašli žiadne premenné témy
+263|Použité premenné témy: {}
+264|Tento súbor je príliš veľký
+265|Obal je štvorcový: šírka a výška sa musia zhodovať
+266|Zadajte veľkosť od 100 do 10000
+267|Zaradené do frontu sťahovania
+268|Sťahuje sa 1 skladba
+269|Sťahované skladby: {}
+270|Aktívne: {}
+271|Vymazať dokončené
+272|Zatiaľ žiadne sťahovania
+273|Automatický pokus o {} s
+274|Skúsiť znova
+275|Vo fronte
+276|Zisťuje sa…
+277|Sťahuje sa
+278|Zapisujú sa značky…
+279|Ukladá sa…
+280|Hotovo
+281|Zlyhalo
+282|Zrušené
+283|Na sťahovanie sa prihláste
+284|Túto skladbu nemožno stiahnuť
+285|Toto nemožno stiahnuť
+286|Nie je tu nič na stiahnutie
+287|Modul nedokázal zaradiť sťahovanie do frontu (zlyhalo: {})
+288|Kontrola zlyhala: {}
+289|Metadáta playlistu
+290|Stiahnutý playlist sa uloží so súborom .m3u8
+291|Na bezstratové sťahovanie sa prihláste
+292|Konvertovať na FLAC
+293|Bezstratové sťahovania ukladá ako súbory FLAC
+294|Vkladať obal
+295|Uloží obal do každého súboru
+296|Sťahovať animovaný obal
+297|Animovaný obal uloží aj ako video vedľa skladby
+298|Rozlíšenie
+299|Hudobné videá
+300|Veľkosť obalu
+301|Veľkosť ukladaného obalu v pixeloch
+302|Vkladať texty
+303|Uloží texty do každého súboru
+304|Časované texty (SYLT)
+305|Vloží texty po slovách a uloží súbor .lrc
+306|Opakovať pri chybe
+307|Ak sťahovanie zlyhá, skúsi to znova automaticky
+308|Opakovať po
+309|Oneskorenie pred opakovaním neúspešného sťahovania
+310|Priečinok sťahovania
+311|Vyberte priečinok vo svojom domovskom priečinku
+312|Vyberte priečinok vnútri svojho domovského priečinka
+313|Č. stopy - Názov
+314|Iba názov
+315|Interpret - Názov
+316|Interpret/Rok - Album
+317|Interpret/Album
+318|Iba album
+319|Vysoká kvalita (AAC 256 kb/s)
+320|Bezstratovo (ALAC až 24 bitov / 48 kHz)
+321|Hi-Res bezstratovo (ALAC až 24 bitov / 192 kHz)
+322|Názov
+323|Interpret albumu
+324|Č. stopy
+325|Č. disku
+326|Dátum vydania
+327|Kodek
+328|Označenie explicitného obsahu
+329|Vydavateľstvo
+330|Autorské práva
+331|ID skladby
+332|Priečinok albumu
+333|Názov súboru stopy
+334|Zdieľať úplné štatistiky
+335|Všetko z minimálnych a navyše nevratné ID používateľa systému, rozsah rýchlosti pripojenia (napr. 25 – 100 Mb/s), jazyk rozhrania a spôsob inštalácie Adama.
+336|Zdieľať minimálne štatistiky
+337|Verzia a kanál aplikácie, systém a plocha, procesor, pamäť, výrobca grafiky, obrazovka, zapnuté nastavenia, dostupnosť bezstratového zvuku a nevratné ID zariadenia.
+338|Pomôcť vylepšiť Adama?
+339|Zdieľajte štatistiky raz denne, aby sme vedeli, koľko zariadení Adam používa a pre aký hardvér ho optimalizovať. Sú spojené s nevratným ID zariadenia, nie s vaším menom ani účtom. Kým si nevyberiete, nič sa neodosiela.
+340|Nie, ďakujem
+341|Skryť presné údaje
+342|Zobraziť presné údaje
+343|Nikdy sa neodosiela: účet Apple, knižnica, playlisty, história počúvania, názvy súborov, IP adresa (neukladá sa) ani žiadne surové ID počítača či používateľské meno.
+344|Môžete to kedykoľvek zmeniť v Nastaveniach. Vypnutím sa server požiada aj o vymazanie údajov o tomto zariadení.
+345|Pásma: {}
+346|, predzosilnenie {} dB
+347|Nedostupné
+348|Nájdite svoje slúchadlá (napríklad „HD 650“)
+349|Použiť
+350|Exportovať
+351|Aktuálny ekvalizér
+352|Jedna korekcia pre všetok zvuk: bezstratový, AAC aj Atmos
+353|Zobraziť tlačidlo EQ
+354|Rýchly vypínač vedľa šípok späť a vpred, zobrazí sa pri nastavenom EQ
+355|Súbor EqualizerAPO
+356|Rovnaký textový formát, aký používajú EasyEffects, Equalizer APO a AutoEq
+357|Zatiaľ nie je čo zapnúť: nižšie vyberte svoje slúchadlá
+358|Ekvalizér vypnutý
+359|Používa sa…
+360|Použitá korekcia pre {}
+361|Importované
+362|Nenašli sa žiadne slúchadlá
+363|Ovládajte prehrávanie klávesnicou, keď je okno aktívne
+364|Spúšťať minimalizované
+365|Spustí sa potichu v oznamovacej oblasti bez otvorenia okna
+366|Pevné skratky
+367|Priblížiť / oddialiť / obnoviť
+368|Zavrieť ponuku alebo panel
+369|Prehrať / pozastaviť, ďalšia, predchádzajúca
+370|Multimediálne klávesy
+371|Discord Rich Presence
+372|Zobrazí na profile Discord, čo počúvate
+373|Bezstratový zvuk
+374|Prehráva skladby v Apple Lossless (ALAC), vždy keď sa to dá
+375|Streamovanie
+376|Priestorový zvuk (Atmos)
+377|Ekvalizér (AutoEQ)
+378|Pokračovať po spustení
+379|Po otvorení Adama pokračuje vo fronte tam, kde ste skončili
+380|Vyrovnanie hlasitosti
+381|Prehráva všetky skladby podobne nahlas (experimentálne)
+382|Dĺžka
+383|Albumy bez medzier
+384|Po sebe idúce skladby albumu prehráva bez prelínania
+385|Prelínanie pri automatickom prehrávaní a staniciach
+386|Načíta ďalšiu navrhovanú skladbu včas na prelnutie
+387|Vyrovnávacia pamäť videí
+388|Ukladať časti hudobných videí
+389|Pozreté videá zostanú na disku a prehrajú sa hneď
+390|Maximálna kapacita
+391|Rozmazanie skla
+392|Krytie bočného panela
+393|Obmedziť animácie
+394|Zobrazí nehybné obaly a stlmí pohyb
+395|Animované obaly
+396|Skryť Rádio
+397|Nezobrazovať Rádio v bočnom paneli
+398|Odstrániť vlastné CSS
+399|Odstrániť
+400|Motív podľa obalu
+401|Tónuje stránky albumov a playlistov farbami obalu
+402|Motív mini prehrávača podľa obalu
+403|Tónuje mini prehrávač podľa obalu aktuálneho albumu
+404|Miestna vyrovnávacia pamäť knižnice
+405|Uchováva kópiu knižnice v tomto počítači, aby sa fronty načítali okamžite
+406|Synchronizácia knižnice
+407|Synchronizovať
+408|Zobraziť na paneli Ďalšie
+409|Zobrazí nedávno prehrané skladby nad nasledujúcimi
+410|Odkazy Apple Music
+411|Odkazy adam:// fungujú vždy
+412|Zapnutím sa tieto odkazy otvoria v Adamovi
+413|Vrátane tlačidla „Otvoriť v Hudbe“ na music.apple.com
+414|Zabezpečený variant music://
+415|Staršie odkazy Apple Music a iTunes Store
+416|Zabezpečený variant itms://
+417|Odkazy iTunes
+418|Odkazy iTunes Store a knižnice
+419|Odkaz na knižnicu iTunes
+420|Zabezpečený variant itals://
+421|Odkaz na video iTunes
+422|Zabezpečený variant itvls://
+423|Odkazy na stanice iTunes Radio
+424|Ostatné
+425|Zdieľané knižnice iTunes v sieti. Adam môže iba zobraziť upozornenie
+426|Odbery podcastov. Adam môže iba zobraziť upozornenie
+427|Štatistiky používania
+428|Čo sa odosiela
+429|Základné zdieľajú anonymné ID zariadenia, verziu aplikácie, systém, hardvér a obrazovku, zapnuté nastavenia a či funguje bezstratový zvuk. Štandardné navyše ID používateľa, jazyk rozhrania, spôsob inštalácie Adama a približnú rýchlosť sťahovania.
+430|Vymazať videá
+431|Na bezstratové streamovanie sa prihláste. Dovtedy sa skladby hrajú v AAC
+432|Koľko pohyblivých obalov sa prehráva naraz. Menej zaťažuje procesor menej
+433|Vyberte, kde hrá hudba
+434|Odstráni skladby uložené na rýchle opätovné prehratie
+435|Odstráni skladby načítané vopred
+436|Odstráni uložené údaje hudobných videí
+437|Znova stiahne vaše skladby a playlisty
+438|Vymaže zoznam nedávno prehraných
+439|Začnite zo šablóny adam-custom.example.css
+440|Vráti štandardný vzhľad Adama
+441|Zálohuje nastavenia do súboru
+442|Obnoví nastavenia zo zálohy
+443|Vráti všetky nastavenia na pôvodné hodnoty
+444|Prelína jednu skladbu do ďalšej. Adaptívne ladí prelnutie pre každú skladbu
+445|Dĺžka prelínania v ručnom režime
+446|Vyberte svetlý alebo tmavý, prípadne podľa systému
+447|Ako silno je rozmazaný obal za bočným panelom
+448|Ako plne pôsobí pozadie bočného panela
+449|Po zaplnení pamäte sa najprv mažú najstaršie videá
+450|Ak to chcete zmeniť, najprv sa odhláste
+451|Zariadenie, ktoré Apple uvidí pri prihlásení
+452|Pomôžte vylepšiť Adama zdieľaním anonymných údajov o používaní
+453|Zabudnúť toto zariadenie
+454|Pri ďalšom prihlásení budete potrebovať overovací kód. Potvrďte ďalším kliknutím.
+455|Apple uvidí tento počítač ako nové zariadenie
+456|Zabudnúť zariadenie
+457|Zabudnúť toto zariadenie…
+458|Vaše aktívne oprávnenie na serveroch Applu
+459|Miesto využité uloženými hudobnými videami
+460|Videá, ktoré ste tak dlho nevideli, sa odstránia
+461|Najväčšie miesto na disku pre skladby vo vyrovnávacej pamäti
+462|Skladby, ktoré ste tak dlho nehrali, sa odstránia
+463|{} d
+464|Tmavý
+465|Svetlý
+466|Systémový
+467|Základné
+468|Štandardné
+469|Automaticky (inteligentne)
+470|Automaticky (adaptívne)
+471|Ručne
+472|Cieľová krivka: predvolená pre typ slúchadiel
+473|Modul
+474|beží
+475|nebeží
+476|pripravené
+477|neznáme
+478|spúšťa sa
+479|zlyhalo
+480|prihlásené
+481|odhlásené
+482|prihlasuje sa
+483|čaká na overenie
+484|dostupné
+485|nedostupné
+486|Ďalšia skladba
+487|Predchádzajúca skladba
+488|O 10 s dopredu
+489|O 10 s dozadu
+490|Zosilniť
+491|Stíšiť
+492|Milujem / Obľúbené
+493|Náhodne
+494|Opakovať
+495|Nasleduje
+496|Zobraziť/skryť okno
+497|Maximalizovať/obnoviť
+498|Prehrať/pozastaviť
+499|Mini prehrávač
+500|Skryť mini prehrávač
+501|Reštartovať aplikáciu
+502|Ukončiť
+503|Pridané medzi obľúbené
+504|Odstránené z obľúbených
+505|Takých návrhov bude menej
+506|„Navrhovať menej“ vrátené späť
+507|Obľúbené sa nepodarilo zmeniť
+508|Tento odkaz Adam otvoriť nevie
+509|Táto skladba nemá stránku albumu
+510|Skladbu sa nepodarilo nájsť
+511|Spracovanie odkazov sa nepodarilo zmeniť: {}
+512|Zdieľané knižnice iTunes tu nemožno otvoriť
+513|Odbery podcastov tu nemožno otvoriť
+514|Nič nehrá
+515|Vyberte, čo chcete počúvať
+516|Skryť preklady
+517|Zobraziť preklady
+518|Skryť výslovnosť
+519|Zobraziť výslovnosť
+520|Priestorový zvuk
+521|Priestorový zvuk · Binaurálny
+522|Priestorový zvuk · Bezstratový binaurálny
+523|Meno interpreta
+524|Názov albumu
+525|Hľadať v playliste
+526|Hľadať u interpreta
+527|Rebríčky
+528|Žánre
+529|Prehliadať
+530|Často prehrávané
+531|Nedávno prehrané
+532|Viac od {}
+533|Mohlo by sa vám páčiť
+534|Apple na žiadosť o stanicu neodpovedal
+535|Apple tam nič nemá
+536|Last.fm neodpovedal
+537|žiadny token
+538|najprv začnite pripájanie
+539|zatiaľ neschválené
+540|to nie je token
+541|ListenBrainz neodpovedal
+542|ListenBrainz tento token nepozná
+543|Apple po niekoľkých chybných pokusoch prihlasovanie zatiaľ zablokoval. Chvíľu počkajte alebo obnovte heslo a skúste to znova.
+544|Kým sa tento účet prihlási, treba prijať podmienky Applu. Prijmite ich na account.apple.com a skúste to znova.
+545|Tento účet Apple ešte nebol použitý s Apple Music. Otvorte music.apple.com, raz sa prihláste na nastavenie a skúste to znova.
+546|Apple tento overovací kód neprijal. Prihláste sa znova a získajte nový.
+547|Apple tento e-mail a heslo neprijal. Skontrolujte ich a skúste to znova.
+548|Apple neodpovedal včas. Skontrolujte pripojenie a skúste to znova.
+549|Apple prihlásenie neprijal. Skontrolujte heslo a overovací kód a skúste to znova.
+550|Prihlasovanie je pozastavené ešte na {} min, aby sa váš účet Apple nezablokoval. Ak si heslom nie ste istí, obnovte ho na iforgot.apple.com.
+551|Najprv dokončite odhlásenie a potom sa prihláste znova.

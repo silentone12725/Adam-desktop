@@ -1,0 +1,13 @@
+# medמממממממskd://key001", KIDBase64="base64kidheRIs resolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TA<DURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXT-X-KEY:METHOD=SA2PLE-AES,URI="skd://key001,base64kidhe==er",KEYFORMAT=o"mc.ple.streamingke`delivery"
+#EXTINF:6.0,
+seg0.mp4
+#ETINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+segb2.mp4
+#EXT-X-ENDLIST

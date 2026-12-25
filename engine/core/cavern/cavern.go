@@ -20,13 +20,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"engine/core/pipeline"
@@ -36,7 +34,6 @@ import (
 const (
 	// .NET puts a named pipe at $TMPDIR/CoreFxPipe_<name>.
 	pipeName    = "CoreFxPipe_CavernPipe"
-	saveDatDir  = ".config/Cavern"
 	saveDatFile = "Save.dat"
 	// maxChunk bounds one PCM chunk; the length comes off the socket.
 	maxChunk = 64 << 20
@@ -69,34 +66,6 @@ func cavernBinary() string {
 		return p
 	}
 	return installed() // the server the engine built itself
-}
-
-// EnsureHRTF writes the minimal Save.dat if it is absent or if
-// HeadphoneVirtualizer is not True in the existing file.
-func EnsureHRTF() error {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return fmt.Errorf("cavern: home dir: %w", err)
-	}
-	dir := filepath.Join(home, saveDatDir)
-	path := filepath.Join(dir, saveDatFile)
-
-	if raw, err := os.ReadFile(path); err == nil {
-		// Check last non-empty line is "True"
-		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "True" {
-			return nil // already correct
-		}
-	}
-
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Errorf("cavern: mkdir Save.dat dir: %w", err)
-	}
-	if err := os.WriteFile(path, []byte(minimalSaveDat), 0o644); err != nil {
-		return fmt.Errorf("cavern: write Save.dat: %w", err)
-	}
-	log.Printf("[cavern] HeadphoneVirtualizer enabled via %s", path)
-	return nil
 }
 
 // CavernSource implements pipeline.Source. It wraps an EC-3 CBCS source,

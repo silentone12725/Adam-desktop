@@ -1,0 +1,11 @@
+# me.mp4"
+#EXT-X-I-FRAME-STREAM-INF:ES,URI="skd://key001,base64kidhere==",KEY5ORMAT="com.apple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.ingkey
+#EXTINF:6.0,
+-seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST

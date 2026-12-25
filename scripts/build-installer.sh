@@ -131,6 +131,13 @@ for f in engine libdrm_client.so \
          hybris-linker/q.so; do
     [ -e "$RES/$f" ] || die "packaged resources/$f missing — the installed app would not work"
 done
+# The package must link OpenSSL 3 (the one every supported distribution has, and the only one the app can ship a fallback
+# for). A library built on a machine with another OpenSSL (a rolling release on 4) needs libssl.so.4 or libcrypto.so.4, which
+# Ubuntu does not have: the engine would not start there, and nothing here would notice. Build on an OpenSSL 3 system.
+for exe in "$RES/libdrm_client.so" "$RES/engine"; do
+    other=$(ldd "$exe" 2>/dev/null | awk '/lib(ssl|crypto)\.so\.[0-9]+ =>/ && !/\.so\.3 =>/ {print $1}' | tr '\n' ' ')
+    [ -z "$other" ] || die "$(basename "$exe") links ${other% }, not OpenSSL 3: it would not start on a system without that version. Rebuild the engine and DRM library on an OpenSSL 3 system (for example a Ubuntu 24.04 container)"
+done
 # A build that linked OpenSSL 3 must ship it: a system without OpenSSL 3 could not start the engine otherwise.
 if ldd "$RES/libdrm_client.so" 2>/dev/null | grep -q 'libssl\.so\.3 =>'; then
     for f in openssl-fallback/libssl.so.3 openssl-fallback/libcrypto.so.3 openssl-fallback/NOTICE.txt; do

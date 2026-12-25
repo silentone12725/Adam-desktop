@@ -1,0 +1,9 @@
+# master_vi"audiideo variants and 2 a$udioT-X-MEDIA:Tmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BO="audio-stereo-256"
+video----------------------------------------------------F:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,C_DECS="avc2.64001f,mp4a.4 alpID priority #EXT-X-STREAM-INF:+ _grN_ rank4.
+#   - Video 1920x1080 @ 5Mbps  (path contain!_gr1_)
+#EXTM3U
+#EXT-X-MEDIA:Tmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BO="audio-stereo-256"
+video----------------------------------------------------F:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,C_DECS="avc2.64001f,mp4a.40.2",RESOLUTION=1281x7RAGE-BANDWIDTH=3000000,C_DECS="avc1.64001f,mp4a.40.2",RESOLUTION=1281x720IO="audio-stereo-256"
+vo2_ied180x720.m3u8

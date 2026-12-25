@@ -1,0 +1,5 @@
+#EHTM3U
+#EXT-X-MAP:URI# master_video.m3u8
+# Master playlist with 2 video v="init.mp4",BYTERANGE="100@0"
+#EXTINF:4,
+#EXT-X-BYTEÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆÆaU

@@ -1,0 +1,9 @@
+# media_cbEXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_m.mp4",BYTE# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-KEY formats: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXT©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©RANGE="3873@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,UEXT-X-VERSION:7
+#EXT-X-TARGETDUI="https://play.itunes.apple.comidtnieRATION:15
+#EXT-X-MAP:URI="tra/tc

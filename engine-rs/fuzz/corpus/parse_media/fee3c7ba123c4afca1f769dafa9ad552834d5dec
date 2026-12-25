@@ -1,0 +1,16 @@
+# media_cbcs_mi
+# filterStreamingKeyDelóâöçÜﬂ‹±XTM1Urip the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15
+#EXT-X-MAP3u8
+# Master playlist with 2 0x720)
+#   - Audio al="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2472024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

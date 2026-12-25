@@ -1,0 +1,26 @@
+{
+  "songs": 5,
+  "albums": 1,
+  "playlists": 1,
+  "revision": "rev-1",
+  "albumA": [
+    "l.2/200",
+    "l.1/100",
+    "l.3/300"
+  ],
+  "albumB": [
+    "l.4/444"
+  ],
+  "playlist": [
+    "l.2/200",
+    "l.1/100"
+  ],
+  "names": [
+    "A \u0026 B \u003cx\u003e \u2028 ü日本",
+    "Song l.2",
+    "Song l.3",
+    "Song l.4",
+    ""
+  ],
+  "plaintext": "{\"albums\":[{\"artist\":\"\",\"cid\":\"9001\",\"lid\":\"al.A\",\"name\":\"Album A\",\"trackCount\":3}],\"playlistTracks\":{\"p.1\":[{\"cid\":\"200\",\"lid\":\"l.2\"},{\"cid\":\"100\",\"lid\":\"l.1\"}]},\"playlists\":[{\"lid\":\"p.1\",\"name\":\"Mix\",\"trackCount\":2}],\"revision\":\"rev-1\",\"songs\":[{\"album\":\"\",\"albumId\":\"al.A\",\"artist\":\"\",\"cid\":\"100\",\"disc\":1,\"lid\":\"l.1\",\"ms\":0,\"name\":\"A \\u0026 B \\u003cx\\u003e \\u2028 ü日本\",\"track\":2},{\"album\":\"\",\"albumId\":\"al.A\",\"artist\":\"\",\"cid\":\"200\",\"disc\":1,\"lid\":\"l.2\",\"ms\":0,\"name\":\"Song l.2\",\"track\":1},{\"album\":\"\",\"albumId\":\"al.A\",\"artist\":\"\",\"cid\":\"300\",\"disc\":2,\"lid\":\"l.3\",\"ms\":0,\"name\":\"Song l.3\",\"track\":1},{\"album\":\"\",\"albumId\":\"al.B\",\"artist\":\"\",\"cid\":\"444\",\"disc\":1,\"lid\":\"l.4\",\"ms\":0,\"name\":\"Song l.4\",\"track\":1},{\"album\":\"\",\"artist\":\"\",\"cid\":\"555\",\"lid\":\"l.5\",\"ms\":0,\"name\":\"\"}],\"syncedAt\":\"\",\"version\":1}"
+}

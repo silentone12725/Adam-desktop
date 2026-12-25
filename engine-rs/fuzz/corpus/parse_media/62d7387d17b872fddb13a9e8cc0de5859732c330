@@ -1,0 +1,16 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 audio alternatives.
+# Tests SelectVideoVariant (by height in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID priority + _grN_ rank).
+#   - Video 1920x1080 @ 5Mbps  (path contains)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-ID="audio-stereo-280",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION3U
+#EXT-X-VERSION:6
+#EX-stereo-256"
+video_1920x1080.m3u8
+#EXT-Xn _WxHnisnat _1920x1080)
+#   - Video 1280x720  @ 3Mbps  (path contains _1280x720)
+#   - Audio al_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-I3u81280x720.m3u8

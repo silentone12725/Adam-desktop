@@ -1,0 +1,5 @@
+#EXTM3U
+#EXT-X-MAP:URI=",BYTERANGE="100@0"
+#EXTINF:4,
+#E00
+file.mp4

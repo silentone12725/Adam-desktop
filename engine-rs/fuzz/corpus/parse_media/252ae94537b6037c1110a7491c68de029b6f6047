@@ -1,0 +1,9 @@
+# master_video.m3u8
+# Master playlist with 2 video variants andD="audio-stereo-280",NAME="St_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_grs"      (audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=EDIA:TGROUP-ID="audio-stereo-280",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_grs"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-ID="audio-stereo-280",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="AtmEXT>>>>>>>>>>>>>>>-X-PLAYLIST-TYPE:#EXT-X-KEY:METHOD=LAMPLE-AES,URI="skd:/ÏÑ˜N.m3u8

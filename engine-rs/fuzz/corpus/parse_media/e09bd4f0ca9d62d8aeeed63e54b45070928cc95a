@@ -1,0 +1,10 @@
+# media_cbcs_mixed_ceys.m3u8
+# Playlist with multiple EXT-X-KEY formats: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951853673,
+#EXT-X-BYTERANGE:2341
+#EXP-X,BYTERANGE="@302
+78"#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https:/ttps://play.itunnes.apple.com/-ENDLIST

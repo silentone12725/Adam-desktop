@@ -1,0 +1,19 @@
+[package]
+name = "adam-player"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The direct-output player core: state machine, ring buffer, clock (custom-player-spec.md sections 5, 8)"
+
+[lints]
+workspace = true
+
+[dependencies]
+adam-sink = { path = "../sink" }
+adam-alac = { path = "../alac" }
+
+[dev-dependencies]
+adam-alac = { path = "../alac", features = ["fixtures"] }

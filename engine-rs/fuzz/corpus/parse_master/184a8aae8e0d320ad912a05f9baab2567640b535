@@ -1,0 +1,21 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -> E=="
+#   - 4 relative segment U# media_encrypted.m3u8
+# Encrypted media playlist (SAMPqE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -> E=="
+#   - 4 relative segment URIs resolved to absoluRIs resolved to absolute
+#EXTM3UirPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -> E=="
+#   - 4 relativ
+#EXT-X-VERSION:6
+#Emedia_encrypted.m3u8
+# Encryp.0,
+seg2,mp4
+#EXT-X-ENDL999999999999999999999999

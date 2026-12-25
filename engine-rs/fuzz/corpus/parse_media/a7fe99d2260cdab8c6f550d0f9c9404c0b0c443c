@@ -1,0 +1,17 @@
+# ment (init.mp4)
+#   - EXT-Xo absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3 relative segment Up4"
+#EXT-X-KEY:METolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3 rekey001,bst (SAMPLE-AES / FairPlay)sts OpenMedia parsing of:
+#   - ETA-XM-XP i0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST

@@ -1,0 +1,69 @@
+[package]
+name = "adam-engine-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+adam-hls = { path = "../crates/hls" }
+adam-mp4 = { path = "../crates/mp4" }
+adam-alacstream = { path = "../crates/alacstream" }
+adam-core = { path = "../crates/core" }
+adam-lyrics = { path = "../crates/lyrics" }
+adam-streams = { path = "../crates/streams" }
+adam-alac = { path = "../crates/alac", features = ["fixtures"] }
+
+# Not part of the engine workspace: it needs a nightly toolchain.
+[workspace]
+
+[[bin]]
+name = "parse_media"
+path = "fuzz_targets/parse_media.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "parse_master"
+path = "fuzz_targets/parse_master.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mp4_streams"
+path = "fuzz_targets/mp4_streams.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ttml"
+path = "fuzz_targets/ttml.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "json_tree"
+path = "fuzz_targets/json_tree.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mv_live_index"
+path = "fuzz_targets/mv_live_index.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "alac_packets"
+path = "fuzz_targets/alac_packets.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "alac_decoder"
+path = "fuzz_targets/alac_decoder.rs"
+test = false
+doc = false

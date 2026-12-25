@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 video).
+#   - Video 1920x1080 @ 5Mbps  (path contains _1920x1080)
+#   -"audioнннннннннннннннннннннннннннннннннннннн-ID="audio-stereo-128",РОAME="Stereo",URIѕ"audio_stertmos",URI="audio_atmos_gr4_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIDTH=-128",РОAME="Stereo",URI="audio_stertmos",URI="audio_atmos_gr4_.m3u8"
+#EXT-X-STREїІТ¶±№ЕЅANDWIDTH=5000000,AVERAGE-BANDWIDTH=%000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTIONSAM

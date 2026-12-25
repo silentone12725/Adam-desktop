@@ -1,0 +1,19 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPRIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TAˇRGETDURATION:6
+#ˇ- 3 relative segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATIed tl absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TARGETES,URI="skd://key001,base64kidherõ¬¬‡,KEYFORMAT:"com.apple.str_eamingkeydelivery"
+#EXTINF:7.0,
+s†òœ—íèÀı#EXTINF:6.0,
+sesolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TARGET# media_unencrypDURATION:XT-ted.;3u80
+# nd parses 4 segmX-

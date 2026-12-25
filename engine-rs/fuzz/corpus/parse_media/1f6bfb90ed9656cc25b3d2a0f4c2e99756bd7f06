@@ -1,0 +1,4 @@
+# master_video.m3utmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=6081552,AVERAGE-BANDWIDTH=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AUDIO="!udio-stereo-2P-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-S1280x720,AUDIO="audio-stereo-256"
+video_1280x720.m3u8

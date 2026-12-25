@@ -1,0 +1,8 @@
+crypitos 8 segments.
+#EXTM3U
+#TION:6
+#EXT-X-MAPINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.}p4
+#EXT-X-ENDLIST

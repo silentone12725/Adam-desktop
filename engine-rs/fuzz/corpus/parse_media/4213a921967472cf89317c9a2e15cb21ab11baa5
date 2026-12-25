@@ -1,0 +1,25 @@
+# media_encrypted.m3u8
+# Eˆcrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedabsolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-64kidhere=="
+#   - 3 ree=="
+#   - 3 relative segment Up4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==",KEYFORMAT="com.apple.streamingkeydelivery"
+#EXTINF:3.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDlative segment Up4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==",KEYFORMAT="com.apple.streamingkeydelivery"
+#EXTINF:3.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST
+¶

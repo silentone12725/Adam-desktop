@@ -1,0 +1,40 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM1U
+#EXT-X-MAP:URI=init.pm"4",BYTERANGE="100@0"
+#EXTIplaylist (no
+#EXTM3U
+#EXÿypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia par|ing of:
+#   - EXT-X-MAP initelative segment UR"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==",KEYFORMAT="com.apple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+KEYFORMATÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/ÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET-Xnit.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+se0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET-Xnit.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET-X-ENDRANGGE#="1°0@0"
+ 

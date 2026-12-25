@@ -1,0 +1,30 @@
+[package]
+name = "adam-drm-sys"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# A stand-in C library for the five FairPlay symbols, built with `cc`, for tests of the code above this crate.
+testkit = ["dep:tempfile"]
+
+[lints.rust]
+# FFI crate: one of the only two places (with vlc-sys / drm-sys) where unsafe is allowed.
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_RemoteDesktop", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp"] }
+
+[dependencies]
+libloading = "0.8"
+zeroize = "1"
+tempfile = { version = "3.27.0", optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"

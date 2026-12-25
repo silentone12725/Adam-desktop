@@ -1,0 +1,17 @@
+# media_cbcs_mixed_keys.m6u8
+# Playl#EXT-X-BYTEURI="init.mp4",BYTERANGE="100@0"
+#EXTINF:4,
+T-X-ONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+tre==",KEYFORMAT="com.apple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTITF:2.0,
+seg2.mp4
+ne.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXTÿÿÿÿß

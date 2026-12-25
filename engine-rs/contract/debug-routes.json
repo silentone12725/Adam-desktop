@@ -1,0 +1,37 @@
+[
+ {
+  "pattern": "GET /debug/pprof/",
+  "class": "debug",
+  "mutating": false,
+  "ported": false,
+  "reason": "net/http/pprof, registered only with ADAM_DEBUG=1; the Rust engine has its own diagnostics and does not port these"
+ },
+ {
+  "pattern": "GET /debug/pprof/cmdline",
+  "class": "debug",
+  "mutating": false,
+  "ported": false,
+  "reason": "net/http/pprof, registered only with ADAM_DEBUG=1; the Rust engine has its own diagnostics and does not port these"
+ },
+ {
+  "pattern": "GET /debug/pprof/profile",
+  "class": "debug",
+  "mutating": false,
+  "ported": false,
+  "reason": "net/http/pprof, registered only with ADAM_DEBUG=1; the Rust engine has its own diagnostics and does not port these"
+ },
+ {
+  "pattern": "GET /debug/pprof/symbol",
+  "class": "debug",
+  "mutating": false,
+  "ported": false,
+  "reason": "net/http/pprof, registered only with ADAM_DEBUG=1; the Rust engine has its own diagnostics and does not port these"
+ },
+ {
+  "pattern": "GET /debug/pprof/trace",
+  "class": "debug",
+  "mutating": false,
+  "ported": false,
+  "reason": "net/http/pprof, registered only with ADAM_DEBUG=1; the Rust engine has its own diagnostics and does not port these"
+ }
+]

@@ -1,0 +1,25 @@
+BYTERANGE:eight in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID priority + _grN_ rank).
+#   - Video 0960x1080 @ 5Mbps  (path contains _1920x108ests OpenMedia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-MEDIA:p4
+#EXTINF:6.0,
+sEXT-X-MAP:URI="in.OUP-ION=1280x720,A?UDIO="audio-stereo-256440-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#EXÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-MEDIA:p4
+#EXTINF:6.0,
+sEXT-X-MAP:URI="in.OUP-ION=1280x720,A?UDIO="audio-stereo-256"TINF:6.0,
+sEXT-X-MAP:URI="in.OUP-ION=1280x720,A?UDIO="audio-stereo-256"
+v"
+video_1280x720.m3u8

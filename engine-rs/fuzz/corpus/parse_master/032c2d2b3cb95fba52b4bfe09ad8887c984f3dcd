@@ -1,0 +1,11 @@
+# master_video.m3u8
+#EXT-X-I-FRAMcontanis_1 280x720)
+#   - Audio alt group "audio#   - Audio alt group "audroup "auŠio-aÿÿÿÿÿÿÿtmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-ath conto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no MXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil nto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and paDWIDTH=300

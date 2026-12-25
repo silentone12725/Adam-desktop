@@ -1,0 +1,21 @@
+[package]
+name = "adam-sink-alsa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The ALSA backend of the audio output sink: hw: devices only, exact rate and format, never converted (custom-player-spec.md section 7.1)"
+
+[lints.rust]
+# The libasound calls are the only unsafe code here, in `libasound.rs`.
+unsafe_code = "allow"
+
+[lints.clippy]
+all = "warn"
+
+[dependencies]
+adam-sink = { path = "../sink" }
+libloading = "0.8"
+serde_json = "1"

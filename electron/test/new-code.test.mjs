@@ -14,10 +14,12 @@ import crypto from 'node:crypto';
 import { _xfAreSequential } from '../src/engine/crossfade-eligibility.js';
 import { _hotkeyNormalize } from '../src/engine/hotkeys-util.js';
 import { _scFindBox, _scFindPath, _scParseLoudnessBase } from '../src/engine/soundcheck-mp4.js';
+import { playbackSource } from './helpers/playback-source.mjs';
+import { mainSource } from './helpers/main-source.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const PB  = readFileSync(path.join(dir, '..', 'src', 'engine-playback.js'), 'utf8');
-const MAIN = readFileSync(path.join(dir, '..', 'main.mjs'), 'utf8');
+const PB  = playbackSource();
+const MAIN = mainSource();
 // These three were extracted out of main.mjs into their own IPC modules (ipc-lastfm.mjs,
 // ipc-discord.mjs, ipc-listenbrainz.mjs) alongside the lastfm:*/discord:*/lb:* channels.
 const IPC_LASTFM = readFileSync(path.join(dir, '..', 'ipc-lastfm.mjs'), 'utf8');
@@ -176,10 +178,10 @@ test('_lbTrackMeta: maps fields; release only when present', () => {
 
 // ── VLC volume memory ─────────────────────────────────────────────────────────
 // The persisted-volume block is top-level state, not a single function, so the
-// declarations from `const _VLC_VOL_KEY` through _rememberVlcVolume are run as-is.
+// declarations from `const _VLC_VOL_KEY` through initVlcState (which restores the level) are run as-is.
 function vlcVolumeSandbox(stored, { throws = false } = {}) {
     const start = PB.indexOf('const _VLC_VOL_KEY');
-    const fn = extractFn(PB, '_rememberVlcVolume');
+    const fn = extractFn(PB, 'initVlcState');
     const end = PB.indexOf(fn) + fn.length;
     assert.ok(start >= 0 && end > start, 'volume memory block not found');
     const store = new Map(stored == null ? [] : [['adam.vlcVolume', String(stored)]]);
@@ -189,7 +191,7 @@ function vlcVolumeSandbox(stored, { throws = false } = {}) {
     };
     const ctx = { localStorage, parseInt, Number };
     vm.createContext(ctx);
-    vm.runInContext(PB.slice(start, end) + '\n;globalThis.get = () => _vlcVolPersist; globalThis.remember = _rememberVlcVolume;', ctx);
+    vm.runInContext(PB.slice(start, end) + '\n;initVlcState(); globalThis.get = () => _vlcVolPersist; globalThis.remember = _rememberVlcVolume;', ctx);
     return { ctx, store };
 }
 

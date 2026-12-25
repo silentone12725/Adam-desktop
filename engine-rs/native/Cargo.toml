@@ -1,0 +1,63 @@
+# The native client. Its own workspace: GPUI pulls in a large dependency tree that the engine's workspace (and its tests)
+# should not build.
+[workspace]
+
+[package]
+name = "adam-native"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+adam-export = { path = "../crates/export" }
+adam-appdir = { path = "../crates/appdir" }
+adam-localtime = { path = "../crates/localtime" }
+adam-ampapi = { path = "../crates/ampapi" }
+adam-core = { path = "../crates/core" }
+adam-http = { path = "../crates/http" }
+adam-server = { path = "../crates/server" }
+adam-streams = { path = "../crates/streams" }
+anyhow = "1.0"
+# Sonora's GPUI fork, pinned to one revision: upstream 0.3 has no element-level backdrop blur. The player bar uses its
+# `backdrop_blur` and `backdrop_saturate` (wgpu on Linux, Direct3D 11 on Windows; Windows is untested here). Fetched from
+# git on the first build, so the first build needs network access; bump `rev` in all three places together.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+# Links (`adam://` and Apple Music URLs) and the telemetry ids and proof of work.
+url = "2"
+sha2 = "0.10"
+hmac = "0.12"
+getrandom = "0.3"
+
+# The window system: Wayland and X11 on Linux, Direct3D 11 on Windows.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["wayland", "x11"] }
+# MPRIS 2 (media keys, the shell's media widget, playerctl) on the D-Bus session bus.
+zbus = "5"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+# The window handle the compositor blur is attached to.
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[dev-dependencies]
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["test-support"] }
+
+# Windows: GPUI draws on the front composition layer so the compositor blur can sit behind it.
+[patch."https://github.com/sonorahq/gpui"]
+gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
+# Linux: the wgpu renderer keeps its pipelines, so a second window opens quickly.
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }

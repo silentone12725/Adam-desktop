@@ -447,11 +447,12 @@ func (s *APIServer) handlePlaybackPrecache(w http.ResponseWriter, r *http.Reques
 	bgCtx, cancel := context.WithTimeout(s.shutdownCtx, 10*time.Minute) // shutdownCtx: from PR #1
 	go func() {
 		defer cancel()
-		defer s.alac.done(id)
 		pw, err := s.diskCache.BeginPut(sess.AssetID, qualifier)
 		if err != nil || pw == nil {
+			// Another writer has this file, which may be the download the player waits on: its gate is not ours to lift.
 			return
 		}
+		defer s.alac.done(id)
 		if err := s.pm.Stream(bgCtx, id, pipeline.KindAudio, s.alac.writer(bgCtx, id, pw)); err != nil {
 			pw.Discard()
 			return
@@ -469,14 +470,6 @@ func (s *APIServer) handleDeletePlayback(w http.ResponseWriter, r *http.Request)
 	id := r.PathValue("id")
 	// Cancel any active vseg (segmented video) producer for this session.
 	s.stopVsegSession(id)
-	// If this session's MV faststart file was written under "caching disabled",
-	// delete it now — it existed only to serve this playback.
-	if sess, ok := s.pm.GetSession(id); ok {
-		if _, ephemeral := s.mvEphemeral.LoadAndDelete(sess.AssetID); ephemeral {
-			s.diskCache.Remove(sess.AssetID, "mv-dl")
-			log.Printf("%s ephemeral mv-dl removed assetID=%s (caching disabled)", tagInfo("[video-dl]"), sess.AssetID)
-		}
-	}
 	// Recheck session liveness in the load critical section before attaching media.
 	s.vlcLoads.withPlayer(func() {
 		s.pm.Release(id)

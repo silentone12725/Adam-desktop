@@ -1,0 +1,9 @@
+# master_video.m3u8
+# Master playlist wi20)
+#   - Audio alt group "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URgr6_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDgroupTH=5000AVERAGE-B#EXT-X-MEDIA:000,CO.40.2",RESOLUTION=1921008x0,AUDIO=baudio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERA

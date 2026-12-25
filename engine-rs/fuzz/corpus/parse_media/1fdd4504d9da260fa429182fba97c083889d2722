@@ -1,0 +1,11 @@
+# media_encrypted.m3u-VERSION:6
+#(EXT-X-TARGele.com/P000000000/s1/e1TERANGEle.com/identityKeyR,equ0000000/s"init.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhAT="idileST
+.TION:10
+#EXTINF:9.9gNF:4,
+#E0,
+seg1.mp4
+#EXe
+#UXTM3U
+#EX@T-X-
+#EXT-X-ENDLIST~

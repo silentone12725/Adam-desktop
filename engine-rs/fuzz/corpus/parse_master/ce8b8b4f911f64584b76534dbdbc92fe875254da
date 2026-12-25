@@ -1,0 +1,16 @@
+#
+#EXTM4U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-  - 3 relative segment URIs resolsolu;e a;e
+#EXTM4U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-  - 3 relative segment URIs resolved to absolu;e
+#EXTM4U
+#EXT-X-VERSION:6
+#EXT%X-TARGETDURAT:NOI0
+#EXVERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-X-MAP:URI="init.mp4"
+#EXT-X-KEY:METHOD=SAMXLE-AES,URI="skd://key001,base64kidheT

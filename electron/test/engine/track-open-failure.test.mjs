@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+import { playbackSource } from '../helpers/playback-source.mjs';
+const source = playbackSource();
 const start = source.indexOf('async function handleTrackChange(');
 const body = source.slice(start, source.indexOf('\n}\n', start) + 2);
 function setup() {
@@ -15,6 +15,7 @@ function setup() {
         _extractItemId: item => item?.id, _closeCDNGate() {}, _htcConfirmDirectPlay: () => false, _resetPlaybackState() { states.push(['idle']); },
         _slInitForTrack() {}, _htcDiscardStalePrewarms() {}, getMKAudio: () => audio,
         installPlayProxy() {}, waitForLossless: async () => {}, T: () => ({ losslessWait: 0 }),
+        _liveStationOf: () => null,
         _resolveSession: () => new Promise((_, reject) => { rejectOpen = reject; }),
         setPlayState: (...args) => states.push(args), _adamToast: text => messages.push(text), _t: key => key,
     });

@@ -1,0 +1,27 @@
+[package]
+name = "adam-dsp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# The server wires these in only when asked; the modules themselves always build.
+dsp = []
+
+[lints]
+workspace = true
+
+[dependencies]
+adam-appdir = { path = "../appdir" }
+adam-core = { path = "../core" }
+adam-http = { path = "../http" }
+anyhow = "1.0.105"
+base64 = "0.22"
+regex = "1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.157"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting"] }

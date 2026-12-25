@@ -84,6 +84,7 @@ var wiredRoutes = []struct{ method, path, pattern string }{
 	{"POST", "/api/v1/vlc/load", "POST /api/v1/vlc/load"},
 	{"POST", "/api/v1/vlc/pause", "POST /api/v1/vlc/pause"},
 	{"POST", "/api/v1/vlc/resume", "POST /api/v1/vlc/resume"},
+	{"POST", "/api/v1/radio/play", "POST /api/v1/radio/play"},
 	{"POST", "/api/v1/vlc/stop", "POST /api/v1/vlc/stop"},
 	{"GET", "/api/v1/vlc/time", "GET /api/v1/vlc/time"},
 	{"POST", "/api/v1/vlc/seek", "POST /api/v1/vlc/seek"},

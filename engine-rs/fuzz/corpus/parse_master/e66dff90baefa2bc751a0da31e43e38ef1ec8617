@@ -1,0 +1,4 @@
+# media_cbcs_mixed_keARGETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE=7"832@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT=keARGETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE=7"832T

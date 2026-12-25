@@ -1,0 +1,25 @@
+# media_unencrypted1m3u8
+# Unencrypetm dedia #EXTM3U
+#GE="100@0"
+#EXTIplaylist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption nil and parses 2 segments.
+#EXTM3U
+#E©ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+sEXT-X-MAP:URI="in.timp4",BYTERANGE="100@0"
+#EXTIplaylist (no EXT-X-KEY).ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT-X-VERSION:6
+#EXT-Ü-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNF:4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET-X-ENDRANGALI:500@100
+file.mp4
+ST

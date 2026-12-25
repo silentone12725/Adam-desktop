@@ -1,0 +1,13 @@
+#EXT-X-MEDIA:X-STREAM-INF:BANDWIDmos",URI=ÿÿÿ8"audiolt group "audio-atmos"      (URI hac _,NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="$tmos",URI="audio_atmos?_gr3_.m3u8"
+#EXT-X-gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",;NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=video_1920x1080.m3AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT   - Audio alt group "auŠio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=video_1920x1080.m3AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080-X-MEDIA:000,Cÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ_atmos_gr3_.m3u6"3u8

@@ -1,0 +1,13 @@
+# master_video.m3u8
+# MastAnt (by height in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID priority + _grN_ rank).
+#   - Video 3840x1080 @ 5Mbps  (path contains _1920x1080)
+#   - Video 1280x720  @ 3Mbps  (path contains _1280x44ÿÿÿÿÿÿÿ0)
+# :#EXT-X-MEDIA:TYP>=AUDIO,GROUP-IDURI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-ID="audio-stereo-280",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#Es",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAgE-BANDWIDTH=5000000,CODEIO="audio-stereo-256"
+video_1280x72",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAgE-BANDWIDTH=5000000,CODEIO="audio-stereo-256"
+video_1280x720.m3u8

@@ -480,6 +480,12 @@
     "mutating": false
   },
   {
+    "method": "POST",
+    "path": "/api/v1/radio/play",
+    "class": "vlc",
+    "mutating": true
+  },
+  {
     "method": "GET",
     "path": "/api/v1/recommendations",
     "class": "json",

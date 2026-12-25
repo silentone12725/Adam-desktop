@@ -1,0 +1,1058 @@
+[
+ {
+  "pattern": "GET /api/v1/status",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/status"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/tools",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/tools"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/capabilities",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/capabilities"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/events",
+  "class": "api",
+  "kind": "sse",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/events"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/metrics",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/metrics"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/diagnostics",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/diagnostics"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/debug/runtime",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/debug/runtime"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/playback",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/playback",
+   "body": "{\"assetId\":\"1\"}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 401,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/playback/{id}/audio",
+  "class": "api",
+  "kind": "range",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/playback/abc/audio"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/playback/{id}/precache",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/playback/abc/precache",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/playback/{id}/touch",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/playback/abc/touch"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/playback/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/playback/abc"
+  },
+  "expect": {
+   "status": 204,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "PUT /api/v1/playback/context",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "PUT",
+   "path": "/api/v1/playback/context",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 202,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/playback/{id}/vseg/init",
+  "class": "api",
+  "kind": "stream",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/playback/abc/vseg/init"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/playback/{id}/vseg/seg/{n}",
+  "class": "api",
+  "kind": "stream",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/playback/abc/vseg/seg/3"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/playback/{id}/vseg/manifest",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/playback/abc/vseg/manifest"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/playback/{id}/vseg/seek",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/playback/abc/vseg/seek"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/playback/{id}/vseg",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/playback/abc/vseg"
+  },
+  "expect": {
+   "status": 204,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "PUT /api/v1/cache/config",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "PUT",
+   "path": "/api/v1/cache/config",
+   "body": "{\"persistLimitMB\":128}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/cache/stats",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/cache/stats"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/cache/playback",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/cache/playback?what=prewarm"
+  },
+  "expect": {
+   "status": 204,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/cache/mv",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/cache/mv"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "PUT /api/v1/cache/mv",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "PUT",
+   "path": "/api/v1/cache/mv",
+   "body": "{\"enabled\":true,\"maxBytes\":1048576}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/cache/mv",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/cache/mv"
+  },
+  "expect": {
+   "status": 204,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/jobs/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/jobs/j1"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/jobs/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/jobs/j1"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/metadata/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/metadata/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/artwork/{id}",
+  "class": "api",
+  "kind": "stream",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/artwork/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/lyrics/{id}",
+  "class": "api",
+  "kind": "stream",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/lyrics/1?type=a/b"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/audioanalysis/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/audioanalysis/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/export",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/export",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 401,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/export",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/export"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/export/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/export/e1"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/export/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/export/e1"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/export/{id}/retry",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/export/e1/retry"
+  },
+  "expect": {
+   "status": 401,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/export/{id}/priority",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/export/e1/priority",
+   "body": "{\"priority\":1}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/drm/status",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/drm/status"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/authenticate",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/authenticate",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/challenge",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/challenge",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/authenticate/cancel",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/authenticate/cancel"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/logout",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/logout"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "DELETE /api/v1/drm/session",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "DELETE",
+   "path": "/api/v1/drm/session"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/forget-device",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/forget-device"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/drm/identity",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/drm/identity"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/identity/apply",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/identity/apply",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/identity/save",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/identity/save",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/identity/delete",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/identity/delete",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/identity/import",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/identity/import",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/drm/identity/export",
+  "class": "api",
+  "kind": "stream",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/drm/identity/export",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/library/token",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/library/token",
+   "body": "{\"musicUserToken\":\"m\"}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/library/sync",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/library/sync"
+  },
+  "expect": {
+   "status": 410,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/library/ingest",
+  "class": "api",
+  "kind": "json",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/library/ingest",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/library/status",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/library/status"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/library/playlists",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/library/playlists"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/library/playlists/{id}/tracks",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/library/playlists/p1/tracks"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/library/albums/{id}/tracks",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/library/albums/a1/tracks"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/catalog/albums/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/catalog/albums/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/catalog/playlists/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/catalog/playlists/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/catalog/artists/{id}",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/catalog/artists/.x"
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/recommendations",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/recommendations"
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/recommendations/heavy-rotation",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/recommendations/heavy-rotation"
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/recommendations/recently-played",
+  "class": "api",
+  "kind": "json",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/recommendations/recently-played"
+  },
+  "expect": {
+   "status": 403,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/load",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/load",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 400,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/pause",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/pause"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/resume",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/resume"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/stop",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/stop"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "GET /api/v1/vlc/time",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/api/v1/vlc/time"
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/seek",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/seek",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 409,
+   "class": "4xx"
+  }
+ },
+ {
+  "pattern": "POST /api/v1/vlc/volume",
+  "class": "api",
+  "kind": "vlc",
+  "mutating": true,
+  "request": {
+   "method": "POST",
+   "path": "/api/v1/vlc/volume",
+   "body": "{}",
+   "headers": {
+    "Content-Type": "application/json"
+   }
+  },
+  "expect": {
+   "status": 200,
+   "class": "2xx"
+  }
+ },
+ {
+  "pattern": "/fonts/",
+  "class": "static",
+  "kind": "static",
+  "mutating": false,
+  "request": {
+   "method": "GET",
+   "path": "/fonts/none.woff2"
+  },
+  "expect": {
+   "status": 404,
+   "class": "4xx"
+  }
+ }
+]

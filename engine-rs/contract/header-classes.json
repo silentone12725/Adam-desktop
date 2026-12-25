@@ -1,0 +1,60 @@
+{
+ "exact": [
+  "content-type",
+  "cache-control",
+  "x-content-type-options",
+  "content-disposition",
+  "content-range",
+  "accept-ranges",
+  "content-encoding",
+  "location",
+  "allow",
+  "etag",
+  "last-modified",
+  "www-authenticate",
+  "access-control-allow-methods",
+  "access-control-allow-headers",
+  "access-control-expose-headers",
+  "access-control-allow-private-network",
+  "vary"
+ ],
+ "per_engine": {
+  "access-control-allow-origin": "the request's loopback Origin echoed (it holds that engine's own port), else the fixed https://music.apple.com"
+ },
+ "generated": {
+  "date": "IMF-fixdate within 5 s of the harness clock, checked against each engine's own response"
+ },
+ "derived": [
+  "content-length",
+  "transfer-encoding"
+ ],
+ "must_be_absent": [
+  "server",
+  "x-powered-by",
+  "set-cookie",
+  "access-control-allow-credentials"
+ ],
+ "ignored": [
+  "connection",
+  "keep-alive",
+  "upgrade"
+ ],
+ "rust_only": {
+  "vary": [
+   "Origin"
+  ]
+ },
+ "required": {
+  "all": [
+   "x-content-type-options"
+  ],
+  "file": [
+   "accept-ranges"
+  ]
+ },
+ "required_by_route": {
+  "GET /api/v1/drm/identity": {
+   "cache-control": "no-store"
+  }
+ }
+}

@@ -1,0 +1,6 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with mu,tiple EXT-X-KEY formats: ÿÿÿstreamingkeydelivery AND identity.
+# filtERSION:4
+ Synthetic ALAC CBCS T-X-MAP:URI="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:Mty.
+#ýfilt%rStERANGE="ETHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/indetityhKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef000byterange playlist matching the realES,URI=)skd://itunes.apple.com/P00000}

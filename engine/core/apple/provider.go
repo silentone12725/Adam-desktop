@@ -20,7 +20,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,16 +67,6 @@ type AccountTokenSource interface {
 	// GetMusicToken returns (devToken, musicToken) from the Android DRM session.
 	// Called once per subDownload attempt; errors fall back to web MusicKit tokens.
 	GetMusicToken(ctx context.Context) (devToken, musicToken string, err error)
-
-	// GetProgressiveMVURL fetches a progressive video URL and associated
-	// downloadKey (base64 FairPlay token; empty if not available) for the given
-	// adamID. The in-process wrapper has no such call any more (the standalone wrapper's TCP
-	// services were removed), so the native backend answers with an error.
-	GetProgressiveMVURL(ctx context.Context, adamID uint64) (url string, downloadKey string, err error)
-
-	// DecryptItunSamples decrypts itun-encrypted samples. Requires a prior GetProgressiveMVURL call
-	// for the same adamID to initialize the decryptor. The native backend does not support it.
-	DecryptItunSamples(ctx context.Context, adamID uint64, samples [][]byte) ([][]byte, error)
 }
 
 // HLSURLSource is the optional part of an AccountTokenSource that can ask the device library for a track's HLS master
@@ -397,28 +386,7 @@ func (p *appleMusicProvider) openMV(ctx context.Context, req media.OpenRequest) 
 		},
 	}
 
-	// Try to obtain the progressive CDN URL and downloadKey from the DRM backend (the native
-	// backend does not provide them). The downloadKey is sent as an HTTP cookie to the
-	// CDN (Android pattern) — the CDN authorises server-side decryption.
-	// Non-fatal: HLS CBCS path is always the primary; this is an optimisation.
-	// Opt-in (ADAM_MV_PROGRESSIVE=1): the request costs seconds on every open, and nothing
-	// consumes the result unless the native <video> backend is in use.
-	if p.acct != nil && os.Getenv("ADAM_MV_PROGRESSIVE") == "1" {
-		if adamID, parseErr := strconv.ParseUint(req.AssetID, 10, 64); parseErr == nil {
-			progCtx, progCancel := context.WithTimeout(ctx, 5*time.Second)
-			pURL, pKey, pErr := p.acct.GetProgressiveMVURL(progCtx, adamID)
-			progCancel()
-			if pErr == nil && pURL != "" {
-				sess.MVProgressiveURL = pURL
-				sess.MVDownloadKey = pKey
-				log.Printf("[mv] progressive URL obtained for adamID=%s keyLen=%d", req.AssetID, len(pKey))
-			} else if pErr != nil {
-				log.Printf("[mv] GetProgressiveMVURL adamID=%s: %v (non-fatal)", req.AssetID, pErr)
-			}
-		}
-	}
-
-	log.Printf("[mv] openMV %s: returning sess with %d tracks mvProgressiveURL=%v", req.AssetID, len(sess.Tracks), sess.MVProgressiveURL != "")
+	log.Printf("[mv] openMV %s: returning sess with %d tracks", req.AssetID, len(sess.Tracks))
 	return sess, nil
 }
 
@@ -457,7 +425,7 @@ func makeSeekableTrackOpenerWithAuth(
 	auth bool,
 ) func(context.Context) (*pipeline.Stream, error) {
 	return func(ctx context.Context) (*pipeline.Stream, error) {
-		vlog.Printf("[apple] %s: opening media playlist url=%s auth=%v", kind, playlistURL, auth)
+		vlog.Printf("[apple] %s: opening media playlist url=%s auth=%v", kind, safehttp.RedactURL(playlistURL), auth)
 		var med *hls.Media
 		var err error
 		if auth {
@@ -475,7 +443,7 @@ func makeSeekableTrackOpenerWithAuth(
 			log.Printf("[apple] %s %s: enc=nil → passthrough (no content-level encryption detected)", kind, safehttp.RedactURL(playlistURL))
 			dec = fairplay.PassthroughDecryptor()
 		} else {
-			vlog.Printf("[apple] %s %s: enc detected prefix=%q → acquiring licence", kind, playlistURL, med.Encryption.URIPrefix)
+			vlog.Printf("[apple] %s %s: enc detected prefix=%q → acquiring licence", kind, safehttp.RedactURL(playlistURL), med.Encryption.URIPrefix)
 			dec, err = lp.Open(ctx, fairplay.LicenseRequest{
 				AssetID:        assetID,
 				KIDBase64:      med.Encryption.KIDBase64,

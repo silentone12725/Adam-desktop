@@ -1,0 +1,22 @@
+[package]
+name = "adam-prefetch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adam-core = { path = "../core" }
+adam-playback = { path = "../playback" }
+anyhow = "1.0.105"
+getrandom = { version = "0.4", features = ["sys_rng"] }
+serde = { version = "1.0", features = ["derive"] }
+time = { version = "0.3", features = ["formatting", "serde-well-known"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"

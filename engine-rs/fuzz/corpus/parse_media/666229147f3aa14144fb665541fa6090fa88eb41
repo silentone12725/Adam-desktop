@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist with 2 vidins _1920x1080)
+#   - Video 1280x720  @ 3Mbps  (path contains _1280x720)
+#   - Audio alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt gp ru"oaudio-at:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIDTH=%000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTIONSAM

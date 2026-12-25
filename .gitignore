@@ -166,6 +166,7 @@ context.md
 
 # ── Docs (design notes, investigation logs — not part of the shipped product) ──
 docs/
+!engine-rs/docs/
 
 # ── Reverse-engineering tooling (APK/MSIX graph analysis) — local only ──
 .sentrux/
@@ -198,6 +199,8 @@ drm/*.o
 
 # ── Windows composition backdrop: built by electron/native/build-composition-backdrop.cmd ──
 electron/native/*.dll
+# ── Rust engine port ──
+engine-rs/target/
 electron/native/*.obj
 electron/native/*.lib
 electron/native/*.exp
@@ -221,7 +224,21 @@ drm/tests/tlsver_test
 # Wrangler local cache
 /telemetry-worker/.wrangler/
 
+# cargo-fuzz (needs nightly): its build output and any crash it finds
+fuzz/target/
+fuzz/artifacts/
+fuzz/Cargo.lock
+
 # compiled test binaries (built by make -C drm test)
 drm/tests/test_drm_linux
 drm/tests/music_token_request_test
 drm/tests/subscription_status_test
+
+# Apple's SF Pro font files are not redistributed: copied beside a build by engine-rs/native/bundle-fonts.sh
+engine-rs/native/fonts/
+
+# temporary bundle built by electron/test/helpers/app-page.mjs
+electron/.test-bundle-*/
+
+# Research scratch: holds a live session and built probes.
+spike/

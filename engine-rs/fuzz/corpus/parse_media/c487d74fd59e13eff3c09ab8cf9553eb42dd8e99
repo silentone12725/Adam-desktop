@@ -1,0 +1,4 @@
+# media_cbcs_mixed_keys.m3.M3U
+#:15
+#EXT-X-START:I# m="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI=ed"https:

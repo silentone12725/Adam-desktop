@@ -1,0 +1,7 @@
+#EXTM3U
+#"100@0"
+#EXTINF:4,
+#EXT-X-BYTEURN
+file.mp4RANGE:оо0@0
+10f:6
+#Ep4

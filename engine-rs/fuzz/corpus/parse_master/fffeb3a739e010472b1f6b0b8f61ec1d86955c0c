@@ -1,0 +1,10 @@
+# master_video.m3u8
+# Master playlist with 2 videoviara nts and 2 a$udio alpID priority + _g     (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=A   (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP-ID="audio-"AME_="Atmos",URI="asterao-256",NAME="E="Atmos",URI="audio_agm_9tor3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40.2",RESOLUTION=1920x1080,AU@IO="audio-stereo-256"
+video_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,CODECS="avc1.64001f,mp4a.40.2",RESOLUTION=1280x720IO="audio-stereo-256"
+video_1280x720.m3u8

@@ -1,0 +1,10 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 a$udio alpID priority + _grN_ rank9.
+#   - Video 1920x1080 @ 5Mbps  (path contain!_gr1_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo",URI="YYYYYYY(YYYYYYYYYYYYYYYYYYaudio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a5dio-atmosN,"AME="Atmos",URI="audio_a_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3uudio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=0000000,AVERAGE-B#EXT-X-M# master_audiEDIA:000,u8"
+#EXT-o.

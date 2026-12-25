@@ -1,0 +1,552 @@
+0|Titolo
+1|Durata
+2|Modifica
+3|Esci
+4|Accedi
+5|Cerca...
+6|Caricamento…
+7|Non in riproduzione
+8|Accedi con il tuo account Apple
+9|Lossless e Hi-Res Lossless usano FairPlay di Apple, che richiede un accesso dedicato.
+10|Inserisci il codice di verifica
+11|Un codice di verifica è stato inviato agli altri tuoi dispositivi. Inseriscilo per continuare.
+12|Il tuo account Apple o la password non sono stati accettati.
+13|Scegli come ricevere il codice di verifica.
+14|Email o numero di telefono
+15|Password
+16|La password viene inviata solo ad Apple e non viene conservata su questo computer.
+17|Invia di nuovo il codice
+18|Non puoi accedere ai tuoi dispositivi?
+19|Inviami un codice di verifica via SMS
+20|Nessun codice? Apple lo mostra sugli altri dispositivi con accesso a questo account Apple e può anche essere letto in Impostazioni > il tuo nome > Accesso e sicurezza su un iPhone o iPad.
+21|Continua
+22|Annulla l’accesso
+23|Annulla
+24|Impostazioni
+25|Brani principali
+26|Nessun brano successivo
+27|Invio di nuovo…
+28|Invio dell’SMS…
+29|Musica
+30|Ricerche recenti
+31|Cancella
+32|Niente qui.
+33|Accesso eseguito come {}
+34|Accesso non eseguito
+35|Scala dell’interfaccia {}%
+36|Scala dell’interfaccia
+37|Inserisci il tuo ID Apple e la password.
+38|Accesso in corso…
+39|Verifica in corso…
+40|Invio in corso…
+41|Impossibile inviare. Riprova.
+42|Controlla il tuo account Apple e la password, poi riprova.
+43|L’accesso è scaduto. Riprova.
+44|Codice errato. Inserisci il nuovo codice inviato ai tuoi dispositivi.
+45|L’accesso è terminato prima che il codice fosse accettato. Accedi di nuovo.
+46|Impossibile accedere. Controlla il tuo account Apple e la password.
+47|Panoramica
+48|Account del motore
+49|Stato del motore
+50|Sessione
+51|Avvio
+52|Apri all’accesso
+53|Avvia Adam quando accedi al computer
+54|Mantieni nell’area di notifica
+55|Chiudendo la finestra la musica continua
+56|Scorciatoie da tastiera
+57|Riproduci / Pausa
+58|Successivo
+59|Precedente
+60|Mostra cosa sto ascoltando
+61|Audio
+62|Qualità audio
+63|Qualità dello streaming
+64|Riproduzione lossless
+65|Richiede un account Apple con accesso eseguito
+66|Audio spaziale Dolby Atmos
+67|Ascolta i brani Dolby Atmos in audio 3D con le tue cuffie
+68|Equalizzatore
+69|Correzione cuffie (AutoEQ)
+70|Si applica solo al percorso binaurale
+71|Cuffie
+72|Uscite
+73|Dispositivo di uscita
+74|Predefinito del sistema
+75|Uscita diretta
+76|Ignora il mixer di sistema
+77|Riproduzione
+78|Dissolvenza incrociata
+79|No
+80|Riproduzione senza interruzioni
+81|Prepara il brano successivo
+82|Sound Check
+83|Uniforma il volume tra i brani
+84|Cache di riproduzione
+85|Conserva su disco i brani riprodotti
+86|Riascolti più rapidi
+87|Cancella brani
+88|Cancella preparati
+89|Aspetto
+90|Schermo
+91|Mostra la barra laterale
+92|Copertine animate
+93|Copertine in movimento sulle schede
+94|Tema
+95|Colore
+96|Sfocatura
+97|CSS personalizzato
+98|Importa…
+99|Libreria e download
+100|Libreria
+101|Conserva una cache locale della libreria
+102|Cifrata su questo computer
+103|Download
+104|Nome file
+105|Qualità
+106|Copertina
+107|Video
+108|Migliore disponibile
+109|Cronologia
+110|Conserva la cronologia di ascolto
+111|Cancella cronologia
+112|Scrobbling
+113|Non connesso
+114|Link
+115|Apri i link di Apple Music in Adam
+116|Sistema e dati
+117|Identità
+118|Modello del dispositivo
+119|Privacy
+120|Condividi statistiche d’uso anonime
+121|Backup
+122|Esporta impostazioni
+123|Esporta…
+124|Importa impostazioni
+125|Dati
+126|Ripristina tutte le impostazioni
+127|Ripristina
+128|Cerca
+129|Home
+130|Novità
+131|Radio
+132|Aggiunti di recente
+133|Brani
+134|Artisti
+135|Album
+136|Video
+137|Playlist
+138|Tutte le playlist
+139|La tua libreria
+140|Sfoglia le categorie
+141|Riproduci
+142|Riproduci dopo
+143|Riproduci per ultimo
+144|Aggiungi alla playlist
+145|Copia link
+146|A seguire
+147|Testo
+148|Artista
+149|Album
+150|Genere
+151|Anno
+152|Per te
+153|Disattiva audio
+154|Attiva audio
+155|Preferito
+156|Elimina dalla libreria
+157|Mostra
+158|Nascondi
+159|Apri
+160|Scarica
+161|Recenti
+162|Nuova playlist
+163|Niente da aggiungere
+164|Nessun brano in riproduzione
+165|Suggerisci meno
+166|Stazione
+167|Curatore
+168|Video musicale
+169|Video musicali
+170|Etichetta discografica
+171|Risultato
+172|Impossibile spostarsi
+173|Selezioni principali
+174|Ultima uscita
+175|Album essenziali
+176|Nessuno
+177|Crescente
+178|Decrescente
+179|Caricamento del testo…
+180|Nessun testo per questo brano
+181|Il lettore non si è spostato lì
+182|Brano
+183|Playlist
+184|Attività
+185|In onda ora
+186|Cache dei brani usata
+187|I brani riprodotti spesso vengono salvati sul disco
+188|Il motore non è in esecuzione
+189|Mai
+190|Il motore non l'ha accettato
+191|Impostazioni ripristinate
+192|Svuotato
+193|Il motore non è in esecuzione
+194|Limite dimensione cache
+195|Scadenza
+196|Connesso come {}
+197|Autorizza Adam nel browser, poi premi Fine
+198|Accedi e autorizza Adam
+199|Connesso
+200|Copia il tuo token utente, poi premi Incolla token
+201|Disconnetti
+202|Connetti
+203|Fine
+204|Incolla token
+205|Dal vivo
+206|Accedi per riprodurre
+207|Niente da riprodurre qui
+208|L'uscita audio non è riuscita a riprodurlo
+209|Impossibile raggiungere Apple Music. Controlla la connessione
+210|Impossibile riprodurre. Riprova
+211|Cache della libreria
+212|Brani, album e playlist salvati su questo computer
+213|Sincronizzazione…
+214|Impossibile sincronizzare la libreria. Riprova
+215|Libreria sincronizzata
+216|Ascoltati di recente
+217|Risultati di ricerca in schede
+218|Divide i risultati nelle schede Risultati migliori, Artisti, Album e Brani, come su iPhone
+219|Attivo
+220|Chiudi
+221|Modifica
+222|Cerca cuffie…
+223|Nessun risultato
+224|Nessuna correzione
+225|Ricerca…
+226|{} s
+227|Impossibile caricare queste cuffie
+228|Corregge il suono per le tue cuffie
+229|Avvia stazione
+230|Non esiste una stazione per questo
+231|Cache video usata
+232|attivo
+233|Impossibile uscire. Riavvio di Adam per completare…
+234|Sfocatura della finestra
+235|Mostra la scrivania leggermente sfocata dietro la finestra. Disattiva per uno sfondo pieno
+236|Schermo intero (video)
+237|Picture in Picture
+238|Apple non ha accettato la richiesta
+239|Eliminato dalla tua libreria
+240|Accesso richiesto
+241|Inserisci la password per {email}.
+242|Apri {host}
+243|Ricorda la mia password su questo computer
+244|La password viene inviata solo ad Apple. Viene salvata su questo computer solo se spunti la casella.
+245|Dispositivo
+246|Cambia…
+247|Opzioni di recupero
+248|Volume {}%
+249|Auto
+250|Basso
+251|Medio
+252|Alto
+253|Massimo
+254|{} px
+255|Nessuna cartella: i brani vanno direttamente nella cartella dei download
+256|Trascina le parti per riordinarle. Tocca una parte per metterla tra parentesi o rimuoverla, un separatore per cambiarlo, + per aggiungere
+257|spazio
+258|Questo file non è un backup delle impostazioni di Adam
+259|Esci dall’account per cambiare il modello di dispositivo
+260|Salvato
+261|Impostazioni ripristinate
+262|Nessuna variabile del tema trovata in questo file
+263|Applicate {} variabili del tema
+264|Questo file è troppo grande
+265|La copertina è quadrata: larghezza e altezza devono coincidere
+266|Inserisci una dimensione da 100 a 10000
+267|In coda per il download
+268|Download di 1 brano
+269|Download di {} brani
+270|{} attivi
+271|Rimuovi completati
+272|Ancora nessun download
+273|Nuovo tentativo automatico tra {} s
+274|Riprova
+275|In coda
+276|Risoluzione…
+277|Download in corso
+278|Aggiunta dei tag…
+279|Salvataggio…
+280|Completato
+281|Non riuscito
+282|Annullato
+283|Accedi per scaricare
+284|Questo brano non può essere scaricato
+285|Impossibile scaricare questo elemento
+286|Qui non c’è nulla da scaricare
+287|Il motore non è riuscito a mettere in coda il download ({} non riusciti)
+288|Verifica non riuscita: {}
+289|Metadati playlist
+290|Salva un file .m3u8 con le playlist scaricate
+291|Accedi per scaricare in lossless
+292|Converti in FLAC
+293|Salva i download lossless come file FLAC
+294|Incorpora copertina
+295|Memorizza la copertina in ogni file
+296|Scarica copertina animata
+297|Salva anche la copertina animata come video accanto al brano
+298|Risoluzione
+299|Video musicali
+300|Dimensione copertina
+301|Dimensione in pixel della copertina salvata
+302|Incorpora testi
+303|Memorizza i testi in ogni file
+304|Testi sincronizzati (SYLT)
+305|Incorpora i testi parola per parola e salva un file .lrc
+306|Riprova in caso di errore
+307|Riprova automaticamente se un download non riesce
+308|Riprova dopo
+309|Attesa prima di ripetere un download non riuscito
+310|Cartella dei download
+311|Scegli una cartella nella tua cartella Inizio
+312|Scegli una cartella all’interno della tua cartella Inizio
+313|N. traccia - Titolo
+314|Solo titolo
+315|Artista - Titolo
+316|Artista/Anno - Album
+317|Artista/Album
+318|Solo album
+319|Alta qualità (AAC 256 kbps)
+320|Lossless (ALAC fino a 24 bit / 48 kHz)
+321|Lossless Hi-Res (ALAC fino a 24 bit / 192 kHz)
+322|Titolo
+323|Artista dell’album
+324|N. traccia
+325|N. disco
+326|Data di uscita
+327|Codec
+328|Etichetta explicit
+329|Casa discografica
+330|Copyright
+331|ID brano
+332|Cartella dell’album
+333|Nome del file del brano
+334|Condividi statistiche complete
+335|Tutto ciò che è in Minime, più un ID utente di sistema non reversibile, la fascia di velocità della connessione (es. 25-100 Mbps), la lingua dell’interfaccia e come è stato installato Adam.
+336|Condividi statistiche minime
+337|Versione e canale dell’app, sistema e desktop, CPU, memoria, produttore grafico, schermo, impostazioni attive, disponibilità del lossless e un ID dispositivo non reversibile.
+338|Aiutare a migliorare Adam?
+339|Condividi le statistiche una volta al giorno per permetterci di contare quanti dispositivi usano Adam e per quale hardware ottimizzare. Sono legate a un ID dispositivo non reversibile, non al tuo nome o account. Nulla viene inviato finché non scegli.
+340|No, grazie
+341|Nascondi i dati esatti
+342|Mostra i dati esatti
+343|Mai inviati: account Apple, libreria, playlist, cronologia di ascolto, nomi dei file, indirizzo IP (non viene conservato), né ID macchina o nomi utente in chiaro.
+344|Puoi cambiare idea quando vuoi nelle Impostazioni. Disattivandolo si chiede anche al server di eliminare ciò che conserva per questo dispositivo.
+345|{} bande
+346|, preamplificazione {} dB
+347|Non disponibile
+348|Trova le tue cuffie (per esempio “HD 650”)
+349|Applica
+350|Esporta
+351|Equalizzatore attuale
+352|Un’unica correzione per tutti i suoni: lossless, AAC e Atmos
+353|Mostra pulsante EQ
+354|Un pulsante rapido di attivazione accanto alle frecce indietro e avanti, visibile quando è configurato un EQ
+355|File EqualizerAPO
+356|Lo stesso formato di testo usato da EasyEffects, Equalizer APO e AutoEq
+357|Ancora nessun equalizzatore da attivare: scegli le tue cuffie qui sotto
+358|Equalizzatore disattivato
+359|Applicazione…
+360|Correzione applicata per {}
+361|Importato
+362|Nessuna cuffia trovata
+363|Controlla la riproduzione con la tastiera quando la finestra è attiva
+364|Avvia ridotto a icona
+365|Si avvia in silenzio nell’area di notifica, senza aprire finestre
+366|Scorciatoie fisse
+367|Ingrandisci / riduci / ripristina
+368|Chiudi un menu o un pannello
+369|Riproduci / pausa, successivo, precedente
+370|Tasti multimediali
+371|Discord Rich Presence
+372|Mostra ciò che ascolti sul tuo profilo Discord
+373|Audio lossless
+374|Riproduce i brani in Apple Lossless (ALAC) quando disponibile
+375|Streaming
+376|Audio spaziale (Atmos)
+377|Equalizzatore (AutoEQ)
+378|Riprendi all’avvio
+379|Riprende la coda da dove l’avevi lasciata all’apertura di Adam
+380|Normalizzazione volume
+381|Riproduce tutti i brani a un volume simile (sperimentale)
+382|Durata
+383|Album senza pause
+384|Riproduce i brani consecutivi di un album senza dissolvenza
+385|Dissolvenza in riproduzione automatica e stazioni
+386|Carica il brano suggerito successivo in tempo per la dissolvenza
+387|Cache video
+388|Memorizza i segmenti dei video
+389|Conserva su disco i video guardati per rivederli all’istante
+390|Capacità massima
+391|Sfocatura vetro
+392|Opacità barra laterale
+393|Riduci animazioni
+394|Mostra copertine fisse e attenua il movimento
+395|Copertine animate
+396|Nascondi Radio
+397|Non mostrare Radio nella barra laterale
+398|Rimuovi CSS personalizzato
+399|Rimuovi
+400|Tema dalla copertina
+401|Colora le pagine di album e playlist con i colori della copertina
+402|Tema del mini lettore dalla copertina
+403|Colora il mini lettore in base alla copertina dell’album corrente
+404|Cache locale della libreria
+405|Conserva una copia della libreria su questo computer per caricare subito le code
+406|Sincronizza libreria
+407|Sincronizza ora
+408|Mostra nel pannello In coda
+409|Mostra i brani recenti sopra quelli successivi
+410|Link di Apple Music
+411|I link adam:// funzionano sempre
+412|Attivane uno per aprire quei link con Adam
+413|Include il pulsante “Apri in Musica” di music.apple.com
+414|Variante sicura di music://
+415|Vecchi link di Apple Music e iTunes Store
+416|Variante sicura di itms://
+417|Link di iTunes
+418|Link di iTunes Store e libreria
+419|Link della libreria iTunes
+420|Variante sicura di itals://
+421|Link video di iTunes
+422|Variante sicura di itvls://
+423|Link alle stazioni iTunes Radio
+424|Altro
+425|Librerie iTunes condivise sulla rete. Adam può solo mostrare un avviso
+426|Iscrizioni ai podcast. Adam può solo mostrare un avviso
+427|Statistiche di utilizzo
+428|Cosa viene inviato
+429|Base condivide un ID dispositivo anonimo, la versione dell’app, sistema, hardware e schermo, le impostazioni attive e se il lossless funziona. Standard condivide anche un ID per utente, la lingua dell’interfaccia, come è stato installato Adam e una velocità di download approssimativa.
+430|Cancella video
+431|Accedi per ascoltare in lossless. Nel frattempo i brani vengono riprodotti in AAC
+432|Quante copertine animate riprodurre insieme. Meno usa meno processore
+433|Scegli dove riprodurre la musica
+434|Rimuove i brani salvati per riascoltarli subito
+435|Rimuove i brani caricati in anticipo
+436|Rimuove i dati dei video musicali salvati
+437|Scarica di nuovo brani e playlist
+438|Cancella l’elenco degli ascolti recenti
+439|Parti dal modello adam-custom.example.css
+440|Torna all’aspetto standard di Adam
+441|Salva le impostazioni in un file
+442|Ripristina le impostazioni da un backup
+443|Riporta ogni impostazione al valore originale
+444|Sfuma un brano nel successivo. Adattiva regola la dissolvenza per ogni brano
+445|Durata della dissolvenza quando è su Manuale
+446|Scegli Chiaro o Scuro, oppure segui il sistema
+447|Quanto viene sfocata la copertina dietro la barra laterale
+448|Quanto appare pieno lo sfondo della barra laterale
+449|Quando la cache è piena, i video più vecchi vengono rimossi per primi
+450|Per cambiarlo, prima esci dall’account
+451|Il dispositivo che Apple vede quando accedi
+452|Aiuta a migliorare Adam condividendo dati di utilizzo anonimi
+453|Dimentica questo dispositivo
+454|Al prossimo accesso servirà un codice di verifica. Clicca di nuovo per confermare.
+455|Apple vedrà questo computer come un nuovo dispositivo
+456|Dimentica dispositivo
+457|Dimentica questo dispositivo…
+458|La tua autorizzazione attiva sui server Apple
+459|Spazio usato dai video musicali salvati
+460|I video non guardati per questo periodo vengono rimossi
+461|Lo spazio massimo su disco per i brani in cache
+462|I brani non ascoltati per questo periodo vengono rimossi
+463|{} g
+464|Scuro
+465|Chiaro
+466|Sistema
+467|Base
+468|Standard
+469|Automatico (intelligente)
+470|Automatico (adattivo)
+471|Manuale
+472|Curva obiettivo: predefinita per il tipo di cuffie
+473|Motore
+474|in esecuzione
+475|fermo
+476|pronto
+477|sconosciuto
+478|inizializzazione
+479|errore
+480|accesso eseguito
+481|non connesso
+482|accesso in corso
+483|verifica richiesta
+484|disponibile
+485|non disponibile
+486|Brano successivo
+487|Brano precedente
+488|Avanti di 10 s
+489|Indietro di 10 s
+490|Alza volume
+491|Abbassa volume
+492|Adoro / Preferito
+493|Casuale
+494|Ripeti
+495|In coda
+496|Mostra/nascondi finestra
+497|Ingrandisci/ripristina
+498|Riproduci/pausa
+499|Mini lettore
+500|Nascondi mini lettore
+501|Riavvia l’app
+502|Esci
+503|Aggiunto ai preferiti
+504|Rimosso dai preferiti
+505|Meno suggerimenti di questo tipo
+506|“Suggerisci meno” annullato
+507|Impossibile modificare il preferito
+508|Adam non può aprire questo link
+509|Questo brano non ha una pagina dell’album
+510|Impossibile trovare questo brano
+511|Impossibile modificare la gestione dei link: {}
+512|Le librerie iTunes condivise non possono essere aperte qui
+513|Le iscrizioni ai podcast non possono essere aperte qui
+514|Nessun brano in riproduzione
+515|Scegli qualcosa da ascoltare
+516|Nascondi traduzioni
+517|Mostra traduzioni
+518|Nascondi pronuncia
+519|Mostra pronuncia
+520|Audio spaziale
+521|Audio spaziale · Binaurale
+522|Audio spaziale · Binaurale lossless
+523|Nome artista
+524|Nome album
+525|Cerca nella playlist
+526|Cerca nell’artista
+527|Classifiche
+528|Generi
+529|Sfoglia
+530|I più ascoltati
+531|Riprodotti di recente
+532|Altro di {}
+533|Potrebbero piacerti anche
+534|Apple non ha risposto alla richiesta della stazione
+535|Apple non ha nulla lì
+536|Last.fm non ha risposto
+537|nessun token
+538|avvia prima la connessione
+539|non ancora approvato
+540|questo non è un token
+541|ListenBrainz non ha risposto
+542|ListenBrainz non riconosce questo token
+543|Apple ha bloccato per ora gli accessi dopo diversi tentativi errati. Attendi un po’ o reimposta la password, poi riprova.
+544|Apple richiede di accettare le condizioni prima che questo account possa accedere. Accettale su account.apple.com, poi riprova.
+545|Questo account Apple non è ancora stato usato con Apple Music. Apri music.apple.com, accedi una volta per configurarlo, poi riprova.
+546|Apple non ha accettato il codice di verifica. Accedi di nuovo per riceverne uno nuovo.
+547|Apple non ha accettato e-mail e password. Controllale e riprova.
+548|Apple non ha risposto in tempo. Controlla la connessione e riprova.
+549|Apple non ha accettato l’accesso. Controlla password e codice di verifica, poi riprova.
+550|L’accesso è sospeso per altri {} minuti per evitare il blocco del tuo account Apple. Reimposta la password su iforgot.apple.com se non ne sei sicuro.
+551|Completa prima l’uscita, poi accedi di nuovo.

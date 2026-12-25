@@ -1,0 +1,16 @@
+# master_audio.m3u8
+# Masteative and must resolve against the served base Und must resolve against the served base URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS=ãmp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="alac¢
+audRL.
+#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS=ãmp4a.40.2"
+a8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS="mp4a.40.2"
+audio_256.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=900000,CODECS="alac¢
+audio_alac.m3u8

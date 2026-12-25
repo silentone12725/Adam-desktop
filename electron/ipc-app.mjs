@@ -1,9 +1,7 @@
 // App-level IPC: restart, sign-in state (drives theme mode) and opening a vetted external link.
 //
-// app:restart and app:auth-state are registered before main.mjs installs its sender-origin guard
-// around ipcMain.handle/on (so, like in main.mjs, they run unwrapped); app:open-external is
-// registered after it (wrapped, restricted to the Apple Music window). Each is exported and called
-// separately so main.mjs can preserve that exact boundary.
+// main.mjs registers all three after it installs its sender-origin guard around ipcMain.handle/on, so
+// only the Apple Music window can send them.
 import { app, ipcMain, shell } from 'electron/main';
 
 export function registerAppRestartIpc() {
@@ -25,7 +23,14 @@ export function registerAppAuthStateIpc(deps) {
 
 export function registerAppOpenExternalIpc() {
     // Open a vetted external link (settings help links) in the system browser.
+    // At most one a second: a page must not be able to flood the browser with tabs.
+    let last = -Infinity;
     ipcMain.on('app:open-external', (_, url) => {
-        if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
+        if (typeof url !== 'string' || url.length > 2048 || !/^https:\/\//.test(url)) return;
+        let u;
+        try { u = new URL(url); } catch { return; }
+        if (u.username || u.password || performance.now() - last < 1000) return;
+        last = performance.now();
+        shell.openExternal(url);
     });
 }

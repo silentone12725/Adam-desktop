@@ -225,9 +225,9 @@ async function handle(request, env) {
       if (!existing) {
         const day = new Date(now * 1000).toISOString().slice(0, 10);
         const cap = intVar(env.MAX_NEW_DEVICES_PER_DAY, DEFAULT_MAX_NEW_DEVICES, 0, 1e9);
-        const today = (await env.DB.prepare('SELECT new_devices FROM daily_counts WHERE day = ?1').bind(day).first())?.new_devices ?? 0;
-        if (today >= cap) return json({ error: 'daily limit reached' }, 503, { 'retry-after': '3600' });
-        statements.push(env.DB.prepare('INSERT INTO daily_counts (day, new_devices) VALUES (?1, 1) ON CONFLICT(day) DO UPDATE SET new_devices = new_devices + 1').bind(day));
+        // The slot is taken in one statement: reading the count first let concurrent pings all pass the cap.
+        const slot = cap > 0 && await env.DB.prepare('INSERT INTO daily_counts (day, new_devices) VALUES (?1, 1) ON CONFLICT(day) DO UPDATE SET new_devices = new_devices + 1 WHERE new_devices < ?2 RETURNING new_devices').bind(day, cap).first();
+        if (!slot) return json({ error: 'daily limit reached' }, 503, { 'retry-after': '3600' });
       }
       statements.push(
         env.DB.prepare('INSERT INTO devices (device_id, first_seen, last_seen, payload) VALUES (?1, ?2, ?2, ?3) ON CONFLICT(device_id) DO UPDATE SET last_seen = ?2, payload = ?3')

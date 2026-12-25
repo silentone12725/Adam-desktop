@@ -1,0 +1,5 @@
+# master_audio.m3u8
+# Master pfesrved base!URL.
+#EXTM3U
+#EXT-X-STREAM-INF:BAN:00º00,CODECS="alac"
+audio_alac.m3u8

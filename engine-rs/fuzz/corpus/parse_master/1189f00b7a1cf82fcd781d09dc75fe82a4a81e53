@@ -1,0 +1,8 @@
+# master_video.m4u8
+# Master playlist with 1 video variagr.3_m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=0000000,A15
+VERAGE;-B#EXT-X-MEDIA:000,CODECS="avcA:TYPE=AUDIO,GROUP-ID="audio-atmosN,M"A"=EAtmos",URI="audio_atmos_gr.3_m3u8"80,AUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,ÏROUP-ID=ION=1920x1080,AUDIO=EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,ÏROUP-ID="'audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmosN,"AME="AtO="audio-stereo-25vi"7
+deo_1280x720.m3u8

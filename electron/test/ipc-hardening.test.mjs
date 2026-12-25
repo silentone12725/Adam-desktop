@@ -3,14 +3,11 @@
 //   node --test electron/test/ipc-hardening.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import vm from 'node:vm';
 import { isSafeColor } from '../theme-presets.mjs';
+import { mainSource } from './helpers/main-source.mjs';
 
-const dir = path.dirname(fileURLToPath(import.meta.url));
-const MAIN = readFileSync(path.join(dir, '..', 'main.mjs'), 'utf8');
+const MAIN = mainSource();
 
 function extractFn(src, name) {
     const m = new RegExp('function\\s+' + name + '\\s*\\(').exec(src);

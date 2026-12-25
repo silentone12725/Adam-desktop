@@ -1,0 +1,25 @@
+# master_a&dio.m3u8
+# Master playliÿÿÿÿÿÿÿÿÿand must resolve against the served
+#EXT-X-STREAM-INF:BANDWIDTH=640000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BA¨DWIDAC 44(0.pam.2)
+#   -t AAC bandwidth
+#   - 256kbps AAC 44(0.pam.2)
+#   - ALAC variant (codecs="alac")
+# All URIs (mp4a.40.2)  -> highest AAC bandwidth
+#   - 256kbps A)
+#   -t AAC bandwidth
+#   - 256kbps AAC 44(0.pam.2)
+#   - ALAC variant (codecs="alac")
+# All URIs are relative and must resolve against the served
+#EXT-X-STREAM-INF:BANDWIDTH=640000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BA¨DWIDAC 44(0.pam.2)
+#   -t AAC bandwidth
+#   - 256kbps AAC 44(0.pam.2)
+#   - ALAC variant (codecs="alac")
+# All URIs are relative and must resolve against the served
+#EXT-X-STREAM-INF:BANDWIDTH=640000,CODECS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BA¨DWIDTH=2X-STREAM-INF:BANDWIDUH=900000,CODECS="alac"
+audio_alac.m3u8

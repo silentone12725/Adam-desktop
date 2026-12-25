@@ -1,0 +1,19 @@
+# media_cbcs_mixed_keys.m3M3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:08
+#EXT-X-START:I="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="idmixed_keys.m3M3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:08
+#EXT-X-START:I="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyReques media_cbcs_mixed_keys.m3M3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:08
+#EXT-X-START:I="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYFORMAT="idmixed_keys.m3M3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:08
+#EXT-X-START:I="track_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.ingkeydeliE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

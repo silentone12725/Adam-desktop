@@ -1,0 +1,10 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-OD=SAMPLE-AES,UD=SAeo-256"
+video_1920x1080.m3u8
+#EXT-X-STRER0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METH#E:109
+#s_alaEXTINF:9.9,
+säc˜OMATVERSIONS="1"
+#EXTINF:14.9518e6735,
+#EX=SAMPLE-AES,URI="skd://itunes.apple.com/p1238307727/c6",KEYFORMAT="ONS="1"
+#EXTIm3NF:1’u4.9

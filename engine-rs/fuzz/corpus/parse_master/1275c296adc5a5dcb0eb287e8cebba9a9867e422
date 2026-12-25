@@ -1,0 +1,8 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsinIs resolved to absolute£££££££££££££££££££££££££££££££££££££££££££££££££££££££ the served base URL.
+#EXTM3U
+#EXT-X-STREAM_320.m3u8
+#EXT-X-STREAM-INF:BANDIDTH=256000,CODECS="mp4a.40.2"
+audio_F:6.0,
+seg2.mp2

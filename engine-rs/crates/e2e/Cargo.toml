@@ -1,0 +1,24 @@
+[package]
+name = "adam-e2e"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adam-core = { path = "../core" }
+anyhow = "1.0.105"
+sha2 = "0.10"
+
+[dev-dependencies]
+adam-apple = { path = "../apple" }
+adam-http = { path = "../http" }
+adam-mp4 = { path = "../mp4" }
+adam-playback = { path = "../playback" }
+adam-server = { path = "../server" }
+serde_json = "1.0.157"

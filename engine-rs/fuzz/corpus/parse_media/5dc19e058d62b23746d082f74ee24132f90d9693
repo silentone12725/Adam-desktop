@@ -1,0 +1,12 @@
+# medKEY formats: streamingkeydelivery AND identity.
+# filterStreamingKeyDelivery must strip the Identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_may.itunnes.apple.com/P00ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0000000/s1/e1",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EÚTKNF:14.951836735,
+#EXT-X-JYTERANGE:2432024@3872
+trackSelectVideoVariant (by heiAMPLE-AES,URI="skd://itunes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERrack_m.mp4
+#EXT-X-ENDLIST

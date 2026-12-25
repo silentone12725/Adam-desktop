@@ -1,0 +1,552 @@
+0|Titel
+1|Tijd
+2|Wijzig
+3|Log uit
+4|Log in
+5|Zoek...
+6|Laden…
+7|Niets wordt afgespeeld
+8|Log in met je Apple Account
+9|Lossless en Hi-Res Lossless gebruiken FairPlay van Apple, waarvoor een aparte inlog nodig is.
+10|Voer de verificatiecode in
+11|Er is een verificatiecode naar je andere apparaten gestuurd. Voer die in om door te gaan.
+12|Je Apple Account of wachtwoord is niet geaccepteerd.
+13|Kies hoe je de verificatiecode wilt ontvangen.
+14|E-mailadres of telefoonnummer
+15|Wachtwoord
+16|Je wachtwoord wordt alleen naar Apple gestuurd en niet op deze computer bewaard.
+17|Code opnieuw sturen
+18|Geen toegang tot je apparaten?
+19|Stuur me een verificatiecode via sms
+20|Geen code? Apple toont de code op je andere apparaten waarop je bent ingelogd met dit Apple Account. Je kunt de code ook op een iPhone of iPad vinden via Instellingen > je naam > Inloggen en beveiliging.
+21|Ga door
+22|Inloggen annuleren
+23|Annuleer
+24|Instellingen
+25|Topnummers
+26|Geen volgende nummers
+27|Opnieuw sturen…
+28|Sms wordt verstuurd…
+29|Muziek
+30|Recent gezocht
+31|Wis
+32|Hier is niets.
+33|Ingelogd als {}
+34|Niet ingelogd
+35|Schaal van de interface {}%
+36|Schaal van de interface
+37|Voer je Apple ID en wachtwoord in.
+38|Inloggen…
+39|Verifiëren…
+40|Versturen…
+41|Versturen mislukt. Probeer het opnieuw.
+42|Controleer je Apple Account en wachtwoord en probeer het opnieuw.
+43|De inlogpoging is verlopen. Probeer het opnieuw.
+44|Onjuiste code. Voer de nieuwe code in die naar je apparaten is gestuurd.
+45|Het inloggen is beëindigd voordat de code werd geaccepteerd. Log opnieuw in.
+46|Inloggen mislukt. Controleer je Apple Account en wachtwoord.
+47|Overzicht
+48|Engine-account
+49|Engine-status
+50|Sessie
+51|Opstarten
+52|Openen bij inloggen
+53|Start Adam wanneer je inlogt op je computer
+54|Blijf actief in het systeemvak
+55|Als je het venster sluit, blijft de muziek spelen
+56|Toetsenbordsneltoetsen
+57|Afspelen / Pauzeren
+58|Volgende
+59|Vorige
+60|Toon wat ik beluister
+61|Audio
+62|Audiokwaliteit
+63|Streamingkwaliteit
+64|Lossless afspelen
+65|Vereist een Apple Account waarmee je bent ingelogd
+66|Dolby Atmos ruimtelijke audio
+67|Beluister Dolby Atmos-nummers in 3D-geluid op je koptelefoon
+68|Equalizer
+69|Koptelefooncorrectie (AutoEQ)
+70|Geldt alleen voor het binaurale pad
+71|Koptelefoon
+72|Uitgangen
+73|Uitvoerapparaat
+74|Systeemstandaard
+75|Directe uitvoer
+76|Systeemmixer omzeilen
+77|Afspelen
+78|Crossfade
+79|Uit
+80|Naadloos afspelen
+81|Het volgende nummer voorbereiden
+82|Sound Check
+83|Volume tussen nummers gelijktrekken
+84|Afspeelcache
+85|Afgespeelde nummers op schijf bewaren
+86|Sneller opnieuw afspelen
+87|Nummers wissen
+88|Voorbereide wissen
+89|Weergave
+90|Scherm
+91|Zijbalk tonen
+92|Geanimeerde hoezen
+93|Bewegende hoezen op kaarten
+94|Thema
+95|Accent
+96|Vervaging
+97|Eigen CSS
+98|Importeer…
+99|Bibliotheek en downloads
+100|Bibliotheek
+101|Lokale bibliotheekcache bewaren
+102|Versleuteld op deze computer
+103|Downloads
+104|Bestandsnaam
+105|Kwaliteit
+106|Hoes
+107|Video
+108|Beste beschikbare
+109|Geschiedenis
+110|Luistergeschiedenis bewaren
+111|Geschiedenis wissen
+112|Scrobbling
+113|Niet verbonden
+114|Links
+115|Apple Music-links openen in Adam
+116|Systeem en gegevens
+117|Identiteit
+118|Apparaatmodel
+119|Privacy
+120|Anonieme gebruiksstatistieken delen
+121|Back-up
+122|Instellingen exporteren
+123|Exporteer…
+124|Instellingen importeren
+125|Gegevens
+126|Alle instellingen herstellen
+127|Herstel
+128|Zoek
+129|Start
+130|Nieuw
+131|Radio
+132|Recent toegevoegd
+133|Nummers
+134|Artiesten
+135|Albums
+136|Video's
+137|Afspeellijsten
+138|Alle afspeellijsten
+139|Je bibliotheek
+140|Blader door categorieën
+141|Speel af
+142|Speel hierna af
+143|Speel als laatste af
+144|Voeg toe aan afspeellijst
+145|Kopieer link
+146|Hierna
+147|Songtekst
+148|Artiest
+149|Album
+150|Genre
+151|Jaar
+152|Voor jou
+153|Dempen
+154|Dempen opheffen
+155|Favoriet
+156|Verwijder uit bibliotheek
+157|Toon
+158|Verberg
+159|Open
+160|Download
+161|Recent
+162|Nieuwe afspeellijst
+163|Niets om toe te voegen
+164|Er wordt niets afgespeeld
+165|Minder voorstellen
+166|Zender
+167|Curator
+168|Muziekvideo
+169|Muziekvideo's
+170|Platenlabel
+171|Resultaat
+172|Kon niet spoelen
+173|Topkeuzes
+174|Laatste release
+175|Essentiële albums
+176|Geen
+177|Oplopend
+178|Aflopend
+179|Songtekst laden…
+180|Geen songtekst voor dit nummer
+181|De speler ging niet naar die plek
+182|Nummer
+183|Afspeellijst
+184|Activiteit
+185|Nu live
+186|Gebruikte nummercache
+187|Vaak afgespeelde nummers worden op schijf bewaard
+188|De engine draait niet
+189|Nooit
+190|De engine heeft dit niet geaccepteerd
+191|Instellingen teruggezet
+192|Gewist
+193|De engine draait niet
+194|Limiet voor cachegrootte
+195|Verloopt na
+196|Verbonden als {}
+197|Keur Adam goed in de browser en druk op Voltooien
+198|Log in en autoriseer Adam
+199|Verbonden
+200|Kopieer je gebruikerstoken en druk op Token plakken
+201|Verbinding verbreken
+202|Verbinden
+203|Voltooien
+204|Token plakken
+205|Live
+206|Log in om af te spelen
+207|Hier valt niets af te spelen
+208|De audio-uitvoer kon dit niet afspelen
+209|Apple Music is niet bereikbaar. Controleer je verbinding
+210|Kan niet worden afgespeeld. Probeer het opnieuw
+211|Bibliotheekcache
+212|Nummers, albums en afspeellijsten die op deze computer zijn bewaard
+213|Synchroniseren…
+214|Kan de bibliotheek niet synchroniseren. Probeer opnieuw
+215|Bibliotheek gesynchroniseerd
+216|Onlangs afgespeeld
+217|Zoekresultaten in tabbladen
+218|Verdeelt resultaten over de tabbladen Beste resultaten, Artiesten, Albums en Nummers, zoals op de iPhone
+219|Aan
+220|Sluit
+221|Wijzig
+222|Zoek koptelefoon…
+223|Geen resultaten
+224|Geen correctie
+225|Zoeken…
+226|{} s
+227|Kan die koptelefoon niet laden
+228|Corrigeert het geluid voor je koptelefoon
+229|Start zender
+230|Daar is geen zender voor
+231|Gebruikte videocache
+232|actief
+233|Uitloggen mislukt. Adam herstart om het af te ronden…
+234|Venstervervaging
+235|Toont je bureaublad zacht vervaagd achter het venster. Zet uit voor een effen achtergrond
+236|Schermvullend (video)
+237|Beeld-in-beeld
+238|Apple heeft dat niet geaccepteerd
+239|Verwijderd uit je bibliotheek
+240|Inloggen vereist
+241|Voer het wachtwoord voor {email} in.
+242|Open {host}
+243|Onthoud mijn wachtwoord op deze computer
+244|Je wachtwoord gaat alleen naar Apple. Het wordt alleen op deze computer bewaard als je het vakje aankruist.
+245|Apparaat
+246|Wijzig…
+247|Herstelopties
+248|Volume {}%
+249|Automatisch
+250|Laag
+251|Middel
+252|Hoog
+253|Maximaal
+254|{} px
+255|Geen map: nummers gaan direct naar de downloadmap
+256|Sleep onderdelen om ze te herschikken. Tik op een onderdeel om het tussen haakjes te zetten of te verwijderen, op een scheidingsteken om het te wijzigen, + om toe te voegen
+257|spatie
+258|Dat bestand is geen reservekopie van Adam-instellingen
+259|Log uit om het apparaatmodel te wijzigen
+260|Bewaard
+261|Instellingen hersteld
+262|Geen themavariabelen gevonden in dat bestand
+263|{} themavariabelen toegepast
+264|Dat bestand is te groot
+265|Hoesafbeeldingen zijn vierkant: breedte en hoogte moeten gelijk zijn
+266|Voer een grootte van 100 tot 10000 in
+267|In de wachtrij voor download
+268|1 nummer downloaden
+269|{} nummers downloaden
+270|{} actief
+271|Wis voltooide
+272|Nog geen downloads
+273|Automatisch opnieuw over {} s
+274|Probeer opnieuw
+275|In wachtrij
+276|Opzoeken…
+277|Downloaden
+278|Tags toevoegen…
+279|Bewaren…
+280|Klaar
+281|Mislukt
+282|Geannuleerd
+283|Log in om te downloaden
+284|Dit nummer kan niet worden gedownload
+285|Dit kan niet worden gedownload
+286|Hier valt niets te downloaden
+287|De engine kon de download niet in de wachtrij zetten ({} mislukt)
+288|Controle mislukt: {}
+289|Metadata van afspeellijsten
+290|Bewaart een .m3u8-bestand bij gedownloade afspeellijsten
+291|Log in om lossless te downloaden
+292|Zet om naar FLAC
+293|Bewaart lossless downloads als FLAC-bestanden
+294|Hoes insluiten
+295|Bewaart de hoes in elk bestand
+296|Geanimeerde hoes downloaden
+297|Bewaart de geanimeerde hoes ook als video naast het nummer
+298|Resolutie
+299|Muziekvideo’s
+300|Grootte van de hoes
+301|Grootte van de bewaarde hoes in pixels
+302|Songteksten insluiten
+303|Bewaart songteksten in elk bestand
+304|Gesynchroniseerde songteksten (SYLT)
+305|Sluit songteksten woord voor woord in en bewaart een .lrc-bestand
+306|Opnieuw bij mislukken
+307|Probeert automatisch opnieuw als een download mislukt
+308|Opnieuw na
+309|Wachttijd voordat een mislukte download opnieuw wordt geprobeerd
+310|Downloadmap
+311|Kies een map in je thuismap
+312|Kies een map binnen je thuismap
+313|Tracknr. - Titel
+314|Alleen titel
+315|Artiest - Titel
+316|Artiest/Jaar - Album
+317|Artiest/Album
+318|Alleen album
+319|Hoge kwaliteit (AAC 256 kbps)
+320|Lossless (ALAC tot 24 bits / 48 kHz)
+321|Hi-Res Lossless (ALAC tot 24 bits / 192 kHz)
+322|Titel
+323|Albumartiest
+324|Tracknr.
+325|Schijfnr.
+326|Releasedatum
+327|Codec
+328|Expliciet-label
+329|Label
+330|Copyright
+331|Nummer-ID
+332|Albummap
+333|Bestandsnaam van nummer
+334|Deel volledige statistieken
+335|Alles uit Minimaal, plus een onomkeerbare id van de systeemgebruiker, je snelheidsklasse (bijv. 25-100 Mbps), de taal van de interface en hoe Adam is geïnstalleerd.
+336|Deel minimale statistieken
+337|Appversie en kanaal, systeem en bureaublad, CPU, geheugen, grafische fabrikant, scherm, ingeschakelde instellingen, of lossless beschikbaar is en een onomkeerbare apparaat-id.
+338|Adam helpen verbeteren?
+339|Deel één keer per dag statistieken, zodat we kunnen tellen hoeveel apparaten Adam gebruiken en voor welke hardware we moeten optimaliseren. Ze zijn gekoppeld aan een onomkeerbare apparaat-id, niet aan je naam of account. Er wordt niets verstuurd totdat je kiest.
+340|Nee, bedankt
+341|Verberg de exacte gegevens
+342|Toon de exacte gegevens
+343|Nooit verstuurd: je Apple Account, bibliotheek, afspeellijsten, luistergeschiedenis, bestandsnamen, IP-adres (wordt niet bewaard) of een ruwe machine-id of gebruikersnaam.
+344|Je kunt dit altijd wijzigen in Instellingen. Uitschakelen vraagt de server ook om de gegevens van dit apparaat te verwijderen.
+345|{} banden
+346|, voorversterking {} dB
+347|Niet beschikbaar
+348|Zoek je koptelefoon (bijvoorbeeld ‘HD 650’)
+349|Pas toe
+350|Exporteer
+351|Huidige equalizer
+352|Eén correctie voor elk geluid: lossless, AAC en Atmos
+353|Toon EQ-knop
+354|Een snelle aan/uit-knop naast de pijlen terug en vooruit, zichtbaar als er een EQ is ingesteld
+355|EqualizerAPO-bestand
+356|Dezelfde tekstindeling die EasyEffects, Equalizer APO en AutoEq gebruiken
+357|Er is nog geen equalizer om aan te zetten: kies hieronder je koptelefoon
+358|Equalizer uitgeschakeld
+359|Toepassen…
+360|Correctie voor {} toegepast
+361|Geïmporteerd
+362|Geen koptelefoon gevonden
+363|Bedien het afspelen met het toetsenbord als het venster actief is
+364|Geminimaliseerd starten
+365|Start stil in het systeemvak, zonder een venster te openen
+366|Vaste sneltoetsen
+367|Inzoomen / uitzoomen / herstellen
+368|Sluit een menu of paneel
+369|Afspelen / pauze, volgende, vorige
+370|Mediatoetsen
+371|Discord Rich Presence
+372|Toon op je Discord-profiel waar je naar luistert
+373|Lossless audio
+374|Speelt nummers af in Apple Lossless (ALAC) wanneer beschikbaar
+375|Streaming
+376|Ruimtelijke audio (Atmos)
+377|Equalizer (AutoEQ)
+378|Hervatten bij openen
+379|Gaat bij het openen van Adam verder met je wachtrij waar je was
+380|Volume normaliseren
+381|Speelt elk nummer op vergelijkbaar volume (experimenteel)
+382|Duur
+383|Albums zonder pauzes
+384|Speelt opeenvolgende albumnummers zonder crossfade
+385|Crossfade bij autoplay en zenders
+386|Laadt het volgende voorgestelde nummer op tijd voor de crossfade
+387|Videocache
+388|Segmenten van video’s bewaren
+389|Bewaart bekeken video’s op schijf zodat ze direct opnieuw afspelen
+390|Maximale capaciteit
+391|Glasvervaging
+392|Dekking van de navigatiekolom
+393|Minder animaties
+394|Toont stilstaande hoezen en dempt beweging
+395|Geanimeerde hoezen
+396|Verberg Radio
+397|Toon Radio niet in de navigatiekolom
+398|Verwijder eigen CSS
+399|Verwijder
+400|Thema op basis van hoes
+401|Kleurt album- en afspeellijstpagina’s met de kleuren van de hoes
+402|Thema van minispeler op basis van hoes
+403|Kleurt de minispeler naar de hoes van het huidige album
+404|Lokale bibliotheekcache
+405|Bewaart een kopie van je bibliotheek op deze computer zodat wachtrijen direct laden
+406|Bibliotheek synchroniseren
+407|Synchroniseer nu
+408|Tonen in het paneel Volgende
+409|Toont onlangs afgespeelde nummers boven de volgende
+410|Apple Music-links
+411|adam://-links werken altijd
+412|Zet er een aan om die links met Adam te openen
+413|Inclusief de knop ‘Open in Muziek’ op music.apple.com
+414|Beveiligde variant van music://
+415|Oudere Apple Music- en iTunes Store-links
+416|Beveiligde variant van itms://
+417|iTunes-links
+418|Links naar iTunes Store en bibliotheek
+419|Link naar iTunes-bibliotheek
+420|Beveiligde variant van itals://
+421|iTunes-videolink
+422|Beveiligde variant van itvls://
+423|Links naar iTunes Radio-zenders
+424|Overig
+425|Gedeelde iTunes-bibliotheken in je netwerk. Adam kan alleen een melding tonen
+426|Podcastabonnementen. Adam kan alleen een melding tonen
+427|Gebruiksstatistieken
+428|Wat wordt verstuurd
+429|Basis deelt een anonieme apparaat-id, de appversie, je systeem, hardware en scherm, ingeschakelde instellingen en of lossless werkt. Standaard deelt daarnaast een id per gebruiker, de taal van de interface, hoe Adam is geïnstalleerd en een geschatte downloadsnelheid.
+430|Wis video’s
+431|Log in om lossless te streamen. Tot die tijd spelen nummers in AAC
+432|Hoeveel bewegende hoezen tegelijk spelen. Minder kost minder processorkracht
+433|Kies waar je muziek wordt afgespeeld
+434|Verwijdert nummers die zijn bewaard om snel te herhalen
+435|Verwijdert vooraf geladen nummers
+436|Verwijdert bewaarde gegevens van muziekvideo’s
+437|Downloadt je nummers en afspeellijsten opnieuw
+438|Wist je lijst met onlangs afgespeelde nummers
+439|Begin met het sjabloon adam-custom.example.css
+440|Terug naar de standaardweergave van Adam
+441|Bewaart je instellingen in een bestand
+442|Herstelt instellingen uit een reservekopie
+443|Zet elke instelling terug op de oorspronkelijke waarde
+444|Laat het ene nummer in het volgende overlopen. Adaptief stemt de overgang per nummer af
+445|Lengte van de overgang bij de stand Handmatig
+446|Kies Licht of Donker, of volg je systeem
+447|Hoe sterk de hoes achter de navigatiekolom vervaagt
+448|Hoe dicht de achtergrond van de navigatiekolom lijkt
+449|Als de cache vol is, worden de oudste video’s eerst verwijderd
+450|Log eerst uit om dit te wijzigen
+451|Het apparaat dat Apple ziet als je inlogt
+452|Help Adam verbeteren door anonieme gebruiksgegevens te delen
+453|Vergeet dit apparaat
+454|Bij de volgende keer inloggen heb je een verificatiecode nodig. Klik nogmaals om te bevestigen.
+455|Apple ziet deze computer dan als een nieuw apparaat
+456|Vergeet apparaat
+457|Vergeet dit apparaat…
+458|Je actieve autorisatie bij de servers van Apple
+459|Ruimte die bewaarde muziekvideo’s innemen
+460|Video’s die je zo lang niet hebt bekeken, worden verwijderd
+461|De maximale schijfruimte voor nummers in de cache
+462|Nummers die je zo lang niet hebt afgespeeld, worden verwijderd
+463|{} d
+464|Donker
+465|Licht
+466|Systeem
+467|Basis
+468|Standaard
+469|Automatisch (slim)
+470|Automatisch (adaptief)
+471|Handmatig
+472|Doelcurve: standaard voor het type koptelefoon
+473|Engine
+474|actief
+475|niet actief
+476|gereed
+477|onbekend
+478|initialiseren
+479|mislukt
+480|ingelogd
+481|uitgelogd
+482|bezig met inloggen
+483|wacht op verificatie
+484|beschikbaar
+485|niet beschikbaar
+486|Volgende nummer
+487|Vorige nummer
+488|10 s vooruit
+489|10 s terug
+490|Volume omhoog
+491|Volume omlaag
+492|Liefde / Favoriet
+493|Shuffle
+494|Herhaal
+495|Volgende
+496|Toon/verberg venster
+497|Maximaliseer/herstel
+498|Speel af/pauze
+499|Minispeler
+500|Verberg minispeler
+501|Herstart app
+502|Stop
+503|Toegevoegd aan favorieten
+504|Verwijderd uit favorieten
+505|Minder van dit soort suggesties
+506|‘Minder suggereren’ ongedaan gemaakt
+507|Kan de favoriet niet wijzigen
+508|Adam kan die link niet openen
+509|Dat nummer heeft geen albumpagina
+510|Kan dat nummer niet vinden
+511|Kan de linkafhandeling niet wijzigen: {}
+512|Gedeelde iTunes-bibliotheken kunnen hier niet worden geopend
+513|Podcastabonnementen kunnen hier niet worden geopend
+514|Er speelt niets
+515|Kies iets om te beluisteren
+516|Verberg vertalingen
+517|Toon vertalingen
+518|Verberg uitspraak
+519|Toon uitspraak
+520|Ruimtelijke audio
+521|Ruimtelijke audio · Binauraal
+522|Ruimtelijke audio · Lossless binauraal
+523|Artiestennaam
+524|Albumnaam
+525|Zoek in afspeellijst
+526|Zoek bij artiest
+527|Hitlijsten
+528|Genres
+529|Blader
+530|Veel gedraaid
+531|Onlangs afgespeeld
+532|Meer van {}
+533|Misschien vind je dit ook leuk
+534|Apple heeft het zenderverzoek niet beantwoord
+535|Apple heeft daar niets
+536|Last.fm antwoordde niet
+537|geen token
+538|start eerst de verbinding
+539|nog niet goedgekeurd
+540|dat is geen token
+541|ListenBrainz antwoordde niet
+542|ListenBrainz kent dat token niet
+543|Apple heeft inloggen voorlopig geblokkeerd na meerdere foute pogingen. Wacht even of stel je wachtwoord opnieuw in en probeer het nogmaals.
+544|Apple vereist dat je de voorwaarden accepteert voordat dit account kan inloggen. Accepteer ze op account.apple.com en probeer het nogmaals.
+545|Dit Apple Account is nog niet met Apple Music gebruikt. Open music.apple.com, log één keer in om het in te stellen en probeer het nogmaals.
+546|Apple heeft die verificatiecode niet geaccepteerd. Log opnieuw in om een nieuwe te krijgen.
+547|Apple heeft dat e-mailadres en wachtwoord niet geaccepteerd. Controleer ze en probeer het nogmaals.
+548|Apple antwoordde niet op tijd. Controleer je verbinding en probeer het nogmaals.
+549|Apple heeft het inloggen niet geaccepteerd. Controleer je wachtwoord en verificatiecode en probeer het nogmaals.
+550|Inloggen is nog {} minuten gepauzeerd om te voorkomen dat je Apple Account wordt geblokkeerd. Stel je wachtwoord opnieuw in op iforgot.apple.com als je er niet zeker van bent.
+551|Rond eerst het uitloggen af en log daarna opnieuw in.
