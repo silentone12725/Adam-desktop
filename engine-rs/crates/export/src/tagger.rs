@@ -148,6 +148,61 @@ pub fn artwork_client() -> Client {
     C.get_or_init(|| Client::new(Duration::from_secs(45))).clone()
 }
 
+/// One kept cover: its address, its bytes and the headers it came with.
+type Cover = (String, std::sync::Arc<Vec<u8>>, Vec<(String, String)>);
+
+/// The last few covers fetched: the songs of an album ask for the same one, and a FLAC export asks twice.
+pub(crate) struct KeptArtwork<C> {
+    inner: C,
+    kept: std::sync::Mutex<Vec<Cover>>,
+}
+
+impl<C: HttpGet> KeptArtwork<C> {
+    pub(crate) fn new(inner: C) -> Self {
+        KeptArtwork {
+            inner,
+            kept: Default::default(),
+        }
+    }
+}
+
+impl<C: HttpGet> HttpGet for KeptArtwork<C> {
+    fn get(&self, ctx: &Context, url: &str, headers: &[(&str, &str)]) -> Result<adam_http::HttpResponse> {
+        Ok(self.get_with_headers(ctx, url, headers)?.0)
+    }
+
+    fn get_with_headers(
+        &self,
+        ctx: &Context,
+        url: &str,
+        headers: &[(&str, &str)],
+    ) -> Result<(adam_http::HttpResponse, Vec<(String, String)>)> {
+        let answer = |data: &std::sync::Arc<Vec<u8>>| {
+            let body = Box::new(std::io::Cursor::new(data.as_ref().clone()));
+            adam_http::HttpResponse { status: 200, body }
+        };
+        let kept = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, data, head)) = kept().iter().find(|k| k.0 == url) {
+            return Ok((answer(data), head.clone()));
+        }
+        let (resp, head) = self.inner.get_with_headers(ctx, url, headers)?;
+        if resp.status != 200 {
+            return Ok((resp, head));
+        }
+        let mut data = Vec::new();
+        resp.body.take(MAX_ARTWORK_BYTES as u64 + 1).read_to_end(&mut data)?;
+        let data = std::sync::Arc::new(data);
+        if data.len() <= MAX_ARTWORK_BYTES {
+            let mut kept = kept();
+            if kept.len() >= 4 {
+                kept.remove(0);
+            }
+            kept.push((url.to_owned(), data.clone(), head.clone()));
+        }
+        Ok((answer(&data), head))
+    }
+}
+
 /// `fetchArtworkURL`.
 pub fn fetch_artwork_url(http: &dyn HttpGet, ctx: &Context, u: &str) -> Result<(Vec<u8>, String)> {
     let (ctx, _stop) = ctx.with_timeout(Duration::from_secs(30));

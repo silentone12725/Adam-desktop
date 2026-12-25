@@ -7,6 +7,7 @@ name = "adam-aac"
 version = "0.0.0"
 dependencies = [
  "adam-alac",
+ "adam-appdir",
  "adam-mp4",
  "adam-player",
  "symphonia-codec-aac",
@@ -174,6 +175,7 @@ version = "0.0.0"
 dependencies = [
  "adam-alac",
  "adam-ampapi",
+ "adam-appdir",
  "adam-core",
  "adam-diskcache",
  "adam-http",

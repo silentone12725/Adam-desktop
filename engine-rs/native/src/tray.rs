@@ -75,6 +75,12 @@ pub use sni::Tray;
 #[cfg(windows)]
 pub use win::Tray;
 
+/// Takes the icon away as the app closes: Windows otherwise leaves it until the pointer crosses it.
+pub fn remove_icon() {
+    #[cfg(windows)]
+    win::remove_icon();
+}
+
 /// Off Linux and Windows there is no tray.
 #[cfg(not(any(target_os = "linux", windows)))]
 pub struct Tray;
@@ -214,7 +220,7 @@ mod sni {
         };
         match label {
             Some(l) => {
-                put("label", Value::from(l));
+                put("label", Value::from(crate::i18n::tr(l)));
                 put("enabled", Value::from(true));
                 put("visible", Value::from(true));
             }
@@ -551,9 +557,18 @@ mod win {
     fn tip_text() -> Vec<u16> {
         let tip = STATE.lock().map(|s| s.tooltip.clone()).unwrap_or_default();
         let mut text = if tip.is_empty() { "Adam".to_owned() } else { format!("Adam: {tip}") };
-        // The tip field holds 127 characters and the end mark.
-        text.truncate(text.char_indices().nth(120).map_or(text.len(), |(i, _)| i));
+        // The tip field holds 127 UTF-16 units and the end mark; some characters take two.
+        let mut units = 0;
+        let end = text.char_indices().find(|(_, c)| { units += c.len_utf16(); units > 127 }).map(|(i, _)| i);
+        text.truncate(end.unwrap_or(text.len()));
         wide(&text)
+    }
+
+    pub fn remove_icon() {
+        let hwnd = WINDOW.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or(0);
+        if hwnd != 0 {
+            notify(HWND(hwnd as *mut _), windows::Win32::UI::Shell::NIM_DELETE);
+        }
     }
 
     fn notify(hwnd: HWND, message: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) {
@@ -583,7 +598,7 @@ mod win {
             for (id, label) in menu_items(&state) {
                 match label {
                     Some(l) => {
-                        let text = wide(l);
+                        let text = wide(&crate::i18n::tr(l));
                         let _ = AppendMenuW(menu, MF_STRING, id as usize, PCWSTR(text.as_ptr()));
                     }
                     None => {

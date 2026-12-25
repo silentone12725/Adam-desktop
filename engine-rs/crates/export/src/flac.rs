@@ -125,23 +125,29 @@ fn picture(data: &[u8]) -> Vec<u8> {
     body
 }
 
-/// Puts the comments and the cover after the STREAMINFO block of `flac`.
-fn with_metadata(flac: &[u8], meta: &TrackMeta, lyrics: &str, art: Option<&[u8]>) -> Result<Vec<u8>> {
+/// Writes `flac` with the comments and the cover put after its STREAMINFO block.
+fn write_with_metadata(
+    out: &mut impl std::io::Write,
+    flac: &[u8],
+    meta: &TrackMeta,
+    lyrics: &str,
+    art: Option<&[u8]>,
+) -> Result<()> {
     const INFO_END: usize = 4 + 4 + 34;
     if flac.len() < INFO_END || &flac[..4] != b"fLaC" || flac[4] & 0x7f != 0 || flac[4] & 0x80 == 0 {
         bail!("unexpected FLAC header");
     }
     // A block holds at most 16 MiB; a cover that large is left out.
     let art = art.filter(|a| !a.is_empty() && a.len() < (1 << 24) - 1024);
-    let mut out = Vec::with_capacity(flac.len() + art.map_or(0, <[u8]>::len) + 4096);
-    out.extend_from_slice(&flac[..INFO_END]);
-    out[4] &= 0x7f;
-    block(4, art.is_none(), &comments(meta, lyrics), &mut out);
+    let mut head = flac[..INFO_END].to_vec();
+    head[4] &= 0x7f;
+    block(4, art.is_none(), &comments(meta, lyrics), &mut head);
     if let Some(a) = art {
-        block(6, true, &picture(a), &mut out);
+        block(6, true, &picture(a), &mut head);
     }
-    out.extend_from_slice(&flac[INFO_END..]);
-    Ok(out)
+    out.write_all(&head)?;
+    out.write_all(&flac[INFO_END..])?;
+    Ok(())
 }
 
 /// Converts the ALAC MP4 at `src` to a FLAC file at `dst`.
@@ -177,7 +183,10 @@ pub fn alac_to_flac(
     let encoded = encoded.map_err(|e| anyhow!("encode FLAC: {e:?}"))?;
     let mut sink = ByteSink::new();
     encoded.write(&mut sink).map_err(|e| anyhow!("write FLAC: {e:?}"))?;
-    std::fs::write(dst, with_metadata(sink.as_slice(), meta, lyrics, art)?)?;
+    // Straight to the file: no second copy of the whole stream in memory.
+    let mut out = std::io::BufWriter::new(File::create(dst)?);
+    write_with_metadata(&mut out, sink.as_slice(), meta, lyrics, art)?;
+    std::io::Write::flush(&mut out)?;
     Ok(())
 }
 

@@ -27,7 +27,7 @@ pub struct Running {
 
 impl Tool {
     pub fn new(ctx: &Context, path: &str, args: &[String]) -> Tool {
-        let mut cmd = Command::new(path);
+        let mut cmd = adam_appdir::command(path);
         cmd.args(args);
         Tool { cmd, ctx: ctx.clone() }
     }
@@ -176,7 +176,13 @@ pub fn look_path_in(name: &str, path: Option<&std::ffi::OsStr>) -> Option<PathBu
         let p = PathBuf::from(name);
         return is_exe(&p).then_some(p);
     }
-    std::env::split_paths(path?).map(|d| d.join(name)).find(|p| is_exe(p))
+    // A bare name is `name.exe` on Windows.
+    let file = if std::path::Path::new(name).extension().is_none() {
+        format!("{name}{}", std::env::consts::EXE_SUFFIX)
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(path?).map(|d| d.join(&file)).find(|p| is_exe(p))
 }
 
 // ── which tools a request may name ──

@@ -20,7 +20,7 @@ use time::OffsetDateTime;
 use crate::api::{AppleApi, ExportApi};
 use crate::fs::{default_output_dir, normalize_output_dir, path_within, resolve_existing};
 use crate::job::*;
-use crate::tagger::artwork_client;
+use crate::tagger::{KeptArtwork, artwork_client};
 use crate::throttle::{BwController, FgStatsFunc};
 use crate::tools::{resolve_tool_executable, valid_tool_path};
 use adam_http::HttpGet;
@@ -149,6 +149,43 @@ pub struct Manager {
     confined: bool,
     /// The worker and every post-process thread, joined by `stop`.
     pub(crate) active: WaitGroup,
+    /// How many finished downloads may be tagged and converted at a time.
+    pub(crate) post_turns: Turns,
+}
+
+/// A count of places; [`Turns::take`] waits for one and gives it back when dropped.
+pub(crate) struct Turns {
+    free: std::sync::Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+
+impl Default for Turns {
+    fn default() -> Self {
+        Turns {
+            free: std::sync::Mutex::new(3),
+            freed: Default::default(),
+        }
+    }
+}
+
+pub(crate) struct Turn<'a>(&'a Turns);
+
+impl Turns {
+    pub(crate) fn take(&self) -> Turn<'_> {
+        let mut free = self.free.lock().unwrap_or_else(|e| e.into_inner());
+        while *free == 0 {
+            free = self.freed.wait(free).unwrap_or_else(|e| e.into_inner());
+        }
+        *free -= 1;
+        Turn(self)
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.free.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        self.0.freed.notify_one();
+    }
 }
 
 impl Manager {
@@ -179,7 +216,9 @@ impl Manager {
             playback: pm,
             cache: opts.cache,
             api: opts.api.unwrap_or_else(AppleApi::shared),
-            artwork: opts.artwork.unwrap_or_else(|| Arc::new(artwork_client())),
+            artwork: opts
+                .artwork
+                .unwrap_or_else(|| Arc::new(KeptArtwork::new(artwork_client()))),
             bw: BwController::new(stats, opts.floor_bps as f64),
             run: Mutex::new(None),
             seq: AtomicI64::new(0),
@@ -187,6 +226,7 @@ impl Manager {
             more: opts.more_roots,
             confined: !opts.output_roots.is_empty(),
             active: WaitGroup::default(),
+            post_turns: Turns::default(),
         }
     }
 

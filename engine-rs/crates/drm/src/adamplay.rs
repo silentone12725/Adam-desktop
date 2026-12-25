@@ -365,7 +365,11 @@ impl AdamplayBackend {
                     return r;
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    if let Err(e) = ctx.check() {
+                    // A stop or sign-out asked for while Apple is being waited for gives up too.
+                    let ended = ctx.check().err().map(Into::into).or_else(|| {
+                        (self.stop_epoch.load(Ordering::SeqCst) != epoch).then(|| anyhow!("the backend was stopped"))
+                    });
+                    if let Some(e) = ended {
                         // Give up on the sign-in for good: no marker when it finishes, and a pending
                         // verification-code wait ends so the native login can return.
                         self.stop_epoch.fetch_add(1, Ordering::SeqCst);
@@ -375,7 +379,7 @@ impl AdamplayBackend {
                             Ok(Ok(())) => eprintln!("[drm] sign-in finished after the timeout; restart Adam to use it"),
                             Err(_) => {}
                         });
-                        return Err(adam_core::wrap("sign-in timed out", e.into()));
+                        return Err(adam_core::wrap("sign-in timed out", e));
                     }
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {

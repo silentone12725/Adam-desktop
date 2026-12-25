@@ -893,7 +893,7 @@ fn the_speaker_opens_then_mutes_and_a_click_elsewhere_closes(cx: &mut TestAppCon
 fn pictures_arriving_after_a_page_is_left_still_reach_its_kept_copy(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
     app.update_in(cx, |a, _, _| {
-        let empty = || Arc::new(Loaded { page: adam_ampapi::pages::stack_page("home", "Home", Vec::new()), art: Default::default(), loved: Default::default() });
+        let empty = || Arc::new(Loaded { page: Arc::new(adam_ampapi::pages::stack_page("home", "Home", Vec::new())), art: Default::default(), loved: Default::default() });
         a.keep(&Source::Home, &empty());
         let mut more = (*empty()).clone();
         more.art.insert("u".into(), "f".into());

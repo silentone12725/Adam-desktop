@@ -710,3 +710,19 @@ fn plays_a_real_alac_fixture_bit_for_bit() {
     assert!(sink.heard() == want);
     assert_eq!(sink.opens()[0].container, Container::I24In32);
 }
+
+/// A queued track can be taken back until it sounds, whether or not the decoder has already read into it.
+#[test]
+fn a_queued_track_taken_back_is_never_heard() {
+    for first in [3000, 40_000] {
+        let sink = FakeSink::new().manual_clock(256);
+        let (p, _rx) = player(&sink);
+        p.play(Marker::new(48000, 2, 24, first).track()).unwrap();
+        assert!(!p.unqueue(), "nothing is queued");
+        p.queue_next(Marker::new(48000, 2, 24, 2000).track()).unwrap();
+        assert!(sink.wait_until(T, |s| s.queued_frames() == 256));
+        assert!(p.unqueue(), "first {first}");
+        finish(&p, &sink);
+        assert_eq!(sink.heard(), expect(2, 0, first), "only the first is heard");
+    }
+}

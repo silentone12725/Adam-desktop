@@ -204,7 +204,7 @@ impl StallReader {
         let (tx, rx) = sync_channel::<io::Result<Vec<u8>>>(2);
         std::thread::spawn(move || {
             loop {
-                let mut buf = vec![0u8; 4096];
+                let mut buf = vec![0u8; 64 * 1024];
                 match body.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {

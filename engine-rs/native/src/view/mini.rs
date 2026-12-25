@@ -41,11 +41,13 @@ pub struct MiniState {
 pub struct MiniPlayer {
     app: WeakEntity<App>,
     pub s: MiniState,
+    /// Its pictures, capped like the main window's (the default cache never lets one go).
+    pictures: Option<gpui::Entity<crate::pictures::Pictures>>,
 }
 
 impl MiniPlayer {
     pub fn new(app: WeakEntity<App>, s: MiniState) -> MiniPlayer {
-        MiniPlayer { app, s }
+        MiniPlayer { app, s, pictures: None }
     }
 
     /// Runs `f` on the main window's app.
@@ -112,6 +114,14 @@ use crate::theme::ink;
 
 impl Render for MiniPlayer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
+        pictures.update(cx, |p, cx| p.next_frame(window, cx));
+        gpui::image_cache(pictures).size_full().child(self.card(window, cx))
+    }
+}
+
+impl MiniPlayer {
+    fn card(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let s = self.s.clone();
         let accent = rgb(0xfc3c44);
         // The cover's colour, lifted on the dark look so it reads.
@@ -142,7 +152,7 @@ impl Render for MiniPlayer {
             .children(s.art.clone().map(|p| img(p).size(px(56.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)));
 
         let (title, artist) = if s.idle {
-            ("Not Playing".to_owned(), "Choose something to play".to_owned())
+            (crate::i18n::tr("Not Playing"), crate::i18n::tr("Choose something to play"))
         } else {
             (s.title.clone(), s.artist.clone())
         };

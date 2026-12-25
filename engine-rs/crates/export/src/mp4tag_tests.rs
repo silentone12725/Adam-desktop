@@ -327,16 +327,15 @@ fn the_chunk_offsets_follow_the_new_ilst() {
 
 #[cfg(unix)]
 #[test]
-fn the_file_is_rewritten_in_place_and_nothing_is_left_behind() {
+fn the_file_is_replaced_whole_and_nothing_is_left_behind() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("keep.m4a");
     fs::copy(fixtures().join("input-plain.m4a"), &p).unwrap();
     fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
-    let inode = fs::metadata(&p).unwrap().ino();
     let name = "keep.m4a_tmp_"; // the scratch name starts with the file name
     let temps = || {
-        fs::read_dir(std::env::temp_dir())
+        fs::read_dir(d.path())
             .unwrap()
             .filter_map(Result::ok)
             .filter(|e| e.file_name().to_string_lossy().starts_with(name))
@@ -349,11 +348,7 @@ fn the_file_is_rewritten_in_place_and_nothing_is_left_behind() {
     };
     Mp4::open(&p).unwrap().write(&t).unwrap();
     let m = fs::metadata(&p).unwrap();
-    assert_eq!(
-        (m.ino(), m.mode() & 0o777),
-        (inode, 0o640),
-        "the original file is overwritten, not replaced"
-    );
+    assert_eq!(m.mode() & 0o777, 0o640, "the new file keeps the permissions");
     assert_eq!(temps(), before, "the scratch file must be removed");
 }
 

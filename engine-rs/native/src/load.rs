@@ -294,7 +294,8 @@ fn country(sf: &str) -> &str {
 
 #[derive(Clone)]
 pub struct Loaded {
-    pub page: Page,
+    /// Shared: a long page's pictures arrive in many batches, and none of them copies the list.
+    pub page: std::sync::Arc<Page>,
     pub art: HashMap<String, PathBuf>,
     /// Library song ids the user has favourited (only filled for the Songs page).
     pub loved: std::collections::HashSet<String>,
@@ -405,7 +406,15 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         if let Some(v) = read_cached(&file, PAGE_FRESH).filter(|_| !path.contains("/artists")) {
             return Ok(v);
         }
-        match api.get_raw(&ctx, path, query, &dev, user_tok) {
+        // One more try after a dropped connection or a refusal for asking too fast; a missing thing stays missing.
+        let answer = api.get_raw(&ctx, path, query, &dev, user_tok).or_else(|e| {
+            if format!("{e:#}").contains("404") {
+                return Err(e);
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            api.get_raw(&ctx, path, query, &dev, user_tok)
+        });
+        match answer {
             Ok(body) => {
                 let v: Value = serde_json::from_slice(&body).context("Apple's answer was not JSON")?;
                 write_cached(&file, &body);
@@ -633,25 +642,17 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         }
         Source::LibraryHome => {
             let mut sections = Vec::new();
-            for (kind, title, shape) in [
+            let q = [("platform", "web"), ("l", lang()), ("limit", "12"), ("include", "catalog")];
+            let shelves = [
                 ("recently-added", "Recently Added", SectionKind::Grid),
                 ("playlists", "Playlists", SectionKind::Grid),
                 ("songs", "Songs", SectionKind::List),
                 ("albums", "Albums", SectionKind::Grid),
                 ("artists", "Artists", SectionKind::Grid),
-            ] {
-                let q: &[(&str, &str)] = &[
-                    ("platform", "web"),
-                    ("l", lang()),
-                    ("limit", "12"),
-                    ("include", "catalog"),
-                ];
-                let page = pages::list_page(
-                    &format!("library.{kind}"),
-                    title,
-                    shape,
-                    &get(&format!("/v1/me/library/{kind}"), q, true)?,
-                );
+            ];
+            let answers = side_by_side(&shelves, |(kind, ..)| get(&format!("/v1/me/library/{kind}"), &q, true));
+            for ((kind, title, shape), answer) in shelves.into_iter().zip(answers) {
+                let page = pages::list_page(&format!("library.{kind}"), title, shape, &answer?);
                 for mut sec in page.sections {
                     sec.title = Some(title.to_owned());
                     sections.push(sec);
@@ -666,33 +667,31 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 SectionKind::Grid
             };
             let title = LIBRARY.iter().find(|l| l.0 == *kind).map_or("Library", |l| l.1);
-            let mut page = pages::list_page(
-                &format!("library.{kind}"),
-                title,
-                shape,
-                &get(
-                    &format!("/v1/me/library/{kind}"),
-                    &[
-                        ("platform", "web"),
-                        ("l", lang()),
-                        ("limit", "100"),
-                        ("include", "catalog"),
-                        ("meta", "sorts"),
-                    ],
-                    true,
-                )?,
-            );
+            let path = format!("/v1/me/library/{kind}");
+            let q = [
+                ("platform", "web"),
+                ("l", lang()),
+                ("limit", "100"),
+                ("include", "catalog"),
+                ("meta", "sorts"),
+            ];
+            let mut list = get(&path, &q, true)?;
+            // Apple answers 100 at a time. "Recently Added" is a feed of the newest, not a list to finish.
+            if *kind != "recent" {
+                list = rest_of(list, MAX_LIBRARY, |offset| get(&path, &with_offset(&q, offset), true));
+            }
+            let mut page = pages::list_page(&format!("library.{kind}"), title, shape, &list);
             if *kind == "playlists" {
                 // Playlists Apple sends no picture for: the web player draws the first track's cover instead.
                 for s in &mut page.sections {
-                    for it in s.items.iter_mut().filter(|i| i.artwork.is_none()) {
-                        let Ok(body) = get(
-                            &format!("/v1/me/library/playlists/{}/tracks", it.id),
-                            &[("limit", "1"), ("l", lang())],
-                            true,
-                        ) else {
-                            continue;
-                        };
+                    let bare: Vec<String> =
+                        s.items.iter().filter(|i| i.artwork.is_none()).map(|i| i.id.clone()).collect();
+                    let firsts = side_by_side(&bare, |id| {
+                        let path = format!("/v1/me/library/playlists/{id}/tracks");
+                        get(&path, &[("limit", "1"), ("l", lang())], true).ok()
+                    });
+                    for (it, body) in s.items.iter_mut().filter(|i| i.artwork.is_none()).zip(firsts) {
+                        let Some(body) = body else { continue };
                         let a = body.pointer("/data/0/attributes/artwork").cloned();
                         it.artwork = a.and_then(|a| {
                             Some(pages::Artwork {
@@ -732,13 +731,13 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 let whole = catalog.and_then(|c| {
                     let path = format!("/v1/catalog/{sf}/albums/{c}/tracks");
                     let first = get(&path, &[("l", lang())], false).ok().filter(|l| l["data"][0].is_object())?;
-                    Some(rest_of(first, |offset| get(&path, &with_offset(&[("l", lang())], offset), false)))
+                    Some(rest_of(first, MAX_PLAYLIST, |offset| get(&path, &with_offset(&[("l", lang())], offset), false)))
                 });
                 let tracks = match whole {
                     Some(tracks) => tracks,
                     None => {
                         let path = format!("/v1/me/library/albums/{id}/tracks");
-                        rest_of(get(&path, &q, true)?, |offset| get(&path, &with_offset(&q, offset), true))
+                        rest_of(get(&path, &q, true)?, MAX_PLAYLIST, |offset| get(&path, &with_offset(&q, offset), true))
                     }
                 };
                 pages::playlist_page(&head, &tracks)
@@ -754,7 +753,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     false,
                 )?;
                 let path = format!("/v1/catalog/{sf}/playlists/{id}/tracks");
-                let tracks = rest_of(body["data"][0]["relationships"]["tracks"].clone(), |offset| {
+                let tracks = rest_of(body["data"][0]["relationships"]["tracks"].clone(), MAX_PLAYLIST, |offset| {
                     get(&path, &with_offset(&[("l", lang())], offset), false)
                 });
                 pages::playlist_page(&body, &tracks)
@@ -766,7 +765,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                     ("include", "catalog"),
                 ];
                 let path = format!("/v1/me/library/playlists/{id}/tracks");
-                let tracks = rest_of(get(&path, &q, true)?, |offset| get(&path, &with_offset(&q, offset), true));
+                let tracks = rest_of(get(&path, &q, true)?, MAX_PLAYLIST, |offset| get(&path, &with_offset(&q, offset), true));
                 pages::playlist_page(&get(&format!("/v1/me/library/playlists/{id}"), &[("l", lang())], true)?, &tracks)
             }
         }
@@ -811,8 +810,8 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 sections.push(h);
             }
             for (view, title) in [
-                ("more-by-artist", format!("More By {}", info.artist)),
-                ("more-in-genre", "You Might Also Like".to_owned()),
+                ("more-by-artist", crate::i18n::tr("More By {}").replacen("{}", &info.artist, 1)),
+                ("more-in-genre", crate::i18n::tr("You Might Also Like")),
             ] {
                 let data = &d["views"][view];
                 if data["data"].as_array().is_some_and(|a| !a.is_empty()) {
@@ -857,54 +856,52 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         Source::History => {
             let q = [("l", lang()), ("limit", "10"), ("platform", "web")];
             let mut sections = Vec::new();
-            for (id, title, path) in [
+            let feeds = [
                 ("heavy-rotation", "Heavy Rotation", "/v1/me/history/heavy-rotation"),
                 ("recently-played", "Recently Played", "/v1/me/recent/played"),
-            ] {
-                sections.extend(pages::history_section(id, title, &get(path, &q, true)?));
+            ];
+            let answers = side_by_side(&feeds, |(.., path)| get(path, &q, true));
+            for ((id, title, _), answer) in feeds.into_iter().zip(answers) {
+                sections.extend(pages::history_section(id, title, &answer?));
             }
             pages::stack_page("history", "History", sections)
         }
     };
-    let art = fetch_art(&page, 0, eager);
+    let art = fetch_art(&page, 0, eager, 0);
     let loved = if matches!(source, Source::Library("songs")) {
         loved_ids(&api, &ctx, &dev, mut_, &page)
     } else {
         Default::default()
     };
-    Ok(Loaded { page, art, loved })
+    Ok(Loaded { page: page.into(), art, loved })
 }
 
-/// Which of the page's library songs are favourites (a rating of 1). Empty on any failure.
+/// Which of the page's library songs are favourites (a rating of 1); a request that fails adds none.
 fn loved_ids(api: &Api, ctx: &Context, dev: &str, user: &str, page: &Page) -> std::collections::HashSet<String> {
     let ids: Vec<&str> = page
         .sections
         .first()
-        .map(|s| s.items.iter().take(100).map(|i| i.id.as_str()).collect())
+        .map(|s| s.items.iter().map(|i| i.id.as_str()).collect())
         .unwrap_or_default();
-    if ids.is_empty() || user.is_empty() {
+    if user.is_empty() {
         return Default::default();
     }
-    let joined = ids.join(",");
-    let Ok(body) = api.get_raw(
-        ctx,
-        "/v1/me/ratings/library-songs",
-        &[("ids", joined.as_str())],
-        dev,
-        user,
-    ) else {
-        return Default::default();
+    let ask = |ids: &[&str]| -> Vec<String> {
+        let joined = ids.join(",");
+        let Ok(body) = api.get_raw(ctx, "/v1/me/ratings/library-songs", &[("ids", joined.as_str())], dev, user) else {
+            return Vec::new();
+        };
+        let Ok(v) = serde_json::from_slice::<Value>(&body) else { return Vec::new() };
+        v["data"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["attributes"]["value"].as_i64() == Some(1))
+            .filter_map(|r| r["id"].as_str().map(str::to_owned))
+            .collect()
     };
-    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
-        return Default::default();
-    };
-    v["data"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|r| r["attributes"]["value"].as_i64() == Some(1))
-        .filter_map(|r| r["id"].as_str().map(str::to_owned))
-        .collect()
+    let chunks: Vec<&[&str]> = ids.chunks(100).collect();
+    side_by_side(&chunks, |c| ask(c)).into_iter().flatten().collect()
 }
 
 /// Favourites or un-favourites a library song. True when Apple accepted it.
@@ -1015,7 +1012,7 @@ pub(crate) fn account_headers(dev: &str, user: &str) -> [(&'static str, String);
 /// One signed-in request that changes something in the listener's account.
 fn change(method: &str, path: &str, body: Option<&str>) -> bool {
     let Some((dev, user)) = tokens() else { return false };
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     // -g: the brackets of `ids[artists]` are part of the address, not a pattern.
     c.args(["-sfg", "--max-time", "20", "-X", method])
         .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json"]);
@@ -1029,7 +1026,12 @@ fn change(method: &str, path: &str, body: Option<&str>) -> bool {
 
 /// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
 pub fn more_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, start, count)
+    fetch_art(page, start, count, 0)
+}
+
+/// The pictures of every section's items from `from`, the next hundred: a long library list takes several.
+pub fn more_item_art(page: &Page, from: usize) -> HashMap<String, PathBuf> {
+    fetch_art(page, 0, usize::MAX, from)
 }
 
 /// An answer younger than this is served without asking Apple.
@@ -1082,12 +1084,27 @@ pub(crate) fn write_private(file: &std::path::Path, body: &[u8]) -> std::io::Res
     done
 }
 
+/// Whether `file` is cached, noting that it is still wanted: what is pruned is what nobody has asked for in a month, not
+/// what was fetched a month ago and is looked at every day.
+pub(crate) fn in_use(file: &std::path::Path) -> bool {
+    let Ok(meta) = std::fs::metadata(file) else { return false };
+    let day = Duration::from_secs(24 * 3600);
+    if meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > day)
+        && let Ok(f) = std::fs::File::options().write(true).open(file)
+    {
+        // Failing to note it only means it may be fetched again one day.
+        let _ = f.set_modified(std::time::SystemTime::now());
+    }
+    true
+}
+
 /// Deletes cached pictures and answers nobody has needed for a month (once per run).
 fn prune_caches() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let month = Duration::from_secs(30 * 24 * 3600);
-        for dir in [cache_dir(), cache_dir().with_file_name("pages")] {
+        // The animated covers were never cleared before.
+        for dir in [cache_dir(), cache_dir().with_file_name("pages"), crate::banner::dir()] {
             let Ok(rd) = std::fs::read_dir(dir) else { continue };
             for e in rd.flatten() {
                 let old = e.metadata().is_ok_and(|m| {
@@ -1109,25 +1126,7 @@ fn prune_caches() {
 
 /// The listener's offset from UTC in whole hours with a sign, as the Android app sends it (`+5`, `-8`, `+0`).
 fn timezone_hours() -> String {
-    let off = std::process::Command::new("date")
-        .arg("+%z")
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_owned());
-    parse_offset_hours(off.as_deref().unwrap_or(""))
-}
-
-fn parse_offset_hours(z: &str) -> String {
-    let (sign, digits) = match z.as_bytes().first() {
-        Some(b'+') => ('+', &z[1..]),
-        Some(b'-') => ('-', &z[1..]),
-        _ => return "+0".into(),
-    };
-    match digits.get(..2).and_then(|h| h.parse::<u32>().ok()) {
-        Some(h) => format!("{sign}{h}"),
-        None => "+0".into(),
-    }
+    format!("{:+}", adam_localtime::now_local().offset().whole_hours())
 }
 
 const HOME_KINDS: &str = "MusicUpsellShelf,MusicSocialCardShelf,MusicSuperHeroShelf,MusicNotesHeroShelf,MusicCoverShelf,MusicCardShelf,MusicCircleCoverShelf,MusicCoverGrid,MusicHorizontalLockupGrid,MusicCircleCoverGrid,MusicNamedBrickShelf";
@@ -1169,7 +1168,7 @@ pub fn art_url(template: &str, size: &str) -> String {
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
 /// Each is fetched in the shape its card is drawn in: landscape for videos, wide for feature cards, portrait for
 /// "Top Picks" cards, square for everything else.
-fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
+fn fetch_art(page: &Page, start: usize, count: usize, from: usize) -> HashMap<String, PathBuf> {
     prune_caches();
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -1180,7 +1179,7 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
         }
     };
     for s in page.sections.iter().skip(start).take(count) {
-        for i in s.items.iter().take(100) {
+        for i in s.items.iter().skip(from).take(100) {
             if s.kind == SectionKind::Bricks {
                 // A brick is drawn from the wide editorial picture, 16:9.
                 if let Some(a) = i.hero_artwork.as_ref().or(i.artwork.as_ref()) {
@@ -1220,7 +1219,8 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
             }
         }
     }
-    let client: Arc<dyn HttpGet> = Arc::new(Client::new(Duration::from_secs(20)));
+    static ART: std::sync::OnceLock<Client> = std::sync::OnceLock::new();
+    let client = ART.get_or_init(|| Client::new(Duration::from_secs(20)));
     let out = std::sync::Mutex::new(HashMap::new());
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
@@ -1234,11 +1234,11 @@ fn fetch_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf
                     (template, size).hash(&mut h);
                     let file = dir.join(format!("{:016x}.jpg", h.finish()));
                     // A failed download is retried: a burst of parallel requests is sometimes refused once.
-                    if !file.exists() {
+                    if !in_use(&file) {
                         let url = art_url(template, size);
                         let mut ok = false;
                         for n in 0..3u64 {
-                            if download(&*client, &ctx, &url, &file).is_ok() {
+                            if download(client, &ctx, &url, &file).is_ok() {
                                 ok = true;
                                 break;
                             }
@@ -1263,7 +1263,7 @@ pub fn big_art(template: &str) -> Option<PathBuf> {
     let mut h = DefaultHasher::new();
     (&template.to_owned(), "now-playing").hash(&mut h);
     let file = dir.join(format!("{:016x}.jpg", h.finish()));
-    if !file.exists() {
+    if !in_use(&file) {
         let client = Client::new(Duration::from_secs(20));
         download(&client, &Context::background(), &art_url(template, "1200x1200"), &file).ok()?;
     }
@@ -1278,7 +1278,7 @@ pub fn art_file(template: &str) -> Option<PathBuf> {
     let mut h = DefaultHasher::new();
     (&template.to_owned(), &SQUARE).hash(&mut h);
     let file = dir.join(format!("{:016x}.jpg", h.finish()));
-    if !file.exists() {
+    if !in_use(&file) {
         let client = Client::new(Duration::from_secs(20));
         download(&client, &Context::background(), &art_url(template, SQUARE), &file).ok()?;
     }
@@ -1338,7 +1338,7 @@ pub fn account_name() -> String {
 /// The name on the signed-in Apple Music profile (`/v1/me/social-profile`), None when signed out or offline.
 pub fn fetch_account_name() -> Option<String> {
     let (dev, user) = tokens()?;
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-sf", "--max-time", "15", "-H", "Origin: https://music.apple.com"])
         .arg(format!("{}/v1/me/social-profile", amp()));
     let out = curl_private(&mut c, &account_headers(&dev, &user)).ok()?;
@@ -1382,7 +1382,7 @@ pub fn stream_station(id: &str) -> Option<(String, bool)> {
         return None;
     }
     let (dev, user) = tokens()?;
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-sf", "--max-time", "20", "-H", "Origin: https://music.apple.com"])
         .arg(format!("{}/v1/catalog/{}/stations/{id}", amp(), storefront().to_lowercase()));
     let out = curl_private(&mut c, &account_headers(&dev, &user)).ok()?;
@@ -1412,7 +1412,7 @@ pub fn storefront() -> String {
 /// The developer token and the Music-User-Token, for the engine's playback requests.
 /// A POST with an empty JSON body to Apple's Music API (the radio routes only answer to POST).
 fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-sf", "--max-time", "20", "-X", "POST"])
         .args(["-H", "Origin: https://music.apple.com", "-H", "Content-Type: application/json", "-d", "{}"])
         .arg(format!("{}{path}", amp()));
@@ -1423,6 +1423,8 @@ fn post_json(dev: &str, user: &str, path: &str) -> Result<Value> {
 
 /// The most songs of one playlist that are fetched.
 const MAX_PLAYLIST: usize = 2000;
+/// The most entries one library list is read to.
+const MAX_LIBRARY: usize = 20_000;
 
 fn with_offset<'a>(query: &[(&'a str, &'a str)], offset: &'a str) -> Vec<(&'a str, &'a str)> {
     let mut q = query.to_vec();
@@ -1430,19 +1432,48 @@ fn with_offset<'a>(query: &[(&'a str, &'a str)], offset: &'a str) -> Vec<(&'a st
     q
 }
 
-/// A track list with the pages after its first (Apple names one in `next`). A page that fails ends the list there.
-fn rest_of(mut list: Value, mut page: impl FnMut(&str) -> Result<Value>) -> Value {
-    while list["next"].is_string() {
+/// The requests made at once: each on a connection of its own.
+const AT_ONCE: usize = 6;
+
+/// `f` over `items`, [`AT_ONCE`] at a time; the answers come in the items' order.
+fn side_by_side<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let mut out = Vec::with_capacity(items.len());
+    for batch in items.chunks(AT_ONCE) {
+        std::thread::scope(|s| {
+            let asked: Vec<_> = batch.iter().map(|i| s.spawn(|| f(i))).collect();
+            out.extend(asked.into_iter().map(|t| t.join().expect("a fetch thread")));
+        });
+    }
+    out
+}
+
+/// A list with the pages after its first (Apple names one in `next`), up to `max` entries, several pages asked for at
+/// once: each is as long as the first, so their offsets are known. A page that fails ends the list there.
+fn rest_of(mut list: Value, max: usize, page: impl Fn(&str) -> Result<Value> + Sync) -> Value {
+    let step = list["data"].as_array().map_or(0, Vec::len);
+    let total = list["meta"]["total"].as_u64().map_or(usize::MAX, |t| t as usize).min(max);
+    'batches: while step > 0 && list["next"].is_string() {
         let have = list["data"].as_array().map_or(0, Vec::len);
-        if have == 0 || have >= MAX_PLAYLIST {
+        if have >= total {
             break;
         }
-        let Ok(mut more) = page(&have.to_string()) else { break };
-        let Some(data) = more["data"].as_array_mut().map(std::mem::take).filter(|d| !d.is_empty()) else { break };
-        if let Some(all) = list["data"].as_array_mut() {
-            all.extend(data);
+        let offsets: Vec<String> =
+            (0..AT_ONCE).map(|i| have + i * step).take_while(|o| *o < total).map(|o| o.to_string()).collect();
+        for answer in side_by_side(&offsets, |o| page(o).ok()) {
+            let Some(mut more) = answer else { break 'batches };
+            let Some(data) = more["data"].as_array_mut().map(std::mem::take).filter(|d| !d.is_empty()) else {
+                break 'batches;
+            };
+            let n = data.len();
+            if let Some(all) = list["data"].as_array_mut() {
+                all.extend(data);
+            }
+            list["next"] = more["next"].take();
+            // A short page: the offsets after it were guesses, so they are worked out again.
+            if n != step || !list["next"].is_string() {
+                break;
+            }
         }
-        list["next"] = more["next"].take();
     }
     list
 }
@@ -1454,7 +1485,7 @@ pub const NOT_FOUND: &str = "Apple has nothing there";
 pub fn amp_get(path_and_query: &str) -> Result<Value> {
     anyhow::ensure!(path_and_query.starts_with("/v1/") && !path_and_query.contains(['\r', '\n', ' ']), "bad path");
     let (dev, user) = tokens().ok_or_else(|| anyhow::anyhow!("not signed in"))?;
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-sf", "--max-time", "30", "--write-out", "%{stderr}%{http_code}", "-H", "Origin: https://music.apple.com"])
         .arg(format!("{}{path_and_query}", amp()));
     let out = curl_private(&mut c, &account_headers(&dev, &user)).context("could not run curl")?;
@@ -2458,18 +2489,6 @@ pub(crate) mod net_tests {
     }
 }
 
-#[cfg(test)]
-mod timezone_tests {
-    use super::parse_offset_hours;
-
-    #[test]
-    fn the_offset_is_whole_hours_with_a_sign() {
-        assert_eq!(parse_offset_hours("+0530"), "+5");
-        assert_eq!(parse_offset_hours("-0800"), "-8");
-        assert_eq!(parse_offset_hours("+0000"), "+0");
-        assert_eq!(parse_offset_hours(""), "+0");
-    }
-}
 
 #[cfg(test)]
 mod uploaded_tests {
@@ -2494,14 +2513,23 @@ mod paging_tests {
 
     #[test]
     fn a_long_playlist_is_read_to_its_end() {
-        let first = json!({ "data": [1, 2], "next": "x" });
-        let mut asked = Vec::new();
-        let all = super::rest_of(first, |offset| {
-            asked.push(offset.to_owned());
-            Ok(if offset == "2" { json!({ "data": [3], "next": "y" }) } else { json!({ "data": [4] }) })
+        // Pages of two, asked for side by side; a short one has the offsets after it worked out again.
+        let first = json!({ "data": [0, 1], "next": "x" });
+        let all = super::rest_of(first, 100, |offset| {
+            let at: usize = offset.parse().unwrap();
+            let data: Vec<usize> = (at..(at + if at == 4 { 1 } else { 2 }).min(17)).collect();
+            Ok(json!({ "data": data, "next": if at + data.len() < 17 { json!("y") } else { json!(null) } }))
         });
-        assert_eq!(all["data"], json!([1, 2, 3, 4]));
-        assert_eq!(asked, ["2", "3"]);
+        assert_eq!(all["data"], json!((0..17).collect::<Vec<_>>()));
+        // A length given by Apple and a limit of ours both end it; a failed page keeps what came before it.
+        let first = json!({ "data": [0, 1], "next": "x", "meta": { "total": 40 } });
+        let page = |offset: &str| {
+            let at: usize = offset.parse().unwrap();
+            anyhow::ensure!(at < 8, "down");
+            Ok(json!({ "data": [at, at + 1], "next": "y" }))
+        };
+        assert_eq!(super::rest_of(first.clone(), 100, page)["data"], json!((0..8).collect::<Vec<_>>()));
+        assert_eq!(super::rest_of(first, 4, page)["data"], json!([0, 1, 2, 3]));
     }
 }
 

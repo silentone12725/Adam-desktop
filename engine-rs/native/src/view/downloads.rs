@@ -120,7 +120,7 @@ fn fetch_thumb(url: &str) -> Option<PathBuf> {
     }
     std::fs::create_dir_all(thumb_dir()).ok()?;
     let part = f.with_extension("part");
-    let ok = std::process::Command::new("curl")
+    let ok = adam_appdir::command("curl")
         .args(["-sfL", "--proto", "=http,https", "--max-time", "15", "-o"])
         .arg(&part)
         .args(["--", url])
@@ -199,7 +199,7 @@ fn track_of(it: &Item, art_px: i64) -> Option<Track> {
 
 /// Queues `item`: a song or video is one job; an album or playlist is one job per song, in play order.
 fn queue_item(item: &Item) -> Result<Queued, String> {
-    let (token, user) = load::tokens().ok_or_else(|| "Sign in to download".to_owned())?;
+    let (token, user) = load::tokens().ok_or_else(|| crate::i18n::tr("Sign in to download"))?;
     let creds = dl::Creds {
         token,
         user_token: user,
@@ -213,7 +213,7 @@ fn queue_item(item: &Item) -> Result<Queued, String> {
     let mut tracks: Vec<Track> = Vec::new();
     let mut batch_info: Option<(String, bool, Option<String>)> = None;
     if item.kind.contains("song") || item.kind.contains("music-video") || item.kind == "uploaded-videos" {
-        tracks.push(track_of(item, 600).ok_or_else(|| "This song cannot be downloaded".to_owned())?);
+        tracks.push(track_of(item, 600).ok_or_else(|| crate::i18n::tr("This song cannot be downloaded"))?);
     } else if let Some(src @ (Source::Album(_) | Source::Playlist(..))) = opens(item) {
         let playlist = matches!(src, Source::Playlist(..));
         let loaded = load::load(&src, 0).map_err(|e| e.to_string())?;
@@ -232,10 +232,10 @@ fn queue_item(item: &Item) -> Result<Queued, String> {
             }
         }
     } else {
-        return Err("This cannot be downloaded".into());
+        return Err(crate::i18n::tr("This cannot be downloaded"));
     }
     if tracks.is_empty() {
-        return Err("Nothing to download here".into());
+        return Err(crate::i18n::tr("Nothing to download here"));
     }
     let mut failed = 0;
     for t in &tracks {
@@ -253,7 +253,7 @@ fn queue_item(item: &Item) -> Result<Queued, String> {
         }
     }
     if q.jobs.is_empty() {
-        return Err(format!("The engine would not queue the download ({failed} failed)"));
+        return Err(crate::i18n::tr("The engine would not queue the download ({} failed)").replacen("{}", &failed.to_string(), 1));
     }
     if let Some((name, playlist, motion)) = batch_info {
         q.batch = Some(Batch {
@@ -375,7 +375,7 @@ impl App {
         for j in &mut jobs {
             if let Some(why) = self.dl.overrides.get(&j.id) {
                 j.phase = Phase::Failed;
-                j.error = format!("Check failed: {why}");
+                j.error = crate::i18n::tr("Check failed: {}").replacen("{}", why, 1);
             }
         }
         let now = Instant::now();
@@ -691,7 +691,7 @@ impl App {
                 div()
                     .text_size(px(10.5))
                     .text_color(rgb(0xff453a))
-                    .truncate()
+                    // Wraps: the end of the message is usually the reason.
                     .child(SharedString::from(j.error.clone())),
             );
         }
@@ -824,7 +824,7 @@ impl App {
                 self.dl_stepper(
                     id,
                     key,
-                    dl::MV_RES.iter().find(|(v, ..)| *v == s.mv_res).map_or("", |(_, l, _)| *l).to_owned(),
+                    crate::i18n::tr(dl::MV_RES.iter().find(|(v, ..)| *v == s.mv_res).map_or("", |(_, l, _)| *l)),
                     cx,
                 ),
             ),
@@ -840,7 +840,7 @@ impl App {
             "dl-retry" => (left("Retry on fail", Some(tr("Try again automatically if a download fails"))), self.dl_toggle(id, key, s.retry, cx)),
             "dl-retry-after" => (
                 left("Retry after", Some(tr("Delay before a failed download is retried"))),
-                self.dl_stepper(id, key, format!("{} s", s.retry_secs), cx),
+                self.dl_stepper(id, key, crate::i18n::tr("{} s").replacen("{}", &s.retry_secs.to_string(), 1), cx),
             ),
             _ => {
                 let shown = s.dir.to_string_lossy().into_owned();

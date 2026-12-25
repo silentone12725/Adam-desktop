@@ -7,7 +7,7 @@
 
 use std::io::Read;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -104,7 +104,7 @@ fn ffmpeg() -> std::ffi::OsString {
 #[cfg(test)]
 static TEST_FFMPEG: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     #[cfg(test)]
     return std::env::temp_dir().join(format!("adam-banner-test-{}", std::process::id()));
     #[cfg(not(test))]
@@ -169,12 +169,12 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
     let mut h = DefaultHasher::new();
     (url, proxy).hash(&mut h);
     let file = dir().join(format!("{:016x}.mp4", h.finish()));
-    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 10_000) {
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 10_000) && crate::load::in_use(&file) {
         return Some(file);
     }
     std::fs::create_dir_all(dir()).ok()?;
     let part = file.with_extension("part.mp4");
-    let mut cmd = Command::new(ffmpeg());
+    let mut cmd = adam_appdir::command(ffmpeg());
     let chosen = proxy.and_then(|size| pick(url, size));
     // The address comes from a page: ffmpeg follows only web protocols from it.
     cmd.args(["-y", "-loglevel", "quiet", "-protocol_whitelist", "file,http,https,tcp,tls,crypto", "-t", "40"])
@@ -233,7 +233,7 @@ fn decoder_args(file: &std::path::Path, w: u32, h: u32, va: Option<&str>) -> Vec
 }
 
 fn spawn(file: &std::path::Path, w: u32, h: u32) -> Option<Child> {
-    Command::new(ffmpeg())
+    adam_appdir::command(ffmpeg())
         .args(decoder_args(file, w, h, if cfg!(test) { None } else { adam_server::vaapi::device() }))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

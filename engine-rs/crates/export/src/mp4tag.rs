@@ -819,8 +819,8 @@ fn ilst_body(t: &Tags) -> Result<Vec<u8>> {
     Ok(b)
 }
 
-/// `getTempPath`: the library's scratch file in the system temp directory. Go names it by file name and millisecond only, so
-/// two files of one name tagged in the same millisecond share it; a counter and the process ID keep them apart here.
+/// The scratch file a rewrite goes to, beside the file itself so that it can take its place in one step. A counter and
+/// the process ID keep two rewrites of one name apart.
 fn temp_path(path: &Path) -> PathBuf {
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path
@@ -831,14 +831,14 @@ fn temp_path(path: &Path) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("{name}_tmp_{ms}_{}_{n}", std::process::id()))
+    path.with_file_name(format!("{name}_tmp_{ms}_{}_{n}", std::process::id()))
 }
 
-/// `moveMP4`: copies the finished file over the original in place (keeping its inode and mode), then removes the copy.
+/// Puts the rewritten copy in the file's place, keeping its permissions. A rename: copying over the original would cut
+/// it short when the disk fills, and report a half-written file as tagged.
 fn move_mp4(src: &Path, dest: &Path) -> Result<()> {
-    let mut input = File::open(src)?;
-    let mut output = File::create(dest)?;
-    io::copy(&mut input, &mut output)?;
+    std::fs::set_permissions(src, std::fs::metadata(dest)?.permissions())?;
+    std::fs::rename(src, dest)?;
     Ok(())
 }
 

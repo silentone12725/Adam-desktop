@@ -2,7 +2,7 @@
 //! does. A song that already fades out gets a short crossfade; one that ends at full level gets a long one.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 
 use crate::engine::Engine;
@@ -24,7 +24,7 @@ pub(crate) fn ending_ms(e: &Arc<Engine>) -> Option<u32> {
 
 /// The last 12 s as mono samples.
 fn decode_tail(ff: &Path, file: &Path) -> Option<Vec<f32>> {
-    let out = Command::new(ff)
+    let out = adam_appdir::command(ff)
         .args(["-v", "error", "-sseof", "-12", "-i"])
         .arg(file)
         .args(["-vn", "-ac", "1", "-ar", &RATE.to_string(), "-f", "f32le", "-"])

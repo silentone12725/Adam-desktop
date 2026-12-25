@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -571,7 +571,7 @@ pub(crate) fn decode_video(
         ),
         None => format!("scale=-2:min({max_height}\\,ih)"),
     };
-    let mut child = Command::new(ffmpeg())
+    let mut child = adam_appdir::command(ffmpeg())
         .args(["-hide_banner", "-loglevel", "error"])
         .args(va.iter().flat_map(|d| crate::vaapi::input_args(d)))
         .args(["-fflags", "+genpts", "-i", "pipe:0", "-map", "0:v:0"])
@@ -743,6 +743,7 @@ pub fn i420_to_bgra(yuv: &[u8], w: usize, h: usize) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn colours_convert_with_the_limited_range_matrix() {

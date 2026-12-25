@@ -36,6 +36,7 @@ mod settings;
 pub mod shell;
 mod signin;
 mod signin_sheet;
+mod consent;
 pub(crate) mod steppers;
 mod caption;
 #[cfg(test)]
@@ -119,6 +120,20 @@ fn muted() -> Rgba {
     tok(LABEL_2)
 }
 
+/// The touchpad travel, in px, after which a gesture's direction no longer changes.
+const SETTLED: f32 = 10.;
+
+/// A touchpad gesture over a sideways row.
+struct RowSwipe {
+    key: String,
+    at: std::time::Instant,
+    /// How far the fingers have gone, sideways and up or down.
+    travel: (f32, f32),
+    /// Which way it goes, once settled.
+    sideways: Option<bool>,
+    speed: f32,
+}
+
 pub struct App {
     source: Source,
     state: State,
@@ -154,6 +169,8 @@ pub struct App {
     banner_seen: u64,
     /// The station the queue came from: its songs are endless, so the queue is refilled before it runs out.
     station: Option<String>,
+    /// Set when a station gave nothing new: no more is asked of it before this.
+    station_retry: Option<std::time::Instant>,
     station_fetching: bool,
     live_seen: u64,
     /// The window's device-pixel ratio, as of the last draw.
@@ -165,7 +182,7 @@ pub struct App {
     /// Where an arrow's slide is heading, so a second click counts from there.
     row_to: Option<(String, f32)>,
     /// The trackpad gesture over a row: the row, its last event, whether it runs sideways, and its speed.
-    row_swipe: Option<(String, std::time::Instant, bool, f32)>,
+    row_swipe: Option<RowSwipe>,
     /// The shelf the pointer is over, and the shelf whose arrow it is on (the arrow shows while either holds).
     row_hover: Option<String>,
     pill_hover: Option<String>,
@@ -225,6 +242,9 @@ pub struct App {
     songs_focus: FocusHandle,
     songs_sort: (u8, bool),
     sort_menu: bool,
+    /// The page generation that has already faded in, when Now Playing hid it.
+    faded: Option<usize>,
+    songs_order: Option<figma::SongsOrder>,
     /// A short message shown over the window, and a counter so an old timer does not clear a newer one.
     toast: Option<String>,
     /// The songs that play after this one (the list the song was started from), and where in it we are.
@@ -278,6 +298,8 @@ pub struct App {
     toast_gen: usize,
     /// The sign-in screen, while it is open.
     signin: Option<SignIn>,
+    /// The usage-statistics question, until answered.
+    consent: Option<consent::Consent>,
     signin_gen: usize,
     /// Apple's questions that were cancelled or answered with Retry: never asked again, even by a new sheet.
     signin_dismissed: std::collections::HashSet<u64>,
@@ -502,6 +524,7 @@ impl App {
             pictures: None,
             banner_seen: 0,
             station: None,
+            station_retry: None,
             station_fetching: false,
             live_seen: 0,
             win_scale: 1.,
@@ -545,6 +568,8 @@ impl App {
             songs_focus: cx.focus_handle(),
             songs_sort: (0, true),
             sort_menu: false,
+            songs_order: None,
+            faded: None,
             toast: None,
             queue: Vec::new(),
             queue_pos: 0,
@@ -578,6 +603,7 @@ impl App {
             loved: Default::default(),
             toast_gen: 0,
             signin: None,
+            consent: None,
             signin_gen: 0,
             signin_dismissed: Default::default(),
             signin_focus: false,
@@ -606,9 +632,14 @@ impl App {
         let signed_in = load::signed_in();
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
         app.restore_resume(cx);
+        app.consent = consent::Consent::needed();
         // The session is saved as the app closes, whatever way it closes.
         cx.on_app_quit(|app, _| {
             app.save_resume_now();
+            crate::tray::remove_icon();
+            // A Windows logoff ends the process as soon as these have run: `main` is not returned to.
+            #[cfg(windows)]
+            crate::engine::shutdown();
             async {}
         })
         .detach();
@@ -617,6 +648,18 @@ impl App {
         app.sync_library_hourly(cx);
         app.sign_in_again(cx);
         app.watch_drm(cx);
+        // The daily telemetry ping, for those who said yes: it looks whether one is due at start and hourly.
+        cx.spawn(async move |this, cx| {
+            // The window reports the screens with its first frame.
+            cx.background_executor().timer(Duration::from_secs(10)).await;
+            while this.upgrade().is_some() {
+                cx.background_executor()
+                    .spawn(async { crate::telemetry::maybe_ping(&crate::telemetry::Curl) })
+                    .await;
+                cx.background_executor().timer(Duration::from_secs(3600)).await;
+            }
+        })
+        .detach();
         if std::env::args().any(|a| a == "--signin") {
             // For looking at the screen: it opens on its own.
             app.signin = Some(SignIn::new());
@@ -749,15 +792,28 @@ impl App {
                 app.generation += 1;
                 cx.notify();
             });
-            // Lazy loading: the pictures below the fold arrive two sections at a time.
+            // Lazy loading: the pictures below the fold arrive two sections at a time, then, on the library's long
+            // lists, those past each section's first hundred.
             let Some(mut cur) = first else { return };
             let total = cur.page.sections.len();
-            let mut start = load::EAGER_SECTIONS;
-            while start < total {
+            let longest = match source {
+                Source::Library(_) => cur.page.sections.iter().map(|s| s.items.len()).max().unwrap_or(0),
+                _ => 0,
+            };
+            let batches = (load::EAGER_SECTIONS..total)
+                .step_by(2)
+                .map(Ok)
+                .chain((100..longest).step_by(100).map(Err));
+            for batch in batches {
                 let page = cur.clone();
                 let more = cx
                     .background_executor()
-                    .spawn(async move { load::more_art(&page.page, start, 2) })
+                    .spawn(async move {
+                        match batch {
+                            Ok(section) => load::more_art(&page.page, section, 2),
+                            Err(from) => load::more_item_art(&page.page, from),
+                        }
+                    })
                     .await;
                 let mut art = cur.art.clone();
                 art.extend(more);
@@ -780,7 +836,6 @@ impl App {
                 if alive.is_err() {
                     return;
                 }
-                start += 2;
             }
         })
         .detach();
@@ -827,9 +882,10 @@ impl App {
             self.ticking = true;
             // Redraw whenever the banner has a new frame (about 30 times a second while it plays).
             cx.spawn(async move |this, cx| {
+                let mut wait = 16;
                 loop {
                     // 16 ms: several players that are out of step must not redraw the page over 60 times a second.
-                    cx.background_executor().timer(Duration::from_millis(16)).await;
+                    cx.background_executor().timer(Duration::from_millis(wait)).await;
                     let alive = this.update(cx, |app, cx| {
                         if let Some(b) = &app.banner {
                             let seq = b.seq();
@@ -843,9 +899,12 @@ impl App {
                             app.live_seen = total;
                             cx.notify();
                         }
+                        app.banner.is_none() && app.players.is_empty()
                     });
-                    if alive.is_err() {
-                        return;
+                    // With nothing that moves there is nothing to look for so often.
+                    match alive {
+                        Ok(idle) => wait = if idle { 100 } else { 16 },
+                        Err(_) => return,
                     }
                 }
             })
@@ -872,7 +931,12 @@ impl App {
         if self.video_covers() {
             self.banner = None;
         }
-        if crate::prefs::get_bool("reduce_motion", false) || self.video_covers() {
+        // In the tray or behind the mini player nothing is seen either.
+        let hidden = self.desk_window_hidden();
+        if hidden && let Some(b) = &self.banner {
+            b.pause();
+        }
+        if hidden || crate::prefs::get_bool("reduce_motion", false) || self.video_covers() {
             self.players.clear();
             return;
         }
@@ -1350,7 +1414,7 @@ impl App {
     /// Appends the station's next songs to the queue; with `then_play`, goes on to the next song once they arrive.
     fn station_refill(&mut self, then_play: bool, cx: &mut Context<Self>) {
         let Some(id) = self.station.clone() else { return };
-        if self.station_fetching {
+        if self.station_fetching || self.station_retry.is_some_and(|t| t > std::time::Instant::now()) {
             return;
         }
         self.station_fetching = true;
@@ -1367,14 +1431,17 @@ impl App {
                 if app.station.as_deref() != Some(id.as_str()) {
                     return;
                 }
-                if let Ok(items) = more {
-                    for i in items {
-                        if !app.queue.iter().any(|q| q.id == i.id) {
-                            app.queue.push(i);
-                        }
+                let before = app.queue.len();
+                for i in more.unwrap_or_default() {
+                    if !app.queue.iter().any(|q| q.id == i.id) {
+                        app.queue.push(i);
                     }
                 }
-                if then_play {
+                // Nothing new (offline, refused, or only repeats): wait before asking again. Going on now would ask
+                // at once, and again, without end.
+                let added = app.queue.len() > before;
+                app.station_retry = (!added).then(|| std::time::Instant::now() + Duration::from_secs(10));
+                if then_play && (added || app.queue_pos + 1 < app.queue.len()) {
                     app.skip(1, cx);
                 }
             });
@@ -1525,7 +1592,7 @@ impl App {
                     let Some(t) = target else { return Vec::new() };
                     load::load(&t, 1)
                         .ok()
-                        .and_then(|p| p.page.sections.into_iter().find(|s| s.id == "tracks"))
+                        .and_then(|p| p.page.sections.iter().find(|s| s.id == "tracks").cloned())
                         .map(|s| s.items.into_iter().filter(queue_rules::queueable).collect())
                         .unwrap_or_default()
                 })
@@ -1883,9 +1950,13 @@ impl App {
                         if app.play_gen != gen_id {
                             return false;
                         }
+                        let seen = |app: &App| {
+                            (app.now.as_ref().map(|n| (n.pos_ms, n.len_ms, n.playing, n.seeking.is_some())), app.quality.clone())
+                        };
+                        let before = seen(app);
                         app.quality = quality;
                         ticks += 1;
-                        if ticks % 10 == 0 {
+                        if ticks % 10 == 0 && app.now.as_ref().is_some_and(|n| n.playing) {
                             app.save_resume(cx);
                         }
                         if let (Some(c), Some(n)) = (clock, app.now.as_mut()) {
@@ -1910,7 +1981,10 @@ impl App {
                             } else {
                                 app.social_tick();
                             }
-                            cx.notify();
+                            // A paused song reads the same every time: nothing to draw again.
+                            if c.ended || seen(app) != before {
+                                cx.notify();
+                            }
                         }
                         true
                     })
@@ -1937,7 +2011,7 @@ impl App {
             if !ok {
                 let _ = this.update(cx, |app, cx| {
                     app.loved.insert(key, !now);
-                    app.show_toast("Could not change the favourite".into(), cx);
+                    app.show_toast(crate::i18n::tr("Could not change the favourite"), cx);
                 });
             }
         })
@@ -1966,19 +2040,26 @@ impl App {
     /// page does. When the fingers lift, the row coasts on the speed they had, as the page does.
     pub(super) fn swipe_row(&mut self, key: &str, dx: f32, dy: f32, max: f32, cx: &mut Context<Self>) -> bool {
         let now = std::time::Instant::now();
-        let going = self
-            .row_swipe
-            .as_ref()
-            .filter(|s| s.0 == key && now - s.1 < Duration::from_millis(120))
-            .map(|s| (now - s.1, s.2, s.3));
-        let sideways = going.map_or_else(|| dx.abs() > dy.abs(), |g| g.1);
+        let going = self.row_swipe.take().filter(|s| s.key == key && now - s.at < Duration::from_millis(120));
+        let travel = going.as_ref().map_or((0., 0.), |g| g.travel);
+        let travel = (travel.0 + dx.abs(), travel.1 + dy.abs());
+        // Which way the gesture goes is settled once the fingers have gone far enough to tell: a touchpad's first
+        // events are tiny and often lean the other way.
+        let settled = going.as_ref().and_then(|g| g.sideways);
+        let sideways = settled.unwrap_or(travel.0 > travel.1);
         let speed = if sideways {
-            let dt = going.map_or(1. / 60., |g| g.0.as_secs_f32().clamp(0.004, 0.1));
-            going.map_or(0., |g| g.2) * 0.4 + dx / (dt * 60.) * 0.6
+            let dt = going.as_ref().map_or(1. / 60., |g| (now - g.at).as_secs_f32().clamp(0.004, 0.1));
+            going.as_ref().map_or(0., |g| g.speed) * 0.4 + dx / (dt * 60.) * 0.6
         } else {
             0.
         };
-        self.row_swipe = Some((key.to_owned(), now, sideways, speed));
+        self.row_swipe = Some(RowSwipe {
+            key: key.to_owned(),
+            at: now,
+            travel,
+            sideways: settled.or_else(|| (travel.0 + travel.1 >= SETTLED).then_some(sideways)),
+            speed,
+        });
         if !sideways || max <= 0. {
             return false;
         }
@@ -2839,7 +2920,7 @@ fn shelf_title(title: &str, more: bool) -> Div {
 fn section(loaded: &Loaded, index: usize, s: &Section, cx: &mut Context<App>) -> Div {
     let mut block = div().flex().flex_col().pl(px(40.)).mb(px(34.));
     if let Some(title) = &s.title {
-        block = block.child(shelf_title(title, s.has_more));
+        block = block.child(shelf_title(&crate::i18n::tr(title), s.has_more));
     }
     let gap = px(if s.kind == SectionKind::Hero { 9. } else { 13. });
     let items = s.items.iter().take(30);
@@ -3171,7 +3252,7 @@ mod song_id_tests {
         art_map.insert("u".to_owned(), std::path::PathBuf::from("/a"));
         art_map.insert("h".to_owned(), std::path::PathBuf::from("/b"));
         let l = Loaded {
-            page: adam_ampapi::pages::Page { kind: "x".into(), title: "x".into(), sections: vec![], next_offset: None, total: None },
+            page: std::sync::Arc::new(adam_ampapi::pages::Page { kind: "x".into(), title: "x".into(), sections: vec![], next_offset: None, total: None }),
             art: art_map,
             loved: Default::default(),
         };

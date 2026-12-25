@@ -41,7 +41,7 @@ pub(crate) fn run(sh: Arc<Shared>) {
                 }
                 while let Some(cmd) = g.dec_cmds.pop_front() {
                     // Anything but a track being added changes what is playing: a fade in progress is void.
-                    if !matches!(cmd, DecCmd::Queue(_)) {
+                    if !matches!(cmd, DecCmd::Queue(_) | DecCmd::Unqueue) {
                         fade = None;
                     }
                     apply(&mut g, &mut slots, &mut cur, cmd);
@@ -302,6 +302,41 @@ fn crossfade_frames(cur: &Slot, nx: &Slot) -> Option<u64> {
     (len >= u64::from(cur.fmt.rate) / 200).then_some(len)
 }
 
+/// Drops the tracks queued behind the one being heard, unless one of them can already be heard (the device has taken its
+/// first block, or it is being mixed in): then nothing changes and the answer is `None`.
+fn unqueue(g: &mut Core, slots: &mut VecDeque<Slot>, cur: &mut Option<usize>) -> Option<u64> {
+    let audible = g.position().0;
+    let i = slots.iter().position(|s| s.ordinal == audible)?;
+    let (next, started) = slots.get(i + 1).map(|s| (s.ordinal, s.started))?;
+    // Whether the decoder has read the heard track to its end and moved on.
+    let finished = cur.is_none_or(|c| c > i);
+    if started {
+        if !finished {
+            return None; // the two are being crossfaded
+        }
+        let at = g
+            .items
+            .iter()
+            .position(|it| matches!(it, Item::Start { ordinal, .. } if *ordinal == next))?;
+        while g.items.len() > at {
+            if let Some(Item::Block { data, .. }) = g.items.pop_back() {
+                g.queued_samples -= data.len();
+            }
+        }
+    }
+    slots.truncate(i + 1);
+    if finished {
+        // What the queued track would have followed now ends the music.
+        if matches!(g.items.back(), Some(Item::End { .. })) {
+            g.items.pop_back();
+        }
+        *cur = None;
+        g.ending = true;
+        g.push(Item::End { epoch: g.epoch });
+    }
+    Some(audible)
+}
+
 fn apply(g: &mut Core, slots: &mut VecDeque<Slot>, cur: &mut Option<usize>, cmd: DecCmd) {
     match cmd {
         DecCmd::Play(slot) => {
@@ -338,6 +373,9 @@ fn apply(g: &mut Core, slots: &mut VecDeque<Slot>, cur: &mut Option<usize>, cmd:
         DecCmd::Stop => {
             slots.clear();
             *cur = None;
+        }
+        DecCmd::Unqueue => {
+            g.unqueued = Some(unqueue(g, slots, cur));
         }
     }
 }

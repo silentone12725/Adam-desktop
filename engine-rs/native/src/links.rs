@@ -327,7 +327,7 @@ pub fn register(claimed: &[&str]) -> Result<String, String> {
     #[cfg(windows)]
     {
         let reg = |args: &[String]| {
-            std::process::Command::new("reg")
+            adam_appdir::command("reg")
                 .args(args)
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -344,7 +344,7 @@ pub fn register(claimed: &[&str]) -> Result<String, String> {
         }
         for s in LINK_SCHEMES.iter().filter(|s| !claimed.contains(s)) {
             let key = format!("HKCU\\Software\\Classes\\{s}\\shell\\open\\command");
-            let out = std::process::Command::new("reg").args(["query", &key, "/ve"]).output().ok();
+            let out = adam_appdir::command("reg").args(["query", &key, "/ve"]).output().ok();
             let ours = out.is_some_and(|o| String::from_utf8_lossy(&o.stdout).contains(&*exe.display().to_string()));
             if ours {
                 reg(&["delete".to_owned(), format!("HKCU\\Software\\Classes\\{s}"), "/f".to_owned()]);

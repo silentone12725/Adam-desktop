@@ -220,6 +220,10 @@ impl App {
     }
 
     fn desk_tick(&mut self, cx: &mut Context<Self>) {
+        if crate::closing::asked() {
+            cx.quit();
+            return;
+        }
         let mut tray = Vec::new();
         if let Some(rx) = &self.desk.tray_rx {
             while let Ok(c) = rx.try_recv() {
@@ -525,13 +529,13 @@ impl App {
     /// Does what a link says: shows the page, or starts the song, album, playlist or station.
     pub fn open_link(&mut self, raw: &str, cx: &mut Context<Self>) {
         let Some(action) = links::resolve(raw) else {
-            self.show_toast("That link is not one Adam can open".into(), cx);
+            self.show_toast(crate::i18n::tr("That link is not one Adam can open"), cx);
             return;
         };
         match action {
             Action::Open(source) => self.open(source, cx),
             Action::Play(source) => self.play_source(source, cx),
-            Action::Refuse(why) => self.show_toast(why.into(), cx),
+            Action::Refuse(why) => self.show_toast(crate::i18n::tr(why), cx),
             Action::OpenSong(id) => self.with_song(id, false, cx),
             Action::PlaySong(id) => self.with_song(id, true, cx),
         }
@@ -577,9 +581,9 @@ impl App {
                 }
                 Some(m) => match m.album_id {
                     Some(a) => app.open(Source::Album(a), cx),
-                    None => app.show_toast("That song has no album page".into(), cx),
+                    None => app.show_toast(crate::i18n::tr("That song has no album page"), cx),
                 },
-                None => app.show_toast("Could not find that song".into(), cx),
+                None => app.show_toast(crate::i18n::tr("Could not find that song"), cx),
             });
         })
         .detach();
@@ -599,7 +603,7 @@ impl App {
             let _ = this.update(cx, |app, cx| {
                 app.link_active = active;
                 if let Err(e) = r {
-                    app.show_toast(format!("Could not change link handling: {e}"), cx);
+                    app.show_toast(crate::i18n::tr("Could not change link handling: {}").replacen("{}", &e.to_string(), 1), cx);
                 }
                 cx.notify();
             });
@@ -669,7 +673,7 @@ fn song_meta(id: &str) -> Option<SongMeta> {
         load::storefront().to_lowercase(),
         load::lang()
     );
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-sf", "--max-time", "15", "-H", "Origin: https://music.apple.com"]).arg(url);
     let out = load::curl_private(&mut c, &[("header", format!("Authorization: Bearer {dev}"))]).ok()?;
     parse_song(&serde_json::from_slice(&out.stdout).ok()?)

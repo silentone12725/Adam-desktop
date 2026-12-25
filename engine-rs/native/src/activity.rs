@@ -86,7 +86,7 @@ fn send(events: Vec<Value>) {
     std::thread::spawn(move || {
         let Some((dev, user)) = crate::load::tokens() else { return };
         let body = body(events).to_string();
-        let mut c = std::process::Command::new("curl");
+        let mut c = adam_appdir::command("curl");
         c.args(["-s", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"])
             .args([
                 "-H",

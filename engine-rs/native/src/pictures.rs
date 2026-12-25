@@ -63,8 +63,8 @@ impl Pictures {
     pub fn next_frame(&mut self, window: &mut Window, cx: &mut App) {
         let shown = self.frame;
         self.frame += 1;
-        let mut loaded = Vec::with_capacity(self.all.len());
-        for (key, p) in &mut self.all {
+        let mut total = 0;
+        for p in self.all.values_mut() {
             if p.bytes == 0
                 && let Some(Ok(image)) = p.item.get()
             {
@@ -73,10 +73,13 @@ impl Pictures {
                     .map(|s| s.width.0.max(0) as usize * s.height.0.max(0) as usize * 4)
                     .sum();
             }
-            if p.bytes > 0 {
-                loaded.push((key, p.used, p.bytes));
-            }
+            total += p.bytes;
         }
+        // Within the budget there is nothing to choose between.
+        if total <= self.budget {
+            return;
+        }
+        let loaded: Vec<_> = self.all.iter().filter(|(_, p)| p.bytes > 0).map(|(key, p)| (key, p.used, p.bytes)).collect();
         let gone: Vec<Resource> = evict(loaded, self.budget, shown).into_iter().cloned().collect();
         for key in gone {
             if let Some(p) = self.all.remove(&key)

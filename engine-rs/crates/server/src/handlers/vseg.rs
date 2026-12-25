@@ -13,7 +13,7 @@
 //! fetch loop always reads from the "active" producer.
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -261,7 +261,7 @@ fn run_producer(e: &Arc<Engine>, ctx: &Context, id: &str, asset_id: &str, start_
         }
     }
     let v_args = v_args.unwrap_or_else(|| vec!["-c:v", "libx264", "-preset", "fast", "-crf", "23", "-bf", "0"]);
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = adam_appdir::command("ffmpeg");
     cmd.args(["-hide_banner", "-loglevel", "error", "-i", "pipe:0", "-map", "0:v:0"])
         .args(v_args)
         .args([

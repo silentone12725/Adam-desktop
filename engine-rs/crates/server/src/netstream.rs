@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 const RATE: u32 = 48_000;
@@ -91,7 +91,7 @@ impl NetStream {
         if g.stopped {
             return Err(io::Error::other("stopped"));
         }
-        let mut child = Command::new(&self.ffmpeg)
+        let mut child = adam_appdir::command(&self.ffmpeg)
             .args(["-nostdin", "-v", "error"])
             // The address comes from a server: it may name web resources only, never a local file or device.
             .args(["-protocol_whitelist", "http,https,tcp,tls,crypto"])

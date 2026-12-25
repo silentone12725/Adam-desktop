@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+adam-appdir = { path = "../appdir" }
 adam-alac = { path = "../alac" }
 adam-ampapi = { path = "../ampapi" }
 adam-core = { path = "../core" }

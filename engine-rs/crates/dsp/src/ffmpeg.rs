@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use adam_core::context::Context;
@@ -161,7 +161,7 @@ impl BinauralSource {
         let Some(path) = self.env.ffmpeg() else {
             bail!("binaural: ffmpeg: exec: \"ffmpeg\": executable file not found in $PATH");
         };
-        let mut child = Command::new(path)
+        let mut child = adam_appdir::command(path)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -542,7 +542,7 @@ pub fn read_sofa_data(sofa: &Path) -> Result<(SofaIrData, i64)> {
     let mut script = tempfile::Builder::new().prefix("adam_sofa_").suffix(".py").tempfile()?;
     script.write_all(PY_SCRIPT.as_bytes())?;
     script.flush()?;
-    let out = Command::new("python3")
+    let out = adam_appdir::command("python3")
         .arg("-I")
         .arg(script.path())
         .arg(sofa)

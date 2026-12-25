@@ -57,34 +57,23 @@ enum Cmd {
     Clear,
 }
 
-/// Discord's IPC on Windows is a named pipe, `\\.\pipe\discord-ipc-N`. A pipe has no read timeout, so a thread reads it and
-/// the worker takes what it read, waiting a little like a socket with a timeout.
+/// Discord's IPC on Windows is a named pipe, `\\.\pipe\discord-ipc-N`. A pipe has no read timeout, and a read waiting on
+/// another thread would hold back every write on the same handle, so it is asked how much has arrived and only that is
+/// read.
 #[cfg(windows)]
 mod pipe {
     use std::io::{Read, Write};
-    use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+    use std::os::windows::io::AsRawHandle;
     use std::time::Duration;
 
-    pub struct Conn {
-        out: std::fs::File,
-        rx: Receiver<Vec<u8>>,
-        left: Vec<u8>,
-    }
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Pipes::PeekNamedPipe;
+
+    pub struct Conn(std::fs::File);
 
     impl Conn {
         pub fn connect(path: &str) -> std::io::Result<Conn> {
-            let f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
-            let mut r = f.try_clone()?;
-            let (tx, rx) = channel();
-            std::thread::Builder::new().name("discord-pipe".into()).spawn(move || {
-                let mut b = [0u8; 4096];
-                while let Ok(n) = r.read(&mut b) {
-                    if n == 0 || tx.send(b[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            })?;
-            Ok(Conn { out: f, rx, left: Vec::new() })
+            Ok(Conn(std::fs::OpenOptions::new().read(true).write(true).open(path)?))
         }
 
         pub fn set_read_timeout(&mut self, _: Option<Duration>) -> std::io::Result<()> {
@@ -93,27 +82,28 @@ mod pipe {
     }
 
     impl Read for Conn {
+        /// `TimedOut` when nothing has arrived; `Ok(0)` when Discord has closed the pipe.
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            if self.left.is_empty() {
-                match self.rx.recv_timeout(Duration::from_millis(250)) {
-                    Ok(v) => self.left = v,
-                    Err(RecvTimeoutError::Timeout) => return Err(std::io::ErrorKind::TimedOut.into()),
-                    Err(RecvTimeoutError::Disconnected) => return Ok(0),
-                }
+            let mut waiting = 0u32;
+            // SAFETY: the handle is this file's, open for as long as `self`; `waiting` outlives the call.
+            let peek = unsafe { PeekNamedPipe(HANDLE(self.0.as_raw_handle()), None, 0, None, Some(&mut waiting), None) };
+            if peek.is_err() {
+                return Ok(0);
             }
-            let n = buf.len().min(self.left.len());
-            buf[..n].copy_from_slice(&self.left[..n]);
-            self.left.drain(..n);
-            Ok(n)
+            if waiting == 0 {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            let n = buf.len().min(waiting as usize);
+            self.0.read(&mut buf[..n])
         }
     }
 
     impl Write for Conn {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.out.write(b)
+            self.0.write(b)
         }
         fn flush(&mut self) -> std::io::Result<()> {
-            self.out.flush()
+            self.0.flush()
         }
     }
 }
@@ -209,7 +199,14 @@ fn discord_worker(rx: std::sync::mpsc::Receiver<Cmd>) {
     let mut pending: Option<Value> = None;
     let mut last_try = std::time::Instant::now() - Duration::from_secs(10);
     loop {
-        match rx.recv_timeout(Duration::from_millis(200)) {
+        // Nothing to show and nobody connected: sleep until told something. Once the hello is done, the socket only needs
+        // an occasional look.
+        let next = if sock.is_none() && pending.is_none() {
+            rx.recv().map_err(|_| std::sync::mpsc::RecvTimeoutError::Disconnected)
+        } else {
+            rx.recv_timeout(Duration::from_millis(if ready { 1000 } else { 200 }))
+        };
+        match next {
             Ok(Cmd::Set(a)) => {
                 pending = Some(a.clone());
                 if let (Some(s), true) = (sock.as_mut(), ready) {
@@ -398,7 +395,7 @@ fn lastfm_call(mut params: Vec<(&str, String)>, post: bool) -> Option<Value> {
     let sig = lastfm_sign(&params);
     params.push(("api_sig", sig));
     params.push(("format", "json".to_owned()));
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-s", "-m", "15"]);
     if post {
         c.args(["-X", "POST"]);
@@ -420,10 +417,10 @@ pub fn lastfm_user() -> Option<String> {
 
 /// Starts the authorisation: asks for a token and opens Last.fm's page for it in the browser.
 pub fn lastfm_begin() -> Result<(), String> {
-    let r = lastfm_call(vec![("method", "auth.getToken".into())], false).ok_or("Last.fm did not answer")?;
+    let r = lastfm_call(vec![("method", "auth.getToken".into())], false).ok_or_else(|| crate::i18n::tr("Last.fm did not answer"))?;
     let token = r["token"]
         .as_str()
-        .ok_or_else(|| r["message"].as_str().unwrap_or("no token").to_owned())?
+        .ok_or_else(|| r["message"].as_str().map_or_else(|| crate::i18n::tr("no token"), str::to_owned))?
         .to_owned();
     let url = format!("https://www.last.fm/api/auth/?api_key={LASTFM_KEY}&token={token}");
     *PENDING_TOKEN.lock().map_err(|e| e.to_string())? = Some(token);
@@ -451,12 +448,12 @@ pub fn lastfm_finish() -> Result<String, String> {
         .lock()
         .map_err(|e| e.to_string())?
         .clone()
-        .ok_or("start the connection first")?;
+        .ok_or_else(|| crate::i18n::tr("start the connection first"))?;
     let r = lastfm_call(vec![("method", "auth.getSession".into()), ("token", token)], false)
-        .ok_or("Last.fm did not answer")?;
+        .ok_or_else(|| crate::i18n::tr("Last.fm did not answer"))?;
     let key = r["session"]["key"]
         .as_str()
-        .ok_or_else(|| r["message"].as_str().unwrap_or("not approved yet").to_owned())?;
+        .ok_or_else(|| r["message"].as_str().map_or_else(|| crate::i18n::tr("not approved yet"), str::to_owned))?;
     let name = r["session"]["name"].as_str().unwrap_or("").to_owned();
     crate::prefs::set("lastfm_sk", Value::String(key.to_owned()));
     crate::prefs::set("lastfm_user", Value::String(name.clone()));
@@ -488,7 +485,7 @@ fn lastfm_track_params(t: &Track, method: &str, sk: String) -> Vec<(&'static str
 // ── ListenBrainz ────────────────────────────────────────────────────────────────────────────────────────────────
 
 fn lb_post(token: &str, body: &Value) {
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-s", "-m", "15", "-X", "POST", "-H", "Content-Type: application/json", "--data"])
         .arg(body.to_string())
         .arg(format!("{}/1/submit-listens", lb_root()));
@@ -507,15 +504,15 @@ fn lb_meta(t: &Track) -> Value {
 pub fn lb_connect(token: &str) -> Result<String, String> {
     let token = token.trim();
     if token.is_empty() || token.len() > 256 || token.chars().any(char::is_whitespace) {
-        return Err("that is not a token".into());
+        return Err(crate::i18n::tr("that is not a token"));
     }
-    let mut c = std::process::Command::new("curl");
+    let mut c = adam_appdir::command("curl");
     c.args(["-s", "-m", "15"]).arg(format!("{}/1/validate-token", lb_root()));
     let out = crate::load::curl_private(&mut c, &[("header", format!("Authorization: Token {token}"))])
         .map_err(|e| e.to_string())?;
-    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| "ListenBrainz did not answer".to_owned())?;
+    let v: Value = serde_json::from_slice(&out.stdout).map_err(|_| crate::i18n::tr("ListenBrainz did not answer"))?;
     if v["valid"].as_bool() != Some(true) {
-        return Err("ListenBrainz does not know that token".into());
+        return Err(crate::i18n::tr("ListenBrainz does not know that token"));
     }
     let name = v["user_name"].as_str().unwrap_or("").to_owned();
     crate::prefs::set("lb_token", Value::String(token.to_owned()));

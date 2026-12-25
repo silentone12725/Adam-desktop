@@ -321,6 +321,10 @@ impl ApiServer {
                 std::thread::spawn(move || adam_fairplay::license::warm_license_pool(&ctx));
             }
 
+            // A run killed while it held a sound card left the card switched off.
+            #[cfg(target_os = "linux")]
+            adam_sink_alsa::pipewire::restore_orphaned();
+
             // The disk cache: decrypted per-track audio. Limits are pushed by the page at start through PUT /cache/config.
             let cache_base = adam_appdir::cache();
             if !cache_base.as_os_str().is_empty() {

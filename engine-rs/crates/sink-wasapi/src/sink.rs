@@ -72,6 +72,13 @@ impl Session {
     }
 }
 
+/// Keeps the newest `cap` bytes of what the device was given.
+fn remember(sent: &mut std::collections::VecDeque<u8>, chunk: &[u8], cap: usize) {
+    sent.extend(chunk);
+    let extra = sent.len().saturating_sub(cap);
+    sent.drain(..extra);
+}
+
 /// Everything that touches WASAPI. COM objects cannot move between threads, so one of these lives on a thread of its own
 /// ([`WasapiSink`] talks to it) which also keeps COM and the real-time thread class on one stable thread.
 struct Engine {
@@ -81,6 +88,8 @@ struct Engine {
     session: Option<Session>,
     /// Packed samples waiting for a whole period.
     pending: Vec<u8>,
+    /// The last bytes handed to the device, so that what it had not played when it is released can be played again.
+    sent: std::collections::VecDeque<u8>,
     paused: bool,
     events_tx: Sender<DeviceEvent>,
     /// The thread's multimedia-class registration ("Pro Audio"), undone on close.
@@ -95,6 +104,7 @@ impl Engine {
             negotiated: None,
             session: None,
             pending: Vec::new(),
+            sent: std::collections::VecDeque::new(),
             paused: false,
             events_tx,
             mmcss: None,
@@ -316,6 +326,7 @@ impl Engine {
             if let Err(e) = s.render.write_to_device(&chunk, None) {
                 return Err(self.fail(e));
             }
+            remember(&mut self.sent, &chunk, 2 * s.period_bytes());
             s.submitted += n as u64;
             if !s.started {
                 if let Err(e) = s.client.start_stream() {
@@ -347,6 +358,7 @@ impl Engine {
             if let Err(e) = s.render.write_to_device(&chunk, None) {
                 return Err(self.fail(e));
             }
+            remember(&mut self.sent, &chunk, 2 * need);
             s.submitted += s.buffer_frames as u64;
             if !s.started {
                 // The first period is in: now the clock may run.
@@ -438,8 +450,17 @@ impl Engine {
             return;
         }
         // Microsoft's own advice for exclusive mode, and decision D5: hold the device only while sound is playing.
+        // Without a clock there is no knowing how much was played, and nothing is played twice.
+        let clocked = self.session.as_ref().is_some_and(|s| s.clock.is_some());
+        let bpf = self.session.as_ref().map_or(1, |s| s.bytes_per_frame().max(1));
+        let unplayed = (self.delay_frames() as usize).saturating_sub(self.pending.len() / bpf) * bpf;
         self.paused = true;
         self.release_device();
+        if clocked {
+            let from = self.sent.len().saturating_sub(unplayed);
+            self.pending.splice(..0, self.sent.drain(from..));
+        }
+        self.sent.clear();
     }
 
     fn resume(&mut self) {
@@ -475,6 +496,7 @@ impl Engine {
 
     fn flush(&mut self) {
         self.pending.clear();
+        self.sent.clear();
         if let Some(s) = self.session.as_mut() {
             let _ = s.client.stop_stream();
             let _ = s.client.reset_stream();
@@ -518,6 +540,7 @@ impl Engine {
 
     fn close(&mut self) {
         self.release_device();
+        self.sent.clear();
         self.pending.clear();
         self.paused = false;
         self.lower_priority();

@@ -29,7 +29,7 @@ fn works(device: &str) -> bool {
     if !matches!(vendor.trim(), "0x8086" | "0x1002") {
         return false;
     }
-    std::process::Command::new(crate::mvplay::ffmpeg())
+    adam_appdir::command(crate::mvplay::ffmpeg())
         .args(["-nostdin", "-loglevel", "quiet", "-init_hw_device"])
         .arg(format!("vaapi=va:{device}"))
         .args(["-filter_hw_device", "va", "-f", "lavfi", "-i", "color=s=128x128"])

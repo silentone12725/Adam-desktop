@@ -239,3 +239,6 @@ engine-rs/native/fonts/
 
 # temporary bundle built by electron/test/helpers/app-page.mjs
 electron/.test-bundle-*/
+
+# Research scratch: holds a live session and built probes.
+spike/

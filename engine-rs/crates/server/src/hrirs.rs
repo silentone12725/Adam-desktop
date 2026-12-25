@@ -2,7 +2,7 @@
 //! system SOFA set), read once and brought to the stream's rate. Without either, a modelled head.
 
 use std::io::Cursor;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
 
 use adam_dsp::ffmpeg::{Env, HrtfSet};
@@ -32,7 +32,7 @@ fn measured(rate: u32) -> Option<Hrirs> {
         .ok()??;
     // A file resampled to `rate`, as its channels.
     let read = |path: &str| -> Option<Vec<Vec<f32>>> {
-        let out = Command::new(&ffmpeg)
+        let out = adam_appdir::command(&ffmpeg)
             .args(["-v", "error", "-i", path, "-ar", &rate.to_string()])
             .args(["-c:a", "pcm_f32le", "-f", "wav", "pipe:1"])
             .stdin(Stdio::null())

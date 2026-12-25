@@ -243,6 +243,18 @@ impl FrameStats {
 pub(super) const HEAD_CARD: (f32, f32) = (402., 226.);
 pub(super) const HEAD_TEXT: f32 = 240.;
 pub(super) const HEAD_GAP: f32 = 20.;
+/// The picture's width in the web player's widest layout.
+const HEAD_CARD_MAX: f32 = 724.;
+
+/// The picture's size for `content` px of page: a little under half of it beside the title, all of it when stacked.
+pub(super) fn head_card(content: f32) -> (f32, f32) {
+    let w = if head_is_wide(content) {
+        (content * 0.47).clamp(HEAD_CARD.0, HEAD_CARD_MAX)
+    } else {
+        content.min(HEAD_CARD_MAX)
+    };
+    (w.round(), (w * HEAD_CARD.1 / HEAD_CARD.0).round())
+}
 
 /// Whether `content` px are enough for the picture and the title side by side.
 pub(super) fn head_is_wide(content: f32) -> bool {
@@ -341,14 +353,18 @@ impl App {
                 let (frame, clock, waiting) = cx
                     .background_executor()
                     .spawn(async move {
-                        let frame = crate::engine::mv_frame()
+                        // One reading of the clock serves both the picture and the position.
+                        let clock = crate::engine::clock();
+                        let frame = clock
+                            .as_ref()
+                            .and_then(|c| crate::engine::mv_frame(c.pos_ms))
                             .filter(|f| f.pts_ms != last_pts)
                             .and_then(|f| {
                                 let pic = image::RgbaImage::from_raw(f.width, f.height, f.bgra.as_ref().clone())?;
                                 let image = RenderImage::new(vec![image::Frame::new(pic)]);
                                 Some((f.pts_ms, std::sync::Arc::new(image)))
                             });
-                        (frame, crate::engine::clock(), crate::engine::mv_waiting())
+                        (frame, clock, crate::engine::mv_waiting())
                     })
                     .await;
                 if let Some(s) = stats.as_mut() {
@@ -363,6 +379,7 @@ impl App {
                     last_pts = *pts;
                 }
                 let applying = Instant::now();
+                let playing = clock.as_ref().is_none_or(|c| c.playing);
                 let alive = this.update(cx, |app, cx| {
                     let Some(mv) = app.mv.as_mut().filter(|m| m.full && m.info.id == id) else {
                         return false;
@@ -406,8 +423,9 @@ impl App {
                 if !matches!(alive, Ok(true)) {
                     return;
                 }
-                // Short, so a frame is shown within a few milliseconds of its time.
-                cx.background_executor().timer(Duration::from_millis(8)).await;
+                // Short, so a frame is shown within a few milliseconds of its time; a paused picture changes only when
+                // it is moved.
+                cx.background_executor().timer(Duration::from_millis(if playing { 8 } else { 33 })).await;
             }
         })
         .detach();
@@ -1062,7 +1080,7 @@ impl App {
                 .debug_selector(|| "mv-card".into())
                 .group("mv-card")
                 .relative()
-                .w(px(HEAD_CARD.0))
+                .w(px(head_card(self.content_w()).0))
                 .max_w_full()
                 .flex_none()
                 .cursor_pointer()
@@ -1100,20 +1118,30 @@ impl App {
                         }])
                         .children(still.map(|p| img(p).size_full().rounded(px(crate::theme::R_ART)).object_fit(ObjectFit::Cover)))
                         .child(
+                            // As on the web: the picture dims under the pointer and a frosted disc appears, which
+                            // darkens a little when the pointer is on it.
                             div()
                                 .absolute()
+                                .top_0()
+                                .left_0()
                                 .size_full()
-                                .opacity(0.)
-                                .group_hover("mv-card", |s| s.opacity(1.))
+                                .rounded(px(7.))
+                                .invisible()
+                                .group_hover("mv-card", |s| s.visible())
                                 .bg(rgba(0x3333334d))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .child(
                                     div()
+                                        .id("mv-card-play")
+                                        .debug_selector(|| "mv-card-play".into())
                                         .size(px(34.))
                                         .rounded_full()
-                                        .bg(rgba(0x28282880))
+                                        .bg(rgba(0x28282866))
+                                        .backdrop_blur(px(60.))
+                                        .backdrop_saturate(1.8)
+                                        .hover(|s| s.bg(rgba(0x28282880)))
                                         .flex()
                                         .items_center()
                                         .justify_center()
@@ -1233,6 +1261,18 @@ pub(super) mod tests {
             heights: Vec::new(),
             hold: false,
             waiting: false,
+        }
+    }
+
+    #[test]
+    fn the_picture_grows_with_the_page_and_leaves_room_for_the_title() {
+        use super::{HEAD_GAP, HEAD_TEXT, head_card};
+        assert_eq!(head_card(1540.), (724., 407.));
+        assert_eq!(head_card(1000.).0, 470.);
+        assert_eq!(head_card(700.).0, 402.);
+        assert_eq!(head_card(500.).0, 500., "stacked, it takes the width");
+        for content in [662., 800., 1200., 3000.] {
+            assert!(head_card(content).0 + HEAD_GAP + HEAD_TEXT <= content, "{content}");
         }
     }
 

@@ -314,7 +314,7 @@ pub const TABS: [(&str, &[(&str, &[Row])]); 6] = [
                 "Privacy",
                 &[
                     Value("Usage statistics", ""),
-                    Info("What is sent", "Basic shares an anonymous device ID and the app version. Standard also shares a per-user ID, your interface language, how Adam was installed and an approximate download speed."),
+                    Info("What is sent", "Basic shares an anonymous device ID, the app version, your system, hardware and screen, which settings are on and whether lossless works. Standard also shares a per-user ID, your interface language, how Adam was installed and an approximate download speed."),
                 ],
             ),
             (
@@ -723,7 +723,7 @@ impl App {
                                 .child(div().w(px(64.)).flex().justify_center().child(if days == 0 {
                                     crate::i18n::tr("Never")
                                 } else {
-                                    format!("{days} d")
+                                    crate::i18n::tr("{} d").replacen("{}", &days.to_string(), 1)
                                 }))
                                 .child(step("mv-ttl-more", "+", true))
                                 .into_any_element(),
@@ -853,7 +853,7 @@ impl App {
                         } else if cur.ttl_days == 0 {
                             crate::i18n::tr("Never")
                         } else {
-                            format!("{} d", cur.ttl_days)
+                            crate::i18n::tr("{} d").replacen("{}", &cur.ttl_days.to_string(), 1)
                         };
                         let step = |id: &'static str, label: &'static str, up: bool| {
                             div()

@@ -106,7 +106,7 @@ impl Installer {
 
 /// Whether a tool runs (`--version`), and what it printed first.
 pub fn tool_version(tool: &str) -> Option<String> {
-    let o = Command::new(tool).arg("--version").output().ok()?;
+    let o = adam_appdir::command(tool).arg("--version").output().ok()?;
     o.status.success().then(|| {
         String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -171,19 +171,19 @@ fn build_in(work: &Path, dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
     run(
         note,
         "preparing the source folder",
-        Command::new("git").args(["init", "-q"]).arg(&src),
+        adam_appdir::command("git").args(["init", "-q"]).arg(&src),
     )?;
     run(
         note,
         "downloading Cavern",
-        Command::new("git")
+        adam_appdir::command("git")
             .current_dir(&src)
             .args(["fetch", "-q", "--depth=1", CAVERN_REPO, CAVERN_COMMIT]),
     )?;
     run(
         note,
         "checking out the pinned commit",
-        Command::new("git")
+        adam_appdir::command("git")
             .current_dir(&src)
             .args(["checkout", "-q", "FETCH_HEAD"]),
     )?;
@@ -192,7 +192,7 @@ fn build_in(work: &Path, dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
     run(
         note,
         "applying the pipe patch",
-        Command::new("git")
+        adam_appdir::command("git")
             .current_dir(&src)
             .args(["apply", "--whitespace=nowarn"])
             .arg(&patch),
@@ -201,7 +201,7 @@ fn build_in(work: &Path, dest: &Path, note: &dyn Fn(&str)) -> Result<PathBuf> {
     run(
         note,
         "building CavernPipeServer (this takes a few minutes)",
-        Command::new("dotnet")
+        adam_appdir::command("dotnet")
             .arg("publish")
             .arg(src.join(PROJECT))
             .args([

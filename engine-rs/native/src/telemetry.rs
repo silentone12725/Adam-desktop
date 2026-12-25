@@ -94,7 +94,7 @@ pub fn read_machine_id() -> Option<String> {
     }
     #[cfg(windows)]
     {
-        let out = std::process::Command::new("reg")
+        let out = adam_appdir::command("reg")
             .args(["query", r"HKLM\SOFTWARE\Microsoft\Cryptography", "/v", "MachineGuid"])
             .output()
             .ok()?;
@@ -182,8 +182,14 @@ pub struct Inputs {
     pub cpu_model: String,
     pub cores: u64,
     pub ram_bytes: u64,
-    /// Settings in use, each already reduced to on or off.
-    pub config: Vec<(&'static str, bool)>,
+    /// Settings in use, each already reduced to on/off, a named choice or a coarse level.
+    pub config: Vec<(&'static str, String)>,
+    /// `vendor`, and `igpu` / `dgpu` where the engine tells them apart.
+    pub gpu: Vec<(&'static str, String)>,
+    /// Screens: how many, then the main one's width, height and scale.
+    pub display: Option<(u64, u64, u64, f64)>,
+    /// `lossless`, `aac` or `unavailable`.
+    pub engine_mode: String,
     /// Standard level only: how the app was installed (`archive`, `dev`, ...).
     pub install_kind: String,
     /// Standard level only: the interface language tag.
@@ -222,8 +228,111 @@ pub fn bandwidth_bucket(mbps: f64) -> Option<&'static str> {
     })
 }
 
-/// The settings reported, by the name the collector knows (`CONFIG_BOOLS` and `CONFIG_FLAGS` of telemetry.mjs).
-pub const CONFIG_KEYS: [&str; 6] = ["launchAtLogin", "hideRadio", "reduceMotion", "discord", "lastfm", "listenbrainz"];
+/// The settings reported, by the name the collector knows (`CONFIG_BOOLS`, `CONFIG_WORDS` and the levels of telemetry.mjs).
+/// Settings this app does not have are left out.
+pub const CONFIG_KEYS: [&str; 30] = [
+    "lossless", "artTheme", "launchAtLogin", "dlFfmpeg", "dlMotionArt", "dlEmbedArt", "dlLyrics", "dlTimedLyrics", "hideRadio", "reduceMotion",
+    "retryOnFail", "preserveGapless", "crossfadeStation", "signedIn", "discord", "history", "hotkeys", "resume", "soundCheck", "lastfm",
+    "listenbrainz", "quality", "crossfade", "theme", "dlQuality", "dlMvQuality", "blur", "glassOpacity", "crossfadeLength", "cacheSize",
+];
+/// Kept apart only to keep the line above short.
+pub const MORE_CONFIG_KEYS: [&str; 2] = ["cacheTtl", "blurPath"];
+
+/// Screens, as the window system reported them when the app opened.
+static DISPLAY: std::sync::OnceLock<(u64, u64, u64, f64)> = std::sync::OnceLock::new();
+
+pub fn has_display() -> bool {
+    DISPLAY.get().is_some()
+}
+
+/// What each choice would send, as shown before answering.
+pub fn preview() -> String {
+    let input = collect();
+    let ids = ids();
+    let text = |level| serde_json::to_string_pretty(&build_ping(&input, &ids, level)).unwrap_or_default();
+    format!("Minimal\n{}\n\nFull\n{}", text(Level::Minimal), text(Level::Standard))
+}
+
+pub fn set_display(count: usize, width: f32, height: f32, scale: f32) {
+    let _ = DISPLAY.set((count as u64, width.round() as u64, height.round() as u64, (f64::from(scale) * 100.).round() / 100.));
+}
+
+fn level_name(v: f64, low: f64, mid: f64) -> String {
+    if v <= low { "low" } else if v <= mid { "mid" } else { "high" }.to_owned()
+}
+
+/// Only what the person changed in Settings is reported (an unset choice is left out), plus what is on or connected.
+fn config_summary(signed_in: bool) -> Vec<(&'static str, String)> {
+    use crate::prefs::{get_bool, get_f64, get_str};
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    let on_off = |on: bool| if on { "on" } else { "off" }.to_owned();
+    let saved = crate::prefs::all();
+    for (name, key) in [
+        ("lossless", "lossless"), ("artTheme", "arttheme"), ("dlFfmpeg", "dl-ffmpeg-enabled"), ("dlMotionArt", "dl-motion-art"),
+        ("dlEmbedArt", "dl-embed-art"), ("dlLyrics", "dl-lyrics"), ("dlTimedLyrics", "dl-timed-lyrics"), ("hideRadio", "hide_radio"),
+        ("reduceMotion", "reduce_motion"), ("retryOnFail", "retry-on-fail"), ("preserveGapless", "gapless"), ("crossfadeStation", "xf_stations"),
+        ("history", "history"), ("hotkeys", "hotkeys"), ("resume", "resume"), ("soundCheck", "soundcheck"),
+    ] {
+        if let Some(on) = saved.get(key).and_then(Value::as_bool) {
+            out.push((name, on_off(on)));
+        }
+    }
+    for (name, key) in [
+        ("quality", "streaming_quality"), ("crossfade", "xf_mode"), ("theme", "appearance"), ("dlQuality", "dl-quality"),
+        ("dlMvQuality", "dl-mv-quality"),
+    ] {
+        if let Some(v) = get_str(key) {
+            out.push((name, v));
+        }
+    }
+    out.push(("launchAtLogin", on_off(crate::view::login_enabled())));
+    out.push(("signedIn", on_off(signed_in)));
+    out.push(("discord", on_off(get_bool("discord", true))));
+    out.push(("lastfm", on_off(get_bool("lastfm_on", true) && crate::social::lastfm_user().is_some())));
+    out.push(("listenbrainz", on_off(get_bool("lb_on", true) && get_str("lb_token").is_some())));
+    if let Some(v) = get_f64("glass_blur") {
+        out.push(("blur", if v <= 0. { "off".into() } else { level_name(v, 10., 25.) }));
+    }
+    if let Some(v) = get_f64("sidebar_alpha") {
+        out.push(("glassOpacity", level_name(v, 0.33, 0.66)));
+    }
+    for (name, key, low, mid) in
+        [("crossfadeLength", "crossfade_s", 4., 8.), ("cacheSize", "cache_limit_mb", 1024., 8192.), ("cacheTtl", "cache_ttl_days", 7., 30.)]
+    {
+        if let Some(v) = saved.get(key).and_then(Value::as_f64) {
+            out.push((name, level_name(v, low, mid)));
+        }
+    }
+    if !get_bool("window_blur", true) {
+        out.push(("blurPath", "none".into()));
+    } else if cfg!(windows) {
+        out.push(("blurPath", "acrylic-system".into()));
+    }
+    out
+}
+
+/// The graphics adapters and whether lossless works, from the engine's diagnostics; and whether an account is signed in.
+fn engine_facts() -> (Vec<(&'static str, String)>, String, bool) {
+    let get = |path: &str| crate::engine::call("GET", path, None).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let diag = get("/api/v1/diagnostics");
+    let mode = match diag.as_ref().and_then(|d| d["capabilities"].as_object()) {
+        Some(c) if c.get("lossless").and_then(Value::as_bool) == Some(true) => "lossless",
+        Some(_) => "aac",
+        None => "unavailable",
+    };
+    let gpus = diag.as_ref().and_then(|d| d["hardware"]["gpus"].as_array()).cloned().unwrap_or_default();
+    let pick = |kind: &str| gpus.iter().find(|g| g["kind"] == kind).and_then(|g| g["vendor"].as_str()).filter(|v| !v.is_empty());
+    let (igpu, dgpu) = (pick("integrated"), pick("discrete"));
+    let other = gpus.iter().find_map(|g| g["vendor"].as_str().filter(|v| !v.is_empty()));
+    let mut gpu = Vec::new();
+    if let Some(vendor) = dgpu.or(igpu).or(other) {
+        gpu.push(("vendor", vendor.to_owned()));
+        gpu.extend(igpu.map(|v| ("igpu", v.to_owned())));
+        gpu.extend(dgpu.map(|v| ("dgpu", v.to_owned())));
+    }
+    let signed_in = get("/api/v1/drm/status").is_some_and(|s| s["state"]["authentication"] == "signed_in");
+    (gpu, mode.to_owned(), signed_in)
+}
 
 fn ident(v: &str, max: usize) -> Option<String> {
     let mut c = v.chars();
@@ -308,12 +417,26 @@ pub fn build_ping(input: &Inputs, ids: &Ids, level: Level) -> Value {
     ping.insert("memory".into(), Value::Object(mem));
 
     let mut config = Map::new();
-    for (k, on) in &input.config {
-        if CONFIG_KEYS.contains(k) {
-            config.insert((*k).into(), json!(if *on { "on" } else { "off" }));
+    for (k, v) in &input.config {
+        if CONFIG_KEYS.contains(k) || MORE_CONFIG_KEYS.contains(k) {
+            put(&mut config, k, ident(v, 24));
         }
     }
     ping.insert("config".into(), Value::Object(config));
+
+    let mut gpu = Map::new();
+    for (k, v) in &input.gpu {
+        put(&mut gpu, k, ident(v, 48));
+    }
+    ping.insert("gpu".into(), Value::Object(gpu));
+    if let Some((count, width, height, scale)) = input.display {
+        if count <= 32 && (1..=16384).contains(&width) && (1..=16384).contains(&height) && (0.25..=8.).contains(&scale) {
+            ping.insert("display".into(), json!({ "count": count, "width": width, "height": height, "scale": scale }));
+        }
+    }
+    if ["lossless", "aac", "unavailable"].contains(&input.engine_mode.as_str()) {
+        ping.insert("engine".into(), json!({ "mode": input.engine_mode }));
+    }
     if level == Level::Standard {
         if let Some(b) = input.down_bucket.as_deref().filter(|b| ["<5", "5-25", "25-100", "100-500", "500+"].contains(b)) {
             ping.insert("network".into(), json!({ "downMbps": b }));
@@ -411,18 +534,11 @@ pub fn collect() -> Inputs {
         i.ram_bytes = windows_ram();
         i.release = windows_release();
     }
-    for key in CONFIG_KEYS {
-        let on = match key {
-            "launchAtLogin" => crate::view::login_enabled(),
-            "hideRadio" => crate::prefs::get_bool("hide_radio", false),
-            "reduceMotion" => crate::prefs::get_bool("reduce_motion", false),
-            "discord" => crate::prefs::get_bool("discord", true),
-            "lastfm" => crate::prefs::get_bool("lastfm_on", true) && crate::social::lastfm_user().is_some(),
-            "listenbrainz" => crate::prefs::get_bool("lb_on", true) && crate::prefs::get_str("lb_token").is_some(),
-            _ => continue,
-        };
-        i.config.push((key, on));
-    }
+    let (gpu, mode, signed_in) = engine_facts();
+    i.gpu = gpu;
+    i.engine_mode = mode;
+    i.display = DISPLAY.get().copied();
+    i.config = config_summary(signed_in);
     i
 }
 
@@ -437,7 +553,7 @@ fn windows_ram() -> u64 {
 /// "windows 11 26100": the product and the build, from `cmd /c ver` ("Microsoft Windows [Version 10.0.26100.1]").
 #[cfg(windows)]
 fn windows_release() -> String {
-    let out = std::process::Command::new("cmd").args(["/c", "ver"]).output().ok();
+    let out = adam_appdir::command("cmd").args(["/c", "ver"]).output().ok();
     out.and_then(|o| windows_version(&String::from_utf8_lossy(&o.stdout))).unwrap_or_default()
 }
 
@@ -488,17 +604,28 @@ pub fn set_level(to: Option<Level>, t: &dyn Transport) {
     if before.is_some() && (to.is_none() || before == Some(Level::Standard)) {
         forget(t);
     }
-    match to {
-        Some(l) => {
-            crate::prefs::set(LEVEL_KEY, Value::String(l.name().into()));
-            crate::prefs::set(VERSION_KEY, Value::String(CONSENT_VERSION.to_string()));
-        }
-        None => {
-            crate::prefs::remove(LEVEL_KEY);
-            crate::prefs::remove(VERSION_KEY);
-        }
-    }
+    record(to);
+}
+
+/// Keeps the answer (a no is an answer too, so the question is not asked again until the fields change).
+fn record(to: Option<Level>) {
+    crate::prefs::set(LEVEL_KEY, Value::String(to.map_or("off", Level::name).into()));
+    crate::prefs::set(VERSION_KEY, Value::String(CONSENT_VERSION.to_string()));
     crate::prefs::remove(LAST_KEY);
+}
+
+/// The answer to the question asked on first open, or after an update that changed what is sent.
+pub fn decide(to: Option<Level>, t: &dyn Transport) {
+    if level() == to {
+        record(to);
+    } else {
+        set_level(to, t);
+    }
+}
+
+/// True when there is a collector and no answer was given for the current set of fields.
+pub fn needs_prompt() -> bool {
+    endpoint().is_some() && crate::prefs::get_str(VERSION_KEY).and_then(|v| v.parse::<u64>().ok()) != Some(CONSENT_VERSION)
 }
 
 /// The collector's address: `ADAM_TELEMETRY_URL`, else the project's for release builds, else none (nothing is sent).
@@ -539,8 +666,8 @@ pub struct Curl;
 impl Curl {
     fn run(&self, url: &str, body: Option<&str>) -> Result<(u16, String), String> {
         use std::io::Write;
-        use std::process::{Command, Stdio};
-        let mut cmd = Command::new("curl");
+        use std::process::Stdio;
+        let mut cmd = adam_appdir::command("curl");
         cmd.args(["-sS", "--max-time", "15", "-w", "\n%{http_code}", "-H", "x-adam-telemetry: 1", "-A"])
             .arg(format!("Adam/{} telemetry", option_env!("ADAM_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))));
         if body.is_some() {
@@ -563,7 +690,7 @@ impl Curl {
 impl Transport for Curl {
     fn probe(&self, url: &str) -> Result<(u64, f64), String> {
         let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
-        let out = std::process::Command::new("curl")
+        let out = adam_appdir::command("curl")
             .args(["-sS", "--max-time", "15", "--max-filesize", "1100000", "-o", null, "-w", "%{http_code} %{size_download} %{time_total}", "-H", "x-adam-telemetry: 1"])
             .arg(url)
             .stderr(std::process::Stdio::null())
@@ -780,10 +907,11 @@ mod tests {
             cpu_model: "AMD Ryzen 7".into(),
             cores: 16,
             ram_bytes: 31 << 30,
-            config: vec![("discord", true), ("hideRadio", false), ("apiKey", true)],
+            config: vec![("discord", "on".into()), ("hideRadio", "off".into()), ("apiKey", "on".into())],
             install_kind: "archive".into(),
             language: "de-DE".into(),
             down_bucket: Some("25-100".into()),
+            ..Default::default()
         };
         let p = build_ping(&input, &ids, Level::Minimal);
         assert_eq!(p["schema"], 1);
@@ -976,10 +1104,16 @@ mod tests {
         let n = t.sent.borrow().len();
         assert!(!maybe_ping(&t));
         assert_eq!(t.sent.borrow().len(), n);
+        // A no is remembered, so it is not asked again.
+        assert!(!needs_prompt());
+        crate::prefs::remove(VERSION_KEY);
+        assert!(needs_prompt());
+        decide(None, &t);
+        assert!(!needs_prompt() && !enabled());
         // An older consent version asks again (is off).
         set_enabled(true, &t);
         crate::prefs::set(VERSION_KEY, Value::String("1".into()));
-        assert!(!enabled());
+        assert!(!enabled() && needs_prompt());
     }
 
     #[test]

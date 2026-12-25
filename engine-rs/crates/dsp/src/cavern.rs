@@ -261,7 +261,7 @@ impl CavernSource {
 impl CavernSource {
     fn run(&self, ctx: &Context, bin: &str, w: &mut dyn Write) -> Result<()> {
         use std::os::unix::net::UnixStream;
-        use std::process::{Command, Stdio};
+        use std::process::Stdio;
         use std::sync::Mutex;
 
         // The server's socket goes in a directory of our own: in the shared temp directory another user could bind the name
@@ -284,7 +284,7 @@ impl CavernSource {
         // Leaving early (the player went away, a socket error) must also stop the server and the inner source: the server
         // only exits on its own when the stream ends, so waiting for it with a live context would hang.
         let (ctx, cancel) = ctx.with_cancel();
-        let mut cmd = Command::new(bin);
+        let mut cmd = adam_appdir::command(bin);
         // .NET's ApplicationData is `$XDG_CONFIG_HOME`: a folder of our own holds the layout, so nothing of the user's changes.
         let cfg = run_dir.path().join("config");
         let dir = cfg.join("Cavern");

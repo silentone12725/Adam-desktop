@@ -2,10 +2,13 @@
 //!
 //! `adam-native [new|charts|genres|landing|search <term>]`. The public pages need no sign-in; they are fetched in
 //! process with Apple's web developer token, exactly as the engine's `/api/v1/pages/*` routes do.
+// A release build for Windows is a window program: no console opens with it.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod activity;
 mod autostart;
 mod banner;
+mod closing;
 mod downloads;
 mod engine;
 mod i18n;
@@ -61,6 +64,8 @@ fn main() {
     if engine::sign_out_pending() {
         let _ = engine::ensure();
     }
+    closing::watch_signals();
+    let _closing = closing::Closing;
     application()
         .with_assets(icons::Assets)
         .with_quit_mode(gpui::QuitMode::Explicit)
@@ -71,20 +76,6 @@ fn main() {
                 instance::Msg::Show => None,
             }).collect());
         });
-    instance::cleanup();
-    let restart = engine::restart_requested();
-    if restart {
-        // An engine stuck inside Apple's libraries must not hold the restart back for good.
-        std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_secs(10));
-            relaunch();
-        });
-    }
-    // The window is closed: the sound card and the Apple session's lock go back before the process ends.
-    engine::shutdown();
-    if restart {
-        relaunch();
-    }
 }
 
 /// The program to start again: where this one was started from. When that file has since been replaced (an update, a

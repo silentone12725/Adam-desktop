@@ -416,7 +416,7 @@ fn library_head(title: &str) -> Div {
                 .text_size(px(18.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(tok(LABEL))
-                .child(title.to_owned())
+                .child(crate::i18n::tr(title))
                 .child(icon("chev", 14., white(0.5))),
         )
         .child(
@@ -535,7 +535,7 @@ fn action_pill(parts: &[(&'static str, Option<&'static str>)], menu: Option<&Ite
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(tok(LABEL))
-                    .child(*l),
+                    .child(crate::i18n::tr(l)),
             );
         }
         row = row.child(b);
@@ -552,7 +552,7 @@ fn search_pill(label: &'static str) -> Div {
         .items_center()
         .gap(px(8.))
         .child(icon("search", 13., white(0.6)))
-        .child(div().text_size(px(12.)).text_color(white(0.4)).child(label))
+        .child(div().text_size(px(12.)).text_color(white(0.4)).child(crate::i18n::tr(label)))
 }
 
 /// Column name and width; 0 means the column shares the leftover width.
@@ -607,30 +607,76 @@ pub(super) const SORT_COLS: [&str; 6] = ["Song Name", "Artist", "Album", "Genre"
 pub(super) fn songs_view<'a>(items: &'a [Item], q: &str, sort: (u8, bool)) -> Vec<&'a Item> {
     let q = q.trim().to_lowercase();
     let has = |s: &Option<String>| s.as_deref().is_some_and(|t| t.to_lowercase().contains(&q));
-    let mut v: Vec<&Item> = items
+    // The keys are lowercased once per row, not at every comparison.
+    let lower = |o: &Option<String>| o.as_deref().unwrap_or("").to_lowercase();
+    let mut v: Vec<(String, String, &Item)> = items
         .iter()
         .filter(|i| {
             q.is_empty() || i.name.to_lowercase().contains(&q) || has(&i.subtitle) || has(&i.album) || has(&i.genre)
         })
+        .map(|i| {
+            let column = match sort.0 {
+                1 => lower(&i.subtitle),
+                2 => lower(&i.album),
+                3 => lower(&i.genre),
+                4 => lower(&i.year),
+                _ => String::new(),
+            };
+            (column, i.name.to_lowercase(), i)
+        })
         .collect();
-    let text = |o: &Option<String>| o.as_deref().unwrap_or("").to_lowercase();
     v.sort_by(|a, b| {
         let o = match sort.0 {
-            1 => text(&a.subtitle).cmp(&text(&b.subtitle)),
-            2 => text(&a.album).cmp(&text(&b.album)),
-            3 => text(&a.genre).cmp(&text(&b.genre)),
-            4 => text(&a.year).cmp(&text(&b.year)),
-            5 => a.duration_ms.cmp(&b.duration_ms),
-            _ => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            1..=4 => a.0.cmp(&b.0),
+            5 => a.2.duration_ms.cmp(&b.2.duration_ms),
+            _ => std::cmp::Ordering::Equal,
         };
         // Ties keep a stable, readable order.
-        let o = o.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        let o = o.then_with(|| a.1.cmp(&b.1));
         if sort.1 { o } else { o.reverse() }
     });
-    v
+    v.into_iter().map(|(_, _, i)| i).collect()
+}
+
+/// The order the songs table shows, kept until the list, the search or the sort changes.
+pub(super) struct SongsOrder {
+    page: std::sync::Arc<adam_ampapi::pages::Page>,
+    q: String,
+    sort: (u8, bool),
+    rows: std::sync::Arc<Vec<u32>>,
+}
+
+impl App {
+    fn songs_order(&mut self, page: &std::sync::Arc<adam_ampapi::pages::Page>) -> std::sync::Arc<Vec<u32>> {
+        if let Some(c) = &self.songs_order
+            && std::sync::Arc::ptr_eq(&c.page, page)
+            && c.q == self.songs_q
+            && c.sort == self.songs_sort
+        {
+            return c.rows.clone();
+        }
+        let items = page.sections.first().map_or(&[][..], |s| &s.items);
+        let rows: Vec<u32> = songs_view(items, &self.songs_q, self.songs_sort)
+            .into_iter()
+            .map(|i| items.element_offset(i).unwrap_or(0) as u32)
+            .collect();
+        let rows = std::sync::Arc::new(rows);
+        self.songs_order = Some(SongsOrder { page: page.clone(), q: self.songs_q.clone(), sort: self.songs_sort, rows: rows.clone() });
+        rows
+    }
+}
+
+/// The rows worth building of a list of `len` rows of `row` height whose first is `above` below the top of the page, when
+/// the page is scrolled by `offset` (0 or less) and `seen` of it shows; with a margin either side.
+pub(super) fn rows_near(len: usize, row: f32, above: f32, offset: f32, seen: f32) -> std::ops::Range<usize> {
+    let top = (-offset - above).max(0.);
+    let first = ((top / row) as usize).saturating_sub(20).min(len);
+    first..(first + (seen / row) as usize + 45).min(len)
 }
 
 const TIME_W: f32 = 52.;
+/// The height of a song's row in a table.
+const SONG_ROW: f32 = 58.;
 const YEAR_W: f32 = 48.;
 /// The bottom strip the player bar covers: menus end above it.
 const BAR_RESERVE: f32 = 80.;
@@ -740,7 +786,7 @@ fn table_head(c: Cols) -> Div {
         ("Year", c.year),
     ] {
         if w > 0. {
-            row = row.child(cell_w(w).pr(px(8.)).child(name));
+            row = row.child(cell_w(w).pr(px(8.)).child(crate::i18n::tr(name)));
         }
     }
     row.child(div().flex_1().min_w(px(ACTIONS_W)))
@@ -784,7 +830,8 @@ fn table_row(
     };
     let mut row = div()
         .group("song")
-        .h(px(58.))
+        .h(px(SONG_ROW))
+        .flex_none()
         .w_full()
         .px(px(ROW_INSET))
         .flex()
@@ -1485,9 +1532,20 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
             let cols = ((avail + 20.) / (least + 20.)).floor().max(1.);
             let cw = ((avail - 20. * (cols - 1.)) / cols).floor();
             let mut grid = div().flex().flex_row().flex_wrap().gap_x(px(20.)).gap_y(px(24.));
-            for (n, i) in s.items.iter().take(100).enumerate() {
+            // The library's grids are whole, so their far tiles go without a picture: nothing is decoded for them.
+            let whole = matches!(app.source, Source::Library(_));
+            let row_h = if video { cw * 9. / 16. } else { cw } + 74.;
+            let (offset, seen) = (f32::from(app.page_scroll.offset().y) / scale(), app.view_h);
+            let blank = Loaded {
+                page: std::sync::Arc::new(adam_ampapi::pages::stack_page("blank", "", Vec::new())),
+                art: Default::default(),
+                loved: Default::default(),
+            };
+            for (n, i) in s.items.iter().take(if whole { usize::MAX } else { 100 }).enumerate() {
+                let far = whole && !super::scroll::near((n / cols as usize) as f32 * row_h, row_h, offset, seen);
+                let from = if far { &blank } else { loaded };
                 let frame = live_of(app, i, false);
-                let t = menu_on(tile_w(loaded, i, frame, cw, cx), i, cx);
+                let t = menu_on(tile_w(from, i, frame, cw, cx), i, cx);
                 grid = grid.child(match opens(i) {
                     Some(target) => t
                         .id(("gtile", index * 1000 + n))
@@ -2584,7 +2642,7 @@ impl App {
                                             .text_color(tok(LABEL))
                                             .child(heading),
                                     )
-                                    .child(div().text_size(px(12.)).text_color(white(0.55)).child(detail))
+                                    .child(div().text_size(px(12.)).text_color(white(0.55)).child(crate::i18n::tr(&detail)))
                             });
                             div()
                                 .id("bar-quality")
@@ -2894,7 +2952,7 @@ impl App {
                 _ => step_scale(true),
             };
             save_scale(v);
-            app.show_toast(format!("Interface scale {}%", (scale() * 100.).round()), cx);
+            app.show_toast(crate::i18n::tr("Interface scale {}%").replacen("{}", &(scale() * 100.).round().to_string(), 1), cx);
         } else if window.focused(cx).as_ref() == Some(&app.shell) && app.hotkey(ev, window, cx) {
             cx.stop_propagation();
         } else if k.key == "," && (k.modifiers.control || k.modifiers.platform) && app.signin.is_none() {
@@ -2944,10 +3002,62 @@ impl App {
         if cfg!(windows) {
             root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
         }
-        root.children(self.toast.clone().map(toast_pill))
+        root.children(self.toast.clone().map(|t| toast_pill(t, 16.)))
+    }
+
+    /// Whether the Now Playing view is all there is to see: it is opaque and covers the window, so nothing under it needs
+    /// building. A sheet or popover over it brings the whole window back.
+    fn np_covers(&self) -> bool {
+        self.np.open
+            && self.now.is_some()
+            && !self.video_in_window()
+            && self.mv.is_none()
+            && self.settings.is_none()
+            && self.signin.is_none()
+            && self.consent.is_none()
+            && !self.acct_menu
+            && !self.dl.open
+            && !self.sort_menu
+    }
+
+    fn render_now_playing_alone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        // Recorded as a draw with no cards on screen, so their players stop.
+        crate::banner::drew();
+        // The page was up before: it does not fade in afresh when this closes.
+        self.faded = Some(self.generation);
+        if !crate::prefs::get_bool("reduce_motion", false)
+            || self.lyric_moving
+            || self.now.as_ref().is_some_and(|n| n.playing)
+        {
+            // The background drifts, playing or paused, and the lyrics are lit syllable by syllable.
+            window.request_animation_frame();
+        }
+        let mut root = div()
+            .size_full()
+            .relative()
+            .rounded(px(R_SHEET))
+            .overflow_hidden()
+            .font_family(super::font())
+            .text_size(px(13.))
+            .text_color(ink(1.))
+            .track_focus(&self.shell)
+            .on_key_down(cx.listener(Self::shell_key))
+            .child(gpui::deferred(self.now_playing_layer(window, cx)).with_priority(4));
+        self.menu_rating(cx);
+        if let Some(m) = self.menu_layer(cx) {
+            root = root.child(gpui::deferred(m).with_priority(5));
+        }
+        if cfg!(windows) {
+            root = root.child(gpui::deferred(super::caption::strip(window)).with_priority(7));
+        }
+        root.children(self.toast.clone().map(|t| toast_pill(t, BAR_RESERVE)))
     }
 
     pub(super) fn render_figma(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.np_covers() {
+            return self.render_now_playing_alone(window, cx);
+        }
+        let fade = Duration::from_millis(if self.faded == Some(self.generation) { 1 } else { 260 });
         self.win_scale = window.scale_factor();
         // The page's insets and shelf widths are worked out from this while it is built, so it is this frame's size.
         self.view_w = f32::from(window.viewport_size().width) / scale();
@@ -2985,7 +3095,7 @@ impl App {
                     let body = self.mv_body(&l, cx);
                     pg = pg.child(body.with_animation(
                         ("fig-fade", self.generation),
-                        Animation::new(Duration::from_millis(260)),
+                        Animation::new(fade),
                         |el, v| el.opacity(v),
                     ));
                     return self.finish_figma(page, pg, window, cx);
@@ -3008,7 +3118,7 @@ impl App {
                     };
                     pg = pg.child(body.with_animation(
                         ("fig-fade", self.generation),
-                        Animation::new(Duration::from_millis(260)),
+                        Animation::new(fade),
                         |el, v| el.opacity(v),
                     ));
                     return self.finish_figma(page, pg, window, cx);
@@ -3018,36 +3128,24 @@ impl App {
                     let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                     let mut list = div().flex().flex_col().w_full().child(table_head(cols));
                     if let Some(t) = l.page.sections.first() {
-                        for (n, i) in songs_view(&t.items, &self.songs_q, self.songs_sort)
-                            .into_iter()
-                            .enumerate()
-                        {
-                            list = list.child(play_on(
-                                menu_on(
-                                    table_row(
-                                        &l,
-                                        i,
-                                        n % 2 == 0,
-                                        cols,
-                                        self.loved
-                                            .get(&i.id)
-                                            .copied()
-                                            .unwrap_or_else(|| l.loved.contains(&i.id)),
-                                        None,
-                                        cx,
-                                    ),
-                                    i,
-                                    cx,
-                                ),
-                                i,
-                                n,
-                                cx,
-                            ));
+                        let rows = self.songs_order(&l.page);
+                        // Only the rows near the window are built; the others are gaps of the same height.
+                        let offset = f32::from(self.page_scroll.offset().y) / scale();
+                        let seen = f32::from(window.viewport_size().height) / scale();
+                        let std::ops::Range { start: first, end } = rows_near(rows.len(), SONG_ROW, 150., offset, seen);
+                        let gap = |n: usize| div().w_full().flex_none().h(px(n as f32 * SONG_ROW));
+                        list = list.child(gap(first));
+                        for (n, i) in rows.iter().enumerate().take(end).skip(first).map(|(n, at)| (n, &t.items[*at as usize])) {
+                            let loved = self.loved.get(&i.id).copied().unwrap_or_else(|| l.loved.contains(&i.id));
+                            let row = table_row(&l, i, n % 2 == 0, cols, loved, None, cx)
+                                .debug_selector(move || format!("song-{n}"));
+                            list = list.child(play_on(menu_on(row, i, cx), i, n, cx));
                         }
+                        list = list.child(gap(rows.len() - end));
                     }
                     pg = pg.child(list.with_animation(
                         ("fig-fade", self.generation),
-                        Animation::new(Duration::from_millis(260)),
+                        Animation::new(fade),
                         |el, v| el.opacity(v),
                     ));
                     return self.finish_figma(page, pg, window, cx);
@@ -3094,7 +3192,7 @@ impl App {
                 }
                 pg = pg.child(content.with_animation(
                     ("fig-fade", self.generation),
-                    Animation::new(Duration::from_millis(260)),
+                    Animation::new(fade),
                     |el, v| el.opacity(v),
                 ));
             }
@@ -3306,27 +3404,43 @@ impl App {
             Some(l) => root.child(gpui::deferred(l).with_priority(6)),
             None => root,
         };
-        let root = root.children(self.toast.clone().map(toast_pill));
+        // Clear of the player bar.
+        let root = root.children(self.toast.clone().map(|t| toast_pill(t, BAR_RESERVE)));
         let root = match self.mv_layer(window, cx) {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
-        match self.signin_layer(cx) {
+        let root = match self.signin_layer(cx) {
             // Above the sidebar, which is deferred too (priority 1): a sheet covers the whole window.
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
+            None => root,
+        };
+        if !crate::telemetry::has_display() {
+            if let Some(d) = cx.primary_display() {
+                let size = d.bounds().size;
+                crate::telemetry::set_display(cx.displays().len(), size.width.into(), size.height.into(), window.scale_factor());
+            }
+        }
+        match self.consent_layer(cx) {
+            Some(l) => root.child(gpui::deferred(l).with_priority(8)),
             None => root,
         }
     }
 }
 
-/// A short notice at the top of the window.
-fn toast_pill(text: impl IntoElement) -> Div {
-    div().absolute().top(px(16.)).w_full().flex().justify_center().child(
+/// A short notice in the bottom right corner, `bottom` above the window's edge.
+fn toast_pill(text: impl IntoElement, bottom: f32) -> Div {
+    div().absolute().bottom(px(bottom)).right(px(16.)).w_full().flex().justify_end().child(
         div()
+            .debug_selector(|| "toast".into())
+            // A long notice (Apple's words, a file error) wraps inside the window instead of running past it.
+            .min_w_0()
+            .max_w(px(360.))
             .px(px(14.))
             .py(px(8.))
-            .rounded_full()
+            // Half of one line's height: a pill for one line, a rounded card for more.
+            .rounded(px(18.))
             .bg(tok(MENU_GLASS))
             .backdrop_blur(px(24.))
             .backdrop_saturate(1.6)
@@ -3979,7 +4093,12 @@ impl App {
                 let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
                 let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                 list = list.child(table_head(cols));
-                for (n, i) in t.items.iter().enumerate() {
+                // As on the Songs page: a long playlist builds only the rows near the window.
+                let offset = f32::from(self.page_scroll.offset().y) / scale();
+                let near = rows_near(t.items.len(), SONG_ROW, 300., offset, self.view_h);
+                let gap = |n: usize| div().w_full().flex_none().h(px(n as f32 * SONG_ROW));
+                list = list.child(gap(near.start));
+                for (n, i) in t.items.iter().enumerate().take(near.end).skip(near.start) {
                     list = list.child(play_on(
                         menu_on(
                             table_row(
@@ -4002,6 +4121,7 @@ impl App {
                         cx,
                     ));
                 }
+                list = list.child(gap(t.items.len() - near.end));
             } else {
                 for (n, i) in t.items.iter().enumerate() {
                     let loved = self
@@ -4251,8 +4371,7 @@ impl App {
                 let wide = super::mv::head_is_wide(content);
                 let w = shelf_item_w(content, 20., false);
                 let h = (w * 9. / 16.).round();
-                let (cw, ch) = super::mv::HEAD_CARD;
-                let card_w = cw.min(content);
+                let (card_w, card_h) = super::mv::head_card(content);
                 let text = div()
                     .flex()
                     .flex_col()
@@ -4265,7 +4384,7 @@ impl App {
                     .gap(px(super::mv::HEAD_GAP))
                     .pb(px(6.))
                     .map(|d| if wide { d.items_center() } else { d.flex_col() })
-                    .child(sk(card_w, (card_w * ch / cw).round(), 7.).debug_selector(|| "sk-mv-card".into()))
+                    .child(sk(card_w, card_h, 7.).debug_selector(|| "sk-mv-card".into()))
                     .child(text.debug_selector(|| "sk-mv-text".into()));
                 let mut col = div().flex().flex_col().gap(px(26.)).pt(px(16.)).child(head);
                 for _ in 0..2 {
@@ -4354,6 +4473,8 @@ impl App {
 }
 
 const PANEL_W: f32 = 320.;
+/// The height of a queued song in the panel.
+const QUEUE_ROW: f32 = 55.;
 
 impl App {
     /// The right-hand panel: Up next (the rest of the queue) or the lyrics of the song playing.
@@ -4371,9 +4492,10 @@ impl App {
             body = self.smooth(body, "up-next", self.scroller("up-next"), cx);
             if crate::prefs::get_bool("history", false) {
                 let recent: Vec<Item> = super::history::recent()
-                    .into_iter()
+                    .iter()
                     .filter(|i| Some(&i.id) != self.now.as_ref().map(|n| &n.id))
                     .take(6)
+                    .cloned()
                     .collect();
                 if !recent.is_empty() {
                     body = body.child(
@@ -4421,14 +4543,13 @@ impl App {
                     );
                 }
             }
-            let upcoming: Vec<(usize, Item)> = self
-                .queue
-                .iter()
-                .enumerate()
-                .skip(self.queue_pos + 1)
-                .map(|(i, it)| (i, it.clone()))
-                .collect();
-            if upcoming.is_empty() || self.now.is_none() {
+            let from = (self.queue_pos + 1).min(self.queue.len());
+            let waiting = if self.now.is_some() { self.queue.len() - from } else { 0 };
+            let offset = f32::from(self.scroller("up-next").offset().y) / scale();
+            let near = rows_near(waiting, QUEUE_ROW, 0., offset, self.view_h);
+            let upcoming: Vec<(usize, Item)> =
+                (from + near.start..from + near.end).map(|i| (i, self.queue[i].clone())).collect();
+            if waiting == 0 {
                 body = body.child(
                     div()
                         .pt(px(24.))
@@ -4437,11 +4558,15 @@ impl App {
                         .child(crate::i18n::tr("No upcoming songs")),
                 );
             }
-            for (i, it) in upcoming.into_iter().filter(|_| self.now.is_some()) {
+            let gap = |n: usize| div().w_full().flex_none().h(px(n as f32 * QUEUE_ROW));
+            body = body.child(gap(near.start));
+            for (i, it) in upcoming {
                 let it2 = it.clone();
                 body = body.child(
                     div()
                         .id(("up-next", i))
+                        .h(px(QUEUE_ROW))
+                        .flex_none()
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -4471,6 +4596,7 @@ impl App {
                         })),
                 );
             }
+            body = body.child(gap(waiting - near.end));
         } else {
             body = self.lyrics_body(body, LyricLook::PANEL, cx);
         }
@@ -4641,7 +4767,7 @@ impl App {
                 }
                 LyricRow::Line(li) => {
                     let li = *li;
-                    let line = self.lyrics[li].clone();
+                    let line = &self.lyrics[li];
                     let active = synced && Some(li) == cur_line && now_ms <= line.end + 600;
                     let mut el = div()
                         .id(("lyric", ri))
@@ -4671,8 +4797,8 @@ impl App {
                         )));
                     }
                     for extra in [
-                        line.pronunciation.filter(|_| look.pronounce),
-                        line.translation.filter(|_| look.translate),
+                        line.pronunciation.clone().filter(|_| look.pronounce),
+                        line.translation.clone().filter(|_| look.translate),
                     ]
                     .into_iter()
                     .flatten()
@@ -4719,8 +4845,13 @@ fn unspaced(c: char) -> bool {
 
 /// The words with every long run of unspaced writing cut into pieces the line can break between, each keeping its share
 /// of the time (line-timed lyrics give a whole line as one syllable).
-fn breakable(words: &[crate::load::Word]) -> Vec<crate::load::Word> {
+fn breakable(words: &[crate::load::Word]) -> std::borrow::Cow<'_, [crate::load::Word]> {
     const PIECE: usize = 4;
+    let long = |syl: &crate::load::Syllable| syl.text.chars().count() > PIECE * 2 && syl.text.chars().any(unspaced);
+    // Most lines have nothing to cut and are used as they are.
+    if !words.iter().any(|w| w.iter().any(long)) {
+        return words.into();
+    }
     words
         .iter()
         .map(|word| {
@@ -4744,7 +4875,8 @@ fn breakable(words: &[crate::load::Word]) -> Vec<crate::load::Word> {
                 })
                 .collect()
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into()
 }
 
 #[cfg(test)]
@@ -4761,7 +4893,8 @@ mod breakable_tests {
                 text: text.into(),
             }]]
         };
-        let cut = breakable(&syl("誰かのこと愛したこともないんです"));
+        let whole = syl("誰かのこと愛したこともないんです");
+        let cut = breakable(&whole);
         let pieces = &cut[0];
         assert!(pieces.len() > 1 && pieces.iter().all(|s| s.text.chars().count() <= 4));
         assert_eq!(
@@ -4772,7 +4905,7 @@ mod breakable_tests {
         assert!(pieces.windows(2).all(|w| w[0].end == w[1].start));
         // Short ones and spaced scripts are left alone.
         for text in ["愛だ", "unbelievably"] {
-            assert_eq!(breakable(&syl(text)), syl(text));
+            assert_eq!(*breakable(&syl(text)), *syl(text));
         }
     }
 }
@@ -4793,7 +4926,7 @@ fn lyric_words(
         line = line.justify_end();
     }
     let grow = (size / LyricLook::PANEL.size).max(1.);
-    for word in &words {
+    for word in words.iter() {
         // A "word" wider than the line (Japanese and Chinese are written without spaces) breaks between syllables.
         let mut w = div().flex().flex_row().flex_wrap().flex_none().max_w_full();
         for syl in word {

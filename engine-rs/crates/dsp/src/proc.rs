@@ -29,7 +29,13 @@ pub(crate) fn look_path_in(name: &str, path: Option<&OsStr>) -> Option<PathBuf> 
         let p = PathBuf::from(name);
         return is_exe(&p).then_some(p);
     }
-    std::env::split_paths(path?).map(|d| d.join(name)).find(|p| is_exe(p))
+    // A bare name is `name.exe` on Windows.
+    let file = if std::path::Path::new(name).extension().is_none() {
+        format!("{name}{}", std::env::consts::EXE_SUFFIX)
+    } else {
+        name.to_owned()
+    };
+    std::env::split_paths(path?).map(|d| d.join(&file)).find(|p| is_exe(p))
 }
 
 /// `exec.ExitError`'s text: "exit status 1", or "signal: killed" for a tool a signal ended.

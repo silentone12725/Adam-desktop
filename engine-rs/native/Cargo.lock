@@ -87,6 +87,7 @@ name = "adam-aac"
 version = "0.0.0"
 dependencies = [
  "adam-alac",
+ "adam-appdir",
  "adam-mp4",
  "adam-player",
  "symphonia-codec-aac",
@@ -210,6 +211,7 @@ version = "0.0.0"
 dependencies = [
  "adam-alac",
  "adam-ampapi",
+ "adam-appdir",
  "adam-core",
  "adam-http",
  "adam-lyrics",
@@ -309,6 +311,7 @@ dependencies = [
  "adam-core",
  "adam-export",
  "adam-http",
+ "adam-localtime",
  "adam-server",
  "adam-streams",
  "anyhow",
@@ -318,6 +321,7 @@ dependencies = [
  "gpui_platform",
  "hmac 0.12.1",
  "image",
+ "libc",
  "log",
  "raw-window-handle",
  "rustls",

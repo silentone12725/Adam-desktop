@@ -383,6 +383,8 @@ pub struct AutoEq {
     config_dir: PathBuf,
     cache_dir: PathBuf,
     devices: crate::devices::Controller,
+    /// The model list as last parsed, with the file's time: it has thousands of entries and every search asks for it.
+    index: std::sync::Mutex<Option<(std::time::SystemTime, Vec<Model>)>>,
 }
 
 /// The most one autoeq.app answer may be.
@@ -415,6 +417,7 @@ impl AutoEq {
             devices: crate::devices::Controller::new(config_dir.clone()),
             config_dir,
             cache_dir,
+            index: Default::default(),
         }
     }
 
@@ -501,9 +504,23 @@ impl AutoEq {
 
     /// `FetchIndex`: the headphone model list, kept on disk; [`AutoEq::refresh`] brings it up to date.
     pub fn fetch_index(&self, ctx: &Context) -> Result<Vec<Model>> {
-        match read_kept::<Model>(&self.cache_dir()?.join("index.json")) {
-            Some(kept) => Ok(kept),
-            None => self.download_index(ctx),
+        let path = self.cache_dir()?.join("index.json");
+        let written = fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let mut kept = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, models)) = kept.as_ref()
+            && Some(*at) == written
+        {
+            return Ok(models.clone());
+        }
+        match read_kept::<Model>(&path) {
+            Some(models) => {
+                *kept = written.map(|at| (at, models.clone()));
+                Ok(models)
+            }
+            None => {
+                drop(kept);
+                self.download_index(ctx)
+            }
         }
     }
 

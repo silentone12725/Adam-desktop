@@ -10,6 +10,18 @@ use std::sync::{Mutex, OnceLock};
 /// The directory name under the OS config and cache roots.
 pub const NAME: &str = "adam";
 
+/// A command for a console tool (curl, ffmpeg, reg): on Windows it opens no console window of its own.
+pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut c = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut c, CREATE_NO_WINDOW);
+    }
+    c
+}
+
 const LEGACY_NAMES: [&str; 2] = ["apple-music-linux", "aml"];
 
 /// The per-user config directory (for example `~/.config/adam`), legacy directories merged in.

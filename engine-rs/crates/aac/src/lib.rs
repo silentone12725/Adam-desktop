@@ -9,7 +9,7 @@
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
@@ -476,7 +476,7 @@ impl<R: Read + Seek> AacStream<R> {
     fn start_ext(&mut self) -> Result<(), AacError> {
         let first = self.packet(self.next)?;
         let pos = first.map_or(0, |l| l.start);
-        let mut child = Command::new(&self.ffmpeg_bin)
+        let mut child = adam_appdir::command(&self.ffmpeg_bin)
             .args(["-v", "error", "-nostdin", "-f", "aac", "-i", "pipe:0", "-f", "s16le", "-ac"])
             .arg(self.info.channels.to_string())
             .arg("-ar")

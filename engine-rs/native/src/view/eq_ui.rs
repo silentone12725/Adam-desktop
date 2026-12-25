@@ -73,7 +73,7 @@ pub(super) fn summary(eq: &EqState) -> String {
     }
     let mut s = crate::i18n::tr("{} bands").replacen("{}", &n.to_string(), 1);
     if eq.preamp != 0. {
-        s.push_str(&format!(", preamp {:+.1} dB", eq.preamp));
+        s.push_str(&crate::i18n::tr(", preamp {} dB").replacen("{}", &format!("{:+.1}", eq.preamp), 1));
     }
     s
 }
@@ -197,7 +197,7 @@ impl App {
             .flex()
             .items_center()
             .gap(px(10.))
-            .child(div().text_size(px(13.)).text_color(white(0.7)).child(status))
+            .child(div().min_w_0().text_size(px(13.)).text_color(white(0.7)).child(status))
             .child(switch("eq-on", on).on_click(cx.listener(move |app, _, _, cx| app.set_eq_on(!on, cx))))
             .child(pill("eq-reset", crate::i18n::tr("Reset")).on_click(cx.listener(|app, _, _, cx| app.eq_reset(cx))));
         let button = crate::prefs::get_bool("showEqButton", false);

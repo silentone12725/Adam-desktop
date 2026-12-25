@@ -331,7 +331,7 @@ impl App {
                             if mark == "atmos" {
                                 heading
                             } else {
-                                format!("{heading} · {}", detail.trim_end_matches(" ALAC"))
+                                format!("{heading} · {}", crate::i18n::tr(&detail).trim_end_matches(" ALAC"))
                             },
                         ),
                 )

@@ -700,6 +700,16 @@ impl Direct {
         Ok(())
     }
 
+    /// Takes back the track queued behind the one playing, unless it can already be heard.
+    pub fn unqueue(&self) -> bool {
+        let Some(p) = self.active_player() else { return false };
+        let done = p.unqueue();
+        if done {
+            self.lock().pending.clear();
+        }
+        done
+    }
+
     fn active_player(&self) -> Option<Arc<Player>> {
         let g = self.lock();
         g.owner.as_ref()?;

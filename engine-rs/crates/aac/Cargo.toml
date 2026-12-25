@@ -12,6 +12,7 @@ description = "AAC-LC from the plain fMP4 the engine streams (songs and music-vi
 workspace = true
 
 [dependencies]
+adam-appdir = { path = "../appdir" }
 adam-alac = { path = "../alac" }
 adam-mp4 = { path = "../mp4" }
 adam-player = { path = "../player" }

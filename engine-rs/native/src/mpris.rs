@@ -262,6 +262,14 @@ mod smtc {
         if let Ok(mut t) = track.lock() {
             *t = s.track_id.clone();
         }
+        // Nothing but the position moving as expected: the system already counts that on its own.
+        if let Some((p, at)) = last.as_ref() {
+            let mut was = p.clone();
+            was.pos_us = s.pos_us;
+            if was == *s && (live_position(p, *at) - s.pos_us).abs() <= 1_500_000 {
+                return Ok(());
+            }
+        }
         let prev = last.as_ref().map(|(p, _)| p);
         let none = s.title.is_empty() && s.status == "Stopped";
         if prev.is_none_or(|p| p.status != s.status || p.title.is_empty() != s.title.is_empty()) {

@@ -134,13 +134,13 @@ pub(crate) fn write_lyrics_sidecar(dest: &str, format: &str, text: &str, policy:
     }
 }
 
-/// Removes the `.<id>.am-export.tmp` files of earlier exports that never finished (the process was killed) from the folder
+/// Removes the `.<id>.am-export.tmp` files (and the `.video`, `.flac` and like files beside them) of earlier exports that never finished (the process was killed) from the folder
 /// being exported to. Only day-old ones: another export may be writing right now.
 fn sweep_stale_tmp(dir: &Path) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') && name.ends_with(".am-export.tmp") {
+        if name.starts_with('.') && name.contains(".am-export.tmp") {
             let old = e
                 .metadata()
                 .and_then(|m| m.modified())
@@ -325,6 +325,8 @@ impl Manager {
         self.active.add();
         let (m, ctx, req, id, meta) = (self.clone(), ctx.clone(), req.clone(), id.to_owned(), meta);
         std::thread::spawn(move || {
+            // A playlist served from the cache would otherwise tag and convert all its songs at once.
+            let _turn = m.post_turns.take();
             m.run_post_process(&ctx, &req, &id, &meta, &tmp_path, &final_path);
             m.active.done();
         });
