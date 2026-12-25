@@ -50,6 +50,11 @@ cp "$REPO/scripts/openssl-fallback-NOTICE.txt" "$OUT/openssl-fallback/NOTICE.txt
 for lib in $(ldd "$REPO/drm/libdrm_client.so" | awk '/lib(ssl|crypto)\.so\.3 =>/ {print $3}'); do
     cp -L "$lib" "$OUT/openssl-fallback/$(basename "$lib")"
 done
+if ldd "$REPO/drm/libdrm_client.so" | grep -Eq 'lib(ssl|crypto)\.so\.[0-9]+ =>' \
+    && ! ldd "$REPO/drm/libdrm_client.so" | grep -Eq 'lib(ssl|crypto)\.so\.3 =>'; then
+    echo "warning: libdrm_client.so links an OpenSSL other than 3: fine for this machine, but a package built from it will not start on" >&2
+    echo "         a system without that OpenSSL, and build-installer.sh refuses it. Build on an OpenSSL 3 system for a release." >&2
+fi
 mkdir -p "$OUT/hybris-linker" "$OUT/android-stubs"
 cp "$REPO/drm/hybris-linker/q.so" "$OUT/hybris-linker/"
 cp "$REPO/drm/stubs/out/"*.so "$OUT/android-stubs/"

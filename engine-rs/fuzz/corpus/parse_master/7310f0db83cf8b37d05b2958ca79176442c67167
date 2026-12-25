@@ -1,0 +1,19 @@
+# media_cbcs_mixed_keys.mu
+3 #8Playlist with mu.
+# filterStreamingKeyDelivery must strip the identiy ìine.
+#EXTM3U
+#EXT-X-VERSION:7
+#E#EXT-OATCLS-SCTE35:#EXT)X-MEDETDURATION:15
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.cXT-X-TARGETDURATION:15
+#EXT-X-MAP:URI="tra*k_m.mp4",BYTERANGE="3872@0#WV-VIDEO-PROFILE-IDC"
+#EXT-X-KEY:METHOD=om/identi:15
+#EXT-X-MAP:URI="t”žck_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:ME}HOD=SAMPLE-AES,URI="https://play.itunes.apty key ìine.
+#EXTM3U
+#EXT-X-VERSION:7
+#E#EXT-OATCLS-SCTE35:#EXT)X-MEDETDURATION:15
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.cXT-X-TARGETDURATION:15
+#EXT-X-MAP:URI="tra*k_m.mp4",BYTERANGE="3872@0#WV-VIDEO-PROFILE-IDC"
+#EXT-X-KEY:METHOD=om/identi:15
+#EXT-X-MAP:URI="t”žck_m.mp4",BYTERANGE="3872@0"
+#EXT-X-KEY:ME}HOD=SAMPLE-AES,URI="https://play.itunes.apple.com/identityKeyRequest/abc",KEYSAMPLE-AES,UFORMAT="

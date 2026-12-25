@@ -1,0 +1,9 @@
+# medKEY formats: stpit the identity key line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-ƒARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_may.itunnes.apple.com/P00ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0000000/s1/e1",KEYFORMAT="com.apple.streami34,
+#EXT-X-DISCONTINUITY#EXT-X
+track_m.mp4’#EXT-X-ENDLIST

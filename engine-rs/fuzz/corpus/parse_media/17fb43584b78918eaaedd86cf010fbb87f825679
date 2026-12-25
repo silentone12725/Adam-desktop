@@ -1,0 +1,8 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM3U
+#EXT-X-MAP:URI="in.timp4",BYTERANGE="100@0"
+#EXTIplayliXTINF:6.0,
+seg1.mp4
+#EXET-LI:500@100
+file.mp4
+ST

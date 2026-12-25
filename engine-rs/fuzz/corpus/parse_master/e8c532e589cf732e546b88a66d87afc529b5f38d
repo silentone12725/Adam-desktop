@@ -1,0 +1,7 @@
+# master_video.m3u8
+# Master playlist with 2 video V-VIDEO-PROFIL(URI has _gr4_)
+#EXTM3U
+#r0_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="
+#EXT-X-STREAMWIDT.2",RESO1080.m3u8
+#ideo_1280x720.m3u8

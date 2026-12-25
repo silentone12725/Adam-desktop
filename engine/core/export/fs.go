@@ -61,6 +61,20 @@ func pathWithin(p, root string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// hiddenBelow reports whether p passes through a dot folder on its way down from root.
+func hiddenBelow(p, root string) bool {
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == "." {
+		return false
+	}
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if strings.HasPrefix(part, ".") {
+			return true
+		}
+	}
+	return false
+}
+
 // checkOutputDir enforces Options.OutputRoots.
 func (m *Manager) checkOutputDir(dir string) error {
 	if !m.confined {
@@ -70,17 +84,17 @@ func (m *Manager) checkOutputDir(dir string) error {
 	if err != nil {
 		return fmt.Errorf("outputDir: %w", err)
 	}
-	roots := m.roots
-	if m.more != nil {
-		for _, r := range m.more() {
-			if rr, err := resolveExisting(r); err == nil {
-				roots = append(roots[:len(roots):len(roots)], rr)
-			}
+	for _, root := range m.roots {
+		// A hidden folder below a default root (~/.config, ~/.ssh) takes a folder the user picked by hand.
+		if pathWithin(real, root) && !hiddenBelow(real, root) {
+			return nil
 		}
 	}
-	for _, root := range roots {
-		if pathWithin(real, root) {
-			return nil
+	if m.more != nil {
+		for _, r := range m.more() {
+			if rr, err := resolveExisting(r); err == nil && pathWithin(real, rr) {
+				return nil
+			}
 		}
 	}
 	return fmt.Errorf("outputDir must be inside one of the allowed export directories")

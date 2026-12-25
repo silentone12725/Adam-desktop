@@ -1,0 +1,29 @@
+# # media_encrypted.m3u8
+# Encn.URIPrefix="skd://key002="
+#   - 3 relative segment URIs resolved to a 3 relative segment URIs resolved to absolute
+#EXTM4U
+#EXp4)
+#  "initelatiЉљЯЊљe
+#EXTM4U
+#EXp4)
+#   - EX.mp4"
+#EXbsolute
+#EXTM4U
+#EXp4)
+#   - EX.mp4"
+#EXT-X-KEY:METHODтттттттттттттттттттттт   - 3 relative segment URIs resolved to absolute
+#EXTM4U
+#EXplute
+#EXTM4U
+#EXp4)
+#   - EX.mp4"
+#EXbsolute
+#EXTM4U
+#EXp4)
+#   - EX.mp4"
+#EX  - EX.mp4"
+#EXbsolute
+#EXTM4U
+#EXp4)
+#   - EX.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidheT

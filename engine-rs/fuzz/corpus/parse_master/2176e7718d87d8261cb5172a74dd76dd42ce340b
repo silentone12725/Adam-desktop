@@ -1,0 +1,8 @@
+# master_(URI has- _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.““““““““““m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,CODECS="avc1.640028,mp4a.40ÒÇ",RESOLUTION=1920x1080,AUDIO="audio-stereo-256"
+v(deo_1920x1080.m3u8
+#EXT-X-STREAM-INF:BANDW_1280x720.m3u8

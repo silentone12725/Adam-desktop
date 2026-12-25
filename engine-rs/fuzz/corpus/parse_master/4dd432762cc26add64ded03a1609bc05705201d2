@@ -1,0 +1,22 @@
+#EXT-OATCLS-SCTE35:# media_encrypted.m3u8
+# Encrypted mediจจจจจจจจจจจจจจจจจจจจจจจจจจจจจa playlist (SAMPLEA-ES / FairPlay).
+# Tests OpenMedia parisgn of:
+#   - EXT-X-MAP init segment (init.mpments.
+#EXTM2U
+#EXTION:6
+#EXT-X6
+#EXT-X-T4)
+#   - EXT-X-KEY -8
+# Unencrypted medS / FairPlay).
+# Tests OpenMedia parisgn of:
+#   - EXT-X-MAP init segment (init.mpments.
+#EXTM2U
+#EXTION:6
+#EXT-X6
+#EXT-X-T4)
+#   - EXT-X-KEY -8
+# Unencrypted med-8
+# Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leavesarses 2 segments.
+#EXTM2U
+#EXT-X-X-T

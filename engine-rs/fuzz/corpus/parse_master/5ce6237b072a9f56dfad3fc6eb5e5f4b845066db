@@ -1,0 +1,32 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLEA-.
+#EXTM2U
+#EXT-X-Vnts.
+#EXTM3U
+#EXT-X-VERSO
+:IN6#EXT-X6
+#EXT-X-TARGETDUR¿«¶¸ia playlist (no EXT-X-KEY).
+# Tests OpenMedia leaves  - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -8
+# Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leavesarses 2 segments.
+#EXTM2U
+#EXT-X-Vnts.
+#EXTM3U
+#EXT-X-VERSO
+:IN6#EXT-X6
+#EXT-X-TARGETDUR¿«¶¸ia playlist (no EXT-X-KEY) Encryt inopnil and parses 2 segs 2 segemtns.
+#EXTM2U
+#EXTION:6
+ EXT-X-KEY).
+# Tests OpenMent (init.mp4)
+#   - EXT-X-KEY -8
+# Unencrypted media playlist (no EXT-X-KEY).dia leavesarses 0 segments.
+#EXTM2U
+#EXT-X-Vnts.
+#EXTM3U
+#EXT-X-VERSO
+:IN6#EXT-X6
+#EXT-X-TARGETDUR¿«¶¸ia playlist (no EXT-X-KEY) Encryt inornil$and parses 2 segs 2 segments.
+#EXTM#EXT-X6
+#EXT-X-T

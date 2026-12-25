@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { reconcileVlcMprisStatus } from '../../src/engine/mpris-status.js';
 import { lengthAfterOverrun } from '../../src/engine/track-end.js';
+import { playbackSource } from '../helpers/playback-source.mjs';
 
 // Exercise the actual renderer poll and its IPC output, including cached position.
-const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+const source = playbackSource();
 const start = source.indexOf('function _vlcUpdatePosition(');
 const poll = source.slice(start, source.indexOf('\n}\n', start) + 2);
 function setup(extra = {}) {

@@ -264,7 +264,12 @@ func (m *Manager) streamVideoAudio(ctx context.Context, req ExportRequest, job *
 		m.fail(job, fmt.Errorf("stream video: %w", err))
 		return err
 	}
-	vf.Close()
+	if err := vf.Close(); err != nil { // a full disk can show only here
+		os.Remove(videoTmp)
+		m.manager.Release(sessID)
+		m.fail(job, fmt.Errorf("write video: %w", err))
+		return err
+	}
 
 	audioTmp := tmpPath + ".audio"
 	af, err := os.Create(audioTmp)
@@ -282,8 +287,13 @@ func (m *Manager) streamVideoAudio(ctx context.Context, req ExportRequest, job *
 		m.fail(job, fmt.Errorf("stream audio: %w", err))
 		return err
 	}
-	af.Close()
 	m.manager.Release(sessID)
+	if err := af.Close(); err != nil {
+		os.Remove(videoTmp)
+		os.Remove(audioTmp)
+		m.fail(job, fmt.Errorf("write audio: %w", err))
+		return err
+	}
 
 	ffPath := req.Options.FFmpegPath
 	if ffPath == "" {

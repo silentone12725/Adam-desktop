@@ -9,6 +9,7 @@ package eqplay
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -41,18 +43,24 @@ type Info struct {
 	Frames   int64
 }
 
+// A file on a stalled mount must not hold the caller for good.
+var probeTimeout = 10 * time.Second
+
 // Probe reads the sample rate, channel count and exact length of a file with ffprobe, or with ffmpeg when ffprobe is missing.
 func Probe(ffmpegPath, path string) (Info, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
 	if probe, err := exec.LookPath(strings.TrimSuffix(ffmpegPath, "ffmpeg") + "ffprobe"); err == nil {
-		out, err := exec.Command(probe, "-v", "error", "-select_streams", "a:0", "-show_entries",
+		out, err := exec.CommandContext(ctx, probe, "-v", "error", "-select_streams", "a:0", "-show_entries",
 			"stream=sample_rate,channels,duration:format=duration", "-of", "json", path).Output()
 		if err == nil {
 			return parseProbeJSON(out)
 		}
 	}
 	var stderr bytes.Buffer
-	cmd := exec.Command(ffmpegPath, "-hide_banner", "-i", path)
+	cmd := exec.CommandContext(ctx, ffmpegPath, "-hide_banner", "-i", path)
 	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
 	_ = cmd.Run() // exits 1: no output file was asked for
 	return parseFFmpegBanner(stderr.String())
 }

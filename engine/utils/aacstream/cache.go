@@ -34,6 +34,7 @@ const (
 
 	cacheDirName   = "engine/segments"
 	mvCacheDirName = "engine/mv-segments"
+	mvDecDirName   = "engine/mv-dec"
 )
 
 // segmentCache is the process-wide LRU cache for audio HLS segments.
@@ -60,7 +61,10 @@ func ensureCacheDirs() {
 		if old, err := os.UserCacheDir(); err == nil {
 			appdir.MoveInto(filepath.Join(old, cacheDirName), filepath.Join(base, cacheDirName))
 			appdir.MoveInto(filepath.Join(old, mvCacheDirName), filepath.Join(base, mvCacheDirName))
+			appdir.MoveInto(filepath.Join(old, mvDecDirName), filepath.Join(base, mvDecDirName))
 		}
+		// Earlier versions kept decrypted music videos here; nothing reads them any more.
+		os.RemoveAll(filepath.Join(base, mvDecDirName))
 		if segmentCache.dir == "" {
 			segmentCache.dir = filepath.Join(base, cacheDirName)
 		}
@@ -314,6 +318,23 @@ func WarmCache() {
 	go mvSegmentCache.WarmFromDisk()
 }
 
+// SetSegmentCacheMaxMB caps the audio segment cache (the "prewarmLimitMB" setting); 0 or less restores the default.
+func SetSegmentCacheMaxMB(mb int64) {
+	n := CacheMaxBytes
+	if mb > 0 {
+		n = mb << 20
+	}
+	segmentCache.maxBytes.Store(n)
+	segmentCache.evictIfNeeded()
+}
+
+// SegmentCacheStats returns what the audio segment cache holds and its limit, in bytes.
+func SegmentCacheStats() (size, limit int64) {
+	segmentCache.mu.Lock()
+	defer segmentCache.mu.Unlock()
+	return segmentCache.totalSz, segmentCache.maxBytes.Load()
+}
+
 // ── MV video segment cache ────────────────────────────────────────────────────
 
 // GetCachedMVSegment returns a cached MV video segment, or (nil, false).
@@ -337,13 +358,12 @@ func MVCacheEnabled() bool { return mvSegmentCache.maxBytes.Load() > 0 }
 // MVCacheMaxBytes returns the current MV cache capacity limit in bytes.
 func MVCacheMaxBytes() int64 { return mvSegmentCache.maxBytes.Load() }
 
-// MVCacheTotalBytes returns the combined on-disk usage of MV segment and
-// decrypted track caches.
+// MVCacheTotalBytes returns the on-disk usage of the MV segment cache.
 func MVCacheTotalBytes() int64 {
 	mvSegmentCache.mu.Lock()
 	segSz := mvSegmentCache.totalSz
 	mvSegmentCache.mu.Unlock()
-	return segSz + MVDecTotalBytes()
+	return segSz
 }
 
 // ClearSegmentCache deletes all audio HLS segment cache files and resets the
@@ -361,8 +381,7 @@ func ClearSegmentCache() error {
 	return os.MkdirAll(dir, 0700)
 }
 
-// ClearMVCache deletes all MV segment cache files, decrypted track files,
-// and resets the in-memory index.
+// ClearMVCache deletes all MV segment cache files and resets the in-memory index.
 func ClearMVCache() error {
 	mvSegmentCache.mu.Lock()
 	mvSegmentCache.lru.Init()
@@ -373,8 +392,5 @@ func ClearMVCache() error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	return ClearMVDecCache()
+	return os.MkdirAll(dir, 0700)
 }

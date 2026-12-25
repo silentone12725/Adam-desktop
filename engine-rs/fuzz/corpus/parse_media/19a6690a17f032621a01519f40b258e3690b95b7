@@ -1,0 +1,9 @@
+# media_encrypted.m3u8
+# Encrypted medÿrÿÿÿÿlaylistte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI="init.mp4"ð#EXT-X-KEw:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvve.streamingkeyd?livery"
+#EXTINF:5.0,
+seg0.s4RmIp reso>ved to absolute
+XTINF:6.0,&

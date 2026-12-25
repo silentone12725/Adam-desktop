@@ -1,0 +1,147 @@
+{
+ "rules": [
+  {
+   "route": "GET /api/v1/diagnostics",
+   "path": "$.runtime.goVersion",
+   "rule": "string",
+   "reason": "names the implementation (Go toolchain or Rust version), differs by design"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.gcPauseTotalNs",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.goroutines",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.heapAllocBytes",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.heapSysBytes",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.nextGCBytes",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.numGC",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.stackSysBytes",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "GET /api/v1/debug/runtime",
+   "path": "$.totalAllocBytes",
+   "rule": "number",
+   "reason": "process memory and scheduler counters of the runtime; each engine has its own"
+  },
+  {
+   "route": "PUT /api/v1/playback/context",
+   "path": "$.jobId",
+   "rule": "hex",
+   "reason": "random job id (8 random bytes as hex)",
+   "n": 16
+  },
+  {
+   "route": "POST /api/v1/library/ingest",
+   "path": "$.syncedAt",
+   "rule": "time-rfc3339",
+   "reason": "time of the ingest",
+   "near_now": true,
+   "local": true
+  },
+  {
+   "route": "GET /api/v1/library/status",
+   "path": "$.syncedAt",
+   "rule": "time-rfc3339",
+   "reason": "time of the ingest",
+   "near_now": true,
+   "local": true
+  },
+  {
+   "route": "*",
+   "path": "$.token",
+   "rule": "hex",
+   "n": 32,
+   "var": "identity-token",
+   "reason": "identity change token: 16 random bytes as hex, stable until its rotation (the variable pairs each engine's own token across responses)"
+  },
+  {
+   "route": "*",
+   "path": "$.saved",
+   "rule": "sort-by",
+   "fields": [
+    "created",
+    "label"
+   ],
+   "reason": "the list order breaks ties by random id, so it is canonicalised by (created, label)"
+  },
+  {
+   "route": "*",
+   "path": "$.saved[].id",
+   "rule": "hex",
+   "n": 16,
+   "var": "id:{label}",
+   "reason": "saved identity ids are random: 8 bytes as hex, paired between the engines by label"
+  },
+  {
+   "route": "*",
+   "path": "$.saved[].created",
+   "rule": "time-rfc3339",
+   "reason": "time the identity was saved",
+   "near_now": true
+  },
+  {
+   "route": "*",
+   "path": "$.active.savedAs",
+   "rule": "hex",
+   "n": 16,
+   "reason": "id of the saved identity the active one matches (random 8 bytes as hex); the saved list pairs ids by label"
+  },
+  {
+   "route": "POST /api/v1/drm/identity/export",
+   "path": "$.json.manifest_json.created",
+   "rule": "time-rfc3339",
+   "reason": "time of the export",
+   "near_now": true
+  },
+  {
+   "route": "POST /api/v1/drm/identity/export",
+   "path": "$.json.manifest_json.kdf.salt",
+   "rule": "string",
+   "reason": "PBKDF2 salt: 16 random bytes in base64"
+  },
+  {
+   "route": "POST /api/v1/drm/identity/export",
+   "path": "$.json.manifest_json.cipher.nonce",
+   "rule": "string",
+   "reason": "AES-GCM nonce: 12 random bytes in base64"
+  },
+  {
+   "route": "POST /api/v1/drm/identity/export",
+   "path": "$.json.manifest_json.files.*",
+   "rule": "hex",
+   "n": 64,
+   "reason": "SHA-256 of a file of the identity; the Android ID inside is random per identity"
+  }
+ ]
+}

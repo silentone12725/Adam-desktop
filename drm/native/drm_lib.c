@@ -311,9 +311,9 @@ static int drm_lib_init_impl(const drm_lib_config_t *cfg)
     }
 
     /* Login if credentials supplied */
-    extern uint8_t login(struct shared_ptr ctx);
+    extern uint8_t adam_login(struct shared_ptr ctx);
     if (cfg->username && cfg->password) {
-        if (!login(reqCtx)) {
+        if (!adam_login(reqCtx)) {
             fprintf(stderr, "[drm_lib] login failed\n");
             g_init_result = -1;
 #ifdef _WIN32
@@ -351,9 +351,9 @@ static int drm_lib_init_impl(const drm_lib_config_t *cfg)
          * existing account on its own (AuthenticateFlow::runWithTimeout goes straight to
          * _authenticateUsingExistingAccount when the account is known). Anything that would need the
          * user is cancelled by credentialHandler, which finds no credentials. */
-        extern uint8_t login(struct shared_ptr ctx);
+        extern uint8_t adam_login(struct shared_ptr ctx);
         fprintf(stderr, "[drm_lib] stored session gave no tokens; trying a silent sign-in\n");
-        if (login(reqCtx))
+        if (adam_login(reqCtx))
             trc = fetch_account_tokens(cfg, reqCtx);
         else
             snprintf(g_last_auth_error, 256, "Your Apple session has expired. Sign in again.");
@@ -405,8 +405,8 @@ static int drm_lib_login_impl(const char *username, const char *password)
     amUsername = g_username_copy;
     if (set_password(password) != 0) return -1;
 
-    extern uint8_t login(struct shared_ptr ctx);
-    if (!login(reqCtx)) {
+    extern uint8_t adam_login(struct shared_ptr ctx);
+    if (!adam_login(reqCtx)) {
         fprintf(stderr, "[drm_lib] login failed\n");
         return -1;
     }
@@ -519,6 +519,6 @@ int drm_lib_is_recovery_active(void)
 int drm_lib_debug_enabled(void)
 {
     static int cached = -1;
-    if (cached < 0) cached = getenv("ADAM_DRM_DEBUG") != NULL;
+    if (cached < 0) cached = getenv("ADAM_DRM_DEBUG") != NULL || getenv("ADAM_DRM_TRACE") != NULL;
     return cached;
 }

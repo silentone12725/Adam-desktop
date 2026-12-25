@@ -1,0 +1,11 @@
+# master_video.m3u0800x440)
+#   - Audio alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AU#EXT-SCTE35:# mediV#EXTM3U
+#EXT-X-MAP:URI="ÿÿÿi“it.mp# maste=_au4",RTANfix="skd:-MEDIA:TYPE=AUDIO,GROUP-ItAudioVariant (by GroupID priority + _grN_ rank).
+#   - Vt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-IDinit segment (init.mp8=AU#EXT-SC
+# u8

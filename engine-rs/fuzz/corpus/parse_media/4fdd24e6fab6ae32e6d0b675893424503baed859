@@ -1,0 +1,12 @@
+# media_cbcs_mixed_keys.m3ef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.streamingkeydeliveu8
+# PlaylisM.itunes.apple.cAMPLom/identit#E000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.streamingkeyde>livery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1238307727/c6",KEYFORMAT="com.鎍p[[[[[[[[[ple.streamingkeydelivery",KEYFOR创创创创创创创创创创创创创碝ATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

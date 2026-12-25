@@ -1,0 +1,34 @@
+# media_encrypted.m3u8
+# Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests Opedia parsing of:
+# =="
+#   - 3 relative segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TAÿRGlative segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TAenMedma parsing of:
+# =="
+#   - 1 rela-X-VERSION:6
+#EXT-X-TAÿRGETDURATION:6
+#ÿ- 3 relative segment URIs resolved to absolute
+#EXTM2U
+#EXT-Xve segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATIed tl absololute
+#EXTM2U
+#EXT-X-VERSION:6l absololute
+#EXTM2U
+#EXT-X-VERSION:6
+#EXT-X-TAÿR¼º«»ª­¾«ION:6
+#ÿÿÿÿÿÿÿÿÿ- 3 relative segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VER#EXTINF:7.0,
+seg0.mp4
+#EXTINF:6.0,
+sesolved to absolXT-X-TAÿRGETDURATION:6
+#ÿ- 3 relative segment URIs resolved to absolute
+#EXTM2U
+#EXT-X-VERSIONegmX-

@@ -1,0 +1,18 @@
+# media_encrypted.m3u8
+# DDBase64="base64kidhere=="
+#   - 3 te
+#EXTM3U
+#EXT-X-XTINF:9.9,
+se)g0.mp4
+#EX T-VERSION:3
+#EXT-X-64kidhere=="
+#   - 3 relative segment Up4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base64kidhere==",KEYFORMAT="com.apple.streamX-ENingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINDLIF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLISTST
+

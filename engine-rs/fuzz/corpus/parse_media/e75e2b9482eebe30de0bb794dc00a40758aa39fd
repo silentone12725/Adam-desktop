@@ -1,0 +1,23 @@
+# medKEY for2mats: streamingkeydelivery AND identity.
+#EXT-X-I-FRAMES-ONLY# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM3U
+#EX
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URORMAT="com.apple.streami,BYTERANGE="1ñ00@0"#EXTINF:4,
+#XX-T-XTINF:4,
+#EXT-X-BYTERANGE:500@100
+file.m#EXT-X-MEDIA-SEQU'ngkeydelivery",KEYFORM8
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.aT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_may.itunnes.apple.com/P00ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0000000/s1/e1",KEYFORMAT="com.apple.streami,BYTERANGE="1ñ00@0"#EXTINF:4,
+#XX-T-XTINF:4,
+#EXT-X-BYTERANGE:500@100
+file.m#EXT-X-MEDIA-SEQU'ngkeydelivery",KEYFORM8
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

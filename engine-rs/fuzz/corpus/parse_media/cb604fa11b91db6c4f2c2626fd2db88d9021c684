@@ -1,0 +1,7 @@
+# madia_cbcs_mixed_keys.m6u8
+# Playlist with multiple EXT-X-KEY formats: streaminÿÿÿÿÿÿÿÿvery AN.itD identity.
+# filterStreami©©©©©M3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15
+#EXT-X-START:I=#EXT-X-MEDIA-SEQUENCE:dbeef00000000
+#EXT-X-KEYMETHOD=SAMPLE-AES,URI="skd://itunesAES,URI="https://play.itu803n

@@ -149,7 +149,14 @@ export function makeThemedSelect(doc, { placeholder = '', onChange = null, compa
             menu.querySelector('.selected')?.scrollIntoView({ block: 'nearest' });
         }
     });
-    doc.addEventListener('click', close);
+    // Settings is rebuilt on every opening: a select that has left the page stops listening.
+    let shown = false;
+    const outside = () => {
+        if (wrap.isConnected) shown = true;
+        else if (shown) doc.removeEventListener('click', outside);
+        close();
+    };
+    doc.addEventListener('click', outside);
     wrap.append(btn, menu);
     Object.defineProperty(wrap, 'value', { get: () => current, set: v => { current = v; paint(); }, configurable: true });
     Object.defineProperty(wrap, 'disabled', {

@@ -1,0 +1,7 @@
+# mastervideo.m3u8
+# Master playlist 720  @ 3Mbps  (path conÙtains _1280x720)
+#   - Audio alt group "audiï-stemos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="audio_stereo_gr1_.m3’ÇÝõÜº§«-X-MEDIA}Å«¦¯ºÂ¾UDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EIPrefix="skd://key002="
+#   - 3 relative segment URIs resolved to a 3 relative ANDWIDTH=5000AVERAGE-Al#EXT-X-MEDaIAt

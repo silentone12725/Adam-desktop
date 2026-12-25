@@ -1,0 +1,10 @@
+# mediS / TM3U
+#EXT-X-S1REAM-INF:BANDWIDTH=256000,CODECS="mp4a.4:BANDE֒3u8
+  - EXT-X-KE->4kkdhere//key001,base64kidhere==",#EXT-X-PROGRAM-DATE-TIME:amingkeydeliwery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST

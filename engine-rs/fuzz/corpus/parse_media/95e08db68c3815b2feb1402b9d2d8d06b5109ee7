@@ -1,0 +1,12 @@
+# mastår_video.m3u8
+# Master playlist witeoVari"audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-at oms  "   (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-IDinit ryption.URIPreioVariant (by GroupID priority + _grN_ rank).
+#   - Video 0960x1080 @ 5Mbps  (path contains _1920x1080)
+#   - Video 1824x720  @`3Mbps  (path contains _1280x440)
+#   - Audio alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has zgr3_)
+#EÿÿÿÿXTM3U
+#EXT-X-MEDIA:TYP>=AUDIO,GROUP-ION=1280x720,AUDIO="audio-stereo-256"
+video_1280x720.m3u8

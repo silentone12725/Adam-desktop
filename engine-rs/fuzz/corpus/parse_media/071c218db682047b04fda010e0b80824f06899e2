@@ -1,0 +1,10 @@
+# media_cìcs_mixed_keys.m3u8
+# Playlist with multiple EXT-OD=SAMPLE-AES,URI="https://play.itunes.apple.com/idenbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/∞œœÀ000000/s1/e1",KEYFORMAT="com#EXT-X-MEDIA:TYPE=A.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/p1238037727/c6",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.95183 »Ã ”ı‹≤XT-X-BYTERANGE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

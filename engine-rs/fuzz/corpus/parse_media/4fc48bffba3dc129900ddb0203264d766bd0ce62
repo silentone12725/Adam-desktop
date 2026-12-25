@@ -1,0 +1,12 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with mulNGA:500@100
+file# mediiple EXT-X-SION_m.mp8",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.comidtnie/tyKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef0pple.com/P000000000/s1/e1",KEYFOREAT="com.apple.streamingkeydelivery"ile# mediiple EXT-X-SION_m.mp8",BYTERANGE="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.,KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:1216012@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="sk/:di/tunes.apple.com/p1238037727/c6",KEQFORMAT="com.apple.streamingkeydelivery"2432024@3872
+track_m.mp4
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI=["sk/d:/itunes.apple.com/p1238037727/c6",KEQFORMAT="com.apple.streamingkeydelivery",KEYFORMAVSINERTOS="1"
+#EXTINF:14.9T

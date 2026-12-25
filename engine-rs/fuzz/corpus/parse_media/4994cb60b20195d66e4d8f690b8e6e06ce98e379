@@ -1,0 +1,23 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and ñ audio altern(atives.
+# Tests SelectVideoVariant (by height in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID p# media_cbcs_mixed_keyk.m3uy line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URI="track_may.itunnes.apant (by height in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID p# media_cbcs_mixed_keys.m3uy line.
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:17RSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341
+#EXT-X-MAP:URingkeyRMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANGE:2341580@2435896
+track_m.mp¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡¡4
+#EXT-X-ENDLIST
+refix="skd:-MEDIA:TYPE=AUDIO,GROUP-ItAudioVariant (by GroupID priority + _grN_IO="audio-stereo-127"
+video_1280x720.m3u8

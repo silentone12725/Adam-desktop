@@ -1,0 +1,15 @@
+# media_cbcs_mixed_keys.m3u8
+# "com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:MÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿETHOD=SAMPLE-AES,Uery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BªTERANGE:2# medkeydelivery",KEYFORMATVERSIONS="1"
+#EXTINF:14.951836735,
+#EXT-X-BYTERANE:2432024@3872
+track_m.mp4
+#EXT-X-KEY:MÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿRMATVERSIO341580@2435896
+track_m.mpNS="1"
+#EXTINF:14.951834
+#EXT-X-E67ND

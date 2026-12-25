@@ -73,6 +73,7 @@ export class El {
                 self.className = [...set].join(' ');
             },
             add: (c) => self.classList.toggle(c, true),
+            replace: (a, b) => { if (!self.classList.contains(a)) return false; self.classList.remove(a); self.classList.add(b); return true; },
             remove: (c) => self.classList.toggle(c, false),
         };
     }

@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playlist wi#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUPݶD="aud#EXT-X-􏟿􏟿􏟿="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-at",smoNAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STo-256"
+video_1280x720.m3u8

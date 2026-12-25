@@ -1,0 +1,8 @@
+#EXTM3U
+#EXT-X-TARGET8
+# Master playlist with 2 audio-onl#EXT)X-VERSIOy variants at different bitrates.
+# Tests OpenMaster variant CS="mp4a.40.2"
+audio_320.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=256000,CO8
+# Playlist with m#WV-CYPHER-VERSION ="3872@0"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="https:/DECS=Ëõ#EXT-/play.itunes.apple.cX-ENoDLIS

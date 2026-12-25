@@ -39,7 +39,7 @@ func (s *Store) Ingest(p IngestPayload) {
 		return
 	}
 	defer tx.Rollback() //nolint:errcheck
-	for _, q := range []string{"DELETE FROM songs", "DELETE FROM albums", "DELETE FROM playlists", "DELETE FROM playlist_tracks"} {
+	for _, q := range []string{"DELETE FROM songs", "DELETE FROM albums", "DELETE FROM playlists"} {
 		if _, err := tx.Exec(q); err != nil {
 			log.Printf("[library] ingest %s: %v", q, err)
 			return
@@ -145,7 +145,17 @@ func ingestPlaylists(tx *sql.Tx, playlists []amItem) error {
 	return nil
 }
 
+// ingestPlaylistTracks replaces the tracks of every playlist the sync read. A playlist that is still listed but whose
+// tracks the sync could not read keeps the ones it had; one that is no longer listed loses them.
 func ingestPlaylistTracks(tx *sql.Tx, tracks map[string][]amItem) error {
+	if _, err := tx.Exec("DELETE FROM playlist_tracks WHERE playlist_id NOT IN (SELECT lid FROM playlists)"); err != nil {
+		return fmt.Errorf("ingest drop old playlist tracks: %w", err)
+	}
+	for plID := range tracks {
+		if _, err := tx.Exec("DELETE FROM playlist_tracks WHERE playlist_id=?", plID); err != nil {
+			return fmt.Errorf("ingest clear playlist %s: %w", plID, err)
+		}
+	}
 	stmt, err := tx.Prepare("INSERT INTO playlist_tracks(playlist_id,position,lid,cid) VALUES(?,?,?,?)")
 	if err != nil {
 		return fmt.Errorf("ingest prepare playlist_tracks: %w", err)

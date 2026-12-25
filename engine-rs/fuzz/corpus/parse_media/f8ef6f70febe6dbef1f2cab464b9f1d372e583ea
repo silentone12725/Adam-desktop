@@ -1,0 +1,8 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2รรรรรรรรรรรร0รรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรรร audio alternatives.
+# Testÿÿÿÿÿÿÿpted.m3u8
+# Encrypted media playlist (ÿÿT-X-VERSION:6
+ height in _WxH_ path segment) and
+# SelectAudioVariant (by GroupID prioriry + _grN_ rank).
+#   -ฤVideo 1920x1080 @ 5OUP-ID="audio-atmos",NAME="Atmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDWIbDTH=%000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTIONWAM

@@ -10,6 +10,7 @@ const _MAIN_OWNED_PREFS = new Set([
     'customCssPath', 'themePalette', 'themePresets', 'themeMode', 'themeAppearance',
     'themeNavBgAlpha', 'winAcrylic', 'zoomFactor', 'glassBlur', 'glassOpacity', 'bgBlur', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'themeVersion', 'launchAtLogin', 'startMinimized', 'telemetry',
 ]);
+const MAX_PREF_KEYS = 200;
 const _tweakKeyRe = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 function _validTweak(k, v) {
     if (typeof k !== 'string' || !_tweakKeyRe.test(k) || _MAIN_OWNED_PREFS.has(k)) return false;
@@ -34,7 +35,13 @@ export function registerViewIpc(deps) {
         ).catch(() => {});
         refreshWallpaperBlur();
     });
-    ipcMain.on('view:tweak',      (_, k, v) => { if (_validTweak(k, v)) applyTweak(k, v); });
+    ipcMain.on('view:tweak',      (_, k, v) => {
+        if (!_validTweak(k, v)) return;
+        // The panel has a few dozen settings: a page inventing keys must not grow the prefs file without end.
+        const p = loadPrefs();
+        if (!Object.hasOwn(p, k) && Object.keys(p).length >= MAX_PREF_KEYS) return;
+        applyTweak(k, v);
+    });
     // "Sidebar opacity" edits what the CURRENT theme's sidebar uses (see sidebar-glass.js): the accent colour's
     // opacity, or the blur veil. The theme comes from the same rule as everything else (resolveThemeModeLocal); this
     // handler used to treat a saved Blur as Accent off Hyprland, which re-applied the palette and so switched the

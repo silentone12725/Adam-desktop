@@ -1,0 +1,3 @@
+# media_cbcs_alac.m3u8
+ ALAC CBCDETDURATION:15
+#EXT-X-MAP:URI="track_m.mp4",BYTERANGE="38I="track_m.mp5",BYT¤RANG

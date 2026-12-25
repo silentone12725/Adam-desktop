@@ -1,4 +1,4 @@
-// Small renderer modules that had no tests: hotkeys, lyrics styling, DOM/cookie accessors, MSE helpers, the MV
+// Small renderer modules that had no tests: hotkeys, DOM/cookie accessors, MSE helpers, the MV
 // container wait, quality popup, deep links, auth wiring, gapless pre-cache logging, queue-history helpers and
 // the transport-control overrides. Real modules, with a tiny DOM and fake timers.
 import { test, mock, beforeEach, afterEach } from 'node:test';
@@ -7,7 +7,6 @@ import { installDom, tick } from '../helpers/dom-stub.mjs';
 
 const env = installDom();
 const hot = await import('../../src/engine/hotkeys-util.js');
-const lyr = await import('../../src/engine/lyrics-style.js');
 const mkdom = await import('../../src/engine/mk-dom.js');
 const mse = await import('../../src/engine/mse-buffer.js');
 const mvc = await import('../../src/engine/mv-container.js');
@@ -51,37 +50,6 @@ test('keystrokes in text fields are recognised so hotkeys stay out of the way', 
     assert.ok(!hot._hotkeyTypingTarget({ tagName: 'BUTTON' }));
     assert.ok(!hot._hotkeyTypingTarget(null));
     assert.ok(!hot._hotkeyTypingTarget(undefined));
-});
-
-// ── lyrics ────────────────────────────────────────────────────────────────────
-
-test('lyric timestamps parse as H:MM:SS, MM:SS or seconds, to milliseconds', () => {
-    assert.equal(lyr._ttmlMs('1:02:03.5'), 3723500);
-    assert.equal(lyr._ttmlMs('02:03.250'), 123250);
-    assert.equal(lyr._ttmlMs('12.5'), 12500);
-    assert.equal(lyr._ttmlMs('0'), 0);
-    for (const none of ['', undefined, null]) assert.equal(lyr._ttmlMs(none), 0);
-});
-
-test('lyric lines: the active one is full and scrolled to, earlier ones fade most, later ones less', () => {
-    const mk = () => { const e = env.document.createElement('div'); e.scrolled = 0; e.scrollIntoView = () => e.scrolled++; return e; };
-    const [a, b, c] = [mk(), mk(), mk()];
-    lyr._slApplyLineStyle(a, 0, 1); lyr._slApplyLineStyle(b, 1, 1); lyr._slApplyLineStyle(c, 2, 1);
-    assert.equal(a.style.opacity, '0.15'); assert.equal(b.style.opacity, '1'); assert.equal(c.style.opacity, '0.22');
-    assert.equal(b.style.transform, 'scale(1)');
-    assert.deepEqual([a.scrolled, b.scrolled, c.scrolled], [0, 1, 0]);
-    const plain = env.document.createElement('div'); delete plain.scrollIntoView;
-    assert.doesNotThrow(() => lyr._slApplyLineStyle(plain, 1, 1));
-});
-
-test('lyric words: the current one is lit, finished ones dim, upcoming ones dimmer, and the last word stays lit', () => {
-    const word = (posMs, w, wi, last) => { const sp = env.document.createElement('span'); lyr._slApplyWordStyle(sp, w, posMs, wi, last); return sp.style.color; };
-    const w = { begin: 1000, end: 2000 };
-    assert.equal(word(1500, w, 1, 3), '#fff');
-    assert.equal(word(2500, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.48)');
-    assert.equal(word(500, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.28)');
-    assert.equal(word(2500, w, 3, 3), '#fff', 'the last word does not go dim');
-    assert.equal(word(2000, w, 1, 3), 'rgb(var(--adam-ink,255 255 255) / 0.48)', 'end is exclusive');
 });
 
 // ── mk-dom ────────────────────────────────────────────────────────────────────

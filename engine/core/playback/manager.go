@@ -327,11 +327,8 @@ func (m *Manager) openDirect(ctx context.Context, req OpenRequest, assetKey stri
 	sess.Streams.Audio = "/api/v1/playback/" + sess.ID + "/audio"
 
 	pctx := &playContext{
-		streams:          make(map[pipeline.StreamKind]*pipeline.Stream),
-		expiry:           time.Now().Add(sessionTTL),
-		mvProgressiveURL: ms.MVProgressiveURL,
-		mvDownloadKey:    ms.MVDownloadKey,
-		mvFetchedAt:      time.Now(),
+		streams: make(map[pipeline.StreamKind]*pipeline.Stream),
+		expiry:  time.Now().Add(sessionTTL),
 	}
 
 	streams, err := openTracks(ctx, req.AssetID, ms.Tracks)

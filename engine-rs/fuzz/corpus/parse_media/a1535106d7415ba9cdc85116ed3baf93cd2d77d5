@@ -1,0 +1,15 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM3U
+#EXT-X-MAP:URI=init.pm"4",BYTERANGE="100@0"
+#e Encryption nil and parses 2 segments.
+#EXTM3U
+#EXÿypte” media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X-MAP # Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsing of:
+#   - EXT-X
+#EXTINF:6.0,
+sÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿegÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿeg0.mp4
+#EXTINF#WV-VIDEO-FORMATEXTT-X-VET-X-ENDRANGGE="1°0@0"
+#Eile.mp4
+ST

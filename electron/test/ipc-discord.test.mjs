@@ -24,10 +24,12 @@ const frame = (op, payload) => {
     return Buffer.concat([head, body]);
 };
 
-let sockets, mod, seq = 0;
+let sockets, mod;
 async function fresh() {
     fake.ipc.reset();
-    mod = await import(`../ipc-discord.mjs?run=${seq++}`);
+    // One module instance (a ?run= copy per test would be dropped from the coverage report); shutdown resets it.
+    mod = await import('../ipc-discord.mjs');
+    mod.discordShutdown();
     mod.registerDiscordIpc({ httpsHost });
 }
 const last = () => sockets.at(-1);

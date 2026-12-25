@@ -43,6 +43,7 @@ func (g *alacGate) Foreground(id string, hold bool) {
 	defer g.mu.Unlock()
 	g.fg, g.seen = id, 0
 	g.gen++
+	g.setHeldLocked(false) // wake every parked writer: the new foreground may be one of them
 	g.setHeldLocked(hold)
 	if hold {
 		gen := g.gen

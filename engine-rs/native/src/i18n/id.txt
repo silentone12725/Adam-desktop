@@ -1,0 +1,552 @@
+0|Nama Lagu
+1|Waktu
+2|Edit
+3|Keluar
+4|Masuk
+5|Cari...
+6|Memuat…
+7|Tidak ada yang diputar
+8|Masuk dengan Akun Apple Anda
+9|Lossless dan Hi-Res Lossless menggunakan FairPlay dari Apple, yang memerlukan login tersendiri.
+10|Masukkan Kode Verifikasi
+11|Kode verifikasi telah dikirim ke perangkat Anda yang lain. Masukkan untuk melanjutkan.
+12|Akun Apple atau kata sandi Anda tidak diterima.
+13|Pilih cara menerima kode verifikasi.
+14|Email atau Nomor Telepon
+15|Kata Sandi
+16|Kata sandi Anda hanya dikirim ke Apple dan tidak disimpan di komputer ini.
+17|Kirim ulang kode
+18|Tidak dapat mengakses perangkat Anda?
+19|Kirimkan kode verifikasi lewat SMS
+20|Tidak ada kode? Apple menampilkannya di perangkat lain yang masuk ke Akun Apple ini, dan kode juga dapat dibaca di Pengaturan > nama Anda > Masuk & Keamanan pada iPhone atau iPad.
+21|Lanjutkan
+22|Batalkan Masuk
+23|Batal
+24|Pengaturan
+25|Lagu Teratas
+26|Tidak ada lagu berikutnya
+27|Mengirim ulang…
+28|Mengirim SMS…
+29|Musik
+30|Pencarian Terbaru
+31|Hapus
+32|Tidak ada apa-apa di sini.
+33|Masuk sebagai {}
+34|Belum masuk
+35|Skala antarmuka {}%
+36|Skala antarmuka
+37|Masukkan ID Apple dan kata sandi Anda.
+38|Sedang masuk…
+39|Memverifikasi…
+40|Mengirim…
+41|Tidak dapat mengirim. Coba lagi.
+42|Periksa Akun Apple dan kata sandi Anda, lalu coba lagi.
+43|Waktu login habis. Coba lagi.
+44|Kode salah. Masukkan kode baru yang dikirim ke perangkat Anda.
+45|Login berakhir sebelum kode diterima. Masuk lagi.
+46|Tidak dapat masuk. Periksa Akun Apple dan kata sandi Anda.
+47|Ringkasan
+48|Akun Mesin
+49|Status Mesin
+50|Sesi
+51|Startup
+52|Buka saat login
+53|Jalankan Adam saat Anda masuk ke komputer
+54|Tetap berjalan di baki
+55|Menutup jendela tidak menghentikan musik
+56|Pintasan Keyboard
+57|Putar / Jeda
+58|Berikutnya
+59|Sebelumnya
+60|Tampilkan yang sedang saya dengarkan
+61|Audio
+62|Kualitas Audio
+63|Kualitas streaming
+64|Pemutaran Lossless
+65|Memerlukan Akun Apple yang sudah masuk
+66|Audio spasial Dolby Atmos
+67|Dengarkan lagu Dolby Atmos dengan suara 3D di headphone Anda
+68|Ekualiser
+69|Koreksi headphone (AutoEQ)
+70|Hanya berlaku untuk jalur binaural
+71|Headphone
+72|Output
+73|Perangkat output
+74|Default sistem
+75|Output langsung
+76|Lewati mixer sistem
+77|Pemutaran
+78|Crossfade
+79|Mati
+80|Pemutaran tanpa jeda
+81|Siapkan lagu berikutnya
+82|Sound Check
+83|Samakan volume antar lagu
+84|Cache Pemutaran
+85|Simpan lagu yang diputar di disk
+86|Putar ulang lebih cepat
+87|Hapus lagu
+88|Hapus yang disiapkan
+89|Tampilan
+90|Layar
+91|Tampilkan bilah sisi
+92|Sampul animasi
+93|Sampul bergerak pada kartu
+94|Tema
+95|Aksen
+96|Buram
+97|CSS Kustom
+98|Impor…
+99|Pustaka & Unduhan
+100|Pustaka
+101|Simpan cache pustaka lokal
+102|Dienkripsi di komputer ini
+103|Unduhan
+104|Nama file
+105|Kualitas
+106|Sampul
+107|Video
+108|Terbaik yang tersedia
+109|Riwayat
+110|Simpan riwayat mendengarkan
+111|Hapus riwayat
+112|Scrobbling
+113|Tidak terhubung
+114|Tautan
+115|Buka tautan Apple Music di Adam
+116|Sistem dan Data
+117|Identitas
+118|Model perangkat
+119|Privasi
+120|Bagikan statistik penggunaan anonim
+121|Cadangan
+122|Ekspor pengaturan
+123|Ekspor…
+124|Impor pengaturan
+125|Data
+126|Setel ulang semua pengaturan
+127|Setel Ulang
+128|Cari
+129|Beranda
+130|Baru
+131|Radio
+132|Baru Ditambahkan
+133|Lagu
+134|Artis
+135|Album
+136|Video
+137|Playlist
+138|Semua Playlist
+139|Pustaka Anda
+140|Jelajahi Kategori
+141|Putar
+142|Putar Berikutnya
+143|Putar Terakhir
+144|Tambahkan ke Playlist
+145|Salin Tautan
+146|Berikutnya
+147|Lirik
+148|Artis
+149|Album
+150|Genre
+151|Tahun
+152|Dibuat untuk Anda
+153|Bisukan
+154|Suarakan
+155|Favorit
+156|Hapus dari Pustaka
+157|Tampilkan
+158|Sembunyikan
+159|Buka
+160|Unduh
+161|Terbaru
+162|Playlist Baru
+163|Tidak ada yang ditambahkan
+164|Tidak ada yang diputar
+165|Sarankan Lebih Sedikit
+166|Stasiun
+167|Kurator
+168|Video Musik
+169|Video Musik
+170|Label Rekaman
+171|Hasil
+172|Tidak dapat mencari posisi
+173|Pilihan Teratas
+174|Rilis Terbaru
+175|Album Penting
+176|Tidak Ada
+177|Naik
+178|Turun
+179|Memuat lirik…
+180|Tidak ada lirik untuk lagu ini
+181|Pemutar tidak pindah ke sana
+182|Lagu
+183|Playlist
+184|Aktivitas
+185|Sedang Mengudara
+186|Cache lagu terpakai
+187|Lagu yang sering diputar disimpan di disk
+188|Mesin tidak berjalan
+189|Tidak pernah
+190|Mesin tidak menerimanya
+191|Pengaturan direset
+192|Dibersihkan
+193|Mesin tidak berjalan
+194|Batas ukuran cache
+195|Kedaluwarsa
+196|Terhubung sebagai {}
+197|Setujui Adam di browser, lalu tekan Selesai
+198|Masuk dan otorisasi Adam
+199|Terhubung
+200|Salin token pengguna Anda, lalu tekan Tempel token
+201|Putuskan
+202|Hubungkan
+203|Selesai
+204|Tempel token
+205|Langsung
+206|Masuk untuk memutar
+207|Tidak ada yang bisa diputar di sini
+208|Output audio tidak dapat memutar ini
+209|Tidak dapat terhubung ke Apple Music. Periksa koneksi Anda
+210|Tidak dapat memutar. Coba lagi
+211|Cache perpustakaan
+212|Lagu, album, dan playlist yang disimpan di komputer ini
+213|Menyinkronkan…
+214|Tidak dapat menyinkronkan perpustakaan. Coba lagi
+215|Perpustakaan disinkronkan
+216|Baru diputar
+217|Hasil pencarian dalam tab
+218|Membagi hasil ke tab Hasil Teratas, Artis, Album, dan Lagu, seperti di iPhone
+219|Aktif
+220|Tutup
+221|Ubah
+222|Cari headphone…
+223|Tidak ada yang cocok
+224|Tanpa koreksi
+225|Mencari…
+226|{} d
+227|Tidak dapat memuat headphone itu
+228|Mengoreksi suara untuk headphone Anda
+229|Mulai Stasiun
+230|Tidak ada stasiun untuk itu
+231|Cache video terpakai
+232|aktif
+233|Tidak dapat keluar. Memulai ulang Adam untuk menyelesaikan…
+234|Buram jendela
+235|Tampilkan desktop yang diburamkan lembut di belakang jendela. Matikan untuk latar polos
+236|Layar penuh (video)
+237|Gambar dalam gambar
+238|Apple tidak menerimanya
+239|Dihapus dari perpustakaan Anda
+240|Perlu Masuk
+241|Masukkan kata sandi untuk {email}.
+242|Buka {host}
+243|Ingat kata sandi saya di komputer ini
+244|Kata sandi hanya dikirim ke Apple. Kata sandi disimpan di komputer ini hanya jika Anda mencentang kotaknya.
+245|Perangkat
+246|Ubah…
+247|Opsi Pemulihan
+248|Volume {}%
+249|Otomatis
+250|Rendah
+251|Sedang
+252|Tinggi
+253|Maksimum
+254|{} px
+255|Tanpa folder: lagu langsung masuk ke folder unduhan
+256|Seret bagian untuk mengurutkan ulang. Ketuk bagian untuk memberi tanda kurung atau menghapusnya, pemisah untuk menggantinya, + untuk menambah
+257|spasi
+258|File itu bukan cadangan pengaturan Adam
+259|Keluar untuk mengubah model perangkat
+260|Tersimpan
+261|Pengaturan dipulihkan
+262|Tidak ada variabel tema dalam file itu
+263|{} variabel tema diterapkan
+264|File itu terlalu besar
+265|Sampul berbentuk persegi: lebar dan tinggi harus sama
+266|Masukkan ukuran antara 100 dan 10000
+267|Masuk antrean unduhan
+268|Mengunduh 1 lagu
+269|Mengunduh {} lagu
+270|{} aktif
+271|Bersihkan yang selesai
+272|Belum ada unduhan
+273|Coba otomatis lagi dalam {} d
+274|Coba lagi
+275|Dalam antrean
+276|Memproses…
+277|Mengunduh
+278|Memberi tag…
+279|Menyimpan…
+280|Selesai
+281|Gagal
+282|Dibatalkan
+283|Masuk untuk mengunduh
+284|Lagu ini tidak dapat diunduh
+285|Ini tidak dapat diunduh
+286|Tidak ada yang dapat diunduh di sini
+287|Mesin tidak dapat memasukkan unduhan ke antrean ({} gagal)
+288|Pemeriksaan gagal: {}
+289|Metadata playlist
+290|Simpan file .m3u8 bersama playlist yang diunduh
+291|Masuk untuk mengunduh lossless
+292|Ubah ke FLAC
+293|Simpan unduhan lossless sebagai file FLAC
+294|Sematkan sampul
+295|Simpan gambar sampul di dalam setiap file
+296|Unduh sampul animasi
+297|Simpan juga sampul animasi sebagai video di samping lagu
+298|Resolusi
+299|Video musik
+300|Ukuran sampul
+301|Ukuran sampul yang disimpan, dalam piksel
+302|Sematkan lirik
+303|Simpan lirik di dalam setiap file
+304|Lirik tersinkron (SYLT)
+305|Sematkan lirik per kata dan simpan file .lrc
+306|Coba lagi jika gagal
+307|Otomatis mencoba lagi jika unduhan gagal
+308|Coba lagi setelah
+309|Jeda sebelum unduhan yang gagal dicoba lagi
+310|Folder unduhan
+311|Pilih folder di dalam folder rumah Anda
+312|Pilih folder yang berada di dalam folder rumah Anda
+313|No. trek - Judul
+314|Judul saja
+315|Artis - Judul
+316|Artis/Tahun - Album
+317|Artis/Album
+318|Album saja
+319|Kualitas Tinggi (AAC 256 kbps)
+320|Lossless (ALAC hingga 24-bit / 48 kHz)
+321|Hi-Res Lossless (ALAC hingga 24-bit / 192 kHz)
+322|Judul
+323|Artis album
+324|No. trek
+325|No. disk
+326|Tanggal rilis
+327|Codec
+328|Label eksplisit
+329|Label rekaman
+330|Hak cipta
+331|ID lagu
+332|Folder album
+333|Nama file trek
+334|Bagikan statistik lengkap
+335|Semua di Minimal, ditambah ID pengguna sistem satu arah, rentang kecepatan koneksi (seperti 25-100 Mbps), bahasa antarmuka, dan cara Adam dipasang.
+336|Bagikan statistik minimal
+337|Versi dan kanal aplikasi, sistem dan desktop, CPU, memori, vendor grafis, layar, pengaturan yang aktif, apakah lossless tersedia, dan ID perangkat satu arah.
+338|Bantu tingkatkan Adam?
+339|Bagikan statistik sekali sehari agar kami dapat menghitung berapa perangkat yang memakai Adam dan perangkat keras apa yang perlu dioptimalkan. Statistik dikaitkan dengan ID perangkat satu arah, bukan nama atau akun Anda. Tidak ada yang dikirim sampai Anda memilih.
+340|Tidak, terima kasih
+341|Sembunyikan data persisnya
+342|Tampilkan data persisnya
+343|Tidak pernah dikirim: akun Apple, perpustakaan, playlist, riwayat mendengarkan, nama file, alamat IP (tidak disimpan), atau ID mesin maupun nama pengguna mentah.
+344|Anda dapat mengubahnya kapan saja di Pengaturan. Mematikannya juga meminta server menghapus data perangkat ini.
+345|{} band
+346|, praamp {} dB
+347|Tidak tersedia
+348|Cari headphone Anda (misalnya “HD 650”)
+349|Terapkan
+350|Ekspor
+351|Ekualiser saat ini
+352|Satu koreksi untuk semua suara: lossless, AAC, dan Atmos
+353|Tampilkan tombol EQ
+354|Tombol nyala/mati cepat di samping panah mundur dan maju, tampil saat EQ sudah disiapkan
+355|File EqualizerAPO
+356|Format teks yang sama dengan yang dipakai EasyEffects, Equalizer APO, dan AutoEq
+357|Belum ada ekualiser untuk dinyalakan: pilih headphone Anda di bawah
+358|Ekualiser dimatikan
+359|Menerapkan…
+360|Koreksi untuk {} diterapkan
+361|Diimpor
+362|Headphone tidak ditemukan
+363|Kendalikan pemutaran dengan keyboard saat jendela aktif
+364|Mulai diperkecil
+365|Berjalan diam di baki sistem, tanpa membuka jendela
+366|Pintasan tetap
+367|Perbesar / perkecil / atur ulang
+368|Tutup menu atau panel
+369|Putar / jeda, berikutnya, sebelumnya
+370|Tombol media
+371|Discord Rich Presence
+372|Tampilkan yang Anda dengarkan di profil Discord
+373|Audio lossless
+374|Putar lagu dalam Apple Lossless (ALAC) bila tersedia
+375|Streaming
+376|Audio Spasial (Atmos)
+377|Ekualiser (AutoEQ)
+378|Lanjutkan saat dibuka
+379|Lanjutkan antrean dari tempat terakhir saat Adam dibuka
+380|Penyetaraan volume
+381|Putar semua lagu dengan volume serupa (eksperimental)
+382|Durasi
+383|Album tanpa jeda
+384|Putar lagu berurutan dari album tanpa crossfade
+385|Crossfade untuk putar otomatis dan stasiun
+386|Muat lagu saran berikutnya tepat waktu untuk crossfade
+387|Cache video
+388|Cache segmen video musik
+389|Simpan video yang ditonton di disk agar bisa diputar ulang seketika
+390|Kapasitas maksimum
+391|Buram kaca
+392|Opasitas bar samping
+393|Kurangi animasi
+394|Tampilkan sampul diam dan kurangi gerakan
+395|Sampul animasi
+396|Sembunyikan Radio
+397|Jangan tampilkan Radio di bar samping
+398|Hapus CSS khusus
+399|Hapus
+400|Tema dari sampul
+401|Warnai halaman album dan playlist dengan warna sampulnya
+402|Tema pemutar mini dari sampul
+403|Warnai pemutar mini sesuai sampul album saat ini
+404|Cache perpustakaan lokal
+405|Simpan salinan perpustakaan di komputer ini agar antrean dimuat seketika
+406|Sinkronkan perpustakaan
+407|Sinkronkan sekarang
+408|Tampilkan di panel Berikutnya
+409|Tampilkan lagu yang baru diputar di atas lagu berikutnya
+410|Tautan Apple Music
+411|Tautan adam:// selalu berfungsi
+412|Aktifkan untuk membuka tautan itu dengan Adam
+413|Termasuk tombol “Buka di Musik” di music.apple.com
+414|Varian aman dari music://
+415|Tautan Apple Music dan iTunes Store lama
+416|Varian aman dari itms://
+417|Tautan iTunes
+418|Tautan iTunes Store dan perpustakaan
+419|Tautan perpustakaan iTunes
+420|Varian aman dari itals://
+421|Tautan video iTunes
+422|Varian aman dari itvls://
+423|Tautan stasiun iTunes Radio
+424|Lainnya
+425|Perpustakaan iTunes bersama di jaringan Anda. Adam hanya dapat menampilkan pemberitahuan
+426|Langganan podcast. Adam hanya dapat menampilkan pemberitahuan
+427|Statistik penggunaan
+428|Yang dikirim
+429|Dasar membagikan ID perangkat anonim, versi aplikasi, sistem, perangkat keras dan layar, pengaturan yang aktif, dan apakah lossless berfungsi. Standar juga membagikan ID per pengguna, bahasa antarmuka, cara Adam dipasang, dan perkiraan kecepatan unduh.
+430|Bersihkan video
+431|Masuk untuk streaming lossless. Sampai itu, lagu diputar dalam AAC
+432|Berapa sampul bergerak yang diputar bersamaan. Lebih sedikit memakai prosesor lebih sedikit
+433|Pilih tempat musik diputar
+434|Hapus lagu yang disimpan untuk diputar ulang cepat
+435|Hapus lagu yang dimuat lebih dulu
+436|Hapus data video musik yang disimpan
+437|Unduh lagi lagu dan playlist Anda
+438|Hapus daftar yang baru diputar
+439|Mulai dari templat adam-custom.example.css
+440|Kembali ke tampilan standar Adam
+441|Cadangkan pengaturan ke file
+442|Pulihkan pengaturan dari file cadangan
+443|Kembalikan semua pengaturan ke nilai awal
+444|Padukan satu lagu ke lagu berikutnya. Adaptif menyesuaikan transisi tiap lagu
+445|Lama transisi saat diatur Manual
+446|Pilih Terang atau Gelap, atau ikuti sistem
+447|Seberapa buram sampul di belakang bar samping
+448|Seberapa pekat latar bar samping
+449|Saat cache penuh, video terlama dihapus lebih dulu
+450|Untuk mengubahnya, keluar dulu
+451|Perangkat yang dilihat Apple saat Anda masuk
+452|Bantu tingkatkan Adam dengan berbagi data penggunaan anonim
+453|Lupakan perangkat ini
+454|Anda akan memerlukan kode verifikasi saat masuk berikutnya. Klik lagi untuk konfirmasi.
+455|Apple akan melihat komputer ini sebagai perangkat baru
+456|Lupakan perangkat
+457|Lupakan perangkat ini…
+458|Otorisasi aktif Anda di server Apple
+459|Ruang yang dipakai video musik tersimpan
+460|Video yang tidak ditonton selama ini akan dihapus
+461|Ruang disk terbanyak yang boleh dipakai lagu dalam cache
+462|Lagu yang tidak diputar selama ini akan dihapus
+463|{} hr
+464|Gelap
+465|Terang
+466|Sistem
+467|Dasar
+468|Standar
+469|Otomatis (pintar)
+470|Otomatis (adaptif)
+471|Manual
+472|Kurva target: bawaan untuk jenis headphone
+473|Mesin
+474|berjalan
+475|tidak berjalan
+476|siap
+477|tidak diketahui
+478|memulai
+479|gagal
+480|sudah masuk
+481|sudah keluar
+482|sedang masuk
+483|menunggu verifikasi
+484|tersedia
+485|tidak tersedia
+486|Lagu berikutnya
+487|Lagu sebelumnya
+488|Maju 10 d
+489|Mundur 10 d
+490|Naikkan volume
+491|Turunkan volume
+492|Suka Banget / Favorit
+493|Acak
+494|Ulangi
+495|Berikutnya
+496|Tampilkan/sembunyikan jendela
+497|Perbesar/pulihkan
+498|Putar/jeda
+499|Pemutar mini
+500|Sembunyikan pemutar mini
+501|Mulai ulang aplikasi
+502|Keluar
+503|Ditambahkan ke favorit
+504|Dihapus dari favorit
+505|Saran seperti ini dikurangi
+506|“Kurangi Saran” dibatalkan
+507|Tidak dapat mengubah favorit
+508|Adam tidak dapat membuka tautan itu
+509|Lagu itu tidak punya halaman album
+510|Tidak dapat menemukan lagu itu
+511|Tidak dapat mengubah penanganan tautan: {}
+512|Perpustakaan iTunes bersama tidak dapat dibuka di sini
+513|Langganan podcast tidak dapat dibuka di sini
+514|Tidak ada yang diputar
+515|Pilih sesuatu untuk didengarkan
+516|Sembunyikan terjemahan
+517|Tampilkan terjemahan
+518|Sembunyikan pelafalan
+519|Tampilkan pelafalan
+520|Audio Spasial
+521|Audio Spasial · Binaural
+522|Audio Spasial · Binaural lossless
+523|Nama artis
+524|Nama album
+525|Cari di playlist
+526|Cari di artis
+527|Tangga lagu
+528|Genre
+529|Jelajahi
+530|Sering diputar
+531|Baru diputar
+532|Lainnya dari {}
+533|Anda mungkin juga suka
+534|Apple tidak menjawab permintaan stasiun
+535|Apple tidak punya apa-apa di sana
+536|Last.fm tidak menjawab
+537|tidak ada token
+538|mulai koneksinya dulu
+539|belum disetujui
+540|itu bukan token
+541|ListenBrainz tidak menjawab
+542|ListenBrainz tidak mengenal token itu
+543|Apple memblokir upaya masuk untuk sementara setelah beberapa percobaan salah. Tunggu sebentar atau atur ulang kata sandi, lalu coba lagi.
+544|Apple mengharuskan Anda menyetujui ketentuannya sebelum akun ini bisa masuk. Setujui di account.apple.com, lalu coba lagi.
+545|Akun Apple ini belum pernah dipakai dengan Apple Music. Buka music.apple.com, masuk sekali untuk menyiapkannya, lalu coba lagi.
+546|Apple tidak menerima kode verifikasi itu. Masuk lagi untuk mendapatkan yang baru.
+547|Apple tidak menerima email dan kata sandi itu. Periksa lalu coba lagi.
+548|Apple tidak menjawab tepat waktu. Periksa koneksi Anda lalu coba lagi.
+549|Apple tidak menerima upaya masuk. Periksa kata sandi dan kode verifikasi Anda, lalu coba lagi.
+550|Masuk dijeda {} menit lagi agar akun Apple Anda tidak terkunci. Atur ulang kata sandi di iforgot.apple.com jika Anda tidak yakin.
+551|Selesaikan dulu proses keluar, lalu masuk lagi.

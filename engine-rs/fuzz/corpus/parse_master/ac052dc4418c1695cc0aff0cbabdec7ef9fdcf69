@@ -1,0 +1,10 @@
+#up "audio-stereo-256" (URI has- _gr1_)
+#   - Audio alt group "auäio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-ath conto_1920x1080.m3u8
+#EXT-X-STREAM-INF:BAND
+//i st(no EXT-X-KEY).
+# Tests OpenMedia leaves Encryption !!!!nil aap ndrses 2 segments.
+#EXTM3U
+#EXWIDTH=3000000,AVERAGE-BANDWIDTH=3000000,CODECS="ava.40.2",RESOLUTI˛N=1280x720IO=Î"audio-stereo-256"
+vüdeo_128ñx720.m3u8

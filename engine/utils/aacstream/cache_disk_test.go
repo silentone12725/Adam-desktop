@@ -184,26 +184,20 @@ func TestGlobalCachesAndClear(t *testing.T) {
 	}
 }
 
-func TestMVDecCacheCountsAndClears(t *testing.T) {
-	dir := mvDecDirPath()
-	if err := os.WriteFile(filepath.Join(dir, "track.enc"), []byte("12345"), 0o600); err != nil {
-		t.Fatal(err)
+func TestSegmentCacheLimitFollowsTheSetting(t *testing.T) {
+	defer SetSegmentCacheMaxMB(0)
+	PutCachedSegment("https://cdn/limit-a", make([]byte, 700<<10))
+	PutCachedSegment("https://cdn/limit-b", make([]byte, 700<<10))
+	SetSegmentCacheMaxMB(1)
+	if size, limit := SegmentCacheStats(); limit != 1<<20 || size > limit || size == 0 {
+		t.Errorf("size %d, limit %d", size, limit)
 	}
-	mvDecTotalSz.Store(5)
-	if MVDecTotalBytes() != 5 {
-		t.Errorf("total = %d", MVDecTotalBytes())
+	if _, ok := GetCachedSegment("https://cdn/limit-a"); ok {
+		t.Error("the older segment must be evicted")
 	}
-	if err := ClearMVDecCache(); err != nil {
-		t.Fatal(err)
-	}
-	if MVDecTotalBytes() != 0 {
-		t.Errorf("total after clear = %d", MVDecTotalBytes())
-	}
-	if _, err := os.Stat(filepath.Join(dir, "track.enc")); !os.IsNotExist(err) {
-		t.Error("the file must be gone")
-	}
-	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-		t.Error("the directory must be recreated for later writers")
+	SetSegmentCacheMaxMB(0)
+	if _, limit := SegmentCacheStats(); limit != CacheMaxBytes {
+		t.Errorf("default limit = %d", limit)
 	}
 }
 

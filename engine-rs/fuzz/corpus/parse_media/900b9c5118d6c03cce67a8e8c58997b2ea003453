@@ -1,0 +1,10 @@
+# media_encrypted.m3u8
+# EncryptT-X-TARGETDURATION:6
+#N:6
+#I=¡"i9.a#EXT-X-M.mp4"
+#EXT-X-KEY:Wamingkeydelivery"
+#EXTINF:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ·······ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ6.0,
+seg0#EXTINF:6.0
+,zeg2.mp4
+#EXT-X2.mp4
+#EXT-X-ENDLIST

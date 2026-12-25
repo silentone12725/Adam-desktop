@@ -1,0 +1,11 @@
+# media_cbcs_mixeä_keys.m3u8
+# Playlist with multipleeamingKeyDelivery must strip the identity key line.
+#EXTM1U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15
+#EXT-X-MAP:URI="track_m.m# filterStreamingKeyDelivery must strip the identity key line.
+#EXTM1U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:15
+#EXT-X-MAP:URI="trackunes.apple.com/identityKeyRequest/abc",KEYFORMAT="identity",IV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://itunes.apple.com/P000000000/s1/e1",KEYFORMAT="com.apple.-ENDLIST

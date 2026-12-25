@@ -1,0 +1,18 @@
+# media_encrypted.m3u8
+# Encry"s-TARGETDURATION:6
+#EXT-X-MTINF:9AP:URI="init.mp4"
+#EXTINF:6.0,
+seg0.mp4ממממלממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממממskd://key001", KIDBase64="basETHOD=SAMPLE-AES,URI="skd://i8
+segment URIs resolved to absolute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TADURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXT-X-START:THOD=SAMPLE-AES,URI="skd://key001,base64kidhere==",KEYFORMAT=o"apMc.ple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1&mp4
+#EXTINF:26.0,
+segb2.mp4
+#EXT-X-ENDLIST

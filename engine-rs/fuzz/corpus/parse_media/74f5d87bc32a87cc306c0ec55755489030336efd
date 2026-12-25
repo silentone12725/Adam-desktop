@@ -1,0 +1,21 @@
+# media_encrypted.m3u8
+# Encrypted medÿrÿÿÿÿlaylistte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-£-MAP:URI=ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿedÿrÿÿÿÿlaylistte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-£-MAP:URI=ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿpple.streaming+eydeliÅvery"
+#EXTINF:6.0,
+seg0.s4RmIp EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXlistte
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURATION:0
+#EXT-£-MAP:URI=ÿÿreresolved to absolute
+XTINF:5.0,&
+seg1.mp4
+#ST

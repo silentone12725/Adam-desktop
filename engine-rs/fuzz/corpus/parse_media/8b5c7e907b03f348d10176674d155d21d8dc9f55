@@ -1,0 +1,11 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple EXT-X-SION_m.mp4",BYTERANGE="3872@0""Atm‘ŒÝÖURI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-BANDabc",KEYFORMAT="identity",IV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-Stereo_gr1_.m3u8"
+#EåXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="Atmos",URI="audio™_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAG=5000000,CODECS="avc1.640028,mp4a.40.2",RESOLUTIONx1080,AUDIO="audio-stereo-256"
+video_192dbeef00000000deadbeef00000000
+#0x1080.m3u8
+#EXT-X-STREAM-INF:BANDWISelectVideo,AVERAGE-BAV=0xdeadbeef00000000deadbeef00000000
+#EXT-X-KEY:METHOD=SAMPLE-Stereock_m.mp4
+#EXT-X-ENDLIST

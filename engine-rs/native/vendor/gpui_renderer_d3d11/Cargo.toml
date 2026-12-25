@@ -1,0 +1,43 @@
+# GPUI's Direct3D 11 renderer from sonorahq/gpui at 863918372b0be02a0034968acaaf3ae2c1238dd0, vendored for one change: its composition
+# target is topmost (see CreateTargetForHwnd in src/directx_renderer.rs), leaving the other layer of the window for
+# the compositor blur (src/win_blur.rs). Keep it at the same revision as gpui in ../../Cargo.toml.
+[package]
+name = "gpui_renderer_d3d11"
+version = "0.3.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "src/gpui_renderer_d3d11.rs"
+doctest = false
+
+[features]
+test-support = ["gpui/test-support", "dep:image"]
+
+[target.'cfg(target_os = "windows")'.dependencies]
+anyhow = "1.0.86"
+etagere = "0.2"
+gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", default-features = false }
+gpui_util = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
+image = { version = "0.25.1", default-features = false, optional = true }
+itertools = "0.14.0"
+log = { version = "0.4", default-features = false, features = ["std"] }
+parking_lot = "0.12.1"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
+    "Win32_Graphics_DirectComposition",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+find-msvc-tools = "0.1.11"

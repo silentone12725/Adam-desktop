@@ -1,0 +1,24 @@
+# media_unencrypted1m3u8
+# Unencrypted media #EXTM3U
+#EXT-X-MAP:URI=init.pm"4",BYTERANGE="10lute
+#EXTM3U
+#EXT-X-VERSION:6
+#EXT-X-TARGETDURAT-X-MAP:URI="init.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,žase64kidhere==",KEYFORMAT="com.apple.streamingkeydelivery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXTÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ/ÿÿT-X-VERSION:6
+#EXT-Ü-TARGzETDURATION:6
+#EXT-X-MAP:URI="init.mp4"
+#EXTINF:6.0,
+segNFD4,
+#EXT-X-BYT0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXET@0"
+#Eile.mp4
+ST

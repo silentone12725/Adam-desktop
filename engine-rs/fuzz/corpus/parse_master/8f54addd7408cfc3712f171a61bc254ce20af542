@@ -1,0 +1,6 @@
+# master_video.m3u8
+# Master playain"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-sterao-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a#EXT-X-PLAYLIST-TYPE:udio-atmos",NAME="Atmos",URANDWIDTH=3000000,A-256"
+video_1280x720.m3u8

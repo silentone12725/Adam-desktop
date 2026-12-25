@@ -1,0 +1,11 @@
+#EXT-X-MEDIA:X-STREAM-INF:BANDWIDmos",URI=ÿÿÿ8"audiolt group "audio-atmos"      (URI hac _,NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="$tmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDI,URI="audio_atmos_gr3_.m3u8"
+#EXT-X-gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-256",NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="$tmos",URI="audio_atmos_,NAME="Stereo",URI="audio_stereo_gr1_.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-atmos",NAME="$tmos",URI="audio_atmos_gr3_.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=5000000,AVERAGE-B#EXT-X-MEDIA:000,Cÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ_atmos_gr3_.m3u6"3u8

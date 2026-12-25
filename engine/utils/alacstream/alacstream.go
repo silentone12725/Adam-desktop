@@ -148,9 +148,15 @@ func FilterSbgpSgpd(children []mp4.Box) ([]mp4.Box, uint64) {
 }
 
 // Get decryption info for tracks from init segment and remove encryption-related boxes
-func TransformInit(init *mp4.InitSegment) (map[uint32]mp4.DecryptTrackInfo, error) {
+func TransformInit(init *mp4.InitSegment) (tracks map[uint32]mp4.DecryptTrackInfo, err error) {
+	// The segment comes off the network and mp4ff does not check for missing boxes.
+	defer func() {
+		if r := recover(); r != nil {
+			tracks, err = nil, fmt.Errorf("damaged init segment: %v", r)
+		}
+	}()
 	di, err := mp4.DecryptInit(init)
-	tracks := make(map[uint32]mp4.DecryptTrackInfo, len(di.TrackInfos))
+	tracks = make(map[uint32]mp4.DecryptTrackInfo, len(di.TrackInfos))
 	for _, ti := range di.TrackInfos {
 		tracks[ti.TrackID] = ti
 	}

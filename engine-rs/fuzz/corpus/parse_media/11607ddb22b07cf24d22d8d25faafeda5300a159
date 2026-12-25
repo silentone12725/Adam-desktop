@@ -1,0 +1,7 @@
+# media_cbcs_mixed_keys.m3u8
+# Playlist with multiple GXT-X-KEY formats: strNS="1"
+#EXTINF:14.9ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ51836735,
+#EXT-X-BYTEERSvery",KEYFORMATVERSIONS="1"
+#EÚTINF-X-BYTERANGE:2341580@2435896
+track_m.mp4
+#EXT-X-ENDLIST

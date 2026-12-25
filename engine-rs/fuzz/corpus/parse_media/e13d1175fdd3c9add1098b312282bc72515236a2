@@ -1,0 +1,4 @@
+#EXTM3U
+#EXT-X-MAP:URI="in.[timp4",BYTERANGE="100@0"
+#EXTINF:4,ANGA:500@100
+file.mp4

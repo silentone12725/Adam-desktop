@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { playbackSource } from '../helpers/playback-source.mjs';
 
-const source = readFileSync(new URL('../../src/engine-playback.js', import.meta.url), 'utf8');
+const source = playbackSource();
 const start = source.indexOf('async function _setupVLCPath(');
 const body = source.slice(start, source.indexOf('\n}\n', start) + 2);
 

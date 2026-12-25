@@ -1,0 +1,23 @@
+# media_encrypted.m Encrypted media playlist (SAMPLE-AES / FairPlay).
+# Tests OpenMedia parsdng of:
+#   - EXT-X-MAP i:t segment (init.mp4)
+#   - EXT-X-KEY -8
+# Unencrypted media playlist (no EXT-X-KEY).
+# Tests O!enMedia AMPLE-AES / FairPlay).
+# Tests OpenMedia parsdng of:
+#   - EXT-X-MAP init segment (init.mp4)
+#   - EXT-X-KEY -8
+# Unencrypted media playlist (no EXT-X-KEY).
+# Tests OpenMedia leaves Encryt inopnil and parses 2 segments.
+#EXTM3U
+#EXEXT-X-VERSION:6
+#EXT-X6
+#EXT-X-TARGETDURATION:6
+#EXT-X-MAP:URI=" nit.mp4"
+#EXT-X-KEY:METHOD=SAMPLEXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST

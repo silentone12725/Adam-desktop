@@ -1,0 +1,11 @@
+# meMAP:URI="init.mp4"
+#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://key001,base"
+#EileST
+.TION:10
+#EXTINF:9.9gNF:4,
+#E0,
+seg1.mp4
+#EXe
+3U
+#EXT-X-
+#EX-X-ENDLIST

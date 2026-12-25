@@ -88,16 +88,6 @@ func (m *Manager) runPostProcess(ctx context.Context, req ExportRequest, job *Ex
 		}
 	}
 
-	// ── Phase 7: LRC sidecar ─────────────────────────────────────────
-	if req.Options.SaveLrcSidecar && lrcStr != "" {
-		lrcExt := req.Options.LrcFormat
-		if lrcExt == "" {
-			lrcExt = "lrc"
-		}
-		lrcPath := strings.TrimSuffix(finalPath, filepath.Ext(finalPath)) + "." + lrcExt
-		_ = os.WriteFile(lrcPath, []byte(lrcStr), 0o644)
-	}
-
 	// ── Phase 8: Format conversion (optional) ────────────────────────
 	if req.Options.ConvertToFLAC && req.Capabilities.Lossless && !req.Capabilities.Video {
 		tmpPath, finalPath = convertFLAC(ctx, req, meta, tmpPath, finalPath)
@@ -126,8 +116,32 @@ func (m *Manager) runPostProcess(ctx context.Context, req ExportRequest, job *Ex
 		return
 	}
 	finalPath = dest
+	// The sidecar is written once the track has its final name, so it is named after it.
+	if req.Options.SaveLrcSidecar && lrcStr != "" {
+		writeLyricsSidecar(finalPath, req.Options.LrcFormat, lrcStr, req.Options.OverwritePolicy == "overwrite")
+	}
 	m.setOutput(job, finalPath)
 	m.advance(job, PhaseDone, 100)
+}
+
+// writeLyricsSidecar puts the lyrics beside the track. Only lyric extensions are accepted, and an existing file is
+// kept unless the job overwrites.
+func writeLyricsSidecar(track, format, text string, overwrite bool) {
+	switch format {
+	case "lrc", "ttml", "srt", "vtt":
+	default:
+		format = "lrc"
+	}
+	flags := os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	if overwrite {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+	}
+	f, err := os.OpenFile(strings.TrimSuffix(track, filepath.Ext(track))+"."+format, flags, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(text)
 }
 
 // expandCollection handles playlist and library-playlist expansion. Returns true

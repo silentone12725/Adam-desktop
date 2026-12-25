@@ -1,0 +1,12 @@
+# master_video.m3u8
+# Master playlist with 2 video variants and 2 audio alternatiEXT-SCTE35:0ÿÿÿÿÿ00ÿÿÿÿÿÿ¿ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿAudio alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"o variants and 2 audio alternatiEXT-SCTE35:0ÿÿÿÿÿ00ÿÿÿÿÿÿ¿ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿAudio alt group "audio-stereo-256" (URI has _gr1_)
+#   - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-ÿÿEXTM3U
+#EXT-X-MA0
+#EXT-X-I-FRAME-STREAM-INF:#EXT-X-PLAYLIST-TYPE:#E    #EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio-stereo-ÿÿEXTM3U
+#EXT-X-MA0
+#EXT-X-I-FRAME-STREAM-INF:#EXT-XL-LAYPIST-TYPE:#EXTbeef00000000
+#256",NAMŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸŸ# UôŸ#EXT-X--EXT-X-PLAYLIST-TYPE:#EXT-I

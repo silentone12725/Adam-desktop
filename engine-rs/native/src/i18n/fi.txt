@@ -1,0 +1,552 @@
+0|Kappale
+1|Aika
+2|Muokkaa
+3|Kirjaudu ulos
+4|Kirjaudu sisään
+5|Haku...
+6|Ladataan…
+7|Mitään ei soi
+8|Kirjaudu sisään Apple-tililläsi
+9|Lossless ja Hi-Res Lossless käyttävät Applen FairPlay-palvelua, joka vaatii oman kirjautumisen.
+10|Anna vahvistuskoodi
+11|Vahvistuskoodi on lähetetty muille laitteillesi. Jatka antamalla se.
+12|Apple-tiliä tai salasanaa ei hyväksytty.
+13|Valitse, miten haluat vastaanottaa vahvistuskoodin.
+14|Sähköpostiosoite tai puhelinnumero
+15|Salasana
+16|Salasanasi lähetetään vain Applelle, eikä sitä tallenneta tälle tietokoneelle.
+17|Lähetä koodi uudelleen
+18|Eikö laitteitasi voi käyttää?
+19|Lähetä vahvistuskoodi tekstiviestillä
+20|Ei koodia? Apple näyttää sen muilla laitteillasi, jotka ovat kirjautuneina tähän Apple-tiliin. Sen voi myös lukea iPhonen tai iPadin Asetuksista > nimesi > Kirjautuminen ja turvallisuus.
+21|Jatka
+22|Peruuta kirjautuminen
+23|Peruuta
+24|Asetukset
+25|Suosituimmat kappaleet
+26|Ei seuraavia kappaleita
+27|Lähetetään uudelleen…
+28|Lähetetään tekstiviestiä…
+29|Musiikki
+30|Viimeisimmät haut
+31|Tyhjennä
+32|Täällä ei ole mitään.
+33|Kirjautuneena tunnuksella {}
+34|Ei kirjautuneena
+35|Käyttöliittymän skaalaus {} %
+36|Käyttöliittymän skaalaus
+37|Anna Apple-tunnuksesi ja salasanasi.
+38|Kirjaudutaan sisään…
+39|Vahvistetaan…
+40|Lähetetään…
+41|Lähetys epäonnistui. Yritä uudelleen.
+42|Tarkista Apple-tilisi ja salasanasi ja yritä uudelleen.
+43|Kirjautuminen aikakatkaistiin. Yritä uudelleen.
+44|Väärä koodi. Anna laitteillesi lähetetty uusi koodi.
+45|Kirjautuminen päättyi, ennen kuin koodi hyväksyttiin. Kirjaudu uudelleen.
+46|Kirjautuminen epäonnistui. Tarkista Apple-tilisi ja salasanasi.
+47|Yleiskatsaus
+48|Moottorin tili
+49|Moottorin tila
+50|Istunto
+51|Käynnistys
+52|Avaa kirjautuessa
+53|Käynnistä Adam, kun kirjaudut tietokoneeseen
+54|Pidä käynnissä ilmoitusalueella
+55|Ikkunan sulkeminen ei pysäytä musiikkia
+56|Pikanäppäimet
+57|Toista / Tauko
+58|Seuraava
+59|Edellinen
+60|Näytä, mitä kuuntelen
+61|Ääni
+62|Äänenlaatu
+63|Suoratoiston laatu
+64|Lossless-toisto
+65|Vaatii sisäänkirjautuneen Apple-tilin
+66|Dolby Atmos -tilaääni
+67|Kuuntele Dolby Atmos -kappaleet 3D-äänenä kuulokkeilla
+68|Taajuuskorjain
+69|Kuulokkeiden korjaus (AutoEQ)
+70|Koskee vain binauraalista polkua
+71|Kuulokkeet
+72|Ulostulot
+73|Ulostulolaite
+74|Järjestelmän oletus
+75|Suora ulostulo
+76|Ohita järjestelmän mikseri
+77|Toisto
+78|Ristiinhäivytys
+79|Pois
+80|Katkoton toisto
+81|Valmistele seuraava kappale
+82|Sound Check
+83|Tasaa äänenvoimakkuus kappaleiden välillä
+84|Toistovälimuisti
+85|Säilytä toistetut kappaleet levyllä
+86|Nopeammat uusintatoistot
+87|Tyhjennä kappaleet
+88|Tyhjennä valmistellut
+89|Ulkoasu
+90|Näyttö
+91|Näytä sivupalkki
+92|Animoidut kansitaiteet
+93|Liikkuvat kannet korteissa
+94|Teema
+95|Korostusväri
+96|Sumennus
+97|Oma CSS
+98|Tuo…
+99|Kirjasto ja lataukset
+100|Kirjasto
+101|Säilytä paikallinen kirjastovälimuisti
+102|Salattu tällä tietokoneella
+103|Lataukset
+104|Tiedostonimi
+105|Laatu
+106|Kansitaide
+107|Video
+108|Paras saatavilla oleva
+109|Historia
+110|Säilytä kuunteluhistoria
+111|Tyhjennä historia
+112|Scrobbling
+113|Ei yhdistetty
+114|Linkit
+115|Avaa Apple Music -linkit Adamissa
+116|Järjestelmä ja tiedot
+117|Identiteetti
+118|Laitemalli
+119|Tietosuoja
+120|Jaa nimetöntä käyttötilastoa
+121|Varmuuskopio
+122|Vie asetukset
+123|Vie…
+124|Tuo asetukset
+125|Tiedot
+126|Nollaa kaikki asetukset
+127|Nollaa
+128|Haku
+129|Koti
+130|Uutta
+131|Radio
+132|Äskettäin lisätyt
+133|Kappaleet
+134|Esittäjät
+135|Albumit
+136|Videot
+137|Soittolistat
+138|Kaikki soittolistat
+139|Kirjastosi
+140|Selaa kategorioita
+141|Toista
+142|Toista seuraavaksi
+143|Toista viimeisenä
+144|Lisää soittolistaan
+145|Kopioi linkki
+146|Seuraavaksi
+147|Sanat
+148|Esittäjä
+149|Albumi
+150|Tyylilaji
+151|Vuosi
+152|Sinulle tehty
+153|Mykistä
+154|Poista mykistys
+155|Suosikki
+156|Poista kirjastosta
+157|Näytä
+158|Piilota
+159|Avaa
+160|Lataa
+161|Viimeisimmät
+162|Uusi soittolista
+163|Ei lisättävää
+164|Mitään ei soi
+165|Ehdota vähemmän
+166|Asema
+167|Kuraattori
+168|Musiikkivideo
+169|Musiikkivideot
+170|Levy-yhtiö
+171|Tulos
+172|Haku ei onnistunut
+173|Parhaat valinnat
+174|Uusin julkaisu
+175|Olennaiset albumit
+176|Ei mitään
+177|Nouseva
+178|Laskeva
+179|Ladataan sanoja…
+180|Tälle kappaleelle ei ole sanoja
+181|Soitin ei siirtynyt sinne
+182|Kappale
+183|Soittolista
+184|Aktiviteetti
+185|Nyt ilmassa
+186|Käytetty kappaleiden välimuisti
+187|Usein soitetut kappaleet tallennetaan levylle
+188|Moottori ei ole käynnissä
+189|Ei koskaan
+190|Moottori ei hyväksynyt tätä
+191|Asetukset nollattu
+192|Tyhjennetty
+193|Moottori ei ole käynnissä
+194|Välimuistin kokoraja
+195|Vanheneminen
+196|Yhdistetty käyttäjänä {}
+197|Hyväksy Adam selaimessa ja paina Valmis
+198|Kirjaudu sisään ja valtuuta Adam
+199|Yhdistetty
+200|Kopioi käyttäjätunnuksesi ja paina Liitä tunniste
+201|Katkaise yhteys
+202|Yhdistä
+203|Valmis
+204|Liitä tunniste
+205|Live
+206|Kirjaudu sisään toistaaksesi
+207|Ei toistettavaa
+208|Äänilähtö ei voinut toistaa tätä
+209|Apple Musicia ei tavoiteta. Tarkista yhteytesi
+210|Toisto ei onnistunut. Yritä uudelleen
+211|Kirjaston välimuisti
+212|Tälle tietokoneelle tallennetut kappaleet, albumit ja soittolistat
+213|Synkronoidaan…
+214|Kirjastoa ei voitu synkronoida. Yritä uudelleen
+215|Kirjasto synkronoitu
+216|Äskettäin toistetut
+217|Hakutulokset välilehdillä
+218|Jakaa tulokset Parhaat osumat-, Artistit-, Albumit- ja Kappaleet-välilehdille kuten iPhonessa
+219|Päällä
+220|Sulje
+221|Vaihda
+222|Hae kuulokkeita…
+223|Ei osumia
+224|Ei korjausta
+225|Haetaan…
+226|{} s
+227|Kuulokkeita ei voitu ladata
+228|Korjaa äänen kuulokkeillesi sopivaksi
+229|Käynnistä asema
+230|Tälle ei ole asemaa
+231|Videovälimuistin käyttö
+232|käytössä
+233|Uloskirjautuminen epäonnistui. Adam käynnistyy uudelleen viimeistelläkseen…
+234|Ikkunan sumennus
+235|Näyttää työpöydän pehmeästi sumennettuna ikkunan takana. Poista käytöstä, niin tausta on yksivärinen
+236|Koko näyttö (video)
+237|Kuva kuvassa
+238|Apple ei hyväksynyt sitä
+239|Poistettu kirjastosta
+240|Kirjautuminen vaaditaan
+241|Anna tilin {email} salasana.
+242|Avaa {host}
+243|Muista salasanani tällä tietokoneella
+244|Salasana lähetetään vain Applelle. Se tallennetaan tälle tietokoneelle vain, jos valitset ruudun.
+245|Laite
+246|Vaihda…
+247|Palautusvaihtoehdot
+248|Äänenvoimakkuus {} %
+249|Autom.
+250|Matala
+251|Keskitaso
+252|Korkea
+253|Suurin
+254|{} px
+255|Ei kansiota: kappaleet menevät suoraan latauskansioon
+256|Järjestä osat vetämällä. Napauta osaa laittaaksesi sen sulkeisiin tai poistaaksesi, erotinta vaihtaaksesi sen, + lisää
+257|välilyönti
+258|Tiedosto ei ole Adamin asetusten varmuuskopio
+259|Kirjaudu ulos vaihtaaksesi laitemallia
+260|Tallennettu
+261|Asetukset palautettu
+262|Tiedostosta ei löytynyt teemamuuttujia
+263|{} teemamuuttujaa käytetty
+264|Tiedosto on liian suuri
+265|Kansikuva on neliö: leveyden ja korkeuden on oltava samat
+266|Anna koko väliltä 100–10000
+267|Lisätty latausjonoon
+268|Ladataan 1 kappale
+269|Ladataan {} kappaletta
+270|{} käynnissä
+271|Tyhjennä valmiit
+272|Ei vielä latauksia
+273|Uusi yritys {} s kuluttua
+274|Yritä uudelleen
+275|Jonossa
+276|Selvitetään…
+277|Ladataan
+278|Lisätään tageja…
+279|Tallennetaan…
+280|Valmis
+281|Epäonnistui
+282|Peruttu
+283|Kirjaudu ladataksesi
+284|Tätä kappaletta ei voi ladata
+285|Tätä ei voi ladata
+286|Täällä ei ole ladattavaa
+287|Moottori ei voinut lisätä latausta jonoon ({} epäonnistui)
+288|Tarkistus epäonnistui: {}
+289|Soittolistan metatiedot
+290|Tallentaa .m3u8-tiedoston ladattujen soittolistojen mukana
+291|Kirjaudu ladataksesi häviöttömänä
+292|Muunna FLAC-muotoon
+293|Tallentaa häviöttömät lataukset FLAC-tiedostoina
+294|Upota kansikuva
+295|Tallentaa kansikuvan jokaiseen tiedostoon
+296|Lataa animoitu kansikuva
+297|Tallentaa animoidun kansikuvan myös videona kappaleen viereen
+298|Tarkkuus
+299|Musiikkivideot
+300|Kansikuvan koko
+301|Tallennettavan kansikuvan koko pikseleinä
+302|Upota sanoitukset
+303|Tallentaa sanoitukset jokaiseen tiedostoon
+304|Ajastetut sanoitukset (SYLT)
+305|Upottaa sanoitukset sana kerrallaan ja tallentaa .lrc-tiedoston
+306|Yritä uudelleen virheen jälkeen
+307|Yrittää automaattisesti uudelleen, jos lataus epäonnistuu
+308|Uusi yritys viiveellä
+309|Odotus ennen epäonnistuneen latauksen uusimista
+310|Latauskansio
+311|Valitse kansio kotikansiostasi
+312|Valitse kotikansion sisällä oleva kansio
+313|Raitanro - Nimi
+314|Vain nimi
+315|Artisti - Nimi
+316|Artisti/Vuosi - Albumi
+317|Artisti/Albumi
+318|Vain albumi
+319|Korkea laatu (AAC 256 kbps)
+320|Häviötön (ALAC enintään 24 bittiä / 48 kHz)
+321|Hi-Res-häviötön (ALAC enintään 24 bittiä / 192 kHz)
+322|Nimi
+323|Albumin artisti
+324|Raitanro
+325|Levynro
+326|Julkaisupäivä
+327|Koodekki
+328|Sopimattoman sisällön merkintä
+329|Levy-yhtiö
+330|Tekijänoikeus
+331|Kappaleen tunnus
+332|Albumikansio
+333|Raidan tiedostonimi
+334|Jaa täydet tilastot
+335|Kaikki Minimaalisesta sekä palauttamaton käyttöjärjestelmän käyttäjätunnus, yhteytesi nopeusluokka (esim. 25–100 Mbps), käyttöliittymän kieli ja Adamin asennustapa.
+336|Jaa minimaaliset tilastot
+337|Sovelluksen versio ja kanava, järjestelmä ja työpöytä, suoritin, muisti, näytönohjaimen valmistaja, näyttö, käytössä olevat asetukset, onko häviötön saatavilla sekä palauttamaton laitetunnus.
+338|Autatko parantamaan Adamia?
+339|Jaa tilastot kerran päivässä, niin voimme laskea, kuinka moni laite käyttää Adamia ja mille laitteistolle optimoida. Ne liitetään palauttamattomaan laitetunnukseen, ei nimeesi tai tiliisi. Mitään ei lähetetä ennen valintaasi.
+340|Ei kiitos
+341|Piilota tarkat tiedot
+342|Näytä tarkat tiedot
+343|Ei lähetetä koskaan: Apple-tiliäsi, kirjastoa, soittolistoja, kuunteluhistoriaa, tiedostonimiä, IP-osoitetta (sitä ei tallenneta) tai raakaa konetunnusta tai käyttäjänimeä.
+344|Voit muuttaa tämän milloin tahansa Asetuksissa. Käytöstä poistaminen pyytää palvelinta myös poistamaan tämän laitteen tiedot.
+345|{} kaistaa
+346|, esivahvistus {} dB
+347|Ei saatavilla
+348|Etsi kuulokkeesi (esimerkiksi ”HD 650”)
+349|Käytä
+350|Vie
+351|Nykyinen taajuuskorjain
+352|Yksi korjaus kaikelle äänelle: häviötön, AAC ja Atmos
+353|Näytä EQ-painike
+354|Pikakytkin edellinen- ja seuraava-nuolten vieressä, näkyy kun EQ on määritetty
+355|EqualizerAPO-tiedosto
+356|Sama tekstimuoto, jota EasyEffects, Equalizer APO ja AutoEq käyttävät
+357|Päälle kytkettävää taajuuskorjainta ei vielä ole: valitse kuulokkeesi alta
+358|Taajuuskorjain pois käytöstä
+359|Otetaan käyttöön…
+360|Korjaus kuulokkeille {} otettu käyttöön
+361|Tuotu
+362|Kuulokkeita ei löytynyt
+363|Ohjaa toistoa näppäimistöllä, kun ikkuna on aktiivinen
+364|Käynnistä pienennettynä
+365|Käynnistyy hiljaa ilmaisinalueelle avaamatta ikkunaa
+366|Kiinteät pikanäppäimet
+367|Lähennä / loitonna / palauta
+368|Sulje valikko tai paneeli
+369|Toista / tauko, seuraava, edellinen
+370|Medianäppäimet
+371|Discord Rich Presence
+372|Näytä Discord-profiilissasi, mitä kuuntelet
+373|Häviötön ääni
+374|Toistaa kappaleet Apple Lossless -muodossa (ALAC) aina kun mahdollista
+375|Suoratoisto
+376|Tilaääni (Atmos)
+377|Taajuuskorjain (AutoEQ)
+378|Jatka käynnistyksessä
+379|Jatkaa jonoa siitä mihin jäit, kun Adam avataan
+380|Äänenvoimakkuuden tasaus
+381|Toistaa kaikki kappaleet samalla voimakkuudella (kokeellinen)
+382|Kesto
+383|Albumit ilman taukoja
+384|Toistaa albumin peräkkäiset kappaleet ilman ristihäivytystä
+385|Ristihäivytys automaattitoistossa ja asemilla
+386|Lataa seuraavan ehdotetun kappaleen ajoissa häivytystä varten
+387|Videovälimuisti
+388|Tallenna videosegmentit
+389|Säilyttää katsotut videot levyllä, jotta ne toistuvat heti uudelleen
+390|Enimmäiskoko
+391|Lasisumennus
+392|Sivupalkin peittävyys
+393|Vähennä animaatioita
+394|Näyttää still-kansikuvat ja hillitsee liikettä
+395|Animoidut kannet
+396|Piilota Radio
+397|Älä näytä Radiota sivupalkissa
+398|Poista oma CSS
+399|Poista
+400|Teema kansikuvasta
+401|Sävyttää albumi- ja soittolistasivut kansikuvan väreillä
+402|Minisoittimen teema kansikuvasta
+403|Sävyttää minisoittimen nykyisen albumin kansikuvan mukaan
+404|Paikallinen kirjaston välimuisti
+405|Säilyttää kopion kirjastosta tällä tietokoneella, jotta jonot latautuvat heti
+406|Synkronoi kirjasto
+407|Synkronoi nyt
+408|Näytä Seuraavaksi-paneelissa
+409|Näyttää äskettäin toistetut kappaleet seuraavien yläpuolella
+410|Apple Music -linkit
+411|adam://-linkit toimivat aina
+412|Ota käyttöön avataksesi linkit Adamilla
+413|Sisältää music.apple.com-sivun ”Avaa Musiikissa” -painikkeen
+414|Suojattu versio osoitteesta music://
+415|Vanhemmat Apple Music- ja iTunes Store -linkit
+416|Suojattu versio osoitteesta itms://
+417|iTunes-linkit
+418|iTunes Store- ja kirjastolinkit
+419|iTunes-kirjaston linkki
+420|Suojattu versio osoitteesta itals://
+421|iTunes-videolinkki
+422|Suojattu versio osoitteesta itvls://
+423|iTunes Radio -asemien linkit
+424|Muut
+425|Verkon jaetut iTunes-kirjastot. Adam voi vain näyttää ilmoituksen
+426|Podcast-tilaukset. Adam voi vain näyttää ilmoituksen
+427|Käyttötilastot
+428|Mitä lähetetään
+429|Perustaso jakaa nimettömän laitetunnuksen, sovelluksen version, järjestelmän, laitteiston ja näytön, käytössä olevat asetukset ja toimiiko häviötön ääni. Vakiotaso jakaa lisäksi käyttäjäkohtaisen tunnuksen, käyttöliittymän kielen, Adamin asennustavan ja likimääräisen latausnopeuden.
+430|Tyhjennä videot
+431|Kirjaudu suoratoistaaksesi häviöttömänä. Siihen asti kappaleet toistetaan AAC-muodossa
+432|Kuinka monta liikkuvaa kantta toistetaan yhtä aikaa. Vähempi kuormittaa suoritinta vähemmän
+433|Valitse, missä musiikki toistetaan
+434|Poistaa nopeaa uudelleentoistoa varten tallennetut kappaleet
+435|Poistaa ennalta ladatut kappaleet
+436|Poistaa tallennetut musiikkivideotiedot
+437|Lataa kappaleet ja soittolistat uudelleen
+438|Tyhjentää äskettäin toistettujen luettelon
+439|Aloita adam-custom.example.css-mallista
+440|Palaa Adamin vakioulkoasuun
+441|Varmuuskopioi asetukset tiedostoon
+442|Palauttaa asetukset varmuuskopiosta
+443|Palauttaa kaikki asetukset alkuperäisiin arvoihin
+444|Häivyttää kappaleen seuraavaan. Mukautuva säätää häivytyksen kappaleen mukaan
+445|Häivytyksen pituus manuaalitilassa
+446|Valitse vaalea tai tumma, tai seuraa järjestelmää
+447|Kuinka voimakkaasti sivupalkin takana oleva kansikuva sumennetaan
+448|Kuinka peittävältä sivupalkin tausta näyttää
+449|Kun välimuisti on täynnä, vanhimmat videot poistetaan ensin
+450|Kirjaudu ensin ulos muuttaaksesi tätä
+451|Laite, jonka Apple näkee kirjautuessasi
+452|Auta parantamaan Adamia jakamalla nimettömiä käyttötietoja
+453|Unohda tämä laite
+454|Tarvitset vahvistuskoodin seuraavalla kirjautumiskerralla. Vahvista napsauttamalla uudelleen.
+455|Apple näkee tämän tietokoneen uutena laitteena
+456|Unohda laite
+457|Unohda tämä laite…
+458|Voimassa oleva valtuutuksesi Applen palvelimilla
+459|Tallennettujen musiikkivideoiden viemä tila
+460|Näin kauan katsomatta olleet videot poistetaan
+461|Välimuistin kappaleille sallittu enimmäislevytila
+462|Näin kauan kuuntelematta olleet kappaleet poistetaan
+463|{} pv
+464|Tumma
+465|Vaalea
+466|Järjestelmä
+467|Perus
+468|Vakio
+469|Automaattinen (älykäs)
+470|Automaattinen (mukautuva)
+471|Manuaalinen
+472|Tavoitekäyrä: kuuloketyypin oletus
+473|Moottori
+474|käynnissä
+475|ei käynnissä
+476|valmis
+477|tuntematon
+478|käynnistyy
+479|epäonnistui
+480|kirjautunut
+481|kirjautunut ulos
+482|kirjaudutaan
+483|odottaa vahvistusta
+484|saatavilla
+485|ei saatavilla
+486|Seuraava kappale
+487|Edellinen kappale
+488|10 s eteen
+489|10 s taakse
+490|Ääntä kovemmalle
+491|Ääntä hiljemmalle
+492|Rakastan / Suosikki
+493|Satunnaistoisto
+494|Kertaa
+495|Seuraavaksi
+496|Näytä/piilota ikkuna
+497|Suurenna/palauta
+498|Toista/tauko
+499|Minisoitin
+500|Piilota minisoitin
+501|Käynnistä sovellus uudelleen
+502|Lopeta
+503|Lisätty suosikkeihin
+504|Poistettu suosikeista
+505|Tällaisia ehdotetaan vähemmän
+506|”Ehdota vähemmän” kumottu
+507|Suosikkia ei voitu muuttaa
+508|Adam ei voi avata tätä linkkiä
+509|Kappaleella ei ole albumisivua
+510|Kappaletta ei löytynyt
+511|Linkkien käsittelyä ei voitu muuttaa: {}
+512|Jaettuja iTunes-kirjastoja ei voi avata täällä
+513|Podcast-tilauksia ei voi avata täällä
+514|Mitään ei toisteta
+515|Valitse kuunneltavaa
+516|Piilota käännökset
+517|Näytä käännökset
+518|Piilota ääntäminen
+519|Näytä ääntäminen
+520|Tilaääni
+521|Tilaääni · Binauraalinen
+522|Tilaääni · Häviötön binauraalinen
+523|Artistin nimi
+524|Albumin nimi
+525|Hae soittolistasta
+526|Hae artistilta
+527|Listat
+528|Tyylilajit
+529|Selaa
+530|Kovassa soitossa
+531|Äskettäin toistetut
+532|Lisää: {}
+533|Saatat pitää myös näistä
+534|Apple ei vastannut asemapyyntöön
+535|Applella ei ole siellä mitään
+536|Last.fm ei vastannut
+537|ei tunnusta
+538|aloita ensin yhteys
+539|ei vielä hyväksytty
+540|tuo ei ole tunnus
+541|ListenBrainz ei vastannut
+542|ListenBrainz ei tunnista tuota tunnusta
+543|Apple on toistaiseksi estänyt kirjautumiset usean virheellisen yrityksen jälkeen. Odota hetki tai vaihda salasana ja yritä uudelleen.
+544|Apple vaatii käyttöehtojen hyväksymisen ennen kuin tällä tilillä voi kirjautua. Hyväksy ne osoitteessa account.apple.com ja yritä uudelleen.
+545|Tätä Apple-tiliä ei ole vielä käytetty Apple Musicissa. Avaa music.apple.com, kirjaudu kerran määrittääksesi tilin ja yritä uudelleen.
+546|Apple ei hyväksynyt vahvistuskoodia. Kirjaudu uudelleen saadaksesi uuden.
+547|Apple ei hyväksynyt sähköpostia ja salasanaa. Tarkista ne ja yritä uudelleen.
+548|Apple ei vastannut ajoissa. Tarkista yhteys ja yritä uudelleen.
+549|Apple ei hyväksynyt kirjautumista. Tarkista salasana ja vahvistuskoodi ja yritä uudelleen.
+550|Kirjautuminen on keskeytetty vielä {} minuutiksi, jotta Apple-tiliäsi ei lukita. Vaihda salasana osoitteessa iforgot.apple.com, jos et ole siitä varma.
+551|Viimeistele ensin uloskirjautuminen ja kirjaudu sitten uudelleen.

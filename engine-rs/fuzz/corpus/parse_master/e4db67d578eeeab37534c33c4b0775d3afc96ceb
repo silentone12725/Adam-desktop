@@ -1,0 +1,17 @@
+# media_encrypted.m1u8ngkeydeXT-X-MEDETDURATION:15
+#mp4",BYTERA&N-X-KEY:METHOD=SAMPLE-AES,URI="skd:-KEY:METHOD=SAMPLE-AES,URI="https://play.itunes.apple.comery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EXTINF:6.0,
+seg2.mp4
+#EXT-X-ENDLIST
+://play.itunes.apple.comery"
+#EXTINF:6.0,
+seg0.mp4
+#EXTINF:6.0,
+seg1.mp4
+#EX# mastr,
+seg2.mp4
+#EXT-X-ENDLIST

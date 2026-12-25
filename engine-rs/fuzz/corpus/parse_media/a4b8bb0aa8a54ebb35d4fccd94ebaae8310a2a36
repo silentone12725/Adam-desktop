@@ -1,0 +1,8 @@
+# ÿÿÿÿÿÿÿÿÿÿÿÿûÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿmaster_video.m3u8
+# Mas video variants and - Audio alt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:y GroupID priority + _grN_ rankoup "audlt group "audio-atmos"      (URI has _gr3_)
+#EXTM3U
+#EXT-X-MEDIA:TrU ypted media #EXTM3U
+#EXT-X-MAP:URI=init.pm"4",BYTERANGE="100@0"
+#.m3u8
