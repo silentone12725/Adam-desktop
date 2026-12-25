@@ -552,7 +552,7 @@
 551|Slutför utloggningen först och logga sedan in igen.
 552|Webbinloggning
 553|Inloggad på webben. Låtar spelas i AAC
-554|Kräver Chrome, Chromium eller Edge. Inte tillgängligt i Flatpak
+554|Kräver Chrome, Chromium eller Edge
 555|Väntar på att du loggar in på Apples sida…
 556|Logga in på Apples sida i din webbläsare. Låtar spelas i AAC
 557|Öppna webbläsaren

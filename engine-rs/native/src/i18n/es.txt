@@ -552,7 +552,7 @@
 551|Primero termina de cerrar sesión y después vuelve a iniciarla.
 552|Inicio de sesión web
 553|Sesión iniciada en la web. Las canciones suenan en AAC
-554|Requiere Chrome, Chromium o Edge. No disponible en el Flatpak
+554|Requiere Chrome, Chromium o Edge
 555|Esperando a que inicies sesión en la página de Apple…
 556|Inicia sesión en la página de Apple en tu navegador. Las canciones suenan en AAC
 557|Abrir navegador

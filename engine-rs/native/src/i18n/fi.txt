@@ -552,7 +552,7 @@
 551|Viimeistele ensin uloskirjautuminen ja kirjaudu sitten uudelleen.
 552|Verkkokirjautuminen
 553|Kirjautunut verkossa. Kappaleet toistetaan AAC-muodossa
-554|Vaatii Chromen, Chromiumin tai Edgen. Ei käytettävissä Flatpakissa
+554|Vaatii Chromen, Chromiumin tai Edgen
 555|Odotetaan kirjautumistasi Applen sivulla…
 556|Kirjaudu Applen sivulla selaimessasi. Kappaleet toistetaan AAC-muodossa
 557|Avaa selain

@@ -23,6 +23,9 @@ finish-args:
   - --talk-name=org.freedesktop.secrets
   - --talk-name=org.kde.kwalletd6
   - --own-name=org.mpris.MediaPlayer2.*
+  # Web sign-in starts the computer's own Chrome, Chromium or Edge (flatpak-spawn --host). This lets the app run
+  # programs outside the sandbox.
+  - --talk-name=org.freedesktop.Flatpak
   # Discord Rich Presence: the host socket and the Flatpak/Snap variants.
   - --filesystem=xdg-run/discord-ipc-0
   - --filesystem=xdg-run/app/com.discordapp.Discord:create

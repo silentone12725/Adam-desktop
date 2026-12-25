@@ -552,7 +552,7 @@
 551|Schließe zuerst die Abmeldung ab und melde dich dann erneut an.
 552|Web-Anmeldung
 553|Im Web angemeldet. Titel werden in AAC wiedergegeben
-554|Benötigt Chrome, Chromium oder Edge. Im Flatpak nicht verfügbar
+554|Benötigt Chrome, Chromium oder Edge
 555|Warten auf deine Anmeldung auf der Apple-Seite …
 556|Melde dich auf der Apple-Seite in deinem Browser an. Titel werden in AAC wiedergegeben
 557|Browser öffnen

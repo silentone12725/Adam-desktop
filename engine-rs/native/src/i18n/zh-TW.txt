@@ -552,7 +552,7 @@
 551|請先完成登出，再重新登入。
 552|網頁登入
 553|已在網頁登入。歌曲以 AAC 播放
-554|需要 Chrome、Chromium 或 Edge。Flatpak 版無法使用
+554|需要 Chrome、Chromium 或 Edge
 555|正在等待你在 Apple 頁面登入…
 556|在瀏覽器中的 Apple 頁面登入。歌曲以 AAC 播放
 557|開啟瀏覽器

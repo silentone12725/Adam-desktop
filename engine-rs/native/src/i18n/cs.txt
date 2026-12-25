@@ -552,7 +552,7 @@
 551|Nejdřív dokončete odhlášení a pak se přihlaste znovu.
 552|Přihlášení přes web
 553|Přihlášeno přes web. Skladby se přehrávají v AAC
-554|Vyžaduje Chrome, Chromium nebo Edge. Ve Flatpaku není k dispozici
+554|Vyžaduje Chrome, Chromium nebo Edge
 555|Čeká se na přihlášení na stránce Applu…
 556|Přihlaste se na stránce Applu v prohlížeči. Skladby se přehrávají v AAC
 557|Otevřít prohlížeč
