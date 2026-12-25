@@ -1,5 +1,6 @@
 //! Upgrading from the Electron app: its saved choices are carried into this app's on the first start, so that the user
-//! finds everything as they left it. The Apple sign-in needs nothing: both apps keep it in `<config>/adam/drm`.
+//! finds everything as they left it. The lossless sign-in needs nothing: both apps keep it in `<config>/adam/drm`.
+//! The web player's sign-in is read from that app's cookies, so someone who only ever used that stays signed in (AAC).
 //!
 //! The Electron app kept two files in that config folder: `electron-prefs.json` (plain JSON) and `adam-store.enc`
 //! (encrypted by Electron's `safeStorage`: a key in the desktop keyring or a fixed one on Linux, DPAPI on Windows).
@@ -12,9 +13,27 @@ use serde_json::{Map, Value};
 /// Set once each file has been read. A store that cannot be opened (a locked keyring) is tried again next start.
 const PREFS_DONE: &str = "imported_electron_prefs";
 const STORE_DONE: &str = "imported_electron_store";
+/// Also set by a sign-out, so that the earlier app's cookies cannot sign the user back in.
+pub const WEB_DONE: &str = "imported_electron_web_session";
 
 pub fn run() {
     let dir = adam_appdir::config();
+    if !crate::prefs::get_bool(WEB_DONE, false) {
+        match web_session(&dir.join("electron-session")) {
+            Web::Found(token, storefront) => {
+                // A lossless session, where there is one, is the better sign-in and stays the only one.
+                if !crate::load::signed_in() {
+                    if let Err(e) = crate::load::save_web_session(&token, &storefront) {
+                        log::warn!("the earlier app's sign-in was not saved: {e}");
+                    }
+                }
+                crate::prefs::set(WEB_DONE, true.into());
+            }
+            Web::SignedOut => crate::prefs::set(WEB_DONE, true.into()),
+            Web::Unreadable => log::warn!("the earlier app's sign-in could not be read; trying again next start"),
+            Web::NoApp => {}
+        }
+    }
     if !crate::prefs::get_bool(PREFS_DONE, false) {
         let file = dir.join("electron-prefs.json");
         if let Some(old) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
@@ -146,10 +165,92 @@ fn key_name(k: &str) -> String {
     }
 }
 
+/// What the Electron app's web player left behind.
+#[derive(Debug, PartialEq)]
+enum Web {
+    /// No cookie store: the earlier app was never here.
+    NoApp,
+    SignedOut,
+    /// Locked, damaged, or sealed with a key that is not to hand (a locked keyring).
+    Unreadable,
+    /// The music user token and the storefront's country code (empty when the player did not say).
+    Found(String, String),
+}
+
+/// The token Apple's web player keeps in a cookie, from Chromium's cookie store under `session` (Electron's
+/// `sessionData`, partition `persist:apple-music`). The store is only read.
+fn web_session(session: &Path) -> Web {
+    let part = session.join("Partitions").join("apple-music");
+    let Some(file) = [part.join("Network").join("Cookies"), part.join("Cookies")].into_iter().find(|f| f.is_file()) else {
+        return Web::NoApp;
+    };
+    let rows = (|| -> rusqlite::Result<Vec<(String, String, String, Vec<u8>)>> {
+        let db = rusqlite::Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let mut q = db.prepare(
+            "SELECT host_key, name, value, encrypted_value FROM cookies \
+             WHERE name IN ('media-user-token', 'itua') AND (host_key LIKE '%.apple.com' OR host_key = 'apple.com')")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+    })();
+    let Ok(rows) = rows else { return Web::Unreadable };
+    let (mut token, mut storefront, mut sealed) = (None, String::new(), false);
+    for (host, name, plain, secret) in rows {
+        let value = if secret.is_empty() {
+            Some(plain)
+        } else {
+            safe_storage::open(&secret, session, &|b: &[u8]| cookie_value(b, &host))
+        };
+        match (name.as_str(), value) {
+            ("media-user-token", Some(v)) => token = Some(percent_decoded(&v)).filter(|t| is_token(t)),
+            ("media-user-token", None) => sealed = true,
+            ("itua", Some(v)) if v.len() == 2 && v.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                storefront = v.to_ascii_lowercase();
+            }
+            _ => {}
+        }
+    }
+    match token {
+        Some(t) => Web::Found(t, storefront),
+        None if sealed => Web::Unreadable,
+        None => Web::SignedOut,
+    }
+}
+
+/// A decrypted cookie: newer Chromium puts the host's hash in front. Anything that is not printable text was opened
+/// with the wrong key.
+fn cookie_value(plain: &[u8], host: &str) -> Option<String> {
+    use sha2::Digest;
+    let value = plain.strip_prefix(sha2::Sha256::digest(host.as_bytes()).as_slice()).unwrap_or(plain);
+    value.iter().all(|b| b.is_ascii_graphic()).then(|| String::from_utf8_lossy(value).into_owned())
+}
+
+fn percent_decoded(text: &str) -> String {
+    let mut out = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        let hex = tail.get(..2).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(v) if b == b'%' => {
+                out.push(v);
+                rest = &tail[2..];
+            }
+            _ => {
+                out.push(b);
+                rest = tail;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Base64-like text only: it goes into request headers.
+fn is_token(t: &str) -> bool {
+    (16..=4096).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=._-".contains(&b))
+}
+
 /// The store's contents: plain JSON where Electron had no encryption, otherwise opened with the key it used.
 fn open_store(raw: &[u8], dir: &Path) -> Option<Map<String, Value>> {
     let parse = |b: &[u8]| serde_json::from_slice::<Map<String, Value>>(b).ok();
-    parse(raw).or_else(|| safe_storage::open(raw, dir, &parse))
+    parse(raw).or_else(|| safe_storage::open(raw, &dir.join("electron-session"), &parse))
 }
 
 /// Chromium's `os_crypt`, which `safeStorage` is.
@@ -158,13 +259,12 @@ mod safe_storage {
     use std::path::Path;
 
     use aes::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
-    use serde_json::{Map, Value};
     use sha1::{Digest, Sha1};
 
-    type Parse<'a> = dyn Fn(&[u8]) -> Option<Map<String, Value>> + 'a;
+    type Parse<'a, T> = dyn Fn(&[u8]) -> Option<T> + 'a;
 
     /// `v10` uses a password built into Chromium, `v11` one kept in the desktop keyring.
-    pub fn open(raw: &[u8], _dir: &Path, parse: &Parse) -> Option<Map<String, Value>> {
+    pub fn open<T>(raw: &[u8], _dir: &Path, parse: &Parse<T>) -> Option<T> {
         let (tag, data) = raw.split_at_checked(3)?;
         let passwords = match tag {
             b"v10" => vec!["peanuts".to_owned()],
@@ -251,15 +351,16 @@ mod safe_storage {
     use std::path::Path;
 
     use aes_gcm::{Aes256Gcm, KeyInit, aead::Aead};
-    use serde_json::{Map, Value};
+    use serde_json::Value;
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
 
-    type Parse<'a> = dyn Fn(&[u8]) -> Option<Map<String, Value>> + 'a;
+    type Parse<'a, T> = dyn Fn(&[u8]) -> Option<T> + 'a;
 
-    pub fn open(raw: &[u8], dir: &Path, parse: &Parse) -> Option<Map<String, Value>> {
+    /// `session` is Electron's `sessionData`, where `Local State` lives.
+    pub fn open<T>(raw: &[u8], session: &Path, parse: &Parse<T>) -> Option<T> {
         let data = raw.strip_prefix(b"v10")?;
-        let state: Value = serde_json::from_slice(&std::fs::read(dir.join("electron-session").join("Local State")).ok()?).ok()?;
+        let state: Value = serde_json::from_slice(&std::fs::read(session.join("Local State")).ok()?).ok()?;
         let sealed = base64(state["os_crypt"]["encrypted_key"].as_str()?)?;
         let key = unseal(sealed.strip_prefix(b"DPAPI")?)?;
         let (nonce, body) = data.split_at_checked(12)?;
@@ -360,4 +461,36 @@ mod tests {
         assert_eq!(old["lb_token"], json!("t"));
         assert!(open_store(b"v10not a cipher text", Path::new("/nowhere")).is_none());
     }
+
+    #[test]
+    fn a_cookie_is_read_with_and_without_the_host_hash() {
+        use sha2::Digest;
+        let hashed = [sha2::Sha256::digest(b".music.apple.com").as_slice(), b"abc%3D"].concat();
+        assert_eq!(cookie_value(&hashed, ".music.apple.com").as_deref(), Some("abc%3D"));
+        assert_eq!(cookie_value(b"plain", ".music.apple.com").as_deref(), Some("plain"));
+        assert_eq!(cookie_value(&[0, 1, 2], ".music.apple.com"), None, "a wrong key gives noise");
+        assert_eq!(percent_decoded("a%2Bb%2Fc%3D%"), "a+b/c=%");
+        assert!(is_token("Ag+/abcDEF0123456789=="));
+        assert!(!is_token("short") && !is_token("abcdefghijklmnop\"\r\n"));
+    }
+
+    #[test]
+    fn the_web_sign_in_is_found_in_the_cookie_store() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(web_session(dir.path()), Web::NoApp);
+        let part = dir.path().join("Partitions/apple-music");
+        std::fs::create_dir_all(&part).unwrap();
+        let db = rusqlite::Connection::open(part.join("Cookies")).unwrap();
+        db.execute_batch("CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB)").unwrap();
+        assert_eq!(web_session(dir.path()), Web::SignedOut);
+        let add = |host: &str, name: &str, value: &str| {
+            db.execute("INSERT INTO cookies VALUES (?1, ?2, ?3, x'')", [host, name, value]).unwrap();
+        };
+        add(".evilapple.com", "media-user-token", "not-from-apple-0123456789");
+        assert_eq!(web_session(dir.path()), Web::SignedOut);
+        add(".music.apple.com", "media-user-token", "made-up-token-0123456789%3D");
+        add(".apple.com", "itua", "IN");
+        assert_eq!(web_session(dir.path()), Web::Found("made-up-token-0123456789=".into(), "in".into()));
+    }
+
 }

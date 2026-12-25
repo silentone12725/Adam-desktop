@@ -36,7 +36,9 @@ sha2 = "0.10"
 hmac = "0.12"
 getrandom = "0.3"
 
-# The window system: Wayland and X11 on Linux, Direct3D 11 on Windows.
+# The window system: Wayland and X11 on Linux, Direct3D 11 on Windows.# The Electron app's cookie store (the library store already links this).
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["wayland", "x11"] }
 # MPRIS 2 (media keys, the shell's media widget, playerctl) on the D-Bus session bus.
@@ -59,6 +61,7 @@ gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be
 opt-level = 2
 
 [dev-dependencies]
+tempfile = "3"
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0", features = ["test-support"] }
 
 # Windows: GPUI draws on the front composition layer so the compositor blur can sit behind it.
