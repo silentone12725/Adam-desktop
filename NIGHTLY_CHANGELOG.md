@@ -142,8 +142,8 @@ The engine is the part that talks to Apple's media servers, unlocks the streams,
 - Not install-tested: the Flatpak and the MSIX.
 - Signing in, playback and video have not been tested from any of the packages.
 - **Linux computers with no usable graphics card** (many virtual machines, for example) draw the window on the processor. If Mesa, the system's graphics library, is also older than version 25, Adam draws with OpenGL instead of Vulkan, because Vulkan showed only a black window in our test on Ubuntu 22.04. You do not need to change anything. Computers with a working graphics card are not affected.
-- On Windows, FairPlay starts and a lossless key is fetched, but **audible lossless output has not been confirmed on real hardware**.
-- Windows media keys have not been exercised.
+- On Windows, FairPlay starts and a lossless key is fetched, but **audible lossless output has not been confirmed on real hardware**. The reason: Windows was tested only in a virtual machine, controlled remotely from a Linux computer, so nobody could listen to it on real speakers.
+- Windows media keys have not been exercised. The reason is the same: a virtual machine has no physical keyboard of its own, and no one tried them on a real Windows computer.
 - The Windows installer only removes an Electron install that was made for the current user. An "all users" install has to be uninstalled by hand.
 - The packages are not signed by a public certificate authority. Windows SmartScreen may ask you to choose "More info", then "Run anyway".
 - The Electron app is not part of this release. To go back, install [v1.6.0](https://github.com/silentone12725/Adam-desktop/releases/tag/v1.6.0); your old settings files are not changed by 0.1.0.
