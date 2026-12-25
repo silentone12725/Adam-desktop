@@ -9,6 +9,8 @@ mod activity;
 mod autostart;
 mod banner;
 mod closing;
+mod migrate;
+mod bundled;
 mod downloads;
 mod engine;
 mod i18n;
@@ -38,6 +40,7 @@ fn main() {
     // pick a default and panics on the first TLS use (seen on Windows).
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
+    bundled::use_shipped_tools();
     let args: Vec<String> = std::env::args().skip(1).collect();
     // `--register-links [apple]`: makes the system hand `adam://` (and with `apple`, Apple Music) links to this program.
     if args.first().map(String::as_str) == Some("--register-links") {
@@ -54,9 +57,21 @@ fn main() {
     // A link given on the command line (what the system does with a registered scheme) goes to the running app, if any.
     let link_args: Vec<instance::Msg> =
         args.iter().filter(|a| links::is_link(a)).map(|a| instance::Msg::Link(a.clone())).collect();
-    let forwarded = if link_args.is_empty() { vec![instance::Msg::Show] } else { link_args.clone() };
+    // A second start from a login entry (`--hidden`) is not a request to show the window.
+    let quiet = args.iter().any(|a| a == "--hidden");
+    let forwarded = match (link_args.is_empty(), quiet) {
+        (true, false) => vec![instance::Msg::Show],
+        _ => link_args.clone(),
+    };
     if instance::forward(&forwarded) {
         return;
+    }
+    // Coming from the Electron app: its saved choices, and its way of starting at login, are taken over.
+    migrate::run();
+    autostart::take_over();
+    // Apple's libraries are fetched as the app opens, not when lossless is first asked for.
+    if std::env::var("ADAM_NATIVE_NO_DRM").as_deref() != Ok("1") {
+        std::thread::spawn(|| bundled::fetch_fairplay(std::path::Path::new(&engine::drm_base_dir())));
     }
     let start = load::Source::from_args(&args);
     theme::load_scale();

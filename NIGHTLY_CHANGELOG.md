@@ -2,6 +2,153 @@
 
 Unreleased changes, one entry per nightly build, newest first. Each entry is also posted on its own in the nightly channel on Discord, separate from the download announcement. Add the new entry at the top before publishing a nightly.
 
+# Nightly: Adam 0.1.0, the native app (2026-12-25)
+
+### In short
+
+Adam 0.1.0 is a new application, not an update of the old code.
+
+- **Before:** an Electron app. A Chromium window showed Apple's web player, a Go engine ran beside it, and libvlc played the lossless audio.
+- **Now:** one native program written in Rust. It draws its own interface, asks Apple for your music itself, and plays it itself. There is no Electron, no Chromium, no Go engine and no libvlc. FFmpeg comes with it as a helper for some formats and for video.
+
+The four big changes:
+
+1. The engine was rewritten in Rust.
+2. There is a new audio player that can send lossless audio straight to your sound device.
+3. The whole interface was rebuilt. It is no longer Apple's web page with things added on top.
+4. The installers are new and take over from the Electron app, keeping your sign-in and most of your settings.
+
+It is a **pre-release**. The version number starts again at 0.1.0 because this is a different program, not the next step of 1.6.0.
+
+#### Downloads
+
+| File | For |
+|---|---|
+| `adam.run` | Linux, self-extracting installer (per user) |
+| `Adam-0.1.0-x86_64.AppImage` | Linux, portable |
+| `adam.flatpak` | Linux, Flatpak |
+| `adam-setup-0.1.0.exe` | Windows, installer (per user) |
+| `adam-0.1.0.msix` | Windows, MSIX package |
+| `SHA256SUMS` | checksums |
+
+The Linux program needs glibc 2.35 or newer (Ubuntu 22.04, Fedora 36, Debian 12 and later). The `.run` and AppImage carry the other libraries they need, FFmpeg, curl, certificates and fallback fonts; graphics drivers come from your system. The `.run` needs `zstd` to unpack and tells you how to install it if it is missing.
+
+### Upgrading from the Electron app
+
+Install 0.1.0 the same way you installed the old version, over the top of it. You do not have to uninstall anything or move files by hand.
+
+- **Most of your settings come with you** on first start: appearance, reduced motion, hidden Radio, album art colouring (main window and mini player), sidebar opacity, the EQ button, song cache size and expiry, which link types open in Adam, changed keyboard shortcuts, history, resume, Sound Check (now called Loudness Normalisation), Discord Rich Presence, Last.fm and ListenBrainz connections, your usage statistics answer, and your Apple ID address (not the password).
+- The old settings files are only read, never changed. A choice you already made in the new app is never overwritten. If your desktop keyring is locked, Adam tries again at the next start.
+- **Your lossless sign-in comes with you**, because it lives in the same folder as before.
+- **If you only ever signed in to the web player** and never to lossless, you sign in once in the new app. Your library is on your Apple account, so it is not lost.
+- **Launch at login and `adam://` and Apple Music links** carry over. If you had "start in the tray" in your login entry, that is kept.
+- **The `.run` and Windows installers close the running copy and replace the old program files.** Your data is left alone. The Windows installer does not run the old uninstaller, because that could delete your settings.
+- **Apple's FairPlay libraries** (needed for lossless) cannot be shipped. If you used lossless before, you already have them. If not, Adam downloads them itself on first start (Linux and Windows) and checks each file against a pinned SHA-256 sum. No script to run. It uses `curl`. If the download fails, lossless stays off until the next start.
+- **FFmpeg is included.** You do not install it.
+- **The MSIX package is numbered 2.0.1.0** although the app is 0.1.0. Windows refuses to install a lower number over the 1.x packages.
+
+Not carried over: custom theme presets, your old custom CSS, the saved window size and position, download settings and queued downloads, the Atmos switch and audio output choices. Set these again in Settings. Custom CSS can be imported again, but only its colour variables work now (see the interface section).
+
+### How it works
+
+- **One program.** The window and the engine are the same process. The window is drawn on the GPU (with GPUI, a Rust interface toolkit). The app calls the engine directly, not over the network. The engine still opens a local-only port (20027).
+- **Pages.** The app asks Apple's Music API for the same kind of data Apple's web and Android apps ask for. It then draws Home, New, Radio, Search, your library, albums, playlists, artists and stations itself. Pages and pictures are cached on disk and in memory, so going back is quick.
+- **Signing in.** You sign in with your Apple ID inside the app. The verification code and Apple's own messages are shown there too. The session stays on your computer under `~/.config/adam` (`%APPDATA%\adam` on Windows). The app's own preferences are in an `adam-native` folder beside it.
+- **Playing a song.** Lossless and hi-res songs are fetched encrypted, unlocked through Apple's own FairPlay libraries (loaded with libhybris), decoded in Rust and written to the sound device: ALSA on Linux, WASAPI on Windows. AAC, live radio and Atmos go through the same player.
+- **Playing a video.** FFmpeg decodes the picture, with VA-API hardware decoding on Linux where it works. The sound goes through the audio player, like a song.
+
+### What changed
+
+#### The engine, rewritten in Rust
+
+The engine is the part that talks to Apple's media servers, unlocks the streams, caches them and hands audio to the player.
+
+- It was ported from Go part by part: playlists, the MP4 file layer, ALAC and AAC streams, FairPlay and Widevine, sign-in and session handling, playback sessions, preloading, the library store, downloads, AutoEQ and all the engine's requests.
+- It was checked against the Go engine using recorded inputs and outputs, including damaged and hostile files, and by comparing the answers request by request.
+- **A broken download carries on.** A half-fetched lossless song is kept and resumed at the next play instead of starting again.
+- **Replays start faster.** The lookups a song needs before it can play are remembered for 30 minutes.
+- **Safer with bad input.** Limits on damaged files, fixes for path and symlink tricks in downloads, a connection limit and timeouts on the local port, and passwords wiped from memory after use.
+
+#### A new audio player
+
+- **Straight to your device.** With Direct output on, lossless audio is sent to the sound card at the song's own sample rate and bit depth, bypassing the system mixer (ALSA `hw:` on Linux, WASAPI exclusive on Windows). It is bit-perfect only while nothing changes the sound: equalizer off, loudness normalisation off, full volume, no crossfade.
+- On Linux, if PipeWire is holding the sound card, Adam asks it to let go and gives it back when the app exits. Other programs cannot use that card meanwhile.
+- On Windows, the device is released while paused.
+- The player recovers from dropouts by itself.
+- AAC and other lossy audio use the shared system output unless you choose a device.
+- Settings has: output device, Direct output on or off, loudness normalisation, gapless albums, and crossfade (off, two automatic modes, or a length you set).
+- **Equalizer with AutoEQ headphone correction.** Pick your headphones from AutoEQ's list. The correction applies to lossless, AAC and Atmos.
+- **Dolby Atmos on headphones.** Turn on Spatial Audio in Settings. Adam mixes the surround channels down for headphones. The moving sound objects of Atmos are only placed if you already have Cavern's pipe server installed (found on your PATH or through `ADAM_CAVERN`); this app has no installer or speaker-layout menu for it.
+
+#### A new interface
+
+- Home, New, Radio, Search, Library, album, playlist, artist and curator pages, laid out to match Apple Music. They adjust to the window size, and you can scale the whole interface from 50% to 200%.
+- Animated covers and banners play as video, only while on screen. You can limit how many move at once, or reduce animations.
+- **Now Playing** fills the window, with word-by-word lyrics, translation and pronunciation where Apple has them, and a moving cover background.
+- **Queue** with Up Next and recently played. The rules are the Electron app's: songs and videos share one queue, shuffle plays each item once before repeating, long playlists are read completely, and Next and Previous work across the lists you played.
+- **Search** suggests while you type and keeps recent searches. You can show results as one page or in tabs. Library search matches title, album, artist and composer, and forgives spelling mistakes.
+- **Right-click menus** on songs and items, including Add to Playlist, Play Next, Favourite, Suggest Less, Delete from Library and Create Station.
+- **Appearance:** light, dark or follow the system, colours taken from album art, and a blurred window (compositor blur on Linux with a blurred wallpaper as fallback; a system backdrop on Windows).
+- **Custom CSS** now only changes six colours (`--adam-accent`, `--adam-accent-active`, `--adam-nav-bg`, `--adam-nav-border`, `--adam-fallback-bg`, `--adam-art-page-bg`). The app is not a web page, so selectors and other rules do nothing.
+- Interface text in 32 languages.
+
+#### Video and radio
+
+- Music videos play with a quality menu (1080p, 720p, 480p), fullscreen and picture-in-picture. They buffer by the same rules as in the Electron app.
+- 4K is not offered: Apple only releases those keys to hardware DRM.
+- Uploaded videos (interviews, show episodes) play and download.
+- Live stations (Apple Music 1 and others), radio episodes and outside broadcasters play. Artist and genre stations refill their queue before it runs out.
+
+#### Desktop
+
+- A tray icon with a menu, and a mini player.
+- Media keys and system now-playing controls (MPRIS on Linux, system media controls on Windows).
+- `adam://` and Apple Music links, only one running copy, launch at login, start minimised, keep playing in the tray after closing the window.
+- Editable keyboard shortcuts.
+- Discord Rich Presence, Last.fm and ListenBrainz.
+- Closing the window, the tray's Exit, logging off or a crash should leave nothing that the next start has to clean up.
+
+#### Library and downloads
+
+- **A local copy of your library**, kept encrypted on your computer. It syncs after sign-in, again about once a day, and when you press Sync now.
+- **Downloads** of songs, albums, playlists and videos. You build file and folder names from parts and see a sample path as you go. Lossless songs can be saved as FLAC. A failed download is retried automatically.
+- **Play history** (Settings can clear it) and **settings backup and restore**. A backup does not include your accounts.
+
+#### Privacy
+
+- **Usage statistics stay off until you answer** the question. You can choose Off, Basic or Standard at any time in Settings. If you already answered in the Electron app, that answer is kept.
+- As Apple's web player does, the app tells Apple which songs you play, so Home, Recently Played and recommendations keep working.
+
+#### Sign-in fixes
+
+- "Resend code" and "Text me a code" no longer send your password without a code. Apple counted that as a wrong attempt and could lock the account.
+- On Windows, the crash right after entering the two-factor code is fixed.
+
+#### Installers and packaging
+
+- New packages for the native app: `.run`, AppImage and Flatpak on Linux; an installer and an MSIX on Windows.
+- They include FFmpeg and the DRM helper library. On Linux, libhybris (which loads Apple's libraries) was rebuilt for these packages so they run on older distributions.
+- The Windows uninstaller asks whether to delete your settings and sign-in. The default is to keep them.
+
+#### Quality
+
+- A code audit fixed bugs and race conditions across the engines and the app. The app alone now has more than 400 tests.
+
+### Known limits and what has not been verified
+
+- **Lossless playback with the rebuilt Linux libhybris has not been confirmed by playing a song.** Please report it if a lossless track stops or turns to noise, for example after about 30 seconds.
+- Checked: the `.run` install over a stand-in Electron install on a bare Ubuntu 22.04 (settings carried over, app starts and draws, Apple's libraries are downloaded); the AppImage's files on bare Ubuntu 22.04 and Fedora 43; the Windows installer over a stand-in Electron install in a virtual machine (an earlier build of this version).
+- Not install-tested: the Flatpak and the MSIX.
+- Signing in, playback and video have not been tested from any of the packages.
+- With software rendering and an old Mesa (before 25), Adam uses OpenGL, because Vulkan showed a black window there.
+- On Windows, FairPlay starts and a lossless key is fetched, but **audible lossless output has not been confirmed on real hardware**.
+- Windows media keys have not been exercised.
+- The Windows installer only removes an Electron install that was made for the current user. An "all users" install has to be uninstalled by hand.
+- The packages are not signed by a public certificate authority. Windows SmartScreen may ask you to choose "More info", then "Run anyway".
+- The Electron app is not part of this release. To go back, install [v1.6.0](https://github.com/silentone12725/Adam-desktop/releases/tag/v1.6.0); your old settings files are not changed by 0.1.0.
+
+---
+
 # Nightly: unreleased changes (2026-12-23, Rust engine)
 
 The native client (`adam-native`) with the in-process Rust engine, Linux and Windows. **No Electron and no Go engine in this build**: ALAC and AAC are decoded by the Rust players and played through ALSA (Linux) or WASAPI (Windows); there is no libvlc. DRM is on: `libdrm_client` and the Android runtime load when the engine first starts. Apple's FairPlay libraries cannot ship: run the included `fetch-fairplay-libs.sh` once (see `README.txt`); this build does not download them by itself. Packaged as a plain archive per platform, not an installer.

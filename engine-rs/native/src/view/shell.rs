@@ -154,7 +154,9 @@ pub fn launch(start: Source, cx: &mut GpuiApp, links: Vec<String>) {
     let app = cx.new(|cx| App::new(start, cx));
     cx.set_global(Keep(app.clone()));
     app.update(cx, |a, cx| a.start_desk(cx));
-    let hidden = links.is_empty() && crate::prefs::get_bool("minimised", false) && app.read(cx).desk.tray.is_some();
+    // `--hidden` is how a login entry asks for a start in the tray (the Electron app's entries use it too).
+    let asked = crate::prefs::get_bool("minimised", false) || std::env::args().any(|a| a == "--hidden");
+    let hidden = links.is_empty() && asked && app.read(cx).desk.tray.is_some();
     app.update(cx, |a, cx| {
         for l in &links {
             a.open_link(l, cx);

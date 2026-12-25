@@ -4,7 +4,7 @@
 
 [package]
 name = "adam-native"
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -42,11 +42,16 @@ gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be
 # MPRIS 2 (media keys, the shell's media widget, playerctl) on the D-Bus session bus.
 zbus = "5"
 libc = "0.2"
+# Reading what the Electron app saved with `safeStorage` (the upgrade from it).
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+sha1 = "0.11"
 
 [target.'cfg(windows)'.dependencies]
 # The window handle the compositor blur is attached to.
 raw-window-handle = "0.6"
-windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+aes-gcm = "0.10"
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_System_Com", "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 
 
@@ -61,3 +66,6 @@ gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a003496
 gpui_renderer_d3d11 = { path = "vendor/gpui_renderer_d3d11" }
 # Linux: the wgpu renderer keeps its pipelines, so a second window opens quickly.
 gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
+
+[build-dependencies]
+embed-resource = "3.0.12"

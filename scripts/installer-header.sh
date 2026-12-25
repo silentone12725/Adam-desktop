@@ -138,7 +138,7 @@ if [ "$UNINSTALL" = "1" ]; then
         echo "Uninstalled Adam. Kept your settings and sign-in in $CFG/adam."
         echo "To remove them too:  rm -rf \"$CFG/adam\" \"$CACHE/adam\""
     else
-        for d in "$CFG/adam" "$CFG/apple-music-linux" "$CFG/aml" "$CACHE/adam"; do
+        for d in "$CFG/adam" "$CFG/adam-native" "$CFG/apple-music-linux" "$CFG/aml" "$CACHE/adam"; do
             [ -n "$HOME" ] && rm -rf "$d"
         done
         echo "Uninstalled Adam, including your settings, sign-in and caches."
@@ -158,11 +158,31 @@ fi
 
 # ── zstd check ───────────────────────────────────────────────────────────────
 if ! command -v zstd >/dev/null 2>&1; then
-    echo "Error: zstd is required for installation."
-    echo "  Debian/Ubuntu:  sudo apt install zstd"
-    echo "  Fedora/RHEL:    sudo dnf install zstd"
-    echo "  Arch:           sudo pacman -S zstd"
-    echo "  openSUSE:       sudo zypper install zstd"
+    # The one command for this system: by its package manager, not its name, so derivatives are covered.
+    fix=""
+    for entry in "apt-get:sudo apt-get install zstd" "dnf:sudo dnf install zstd" "yum:sudo yum install zstd" \
+        "pacman:sudo pacman -S zstd" "zypper:sudo zypper install zstd" "apk:sudo apk add zstd" \
+        "xbps-install:sudo xbps-install -S zstd" "emerge:sudo emerge app-arch/zstd" "eopkg:sudo eopkg install zstd" \
+        "nix-shell:nix-shell -p zstd --run \"sh '$0'\""; do
+        if command -v "${entry%%:*}" >/dev/null 2>&1; then fix=${entry#*:}; break; fi
+    done
+    # An image-based system (Silverblue, SteamOS) does not take packages this way: the other downloads need no zstd.
+    if command -v rpm-ostree >/dev/null 2>&1 || command -v steamos-readonly >/dev/null 2>&1; then fix=""; fi
+    message="Adam was not installed: this system has no 'zstd', which unpacks the installer. Nothing was changed.
+
+To fix it, either:
+  1. ${fix:-Install the package named zstd with your system's software manager}
+     then run this installer again:  sh '$0'
+  2. Or download the AppImage or the Flatpak of Adam $VERSION instead: they need no zstd."
+    echo "Error: $message" >&2
+    # Started from a file manager there is no terminal to read this in: show it in a window.
+    if [ ! -t 2 ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        if command -v zenity >/dev/null 2>&1; then zenity --error --no-markup --title="Adam" --text="$message"
+        elif command -v kdialog >/dev/null 2>&1; then kdialog --title "Adam" --error "$message"
+        elif command -v notify-send >/dev/null 2>&1; then notify-send "Adam was not installed" "$message"
+        elif command -v xmessage >/dev/null 2>&1; then xmessage "$message"
+        fi
+    fi
     exit 1
 fi
 
@@ -198,8 +218,20 @@ if [ ! -x "$STAGE/adam" ]; then
     rm -rf "$STAGE"
     exit 1
 fi
+# A running copy (the version being replaced) is asked to quit, so the new one can start: only this user's processes
+# whose program is inside the install folder.
+for exe in /proc/[0-9]*/exe; do
+    case "$(readlink "$exe" 2>/dev/null)" in
+        "$INSTALL_DIR"/*) pid=${exe%/exe}; kill "${pid#/proc/}" 2>/dev/null || true ;;
+    esac
+done
+
 rm -rf "$INSTALL_DIR"
 mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $INSTALL_DIR"; exit 1; }
+
+# The native app keeps its files beside the program; the Electron app had them in resources/.
+RES="$INSTALL_DIR"
+[ -d "$INSTALL_DIR/resources" ] && RES="$INSTALL_DIR/resources"
 
 # ── system libraries ──────────────────────────────────────────────────────────
 # The app (GTK 3, NSS and the other libraries Electron needs) and the engine (OpenSSL 3, libcurl, libvlc) link system
@@ -207,7 +239,9 @@ mv "$STAGE" "$INSTALL_DIR" || { echo "Error: could not move the new files into $
 # does not open: say which are missing now instead (the install carries on). OpenSSL 3 alone is covered by the copy shipped
 # in resources/openssl-fallback, which the app puts on the library path when the system has none.
 missing_libs=""
+# The native app brings its libraries with it (lib/), so there is nothing to check for it.
 for prog in "$INSTALL_DIR/adam" "$INSTALL_DIR/resources/engine"; do
+    [ ! -d "$INSTALL_DIR/lib" ] || break
     [ -x "$prog" ] || continue
     command -v ldd >/dev/null 2>&1 || break
     found=$(LD_LIBRARY_PATH="$INSTALL_DIR/resources:$INSTALL_DIR/resources/vlc${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
@@ -216,7 +250,7 @@ for prog in "$INSTALL_DIR/adam" "$INSTALL_DIR/resources/engine"; do
 done
 missing_libs=$(printf '%s\n' $missing_libs | sed '/^$/d' | sort -u | tr '\n' ' ')
 missing_libs=${missing_libs% }
-if [ -n "$missing_libs" ] && [ -f "$INSTALL_DIR/resources/openssl-fallback/libssl.so.3" ]; then
+if [ -n "$missing_libs" ] && [ -f "$RES/openssl-fallback/libssl.so.3" ]; then
     # Only OpenSSL 3 missing: the shipped copy stands in for it.
     other=$(printf '%s\n' $missing_libs | grep -Ev '^lib(ssl|crypto)\.so\.3$' | tr '\n' ' ' || true)
     missing_libs=${other% }
@@ -224,29 +258,38 @@ fi
 if [ -n "$missing_libs" ]; then
     echo ""
     echo "Warning: these system libraries are missing, so Adam cannot start or play: $missing_libs"
+    if [ ! -d "$INSTALL_DIR/resources" ]; then
+        echo "  Debian/Ubuntu:  sudo apt install libasound2t64 libcurl4t64 libdbus-1-3 libfontconfig1 libxkbcommon-x11-0 libwayland-client0"
+        echo "  Fedora:         sudo dnf install alsa-lib libcurl dbus-libs fontconfig libxkbcommon-x11 libwayland-client"
+        echo "  Arch:           sudo pacman -S alsa-lib curl dbus fontconfig libxkbcommon-x11 wayland"
+    else
     echo "  Debian/Ubuntu:  sudo apt install libgtk-3-0t64 libnss3 libasound2t64 libcurl4t64 libpulse0 libdbus-1-3"
     echo "                  (without the t64 suffix before Ubuntu 24.04)"
     echo "  Fedora:         sudo dnf install gtk3 nss alsa-lib libcurl pulseaudio-libs dbus-libs"
     echo "  Arch:           sudo pacman -S gtk3 nss alsa-lib curl libpulse dbus"
+    fi
     echo ""
 fi
 
 # ── permissions ───────────────────────────────────────────────────────────────
-chmod +x \
-    "$INSTALL_DIR/adam" \
-    "$INSTALL_DIR/chrome_crashpad_handler" \
-    "$INSTALL_DIR/resources/engine"
+chmod +x "$INSTALL_DIR/adam"
+for f in adam.bin chrome_crashpad_handler resources/engine ffmpeg/ffmpeg tools/curl; do
+    if [ -f "$INSTALL_DIR/$f" ]; then chmod +x "$INSTALL_DIR/$f"; fi
+done
 
 # chrome-sandbox: needs setuid root for the Chromium sandbox.
 # The launcher below keeps the sandbox on whenever it can work (a setuid-root chrome-sandbox, or unprivileged
 # user namespaces) and passes --no-sandbox only when neither is available.
-if [ "$SYSTEM" = "1" ] && [ "$(id -u)" = "0" ]; then
+if [ "$SYSTEM" = "1" ] && [ "$(id -u)" = "0" ] && [ -f "$INSTALL_DIR/chrome-sandbox" ]; then
     chown root:root "$INSTALL_DIR/chrome-sandbox"
     chmod 4755      "$INSTALL_DIR/chrome-sandbox"
 fi
 
 # ── launcher ──────────────────────────────────────────────────────────────────
 mkdir -p "$BIN_DIR"
+if [ ! -f "$INSTALL_DIR/chrome-sandbox" ]; then
+    printf '#!/bin/sh\nexec "%s/adam" "$@"\n' "$INSTALL_DIR" > "$BIN_DIR/adam"
+else
 cat > "$BIN_DIR/adam" <<EOF
 #!/bin/sh
 # Chromium's sandbox needs a setuid-root chrome-sandbox or unprivileged user namespaces; only without both is it
@@ -258,15 +301,16 @@ if ! { [ -u "$INSTALL_DIR/chrome-sandbox" ] && [ "\$(stat -c %u "$INSTALL_DIR/ch
 fi
 exec "$INSTALL_DIR/adam" \$flag "\$@"
 EOF
+fi
 chmod +x "$BIN_DIR/adam"
 
 # ── desktop entry + icon ──────────────────────────────────────────────────────
 mkdir -p "$DESKTOP_DIR" "$ICON_DIR"
 
 # Resolve the best app icon: bundled icon.png > tray-icon.png fallback
-APP_ICON="$INSTALL_DIR/resources/icon.png"
+APP_ICON="$RES/icon.png"
 if [ ! -f "$APP_ICON" ]; then
-    APP_ICON="$INSTALL_DIR/resources/tray-icon.png"
+    APP_ICON="$RES/tray-icon.png"
 fi
 
 # Copy to hicolor theme dir (for DEs that resolve icon names)
@@ -285,7 +329,7 @@ Exec="$BIN_DIR/adam" %u
 Icon=$APP_ICON
 Type=Application
 Categories=AudioVideo;Music;Network;
-StartupWMClass=Adam
+StartupWMClass=adam-native
 MimeType=x-scheme-handler/adam;x-scheme-handler/music;x-scheme-handler/musics;x-scheme-handler/itms;x-scheme-handler/itmss;x-scheme-handler/itunes;x-scheme-handler/itals;x-scheme-handler/italss;x-scheme-handler/itvls;x-scheme-handler/itvlss;x-scheme-handler/itsradio;x-scheme-handler/itunesradio;x-scheme-handler/daap;x-scheme-handler/itpc;x-scheme-handler/ame;
 Keywords=music;apple;streaming;
 EOF
@@ -298,7 +342,7 @@ xdg-mime default adam.desktop x-scheme-handler/adam 2>/dev/null || true
 # downloaded here from pinned sources and checked against SHA-256 sums
 # (resources/fairplay-libs.lock). They live per user, so a system-wide install
 # leaves them to each user's first launch, which fetches them automatically.
-FETCH="$INSTALL_DIR/resources/fetch-fairplay-libs.sh"
+FETCH="$RES/fetch-fairplay-libs.sh"
 if [ "$LOSSLESS" = "1" ] && [ "$SYSTEM" != "1" ] && [ -f "$FETCH" ]; then
     echo "Downloading Apple's FairPlay libraries for lossless playback (~65 MB)..."
     if sh "$FETCH"; then
