@@ -552,7 +552,7 @@
 551|Hãy đăng xuất xong trước, rồi đăng nhập lại.
 552|Đăng nhập trên web
 553|Đã đăng nhập trên web. Bài hát phát ở định dạng AAC
-554|Cần Chrome, Chromium hoặc Edge. Không có trong bản Flatpak
+554|Cần Chrome, Chromium hoặc Edge
 555|Đang chờ bạn đăng nhập trên trang của Apple…
 556|Đăng nhập trên trang của Apple trong trình duyệt. Bài hát phát ở định dạng AAC
 557|Mở trình duyệt

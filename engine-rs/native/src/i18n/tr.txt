@@ -552,7 +552,7 @@
 551|Önce oturumu kapatmayı bitirin, sonra yeniden oturum açın.
 552|Web oturumu açma
 553|Web’de oturum açıldı. Şarkılar AAC olarak çalınır
-554|Chrome, Chromium veya Edge gerekir. Flatpak’te kullanılamaz
+554|Chrome, Chromium veya Edge gerekir
 555|Apple sayfasında oturum açmanız bekleniyor…
 556|Tarayıcınızda Apple’ın sayfasından oturum açın. Şarkılar AAC olarak çalınır
 557|Tarayıcıyı aç

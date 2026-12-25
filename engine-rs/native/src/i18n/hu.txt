@@ -552,7 +552,7 @@
 551|Előbb fejezze be a kijelentkezést, majd jelentkezzen be újra.
 552|Webes bejelentkezés
 553|Bejelentkezve a weben. A dalok AAC formátumban szólnak
-554|Chrome, Chromium vagy Edge szükséges. A Flatpakban nem érhető el
+554|Chrome, Chromium vagy Edge szükséges
 555|Várakozás a bejelentkezésre az Apple oldalán…
 556|Jelentkezz be az Apple oldalán a böngésződben. A dalok AAC formátumban szólnak
 557|Böngésző megnyitása

@@ -552,7 +552,7 @@ Sign-in is paused for {} more minutes to protect your Apple Account from being l
 Finish signing out first, then sign in again.
 Web sign-in
 Signed in on the web. Songs play in AAC
-Needs Chrome, Chromium or Edge. Not available in the Flatpak
+Needs Chrome, Chromium or Edge
 Waiting for you to sign in on Apple’s page…
 Sign in on Apple’s own page in your browser. Songs play in AAC
 Open browser
