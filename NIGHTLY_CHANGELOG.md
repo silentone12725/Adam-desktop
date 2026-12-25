@@ -138,7 +138,6 @@ The engine is the part that talks to Apple's media servers, unlocks the streams,
 
 ### Known limits and what has not been verified
 
-- Lossless playback with the rebuilt Linux libhybris has been confirmed by playing a song.
 - Checked: the `.run` install over a stand-in Electron install on a bare Ubuntu 22.04 (settings migrated, app starts and draws, Apple's libraries are downloaded); the AppImage's files on bare Ubuntu 22.04 and Fedora 43; the Windows installer over a stand-in Electron install in a virtual machine (an earlier build of this version).
 - Not install-tested: the Flatpak and the MSIX.
 - Signing in, playback and video have not been tested from any of the packages.
