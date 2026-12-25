@@ -32,7 +32,7 @@ function bars(title,rows){if(!rows?.length)return'';const max=Math.max(...rows.m
  return `<div class="panel"><h3>${esc(title)}</h3>${rows.map(r=>`<div class="row"><span title="${esc(r.k)}">${esc(r.k??'(not reported)')}</span><em>${r.n}</em><i style="width:${r.n/max*100}%"></i></div>`).join('')}</div>`}
 function view(){const s=stats;if(!s)return;let h='';
  if(tab===0){h+=`<div class="cards">${[['Devices today',s.devices.d1],['Devices 7 days',s.devices.d7],['Devices 30 days',s.devices.d30],['Users 30 days',s.users.d30],['New today',s.limits?.newDevicesToday]].map(([a,b])=>`<div class="card"><b>${b??'-'}</b><span>${a}</span></div>`).join('')}</div><div class="grid">`+
-  [['OS','byOs'],['App version','byVersion'],['Engine','byEngine'],['RAM (GB)','byRam'],['Download speed (Mbps)','byNetwork'],['GPU vendor','byGpu'],['Consent level','byLevel']].map(([t,k])=>bars(t,s[k])).join('')+
+  [['App','byClient'],['OS','byOs'],['App version','byVersion'],['Engine','byEngine'],['RAM (GB)','byRam'],['Download speed (Mbps)','byNetwork'],['GPU vendor','byGpu'],['Consent level','byLevel']].map(([t,k])=>bars(t,s[k])).join('')+
   bars('New devices per day',(s.newDevicesByDay||[]).map(r=>({k:r.day,n:r.n})))+bars('Last seen per day',(s.lastSeenByDay||[]).map(r=>({k:r.day,n:r.n})))+'</div>'}
  if(tab===1)h+=`<div class="grid" style="grid-template-columns:1fr">${bars('Linux stack: distro | desktop | window manager | display server | GPU | blur path (30 days)',s.byLinuxStack)}</div><div class="grid" style="margin-top:16px">`+
   [['Distribution','byDistro'],['Desktop environment','byDesktop'],['Window manager','byWm'],['Display server','bySession']].map(([t,k])=>bars(t,s[k])).join('')+'</div>';

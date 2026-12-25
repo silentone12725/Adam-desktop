@@ -213,6 +213,8 @@ fn cover_play(item: &Item, cx: &mut Context<App>) -> gpui::Stateful<Div> {
         .group_hover("cover", |s| s.visible())
         .hover(|s| s.bg(rgba(0x28282880)))
         .cursor_pointer()
+        // The press too: a card that saw it opens on the next click anywhere.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |app, _, _, cx| {
             cx.stop_propagation();
             app.play_item(&it, cx);

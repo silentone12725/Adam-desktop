@@ -8,7 +8,7 @@ const HEX64 = /^[0-9a-f]{64}$/;
 // Mirrors the client's allowlist (electron/telemetry.mjs): a key the client never sends is dropped, so a forged
 // request cannot store arbitrary fields.
 const FIELDS = {
-  app: ['version', 'channel', 'installKind'],
+  app: ['version', 'channel', 'installKind', 'client'],
   os: ['platform', 'release', 'arch', 'distro', 'desktop', 'sessionType', 'wm'],
   cpu: ['model', 'cores'],
   memory: ['ramGB'],
@@ -22,7 +22,7 @@ const FIELDS = {
 };
 // 'minimal' is 'standard' without anything about the person: no user id, no connection speed, no language, no install type.
 const MINIMAL_DROPPED_SECTIONS = ['network', 'locale'];
-const MINIMAL_APP_KEYS = ['version', 'channel'];
+const MINIMAL_APP_KEYS = ['version', 'channel', 'client'];
 const LEVELS = ['standard', 'minimal'];
 const POW_TTL = 600;        // seconds a challenge stays valid
 const POW_FUTURE = 60;      // clock skew tolerated for a challenge stamped in the future
@@ -33,6 +33,7 @@ const DEFAULT_MAX_NEW_DEVICES = 10000; // free D1 allows 100k rows written a day
 const BUCKETS = { ramGB: ['4', '8', '16', '32', '64', '64+'], downMbps: ['<5', '5-25', '25-100', '100-500', '500+'] };
 const ENUMS = {
   channel: ['nightly', 'release', 'dev', 'unknown'],
+  client: ['native', 'electron'],
   platform: ['linux', 'win32', 'darwin'],
   sessionType: ['x11', 'wayland', 'tty', 'windows', 'unspecified'],
   mode: ['lossless', 'aac', 'unavailable'],
@@ -295,6 +296,8 @@ async function handle(request, env) {
       const by = async (path) =>
         (await env.DB.prepare(`SELECT json_extract(payload, ?1) AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?2 GROUP BY k ORDER BY n DESC LIMIT 25`)
           .bind(path, now - 30 * 86400).all()).results;
+      // The native app names itself. The Electron app never did, but it alone reports an Electron version.
+      const byClient = (await env.DB.prepare("SELECT COALESCE(json_extract(payload, '$.app.client'), CASE WHEN json_extract(payload, '$.runtime.electron') IS NOT NULL THEN 'electron' ELSE 'unknown' END) AS k, COUNT(*) AS n FROM devices WHERE last_seen >= ?1 GROUP BY k ORDER BY n DESC").bind(now - 30 * 86400).all()).results;
       const dayOf = (t) => new Date(t * 1000).toISOString().slice(0, 10);
       // Many devices with an identical configuration are normal (the same laptop model), but a sudden large group is
       // what inflation by a script looks like, so the biggest groups are shown (hashed; a short sample for context).
@@ -308,7 +311,7 @@ async function handle(request, env) {
       return json({
         devices: { d1: await active('devices', 1), d7: await active('devices', 7), d30: await active('devices', 30) },
         users: { d1: await active('users', 1), d7: await active('users', 7), d30: await active('users', 30) },
-        byOs: await by('$.os.platform'), byVersion: await by('$.app.version'), byEngine: await by('$.engine.mode'),
+        byClient, byOs: await by('$.os.platform'), byVersion: await by('$.app.version'), byEngine: await by('$.engine.mode'),
         byRam: await by('$.memory.ramGB'), byNetwork: await by('$.network.downMbps'), byGpu: await by('$.gpu.vendor'), byIgpu: await by('$.gpu.igpu'), byDgpu: await by('$.gpu.dgpu'),
         byDistro: await by('$.os.distro'), byDesktop: await by('$.os.desktop'), bySession: await by('$.os.sessionType'), byWm: await by('$.os.wm'),
         byLinuxStack: await combo(['$.os.distro', '$.os.desktop', '$.os.wm', '$.os.sessionType', '$.gpu.vendor', '$.config.blurPath']),

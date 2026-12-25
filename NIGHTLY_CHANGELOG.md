@@ -16,7 +16,7 @@ The four big changes:
 1. The engine was rewritten in Rust.
 2. There is a new audio player that can send lossless audio straight to your sound device.
 3. The whole interface was rebuilt. It is no longer Apple's web page with things added on top.
-4. The installers are new and take over from the Electron app, keeping your sign-in and most of your settings.
+4. The installers are new and migrate you from the Electron app, with your sign-in and most of your settings.
 
 It is a **pre-release**. The version number starts again at 0.1.0 because this is a different program, not the next step of 1.6.0.
 
@@ -33,21 +33,21 @@ It is a **pre-release**. The version number starts again at 0.1.0 because this i
 
 The Linux program needs glibc 2.35 or newer (Ubuntu 22.04, Fedora 36, Debian 12 and later). The `.run` and AppImage carry the other libraries they need, FFmpeg, curl, certificates and fallback fonts; graphics drivers come from your system. The `.run` needs `zstd` to unpack and tells you how to install it if it is missing.
 
-### Upgrading from the Electron app
+### Migrating from the Electron app
 
-Install 0.1.0 the same way you installed the old version, over the top of it. You do not have to uninstall anything or move files by hand.
+To migrate, install 0.1.0 the same way you installed the old version, over the top of it. You do not have to uninstall anything or move files by hand.
 
-- **Most of your settings come with you** on first start: appearance, reduced motion, hidden Radio, album art colouring (main window and mini player), sidebar opacity, the EQ button, song cache size and expiry, which link types open in Adam, changed keyboard shortcuts, history, resume, Sound Check (now called Loudness Normalisation), Discord Rich Presence, Last.fm and ListenBrainz connections, your usage statistics answer, and your Apple ID address (not the password).
-- The old settings files are only read, never changed. A choice you already made in the new app is never overwritten. If your desktop keyring is locked, Adam tries again at the next start.
-- **Your lossless sign-in comes with you**, because it lives in the same folder as before.
+- **Most of your settings are migrated** on first start: appearance, reduced motion, hidden Radio, album art colouring (main window and mini player), sidebar opacity, the EQ button, song cache size and expiry, which link types open in Adam, changed keyboard shortcuts, history, resume, Sound Check (now called Loudness Normalisation), Discord Rich Presence, Last.fm and ListenBrainz connections, your usage statistics answer, and your Apple ID address (not the password).
+- Migration only reads the old settings files and never changes them. It never overwrites a choice you already made in the new app. If your desktop keyring is locked, Adam tries again at the next start.
+- **Your lossless sign-in needs no migration**, because it stays in the same folder as before.
 - **If you only ever signed in to the web player** and never to lossless, you sign in once in the new app. Your library is on your Apple account, so it is not lost.
-- **Launch at login and `adam://` and Apple Music links** carry over. If you had "start in the tray" in your login entry, that is kept.
+- **Launch at login and `adam://` and Apple Music links** are migrated too. If you had "start in the tray" in your login entry, that is kept.
 - **The `.run` and Windows installers close the running copy and replace the old program files.** Your data is left alone. The Windows installer does not run the old uninstaller, because that could delete your settings.
 - **Apple's FairPlay libraries** (needed for lossless) cannot be shipped. If you used lossless before, you already have them. If not, Adam downloads them itself on first start (Linux and Windows) and checks each file against a pinned SHA-256 sum. No script to run. It uses `curl`. If the download fails, lossless stays off until the next start.
 - **FFmpeg is included.** You do not install it.
 - **The MSIX package is numbered 2.0.1.0** although the app is 0.1.0. Windows refuses to install a lower number over the 1.x packages.
 
-Not carried over: custom theme presets, your old custom CSS, the saved window size and position, download settings and queued downloads, the Atmos switch and audio output choices. Set these again in Settings. Custom CSS can be imported again, but only its colour variables work now (see the interface section).
+Not migrated: custom theme presets, your old custom CSS, the saved window size and position, download settings and queued downloads, the Atmos switch and audio output choices. Set these again in Settings. Custom CSS can be imported again, but only its colour variables work now (see the interface section).
 
 ### How it works
 
@@ -116,6 +116,7 @@ The engine is the part that talks to Apple's media servers, unlocks the streams,
 
 #### Privacy
 
+- The statistics now say whether they come from the native app or the Electron one.
 - **Usage statistics stay off until you answer** the question. You can choose Off, Basic or Standard at any time in Settings. If you already answered in the Electron app, that answer is kept.
 - As Apple's web player does, the app tells Apple which songs you play, so Home, Recently Played and recommendations keep working.
 
@@ -132,12 +133,13 @@ The engine is the part that talks to Apple's media servers, unlocks the streams,
 
 #### Quality
 
+- Fixed: after using a card's play button, your next click could also open that card's album.
 - A code audit fixed bugs and race conditions across the engines and the app. The app alone now has more than 400 tests.
 
 ### Known limits and what has not been verified
 
-- **Lossless playback with the rebuilt Linux libhybris has not been confirmed by playing a song.** Please report it if a lossless track stops or turns to noise, for example after about 30 seconds.
-- Checked: the `.run` install over a stand-in Electron install on a bare Ubuntu 22.04 (settings carried over, app starts and draws, Apple's libraries are downloaded); the AppImage's files on bare Ubuntu 22.04 and Fedora 43; the Windows installer over a stand-in Electron install in a virtual machine (an earlier build of this version).
+- Lossless playback with the rebuilt Linux libhybris has been confirmed by playing a song.
+- Checked: the `.run` install over a stand-in Electron install on a bare Ubuntu 22.04 (settings migrated, app starts and draws, Apple's libraries are downloaded); the AppImage's files on bare Ubuntu 22.04 and Fedora 43; the Windows installer over a stand-in Electron install in a virtual machine (an earlier build of this version).
 - Not install-tested: the Flatpak and the MSIX.
 - Signing in, playback and video have not been tested from any of the packages.
 - **Linux computers with no usable graphics card** (many virtual machines, for example) draw the window on the processor. If Mesa, the system's graphics library, is also older than version 25, Adam draws with OpenGL instead of Vulkan, because Vulkan showed only a black window in our test on Ubuntu 22.04. You do not need to change anything. Computers with a working graphics card are not affected.
