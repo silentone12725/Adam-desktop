@@ -364,7 +364,7 @@ impl App {
     /// What the rows that are not switches do.
     fn hint(&self, label: &str) -> &'static str {
         match label {
-            "Streaming" if !self.signed_in => "Sign in to stream in lossless. Until then, songs play in AAC",
+            "Streaming" if !self.signed_in || self.web_only => "Sign in to stream in lossless. Until then, songs play in AAC",
             "Animated covers" => "How many moving covers play at once. Fewer uses less processor",
             "Output device" => "Choose where your music plays",
             "Clear songs" => "Remove songs saved for quick replay",

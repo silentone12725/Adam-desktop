@@ -141,6 +141,8 @@ pub struct App {
     /// Where Back goes.
     trail: Vec<Source>,
     signed_in: bool,
+    /// Signed in through the Electron app's web token alone, so the Sign In button stays for lossless.
+    web_only: bool,
     playlists: Vec<(String, String)>,
     account: String,
     query: String,
@@ -505,6 +507,7 @@ impl App {
             state: State::Loading,
             trail: Vec::new(),
             signed_in,
+            web_only: false,
             playlists: Vec::new(),
             account,
             query: match &source {
@@ -632,6 +635,7 @@ impl App {
         crate::theme::set_css(&crate::prefs::get_str("custom_css").unwrap_or_default());
         let signed_in = load::signed_in();
         let mut app = App::bare(source.clone(), signed_in, load::account_name(), cx);
+        app.web_only = load::web_only();
         app.restore_resume(cx);
         app.consent = consent::Consent::needed();
         // The session is saved as the app closes, whatever way it closes.
@@ -2118,6 +2122,7 @@ impl App {
     /// The engine is signed in: pick up the session and reload what depends on it.
     fn finish_signin(&mut self, cx: &mut Context<Self>) {
         self.signed_in = load::signed_in();
+        self.web_only = load::web_only();
         self.account = load::account_name();
         self.refresh_account(cx);
         self.pages.clear();
@@ -2167,6 +2172,8 @@ impl App {
                 }
                 // Signing out takes the account off this computer, saved details included.
                 signin::forget_saved();
+                load::forget_web_session();
+                crate::prefs::set(crate::migrate::WEB_DONE, true.into());
                 if done.is_some_and(|(ok, _)| !ok) {
                     // The engine could not do it: as Electron does, a fresh one completes the recorded sign-out now.
                     app.show_toast(crate::i18n::tr("Couldn't sign out. Restarting Adam to finish…"), cx);
@@ -2193,6 +2200,7 @@ impl App {
                     app.show_toast(crate::i18n::tr(text), cx);
                 }
                 app.signed_in = load::signed_in();
+                app.web_only = load::web_only();
                 app.account = load::account_name();
                 app.playlists.clear();
                 app.now = None;
