@@ -140,7 +140,7 @@ The engine is the part that talks to Apple's media servers, unlocks the streams,
 - Checked: the `.run` install over a stand-in Electron install on a bare Ubuntu 22.04 (settings carried over, app starts and draws, Apple's libraries are downloaded); the AppImage's files on bare Ubuntu 22.04 and Fedora 43; the Windows installer over a stand-in Electron install in a virtual machine (an earlier build of this version).
 - Not install-tested: the Flatpak and the MSIX.
 - Signing in, playback and video have not been tested from any of the packages.
-- With software rendering and an old Mesa (before 25), Adam uses OpenGL, because Vulkan showed a black window there.
+- **Linux computers with no usable graphics card** (many virtual machines, for example) draw the window on the processor. If Mesa, the system's graphics library, is also older than version 25, Adam draws with OpenGL instead of Vulkan, because Vulkan showed only a black window in our test on Ubuntu 22.04. You do not need to change anything. Computers with a working graphics card are not affected.
 - On Windows, FairPlay starts and a lossless key is fetched, but **audible lossless output has not been confirmed on real hardware**.
 - Windows media keys have not been exercised.
 - The Windows installer only removes an Electron install that was made for the current user. An "all users" install has to be uninstalled by hand.
