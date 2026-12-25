@@ -655,6 +655,9 @@ impl WgpuContext {
                 wgpu::DeviceType::Cpu => 4,
             };
             let backend_priority: u8 = match info.backend {
+                // An old software Vulkan passes every test and then shows a black window,
+                // while the same Mesa's OpenGL draws.
+                wgpu::Backend::Vulkan if old_software_vulkan(&info) => 2,
                 wgpu::Backend::Vulkan | wgpu::Backend::Metal | wgpu::Backend::Dx12 => 0,
                 _ => 1,
             };
@@ -864,4 +867,18 @@ mod tests {
             parse_pci_id(&format!("{:#X}", 0x1234)).unwrap(),
         );
     }
+}
+
+/// Whether this is a software Vulkan from Mesa before 25, going by a driver string such as
+/// `Mesa 23.2.1-1ubuntu3 (LLVM 15.0.7)`. Mesa 23.2 is known to show a black window on X11.
+#[cfg(not(target_family = "wasm"))]
+fn old_software_vulkan(info: &wgpu::AdapterInfo) -> bool {
+    info.device_type == wgpu::DeviceType::Cpu
+        && info.backend == wgpu::Backend::Vulkan
+        && mesa_major(&info.driver_info).is_some_and(|major| major < 25)
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn mesa_major(driver_info: &str) -> Option<u32> {
+    driver_info.strip_prefix("Mesa ")?.split('.').next()?.parse().ok()
 }

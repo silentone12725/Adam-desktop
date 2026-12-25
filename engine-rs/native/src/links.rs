@@ -49,7 +49,7 @@ pub fn active() -> Vec<&'static str> {
                 std::process::Command::new("xdg-mime")
                     .args(["query", "default", &format!("x-scheme-handler/{s}")])
                     .output()
-                    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "adam-native.desktop")
+                    .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "adam.desktop")
             })
             .collect()
     }
@@ -308,18 +308,18 @@ fn applications_dir() -> Option<std::path::PathBuf> {
 /// the Apple schemes are given up again. Returns a line saying what was done.
 /// Hands `adam://` and the `claimed` schemes to this binary; a scheme not in the list is given up.
 pub fn register(claimed: &[&str]) -> Result<String, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = crate::bundled::launcher().ok_or("the program's own path is not known")?;
     #[cfg(unix)]
     {
         use std::process::Command;
         let dir = applications_dir().ok_or("no home folder")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("adam-native.desktop"), desktop_file(&exe, claimed)).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("adam.desktop"), desktop_file(&exe, claimed)).map_err(|e| e.to_string())?;
         let _ = Command::new("update-desktop-database").arg(&dir).status();
         let schemes = std::iter::once(OWN_SCHEME).chain(claimed.iter().copied());
         for s in schemes {
             let _ = Command::new("xdg-mime")
-                .args(["default", "adam-native.desktop", &format!("x-scheme-handler/{s}")])
+                .args(["default", "adam.desktop", &format!("x-scheme-handler/{s}")])
                 .status();
         }
         Ok(format!("registered adam:// and {} other link types", claimed.len()))
