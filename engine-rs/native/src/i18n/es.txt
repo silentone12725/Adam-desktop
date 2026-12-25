@@ -550,3 +550,10 @@
 549|Apple no aceptó el inicio de sesión. Comprueba tu contraseña y el código de verificación e inténtalo de nuevo.
 550|El inicio de sesión está en pausa {} minutos más para evitar que se bloquee tu cuenta de Apple. Restablece tu contraseña en iforgot.apple.com si no estás seguro de ella.
 551|Primero termina de cerrar sesión y después vuelve a iniciarla.
+552|Inicio de sesión web
+553|Sesión iniciada en la web. Las canciones suenan en AAC
+554|Requiere Chrome, Chromium o Edge. No disponible en el Flatpak
+555|Esperando a que inicies sesión en la página de Apple…
+556|Inicia sesión en la página de Apple en tu navegador. Las canciones suenan en AAC
+557|Abrir navegador
+558|No se pudo iniciar sesión en la web

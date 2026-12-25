@@ -550,3 +550,10 @@
 549|Apple không chấp nhận đăng nhập. Kiểm tra mật khẩu và mã xác minh rồi thử lại.
 550|Đăng nhập tạm dừng thêm {} phút để tài khoản Apple của bạn không bị khóa. Đặt lại mật khẩu tại iforgot.apple.com nếu bạn không chắc.
 551|Hãy đăng xuất xong trước, rồi đăng nhập lại.
+552|Đăng nhập trên web
+553|Đã đăng nhập trên web. Bài hát phát ở định dạng AAC
+554|Cần Chrome, Chromium hoặc Edge. Không có trong bản Flatpak
+555|Đang chờ bạn đăng nhập trên trang của Apple…
+556|Đăng nhập trên trang của Apple trong trình duyệt. Bài hát phát ở định dạng AAC
+557|Mở trình duyệt
+558|Không thể đăng nhập trên web

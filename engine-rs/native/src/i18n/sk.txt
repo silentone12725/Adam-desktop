@@ -550,3 +550,10 @@
 549|Apple prihlásenie neprijal. Skontrolujte heslo a overovací kód a skúste to znova.
 550|Prihlasovanie je pozastavené ešte na {} min, aby sa váš účet Apple nezablokoval. Ak si heslom nie ste istí, obnovte ho na iforgot.apple.com.
 551|Najprv dokončite odhlásenie a potom sa prihláste znova.
+552|Prihlásenie cez web
+553|Prihlásené cez web. Skladby sa prehrávajú v AAC
+554|Vyžaduje Chrome, Chromium alebo Edge. Vo Flatpaku nie je k dispozícii
+555|Čaká sa na prihlásenie na stránke Apple…
+556|Prihláste sa na stránke Apple v prehliadači. Skladby sa prehrávajú v AAC
+557|Otvoriť prehliadač
+558|Prihlásenie cez web sa nepodarilo
