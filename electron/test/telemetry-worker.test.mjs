@@ -34,6 +34,7 @@ function fakeEnv(vars = {}) {
         if (/FROM daily_counts WHERE day >=/.test(sql)) return { all: [...daily].filter(([day]) => day >= args[0]).map(([day, n]) => ({ day, n })).sort((a, b) => a.day.localeCompare(b.day)) };
         if (/date\(last_seen/.test(sql)) return { all: group(parsed().filter((d) => d.last_seen >= args[0]), (d) => new Date(d.last_seen * 1000).toISOString().slice(0, 10)).map((r) => ({ day: r.k, n: r.n })) };
         if (/GROUP BY payload/.test(sql)) return { all: group(parsed(), (d) => d.payload).slice(0, 5).map((r) => ({ payload: r.k, n: r.n })) };
+        if (/\$\.app\.client/.test(sql)) return { all: group(parsed(), (d) => d.p.app?.client ?? (d.p.runtime?.electron ? 'electron' : 'unknown')) };
         if (/COALESCE\(json_extract\(payload, '\$\.level'\)/.test(sql)) return { all: group(parsed(), (d) => d.p.level ?? 'standard') };
         if (/json_extract\(payload, \?1\)/.test(sql)) {
             const path = args[0].slice(2).split('.');
@@ -470,4 +471,17 @@ test('IPv6 addresses share one rate-limit key per /64', async () => {
     assert.equal(keys[0], keys[1]);
     assert.equal(keys[0], '2001:db8:1:2');
     assert.equal(keys[2], '203.0.113.9');
+});
+
+test('stats tell the native app from the Electron one', async () => {
+    const { env, devices } = fakeEnv();
+    const native = full({ deviceId: hex('c'), app: { version: '0.1.0', channel: 'nightly', client: 'native' }, runtime: undefined });
+    for (const body of [full(), native]) {
+        const { challenge, bits } = await (await get(env, '/v1/challenge')).json();
+        const counter = await solvePow(challenge, bits, body.deviceId);
+        assert.equal((await post(env, '/v1/ping', { ...body, pow: { challenge, counter } })).status, 200);
+    }
+    assert.equal(devices.size, 2);
+    const stats = await (await get(env, '/v1/stats', { authorization: 'Bearer key' })).json();
+    assert.deepEqual(stats.byClient.map((r) => r.k).sort(), ['electron', 'native']);
 });

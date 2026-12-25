@@ -377,6 +377,8 @@ pub fn build_ping(input: &Inputs, ids: &Ids, level: Level) -> Value {
     ping.insert("idSource".into(), json!(ids.id_source));
 
     let mut app = Map::new();
+    // Tells the collector's counts apart from the Electron app's.
+    put(&mut app, "client", Some("native".into()));
     put(&mut app, "version", ident(&input.version, 32));
     put(&mut app, "channel", ["nightly", "release", "dev", "unknown"].contains(&input.channel.as_str()).then(|| input.channel.clone()));
     if level == Level::Standard {
@@ -916,6 +918,7 @@ mod tests {
         let p = build_ping(&input, &ids, Level::Minimal);
         assert_eq!(p["schema"], 1);
         assert_eq!(p["level"], "minimal");
+        assert_eq!(p["app"]["client"], "native");
         assert_eq!(p["memory"]["ramGB"], "32");
         assert_eq!(p["config"]["discord"], "on");
         assert_eq!(p["config"]["hideRadio"], "off");
@@ -971,7 +974,7 @@ mod tests {
             ..Default::default()
         };
         let p = build_ping(&input, &ids, Level::Minimal);
-        assert_eq!(p["app"], json!({}));
+        assert_eq!(p["app"], json!({ "client": "native" }));
         assert_eq!(p["os"], json!({}));
         assert_eq!(p["cpu"], json!({}));
         assert_eq!(p["memory"], json!({}));
