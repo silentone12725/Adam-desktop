@@ -623,6 +623,52 @@ fn pausing_on_the_player_bar_does_not_open_what_is_under_it(cx: &mut TestAppCont
     }
 }
 
+/// A card's play button plays and nothing else: the card must not open on the next click, be it the pause button or
+/// another card.
+#[gpui::test]
+fn a_cards_play_button_does_not_leave_the_card_to_open_later(cx: &mut TestAppContext) {
+    let _l = crate::prefs::test_lock();
+    let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    let albums = [("transport-play", None), ("tile-0-0", Some("albums1")), ("tile-0-2", Some("albums2"))];
+    for (then, opens) in albums {
+        app.update_in(cx, |a, _, cx| {
+            a.trail.clear();
+            let mut song = item("songs", 0);
+            song.play = Some(Default::default());
+            let cards = vec![item("albums", 1), song, item("albums", 2)];
+            let mut page = page_of("Home", None);
+            page.sections = vec![section("s", SectionKind::Shelf, "Recently Played", cards)];
+            ready(a, Source::Home, page, cx);
+        });
+        cx.run_until_parked();
+        let card = cx.debug_bounds("tile-0-1").expect("the song's card");
+        // The play button sits 10 px in from the bottom left of the square cover.
+        let button = point(card.origin.x + px(25.), card.origin.y + card.size.width - px(25.));
+        cx.simulate_mouse_move(button, None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_click(button, Default::default());
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            assert_eq!(a.now.as_ref().map(|n| n.id.as_str()), Some("songs0"), "the button played the song");
+            assert_eq!(a.source, Source::Home, "and opened nothing");
+        });
+        let next = cx.debug_bounds(then).expect("what is clicked next").center();
+        cx.simulate_mouse_move(next, None, Default::default());
+        cx.run_until_parked();
+        cx.simulate_click(next, Default::default());
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| match opens {
+            None => assert_eq!(a.source, Source::Home, "{then}: a page opened"),
+            Some(id) => {
+                assert_eq!(a.source, Source::Album(id.into()), "{then}: the album clicked");
+                assert_eq!(a.trail, [Source::Home], "{then}: Back goes straight home");
+            }
+        });
+    }
+}
+
 #[gpui::test]
 fn a_swipe_moves_a_row_with_the_fingers_and_a_mostly_vertical_one_leaves_it(cx: &mut TestAppContext) {
     let (app, cx) = open(cx);
