@@ -552,7 +552,7 @@
 551|Najprije dovršite odjavu pa se prijavite ponovno.
 552|Web-prijava
 553|Prijavljeni ste putem weba. Pjesme se reproduciraju u AAC-u
-554|Potreban je Chrome, Chromium ili Edge. Nije dostupno u Flatpaku
+554|Potreban je Chrome, Chromium ili Edge
 555|Čeka se vaša prijava na Appleovoj stranici…
 556|Prijavite se na Appleovoj stranici u pregledniku. Pjesme se reproduciraju u AAC-u
 557|Otvori preglednik

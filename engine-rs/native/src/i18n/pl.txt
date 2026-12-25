@@ -552,7 +552,7 @@
 551|Najpierw dokończ wylogowanie, a potem zaloguj się ponownie.
 552|Logowanie przez stronę
 553|Zalogowano przez stronę. Utwory są odtwarzane w AAC
-554|Wymaga Chrome, Chromium lub Edge. Niedostępne we Flatpaku
+554|Wymaga Chrome, Chromium lub Edge
 555|Oczekiwanie na zalogowanie na stronie Apple…
 556|Zaloguj się na stronie Apple w przeglądarce. Utwory są odtwarzane w AAC
 557|Otwórz przeglądarkę

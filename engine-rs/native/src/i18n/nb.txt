@@ -552,7 +552,7 @@
 551|Fullfør utloggingen først, og logg deretter på igjen.
 552|Nettpålogging
 553|Logget på via nettet. Sanger spilles i AAC
-554|Krever Chrome, Chromium eller Edge. Ikke tilgjengelig i Flatpak
+554|Krever Chrome, Chromium eller Edge
 555|Venter på at du logger på Apples side…
 556|Logg på via Apples side i nettleseren. Sanger spilles i AAC
 557|Åpne nettleser

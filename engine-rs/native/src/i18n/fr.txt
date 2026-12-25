@@ -552,7 +552,7 @@
 551|Terminez d’abord la déconnexion, puis reconnectez-vous.
 552|Connexion web
 553|Connecté sur le web. Les morceaux sont lus en AAC
-554|Nécessite Chrome, Chromium ou Edge. Indisponible dans le Flatpak
+554|Nécessite Chrome, Chromium ou Edge
 555|En attente de votre connexion sur la page d’Apple…
 556|Connectez-vous sur la page d’Apple dans votre navigateur. Les morceaux sont lus en AAC
 557|Ouvrir le navigateur
