@@ -550,3 +550,10 @@
 549|Apple non ha accettato l’accesso. Controlla password e codice di verifica, poi riprova.
 550|L’accesso è sospeso per altri {} minuti per evitare il blocco del tuo account Apple. Reimposta la password su iforgot.apple.com se non ne sei sicuro.
 551|Completa prima l’uscita, poi accedi di nuovo.
+552|Accesso web
+553|Accesso eseguito sul web. I brani vengono riprodotti in AAC
+554|Richiede Chrome, Chromium o Edge. Non disponibile nel Flatpak
+555|In attesa dell’accesso sulla pagina di Apple…
+556|Accedi dalla pagina di Apple nel tuo browser. I brani vengono riprodotti in AAC
+557|Apri il browser
+558|Impossibile accedere dal web

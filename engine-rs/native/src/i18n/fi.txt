@@ -550,3 +550,10 @@
 549|Apple ei hyväksynyt kirjautumista. Tarkista salasana ja vahvistuskoodi ja yritä uudelleen.
 550|Kirjautuminen on keskeytetty vielä {} minuutiksi, jotta Apple-tiliäsi ei lukita. Vaihda salasana osoitteessa iforgot.apple.com, jos et ole siitä varma.
 551|Viimeistele ensin uloskirjautuminen ja kirjaudu sitten uudelleen.
+552|Verkkokirjautuminen
+553|Kirjautunut verkossa. Kappaleet toistetaan AAC-muodossa
+554|Vaatii Chromen, Chromiumin tai Edgen. Ei käytettävissä Flatpakissa
+555|Odotetaan kirjautumistasi Applen sivulla…
+556|Kirjaudu Applen sivulla selaimessasi. Kappaleet toistetaan AAC-muodossa
+557|Avaa selain
+558|Kirjautuminen verkossa epäonnistui

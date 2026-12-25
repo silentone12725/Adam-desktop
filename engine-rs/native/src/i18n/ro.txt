@@ -550,3 +550,10 @@
 549|Apple nu a acceptat autentificarea. Verifică parola și codul de verificare, apoi încearcă din nou.
 550|Autentificarea este suspendată încă {} minute ca să nu ți se blocheze contul Apple. Resetează parola pe iforgot.apple.com dacă nu ești sigur de ea.
 551|Finalizează mai întâi deconectarea, apoi autentifică-te din nou.
+552|Autentificare web
+553|Autentificat pe web. Melodiile sunt redate în AAC
+554|Necesită Chrome, Chromium sau Edge. Indisponibil în Flatpak
+555|Se așteaptă autentificarea pe pagina Apple…
+556|Autentificați-vă pe pagina Apple din browser. Melodiile sunt redate în AAC
+557|Deschide browserul
+558|Autentificarea web a eșuat

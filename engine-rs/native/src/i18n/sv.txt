@@ -550,3 +550,10 @@
 549|Apple godtog inte inloggningen. Kontrollera lösenordet och verifieringskoden och försök igen.
 550|Inloggningen är pausad i {} minuter till så att ditt Apple-konto inte spärras. Återställ lösenordet på iforgot.apple.com om du är osäker på det.
 551|Slutför utloggningen först och logga sedan in igen.
+552|Webbinloggning
+553|Inloggad på webben. Låtar spelas i AAC
+554|Kräver Chrome, Chromium eller Edge. Inte tillgängligt i Flatpak
+555|Väntar på att du loggar in på Apples sida…
+556|Logga in på Apples sida i din webbläsare. Låtar spelas i AAC
+557|Öppna webbläsaren
+558|Det gick inte att logga in på webben

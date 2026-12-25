@@ -550,3 +550,10 @@ Apple did not answer in time. Check your connection and try again.
 Apple did not accept the sign-in. Check your password and verification code, then try again.
 Sign-in is paused for {} more minutes to protect your Apple Account from being locked. Reset your password at iforgot.apple.com if you are unsure of it.
 Finish signing out first, then sign in again.
+Web sign-in
+Signed in on the web. Songs play in AAC
+Needs Chrome, Chromium or Edge. Not available in the Flatpak
+Waiting for you to sign in on Apple’s page…
+Sign in on Apple’s own page in your browser. Songs play in AAC
+Open browser
+Couldn’t sign in on the web

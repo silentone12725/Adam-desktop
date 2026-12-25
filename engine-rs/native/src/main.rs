@@ -30,6 +30,7 @@ mod theme;
 mod tray;
 mod view;
 mod wallpaper;
+mod web_signin;
 mod win_blur;
 
 use gpui::App;
@@ -68,6 +69,7 @@ fn main() {
     }
     // Coming from the Electron app: its saved choices, and its way of starting at login, are taken over.
     migrate::run();
+    web_signin::clean_up();
     autostart::take_over();
     // Apple's libraries are fetched as the app opens, not when lossless is first asked for.
     if std::env::var("ADAM_NATIVE_NO_DRM").as_deref() != Ok("1") {

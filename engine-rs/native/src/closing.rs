@@ -34,6 +34,7 @@ pub(crate) fn watch_signals() {
             std::thread::sleep(Duration::from_secs(8));
             end_after(Duration::from_secs(10), false);
             crate::engine::shutdown();
+            crate::web_signin::clean_up();
             std::process::exit(1);
         });
     }
@@ -60,6 +61,7 @@ impl Drop for Closing {
         crate::instance::cleanup();
         end_after(Duration::from_secs(10), restart);
         crate::engine::shutdown();
+        crate::web_signin::clean_up();
         if restart {
             crate::relaunch();
         }

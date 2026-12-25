@@ -550,3 +550,10 @@
 549|Apple n’a pas accepté la connexion. Vérifiez votre mot de passe et le code de vérification, puis réessayez.
 550|La connexion est suspendue pendant encore {} minutes pour éviter le blocage de votre compte Apple. Réinitialisez votre mot de passe sur iforgot.apple.com si vous n’en êtes pas sûr.
 551|Terminez d’abord la déconnexion, puis reconnectez-vous.
+552|Connexion web
+553|Connecté sur le web. Les morceaux sont lus en AAC
+554|Nécessite Chrome, Chromium ou Edge. Indisponible dans le Flatpak
+555|En attente de votre connexion sur la page d’Apple…
+556|Connectez-vous sur la page d’Apple dans votre navigateur. Les morceaux sont lus en AAC
+557|Ouvrir le navigateur
+558|Impossible de se connecter sur le web

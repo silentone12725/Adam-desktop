@@ -550,3 +550,10 @@
 549|Apple tidak menerima upaya masuk. Periksa kata sandi dan kode verifikasi Anda, lalu coba lagi.
 550|Masuk dijeda {} menit lagi agar akun Apple Anda tidak terkunci. Atur ulang kata sandi di iforgot.apple.com jika Anda tidak yakin.
 551|Selesaikan dulu proses keluar, lalu masuk lagi.
+552|Masuk lewat web
+553|Sudah masuk lewat web. Lagu diputar dalam AAC
+554|Memerlukan Chrome, Chromium, atau Edge. Tidak tersedia di Flatpak
+555|Menunggu Anda masuk di halaman Apple…
+556|Masuk di halaman Apple pada peramban Anda. Lagu diputar dalam AAC
+557|Buka peramban
+558|Tidak dapat masuk lewat web

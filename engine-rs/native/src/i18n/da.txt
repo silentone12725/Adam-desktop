@@ -550,3 +550,10 @@
 549|Apple accepterede ikke login. Kontroller adgangskoden og bekræftelseskoden, og prøv igen.
 550|Login er sat på pause i {} minutter endnu, så din Apple-konto ikke bliver spærret. Nulstil adgangskoden på iforgot.apple.com, hvis du er i tvivl om den.
 551|Gør først logout færdigt, og log derefter ind igen.
+552|Weblogin
+553|Logget ind på nettet. Sange afspilles i AAC
+554|Kræver Chrome, Chromium eller Edge. Ikke tilgængelig i Flatpak
+555|Venter på, at du logger ind på Apples side…
+556|Log ind på Apples side i din browser. Sange afspilles i AAC
+557|Åbn browser
+558|Kunne ikke logge ind på nettet
