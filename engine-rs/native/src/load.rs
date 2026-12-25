@@ -236,7 +236,7 @@ fn web_session_file() -> Option<PathBuf> {
     #[cfg(test)]
     return std::env::var_os("ADAM_WEB_SESSION").map(PathBuf::from);
     #[cfg(not(test))]
-    Some(crate::prefs::dir().join("web-session"))
+    Some(crate::prefs::config_dir().join("web-session"))
 }
 
 fn web_session() -> Option<Session> {
