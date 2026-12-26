@@ -244,11 +244,13 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 }
             }
             Act::Item(Item::End { epoch }) => {
-                if sh.lock().epoch != epoch {
-                    continue;
-                }
                 {
+                    // One lock for both: a seek in between must not have its `Opening` overwritten.
                     let mut g = sh.lock();
+                    if g.epoch != epoch {
+                        continue;
+                    }
+                    g.finished = open.as_ref().map(|o| o.fmt);
                     g.set_state(PlayerState::Draining);
                 }
                 sink.drain();

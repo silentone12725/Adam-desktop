@@ -129,6 +129,7 @@ impl Player {
         let epoch = g.bump();
         g.fallback_reason = None;
         g.want_paused = false;
+        g.finished = None;
         let (slot, _) = Self::slot(&mut g, track);
         let fmt = slot.fmt;
         g.base_hint = (slot.ordinal, 0);
@@ -269,16 +270,30 @@ impl Player {
 
     /// Seeks in the track being heard to `frame`: stale audio is dropped, the device flushed, and playback continues (or
     /// stays paused) from exactly that frame.
+    ///
+    /// A seek while the last track drains, or after it has ended, starts that track again from `frame`: its source is
+    /// still held, so the device is reopened and playback resumes there.
     pub fn seek(&self, frame: u64) -> Result<(), PlayerError> {
         let mut g = self.sh.lock();
-        if !matches!(g.state, PlayerState::Playing | PlayerState::Paused) {
-            return Err(PlayerError::NotPlaying);
-        }
+        let restart = match g.state {
+            PlayerState::Playing | PlayerState::Paused => None,
+            PlayerState::Draining | PlayerState::Stopped => Some(g.finished.ok_or(PlayerError::NotPlaying)?),
+            _ => return Err(PlayerError::NotPlaying),
+        };
         let (ordinal, _) = g.position();
-        g.bump();
+        let epoch = g.bump();
         g.base_hint = (ordinal, frame);
         g.dec_cmds.push_back(DecCmd::Seek { ordinal, frame });
-        g.sink_cmds.push_back(SinkCmd::Flush);
+        match restart {
+            None => g.sink_cmds.push_back(SinkCmd::Flush),
+            Some(fmt) => {
+                g.finished = None;
+                g.want_paused = false;
+                g.open_result = None;
+                g.set_state(PlayerState::Opening);
+                g.sink_cmds.push_back(SinkCmd::Open { epoch, fmt });
+            }
+        }
         self.sh.cv.notify_all();
         Ok(())
     }
@@ -290,6 +305,7 @@ impl Player {
         let mut g = self.sh.lock();
         g.bump();
         g.want_paused = false;
+        g.finished = None;
         g.dec_cmds.push_back(DecCmd::Stop);
         g.td_req += 1;
         let want = g.td_req;

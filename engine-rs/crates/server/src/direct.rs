@@ -303,6 +303,12 @@ pub struct Direct {
     inner: Arc<Mutex<Inner>>,
 }
 
+/// The frame a position in milliseconds is at, for a given rate. The position comes from the request, so a huge one
+/// saturates (the source clamps it to the track) instead of overflowing.
+fn frames_at(pos_ms: i64, rate: u32) -> u64 {
+    (pos_ms.max(0) as u64).saturating_mul(u64::from(rate)) / 1000
+}
+
 /// A readable, seekable source with a name the player threads can own.
 pub trait ReadSeek: Read + Seek + Send {}
 impl<T: Read + Seek + Send> ReadSeek for T {}
@@ -661,7 +667,7 @@ impl Direct {
             g.dsp_bypassed = false;
         }
         if start_ms > 0 && rate > 0 {
-            let _ = player.seek((start_ms as u64) * u64::from(rate) / 1000);
+            let _ = player.seek(frames_at(start_ms, rate));
         }
         Ok(())
     }
@@ -753,8 +759,10 @@ impl Direct {
             let g = self.lock();
             (g.player.clone().ok_or("no player")?, g.rate)
         };
-        let frame = (pos_ms.max(0) as u64) * u64::from(rate) / 1000;
-        p.seek(frame).map_err(|e| e.to_string())
+        p.seek(frames_at(pos_ms, rate)).map_err(|e| e.to_string())?;
+        // A seek after the end starts the track again: it has not ended any more.
+        self.lock().ended = false;
+        Ok(())
     }
 
     pub fn set_volume(&self, percent: i32) {
@@ -1103,6 +1111,13 @@ fn try_load_spatial(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_huge_position_saturates_instead_of_overflowing() {
+        assert_eq!(super::frames_at(-5, 48_000), 0);
+        assert_eq!(super::frames_at(1000, 44_100), 44_100);
+        assert_eq!(super::frames_at(i64::MAX, 192_000), u64::MAX / 1000);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn the_mixers_outputs_are_listed_with_their_names() {
@@ -1896,17 +1911,14 @@ mod tests {
         assert_eq!(code, 200);
         gate.store(true, std::sync::atomic::Ordering::SeqCst);
         wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
-        // once the track has ended nothing is playing, like for any other track: the seek is refused, not hung
+        // once the track has ended a seek starts it again from there, like for any other track
         let (code, body) = json_of(rig.call(
             "POST",
             "/api/v1/vlc/seek",
-            &format!(r#"{{"sessionId":"{id}","posMs":60000}}"#),
+            &format!(r#"{{"sessionId":"{id}","posMs":200}}"#),
         ));
-        assert_eq!(
-            (code, body.to_string().contains("nothing is playing")),
-            (500, true),
-            "{body}"
-        );
+        assert_eq!(code, 200, "{body}");
+        wait_until("the end again", || d.time().is_some_and(|t| t["eof"] == json!(true)));
         let (code, _) = json_of(rig.call("POST", "/api/v1/vlc/stop", ""));
         assert_eq!(code, 200);
     }

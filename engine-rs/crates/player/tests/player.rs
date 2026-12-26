@@ -726,3 +726,25 @@ fn a_queued_track_taken_back_is_never_heard() {
         assert_eq!(sink.heard(), expect(2, 0, first), "only the first is heard");
     }
 }
+
+/// A seek after the track has played to its end starts it again from there: the device is reopened and the audio heard is
+/// the requested frames. (It used to answer `NotPlaying`, which the server turned into a 500.)
+#[test]
+fn a_seek_after_the_track_ended_restarts_it_from_there() {
+    let sink = FakeSink::new();
+    let (p, rx) = player(&sink);
+    assert!(matches!(p.seek(0), Err(PlayerError::NotPlaying)), "nothing was ever played");
+    p.play(Marker::new(48000, 2, 24, 5000).track()).unwrap();
+    wait_state(&p, PlayerState::Stopped);
+    let before = sink.heard().len();
+    let _ = states(&rx);
+
+    p.seek(1000).unwrap();
+    wait_state(&p, PlayerState::Stopped);
+    assert_eq!(&sink.heard()[before..], &expect(2, 1000, 5000)[..]);
+    let finished = states(&rx).iter().filter(|e| **e == PlayerEvent::Finished).count();
+    assert_eq!(finished, 1, "it finishes again, once");
+
+    p.stop();
+    assert!(matches!(p.seek(10), Err(PlayerError::NotPlaying)), "a stop leaves nothing to restart");
+}

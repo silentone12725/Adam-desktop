@@ -16,8 +16,6 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 /// Go's `MaxHeaderBytes` (64 KiB) plus the 4096 bytes of read-ahead it allows.
 pub const MAX_HEAD: usize = (64 << 10) + 4096;
-/// The most header lines Go reads before it refuses a head (measured against the Go engine: 500 pass, 501 do not).
-pub const MAX_HEADER_LINES: usize = 500;
 /// `ReadHeaderTimeout`.
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -228,9 +226,6 @@ impl HeadParse {
         let value = trim(&raw[colon + 1..]);
         if !value.iter().all(|b| valid_value_byte(*b) || *b >= 0x80) {
             self.bad_value = true;
-        }
-        if self.headers.len() >= MAX_HEADER_LINES {
-            return Err(status_reply(431, "Request Header Fields Too Large", None));
         }
         self.headers.push((key.to_vec(), value.to_vec()));
         Ok(())
@@ -841,8 +836,10 @@ mod tests {
         }
     }
 
+    /// Go's limit on the header block is bytes (`MaxHeaderBytes`), not lines: the Go the engine is built with
+    /// (`engine/go.mod`) answers 200 to 3,000 small header lines. A line cap measured on a newer Go made this 431.
     #[test]
-    fn more_than_500_header_lines_is_431() {
+    fn many_small_header_lines_pass_and_only_the_byte_limit_refuses() {
         let lines = |n: usize| {
             let mut h = b"GET /x HTTP/1.1\r\nHost: a\r\n".to_vec();
             for i in 0..n {
@@ -851,8 +848,12 @@ mod tests {
             h.extend_from_slice(b"\r\n");
             h
         };
-        assert!(run(&lines(499)).1.is_none());
-        rejects(&lines(500), "431 Request Header Fields Too Large");
+        assert!(run(&lines(500)).1.is_none());
+        assert!(
+            run(&lines(3000)).1.is_none(),
+            "3,000 header lines is about 27 KB, under the byte limit"
+        );
+        rejects(&lines(10_000), "431 Request Header Fields Too Large"); // about 108 KB
     }
 
     #[test]
