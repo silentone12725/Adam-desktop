@@ -150,18 +150,14 @@ pub fn open_main(app: &Entity<App>, cx: &mut GpuiApp) {
 
 /// The whole app, started: the view, the tray, the listener for other launches, and the first window (unless the user asked
 /// to start minimised and there is a tray to bring it from).
-pub fn launch(start: Source, cx: &mut GpuiApp, links: Vec<String>) {
+pub fn launch(start: Source, cx: &mut GpuiApp, asked_for: Vec<Msg>) {
     let app = cx.new(|cx| App::new(start, cx));
     cx.set_global(Keep(app.clone()));
     app.update(cx, |a, cx| a.start_desk(cx));
     // `--hidden` is how a login entry asks for a start in the tray (the Electron app's entries use it too).
     let asked = crate::prefs::get_bool("minimised", false) || std::env::args().any(|a| a == "--hidden");
-    let hidden = links.is_empty() && asked && app.read(cx).desk.tray.is_some();
-    app.update(cx, |a, cx| {
-        for l in &links {
-            a.open_link(l, cx);
-        }
-    });
+    let hidden = asked_for.is_empty() && asked && app.read(cx).desk.tray.is_some();
+    app.update(cx, |a, cx| a.take_requests(asked_for, cx));
     if hidden {
         // Hidden from the start: the tray, or a second launch, shows it.
         return;
@@ -241,14 +237,9 @@ impl App {
                 msgs.push(m);
             }
         }
-        for m in msgs {
-            match m {
-                Msg::Show => self.show_main(cx),
-                Msg::Link(url) => {
-                    self.show_main(cx);
-                    self.open_link(&url, cx);
-                }
-            }
+        if !msgs.is_empty() {
+            self.show_main(cx);
+            self.take_requests(msgs, cx);
         }
         self.sync_tray();
         // A video that starts while the mini player is up takes its place.
@@ -523,6 +514,21 @@ impl App {
             if std::mem::take(&mut self.desk.hid_for_mini) {
                 self.show_main(cx);
             }
+        }
+    }
+
+    /// Does what a command line or a second launch asked. Files asked for together are one queue.
+    fn take_requests(&mut self, msgs: Vec<Msg>, cx: &mut Context<Self>) {
+        let mut files = Vec::new();
+        for m in msgs {
+            match m {
+                Msg::Show => {}
+                Msg::Link(url) => self.open_link(&url, cx),
+                Msg::Open(path) => files.push(std::path::PathBuf::from(path)),
+            }
+        }
+        if !files.is_empty() {
+            self.open_files(files, cx);
         }
     }
 

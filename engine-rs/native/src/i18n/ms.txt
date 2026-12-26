@@ -557,3 +557,7 @@
 556|Daftar masuk di halaman Apple dalam pelayar anda. Lagu dimainkan dalam AAC
 557|Buka pelayar
 558|Tidak dapat daftar masuk di web
+559|Buka Fail
+560|Buat masa ini hanya fail bunyi boleh dimainkan daripada cakera
+561|Fail Setempat
+562|Tambah Folder

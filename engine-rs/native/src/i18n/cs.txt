@@ -557,3 +557,7 @@
 556|Přihlaste se na stránce Applu v prohlížeči. Skladby se přehrávají v AAC
 557|Otevřít prohlížeč
 558|Přihlášení přes web se nezdařilo
+559|Otevřít soubory
+560|Z disku lze zatím přehrávat jen zvukové soubory
+561|Místní soubory
+562|Přidat složku

@@ -20,7 +20,7 @@ use crate::load;
 pub(super) struct NowPlaying {
     pub open: bool,
     /// The song whose pictures are loaded (or loading).
-    of: String,
+    pub(super) of: String,
     cover: Option<PathBuf>,
     /// The average colour of the cover, darkened; the cover as the background draws it, and the picture it last drew.
     base: Option<Rgba>,
@@ -65,6 +65,9 @@ impl App {
     /// The "..." menu of the song playing.
     pub(super) fn open_playing_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(n) = self.now.clone() else { return };
+        if crate::local::path_of(&n.id).is_some() {
+            return;
+        }
         let item = match self.queue.get(self.queue_pos) {
             Some(q) if q.id == n.id => q.clone(),
             _ => Item {

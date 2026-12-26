@@ -121,6 +121,9 @@ pub(crate) struct Core {
     pub aborts: Vec<(u64, AbortFn)>,
     /// `Item::End` is queued or consumed: the last track is on its way out.
     pub ending: bool,
+    /// The format of the last track once it is draining or has played to its end: its source is still held, so a seek
+    /// can reopen the device and start it again. Cleared by `play`, `stop` and the seek that restarts it.
+    pub finished: Option<StreamFormat>,
     pub volume: u8,
     pub negotiated: Option<Negotiated>,
     pub mono_duplicated: bool,
@@ -164,6 +167,7 @@ impl Shared {
                 unqueued: None,
                 aborts: Vec::new(),
                 ending: false,
+                finished: None,
                 volume: 100,
                 negotiated: None,
                 mono_duplicated: false,

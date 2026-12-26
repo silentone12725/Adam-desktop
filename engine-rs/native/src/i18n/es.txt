@@ -557,3 +557,7 @@
 556|Inicia sesión en la página de Apple en tu navegador. Las canciones suenan en AAC
 557|Abrir navegador
 558|No se pudo iniciar sesión en la web
+559|Abrir archivos
+560|De momento solo se pueden reproducir archivos de audio del disco
+561|Archivos locales
+562|Añadir carpeta

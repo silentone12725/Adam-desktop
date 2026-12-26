@@ -1,0 +1,6 @@
+# BtbN FFmpeg builds that passed scripts/check-ffmpeg.sh (2026-12-26). sha256  file
+source https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-25-12-42
+4f3e7596bb806bdaa54c342ced07aabd12960a33f64fd4a138cd009b36ebc641  ffmpeg-n9.1-60-g6e8d120833-linux64-lgpl-9.1.tar.xz
+6bb9376c0b257d9d3f92e9ad02e408da405c5bc00eade7fa51a37133040edb59  ffmpeg-n9.1-60-g6e8d120833-linux64-lgpl-shared-9.1.tar.xz
+d5e00fd4e4ff56d89d58b8b211c54a3dd675a8b1214c50efbdce97b55036610c  ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-9.1.zip
+3143029e8494062eca050446b27ad2d96830c6449fb54cc1fcf7b7691034260a  ffmpeg-n9.1-60-g6e8d120833-win64-lgpl-shared-9.1.zip

@@ -849,3 +849,106 @@ fn the_statistics_question_covers_the_window_until_answered(cx: &mut TestAppCont
     assert!(app.read_with(cx, |a, _| a.consent.is_none()));
     assert!(!crate::telemetry::enabled());
 }
+
+#[gpui::test]
+fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestAppContext) {
+    // Its own folders, so the real ones are never looked in.
+    let _prefs = crate::prefs::test_lock();
+    let dir = std::env::temp_dir().join(format!("adam-local-ui-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("one")).unwrap();
+    std::fs::create_dir_all(dir.join("two")).unwrap();
+    crate::prefs::set("local_folders", serde_json::json!([]));
+    // Added once however often it is chosen; what is not a folder is not added.
+    crate::local::add_folders(vec![dir.join("one"), dir.join("two"), dir.join("one"), dir.join("gone")]);
+    assert_eq!(crate::local::folders(), [dir.join("one"), dir.join("two")]);
+    let (app, cx) = open(cx);
+    let section = |id: &str, depth: &str, files: usize| Section {
+        id: id.into(),
+        kind: SectionKind::List,
+        title: Some(id.into()),
+        subtitle: Some(depth.into()),
+        display: None,
+        role: None,
+        items: (0..files).map(|n| item(crate::local::KIND, n)).collect(),
+        has_more: false,
+        next_offset: None,
+    };
+    app.update(cx, |app, cx| {
+        app.source = Source::Local;
+        app.state = State::Ready(std::sync::Arc::new(Loaded {
+            page: std::sync::Arc::new(Page {
+                kind: "local".into(),
+                title: "Local Files".into(),
+                sections: vec![
+                    section(dir.join("one").to_str().unwrap(), "0", 1),
+                    section(dir.join("one/a").to_str().unwrap(), "1", 2),
+                ],
+                next_offset: None,
+                total: None,
+            }),
+            art: Default::default(),
+            loved: Default::default(),
+        }));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let click = |cx: &mut VisualTestContext, id: &'static str| {
+        let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}")).center();
+        cx.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    };
+    // Tree and table: the chosen folder's one file, and the folder inside it listed.
+    assert!(cx.debug_bounds("local-add").is_some());
+    assert!(cx.debug_bounds("local-row-1").is_some());
+    assert!(cx.debug_bounds("local-file-0").is_some());
+    assert!(cx.debug_bounds("local-file-1").is_none());
+    click(cx, "local-row-1");
+    assert!(cx.debug_bounds("local-file-1").is_some());
+    // A heading sorts by its column; again turns it round.
+    click(cx, "local-sort-1");
+    assert_eq!(app.read_with(cx, |app, _| app.songs_sort), (1, true));
+    click(cx, "local-sort-1");
+    assert_eq!(app.read_with(cx, |app, _| app.songs_sort), (1, false));
+    click(cx, "local-fold-0");
+    assert!(cx.debug_bounds("local-row-1").is_none());
+    click(cx, "local-fold-0");
+
+    // The eye at the top blurs everything; the one on a folder, that folder.
+    click(cx, "local-blur-all");
+    assert!(crate::local::blur_all());
+    click(cx, "local-blur-all");
+    assert!(!crate::local::blur_all());
+    let row = cx.debug_bounds("local-row-0").unwrap().center();
+    cx.simulate_mouse_move(row, None, gpui::Modifiers::none());
+    cx.run_until_parked();
+    click(cx, "local-blur-0");
+    assert!(crate::local::in_blurred_folder(&dir.join("one/a")));
+    click(cx, "local-blur-0");
+    assert!(!crate::local::in_blurred_folder(&dir.join("one/a")));
+
+    // Cards: from the top into a folder, into the one inside it, and back.
+    click(cx, "local-view-cards");
+    assert_eq!(crate::prefs::get_str("local_view").as_deref(), Some("cards"));
+    app.update(cx, |app, cx| {
+        app.local_at = None;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("local-add").is_some());
+    click(cx, "local-card-0");
+    assert!(cx.debug_bounds("local-card-1").is_some(), "the folder inside and the file");
+    click(cx, "local-card-0");
+    assert!(cx.debug_bounds("local-crumb-2").is_some());
+    click(cx, "local-crumb-0");
+    assert!(cx.debug_bounds("local-crumb-1").is_none());
+
+    // The cross takes its folder off the list and leaves the folder itself alone.
+    click(cx, "local-remove-0");
+    assert_eq!(crate::local::folders(), [dir.join("two")]);
+    assert!(dir.join("one").is_dir());
+    crate::prefs::remove("local_folders");
+    crate::prefs::remove("local_view");
+    crate::prefs::remove("local_blur");
+    crate::prefs::remove("local_blur_folders");
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -117,6 +117,8 @@ pub enum Source {
     Station(String, String),
     /// A catalog music video's page: its id and name.
     MusicVideo(String, String),
+    /// The sound files in the user's music folder: nothing is asked of Apple.
+    Local,
 }
 
 impl Source {
@@ -129,6 +131,7 @@ impl Source {
             Some("genres") => Source::Genres,
             Some("landing") => Source::Landing,
             Some("history") => Source::History,
+            Some("local") => Source::Local,
             Some("library-home") => Source::LibraryHome,
             Some("playlist") => Source::Playlist(args.get(1).cloned().unwrap_or_default(), String::new()),
             Some("music-video") => Source::MusicVideo(args.get(1).cloned().unwrap_or_default(), String::new()),
@@ -422,6 +425,10 @@ fn add_cached_songs(body: &mut Value, ids: &[String], get: &Get) {
 
 /// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
+    // Before anything that needs the network.
+    if *source == Source::Local {
+        return Ok(crate::local::page());
+    }
     let api = api();
     let ctx = Context::background();
     let user = session();
@@ -903,6 +910,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             }
             pages::stack_page("history", "History", sections)
         }
+        Source::Local => unreachable!("answered above"),
     };
     let art = fetch_art(&page, 0, eager, 0);
     let loved = if matches!(source, Source::Library("songs")) {

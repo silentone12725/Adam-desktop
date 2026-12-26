@@ -557,3 +557,7 @@
 556|Melde dich auf der Apple-Seite in deinem Browser an. Titel werden in AAC wiedergegeben
 557|Browser öffnen
 558|Web-Anmeldung fehlgeschlagen
+559|Dateien öffnen
+560|Von der Festplatte können bisher nur Audiodateien abgespielt werden
+561|Lokale Dateien
+562|Ordner hinzufügen

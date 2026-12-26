@@ -557,3 +557,7 @@
 556|Tarayıcınızda Apple’ın sayfasından oturum açın. Şarkılar AAC olarak çalınır
 557|Tarayıcıyı aç
 558|Web’de oturum açılamadı
+559|Dosyaları Aç
+560|Şimdilik diskten yalnızca ses dosyaları çalınabilir
+561|Yerel Dosyalar
+562|Klasör Ekle

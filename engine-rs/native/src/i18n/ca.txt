@@ -557,3 +557,7 @@
 556|Inicia la sessió a la pàgina d’Apple al navegador. Les cançons es reprodueixen en AAC
 557|Obre el navegador
 558|No s’ha pogut iniciar la sessió al web
+559|Obre fitxers
+560|De moment només es poden reproduir fitxers de so del disc
+561|Fitxers locals
+562|Afegeix una carpeta

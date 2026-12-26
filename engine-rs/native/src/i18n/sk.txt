@@ -557,3 +557,7 @@
 556|Prihláste sa na stránke Apple v prehliadači. Skladby sa prehrávajú v AAC
 557|Otvoriť prehliadač
 558|Prihlásenie cez web sa nepodarilo
+559|Otvoriť súbory
+560|Z disku sa zatiaľ dajú prehrávať iba zvukové súbory
+561|Miestne súbory
+562|Pridať priečinok

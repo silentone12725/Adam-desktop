@@ -557,3 +557,7 @@
 556|Masuk di halaman Apple pada peramban Anda. Lagu diputar dalam AAC
 557|Buka peramban
 558|Tidak dapat masuk lewat web
+559|Buka File
+560|Untuk saat ini hanya file suara yang dapat diputar dari disk
+561|File Lokal
+562|Tambah Folder

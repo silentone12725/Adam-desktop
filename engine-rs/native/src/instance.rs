@@ -6,7 +6,7 @@
 //! The socket name carries a hash of the config folder, so a copy started with a different profile (a test with its own
 //! `HOME`) is a different instance. `ADAM_MULTI_INSTANCE=1` turns the whole thing off.
 //!
-//! The protocol is one line per request: `LINK <url>` or `SHOW`; the answer is `OK`.
+//! The protocol is one line per request: `LINK <url>`, `OPEN <path>` or `SHOW`; the answer is `OK`.
 
 use std::io::{BufRead, BufReader, Read};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Msg {
     Link(String),
+    /// A file to play, by its absolute path.
+    Open(String),
     Show,
 }
 
@@ -26,11 +28,17 @@ pub fn disabled() -> bool {
 pub fn encode(m: &Msg) -> String {
     match m {
         Msg::Link(u) => format!("LINK {}", u.replace(['\n', '\r'], "")),
+        Msg::Open(p) => format!("OPEN {}", p.replace(['\n', '\r'], "")),
         Msg::Show => "SHOW".into(),
     }
 }
 
 pub fn decode(line: &str) -> Option<Msg> {
+    let line = line.trim_end_matches(['\n', '\r']);
+    // A path may end in a space: nothing else is trimmed from it.
+    if let Some(path) = line.strip_prefix("OPEN ") {
+        return (!path.is_empty() && path.len() <= 4096).then(|| Msg::Open(path.to_owned()));
+    }
     let line = line.trim();
     if line == "SHOW" {
         return Some(Msg::Show);

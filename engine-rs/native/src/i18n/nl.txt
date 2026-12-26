@@ -557,3 +557,7 @@
 556|Log in op de pagina van Apple in je browser. Nummers worden in AAC afgespeeld
 557|Browser openen
 558|Inloggen via web is mislukt
+559|Bestanden openen
+560|Van schijf kunnen voorlopig alleen geluidsbestanden worden afgespeeld
+561|Lokale bestanden
+562|Map toevoegen

@@ -1,0 +1,21 @@
+[package]
+name = "bad-apple-localmedia"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Local media files: what is in one, sources for the player (native decoders, FFmpeg for the rest) and the media clock"
+
+[lints]
+workspace = true
+
+[dependencies]
+bad-apple-appdir = { path = "../appdir" }
+bad-apple-player = { path = "../player" }
+serde_json = "1"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "flac", "mp3", "vorbis", "pcm", "adpcm", "isomp4", "mkv", "ogg", "wav", "aiff", "caf"] }
+
+[dev-dependencies]
+bad-apple-sink = { path = "../sink" }
