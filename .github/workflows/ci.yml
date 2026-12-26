@@ -94,7 +94,7 @@ jobs:
           retry sudo apt-get install -y --no-install-recommends ffmpeg libvlc-dev vlc-plugin-base libssl-dev libcurl4-openssl-dev
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
       # The Go and Rust engines side by side: the same raw requests, in disjoint profiles, must get the same answers.
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
@@ -137,7 +137,7 @@ jobs:
           key: engine-rs-${{ runner.os }}-${{ hashFiles('engine-rs/**/Cargo.toml', 'engine-rs/rust-toolchain.toml') }}
           restore-keys: engine-rs-${{ runner.os }}-
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      - run: cargo test --workspace --no-fail-fast
       # What compiling cannot show: stdin-EOF shutdown with no SIGTERM, LockFileEx exclusion, the peer check, the pinned
       # loopback certificate, all through Electron's real lifecycle code.
       - run: cargo build -p bad-apple-server
