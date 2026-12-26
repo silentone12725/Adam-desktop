@@ -55,6 +55,7 @@ Approved by the user on 2026-12-08, and the reason each stays:
 * **Ranges** (`servecontent.rs`): an unknown range unit is ignored and the whole file sent (RFC 9110 14.2), and `bytes=-0` is
   a 416. Go answers 416 to the first and a malformed 206 to the second.
 * **Idle player position:** with nothing loaded Go (libvlc) answers `posMs`/`lengthMs` -1, Rust 0.
+* **Library cache:** the Rust engine also keeps each library item as Apple sent it (`metadata` in `library.enc`).
 * **`ttlDays`** on `/cache/mv` (a time limit only the Rust engine has) is sent only when set.
 * **`Vary: Origin`** is added to every response that carries the CORS headers, by both engines.
 * **`next` links** from the catalog must be API paths, and library-playlist paging stops after 200 pages.

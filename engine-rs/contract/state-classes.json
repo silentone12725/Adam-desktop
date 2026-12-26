@@ -128,11 +128,12 @@
   {
    "glob": "cache/adam/library.enc",
    "class": "canonicalized",
-   "reason": "nonce + AES-256-GCM of the library JSON, decrypted with this profile's library.key; syncedAt is time-dependent",
+   "reason": "nonce + AES-256-GCM of the library JSON, decrypted with this profile's library.key; syncedAt is time-dependent; metadata (each item as Apple sent it) is kept by the Rust engine only",
    "decrypt": "library",
    "key": "cache/adam/library.key",
    "drop": [
-    "syncedAt"
+    "syncedAt",
+    "metadata"
    ]
   },
   {
