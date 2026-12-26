@@ -52,6 +52,8 @@ pub struct NativeSource {
     from: u64,
     /// The file frame of the next decoded sample, once a packet has said where the reader is.
     cursor: Option<u64>,
+    /// The reader was moved into the middle: its decoder has to warm up again.
+    moved: bool,
     scratch: Vec<i32>,
 }
 
@@ -122,6 +124,7 @@ impl NativeSource {
             origin: head.saturating_add(start),
             from: head.saturating_add(start),
             cursor: None,
+            moved: false,
             scratch: Vec::new(),
         };
         if start > 0 {
@@ -141,6 +144,7 @@ impl NativeSource {
         }
         // A lossy decoder needs some packets before its output is right again: start earlier and drop them.
         let early = frame.saturating_sub(self.preroll);
+        self.moved = early > 0;
         let ns = u128::from(early) * 1_000_000_000 / u128::from(self.format.rate);
         let time = Time::from_nanos(i64::try_from(ns).unwrap_or(i64::MAX));
         let to = SeekTo::Time {
@@ -182,13 +186,6 @@ impl PcmSource for NativeSource {
             if packet.track_id != self.track {
                 continue;
             }
-            let at = *self.cursor.get_or_insert_with(|| {
-                let ns = self
-                    .time_base
-                    .calc_time(packet.pts)
-                    .map_or(0, |t| t.as_nanos().max(0) as u128);
-                ((ns * u128::from(self.format.rate) + 500_000_000) / 1_000_000_000) as u64
-            });
             let decoded = match self.decoder.decode(&packet) {
                 Ok(d) => d,
                 // A damaged packet: skip it, as players do.
@@ -197,6 +194,17 @@ impl PcmSource for NativeSource {
             };
             self.scratch.clear();
             decoded.copy_to_vec_interleaved(&mut self.scratch);
+            // Vorbis gives nothing for the first packet after a jump; its time is not where the sound starts.
+            if self.scratch.is_empty() && self.moved && self.cursor.is_none() {
+                continue;
+            }
+            let at = *self.cursor.get_or_insert_with(|| {
+                let ns = self
+                    .time_base
+                    .calc_time(packet.pts)
+                    .map_or(0, |t| t.as_nanos().max(0) as u128);
+                ((ns * u128::from(self.format.rate) + 500_000_000) / 1_000_000_000) as u64
+            });
             // Encoder padding the container marks.
             let frames = self.scratch.len() / channels;
             if at >= self.end {

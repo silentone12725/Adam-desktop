@@ -389,3 +389,22 @@ fn a_frame_of_a_video_is_saved_even_when_it_is_shorter_than_asked() {
     assert!(bad_apple_localmedia::save_frame(&dir.join("junk.mp4"), 0, &dir.join("c.jpg")).is_err());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A jump lands where it says: what follows is what a straight read has there. Vorbis labelled it a block early.
+#[test]
+fn a_seek_lands_on_the_frame_it_names() {
+    let Some(dir) = fixtures() else { return };
+    let path = dir.join("f.ogg");
+    let mut track = open_audio(&path, Open::default()).unwrap().track;
+    let channels = usize::from(track.source.format().channels);
+    let all = drain(&mut track, 0);
+    for want in [0u64, 100, 5000, 48_000, 100_000] {
+        track.source.seek(want).unwrap();
+        let mut got = Vec::new();
+        let (at, _) = track.source.read_block(&mut got).unwrap().unwrap();
+        assert_eq!(at, want);
+        let from = want as usize * channels;
+        let worst = got.iter().zip(&all[from..]).map(|(a, b)| (i64::from(*a) - i64::from(*b)).abs()).max().unwrap();
+        assert!(worst < 1 << 21, "seek to {want}: {worst}");
+    }
+}
