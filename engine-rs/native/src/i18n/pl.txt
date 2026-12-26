@@ -557,3 +557,7 @@
 556|Zaloguj się na stronie Apple w przeglądarce. Utwory są odtwarzane w AAC
 557|Otwórz przeglądarkę
 558|Nie udało się zalogować przez stronę
+559|Otwórz pliki
+560|Na razie z dysku można odtwarzać tylko pliki dźwiękowe
+561|Pliki lokalne
+562|Dodaj folder

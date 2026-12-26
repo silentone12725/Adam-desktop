@@ -557,3 +557,7 @@
 556|Prijavite se na Appleovoj stranici u pregledniku. Pjesme se reproduciraju u AAC-u
 557|Otvori preglednik
 558|Prijava putem weba nije uspjela
+559|Otvori datoteke
+560|S diska se zasad mogu reproducirati samo zvučne datoteke
+561|Lokalne datoteke
+562|Dodaj mapu

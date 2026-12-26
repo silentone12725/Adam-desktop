@@ -557,3 +557,7 @@
 556|Accedi dalla pagina di Apple nel tuo browser. I brani vengono riprodotti in AAC
 557|Apri il browser
 558|Impossibile accedere dal web
+559|Apri file
+560|Per ora dal disco si possono riprodurre solo file audio
+561|File locali
+562|Aggiungi cartella

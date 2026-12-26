@@ -557,3 +557,7 @@
 556|Log ind på Apples side i din browser. Sange afspilles i AAC
 557|Åbn browser
 558|Kunne ikke logge ind på nettet
+559|Åbn filer
+560|Indtil videre kan kun lydfiler afspilles fra disken
+561|Lokale filer
+562|Tilføj mappe

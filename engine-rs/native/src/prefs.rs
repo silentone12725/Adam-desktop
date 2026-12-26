@@ -40,6 +40,10 @@ fn map() -> &'static Mutex<HashMap<String, Value>> {
     })
 }
 
+pub fn get(key: &str) -> Option<Value> {
+    map().lock().ok().and_then(|m| m.get(key).cloned())
+}
+
 pub fn get_bool(key: &str, default: bool) -> bool {
     map().lock().ok().and_then(|m| m.get(key)?.as_bool()).unwrap_or(default)
 }

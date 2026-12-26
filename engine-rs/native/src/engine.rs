@@ -551,6 +551,48 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     Ok(())
 }
 
+/// Plays a file from disk: lossless on the exclusive output, as streamed lossless is, anything else on the shared one.
+pub fn start_file(path: &std::path::Path) -> Result<()> {
+    let engine = &server()?.engine;
+    let mine = new_play();
+    mv_stop();
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    let open = || bad_apple_localmedia::open_audio(path, bad_apple_localmedia::Open::default()).map_err(|e| anyhow!(e));
+    let file = open()?;
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if overtaken(mine) {
+        return Ok(());
+    }
+    let id = format!("local-{mine}");
+    // Anything still opening in the engine is older than this.
+    engine.vlc_loads.begin();
+    let direct = &engine.direct;
+    let (length, lossless) = (file.length_ms, file.lossless);
+    let played = if lossless {
+        direct.begin(&id, file.track, 0, length)
+    } else {
+        direct.begin_shared(&id, file.track, 0, length)
+    };
+    if let Err(e) = played {
+        if !lossless {
+            return Err(anyhow!("the audio device could not play it: {e}"));
+        }
+        // The device does not take this rate or depth by itself: through the mixer.
+        direct
+            .begin_shared(&id, open()?.track, 0, length)
+            .map_err(|e| anyhow!("the audio device could not play it: {e}"))?;
+    }
+    if let Ok(mut cur) = SESSION.lock() {
+        cur.clone_from(&id);
+    }
+    set_spatial(&SPATIAL, "");
+    if let Ok(mut q) = QUEUED.lock() {
+        q.clear();
+    }
+    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    Ok(())
+}
+
 /// Starts a streamed station: live radio, a radio episode, or (with `drm` false) an outside broadcaster's. `station_hash`
 /// is the id the station's page carries.
 pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_token: &str) -> Result<()> {

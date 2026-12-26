@@ -557,3 +557,7 @@
 556|Jelentkezz be az Apple oldalán a böngésződben. A dalok AAC formátumban szólnak
 557|Böngésző megnyitása
 558|Nem sikerült bejelentkezni a weben
+559|Fájlok megnyitása
+560|A lemezről egyelőre csak hangfájlok játszhatók le
+561|Helyi fájlok
+562|Mappa hozzáadása

@@ -557,3 +557,7 @@
 556|Autentificați-vă pe pagina Apple din browser. Melodiile sunt redate în AAC
 557|Deschide browserul
 558|Autentificarea web a eșuat
+559|Deschide fișiere
+560|Deocamdată se pot reda de pe disc doar fișiere audio
+561|Fișiere locale
+562|Adaugă dosar

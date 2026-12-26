@@ -557,3 +557,7 @@
 556|Đăng nhập trên trang của Apple trong trình duyệt. Bài hát phát ở định dạng AAC
 557|Mở trình duyệt
 558|Không thể đăng nhập trên web
+559|Mở tệp
+560|Hiện chỉ có thể phát tệp âm thanh từ đĩa
+561|Tệp trên máy
+562|Thêm thư mục

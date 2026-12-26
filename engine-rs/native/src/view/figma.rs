@@ -7,7 +7,7 @@ use crate::theme::*;
 use bad_apple_ampapi::pages::{Item, Section, SectionKind};
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
+    AnyElement, Animation, AnimationExt, Context, Div, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement, Rgba,
     SharedString, Stateful, StatefulInteractiveElement, Styled, StyledImage, Window, div, img, rgb, rgba, svg,
 };
 use gpui::{ClipboardItem, MouseButton, relative};
@@ -33,6 +33,22 @@ fn on_art(a: f32) -> gpui::Rgba {
 }
 
 /// A glass surface: translucent grey, a hairline edge, a soft drop shadow.
+/// A small glass button with a word on it.
+pub(super) fn pill(id: &'static str, label: impl Into<SharedString>) -> Stateful<Div> {
+    glass(16.)
+        .id(id)
+        .h(px(32.))
+        .px(px(12.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(6.))
+        .text_size(px(13.))
+        .text_color(tok(LABEL))
+        .cursor_pointer()
+        .child(label.into())
+}
+
 pub(super) fn glass(radius: f32) -> Div {
     div()
         .rounded(px(radius))
@@ -595,7 +611,7 @@ pub(super) fn search_bar_room(width: f32, side: bool, signed_in: bool) -> (f32, 
 /// The song table's column widths for a page `avail` px wide: narrow windows drop Year, Genre and Album in turn,
 /// and the rest share the leftover width (title 3 : artist 2 : album 2 : genre 1.2).
 #[derive(Clone, Copy)]
-struct Cols {
+pub(super) struct Cols {
     title: f32,
     artist: f32,
     album: f32,
@@ -649,7 +665,7 @@ pub(super) struct SongsOrder {
 }
 
 impl App {
-    fn songs_order(&mut self, page: &std::sync::Arc<bad_apple_ampapi::pages::Page>) -> std::sync::Arc<Vec<u32>> {
+    pub(super) fn songs_order(&mut self, page: &std::sync::Arc<bad_apple_ampapi::pages::Page>) -> std::sync::Arc<Vec<u32>> {
         if let Some(c) = &self.songs_order
             && std::sync::Arc::ptr_eq(&c.page, page)
             && c.q == self.songs_q
@@ -678,7 +694,7 @@ pub(super) fn rows_near(len: usize, row: f32, above: f32, offset: f32, seen: f32
 
 const TIME_W: f32 = 52.;
 /// The height of a song's row in a table.
-const SONG_ROW: f32 = 58.;
+pub(super) const SONG_ROW: f32 = 58.;
 const YEAR_W: f32 = 48.;
 /// The bottom strip the player bar covers: menus end above it.
 const BAR_RESERVE: f32 = 80.;
@@ -694,7 +710,7 @@ const ACTIONS_W: f32 = 50.;
 /// The same inset at both ends of a song row: the cover on the left, the last icon on the right.
 const ROW_INSET: f32 = 14.;
 
-fn table_cols(avail: f32) -> Cols {
+pub(super) fn table_cols(avail: f32) -> Cols {
     let year = if avail >= 760. { YEAR_W } else { 0. };
     let weights = [
         3.,
@@ -769,8 +785,14 @@ fn love_star(item: &Item, loved: bool, cx: &mut Context<App>) -> Stateful<Div> {
 }
 
 /// The header of the song table: Song Name, Time, Artist name, Album name, Genre, Year.
-fn table_head(c: Cols) -> Div {
-    let mut row = div()
+pub(super) fn table_head(c: Cols) -> Div {
+    table_head_with(c, |_, cell| cell.into_any_element())
+}
+
+/// `table_head`, with each column's heading passed through `head` under its number in `SORT_COLS`.
+pub(super) fn table_head_with(c: Cols, mut head: impl FnMut(u8, Div) -> AnyElement) -> Div {
+    let title = cell_w(c.title).child(div().pl(px(44.)).child(crate::i18n::tr("Song Name")));
+    let row = div()
         .h(px(52.))
         .w_full()
         .flex()
@@ -778,17 +800,16 @@ fn table_head(c: Cols) -> Div {
         .px(px(ROW_INSET))
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
-        .text_color(white(0.6))
-        .child(cell_w(c.title).child(div().pl(px(44.)).child(crate::i18n::tr("Song Name"))))
-        .child(cell_w(TIME_W).child(crate::i18n::tr("Time")));
-    for (name, w) in [
-        ("Artist name", c.artist),
-        ("Album name", c.album),
-        ("Genre", c.genre),
-        ("Year", c.year),
+        .text_color(white(0.6));
+    let mut row = row.child(head(0, title)).child(head(5, cell_w(TIME_W).child(crate::i18n::tr("Time"))));
+    for (col, name, w) in [
+        (1, "Artist name", c.artist),
+        (2, "Album name", c.album),
+        (3, "Genre", c.genre),
+        (4, "Year", c.year),
     ] {
         if w > 0. {
-            row = row.child(cell_w(w).pr(px(8.)).child(crate::i18n::tr(name)));
+            row = row.child(head(col, cell_w(w).pr(px(8.)).child(crate::i18n::tr(name))));
         }
     }
     row.child(div().flex_1().min_w(px(ACTIONS_W)))
@@ -796,7 +817,7 @@ fn table_head(c: Cols) -> Div {
 
 /// A song as a table row: cover and title, time, artist, album, genre, year, then download / star / dots.
 /// `place`: its number in a playlist, drawn instead of its cover (the library's song list shows covers).
-fn table_row(
+pub(super) fn table_row(
     loaded: &Loaded,
     item: &Item,
     shaded: bool,
@@ -865,7 +886,16 @@ fn table_row(
             row = row.child(cell(w, t.unwrap_or_default()));
         }
     }
-    let star = love_star(item, loved, cx);
+    // A file on this computer cannot be downloaded or favourited: the marks are there, dimmed and dead.
+    let (download, star) = if crate::local::path_of(&item.id).is_some() {
+        let off = |name, size| div().child(icon(name, size, white(0.2)));
+        (off("download", 15.).into_any_element(), off("star", 17.).into_any_element())
+    } else {
+        (
+            super::downloads::download_btn(item, 15., white(0.6), cx).into_any_element(),
+            love_star(item, loved, cx).into_any_element(),
+        )
+    };
     row.child(
         div()
             .flex_1()
@@ -874,7 +904,7 @@ fn table_row(
             .items_center()
             .justify_end()
             .gap(px(14.))
-            .child(super::downloads::download_btn(item, 15., white(0.6), cx))
+            .child(download)
             .child(star),
     )
 }
@@ -1643,6 +1673,18 @@ impl App {
         target: Source,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.side_row(id, glyph, label, active)
+            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+    }
+
+    /// A sidebar row without what a click on it does.
+    fn side_row(
+        &self,
+        id: impl Into<gpui::ElementId>,
+        glyph: &'static str,
+        label: impl Into<SharedString>,
+        active: bool,
+    ) -> Stateful<Div> {
         let label: SharedString = label.into();
         div()
             .id(id)
@@ -1683,7 +1725,6 @@ impl App {
                     .truncate()
                     .child(crate::i18n::tr(&label)),
             )
-            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
     }
 
     fn side_header(label: &'static str) -> Div {
@@ -1764,8 +1805,9 @@ impl App {
                 )
             }));
         list = self.smooth(list, "sidebar", self.scroller("sidebar"), cx);
+        // Local Files is part of the library, and needs no account.
+        list = list.child(Self::side_header("Library"));
         if self.signed_in {
-            list = list.child(Self::side_header("Library"));
             for (i, (kind, glyph, label)) in [
                 ("recent", "recent", "Recently Added"),
                 ("songs", "songs", "Songs"),
@@ -1785,6 +1827,9 @@ impl App {
                     cx,
                 ));
             }
+        }
+        list = list.child(self.side_item("f-local", "songs", "Local Files", *s == Source::Local, Source::Local, cx));
+        if self.signed_in {
             list = list.child(Self::side_header("Playlists")).child(self.side_item(
                 "f-allpl",
                 "playlist",
@@ -1940,7 +1985,8 @@ impl App {
 
     /// The Songs page's bar: back/forward and the title at the left, sort / view / search at the right.
     fn songs_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let songs = matches!(self.source, Source::Library("songs"));
+        let songs = matches!(self.source, Source::Library("songs"))
+            || (self.source == Source::Local && !super::local_files::cards_view());
         let title: SharedString = match &self.state {
             State::Ready(l) => crate::i18n::tr(&l.page.title).into(),
             // While loading, show the page's own name, not a generic one.
@@ -1949,6 +1995,7 @@ impl App {
                     .iter()
                     .find(|l| l.0 == *k)
                     .map_or("Library", |l| l.1),
+                Source::Local => "Local Files",
                 _ => "Library",
             }
             .pipe_tr(),
@@ -1971,6 +2018,11 @@ impl App {
                     .child(title),
             )
             .child(div().flex_1())
+            .children((self.source == Source::Local).then(|| self.local_blur_switch(cx)))
+            .children((self.source == Source::Local).then(|| self.local_switch(cx)))
+            .children((self.source == Source::Local).then(|| {
+                pill("local-open", crate::i18n::tr("Open Files")).on_click(cx.listener(|app, _, _, cx| app.choose_files(cx)))
+            }))
             .children(songs.then(|| self.sort_button(cx)))
             .children(songs.then(|| self.songs_search(window, cx)))
             .child(div().w(px(22.)))
@@ -2060,7 +2112,7 @@ impl App {
 
     /// The sort menu: the column to sort by (check mark on the current one), then the direction.
     fn sort_layer(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if !self.sort_menu || !matches!(self.source, Source::Library("songs")) {
+        if !self.sort_menu || !matches!(self.source, Source::Library("songs") | Source::Local) {
             return None;
         }
         let (col, asc) = self.songs_sort;
@@ -3125,6 +3177,15 @@ impl App {
                     ));
                     return self.finish_figma(page, pg, window, cx);
                 }
+                if self.source == Source::Local {
+                    let body = self.local_body(&l, window, cx);
+                    pg = pg.child(body.with_animation(
+                        ("fig-fade", self.generation),
+                        Animation::new(fade),
+                        |el, v| el.opacity(v),
+                    ));
+                    return self.finish_figma(page, pg, window, cx);
+                }
                 if matches!(self.source, Source::Library("songs")) {
                     let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
                     let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
@@ -3238,7 +3299,7 @@ impl App {
         let main_w = width - panel_w - if show_side { 213. } else { 0. };
         let top = if searching {
             self.search_top(window, cx)
-        } else if matches!(self.source, Source::Library(_)) {
+        } else if matches!(self.source, Source::Library(_) | Source::Local) {
             self.songs_top(window, cx)
         } else {
             self.top_bar(main_w, cx)
@@ -3467,6 +3528,10 @@ fn play_on(el: Div, item: &Item, n: usize, cx: &mut Context<App>) -> Stateful<Di
 
 /// Right-click opens the context menu for `item` at the pointer.
 fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> T {
+    // A file on this computer has no menu: everything in it asks Apple about the song.
+    if crate::local::path_of(&item.id).is_some() {
+        return el;
+    }
     let item = item.clone();
     el.on_mouse_down(
         MouseButton::Right,
@@ -4394,7 +4459,7 @@ impl App {
                 }
                 col
             }
-            Source::Library("songs") => div().flex().flex_col().pt(px(40.)).child(sk_rows(12, 58.)),
+            Source::Library("songs") | Source::Local => div().flex().flex_col().pt(px(40.)).child(sk_rows(12, 58.)),
             Source::Library("artists") => div().pt(px(24.)).child(grid(160., 1., 3, true)),
             Source::Library("music-videos") => div().pt(px(24.)).child(grid(240., 9. / 16., 3, false)),
             Source::Library(_) => div().pt(px(24.)).child(grid(160., 1., 3, false)),

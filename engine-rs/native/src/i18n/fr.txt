@@ -557,3 +557,7 @@
 556|Connectez-vous sur la page d’Apple dans votre navigateur. Les morceaux sont lus en AAC
 557|Ouvrir le navigateur
 558|Impossible de se connecter sur le web
+559|Ouvrir des fichiers
+560|Pour l’instant, seuls les fichiers audio du disque peuvent être lus
+561|Fichiers locaux
+562|Ajouter un dossier

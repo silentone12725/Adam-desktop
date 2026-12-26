@@ -203,7 +203,7 @@ fn launching_opens_a_window_and_applies_the_links_it_was_given(cx: &mut TestAppC
     let _l = crate::prefs::test_lock();
     let _net = crate::load::nettest::start(false, |_, _| (404, Vec::new()));
     let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
-    cx.update(|cx| launch(Source::New, cx, vec!["adam://open/a/5".into()]));
+    cx.update(|cx| launch(Source::New, cx, vec![crate::instance::Msg::Link("adam://open/a/5".into())]));
     cx.run_until_parked();
     cx.executor().advance_clock(std::time::Duration::from_millis(400));
     cx.run_until_parked();

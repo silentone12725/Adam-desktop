@@ -19,6 +19,7 @@ mod instance;
 mod links;
 mod library_sync;
 mod load;
+mod local;
 mod mpris;
 mod mv;
 mod pictures;
@@ -59,8 +60,16 @@ fn main() {
         return;
     }
     // A link given on the command line (what the system does with a registered scheme) goes to the running app, if any.
-    let link_args: Vec<instance::Msg> =
-        args.iter().filter(|a| links::is_link(a)).map(|a| instance::Msg::Link(a.clone())).collect();
+    let link_args: Vec<instance::Msg> = args
+        .iter()
+        .filter_map(|a| {
+            if links::is_link(a) {
+                return Some(instance::Msg::Link(a.clone()));
+            }
+            // A file, made absolute here: the running app is in another folder.
+            local::file_argument(a).and_then(|p| Some(instance::Msg::Open(p.to_str()?.to_owned())))
+        })
+        .collect();
     // A second start from a login entry (`--hidden`) is not a request to show the window.
     let quiet = args.iter().any(|a| a == "--hidden");
     let forwarded = match (link_args.is_empty(), quiet) {
@@ -91,10 +100,7 @@ fn main() {
         .with_quit_mode(gpui::QuitMode::Explicit)
         .run(move |cx: &mut App| {
             view::load_fonts(cx);
-            view::shell::launch(start, cx, link_args.into_iter().filter_map(|m| match m {
-                instance::Msg::Link(u) => Some(u),
-                instance::Msg::Show => None,
-            }).collect());
+            view::shell::launch(start, cx, link_args);
         });
 }
 

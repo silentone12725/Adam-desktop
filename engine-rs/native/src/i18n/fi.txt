@@ -557,3 +557,7 @@
 556|Kirjaudu Applen sivulla selaimessasi. Kappaleet toistetaan AAC-muodossa
 557|Avaa selain
 558|Kirjautuminen verkossa epäonnistui
+559|Avaa tiedostoja
+560|Levyltä voi toistaiseksi toistaa vain äänitiedostoja
+561|Paikalliset tiedostot
+562|Lisää kansio

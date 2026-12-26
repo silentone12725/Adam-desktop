@@ -27,6 +27,7 @@ mod names;
 mod np_background;
 mod now_playing;
 mod gapless;
+mod local_files;
 mod mv;
 mod resume;
 mod session;
@@ -245,6 +246,14 @@ pub struct App {
     songs_focus: FocusHandle,
     songs_sort: (u8, bool),
     sort_menu: bool,
+    /// Folders of the Local Files tree opened or closed by hand (the chosen ones start open, those inside closed).
+    local_toggled: std::collections::HashSet<String>,
+    /// The folder of the Local Files page being looked into.
+    local_at: Option<String>,
+    /// The tags of the local files shown in its table; `None` while they are being read.
+    local_tags: std::collections::HashMap<String, Option<crate::local::Details>>,
+    /// The folder the table shows, as a page of songs; made again when the folder or its tags change.
+    local_page: Option<(String, Arc<Loaded>)>,
     /// The page generation that has already faded in, when Now Playing hid it.
     faded: Option<usize>,
     songs_order: Option<figma::SongsOrder>,
@@ -574,6 +583,10 @@ impl App {
             songs_focus: cx.focus_handle(),
             songs_sort: (0, true),
             sort_menu: false,
+            local_toggled: Default::default(),
+            local_at: None,
+            local_tags: Default::default(),
+            local_page: None,
             songs_order: None,
             faded: None,
             toast: None,
@@ -757,7 +770,7 @@ impl App {
             .find(|(s, at, _)| {
                 *s == source
                     && at.elapsed() < Duration::from_secs(300)
-                    && !matches!(s, Source::Library("artists") | Source::Artist(_))
+                    && !matches!(s, Source::Library("artists") | Source::Artist(_) | Source::Local)
             })
             .map(|(_, _, l)| l.clone())
         {
@@ -1095,8 +1108,8 @@ impl App {
                 Source::New,
                 cx,
             ));
+        list = list.child(Self::section_header("Library"));
         if self.signed_in {
-            list = list.child(Self::section_header("Library"));
             for (i, (kind, icon, label)) in [
                 ("recent", "recent", "Recently Added"),
                 ("artists", "artists", "Artists"),
@@ -1118,6 +1131,11 @@ impl App {
                     ))
                     .child(div().h(px(6.)));
             }
+        }
+        list = list
+            .child(self.nav_row("n-local", "songs", "Local Files", *s == Source::Local, Source::Local, cx))
+            .child(div().h(px(6.)));
+        if self.signed_in {
             list = list
                 .child(self.nav_row("n-mfy", "foryou", "Made for You", false, Source::History, cx))
                 .child(Self::section_header("Playlists"))
@@ -1486,7 +1504,7 @@ impl App {
                     .chars()
                     .all(|c| c.is_ascii_digit())
                     .then(|| format!("https://music.apple.com/song/{}", n.id))
-                    .filter(|_| !n.id.is_empty()),
+                    .filter(|_| crate::activity::reportable(&n.id)),
                 length_us: n.len_ms * 1000,
                 pos_us: n.live_pos() * 1000,
                 can_go_next: self.has_next()
@@ -1654,8 +1672,10 @@ impl App {
             artist: n.subtitle.clone(),
             album: item.and_then(|i| i.album.clone()).unwrap_or_default(),
             duration_s: n.len_ms / 1000,
+            // A local file's cover is a path on this computer: nothing outside is told it.
             art_url: item
                 .and_then(|i| i.artwork.as_ref())
+                .filter(|a| a.url.starts_with("http"))
                 .map(|a| load::art_url(&a.url, "512x512")),
             url: item.and_then(|i| i.url.clone()),
         }
@@ -1766,6 +1786,9 @@ impl App {
         cx.spawn(async move |this, cx| {
             // The engine can miss a seek while the track is still opening; ask again once if the position has not moved.
             for attempt in 0..2 {
+                if this.update(cx, |app, _| app.play_gen != gen_id).unwrap_or(true) {
+                    return;
+                }
                 let ok = cx
                     .background_executor()
                     .spawn(async move { crate::engine::seek(pos_ms) })
@@ -1863,12 +1886,17 @@ impl App {
             error: None,
         });
         cx.notify();
+        self.describe_local(item, cx);
         let item = item.clone();
         let target = opens(&item);
         cx.spawn(async move |this, cx| {
             let started = cx
                 .background_executor()
                 .spawn(async move {
+                    if let Some(path) = crate::local::path_of(&item.id) {
+                        let r = crate::engine::start_file(path).map_err(|e| e.to_string());
+                        return Some((r, Vec::new(), None));
+                    }
                     if item.kind == "stations" {
                         if let Some((hash, drm)) = load::stream_station(&item.id) {
                             let (dev, user) = load::tokens().ok_or("sign in first").ok()?;
@@ -2008,6 +2036,9 @@ impl App {
     /// Shows `text` for a moment.
     /// Toggles a library song's favourite star; undone with a note if Apple refuses.
     pub(super) fn toggle_love(&mut self, id: String, now: bool, cx: &mut Context<Self>) {
+        if crate::local::path_of(&id).is_some() {
+            return;
+        }
         self.loved.insert(id.clone(), now);
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -3065,7 +3096,11 @@ impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
         pictures.update(cx, |p, cx| p.next_frame(window, cx));
-        gpui::image_cache(pictures).size_full().child(self.render_window(window, cx))
+        let window_body = gpui::image_cache(pictures).size_full().child(self.render_window(window, cx));
+        div()
+            .size_full()
+            .on_drop(cx.listener(|app, dropped: &gpui::ExternalPaths, _, cx| app.open_files(dropped.paths().to_vec(), cx)))
+            .child(window_body)
     }
 }
 

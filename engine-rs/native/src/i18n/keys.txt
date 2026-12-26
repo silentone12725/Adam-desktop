@@ -557,3 +557,7 @@ Waiting for you to sign in on Apple’s page…
 Sign in on Apple’s own page in your browser. Songs play in AAC
 Open browser
 Couldn’t sign in on the web
+Open Files
+Only sound files can be played from disk so far
+Local Files
+Add Folder

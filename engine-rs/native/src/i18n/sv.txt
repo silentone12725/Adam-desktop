@@ -557,3 +557,7 @@
 556|Logga in på Apples sida i din webbläsare. Låtar spelas i AAC
 557|Öppna webbläsaren
 558|Det gick inte att logga in på webben
+559|Öppna filer
+560|Än så länge kan bara ljudfiler spelas upp från disken
+561|Lokala filer
+562|Lägg till mapp

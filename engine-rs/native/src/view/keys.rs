@@ -6,7 +6,7 @@ use gpui::{Context, KeyDownEvent, Keystroke};
 use super::App;
 
 /// (id, label, default key). A key is GPUI's name for it, with its modifiers in front.
-pub(super) const ACTIONS: [(&str, &str, &str); 15] = [
+pub(super) const ACTIONS: [(&str, &str, &str); 16] = [
     ("playPause", "Play / Pause", "space"),
     ("next", "Next track", "ctrl-right"),
     ("previous", "Previous track", "ctrl-left"),
@@ -22,6 +22,7 @@ pub(super) const ACTIONS: [(&str, &str, &str); 15] = [
     ("queue", "Playing Next", "q"),
     ("fullscreen", "Full screen (video)", "f11"),
     ("pip", "Picture in Picture", "p"),
+    ("openFiles", "Open Files", "ctrl-o"),
 ];
 
 /// What is saved for an action whose key another one took.
@@ -100,6 +101,7 @@ impl App {
         let Some(action) = ACTIONS.iter().map(|a| a.0).find(|id| binding(id) == key) else { return false };
         let pos = self.now.as_ref().map(|n| n.live_pos());
         match action {
+            "openFiles" => self.choose_files(cx),
             "playPause" => self.toggle_play(cx),
             "next" => self.skip(1, cx),
             "previous" => self.previous(cx),

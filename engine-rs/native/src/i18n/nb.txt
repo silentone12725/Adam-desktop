@@ -557,3 +557,7 @@
 556|Logg på via Apples side i nettleseren. Sanger spilles i AAC
 557|Åpne nettleser
 558|Kunne ikke logge på via nettet
+559|Åpne filer
+560|Foreløpig kan bare lydfiler spilles av fra disken
+561|Lokale filer
+562|Legg til mappe
