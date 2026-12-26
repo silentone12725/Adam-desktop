@@ -28,6 +28,7 @@ bad-apple-export = { path = "../export" }
 bad-apple-hls = { path = "../hls" }
 bad-apple-http = { path = "../http" }
 bad-apple-library = { path = "../library" }
+bad-apple-localmedia = { path = "../localmedia" }
 bad-apple-lyrics = { path = "../lyrics" }
 bad-apple-playback = { path = "../playback" }
 bad-apple-prefetch = { path = "../prefetch" }

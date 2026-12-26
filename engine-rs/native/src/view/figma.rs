@@ -2023,8 +2023,8 @@ impl App {
             .children((self.source == Source::Local).then(|| {
                 pill("local-open", crate::i18n::tr("Open Files")).on_click(cx.listener(|app, _, _, cx| app.choose_files(cx)))
             }))
-            .children(songs.then(|| self.sort_button(cx)))
-            .children(songs.then(|| self.songs_search(window, cx)))
+            .children((songs || self.local_searching()).then(|| self.sort_button(cx)))
+            .children((songs || self.source == Source::Local).then(|| self.songs_search(window, cx)))
             .child(div().w(px(22.)))
     }
 
@@ -2053,6 +2053,8 @@ impl App {
         let focused = self.songs_focus.is_focused(window);
         let shown: SharedString = if focused {
             format!("{}|", self.songs_q).into()
+        } else if self.songs_q.is_empty() && self.source == Source::Local {
+            crate::i18n::tr("Search").into()
         } else if self.songs_q.is_empty() {
             "Search Songs".into()
         } else {
@@ -2104,6 +2106,10 @@ impl App {
                         }
                     }
                     _ => {}
+                }
+                // Search results are a list of their own, read from its start.
+                if app.source == Source::Local {
+                    app.page_to_top();
                 }
                 cx.stop_propagation();
                 cx.notify();
@@ -2919,6 +2925,26 @@ impl App {
                     )
                     .children(self.vol_open.then_some(popover))
             })
+            // A song from disk can be played faster or slower; each press takes the next speed.
+            .children(
+                self.now
+                    .as_ref()
+                    .filter(|n| crate::local::path_of(&n.id).is_some())
+                    .map(|_| {
+                        div()
+                            .id("bar-speed")
+                            .debug_selector(|| "bar-speed".into())
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(if crate::engine::local_speed() == 100 {
+                                white(0.6)
+                            } else {
+                                accent
+                            })
+                            .child(super::mv_local::speed_label(crate::engine::local_speed()))
+                            .on_click(cx.listener(|app, _, _, cx| app.next_speed(cx)))
+                    }),
+            )
             .child(
                 div()
                     .id("bar-lyrics")

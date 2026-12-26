@@ -60,6 +60,9 @@ impl MvInfo {
 
     /// Starts the video in the engine: a music video through its session, an uploaded one from its file.
     pub fn start(id: &str, token: &str, user_token: &str, max_height: i32) -> anyhow::Result<crate::engine::MvInfo> {
+        if let Some(path) = crate::local::path_of(id) {
+            return crate::engine::video_file_start(path);
+        }
         if let Some(n) = id.strip_prefix('u') {
             let (url, known) = (crate::load::uploaded_video_url(n, max_height)?, info(id).map_or(0, |i| i.duration_ms));
             return crate::engine::uv_start(&url, known, max_height);

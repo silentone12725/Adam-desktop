@@ -63,6 +63,11 @@ fn socket_path() -> std::path::PathBuf {
         .filter(|p| p.is_dir())
         // Not /tmp: another user could take the name first and receive the links.
         .unwrap_or_else(crate::prefs::config_dir);
+    // Each Flatpak launch has its own runtime folder; only `app/<id>` in it is shared between them.
+    let base = match std::env::var_os("FLATPAK_ID").map(|id| base.join("app").join(id)) {
+        Some(shared) if shared.is_dir() => shared,
+        _ => base,
+    };
     base.join(format!("adam-native-{}.sock", profile_tag()))
 }
 

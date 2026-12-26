@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use bad_apple_localmedia::{Open, Opened, clock, open_audio, probe};
+use bad_apple_localmedia::{Open, Opened, open_audio, probe};
 use bad_apple_player::{Player, PlayerConfig, PlayerState, Track};
 use bad_apple_sink::FakeSink;
 
@@ -119,7 +119,8 @@ fn every_fixture_plays_and_lossless_is_exact() {
     let mut wrong = Vec::new();
     for (name, rate, _, lossless) in FIXTURES {
         let path = dir.join(name);
-        let Opened { mut track, native, .. } = open_audio(&path, Open::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let Opened { mut track, native, .. } =
+            open_audio(&path, Open::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
         let got = drain(&mut track, 0);
         let want = reference(&path);
         println!(
@@ -184,28 +185,6 @@ fn starting_and_seeking_land_on_the_frame() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn speed_shortens_the_output_and_the_clock_maps_it_back() {
-    let Some(dir) = fixtures() else { return };
-    for speed in [50, 150, 200] {
-        let open = Open {
-            start_us: 1_000_000,
-            speed,
-            ..Open::default()
-        };
-        let Opened { mut track, native, .. } = open_audio(&dir.join("a 16.flac"), open).unwrap();
-        assert!(!native);
-        let frames = drain(&mut track, 0).len() as u64 / 2;
-        let end = clock::media_us(1_000_000, frames, 44_100, speed);
-        assert!((end - 3_000_000).abs() < 45_000, "{speed}%: ends at {end}");
-    }
-    let bad = Open {
-        speed: 10,
-        ..Open::default()
-    };
-    assert!(open_audio(&dir.join("a 16.flac"), bad).is_err());
 }
 
 #[test]
@@ -374,7 +353,17 @@ fn a_frame_of_a_video_is_saved_even_when_it_is_shorter_than_asked() {
     std::fs::create_dir_all(&dir).unwrap();
     let video = dir.join("v.mp4");
     let made = std::process::Command::new(std::env::var("ADAM_FFMPEG").unwrap_or_else(|_| "ffmpeg".into()))
-        .args(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=640x360:d=1", "-c:v", "mpeg4"])
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=s=640x360:d=1",
+            "-c:v",
+            "mpeg4",
+        ])
         .arg(&video)
         .status()
         .unwrap();
@@ -404,7 +393,12 @@ fn a_seek_lands_on_the_frame_it_names() {
         let (at, _) = track.source.read_block(&mut got).unwrap().unwrap();
         assert_eq!(at, want);
         let from = want as usize * channels;
-        let worst = got.iter().zip(&all[from..]).map(|(a, b)| (i64::from(*a) - i64::from(*b)).abs()).max().unwrap();
+        let worst = got
+            .iter()
+            .zip(&all[from..])
+            .map(|(a, b)| (i64::from(*a) - i64::from(*b)).abs())
+            .max()
+            .unwrap();
         assert!(worst < 1 << 21, "seek to {want}: {worst}");
     }
 }

@@ -558,6 +558,28 @@
 557|Apri il browser
 558|Impossibile accedere dal web
 559|Apri file
-560|Per ora dal disco si possono riprodurre solo file audio
+560|Si possono riprodurre solo file audio e video
 561|File locali
 562|Aggiungi cartella
+563|Velocità
+564|Sottotitoli
+565|Carica file dei sottotitoli…
+566|Mostra prima
+567|Mostra dopo
+568|Dimensione
+569|Colore
+570|Sfondo
+571|Posizione
+572|Piccolo
+573|Grande
+574|Bianco
+575|Giallo
+576|Sfocato
+577|Pieno
+578|In alto
+579|In basso
+580|Traccia
+581|Font
+582|Usa il mio stile
+583|Opacità
+584|Predefinito

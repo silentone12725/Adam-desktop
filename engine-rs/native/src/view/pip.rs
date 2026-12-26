@@ -21,13 +21,15 @@ const MIN: (f32, f32) = (320., 180.);
 const BAR_INSET: f32 = 12.;
 
 /// What the little window shows besides the picture.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct PipState {
     pub playing: bool,
     /// The video is opening or catching up.
     pub loading: bool,
     pub pos_ms: i64,
     pub len_ms: i64,
+    /// The subtitle line due (drawn here; subtitles that are pictures are part of the video).
+    pub subtitle: Option<super::mv_local::Shown>,
 }
 
 pub(super) struct PipPlayer {
@@ -204,10 +206,10 @@ impl App {
         let Some(mv) = self.mv.as_mut().filter(|m| m.popped) else { return };
         let Some(h) = mv.pip else { return };
         let state = mv.pip_state();
-        if frame.is_none() && mv.pip_sent == Some(state) {
+        if frame.is_none() && mv.pip_sent.as_ref() == Some(&state) {
             return;
         }
-        mv.pip_sent = Some(state);
+        mv.pip_sent = Some(state.clone());
         let _ = h.update(cx, |v, _, cx| {
             v.s = state;
             if frame.is_some() {
@@ -285,7 +287,7 @@ impl Render for PipPlayer {
             let _ = window.drop_image(old);
         }
         self.painted = self.frame.clone();
-        let s = self.s;
+        let s = self.s.clone();
         let width = f32::from(window.viewport_size().width);
         let frac = if s.len_ms > 0 { (s.pos_ms as f32 / s.len_ms as f32).clamp(0., 1.) } else { 0. };
         // Paused, the controls stay; playing, they show under the pointer only.
@@ -389,7 +391,17 @@ impl Render for PipPlayer {
                     window.start_window_move();
                 }
             })
-            .children(self.frame.clone().map(|f| img(f).size_full().rounded(px(12.)).object_fit(ObjectFit::Contain)))
+            .children(
+                self.frame
+                    .clone()
+                    .map(|f| img(f).size_full().rounded(px(12.)).object_fit(ObjectFit::Contain)),
+            )
+            // Above the scrubber.
+            .children(
+                s.subtitle.clone().map(|t| {
+                    super::mv_local::subtitle_box(t, 0., 0., 4., width, f32::from(window.viewport_size().height))
+                }),
+            )
             .children((s.loading || self.frame.is_none()).then(|| {
                 let v = window.viewport_size();
                 super::mv::spinner((f32::from(v.width) - 44.) / 2., (f32::from(v.height) - 44.) / 2.)

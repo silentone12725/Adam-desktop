@@ -31,6 +31,12 @@ pub struct Stream {
     pub bits: u8,
     pub width: u32,
     pub height: u32,
+    /// Pictures a second; 0 when the file does not say.
+    pub fps: f64,
+    /// Width of a pixel over its height; 1 when square or unknown.
+    pub sar: f64,
+    /// Degrees the picture is to be turned by when shown.
+    pub rotation: i32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -159,6 +165,33 @@ fn number(v: &Value) -> u64 {
         .unwrap_or(0)
 }
 
+/// `01:02:03.500000000`, in microseconds.
+fn clock_time(v: &Value) -> Option<i64> {
+    let mut parts = v.as_str()?.split(':');
+    let (h, m, sec) = (parts.next()?, parts.next()?, parts.next()?);
+    let whole = h
+        .parse::<i64>()
+        .ok()?
+        .checked_mul(3600)?
+        .checked_add(m.parse::<i64>().ok()? * 60)?;
+    let sec = sec.parse::<f64>().ok().filter(|s| s.is_finite())?;
+    whole.checked_mul(1_000_000)?.checked_add((sec * 1e6) as i64)
+}
+
+/// The container's rate, unless it is impossibly high or the field rate (twice the pictures, as MPEG states it): then
+/// the average.
+fn picture_rate(stated: Option<f64>, average: Option<f64>) -> f64 {
+    let fields = |r: f64| average.is_some_and(|a| a > 0.0 && (r / a - 2.0).abs() < 0.05);
+    stated.filter(|&r| r <= 60.5 && !fields(r)).or(average).unwrap_or(0.0)
+}
+
+/// A fraction such as `"30000/1001"`; `None` unless both parts are above zero.
+fn ratio(v: &Value, by: char) -> Option<f64> {
+    let (a, b) = v.as_str()?.split_once(by)?;
+    let (a, b): (f64, f64) = (a.parse().ok()?, b.parse().ok()?);
+    (a > 0.0 && b > 0.0).then(|| a / b)
+}
+
 fn parse(json: &[u8]) -> Result<MediaInfo, String> {
     let v: Value = serde_json::from_slice(json).map_err(|e| format!("ffprobe: {e}"))?;
     let format = &v["format"];
@@ -166,6 +199,8 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
         format_start_us: micros(&format["start_time"]).unwrap_or(0),
         ..MediaInfo::default()
     };
+    // Where sound and picture end, and where the subtitles do, by the streams' own word.
+    let (mut media_end, mut text_end) = (i64::MIN, i64::MIN);
     // The end of the latest stream, as the container counts.
     let mut end = micros(&format["duration"]).map_or(i64::MIN, |d| info.format_start_us.saturating_add(d));
     for s in v["streams"].as_array().into_iter().flatten() {
@@ -193,10 +228,20 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
             (0, b) | (b, _) => b,
         };
         let start_us = micros(&s["start_time"]).unwrap_or(info.format_start_us);
+        let own = micros(&s["duration"]).map(|d| start_us.saturating_add(d));
         if kind != Kind::Subtitle
-            && let Some(d) = micros(&s["duration"])
+            && let Some(own) = own
         {
-            end = end.max(start_us.saturating_add(d));
+            end = end.max(own);
+        }
+        // Matroska says it in a tag, as the time the stream ends.
+        if let Some(own) = own.or_else(|| clock_time(&s["tags"]["DURATION"])) {
+            let side = if kind == Kind::Subtitle {
+                &mut text_end
+            } else {
+                &mut media_end
+            };
+            *side = (*side).max(own);
         }
         info.streams.push(Stream {
             index: number(&s["index"]) as u32,
@@ -211,11 +256,25 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
             bits: if lossless { bits.min(32) as u8 } else { 0 },
             width: number(&s["width"]) as u32,
             height: number(&s["height"]) as u32,
+            fps: picture_rate(ratio(&s["r_frame_rate"], '/'), ratio(&s["avg_frame_rate"], '/')),
+            sar: ratio(&s["sample_aspect_ratio"], ':').unwrap_or(1.0),
+            rotation: s["side_data_list"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find_map(|d| d["rotation"].as_i64())
+                .or_else(|| s["tags"]["rotate"].as_str()?.parse().ok())
+                .unwrap_or(0) as i32,
         });
     }
-    for tags in
-        std::iter::once(&format["tags"]).chain(v["streams"].as_array().into_iter().flatten().map(|s| &s["tags"]))
-    {
+    // The file's own tags, then its sound's (Ogg keeps them there). A picture's or a subtitle's title names that
+    // stream, not the file.
+    let sound = v["streams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| s["codec_type"] == "audio");
+    for tags in std::iter::once(&format["tags"]).chain(sound.map(|s| &s["tags"])) {
         for (k, val) in tags.as_object().into_iter().flatten() {
             if let Some(t) = val.as_str() {
                 info.tags.entry(k.to_lowercase()).or_insert_with(|| t.to_owned());
@@ -229,6 +288,10 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
         .map(|s| s.start_us)
         .min()
         .unwrap_or(info.format_start_us);
+    // A subtitle that runs on (some carry no end at all) does not make the video longer than its sound and picture.
+    if media_end > i64::MIN && text_end >= end.saturating_sub(1_000_000) {
+        end = media_end;
+    }
     info.duration_us = end.saturating_sub(info.origin_us).max(0);
     Ok(info)
 }
@@ -236,6 +299,18 @@ fn parse(json: &[u8]) -> Result<MediaInfo, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_subtitle_streams_title_is_not_the_files() {
+        let i = parse(
+            br#"{"format":{"tags":{}},"streams":[
+                {"index":0,"codec_type":"audio","tags":{"ARTIST":"A"}},
+                {"index":1,"codec_type":"subtitle","tags":{"title":"Signs and songs"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(i.tags.get("artist").map(String::as_str), Some("A"));
+        assert_eq!(i.tags.get("title"), None);
+    }
 
     #[test]
     fn cover_art_is_not_a_picture_and_the_origin_is_the_earliest_stream() {
@@ -253,5 +328,18 @@ mod tests {
         assert_eq!(i.audio(None).map(|s| (s.index, s.bits)), Some((0, 24)));
         assert_eq!(i.audio(Some(2)).map(|s| s.bits), Some(0), "lossy");
         assert_eq!(i.tags["title"], "T");
+    }
+
+    #[test]
+    fn a_subtitle_without_an_end_does_not_stretch_the_video() {
+        let i = parse(
+            br#"{"format":{"start_time":"0.000000","duration":"4294967.295000"},
+            "streams":[{"index":0,"codec_type":"video","codec_name":"h264","tags":{"DURATION":"00:03:00.000000000"}},
+                       {"index":1,"codec_type":"audio","codec_name":"aac","tags":{"DURATION":"00:03:00.023000000"}},
+                       {"index":2,"codec_type":"subtitle","codec_name":"dvd_subtitle",
+                        "tags":{"DURATION":"1193:02:47.295000000"}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(i.duration_us, 180_023_000);
     }
 }

@@ -952,3 +952,88 @@ fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestA
     crate::prefs::remove("local_blur_folders");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[gpui::test]
+fn the_local_page_searches_every_folder_from_cards_and_table(cx: &mut TestAppContext) {
+    let _prefs = crate::prefs::test_lock();
+    let dir = std::env::temp_dir().join(format!("adam-local-search-ui-{}", std::process::id()));
+    for f in ["one/inner", "two"] {
+        std::fs::create_dir_all(dir.join(f)).unwrap();
+    }
+    for f in ["one/alpha.mp3", "one/inner/beta.mp3", "two/clip.mp4", "two/gamma.flac"] {
+        std::fs::write(dir.join(f), b"x").unwrap();
+    }
+    crate::prefs::set("local_folders", serde_json::json!([dir.join("one"), dir.join("two")]));
+    let (app, cx) = open(cx);
+    app.update_in(cx, |app, window, cx| {
+        app.source = Source::Local;
+        app.state = State::Ready(Arc::new(crate::local::page()));
+        app.songs_q.clear();
+        window.focus(&app.songs_focus, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let found = |cx: &mut VisualTestContext| {
+        app.read_with(cx, |app, _| {
+            app.local_page.as_ref().map_or_else(Vec::new, |(_, l)| {
+                l.page.sections[0]
+                    .items
+                    .iter()
+                    .map(|i| i.name.clone())
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    for view in ["table", "cards"] {
+        crate::prefs::set("local_view", serde_json::json!(view));
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        // By file name, in a folder other than the one shown; ".mp" finds across all of them.
+        cx.simulate_keystrokes(". m p");
+        cx.run_until_parked();
+        assert_eq!(found(cx), ["alpha.mp3", "beta.mp3", "clip.mp4"], "{view}");
+        assert!(cx.debug_bounds("local-file-2").is_some() && cx.debug_bounds("local-card-0").is_none());
+        // A heading sorts the results; again turns them round.
+        let head = cx.debug_bounds("local-sort-0").unwrap().center();
+        cx.simulate_click(head, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(found(cx), ["clip.mp4", "beta.mp3", "alpha.mp3"], "{view}");
+        app.update_in(cx, |app, window, cx| {
+            app.songs_sort = (0, true);
+            window.focus(&app.songs_focus, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert_eq!(
+            cx.debug_bounds("local-card-0").is_some(),
+            view == "cards",
+            "back to the folders"
+        );
+        assert_eq!(cx.debug_bounds("local-row-0").is_some(), view == "table");
+    }
+    // By a tag in the index, shown under its title.
+    let tagged = dir.join("two/gamma.flac").to_str().unwrap().to_owned();
+    app.update(cx, |app, cx| {
+        let entry = crate::local::Entry {
+            title: Some("Night Song".into()),
+            genre: Some("Jazz".into()),
+            ..Default::default()
+        };
+        app.local_index.insert(tagged, entry);
+        // As if its tags had not been read for a thumbnail.
+        app.local_tags.clear();
+        app.local_page = None;
+        cx.notify();
+    });
+    cx.simulate_keystrokes("j a z z");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("local-file-0").is_some() && cx.debug_bounds("local-file-1").is_none());
+    cx.simulate_keystrokes("q");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("local-no-matches").is_some());
+    crate::prefs::remove("local_folders");
+    crate::prefs::remove("local_view");
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -3,7 +3,7 @@
 # Usage: scripts/package-native-windows.sh PARTS_DIR FFMPEG_EXE
 #   PARTS_DIR  the DLLs made on Windows: libdrm_client.dll (drm\Makefile windows-build) with the MSYS2 runtime DLLs it
 #              needs, libhybris-core.dll, composition-backdrop.dll, hybris-linker/q.so, android-stubs/*.so
-#   FFMPEG_EXE a static Windows ffmpeg
+#   FFMPEG_EXE a static Windows ffmpeg.exe (scripts/ffmpeg-builds.lock), with ffprobe.exe next to it
 # First: cargo xwin build --release --target x86_64-pc-windows-msvc in engine-rs/native (static CRT, GPUI_SHADERS_DIR set).
 # The MSIX is packed from the same folder on Windows by scripts/pack-msix-native.ps1.
 set -euo pipefail
@@ -22,6 +22,7 @@ cp "$PARTS"/*.dll "$OUT/"
 cp "$PARTS/hybris-linker/q.so" "$OUT/hybris-linker/"
 cp "$PARTS"/android-stubs/*.so "$OUT/android-stubs/"
 cp "$FFMPEG" "$OUT/ffmpeg/ffmpeg.exe"
+cp "$(dirname "$FFMPEG")/ffprobe.exe" "$OUT/ffmpeg/ffprobe.exe"
 cp "$REPO/drm/fairplay-libs.lock" "$OUT/"
 printf 'version=%s\ncommit=%s\n' "$VERSION" "$(git -C "$REPO" rev-parse --short HEAD)" > "$OUT/BUILD_INFO"
 leak=$(find "$OUT" \( -name MUSIC_TOKEN -o -name STOREFRONT_ID -o -name mpl_db -o -name adi.pb \) -print -quit)

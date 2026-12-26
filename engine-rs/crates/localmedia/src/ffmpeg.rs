@@ -42,7 +42,6 @@ pub struct FfmpegSource {
     path: PathBuf,
     stream: u32,
     format: TrackFormat,
-    speed: u32,
     /// Lossless in the file and untouched here.
     pub(crate) lossless: bool,
     /// Media time of frame 0, the origin of media time, and the container's start.
@@ -67,19 +66,18 @@ impl FfmpegSource {
             b => b,
         };
         let left = u128::try_from(info.duration_us - open.start_us).unwrap_or(0);
+        let (rate, channels) = open.like.unwrap_or((s.rate, s.channels));
         let mut src = FfmpegSource {
             path: path.to_owned(),
             stream: s.index,
             format: TrackFormat {
-                rate: s.rate,
-                channels: s.channels,
+                rate,
+                channels,
                 bits,
                 // A guess from the container's length; `None` when it does not say.
-                total_frames: (info.duration_us > 0)
-                    .then(|| (left * u128::from(s.rate) / (u128::from(open.speed) * 10_000)) as u64),
+                total_frames: (info.duration_us > 0).then(|| (left * u128::from(rate) / 1_000_000) as u64),
             },
-            speed: open.speed,
-            lossless: s.bits > 0 && open.speed == 100,
+            lossless: s.bits > 0 && (rate, channels) == (s.rate, s.channels),
             start_us: open.start_us.max(0),
             origin_us: info.origin_us,
             format_start_us: info.format_start_us,
@@ -103,20 +101,17 @@ impl FfmpegSource {
 
     /// Starts decoding at output frame `frame`.
     fn spawn(&mut self, frame: u64) -> Result<(), String> {
-        let at_media = crate::clock::media_us(self.start_us, frame, self.format.rate, self.speed);
+        let at_media = crate::clock::media_us(self.start_us, frame, self.format.rate, 100);
         // The target as the file's own timestamp.
         let at = self.origin_us.saturating_add(at_media);
         let ss = (at - self.format_start_us - PREROLL_US).max(0);
         let secs = |us: i64| format!("{:.6}", us as f64 / 1e6);
         // `asetpts` makes the target 0; `aresample` fills the silence before a stream that starts after it.
-        let mut filters = format!(
+        let filters = format!(
             "asetpts=PTS-{}/TB,atrim=start=0,aresample={}:async=1:first_pts=0",
             secs(at),
             self.format.rate
         );
-        if self.speed != 100 {
-            filters.push_str(&format!(",atempo={:.2}", f64::from(self.speed) / 100.0));
-        }
         let map: OsString = format!("0:{}", self.stream).into();
         let mut r = self.running.lock().unwrap_or_else(|e| e.into_inner());
         r.kill();
@@ -222,7 +217,16 @@ pub fn save_frame(path: &Path, at_us: i64, to: &Path) -> Result<(), String> {
             .args(["-ss", &format!("{}.{:06}", at / 1_000_000, at % 1_000_000)])
             .arg("-i")
             .arg(input(path))
-            .args(["-map", "0:V:0", "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-update", "1"])
+            .args([
+                "-map",
+                "0:V:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(480,iw)':-2",
+                "-update",
+                "1",
+            ])
             .arg(input(to))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -243,12 +247,25 @@ pub fn save_blurred(from: &Path, to: &Path) -> Result<(), String> {
         .args(["-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe"])
         .arg("-i")
         .arg(input(from))
-        .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=12:-2,scale=240:-2:flags=bicubic,boxblur=6:2", "-update", "1"])
+        .args([
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=12:-2,scale=240:-2:flags=bicubic,boxblur=6:2",
+            "-update",
+            "1",
+        ])
         .arg(input(to))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .map_err(|e| format!("ffmpeg: {e}"))?;
-    if status.success() && to.is_file() { Ok(()) } else { Err("the picture could not be blurred".into()) }
+    if status.success() && to.is_file() {
+        Ok(())
+    } else {
+        Err("the picture could not be blurred".into())
+    }
 }

@@ -18,6 +18,7 @@ path = "src/main.rs"
 bad-apple-export = { path = "../crates/export" }
 bad-apple-appdir = { path = "../crates/appdir" }
 bad-apple-localtime = { path = "../crates/localtime" }
+bad-apple-player = { path = "../crates/player" }
 bad-apple-localmedia = { path = "../crates/localmedia" }
 bad-apple-ampapi = { path = "../crates/ampapi" }
 bad-apple-core = { path = "../crates/core" }

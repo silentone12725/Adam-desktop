@@ -558,6 +558,28 @@
 557|Browser openen
 558|Inloggen via web is mislukt
 559|Bestanden openen
-560|Van schijf kunnen voorlopig alleen geluidsbestanden worden afgespeeld
+560|Alleen geluids- en videobestanden kunnen worden afgespeeld
 561|Lokale bestanden
 562|Map toevoegen
+563|Snelheid
+564|Ondertiteling
+565|Ondertitelbestand laden…
+566|Eerder tonen
+567|Later tonen
+568|Grootte
+569|Kleur
+570|Achtergrond
+571|Positie
+572|Klein
+573|Groot
+574|Wit
+575|Geel
+576|Vervaagd
+577|Dekkend
+578|Boven
+579|Onder
+580|Spoor
+581|Lettertype
+582|Mijn stijl gebruiken
+583|Dekking
+584|Standaard

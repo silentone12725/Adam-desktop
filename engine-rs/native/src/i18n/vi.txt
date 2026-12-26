@@ -558,6 +558,28 @@
 557|Mở trình duyệt
 558|Không thể đăng nhập trên web
 559|Mở tệp
-560|Hiện chỉ có thể phát tệp âm thanh từ đĩa
+560|Chỉ phát được tệp âm thanh và video
 561|Tệp trên máy
 562|Thêm thư mục
+563|Tốc độ
+564|Phụ đề
+565|Tải tệp phụ đề…
+566|Hiện sớm hơn
+567|Hiện muộn hơn
+568|Kích thước
+569|Màu
+570|Nền
+571|Vị trí
+572|Nhỏ
+573|Lớn
+574|Trắng
+575|Vàng
+576|Làm mờ
+577|Đặc
+578|Trên
+579|Dưới
+580|Rãnh
+581|Phông chữ
+582|Dùng kiểu của tôi
+583|Độ mờ đục
+584|Mặc định

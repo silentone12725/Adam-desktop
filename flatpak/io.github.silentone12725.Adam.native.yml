@@ -18,6 +18,8 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   # Downloads, and the launch-at-login entry, are real files of the user's.
   - --filesystem=xdg-music
+  # Local Files and "Open with": videos are only read.
+  - --filesystem=xdg-videos:ro
   - --filesystem=~/.config/autostart:create
   # The keyring, to read what the Electron app saved (and to keep the sign-in).
   - --talk-name=org.freedesktop.secrets
@@ -40,7 +42,7 @@ modules:
       - mkdir -p /app/adam
       - cp -a linux/. /app/adam/
       - install -Dm755 adam-native.sh /app/bin/adam
-      - install -Dm644 io.github.silentone12725.Adam.desktop /app/share/applications/io.github.silentone12725.Adam.desktop
+      - install -Dm644 io.github.silentone12725.Adam.native.desktop /app/share/applications/io.github.silentone12725.Adam.desktop
       - install -Dm644 io.github.silentone12725.Adam.metainfo.xml /app/share/metainfo/io.github.silentone12725.Adam.metainfo.xml
       - install -Dm644 icon-512.png /app/share/icons/hicolor/512x512/apps/io.github.silentone12725.Adam.png
     sources:
@@ -50,7 +52,7 @@ modules:
       - type: file
         path: adam-native.sh
       - type: file
-        path: io.github.silentone12725.Adam.desktop
+        path: io.github.silentone12725.Adam.native.desktop
       - type: file
         path: io.github.silentone12725.Adam.metainfo.xml
       - type: file

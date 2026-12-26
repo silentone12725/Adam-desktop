@@ -263,13 +263,14 @@ pub fn is_link(arg: &str) -> bool {
 
 // ---- Registering the schemes with the operating system ----------------------------------------------------------------------
 
-/// The `.desktop` entry that claims the schemes. `%u` receives the link.
+/// The `.desktop` entry that claims the schemes and offers Bad Apple for media files. `%U` receives the links and files.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn desktop_file(exe: &std::path::Path, claimed: &[&str]) -> String {
     let mut mime = vec![format!("x-scheme-handler/{OWN_SCHEME};")];
     mime.extend(claimed.iter().map(|s| format!("x-scheme-handler/{s};")));
+    mime.extend(crate::media_types::mime_types().into_iter().map(|m| format!("{m};")));
     format!(
-        "[Desktop Entry]\nType=Application\nName=Adam\nComment=Apple Music\nExec=\"{}\" %u\nIcon=adam\nTerminal=false\nCategories=AudioVideo;Audio;Player;\nMimeType={}\nStartupWMClass=adam-native\n",
+        "[Desktop Entry]\nType=Application\nName=Adam\nComment=Apple Music\nExec=\"{}\" %U\nIcon=adam\nTerminal=false\nCategories=AudioVideo;Audio;Video;Music;Player;\nMimeType={}\nStartupWMClass=adam-native\n",
         exe.display(),
         mime.concat()
     )
@@ -436,7 +437,7 @@ mod tests {
         let exe = std::path::Path::new("/opt/adam/adam-native");
         let own = desktop_file(exe, &[]);
         assert!(own.contains("x-scheme-handler/adam;") && !own.contains("x-scheme-handler/music;"));
-        assert!(own.contains("Exec=\"/opt/adam/adam-native\" %u"));
+        assert!(own.contains("Exec=\"/opt/adam/adam-native\" %U"));
         let all = desktop_file(exe, &APPLE_SCHEMES);
         for s in APPLE_SCHEMES {
             assert!(all.contains(&format!("x-scheme-handler/{s};")), "{s}");

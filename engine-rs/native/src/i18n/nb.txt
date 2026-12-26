@@ -558,6 +558,28 @@
 557|Åpne nettleser
 558|Kunne ikke logge på via nettet
 559|Åpne filer
-560|Foreløpig kan bare lydfiler spilles av fra disken
+560|Bare lyd- og videofiler kan spilles av
 561|Lokale filer
 562|Legg til mappe
+563|Hastighet
+564|Undertekster
+565|Last inn undertekstfil…
+566|Vis tidligere
+567|Vis senere
+568|Størrelse
+569|Farge
+570|Bakgrunn
+571|Plassering
+572|Liten
+573|Stor
+574|Hvit
+575|Gul
+576|Uskarp
+577|Dekkende
+578|Øverst
+579|Nederst
+580|Spor
+581|Skrift
+582|Bruk min stil
+583|Dekkevne
+584|Standard

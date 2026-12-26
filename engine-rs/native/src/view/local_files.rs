@@ -30,7 +30,7 @@ impl App {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 if left_out {
-                    app.show_toast(crate::i18n::tr("Only sound files can be played from disk so far"), cx);
+                    app.show_toast(crate::i18n::tr("Only sound and video files can be played"), cx);
                 }
                 let at = start.and_then(|id| songs.iter().position(|s| s.id == id)).unwrap_or(at);
                 let Some(first) = songs.get(at).cloned() else { return };
@@ -108,11 +108,18 @@ impl App {
         }
     }
 
-    /// The Local Files page, as cards to step through or as the folder tree beside a table of a folder's files.
+    /// The Local Files page, as cards to step through or as the folder tree beside a table of a folder's files; while
+    /// something is typed in its search box, what is found in all of them.
     pub(super) fn local_body(&mut self, loaded: &Loaded, window: &Window, cx: &mut Context<Self>) -> Div {
         let sections = &loaded.page.sections;
-        let at = self.local_at.as_deref().and_then(|id| sections.iter().position(|s| s.id == id));
-        if cards_view() {
+        let at = self
+            .local_at
+            .as_deref()
+            .and_then(|id| sections.iter().position(|s| s.id == id));
+        self.local_fill_index(&loaded.page, cx);
+        if self.local_searching() {
+            self.local_results(sections, window, cx)
+        } else if cards_view() {
             self.local_cards(sections, at, window, cx)
         } else {
             // Until one is chosen, the first folder that has files in it.
@@ -358,7 +365,7 @@ impl App {
                 }));
             tree = tree.child(
                 line(("local-row", n))
-                    .pl(px(4. + 14. * depth(sections, s) as f32))
+                    .pl(px(4. + 14. * depth(sections, s).min(8) as f32))
                     .when(at == Some(s), |d| d.bg(tok(FILL_HOVER)))
                     .child(chevron)
                     .child(icon("folder", 15., crate::theme::accent()))
@@ -371,8 +378,30 @@ impl App {
         }
         tree = tree.child(gap(shown.len() - near.end, ROW));
 
+        let found = at.map(|s| {
+            let loaded = self.local_songs(&sections[s]);
+            // The Songs page's own order.
+            let order = self.songs_order(&loaded.page);
+            (loaded, order)
+        });
+        let table = self.local_list(found, TREE + 12., window, cx);
+        div().flex().flex_row().items_start().w_full().child(tree).child(table)
+    }
+
+    /// The Songs table of local files: its headings, and `found`'s rows in the order given. `beside` is the width taken
+    /// by what stands at its left.
+    fn local_list(
+        &mut self,
+        found: Option<(Arc<Loaded>, Arc<Vec<u32>>)>,
+        beside: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let offset = f32::from(self.page_scroll.offset().y) / scale();
+        let seen = f32::from(window.viewport_size().height) / scale();
+        let gap = |n: usize| div().w_full().flex_none().h(px(n as f32 * SONG_ROW));
         let side = super::figma::side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
-        let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72. - TREE - 12.);
+        let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72. - beside);
         // A click on a column's heading sorts by it, a second one the other way round (Finder's lists).
         let (by, rising) = self.songs_sort;
         let head = table_head_with(cols, |col, cell| {
@@ -392,15 +421,18 @@ impl App {
                 .into_any_element()
         });
         let mut table = div().flex_1().min_w_0().flex().flex_col().child(head);
-        if let Some(s) = at {
-            let loaded = self.local_songs(&sections[s]);
-            // The Songs page's own order and search.
-            let order = self.songs_order(&loaded.page);
+        if let Some((loaded, order)) = found {
             let items = loaded.page.sections.first().map_or(&[][..], |s| &s.items);
             let all = sounds(order.iter().map(|&i| &items[i as usize]));
             let near = rows_near(order.len(), SONG_ROW, 120., offset, seen);
-            table = table.child(gap(near.start, SONG_ROW));
-            for (n, item) in order.iter().enumerate().take(near.end).skip(near.start).map(|(n, &i)| (n, &items[i as usize])) {
+            table = table.child(gap(near.start));
+            for (n, item) in order
+                .iter()
+                .enumerate()
+                .take(near.end)
+                .skip(near.start)
+                .map(|(n, &i)| (n, &items[i as usize]))
+            {
                 let (id, sound, all) = (item.id.clone(), item.kind == crate::local::KIND, all.clone());
                 table = table.child(
                     table_row(&loaded, item, n % 2 == 0, cols, false, None, cx)
@@ -410,9 +442,138 @@ impl App {
                         .on_click(cx.listener(move |app, _, _, cx| app.local_open_file(&id, sound, all.clone(), cx))),
                 );
             }
-            table = table.child(gap(order.len() - near.end, SONG_ROW));
+            table = table.child(gap(order.len() - near.end));
         }
-        div().flex().flex_row().items_start().w_full().child(tree).child(table)
+        table
+    }
+
+    /// Whether the Local Files page is showing search results.
+    pub(super) fn local_searching(&self) -> bool {
+        self.source == Source::Local && !self.songs_q.trim().is_empty()
+    }
+
+    /// The files of every listed folder that the search box's words find, as a table of songs.
+    fn local_results(&mut self, sections: &[Section], window: &Window, cx: &mut Context<Self>) -> Div {
+        let q = self.songs_q.trim().to_lowercase();
+        let (col, rising) = self.songs_sort;
+        // No folder's path holds a NUL, so this is no folder's id.
+        let key = format!("\0{col} {rising} {q}");
+        let loaded = match &self.local_page {
+            Some((id, loaded)) if *id == key => loaded.clone(),
+            _ => {
+                // A folder chosen twice over (itself, and one it is in) lists its files twice.
+                let mut had = std::collections::HashSet::new();
+                let found = sections
+                    .iter()
+                    .flat_map(|s| &s.items)
+                    .filter(|i| {
+                        crate::local::path_of(&i.id).is_some_and(|p| {
+                            crate::local::matches(p, p.to_str().and_then(|p| self.local_index.get(p)), &q)
+                        }) && had.insert(i.id.as_str())
+                    })
+                    .cloned()
+                    .collect();
+                let section = Section {
+                    id: key.clone(),
+                    items: found,
+                    ..sections.first().cloned().unwrap_or_else(no_section)
+                };
+                let loaded = self.local_page_of(&section, true);
+                self.local_page = Some((key, loaded.clone()));
+                loaded
+            }
+        };
+        let items = loaded.page.sections.first().map_or(&[][..], |s| &s.items);
+        let order = Arc::new((0..items.len() as u32).collect::<Vec<_>>());
+        // Thumbnails are made for the rows near the window only.
+        let offset = f32::from(self.page_scroll.offset().y) / scale();
+        let seen = f32::from(window.viewport_size().height) / scale();
+        let near = rows_near(items.len(), SONG_ROW, 120., offset, seen);
+        self.local_read_tags(&items[near], cx);
+        let none = items.is_empty();
+        let table = self.local_list(Some((loaded, order)), 0., window, cx);
+        div().flex().flex_col().w_full().child(table).children(none.then(|| {
+            div()
+                .debug_selector(|| "local-no-matches".into())
+                .py(px(24.))
+                .text_size(px(13.))
+                .text_color(white(0.6))
+                .child(crate::i18n::tr("No matches"))
+        }))
+    }
+
+    /// Reads into the search index the tags of the listed files it lacks, in the background, saving as it goes.
+    fn local_fill_index(&mut self, page: &Arc<Page>, cx: &mut Context<Self>) {
+        if self
+            .local_indexing
+            .as_ref()
+            .is_some_and(|(of, _)| Arc::ptr_eq(of, page))
+        {
+            return;
+        }
+        self.local_page = None;
+        let listing = page.clone();
+        // Held in the app: a new listing drops this task and starts another.
+        let task = cx.spawn(async move |this, cx| {
+            let (mut index, mut wanted, mut unsaved) = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut index = crate::local::load_index();
+                    let pruned = crate::local::prune_index(&mut index);
+                    let wanted: Vec<String> = listing
+                        .sections
+                        .iter()
+                        .flat_map(|s| &s.items)
+                        .filter_map(|i| crate::local::path_of(&i.id)?.to_str())
+                        .filter(|p| crate::local::is_stale(&index, p))
+                        .map(str::to_owned)
+                        .collect();
+                    (index, wanted, usize::from(pruned))
+                })
+                .await;
+            let kept = index.clone();
+            let _ = this.update(cx, |app, cx| {
+                app.local_index = kept;
+                app.local_page = None;
+                cx.notify();
+            });
+            while !wanted.is_empty() {
+                let few: Vec<String> = wanted.drain(..wanted.len().min(8)).collect();
+                let read = cx
+                    .background_executor()
+                    .spawn(async move {
+                        few.into_iter()
+                            .filter_map(|p| crate::local::read_entry(&p).map(|e| (p, e)))
+                            .collect::<Vec<_>>()
+                    })
+                    .await;
+                unsaved += read.len();
+                index.extend(read.iter().cloned());
+                let shown = this.update(cx, |app, cx| {
+                    app.local_index.extend(read);
+                    if app.local_searching() {
+                        app.local_page = None;
+                        cx.notify();
+                    }
+                });
+                if shown.is_err() {
+                    break;
+                }
+                if unsaved >= 200 && !wanted.is_empty() {
+                    let now = index.clone();
+                    cx.background_executor()
+                        .spawn(async move { crate::local::save_index(&now) })
+                        .await;
+                    unsaved = 0;
+                }
+            }
+            if unsaved > 0 {
+                cx.background_executor()
+                    .spawn(async move { crate::local::save_index(&index) })
+                    .await;
+            }
+        });
+        self.local_indexing = Some((page.clone(), task));
     }
 
     /// A folder's files as the Songs table takes them, with what their tags say so far.
@@ -422,12 +583,32 @@ impl App {
         {
             return loaded.clone();
         }
+        let loaded = self.local_page_of(section, false);
+        self.local_page = Some((section.id.clone(), loaded.clone()));
+        loaded
+    }
+
+    /// `section`'s files as a page of songs. With `sort`, in the order of the column the table is sorted by.
+    fn local_page_of(&self, section: &Section, sort: bool) -> Arc<Loaded> {
         let mut art = std::collections::HashMap::new();
-        let items: Vec<Item> = section
+        let mut items: Vec<Item> = section
             .items
             .iter()
             .map(|item| {
-                let Some(t) = self.local_tags.get(&item.id).and_then(Option::as_ref) else { return item.clone() };
+                let Some(t) = self.local_tags.get(&item.id).and_then(Option::as_ref) else {
+                    // Not looked at yet: what the index has of it, without a picture.
+                    let entry = crate::local::path_of(&item.id).and_then(|p| self.local_index.get(p.to_str()?));
+                    let Some(e) = entry else { return item.clone() };
+                    return Item {
+                        name: e.title.clone().unwrap_or_else(|| item.name.clone()),
+                        subtitle: e.artist.clone(),
+                        album: e.album.clone(),
+                        genre: e.genre.clone(),
+                        year: e.year.clone(),
+                        duration_ms: Some(e.duration_ms).filter(|&d| d > 0),
+                        ..item.clone()
+                    };
+                };
                 let picture = shown(&item.id, t);
                 if let Some(a) = &picture {
                     art.insert(item.id.clone(), a.clone());
@@ -445,7 +626,14 @@ impl App {
                 }
             })
             .collect();
-        let loaded = Arc::new(Loaded {
+        if sort {
+            // The Songs page's own order, with nothing filtered out: a file may have been found by its name.
+            items = super::figma::songs_view(&items, "", self.songs_sort)
+                .into_iter()
+                .cloned()
+                .collect();
+        }
+        Arc::new(Loaded {
             page: Arc::new(Page {
                 kind: "local".into(),
                 title: "Local Files".into(),
@@ -455,9 +643,7 @@ impl App {
             }),
             art,
             loved: Default::default(),
-        });
-        self.local_page = Some((section.id.clone(), loaded.clone()));
-        loaded
+        })
     }
 
     /// Reads the tags and pictures of the files among `files` that have not been asked for, a few at a time.
@@ -502,12 +688,14 @@ impl App {
         cx.notify();
     }
 
-    /// Sound plays here, followed by the rest of `sounds` as they are listed; a video or a picture goes to the program the
-    /// system has for it.
+    /// Sound and video play here, a song followed by the rest of `sounds` as they are listed; a picture goes to the program
+    /// the system has for it.
     fn local_open_file(&mut self, id: &str, sound: bool, sounds: Arc<Vec<PathBuf>>, cx: &mut Context<Self>) {
         let Some(path) = crate::local::path_of(id).map(PathBuf::from) else { return };
         if sound {
             self.open_files_at(sounds.to_vec(), Some(id.to_owned()), cx);
+        } else if crate::local::is_video(&path) {
+            self.open_files(vec![path], cx);
         } else {
             cx.open_with_system(&path);
         }
@@ -572,6 +760,21 @@ const VIEW: &str = "local_view";
 
 pub(super) fn cards_view() -> bool {
     crate::prefs::get_str(VIEW).as_deref() == Some("cards")
+}
+
+/// A section with nothing in it, to build search results on when nothing is listed.
+fn no_section() -> Section {
+    Section {
+        id: String::new(),
+        kind: bad_apple_ampapi::pages::SectionKind::List,
+        title: None,
+        subtitle: None,
+        display: None,
+        role: None,
+        items: Vec::new(),
+        has_more: false,
+        next_offset: None,
+    }
 }
 
 /// How deep in the tree a folder is.

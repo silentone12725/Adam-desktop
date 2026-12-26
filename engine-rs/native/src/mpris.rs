@@ -35,6 +35,9 @@ pub enum Cmd {
     Raise,
     #[cfg(target_os = "linux")]
     Quit,
+    /// Play this file from the disk.
+    #[cfg(target_os = "linux")]
+    Open(std::path::PathBuf),
 }
 
 /// The player as the desktop sees it.
@@ -432,12 +435,12 @@ mod bus {
 
         #[zbus(property)]
         fn supported_uri_schemes(&self) -> Vec<String> {
-            Vec::new()
+            vec!["file".into()]
         }
 
         #[zbus(property)]
         fn supported_mime_types(&self) -> Vec<String> {
-            Vec::new()
+            crate::media_types::mime_types().into_iter().map(String::from).collect()
         }
     }
 
@@ -486,8 +489,14 @@ mod bus {
             let _ = self.tx.send(Cmd::SetPosition(track_id.to_string(), position));
         }
 
-        /// Bad Apple plays from the Apple Music catalogue, not from arbitrary URIs.
-        fn open_uri(&self, _uri: String) {}
+        /// Only `file:` addresses of sound and video files; anything else is ignored.
+        fn open_uri(&self, uri: String) {
+            if uri.starts_with("file:")
+                && let Some(path) = crate::local::file_argument(&uri)
+            {
+                let _ = self.tx.send(Cmd::Open(path));
+            }
+        }
 
         #[zbus(signal)]
         async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
@@ -755,7 +764,13 @@ mod bus {
             p.set_loop_status("Track".into());
             p.set_volume(3.0);
             p.set_volume(-1.0);
-            p.open_uri("file:///x.mp3".into());
+            let dir = tempfile::tempdir().unwrap();
+            let song = dir.path().join("a s\u{f6}ng.mp3");
+            std::fs::write(&song, b"x").unwrap();
+            p.open_uri(url::Url::from_file_path(&song).unwrap().to_string());
+            // Not a `file:` address, and no such file: both ignored.
+            p.open_uri(song.to_str().unwrap().into());
+            p.open_uri("file:///no/such.mp3".into());
             let got: Vec<Cmd> = rx.try_iter().collect();
             assert_eq!(
                 got,
@@ -772,8 +787,9 @@ mod bus {
                     Cmd::SetLoop("Track".into()),
                     Cmd::SetVolume(1.0),
                     Cmd::SetVolume(0.0),
+                    Cmd::Open(song),
                 ],
-                "volume is clamped to 0..1 and a URI is ignored"
+                "volume is clamped to 0..1 and only a file that is there is opened"
             );
         }
 
@@ -810,7 +826,8 @@ mod bus {
             let r = Root { tx };
             assert_eq!((r.identity().as_str(), r.desktop_entry().as_str()), ("Adam", "adam"));
             assert!(r.can_quit() && r.can_raise() && !r.has_track_list());
-            assert!(r.supported_uri_schemes().is_empty() && r.supported_mime_types().is_empty());
+            assert_eq!(r.supported_uri_schemes(), ["file"]);
+            assert_eq!(r.supported_mime_types(), crate::media_types::mime_types());
             r.raise();
             r.quit();
             assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![Cmd::Raise, Cmd::Quit]);

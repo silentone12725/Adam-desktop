@@ -18,4 +18,5 @@ serde_json = "1"
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "alac", "flac", "mp3", "vorbis", "pcm", "adpcm", "isomp4", "mkv", "ogg", "wav", "aiff", "caf"] }
 
 [dev-dependencies]
+tempfile = "3"
 bad-apple-sink = { path = "../sink" }

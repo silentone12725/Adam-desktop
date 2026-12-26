@@ -20,6 +20,7 @@ mod links;
 mod library_sync;
 mod load;
 mod local;
+mod media_types;
 mod mpris;
 mod mv;
 mod pictures;

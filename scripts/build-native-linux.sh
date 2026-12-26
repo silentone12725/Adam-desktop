@@ -4,7 +4,8 @@
 # installer, the AppImage and the Flatpak are made from.
 #
 # Usage: scripts/build-native-linux.sh FFMPEG_BINARY
-#   FFMPEG_BINARY  a static ffmpeg with HTTPS (a BtbN LGPL build), shipped beside the app.
+#   FFMPEG_BINARY  a static ffmpeg with HTTPS (a BtbN LGPL build from scripts/ffmpeg-builds.lock), shipped beside the
+#                  app with the ffprobe next to it (local files need both).
 # LIBHYBRIS_SRC (optional): a libhybris-win checkout. libhybris and its linker are then built from it in the container,
 # instead of taking the repository's prebuilt ones, which need a newer glibc than the rest of the package.
 # Needs: podman. The build image comes from scripts/native-build.Containerfile (built here when missing).
@@ -12,6 +13,8 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 FFMPEG="$(realpath "${1:?usage: build-native-linux.sh FFMPEG_BINARY}")"
+# Local files and videos must really play with it.
+"$REPO/scripts/check-ffmpeg.sh" "$FFMPEG" "$(dirname "$FFMPEG")/ffprobe" >/dev/null || { echo "$FFMPEG cannot play local media: run scripts/check-ffmpeg.sh on it" >&2; exit 1; }
 IMAGE=adam-build:22.04
 WORK="$REPO/.native-build"
 OUT="$REPO/dist/native/linux"
@@ -58,6 +61,7 @@ cp "$WORK/drm/hybris-linker/q.so" "$OUT/hybris-linker/"
 cp "$WORK/drm/stubs/out/"*.so "$OUT/android-stubs/"
 cp "$REPO/drm/fairplay-libs.lock" "$REPO/scripts/fetch-fairplay-libs.sh" "$OUT/"
 install -m755 "$FFMPEG" "$OUT/ffmpeg/ffmpeg"
+install -m755 "$(dirname "$FFMPEG")/ffprobe" "$OUT/ffmpeg/ffprobe"
 cp "$WORK/ssl/"* "$OUT/openssl-fallback/"
 cp "$REPO/scripts/openssl-fallback-NOTICE.txt" "$OUT/openssl-fallback/NOTICE.txt"
 cp "$REPO/electron/icon.png" "$OUT/icon.png"

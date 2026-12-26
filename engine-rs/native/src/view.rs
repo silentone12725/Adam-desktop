@@ -23,6 +23,7 @@ mod backup;
 mod dropdown;
 mod eq_ui;
 mod keys;
+mod mv_local;
 mod names;
 mod np_background;
 mod now_playing;
@@ -254,6 +255,10 @@ pub struct App {
     local_tags: std::collections::HashMap<String, Option<crate::local::Details>>,
     /// The folder the table shows, as a page of songs; made again when the folder or its tags change.
     local_page: Option<(String, Arc<Loaded>)>,
+    /// The tags of every listed file that the search looks in.
+    local_index: crate::local::Index,
+    /// The listing the index was last filled for, and the task filling it.
+    local_indexing: Option<(Arc<bad_apple_ampapi::pages::Page>, gpui::Task<()>)>,
     /// The page generation that has already faded in, when Now Playing hid it.
     faded: Option<usize>,
     songs_order: Option<figma::SongsOrder>,
@@ -411,7 +416,7 @@ impl Now {
     /// The playback position now: the last engine reading carried forward while playing.
     fn live_pos(&self) -> i64 {
         if self.playing {
-            let p = self.pos_ms + self.pos_at.elapsed().as_millis() as i64;
+            let p = self.pos_ms + self.pos_at.elapsed().as_millis() as i64 * crate::engine::playback_rate() / 100;
             if self.len_ms > 0 { p.min(self.len_ms) } else { p }
         } else {
             self.pos_ms
@@ -587,6 +592,8 @@ impl App {
             local_at: None,
             local_tags: Default::default(),
             local_page: None,
+            local_index: Default::default(),
+            local_indexing: None,
             songs_order: None,
             faded: None,
             toast: None,
@@ -1601,6 +1608,8 @@ impl App {
             Cmd::Raise => cx.activate(true),
             #[cfg(target_os = "linux")]
             Cmd::Quit => cx.quit(),
+            #[cfg(target_os = "linux")]
+            Cmd::Open(path) => self.open_files(vec![path], cx),
         }
     }
 
@@ -2288,9 +2297,12 @@ impl App {
     }
 
     /// Pause or resume the current track.
-    /// The player bar is showing the video that plays in its own window.
+    /// What is playing is the video in the video player, in this window or its own: the desktop's controls and the
+    /// player bar drive that.
     fn popped_video(&self) -> bool {
-        self.mv.as_ref().is_some_and(|m| m.popped && self.now.as_ref().is_some_and(|n| n.id == m.info.id))
+        self.mv
+            .as_ref()
+            .is_some_and(|m| (m.popped || m.full) && self.now.as_ref().is_some_and(|n| n.id == m.info.id))
     }
 
     fn toggle_play(&mut self, cx: &mut Context<Self>) {

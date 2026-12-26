@@ -2,22 +2,26 @@
 //!
 //! A local song is an [`Item`] of kind `localfile` whose id is `local:` and its path. It is never sent to Apple.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use bad_apple_ampapi::pages::{Item, Page, Section, SectionKind};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::load::Loaded;
 
 pub const KIND: &str = "localfile";
+pub const VIDEO_KIND: &str = "localvideo";
 const PREFIX: &str = "local:";
 
-const AUDIO: [&str; 17] = [
-    "flac", "mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "caf", "wma", "wv", "ape", "tta", "ac3",
+pub(crate) const AUDIO: [&str; 17] = [
+    "flac", "mp3", "m4a", "m4b", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "caf", "wma", "wv", "ape", "tta",
+    "ac3",
 ];
-const VIDEO: [&str; 12] =
-    ["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "mpg", "mpeg", "ts", "m2ts", "ogv"];
+pub(crate) const VIDEO: [&str; 12] = [
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "mpg", "mpeg", "ts", "m2ts", "ogv",
+];
 
 pub fn path_of(id: &str) -> Option<&Path> {
     id.strip_prefix(PREFIX).map(Path::new)
@@ -29,6 +33,22 @@ fn has_extension(path: &Path, of: &[&str]) -> bool {
         .is_some_and(|e| of.iter().any(|a| a.eq_ignore_ascii_case(e)))
 }
 
+pub fn is_video(path: &Path) -> bool {
+    has_extension(path, &VIDEO) && (!has_extension(path, &["ts"]) || transport_stream(path))
+}
+
+/// `.ts` is also what TypeScript sources end in: a video one starts with the transport stream's sync byte.
+fn transport_stream(path: &Path) -> bool {
+    use std::io::Read;
+    // A packet is 188 bytes, each starting with the same byte.
+    let mut head = [0u8; 189];
+    std::fs::File::open(path)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok()
+        && head[0] == 0x47
+        && head[188] == 0x47
+}
+
 /// A path given on the command line or by the system: a plain path or a `file:` address, of a sound or video file.
 pub fn file_argument(arg: &str) -> Option<PathBuf> {
     let path = if arg.starts_with("file:") {
@@ -36,7 +56,7 @@ pub fn file_argument(arg: &str) -> Option<PathBuf> {
     } else {
         std::path::absolute(arg).ok()?
     };
-    ((has_extension(&path, &AUDIO) || has_extension(&path, &VIDEO)) && path.is_file()).then_some(path)
+    ((has_extension(&path, &AUDIO) || is_video(&path)) && path.is_file()).then_some(path)
 }
 
 /// Text with its digit runs as numbers, so that "2" comes before "10".
@@ -65,17 +85,17 @@ fn natural(name: &str) -> Vec<(u128, String)> {
 fn item(path: &Path) -> Option<Item> {
     Some(Item {
         id: format!("{PREFIX}{}", path.to_str()?),
-        kind: KIND.to_owned(),
+        kind: if is_video(path) { VIDEO_KIND } else { KIND }.to_owned(),
         name: path.file_stem()?.to_string_lossy().into_owned(),
         ..Item::default()
     })
 }
 
 /// The queue for what was opened, the place to start in it, and whether anything was left out. One file brings its folder's
-/// sound files along, in name order; several are queued as given.
+/// files of the same kind (sound or video) along, in name order; several are queued as given.
 pub fn queue_for(paths: &[PathBuf]) -> (Vec<Item>, usize, bool) {
-    let sound = |p: &&PathBuf| has_extension(p, &AUDIO);
-    let chosen: Vec<&PathBuf> = paths.iter().filter(sound).collect();
+    let playable = |p: &&PathBuf| has_extension(p, &AUDIO) || is_video(p);
+    let chosen: Vec<&PathBuf> = paths.iter().filter(playable).collect();
     let left_out = chosen.len() < paths.len();
     let mut files: Vec<PathBuf> = chosen.into_iter().cloned().collect();
     let mut start = 0;
@@ -83,12 +103,13 @@ pub fn queue_for(paths: &[PathBuf]) -> (Vec<Item>, usize, bool) {
         && !left_out
         && let Some(folder) = one.parent()
     {
+        let video = is_video(one);
         let mut beside: BTreeSet<(Vec<(u128, String)>, PathBuf)> = std::fs::read_dir(folder)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|p| has_extension(p, &AUDIO) && p.is_file())
+            .filter(|p| if video { is_video(p) } else { has_extension(p, &AUDIO) } && p.is_file())
             .map(|p| (natural(&p.file_name().unwrap_or_default().to_string_lossy()), p))
             .collect();
         beside.insert((natural(&one.file_name().unwrap_or_default().to_string_lossy()), one.clone()));
@@ -168,7 +189,7 @@ pub fn remove_folder(gone: &Path) {
 pub fn listed_kind(path: &Path) -> Option<&'static str> {
     if has_extension(path, &AUDIO) {
         Some(KIND)
-    } else if has_extension(path, &VIDEO) {
+    } else if is_video(path) {
         Some("localvideo")
     } else if has_extension(path, &PICTURE) {
         Some("localpicture")
@@ -221,10 +242,8 @@ fn scan(folder: &Path, depth: u32, left: &mut usize, out: &mut Vec<Section>) {
         has_more: false,
         next_offset: None,
     });
-    if depth < 8 {
-        for sub in inner {
-            scan(&sub, depth + 1, left, out);
-        }
+    for sub in inner {
+        scan(&sub, depth + 1, left, out);
     }
     if depth > 0 && out.len() == at + 1 && out[at].items.is_empty() {
         out.pop();
@@ -265,6 +284,112 @@ pub struct Details {
     pub art: Option<PathBuf>,
     /// The same picture blurred, for when it is to be hidden.
     pub blurred: Option<PathBuf>,
+}
+
+fn tags(info: &bad_apple_localmedia::probe::MediaInfo) -> Entry {
+    let tag = |k: &str| info.tags.get(k).filter(|v| !v.trim().is_empty()).cloned();
+    Entry {
+        title: tag("title"),
+        artist: tag("artist").or_else(|| tag("album_artist")),
+        album: tag("album"),
+        genre: tag("genre"),
+        year: tag("date").or_else(|| tag("year")).map(|d| d.chars().take(4).collect()),
+        duration_ms: info.duration_us / 1000,
+        ..Entry::default()
+    }
+}
+
+/// What the search index keeps of a file, and the size and time of change it was read at.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    pub size: u64,
+    /// Nanoseconds since 1970.
+    pub modified: u64,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub duration_ms: i64,
+}
+
+/// The tags of the listed files, by path.
+pub type Index = HashMap<String, Entry>;
+
+fn index_file() -> PathBuf {
+    // Tests never touch the user's cache.
+    if cfg!(test) {
+        std::env::temp_dir().join(format!("adam-local-index-{}.json", std::process::id()))
+    } else {
+        bad_apple_appdir::cache().join("local-index.json")
+    }
+}
+
+pub fn load_index() -> Index {
+    std::fs::read(index_file())
+        .ok()
+        .and_then(|t| serde_json::from_slice(&t).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_index(index: &Index) {
+    let to = index_file();
+    let part = to.with_extension("part");
+    let written = to.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+        && serde_json::to_vec(index).is_ok_and(|t| std::fs::write(&part, t).is_ok());
+    if written {
+        let _ = std::fs::rename(part, to);
+    }
+}
+
+/// Drops the entries of files that are gone, and says whether any were. A file is gone when the chosen folder it is under
+/// can be listed and the file is not there: an unreachable folder keeps its entries.
+pub fn prune_index(index: &mut Index) -> bool {
+    let reached: Vec<PathBuf> = folders().into_iter().filter(|f| std::fs::read_dir(f).is_ok()).collect();
+    let before = index.len();
+    index.retain(|path, _| {
+        let path = Path::new(path);
+        !reached.iter().any(|f| path.starts_with(f))
+            || !path.metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    });
+    index.len() != before
+}
+
+fn stamp(path: &Path) -> Option<(u64, u64)> {
+    let m = path.metadata().ok()?;
+    let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((m.len(), u64::try_from(modified.as_nanos()).ok()?))
+}
+
+/// Whether the file at `path` is new to the index, or has changed since it was read. Pictures have no tags to read.
+pub fn is_stale(index: &Index, path: &str) -> bool {
+    let of = Path::new(path);
+    listed_kind(of) != Some("localpicture")
+        && stamp(of).is_some_and(|now| index.get(path).is_none_or(|e| (e.size, e.modified) != now))
+}
+
+/// The entry for a file; `None` when it cannot be read, so that it is tried again another time.
+pub fn read_entry(path: &str) -> Option<Entry> {
+    let (size, modified) = stamp(Path::new(path))?;
+    let info = bad_apple_localmedia::probe::probe(Path::new(path)).ok()?;
+    Some(Entry {
+        size,
+        modified,
+        ..tags(&info)
+    })
+}
+
+/// Whether the search for `q` (in lower case) finds the file: by its name, title, artist, album or genre.
+pub fn matches(path: &Path, entry: Option<&Entry>, q: &str) -> bool {
+    let has = |t: &str| t.to_lowercase().contains(q);
+    path.file_name().is_some_and(|n| has(&n.to_string_lossy()))
+        || entry.is_some_and(|e| {
+            [&e.title, &e.artist, &e.album, &e.genre]
+                .into_iter()
+                .flatten()
+                .any(|t| has(t))
+        })
 }
 
 /// The saved choices to blur thumbnails: all of them, or those of the named folders.
@@ -309,20 +434,27 @@ pub fn shown_art(path: &Path, d: &Details) -> Option<PathBuf> {
 /// Reads tags and length with `ffprobe` and puts the cover or thumbnail in the cache. Without FFmpeg only a picture beside the file.
 pub fn details(path: &Path) -> Details {
     let info = bad_apple_localmedia::probe::probe(path).unwrap_or_default();
-    let tag = |k: &str| info.tags.get(k).filter(|v| !v.trim().is_empty()).cloned();
-    let (artist, album) = (tag("artist").or_else(|| tag("album_artist")), tag("album"));
+    let Entry {
+        title,
+        artist,
+        album,
+        genre,
+        year,
+        duration_ms,
+        ..
+    } = tags(&info);
     let subtitle = match (&artist, &album) {
         (Some(a), Some(b)) => Some(format!("{a} — {b}")),
         (a, b) => a.clone().or_else(|| b.clone()),
     };
     let mut d = Details {
-        name: tag("title"),
+        name: title,
         artist,
         subtitle,
         album,
-        genre: tag("genre"),
-        year: tag("date").or_else(|| tag("year")).map(|d| d.chars().take(4).collect()),
-        duration_ms: info.duration_us / 1000,
+        genre,
+        year,
+        duration_ms,
         art: match listed_kind(path) {
             // A tenth of the way in, past the black a video often starts with, but not far into a long one.
             Some("localvideo") => cached(path, |to| {
@@ -389,6 +521,16 @@ mod tests {
             tree,
             [("0", vec!["a.flac", "p.PNG", "v.mp4"]), ("1", vec![]), ("2", vec!["1.mp3", "2.mp3"])]
         );
+        // However far down a file is, it is listed, under every folder on the way.
+        let deep = d.join("deep").join(["x"; 40].join("/"));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("far.mp3"), b"x").unwrap();
+        let mut all = Vec::new();
+        scan(&d.join("deep"), 0, &mut LISTED.clone(), &mut all);
+        assert_eq!(all.len(), 41);
+        assert_eq!(all[40].subtitle.as_deref(), Some("40"));
+        assert_eq!(all[40].items[0].name, "far.mp3");
+        std::fs::remove_dir_all(d.join("deep")).unwrap();
         let mut few = Vec::new();
         scan(&d, 0, &mut 2, &mut few);
         assert_eq!(few.iter().map(|s| s.items.len()).sum::<usize>(), 2);
@@ -414,6 +556,57 @@ mod tests {
     }
 
     #[test]
+    fn the_index_is_searched_saved_and_keeps_an_unreachable_folders_entries() {
+        let _prefs = crate::prefs::test_lock();
+        let d = std::env::temp_dir().join(format!("adam-local-index-test-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("here")).unwrap();
+        for n in ["here/a.mp3", "here/p.png"] {
+            std::fs::write(d.join(n), b"x").unwrap();
+        }
+        crate::prefs::set("local_folders", serde_json::json!([d.join("here"), d.join("away")]));
+        let path = |n: &str| d.join(n).to_str().unwrap().to_owned();
+
+        let mut index = Index::new();
+        assert!(is_stale(&index, &path("here/a.mp3")));
+        assert!(!is_stale(&index, &path("here/p.png")), "a picture has no tags");
+        assert!(!is_stale(&index, &path("here/none.mp3")));
+        let (size, modified) = stamp(&d.join("here/a.mp3")).unwrap();
+        let entry = Entry {
+            size,
+            modified,
+            title: Some("Blue Train".into()),
+            genre: Some("Jazz".into()),
+            ..Entry::default()
+        };
+        index.insert(path("here/a.mp3"), entry.clone());
+        assert!(!is_stale(&index, &path("here/a.mp3")));
+        std::fs::write(d.join("here/a.mp3"), b"longer").unwrap();
+        assert!(is_stale(&index, &path("here/a.mp3")));
+
+        for q in ["a.mp", "blue tr", "jazz"] {
+            assert!(matches(&d.join("here/a.mp3"), Some(&entry), q), "{q}");
+        }
+        assert!(
+            !matches(&d.join("here/a.mp3"), Some(&entry), "here"),
+            "folder names are not searched"
+        );
+        assert!(!matches(&d.join("here/a.mp3"), None, "jazz"));
+
+        index.insert(path("here/gone.mp3"), entry.clone());
+        index.insert(path("away/b.mp3"), entry.clone());
+        assert!(prune_index(&mut index));
+        let mut left: Vec<&String> = index.keys().collect();
+        left.sort();
+        assert_eq!(left, [&path("away/b.mp3"), &path("here/a.mp3")]);
+        save_index(&index);
+        assert_eq!(load_index(), index);
+
+        std::fs::remove_file(index_file()).unwrap();
+        crate::prefs::remove("local_folders");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn one_file_queues_its_folder_in_natural_order() {
         let d = std::env::temp_dir().join(format!("adam-local-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -423,12 +616,33 @@ mod tests {
         let (items, at, left_out) = queue_for(&[d.join("2 a.flac")]);
         assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["1", "2 a", "10 b"]);
         assert_eq!((at, left_out), (1, false));
-        // Several: as given, the video left out.
-        let (items, at, left_out) = queue_for(&[d.join("10 b.mp3"), d.join("clip.mkv"), d.join("1.mp3")]);
-        assert_eq!(items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["10 b", "1"]);
+        // Several: as given, mixed kinds too; what is neither sound nor video is left out.
+        let (items, at, left_out) = queue_for(&[d.join("10 b.mp3"), d.join("clip.mkv"), d.join("notes.txt")]);
+        assert_eq!(
+            items
+                .iter()
+                .map(|i| (i.name.as_str(), i.kind.as_str()))
+                .collect::<Vec<_>>(),
+            [("10 b", KIND), ("clip", VIDEO_KIND)]
+        );
         assert_eq!((at, left_out), (0, true));
         assert_eq!(path_of(&items[0].id), Some(d.join("10 b.mp3").as_path()));
-        assert_eq!(file_argument(&format!("file://{}/10%20b.mp3", d.display())), Some(d.join("10 b.mp3")));
+        // A TypeScript source is not a video, whatever its name ends in.
+        std::fs::write(d.join("index.ts"), "export const a = 1;\n".repeat(20)).unwrap();
+        let mut packets = vec![0u8; 376];
+        (packets[0], packets[188]) = (0x47, 0x47);
+        std::fs::write(d.join("cam.ts"), packets).unwrap();
+        assert!(!is_video(&d.join("index.ts")) && is_video(&d.join("cam.ts")));
+        // A video brings its folder's videos, not its songs.
+        let (items, _, _) = queue_for(&[d.join("clip.mkv")]);
+        assert_eq!(
+            items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+            ["cam", "clip"]
+        );
+        assert_eq!(
+            file_argument(&format!("file://{}/10%20b.mp3", d.display())),
+            Some(d.join("10 b.mp3"))
+        );
         assert_eq!(file_argument(d.join("notes.txt").to_str().unwrap()), None);
         std::fs::remove_dir_all(d).unwrap();
     }

@@ -558,6 +558,28 @@
 557|Avaa selain
 558|Kirjautuminen verkossa epäonnistui
 559|Avaa tiedostoja
-560|Levyltä voi toistaiseksi toistaa vain äänitiedostoja
+560|Vain ääni- ja videotiedostoja voi toistaa
 561|Paikalliset tiedostot
 562|Lisää kansio
+563|Nopeus
+564|Tekstitys
+565|Lataa tekstitystiedosto…
+566|Näytä aiemmin
+567|Näytä myöhemmin
+568|Koko
+569|Väri
+570|Tausta
+571|Sijainti
+572|Pieni
+573|Suuri
+574|Valkoinen
+575|Keltainen
+576|Sumennettu
+577|Peittävä
+578|Ylhäällä
+579|Alhaalla
+580|Raita
+581|Fontti
+582|Käytä omaa tyyliäni
+583|Peittävyys
+584|Oletus

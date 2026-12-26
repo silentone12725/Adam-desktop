@@ -94,6 +94,9 @@ pub(crate) struct Filler<'a> {
     /// The video time of the first fragment.
     pub base_ms: &'a Mutex<i64>,
     pub times: Times,
+    /// Reads the closed captions from what goes to the decoder, into `shown`.
+    pub captions: crate::captions::Reader,
+    pub shown: &'a crate::captions::Captions,
 }
 
 impl Write for Filler<'_> {
@@ -119,8 +122,9 @@ impl Write for Filler<'_> {
         c.queue.push_back(data.to_vec());
         drop(c);
         self.buffer.cv.notify_all();
+        let base = *self.base_ms.lock().unwrap_or_else(|e| e.into_inner());
+        self.captions.feed(data, base, self.shown);
         if let Some(ms) = self.times.feed(data) {
-            let base = *self.base_ms.lock().unwrap_or_else(|e| e.into_inner());
             self.progress.end_ms.store(base + ms, Ordering::SeqCst);
         }
         Ok(data.len())
@@ -263,16 +267,16 @@ impl Times {
     }
 }
 
-fn be32(b: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn be32(b: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
-fn be64(b: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn be64(b: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_be_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
 }
 
 /// The boxes directly inside `body`.
-fn boxes(mut body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+pub(crate) fn boxes(mut body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     std::iter::from_fn(move || {
         let size = be32(body, 0)? as usize;
         let name: [u8; 4] = body.get(4..8)?.try_into().ok()?;
@@ -282,7 +286,7 @@ fn boxes(mut body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-fn find<'a>(mut body: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
+pub(crate) fn find<'a>(mut body: &'a [u8], path: &[&[u8; 4]]) -> Option<&'a [u8]> {
     for want in path {
         body = boxes(body).find(|(n, _)| n == *want)?.1;
     }
