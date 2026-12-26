@@ -59,7 +59,8 @@ const FIXTURES: [(&str, u32, &[&str], bool); 13] = [
     ("i24.caf", 48_000, &["-c:a", "alac", "-sample_fmt", "s32p"], true),
     ("e.mp3", 44_100, &["-c:a", "libmp3lame"], false),
     ("f.ogg", 48_000, &["-c:a", "libvorbis"], false),
-    ("g.m4a", 44_100, &["-c:a", "aac"], false),
+    // No noise substitution: decoded noise is random, so a seek could not be compared with playing through.
+    ("g.m4a", 44_100, &["-c:a", "aac", "-aac_pns", "0"], false),
     ("h – ünï.opus", 48_000, &["-c:a", "libopus"], false),
     ("-dash:colon.wma", 44_100, &["-c:a", "wmav2"], false),
 ];
