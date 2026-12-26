@@ -92,6 +92,7 @@ test('a failed load shows the offline page, which is not injected into', async (
     wc.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://music.apple.com/', true);
     assert.match(called('win.loadFile')[0][1], /offline\.html$/);
     wc.emit('did-navigate');
+    await sleep(100); // injections already on their way (slow on CI) are not this event's
     const before = wc.scripts.length;
     wc.emit('did-frame-finish-load');
     await sleep(10);
