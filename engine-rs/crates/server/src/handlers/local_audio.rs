@@ -324,8 +324,10 @@ mod tests {
     fn picked_reads_absolute_lines_only() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("picked.txt");
-        std::fs::write(&f, "/a/b\n\nrel/c\n  /d  \n").unwrap();
-        assert_eq!(picked(Some(f.into())), vec![PathBuf::from("/a/b"), PathBuf::from("/d")]);
+        // Absolute on this platform: a bare `/a` is not on Windows.
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        std::fs::write(&f, format!("{}\n\nrel/c\n  {}  \n", a.display(), b.display())).unwrap();
+        assert_eq!(picked(Some(f.into())), vec![a, b]);
         assert!(picked(None).is_empty());
     }
 }

@@ -419,11 +419,12 @@ mod tests {
     #[test]
     fn folders_are_listed_and_requests_are_brought_to_their_canonical_address() {
         let (d, m) = rig();
+        #[cfg(unix)] // on NTFS the name is a stream of a file called `a`
         std::fs::write(d.path().join("sub/a:b"), "x").expect("write");
         std::fs::write(d.path().join("sub/noext"), b"OTTO....").expect("write");
         let listed = String::from_utf8(body(get(&m, "/fonts/sub/", &[]))).expect("utf8");
         assert!(
-            listed.contains("href=\"./a:b\"") && listed.contains("x&amp;y.txt"),
+            (cfg!(windows) || listed.contains("href=\"./a:b\"")) && listed.contains("x&amp;y.txt"),
             "{listed}"
         );
         let r = get(

@@ -348,7 +348,8 @@ fn the_stated_depth_is_the_files() {
     }
 }
 
-/// AAC is read natively, without the encoder's delay and padding: as long as FFmpeg's decode, and the same after a seek.
+/// AAC is read natively, without the encoder's delay and padding: exactly the source's length, and the same after a seek.
+/// FFmpeg's own decode is not the measure: 8.0 keeps the end padding, 9.1 cuts it.
 #[test]
 fn aac_has_no_gap() {
     let Some(dir) = fixtures() else { return };
@@ -356,7 +357,9 @@ fn aac_has_no_gap() {
     let Opened { mut track, native, .. } = open_audio(&path, Open::default()).unwrap();
     assert!(native);
     let all = drain(&mut track, 0);
-    assert_eq!(all.len(), reference(&path).len());
+    let ffmpeg = reference(&path).len();
+    assert_eq!(all.len(), 3 * 44_100 * 2);
+    assert!(ffmpeg >= all.len() && ffmpeg - all.len() < 2 * 1024, "{ffmpeg}");
     assert_eq!(track.source.format().total_frames, Some(all.len() as u64 / 2));
     track.source.seek(44_100).unwrap();
     let rest = drain(&mut track, 44_100);

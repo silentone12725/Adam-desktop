@@ -136,6 +136,11 @@ jobs:
             engine-rs\target
           key: engine-rs-${{ runner.os }}-${{ hashFiles('engine-rs/**/Cargo.toml', 'engine-rs/rust-toolchain.toml') }}
           restore-keys: engine-rs-${{ runner.os }}-
+      # For the video and player route tests, which make their fixtures with it.
+      - name: Install FFmpeg
+        shell: bash
+        run: |
+          for i in 1 2 3; do choco install ffmpeg -y --no-progress && exit 0; sleep $((i * 20)); done; exit 1
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --no-fail-fast
       # What compiling cannot show: stdin-EOF shutdown with no SIGTERM, LockFileEx exclusion, the peer check, the pinned
