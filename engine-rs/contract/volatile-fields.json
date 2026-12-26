@@ -1,6 +1,18 @@
 {
  "rules": [
   {
+   "route": "GET /api/v1/vlc/time",
+   "path": "$.posMs",
+   "rule": "number",
+   "reason": "nothing loaded: libvlc answers -1, the Rust player answers 0"
+  },
+  {
+   "route": "GET /api/v1/vlc/time",
+   "path": "$.lengthMs",
+   "rule": "number",
+   "reason": "nothing loaded: libvlc answers -1, the Rust player answers 0"
+  },
+  {
    "route": "GET /api/v1/diagnostics",
    "path": "$.runtime.goVersion",
    "rule": "string",

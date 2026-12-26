@@ -103,7 +103,12 @@ fn stats(e: &Engine) -> Response {
 
 fn mv_value() -> Value {
     let (enabled, max, size, quality) = mvprefs::get_info();
-    json!({"enabled": enabled, "maxBytes": max, "sizeBytes": size, "quality": quality, "ttlDays": mvprefs::ttl_days()})
+    let mut v = json!({"enabled": enabled, "maxBytes": max, "sizeBytes": size, "quality": quality});
+    // Only this engine has a time limit on videos; unset, the answer is the Go engine's.
+    if mvprefs::ttl_days() > 0 {
+        v["ttlDays"] = mvprefs::ttl_days().into();
+    }
+    v
 }
 
 fn mv_info() -> Response {

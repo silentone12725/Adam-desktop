@@ -457,7 +457,9 @@ pub fn start_with_idle(
                 .half_close(true)
                 .timer(TokioTimer::new())
                 .header_read_timeout(Duration::from_secs(10))
-                .max_buf_size(64 << 10);
+                .max_buf_size(64 << 10)
+                // Go limits a request head by bytes only; hyper's own default refuses the 101st header line.
+                .max_headers(4096);
             let watch = graceful.watcher();
             tokio::spawn(async move {
                 let _slot = slot;

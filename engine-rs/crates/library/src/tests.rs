@@ -911,6 +911,8 @@ fn the_cache_the_go_engine_wrote_reads_the_same() {
     let (dir, want) = fixture();
     let tmp = tempfile::tempdir().unwrap();
     copy_dir(&dir.join("cache"), tmp.path());
+    // The fixture was written with this public, test-only key; it is kept here so no `.key` file is tracked.
+    fs::write(tmp.path().join("library.key"), b"public-test-only-library-key-001").unwrap();
     let s = Store::new(tmp.path());
     assert_eq!(summary(&s, tmp.path()), want);
 }

@@ -140,6 +140,7 @@ func BuildAndInstall(note func(string)) (string, error) {
 // BuildAndInstallTo is BuildAndInstall to a given path.
 func BuildAndInstallTo(dest string, note func(string)) (string, error) {
 	if runtime.GOOS == "windows" {
+		//lint:ignore ST1005 Cavern is a product name; the Rust engine answers with the same words
 		return "", errors.New("Cavern rendering is not available on Windows; the FFmpeg binaural path is used there")
 	}
 	if ToolVersion("git") == "" {

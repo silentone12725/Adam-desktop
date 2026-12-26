@@ -1,7 +1,12 @@
 # cargo-deny configuration: permissive licenses only, known-vulnerable or yanked crates fail the check.
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+    # quick-xml 0.26, only through inferno (the /debug/pprof flamegraph). Both advisories are about reading hostile XML;
+    # inferno only writes SVG with it here. Drop these when pprof moves to an inferno with quick-xml 0.41 or later.
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml is only used to write the flamegraph SVG" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml is only used to write the flamegraph SVG" },
+]
 
 [licenses]
 allow = [
@@ -21,6 +26,8 @@ allow = [
     "WTFPL", # ffmpeg-sys-next raw FFI bindings, if used directly instead of rsmpeg's own MIT wrapper
 ]
 confidence-threshold = 0.9
+# The flamegraph library behind /debug/pprof/profile, used unmodified. CDDL-1.0 is allowed for this crate only.
+exceptions = [{ crate = "inferno", allow = ["CDDL-1.0"] }]
 
 [bans]
 multiple-versions = "warn"

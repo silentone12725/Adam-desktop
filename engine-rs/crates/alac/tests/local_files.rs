@@ -42,9 +42,7 @@ fn fixture(path: &Path, rate: u32, fmt: &str, movflags: &str) -> Option<()> {
 /// FFmpeg's decode, MSB-aligned `i32` like the player's.
 fn reference(path: &Path) -> Vec<i32> {
     let raw = ffmpeg(&["-i", path.to_str().unwrap(), "-f", "s32le", "-"]).unwrap();
-    raw.chunks_exact(4)
-        .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .collect()
+    raw.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect()
 }
 
 fn ours(path: &Path) -> Result<Vec<i32>, String> {

@@ -200,8 +200,7 @@ def parse_responses(raw, port):
         for l in lines[1:]:
             k, _, v = l.decode("latin1").partition(":")
             k, v = k.strip().lower(), v.strip()
-            # `Vary: Origin` is sent by the Rust engine only, on purpose (contract/README.md).
-            if k != "date" and not (k == "vary" and v.lower() == "origin"):
+            if k != "date":
                 hdrs.append((k, v.replace(str(port), "<port>")))
         hd = dict(hdrs)
         code = status.split(" ")[1] if " " in status else ""

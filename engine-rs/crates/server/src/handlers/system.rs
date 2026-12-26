@@ -1,7 +1,7 @@
 //! `handlers_system.go`, `handlers_diagnostics.go` and `handlers_jobs.go`: health, capabilities, the event stream, metrics,
 //! diagnostics and cache-warm jobs.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -77,7 +77,8 @@ fn metrics(e: &Engine) -> Response {
 /// user's custom path, validated the same way) and run, not just looked up.
 fn tools(_: &Engine, r: &Request) -> Response {
     let info = probe_ffmpeg(&r.ctx, &r.query("ffmpegPath"));
-    Response::json(200, &json!({ "ffmpeg": info }))
+    // Serialize the probe directly to retain the Go handler's field order.
+    Response::json(200, &BTreeMap::from([("ffmpeg", info)]))
 }
 
 /// `handleRuntimeStats`: scalar process metrics for the benchmark harness. There is no Go runtime to ask, so the keys the

@@ -14,7 +14,7 @@ DRM layer the identity routes answer 503 in Go and the identity scenarios compar
 |---|---|
 | `routes.json` | The gate: the 69 API routes and `/fonts/` (class `static`), each with `kind`, `mutating`, a sample request and the expected status. `crates/server/src/route_inventory_tests.rs` asserts the routes registered by `register_all` equal this file exactly (and that every sample reaches its own pattern), so a route cannot be added or dropped silently. |
 | `debug-routes.json` | The five `pprof` routes (`ADAM_DEBUG=1` only): exempt from matching, not ported. |
-| `header-classes.json` | Every response header belongs to a class: `exact`, `per_engine` (checked against each engine's own expected value: `Access-Control-Allow-Origin`), `generated` (`Date`, IMF-fixdate within 5 s), `derived` (`Content-Length`, `Transfer-Encoding`: consistent with the body and with each other, equal across engines when the bodies are), `must_be_absent`, `ignored`, `rust_only` (approved: `Vary: Origin`), plus `required` headers per kind. A header in no class fails the run. |
+| `header-classes.json` | Every response header belongs to a class: `exact`, `per_engine` (checked against each engine's own expected value: `Access-Control-Allow-Origin`), `generated` (`Date`, IMF-fixdate within 5 s), `derived` (`Content-Length`, `Transfer-Encoding`: consistent with the body and with each other, equal across engines when the bodies are), `must_be_absent`, `ignored`, `rust_only` (approved extras; none today), plus `required` headers per kind. A header in no class fails the run. |
 | `volatile-fields.json` | JSON path to rule (`number`, `hex`, `time-rfc3339`, `string`, `sort-by`, ...), each with a reason; `hex` can pair a value with a captured variable (identity token, saved-identity ids by label). A field that differs and has no rule fails the run. |
 | `state-classes.json` | After a group the engines are stopped and the two profile trees compared: `deterministic` (bytes equal), `canonicalized` (JSON equal after dropping time fields; `library.enc` is decrypted with the profile's own key), `random` (format, size, mode, loopback CA fingerprint and constraints), `presence` (existence, mode, lock released), `must_be_absent`, `excluded` (with a reason). Saved identity folders are paired by label. A path in no class fails the run. |
 | `scenarios.json` | Step language with captured variables (`${var}`, `${other:var}` for the other engine's value): the identity token table, cache and library flows, the `/fonts/` file server, `ADAM_DEVICE_PROFILE` and `ADAM_API_TOKEN` engines. |
@@ -54,7 +54,9 @@ Approved by the user on 2026-12-08, and the reason each stays:
   that never reads its body (a `GET` carrying `Expect`) still gets the interim response. No client of the engine sends `Expect`.
 * **Ranges** (`servecontent.rs`): an unknown range unit is ignored and the whole file sent (RFC 9110 14.2), and `bytes=-0` is
   a 416. Go answers 416 to the first and a malformed 206 to the second.
-* **`Vary: Origin`** is added to every response that carries the CORS headers (Go sends none).
+* **Idle player position:** with nothing loaded Go (libvlc) answers `posMs`/`lengthMs` -1, Rust 0.
+* **`ttlDays`** on `/cache/mv` (a time limit only the Rust engine has) is sent only when set.
+* **`Vary: Origin`** is added to every response that carries the CORS headers, by both engines.
 * **`next` links** from the catalog must be API paths, and library-playlist paging stops after 200 pages.
 * **Resumable downloads (Rust only):** a cache download cut off after a checkpoint leaves `<file>.tmp` and `<file>.tmp.resume`
   (good byte count, then the resume state) and the next play carries on from there; start-up and shutdown keep a partial whose

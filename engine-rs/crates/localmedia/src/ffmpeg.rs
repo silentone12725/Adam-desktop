@@ -222,7 +222,16 @@ pub fn save_frame(path: &Path, at_us: i64, to: &Path) -> Result<(), String> {
             .args(["-ss", &format!("{}.{:06}", at / 1_000_000, at % 1_000_000)])
             .arg("-i")
             .arg(input(path))
-            .args(["-map", "0:V:0", "-frames:v", "1", "-vf", "scale='min(480,iw)':-2", "-update", "1"])
+            .args([
+                "-map",
+                "0:V:0",
+                "-frames:v",
+                "1",
+                "-vf",
+                "scale='min(480,iw)':-2",
+                "-update",
+                "1",
+            ])
             .arg(input(to))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -243,12 +252,25 @@ pub fn save_blurred(from: &Path, to: &Path) -> Result<(), String> {
         .args(["-nostdin", "-v", "error", "-y", "-protocol_whitelist", "file,pipe"])
         .arg("-i")
         .arg(input(from))
-        .args(["-map", "0:v:0", "-frames:v", "1", "-vf", "scale=12:-2,scale=240:-2:flags=bicubic,boxblur=6:2", "-update", "1"])
+        .args([
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=12:-2,scale=240:-2:flags=bicubic,boxblur=6:2",
+            "-update",
+            "1",
+        ])
         .arg(input(to))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .map_err(|e| format!("ffmpeg: {e}"))?;
-    if status.success() && to.is_file() { Ok(()) } else { Err("the picture could not be blurred".into()) }
+    if status.success() && to.is_file() {
+        Ok(())
+    } else {
+        Err("the picture could not be blurred".into())
+    }
 }

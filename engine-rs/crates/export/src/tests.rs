@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -17,6 +18,7 @@ use crate::manager::*;
 use crate::resolve::*;
 use crate::template::*;
 use crate::throttle::*;
+#[cfg(unix)]
 use crate::tools::*;
 
 fn tmpl(s: &str) -> FilenameTemplate {

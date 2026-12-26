@@ -1,6 +1,24 @@
 {
  "rules": [
   {
+   "glob": "cache/adam/autoeq",
+   "class": "excluded",
+   "reason": "downloaded from autoeq.app in the background: which models are there depends on the network and timing, and the Rust engine names files by every input",
+   "may_be_unused": true
+  },
+  {
+   "glob": "cache/adam/autoeq/**",
+   "class": "excluded",
+   "reason": "downloaded from autoeq.app in the background: which models are there depends on the network and timing, and the Rust engine names files by every input",
+   "may_be_unused": true
+  },
+  {
+   "glob": "cfg/adam",
+   "class": "excluded",
+   "reason": "the Go engine creates the folder at start, the Rust engine when it first saves a setting",
+   "may_be_unused": true
+  },
+  {
    "glob": "home",
    "class": "deterministic",
    "reason": "top-level profile directory, must exist in both"

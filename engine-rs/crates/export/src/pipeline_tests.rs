@@ -60,6 +60,7 @@ const VIDEO_JSON: &str = r#"{"data":[{"id":"v1","type":"music-videos","attribute
 const ALBUM_JSON: &str = r#"{"data":[{"id":"a1","relationships":{"tracks":{"data":[
 	{"id":"t1","type":"songs"},{"id":"t2","type":"music-videos"},{"id":"t3","type":"stations"}]}}}]}"#;
 
+#[cfg(unix)]
 const TTML: &str = r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line"><body><div><p begin="00:00:01.000" end="00:00:03.000">Hello world</p><p begin="00:00:04.000" end="00:00:06.000">Second line</p></div></body></tt>"#;
 
 /// One scripted answer: JSON to decode, an error, or a panic.

@@ -278,7 +278,7 @@ impl Engine {
             rate: want.rate,
             channels: want.channels,
             container: cand.container,
-            valid_bits: cand.valid_bits as u8,
+            valid_bits: cand.valid_bits,
             exclusive: false,
             backend: "shared, system mixer",
             device: name,
@@ -729,6 +729,7 @@ mod tests {
     fn a_missing_endpoint_id_is_an_error() {
         let mut s = WasapiSink::new(WasapiConfig {
             device_id: Some("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}".into()),
+            shared: false,
         });
         assert!(s.open(want()).is_err());
     }

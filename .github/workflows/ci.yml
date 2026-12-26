@@ -93,12 +93,19 @@ jobs:
         with:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
+      # The full Go engine and the DRM library (engine-rs/contract/README.md): without them the DRM routes compare nothing.
+      - name: Install the DRM and libvlc headers
+        run: |
+          retry() { for i in 1 2 3; do "$@" && return 0; echo "attempt $i of $@ failed" >&2; sleep $((i * 20)); done; return 1; }
+          retry sudo apt-get update
+          retry sudo apt-get install -y --no-install-recommends libvlc-dev vlc-plugin-base libssl-dev libcurl4-openssl-dev
       - name: Differential run against the Go engine
         working-directory: .
         run: |
-          (cd engine && CGO_ENABLED=0 go build -o /tmp/engine-go ./cmd)
+          make -C drm libdrm_client.so
+          (cd engine && CGO_ENABLED=1 CGO_LDFLAGS="-L$PWD/../drm -Wl,-rpath,\$ORIGIN" go build -tags adamplay_backend -o /tmp/engine-go ./cmd)
           (cd engine-rs && cargo build -p bad-apple-server)
-          python3 -I engine-rs/scripts/diff_engines.py --go /tmp/engine-go --rust "$PWD/engine-rs/target/debug/engine-rs" --fuzz 100 --seed 1
+          python3 -I engine-rs/scripts/diff_engines.py --go /tmp/engine-go --rust "$PWD/engine-rs/target/debug/engine-rs" --drm-lib "$PWD/drm/libdrm_client.so" --fuzz 100 --seed 1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22

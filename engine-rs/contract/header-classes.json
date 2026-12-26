@@ -39,11 +39,7 @@
   "keep-alive",
   "upgrade"
  ],
- "rust_only": {
-  "vary": [
-   "Origin"
-  ]
- },
+ "rust_only": {},
  "required": {
   "all": [
    "x-content-type-options"

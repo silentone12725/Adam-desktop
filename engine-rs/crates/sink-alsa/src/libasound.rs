@@ -195,6 +195,7 @@ impl Pcm for RealPcm {
         // SAFETY: `bytes` holds at least `frames` frames of the negotiated format (the caller packs them), and the
         // device is open.
         let n = unsafe { (self.lib.f.writei)(self.pcm, bytes.as_ptr().cast(), frames as c_ulong) };
+        #[allow(clippy::unnecessary_cast)] // c_long is 64 bits on Linux and 32 on Windows
         if n < 0 { Err(n as i32) } else { Ok(n as usize) }
     }
 

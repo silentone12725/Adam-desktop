@@ -17,13 +17,17 @@ static PREF_TTL_DAYS: AtomicI64 = AtomicI64::new(0);
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
 static INIT: Once = Once::new();
 
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
 #[derive(Serialize, Deserialize)]
 struct Prefs {
     #[serde(default)]
     enabled: bool,
     #[serde(default, rename = "maxBytes")]
     max_bytes: i64,
-    #[serde(default, rename = "ttlDays")]
+    #[serde(default, rename = "ttlDays", skip_serializing_if = "is_zero")]
     ttl_days: i64,
 }
 

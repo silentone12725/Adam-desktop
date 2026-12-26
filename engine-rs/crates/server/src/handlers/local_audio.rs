@@ -267,6 +267,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(unix), allow(unused_variables))]
     fn dot_dot_and_symlinks_are_resolved_before_the_comparison() {
         let (_d, music, other) = tree();
         let sneaky = format!("{}/a/../../Other/y.m4a", music.display());

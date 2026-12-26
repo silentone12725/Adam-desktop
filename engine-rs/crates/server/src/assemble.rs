@@ -446,6 +446,8 @@ impl ApiServer {
         if let Some(dm) = &e.dm {
             dm.begin_service();
         }
+        // As the Go engine does after applying the saved EQ at start (the player reads it when a track loads).
+        e.events.emit("eq", &serde_json::json!({"target": "active"}));
         let eager_start = self.drm_ready && e.session.as_ref().is_some_and(|s| s.has_session());
         let release_lock = || {
             if let Some(mut l) = self.session_lock.lock().unwrap_or_else(|x| x.into_inner()).take() {

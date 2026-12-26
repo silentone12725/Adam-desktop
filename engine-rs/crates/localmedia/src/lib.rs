@@ -16,7 +16,7 @@ use std::path::Path;
 
 use bad_apple_player::Track;
 
-pub use ffmpeg::{FfmpegSource, save_cover, save_blurred, save_frame};
+pub use ffmpeg::{FfmpegSource, save_blurred, save_cover, save_frame};
 pub use native::NativeSource;
 pub use probe::{Kind, MediaInfo, Stream};
 
@@ -60,9 +60,7 @@ pub struct Opened {
 
 fn opened(track: Track, native: bool, lossless: bool) -> Opened {
     let f = track.source.format();
-    let length_ms = f
-        .total_frames
-        .map_or(0, |n| clock::media_us(0, n, f.rate, 100) / 1000);
+    let length_ms = f.total_frames.map_or(0, |n| clock::media_us(0, n, f.rate, 100) / 1000);
     Opened {
         track,
         native,
