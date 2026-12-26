@@ -733,7 +733,10 @@ fn a_queued_track_taken_back_is_never_heard() {
 fn a_seek_after_the_track_ended_restarts_it_from_there() {
     let sink = FakeSink::new();
     let (p, rx) = player(&sink);
-    assert!(matches!(p.seek(0), Err(PlayerError::NotPlaying)), "nothing was ever played");
+    assert!(
+        matches!(p.seek(0), Err(PlayerError::NotPlaying)),
+        "nothing was ever played"
+    );
     p.play(Marker::new(48000, 2, 24, 5000).track()).unwrap();
     wait_state(&p, PlayerState::Stopped);
     let before = sink.heard().len();
@@ -746,5 +749,8 @@ fn a_seek_after_the_track_ended_restarts_it_from_there() {
     assert_eq!(finished, 1, "it finishes again, once");
 
     p.stop();
-    assert!(matches!(p.seek(10), Err(PlayerError::NotPlaying)), "a stop leaves nothing to restart");
+    assert!(
+        matches!(p.seek(10), Err(PlayerError::NotPlaying)),
+        "a stop leaves nothing to restart"
+    );
 }
