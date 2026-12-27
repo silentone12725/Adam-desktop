@@ -935,6 +935,15 @@ fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestA
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("local-add").is_some());
+    // The cards widen until a full row of them takes the page's whole width.
+    let room = app.read_with(cx, |app, _| {
+        let side = super::figma::side_shown(app.sidebar_open, app.sidebar_pinned, app.view_w);
+        app.view_w - if side { 213. } else { 0. } - 72.
+    });
+    let wide = f32::from(cx.debug_bounds("local-card-0").unwrap().size.width) / super::scale();
+    let per_row = ((room + 20.) / (wide + 20.)).round();
+    let used = per_row * wide + (per_row - 1.) * 20.;
+    assert!(wide >= 200. && used <= room + 0.5 && room - used < per_row, "{wide} wide, {used} of {room} used");
     click(cx, "local-card-0");
     assert!(cx.debug_bounds("local-card-1").is_some(), "the folder inside and the file");
     click(cx, "local-card-0");

@@ -182,13 +182,17 @@ impl App {
         let mut body = div().flex().flex_col().w_full();
         let mut above = 110.;
         let mut n = 0;
-        for (count, wide, high, video) in [(squares, 160., 160., false), (videos.len(), 240., 135., true)] {
+        // The least a card may be wide, and its height for each unit of width; the cards then widen to fill the row.
+        for (count, least, shape, video) in [(squares, 200., 1., false), (videos.len(), 300., 9. / 16., true)] {
             if count == 0 {
                 continue;
             }
             const SPACE: f32 = 20.;
+            let per_row = (((room + SPACE) / (least + SPACE)) as usize).max(1);
+            // Rounded down, so that the last card of a row is never pushed past the edge.
+            let wide = ((room - (per_row - 1) as f32 * SPACE) / per_row as f32).floor().max(1.);
+            let high = (wide * shape).round();
             let row_high = high + 40. + SPACE;
-            let per_row = (((room + SPACE) / (wide + SPACE)) as usize).max(1);
             let total = count.div_ceil(per_row);
             // Only the rows of cards near the window are built; the others are gaps of the same height.
             let rows = rows_near(total, row_high, above, offset, seen);
