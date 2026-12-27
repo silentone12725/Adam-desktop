@@ -897,13 +897,14 @@ fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestA
         cx.simulate_click(at, gpui::Modifiers::none());
         cx.run_until_parked();
     };
-    // Tree and table: the chosen folder's one file, and the folder inside it listed.
+    // Tree and table: the chosen folder's one file and the two of the folder inside it, which is listed.
     assert!(cx.debug_bounds("local-add").is_some());
     assert!(cx.debug_bounds("local-row-1").is_some());
-    assert!(cx.debug_bounds("local-file-0").is_some());
-    assert!(cx.debug_bounds("local-file-1").is_none());
+    assert!(cx.debug_bounds("local-file-2").is_some());
+    assert!(cx.debug_bounds("local-file-3").is_none());
     click(cx, "local-row-1");
     assert!(cx.debug_bounds("local-file-1").is_some());
+    assert!(cx.debug_bounds("local-file-2").is_none());
     // A heading sorts by its column; again turns it round.
     click(cx, "local-sort-1");
     assert_eq!(app.read_with(cx, |app, _| app.songs_sort), (1, true));

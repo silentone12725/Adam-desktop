@@ -293,9 +293,6 @@ impl App {
     fn local_table(&mut self, sections: &[Section], at: Option<usize>, window: &Window, cx: &mut Context<Self>) -> Div {
         const ROW: f32 = 30.;
         const TREE: f32 = 220.;
-        let files = at.map_or(&[][..], |s| &sections[s].items);
-        self.local_read_tags(files, cx);
-
         // The folders shown: those inside an open one. The chosen folders start open, those inside closed.
         let open = |s: usize| (depth(sections, s) == 0) != self.local_toggled.contains(&sections[s].id);
         let mut shown = Vec::new();
@@ -383,11 +380,18 @@ impl App {
         tree = tree.child(gap(shown.len() - near.end, ROW));
 
         let found = at.map(|s| {
-            let loaded = self.local_songs(&sections[s]);
+            let loaded = self.local_songs(sections, s);
             // The Songs page's own order.
             let order = self.songs_order(&loaded.page);
             (loaded, order)
         });
+        // Tags and pictures are read for the rows near the window only: a folder may hold thousands below it.
+        if let Some((loaded, order)) = &found {
+            let items = loaded.page.sections.first().map_or(&[][..], |s| &s.items);
+            let near = rows_near(order.len(), SONG_ROW, 120., offset, seen);
+            let near: Vec<Item> = order[near].iter().map(|&i| items[i as usize].clone()).collect();
+            self.local_read_tags(&near, cx);
+        }
         let table = self.local_list(found, TREE + 12., window, cx);
         div().flex().flex_row().items_start().w_full().child(tree).child(table)
     }
@@ -580,14 +584,18 @@ impl App {
         self.local_indexing = Some((page.clone(), task));
     }
 
-    /// A folder's files as the Songs table takes them, with what their tags say so far.
-    fn local_songs(&mut self, section: &Section) -> Arc<Loaded> {
+    /// A folder's files, with those of the folders inside it, as the Songs table takes them, with what their tags say
+    /// so far.
+    fn local_songs(&mut self, sections: &[Section], s: usize) -> Arc<Loaded> {
+        let section = &sections[s];
         if let Some((id, loaded)) = &self.local_page
             && *id == section.id
         {
             return loaded.clone();
         }
-        let loaded = self.local_page_of(section, false);
+        let below = sections[s + 1..].iter().take_while(|c| level(c) > depth(sections, s));
+        let items = std::iter::once(section).chain(below).flat_map(|c| c.items.iter().cloned()).collect();
+        let loaded = self.local_page_of(&Section { items, ..section.clone() }, false);
         self.local_page = Some((section.id.clone(), loaded.clone()));
         loaded
     }
@@ -717,8 +725,7 @@ impl App {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .when(on, |d| d.bg(crate::theme::accent()))
-            .child(icon(if on { "eye-slash" } else { "eye" }, 15., if on { rgb(0xffffff) } else { tok(LABEL) }))
+            .child(icon(if on { "eye-slash" } else { "eye" }, 15., if on { crate::theme::accent() } else { tok(LABEL) }))
             .on_click(cx.listener(move |app, _, _, cx| {
                 crate::local::set_blur_all(!on);
                 app.local_page = None;
@@ -783,7 +790,12 @@ fn no_section() -> Section {
 
 /// How deep in the tree a folder is.
 fn depth(sections: &[Section], s: usize) -> u32 {
-    sections[s].subtitle.as_deref().and_then(|d| d.parse().ok()).unwrap_or(0)
+    level(&sections[s])
+}
+
+/// How far inside a chosen folder a listed folder is.
+fn level(section: &Section) -> u32 {
+    section.subtitle.as_deref().and_then(|d| d.parse().ok()).unwrap_or(0)
 }
 
 /// How many files a folder holds, with those in the folders inside it.
