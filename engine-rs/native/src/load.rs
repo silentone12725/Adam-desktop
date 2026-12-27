@@ -425,7 +425,28 @@ fn add_cached_songs(body: &mut Value, ids: &[String], get: &Get) {
 
 /// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
-    load_how(source, eager, false)
+    load_how(source, eager, How::Whole)
+}
+
+/// How much of a page is asked of Apple.
+#[derive(Clone, Copy, PartialEq)]
+enum How {
+    /// Nothing: only what an earlier visit left on disk.
+    Saved,
+    /// The first answer of a list, for something to show at once.
+    First,
+    /// All of it, reusing what is on disk where Apple's first answer shows that nothing has changed.
+    Whole,
+}
+
+/// The pages that are kept whole between runs and shown from disk before Apple is asked.
+fn kept(source: &Source) -> bool {
+    matches!(source, Source::Library(_) | Source::LibraryHome | Source::Playlist(..))
+}
+
+/// The page as it was when last read, without asking Apple anything; `None` when it is not on disk.
+pub fn load_saved(source: &Source) -> Option<Loaded> {
+    kept(source).then(|| load_how(source, usize::MAX, How::Saved).ok()).flatten()
 }
 
 /// The pictures of a library list shown before the rest of it is there: about what a window holds.
@@ -434,10 +455,11 @@ const FIRST_SCREEN: usize = 36;
 /// What a library page shows at once: a list's first answer (Apple gives 100 at a time) with the pictures in sight, and
 /// none of what takes further requests. [`load`] follows with the whole page. `None` for a page with nothing to hold back.
 pub fn load_first(source: &Source) -> Option<Result<Loaded>> {
-    matches!(source, Source::Library(_) | Source::LibraryHome).then(|| load_how(source, 1, true))
+    matches!(source, Source::Library(_) | Source::LibraryHome).then(|| load_how(source, 1, How::First))
 }
 
-fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
+fn load_how(source: &Source, eager: usize, how: How) -> Result<Loaded> {
+    let first = how == How::First;
     // Before anything that needs the network.
     if *source == Source::Local {
         return Ok(crate::local::page());
@@ -455,10 +477,25 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
         Some(u) => (u.token.as_str(), country(&u.storefront).to_owned()),
         None => ("", locale_storefront()),
     };
-    let dev = dev_token(&api, &ctx);
+    let dev = if how == How::Saved { String::new() } else { dev_token(&api, &ctx) };
+    // Set once Apple's first answer for this page matches the copy on disk: the rest is then taken from disk.
+    let unchanged = std::sync::atomic::AtomicBool::new(false);
+    let same = |yes: bool| unchanged.store(yes, std::sync::atomic::Ordering::Relaxed);
+    // The copy of an answer as it is on disk, read before asking again.
+    let saved = |path: &str, query: &[(&str, &str)], with_user: bool| {
+        read_cached(&page_file(path, query, if with_user { mut_ } else { "" }), PAGE_KEPT)
+    };
     let get = |path: &str, query: &[(&str, &str)], with_user: bool| -> Result<Value> {
         let user_tok = if with_user { mut_ } else { "" };
         let file = page_file(path, query, user_tok);
+        if how == How::Saved {
+            return read_cached(&file, PAGE_KEPT).context("not saved");
+        }
+        if unchanged.load(std::sync::atomic::Ordering::Relaxed)
+            && let Some(v) = read_cached(&file, PAGE_STALE)
+        {
+            return Ok(v);
+        }
         // Artists are asked for every time; the copy on disk only stands in when Apple cannot be reached.
         if let Some(v) = read_cached(&file, PAGE_FRESH).filter(|_| !path.contains("/artists")) {
             return Ok(v);
@@ -664,7 +701,7 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
             let catalog = catalog
                 .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
                 .context("this artist has no page in Apple Music")?;
-            return load_how(&Source::Artist(catalog), eager, first);
+            return load_how(&Source::Artist(catalog), eager, how);
         }
         Source::Album(id) | Source::Artist(id) => {
             anyhow::ensure!(
@@ -737,7 +774,10 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
                 ("include", "catalog"),
                 ("meta", "sorts"),
             ];
+            let before = saved(&path, &q, true);
             let mut list = get(&path, &q, true)?;
+            // Without a total, a change further down would go unseen, so such a list is always read again.
+            same(list["meta"]["total"].is_u64() && before.is_some_and(|b| mark(&b) == mark(&list)));
             // Apple answers 100 at a time. "Recently Added" is a feed of the newest, not a list to finish.
             if *kind != "recent" && !first {
                 list = rest_of(list, MAX_LIBRARY, |offset| get(&path, &with_offset(&q, offset), true));
@@ -805,15 +845,15 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
                 pages::playlist_page(&head, &tracks)
             } else if id.starts_with("pl.") {
                 // Apple's own (catalog) playlist: one answer holds the playlist and its tracks.
-                let body = get(
-                    &format!("/v1/catalog/{sf}/playlists/{id}"),
-                    &[
-                        ("include", "tracks"),
-                        ("l", lang()),
-                        ("extend", "plainEditorialNotes,editorialArtwork,editorialVideo"),
-                    ],
-                    false,
-                )?;
+                let about = format!("/v1/catalog/{sf}/playlists/{id}");
+                let q = [
+                    ("include", "tracks"),
+                    ("l", lang()),
+                    ("extend", "plainEditorialNotes,editorialArtwork,editorialVideo"),
+                ];
+                let before = saved(&about, &q, false);
+                let body = get(&about, &q, false)?;
+                same(before.is_some_and(|b| unmodified(&b, &body)));
                 let path = format!("/v1/catalog/{sf}/playlists/{id}/tracks");
                 let tracks = rest_of(body["data"][0]["relationships"]["tracks"].clone(), MAX_PLAYLIST, |offset| {
                     get(&path, &with_offset(&[("l", lang())], offset), false)
@@ -826,9 +866,15 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
                     ("limit", "100"),
                     ("include", "catalog"),
                 ];
+                let about = format!("/v1/me/library/playlists/{id}");
+                // The catalogue copy holds the moving cover and its colour.
+                let aq = [("l", lang()), ("include", "catalog"), ("extend", "editorialVideo")];
+                let before = saved(&about, &aq, true);
+                let head = get(&about, &aq, true)?;
+                same(before.is_some_and(|b| unmodified(&b, &head)));
                 let path = format!("/v1/me/library/playlists/{id}/tracks");
                 let tracks = rest_of(get(&path, &q, true)?, MAX_PLAYLIST, |offset| get(&path, &with_offset(&q, offset), true));
-                pages::playlist_page(&get(&format!("/v1/me/library/playlists/{id}"), &[("l", lang())], true)?, &tracks)
+                pages::playlist_page(&head, &tracks)
             }
         }
         // An uploaded video (an interview, a show episode): the id is `u` and its number.
@@ -930,11 +976,21 @@ fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
         }
         Source::Local => unreachable!("answered above"),
     };
-    let art = fetch_art(&page, 0, eager, 0, if first { FIRST_SCREEN } else { 100 });
-    let loved = if !first && matches!(source, Source::Library("songs")) {
-        loved_ids(&api, &ctx, &dev, mut_, &page)
-    } else {
+    let art = fetch_art(&page, 0, eager, 0, if first { FIRST_SCREEN } else { 100 }, how != How::Saved);
+    let loved = if first || !matches!(source, Source::Library("songs")) {
         Default::default()
+    } else {
+        // Kept beside the answers, so that the saved page has its stars.
+        let file = page_file("loved", &[], mut_);
+        if how == How::Saved {
+            read_cached(&file, PAGE_KEPT).and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+        } else {
+            let loved = loved_ids(&api, &ctx, &dev, mut_, &page);
+            if let Ok(body) = serde_json::to_vec(&loved) {
+                write_cached(&file, &body);
+            }
+            loved
+        }
     };
     Ok(Loaded { page: page.into(), art, loved })
 }
@@ -1089,18 +1145,35 @@ fn change(method: &str, path: &str, body: Option<&str>) -> bool {
 
 /// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
 pub fn more_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, start, count, 0, 100)
+    fetch_art(page, start, count, 0, 100, true)
 }
 
 /// The pictures of every section's items from `from`, the next hundred: a long library list takes several.
 pub fn more_item_art(page: &Page, from: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, 0, usize::MAX, from, 100)
+    fetch_art(page, 0, usize::MAX, from, 100, true)
 }
 
 /// An answer younger than this is served without asking Apple.
 const PAGE_FRESH: Duration = Duration::from_secs(10 * 60);
 /// An answer this old is still used when Apple cannot be reached.
 const PAGE_STALE: Duration = Duration::from_secs(7 * 24 * 3600);
+/// How old a saved page may be and still be shown while Apple is asked again; older ones are cleared away anyway.
+const PAGE_KEPT: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// What of a list's first answer tells whether the list has changed: how long it is, and which entries head it.
+fn mark(v: &Value) -> (Option<u64>, Vec<[&str; 4]>) {
+    let entries = v["data"].as_array().into_iter().flatten().map(|d| {
+        let a = &d["attributes"];
+        [&d["id"], &a["name"], &a["lastModifiedDate"], &a["dateAdded"]].map(|x| x.as_str().unwrap_or_default())
+    });
+    (v["meta"]["total"].as_u64(), entries.collect())
+}
+
+/// Whether a playlist says it has not been modified since the copy `before` was read.
+fn unmodified(before: &Value, now: &Value) -> bool {
+    let date = |v: &Value| v["data"][0]["attributes"]["lastModifiedDate"].as_str().map(str::to_owned);
+    date(before).is_some() && date(before) == date(now)
+}
 
 fn page_file(path: &str, query: &[(&str, &str)], user_token: &str) -> PathBuf {
     let mut h = DefaultHasher::new();
@@ -1213,6 +1286,19 @@ fn cache_dir_real() -> PathBuf {
 
 /// Picture sizes by how the page draws them (the URL's `{w}x{h}` crops to that shape).
 const SQUARE: &str = "320x320";
+/// The sizes a square cover is asked for at, smallest first: few, so that pages share what is on disk.
+const SQUARES: [(f32, &str); 5] =
+    [(80., "80x80"), (160., "160x160"), (320., SQUARE), (480., "480x480"), (640., "640x640")];
+/// The widest a square cover is drawn: in a row of a list, in the header of a page, on a card.
+const ROW_COVER: f32 = 40.;
+const HEAD_COVER: f32 = 200.;
+const CARD_COVER: f32 = 280.;
+
+/// The size a cover drawn `points` wide is asked for at, on a screen with `density` pixels a point.
+fn square_size(points: f32, density: f32) -> &'static str {
+    let needed = points * density;
+    SQUARES.iter().find(|(w, _)| *w >= needed).unwrap_or(&SQUARES[SQUARES.len() - 1]).1
+}
 const LANDSCAPE: &str = "480x270";
 const FEATURE: &str = "950x546";
 /// The page-wide banner of Home's feature.
@@ -1252,16 +1338,31 @@ pub fn art_url(template: &str, size: &str) -> String {
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
 /// Each is fetched in the shape its card is drawn in: landscape for videos, wide for feature cards, portrait for
 /// "Top Picks" cards, square for everything else.
-fn fetch_art(page: &Page, start: usize, count: usize, from: usize, most: usize) -> HashMap<String, PathBuf> {
+fn fetch_art(
+    page: &Page,
+    start: usize,
+    count: usize,
+    from: usize,
+    most: usize,
+    fetch: bool,
+) -> HashMap<String, PathBuf> {
     prune_caches();
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
     let mut wanted: Vec<(String, &'static str)> = Vec::new();
+    // A picture used twice is asked for once, at the larger of two square sizes.
     let mut want = |url: &str, size: &'static str| {
-        if !wanted.iter().any(|(u, _)| u == url) {
-            wanted.push((url.to_owned(), size));
+        let square = |s: &str| SQUARES.iter().position(|(_, n)| *n == s);
+        match wanted.iter_mut().find(|(u, _)| u == url) {
+            Some((_, had)) => {
+                if square(size) > square(had) && square(had).is_some() {
+                    *had = size;
+                }
+            }
+            None => wanted.push((url.to_owned(), size)),
         }
     };
+    let density = crate::theme::density();
     // First, so that the small square of the same address is not the one kept.
     if page.kind == "artist"
         && let Some(a) = page
@@ -1285,7 +1386,10 @@ fn fetch_art(page: &Page, start: usize, count: usize, from: usize, most: usize) 
             let own = match i.kind.as_str() {
                 "music-videos" | "library-music-videos" | "uploaded-videos" => LANDSCAPE,
                 "editorial-elements" => FEATURE,
-                _ => SQUARE,
+                // Lists draw a thumbnail; the header and the cards draw their covers much larger.
+                _ if s.id == "head" => square_size(HEAD_COVER, density),
+                _ if s.kind == SectionKind::List || s.id == "topResults" => square_size(ROW_COVER, density),
+                _ => square_size(CARD_COVER, density),
             };
             if let Some(a) = &i.artwork {
                 want(&a.url, own);
@@ -1325,9 +1429,20 @@ fn fetch_art(page: &Page, start: usize, count: usize, from: usize, most: usize) 
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((template, size)) = wanted.get(i) else { return };
-                    let file = dir.join(cache_name(template, size));
+                    let mut file = dir.join(cache_name(template, size));
+                    // Showing a saved page without asking Apple: a larger copy of the cover on disk will do.
+                    if !fetch
+                        && !in_use(&file)
+                        && let Some(at) = SQUARES.iter().position(|(_, n)| n == size)
+                    {
+                        let larger = SQUARES[at + 1..].iter().map(|(_, n)| dir.join(cache_name(template, n)));
+                        file = larger.into_iter().find(|f| in_use(f)).unwrap_or(file);
+                    }
                     // A failed download is retried: a burst of parallel requests is sometimes refused once.
                     if !in_use(&file) {
+                        if !fetch {
+                            continue;
+                        }
                         let url = art_url(template, size);
                         let mut ok = false;
                         for n in 0..3u64 {
@@ -2167,6 +2282,16 @@ mod pure_tests {
     }
 
     #[test]
+    fn a_cover_is_asked_for_at_the_size_it_is_drawn() {
+        assert_eq!(square_size(ROW_COVER, 1.), "80x80");
+        assert_eq!(square_size(ROW_COVER, 2.), "80x80");
+        assert_eq!(square_size(HEAD_COVER, 1.), "320x320");
+        assert_eq!(square_size(HEAD_COVER, 2.), "480x480");
+        assert_eq!(square_size(CARD_COVER, 2.), "640x640");
+        assert_eq!(square_size(CARD_COVER, 4.), "640x640");
+    }
+
+    #[test]
     fn a_picture_template_is_filled_in() {
         assert_eq!(
             art_url("https://x/{w}x{h}{c}.{f}", "320x320"),
@@ -2509,6 +2634,32 @@ pub(crate) mod net_tests {
         let playlists = load_first(&Source::Library("playlists")).expect("a list").unwrap();
         assert!(playlists.page.sections[0].items.iter().any(|i| i.artwork.is_none()), "no covers are borrowed yet");
         assert!(load_first(&Source::Album("1".into())).is_none(), "other pages load in one go");
+    }
+
+    #[test]
+    fn a_library_page_is_shown_from_disk_without_asking() {
+        let n = start(true, |m, p| rich(m, p));
+        let songs = Source::Library("songs");
+        assert!(load_saved(&songs).is_none(), "nothing is saved yet");
+        load(&songs, 0).unwrap();
+        let asked = n.seen.lock().unwrap().len();
+        let saved = load_saved(&songs).expect("the page is on disk");
+        assert_eq!(saved.page.sections[0].items.len(), 2);
+        assert!(saved.loved.contains("i.1"), "with its favourites");
+        assert_eq!(n.seen.lock().unwrap().len(), asked, "Apple was not asked");
+        assert!(load_saved(&Source::Home).is_none(), "Home is not kept");
+    }
+
+    #[test]
+    fn a_change_shows_in_what_marks_a_list_or_playlist() {
+        let list = |total: u64, id: &str| serde_json::json!({ "meta": { "total": total }, "data": [{ "id": id }] });
+        assert_eq!(mark(&list(2, "a")), mark(&list(2, "a")));
+        assert_ne!(mark(&list(2, "a")), mark(&list(3, "a")));
+        assert_ne!(mark(&list(2, "a")), mark(&list(2, "b")));
+        let at = |d: &str| serde_json::json!({ "data": [{ "attributes": { "lastModifiedDate": d } }] });
+        assert!(unmodified(&at("2026-01-01"), &at("2026-01-01")));
+        assert!(!unmodified(&at("2026-01-01"), &at("2026-02-01")));
+        assert!(!unmodified(&serde_json::json!({}), &serde_json::json!({})), "no date says nothing");
     }
 
     #[test]

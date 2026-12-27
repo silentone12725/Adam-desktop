@@ -272,6 +272,8 @@ pub struct App {
     local_toggled: std::collections::HashSet<String>,
     /// Whether the list of hidden local folders is opened out.
     local_hidden_open: bool,
+    /// The width of the Local Files folder tree, which its divider drags.
+    local_tree_w: f32,
     /// The folder of the Local Files page being looked into.
     local_at: Option<String>,
     /// The tags of the local files shown in its table; `None` while they are being read.
@@ -537,6 +539,30 @@ enum State {
     Failed(SharedString),
 }
 
+/// The playlists opened, with how often: what is read ahead at the start.
+const OPENED: &str = "playlist_opens";
+/// How many of them are read ahead.
+const SYNCED: usize = 8;
+
+fn count_opened(id: &str, name: &str) {
+    let mut all = crate::prefs::get(OPENED).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let n = all.get(id).and_then(|e| e["n"].as_u64()).unwrap_or(0) + 1;
+    all.insert(id.to_owned(), serde_json::json!({ "n": n, "name": name }));
+    crate::prefs::set(OPENED, all.into());
+}
+
+/// The ids and names of the playlists opened more than once, the most opened first.
+fn most_opened() -> Vec<(String, String)> {
+    let all = crate::prefs::get(OPENED).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let mut found: Vec<(u64, String, String)> = all
+        .into_iter()
+        .filter_map(|(id, e)| Some((e["n"].as_u64()?, id, e["name"].as_str()?.to_owned())))
+        .filter(|e| e.0 > 1)
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().take(SYNCED).map(|(_, id, name)| (id, name)).collect()
+}
+
 impl App {
     pub fn focus_shell(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.shell, cx);
@@ -635,6 +661,7 @@ impl App {
             sort_menu: false,
             local_toggled: Default::default(),
             local_hidden_open: false,
+            local_tree_w: crate::prefs::get_f64(local_files::TREE_PREF).map_or(local_files::TREE_WIDTH, |w| w as f32),
             local_at: None,
             local_tags: Default::default(),
             local_page: None,
@@ -763,6 +790,7 @@ impl App {
         app.sync_search_controls(&source);
         app.fetch(source, cx);
         if signed_in {
+            app.sync_saved_pages(cx);
             cx.spawn(async move |this, cx| {
                 let list = cx.background_executor().spawn(async { load::playlists() }).await;
                 let _ = this.update(cx, |app, cx| {
@@ -797,6 +825,9 @@ impl App {
         self.artist_q.clear();
         self.drop_hints();
         self.sync_search_controls(&source);
+        if let Source::Playlist(id, name) = &source {
+            count_opened(id, name);
+        }
         if self.source != source {
             let from = std::mem::replace(&mut self.source, source.clone());
             self.trail.push(from);
@@ -843,13 +874,20 @@ impl App {
         let empty = matches!(self.state, State::Loading);
         cx.notify();
         cx.spawn(async move |this, cx| {
-            // A library page shows what it can at once; the whole of it replaces that when it is there.
+            // A library page or playlist shows the copy on disk, or else a list's first answer, at once; what Apple
+            // says now replaces it when it is there.
             let src = source.clone();
             let quick = cx
                 .background_executor()
-                .spawn(async move { empty.then(|| load::load_first(&src)).flatten().and_then(Result::ok).map(Arc::new) })
+                .spawn(async move {
+                    if !empty {
+                        return None;
+                    }
+                    load::load_saved(&src).or_else(|| load::load_first(&src).and_then(Result::ok)).map(Arc::new)
+                })
                 .await;
             let shown = quick.is_some();
+            let before = quick.as_ref().map(|l| l.art.clone()).unwrap_or_default();
             if let Some(l) = quick {
                 let still = this.update(cx, |app, cx| {
                     if app.source != source {
@@ -869,7 +907,13 @@ impl App {
                 .background_executor()
                 .spawn(async move {
                     load::load(&src, load::EAGER_SECTIONS)
-                        .map(Arc::new)
+                        .map(|mut l| {
+                            // The pictures already showing stay.
+                            for (k, v) in before {
+                                l.art.entry(k).or_insert(v);
+                            }
+                            Arc::new(l)
+                        })
                         .map_err(|e| format!("{e:#}"))
                 })
                 .await;
@@ -959,6 +1003,24 @@ impl App {
         if let Some(kept) = self.pages.iter_mut().find(|(s, _, _)| s == source) {
             kept.2 = l.clone();
         }
+    }
+
+    /// Brings the copies on disk of the library's pages and the playlists opened most up to date, one after another, a
+    /// few seconds after the start; what has not changed costs one request.
+    fn sync_saved_pages(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |_, cx| {
+            cx.background_executor().timer(Duration::from_secs(8)).await;
+            cx.background_executor()
+                .spawn(async {
+                    let library = load::LIBRARY.iter().map(|l| Source::Library(l.0));
+                    let playlists = most_opened().into_iter().map(|(id, name)| Source::Playlist(id, name));
+                    for source in std::iter::once(Source::LibraryHome).chain(library).chain(playlists) {
+                        let _ = load::load(&source, 0);
+                    }
+                })
+                .await;
+        })
+        .detach();
     }
 
     /// Starts the page-wide banner's player when the page has one, and the ticker that follows the players.
@@ -2007,6 +2069,21 @@ impl App {
         });
         cx.notify();
         self.describe_local(item, cx);
+        // A row's thumbnail is too small for the player: its cover is fetched at the player's size.
+        if let Some(a) = item.artwork.clone() {
+            cx.spawn(async move |this, cx| {
+                let file = cx.background_executor().spawn(async move { load::art_file(&a.url) }).await;
+                let _ = this.update(cx, |app, cx| {
+                    if app.play_gen == gen_id
+                        && let (Some(file), Some(n)) = (file, app.now.as_mut())
+                    {
+                        n.art = Some(file);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         let item = item.clone();
         let target = opens(&item);
         cx.spawn(async move |this, cx| {
@@ -2036,10 +2113,9 @@ impl App {
                         let video = queue_rules::video_of(first).is_some();
                         id = song_id(first);
                         // A track without a picture of its own takes the album's.
-                        let picture = art(&page, first, false).or_else(|| {
-                            let head = page.page.sections.iter().flat_map(|s| &s.items).find(|i| i.artwork.is_some())?;
-                            art(&page, head, false)
-                        });
+                        // The player draws it larger than a row does, so it is not the page's thumbnail.
+                        let head = || page.page.sections.iter().flat_map(|s| &s.items).find_map(|i| i.artwork.as_ref());
+                        let picture = first.artwork.as_ref().or_else(head).and_then(|a| load::art_file(&a.url));
                         opened = Some((songs, picture));
                         if video {
                             return Some((Ok(()), Vec::new(), opened));
@@ -3229,6 +3305,7 @@ fn loading() -> impl IntoElement {
 
 impl Render for App {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::theme::set_density(crate::theme::scale() * window.scale_factor());
         let pictures = self.pictures.get_or_insert_with(|| crate::pictures::Pictures::new(cx)).clone();
         pictures.update(cx, |p, cx| p.next_frame(window, cx));
         let window_body = gpui::image_cache(pictures).size_full().child(self.render_window(window, cx));

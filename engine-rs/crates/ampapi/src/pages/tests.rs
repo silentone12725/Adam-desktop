@@ -440,3 +440,19 @@ fn an_album_cover_is_not_an_artists_header() {
     let promo = head("https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/a/pr_source.png/{w}x{h}bb.jpg");
     assert_eq!(promo.hero_artwork, promo.artwork);
 }
+
+#[test]
+fn a_library_playlist_takes_its_moving_cover_and_colour_from_the_catalogue_copy() {
+    let head = serde_json::json!({ "data": [{
+        "id": "p.1", "type": "library-playlists",
+        "attributes": { "name": "Mix", "artwork": { "url": "u/{w}x{h}", "width": 1, "height": 1 } },
+        "relationships": { "catalog": { "data": [{ "attributes": {
+            "artwork": { "url": "c", "bgColor": "273a36" },
+            "editorialVideo": { "motionDetailSquare": { "video": "v.m3u8", "previewFrame": { "bgColor": "17201b" } } }
+        } }] } }
+    }] });
+    let page = playlist_page(&head, &serde_json::json!({ "data": [] }));
+    let h = &page.sections[0].items[0];
+    assert_eq!(h.motion_square.as_deref(), Some("v.m3u8"));
+    assert_eq!(h.artwork.as_ref().and_then(|a| a.bg_color.as_deref()), Some("17201b"));
+}

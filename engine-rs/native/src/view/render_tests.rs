@@ -963,6 +963,37 @@ fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestA
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[gpui::test]
+fn dragging_the_divider_sets_the_folder_trees_width(cx: &mut TestAppContext) {
+    let _prefs = crate::prefs::test_lock();
+    let dir = std::env::temp_dir().join(format!("adam-local-divider-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.mp3"), b"x").unwrap();
+    crate::prefs::set("local_folders", serde_json::json!([dir]));
+    crate::prefs::set("local_view", serde_json::json!("table"));
+    let (app, cx) = open(cx);
+    app.update(cx, |app, cx| {
+        app.source = Source::Local;
+        app.state = State::Ready(Arc::new(crate::local::page()));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let at = cx.debug_bounds("local-divider").expect("the divider is drawn").center();
+    let to = gpui::point(at.x + px(60.), at.y + px(200.));
+    cx.simulate_mouse_down(at, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(gpui::point(at.x + px(10.), at.y), gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_move(to, gpui::MouseButton::Left, Default::default());
+    cx.simulate_mouse_up(to, gpui::MouseButton::Left, Default::default());
+    cx.run_until_parked();
+    let moved = cx.debug_bounds("local-divider").unwrap().center().x - at.x;
+    assert!((f32::from(moved) - 60.).abs() <= 2., "moved {moved:?}");
+    assert!(crate::prefs::get_f64("local_tree_width").is_some_and(|w| w > 220.), "the width is kept");
+    for k in ["local_tree_width", "local_folders", "local_view"] {
+        crate::prefs::remove(k);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_hidden_folder_is_neither_listed_nor_searched() {
     let _prefs = crate::prefs::test_lock();

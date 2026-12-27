@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::load::{Loaded, Source};
 use crate::theme::*;
+use gpui::AppContext;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FontWeight, InteractiveElement, ObjectFit, ParentElement, PathPromptOptions, Stateful,
@@ -294,7 +295,7 @@ impl App {
     /// The folder tree at the left and the chosen folder's files at the right, laid out as the Songs page.
     fn local_table(&mut self, sections: &[Section], at: Option<usize>, window: &Window, cx: &mut Context<Self>) -> Div {
         const ROW: f32 = 30.;
-        const TREE: f32 = 220.;
+        let tree_w = tree_width(self.local_tree_w, self.view_w);
         // The folders shown: those inside an open one. The chosen folders start open, those inside closed.
         let open = |s: usize| (depth(sections, s) == 0) != self.local_toggled.contains(&sections[s].id);
         let mut shown = Vec::new();
@@ -331,14 +332,11 @@ impl App {
 
         let near = rows_near(shown.len(), ROW, 70., offset, seen);
         let mut tree = div()
-            .w(px(TREE))
+            .w(px(tree_w))
             .flex_none()
             .flex()
             .flex_col()
-            .mr(px(12.))
             .pr(px(8.))
-            .border_r_1()
-            .border_color(tok(SEPARATOR))
             .child(
                 line(("local-add", 0))
                     .debug_selector(|| "local-add".into())
@@ -395,8 +393,44 @@ impl App {
             let near: Vec<Item> = order[near].iter().map(|&i| items[i as usize].clone()).collect();
             self.local_read_tags(&near, cx);
         }
-        let table = self.local_list(found, TREE + 12., window, cx);
-        div().flex().flex_row().items_start().w_full().child(tree).child(table)
+        let table = self.local_list(found, tree_w + DIVIDER, window, cx);
+        // The line between the two, with room to either side to take hold of it by.
+        let divider = div()
+            .id("local-divider")
+            .debug_selector(|| "local-divider".into())
+            .w(px(DIVIDER))
+            .flex_none()
+            .self_stretch()
+            .flex()
+            .justify_center()
+            .cursor_col_resize()
+            .group("divider")
+            .child(div().w(px(1.)).h_full().bg(tok(SEPARATOR)).group_hover("divider", |s| s.bg(crate::theme::accent())))
+            .on_drag(TreeDrag, |_, _, _, cx| cx.new(|_| TreeDrag));
+        div()
+            .flex()
+            .flex_row()
+            .items_start()
+            .w_full()
+            // Followed wherever the pointer goes, once the divider is held.
+            .on_drag_move(cx.listener(|app, e: &gpui::DragMoveEvent<TreeDrag>, _, cx| {
+                let at = f32::from(e.event.position.x - e.bounds.left()) / scale() - DIVIDER / 2.;
+                app.local_tree_w = tree_width(at, app.view_w);
+                cx.notify();
+            }))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|app, _, _, _| app.keep_tree_width()))
+            .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|app, _, _, _| app.keep_tree_width()))
+            .child(tree)
+            .child(divider)
+            .child(table)
+    }
+
+    /// Saves the folder tree's width, when a drag has changed it.
+    fn keep_tree_width(&self) {
+        let w = f64::from(self.local_tree_w.round());
+        if crate::prefs::get_f64(TREE_PREF).unwrap_or(f64::from(TREE_WIDTH)) != w {
+            crate::prefs::set(TREE_PREF, serde_json::json!(w));
+        }
     }
 
     /// The Songs table of local files: its headings, and `found`'s rows in the order given. `beside` is the width taken
@@ -978,6 +1012,24 @@ fn hidden_list(open: bool, cx: &mut Context<App>) -> Option<Div> {
         );
     }
     Some(list)
+}
+
+pub(super) const TREE_PREF: &str = "local_tree_width";
+pub(super) const TREE_WIDTH: f32 = 220.;
+const DIVIDER: f32 = 13.;
+
+/// The folder tree's width as asked for, kept usable: wide enough to read, and leaving the table most of the window.
+fn tree_width(asked: f32, window: f32) -> f32 {
+    asked.min((window * 0.4).max(160.)).max(160.)
+}
+
+/// The divider being dragged; it draws nothing under the pointer.
+struct TreeDrag;
+
+impl gpui::Render for TreeDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui::IntoElement {
+        div()
+    }
 }
 
 /// What a folder's context menu is about.

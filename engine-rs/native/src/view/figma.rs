@@ -53,9 +53,10 @@ pub(super) fn pill(id: &'static str, label: impl Into<SharedString>) -> Stateful
 pub(super) fn glass(radius: f32) -> Div {
     div()
         .rounded(px(radius))
-        .bg(surface(0x30303099))
-        .backdrop_blur(px(24.))
-        .backdrop_saturate(1.6)
+        // Thin, so that the colours and shapes of what passes under show through.
+        .bg(surface(0x30303066))
+        .backdrop_blur(px(18.))
+        .backdrop_saturate(1.8)
         .border_1()
         .border_color(tok(SEPARATOR))
         .shadow_md()
@@ -887,13 +888,12 @@ pub(super) fn table_row(
             row = row.child(cell(w, t.unwrap_or_default()));
         }
     }
-    // A file on this computer cannot be downloaded or favourited: the marks are there, dimmed and dead.
+    // A file on this computer is already here, so it has no download mark; it cannot be favourited, and that one is dead.
     let (download, star) = if crate::local::path_of(&item.id).is_some() {
-        let off = |name, size| div().child(icon(name, size, white(0.2)));
-        (off("download", 15.).into_any_element(), off("star", 17.).into_any_element())
+        (None, div().child(icon("star", 17., white(0.2))).into_any_element())
     } else {
         (
-            super::downloads::download_btn(item, 15., white(0.6), cx).into_any_element(),
+            Some(super::downloads::download_btn(item, 15., white(0.6), cx)),
             love_star(item, loved, cx).into_any_element(),
         )
     };
@@ -905,7 +905,7 @@ pub(super) fn table_row(
             .items_center()
             .justify_end()
             .gap(px(14.))
-            .child(download)
+            .children(download)
             .child(star),
     )
 }
@@ -4252,11 +4252,7 @@ impl App {
             .bg_color
             .clone()
             .or_else(|| crate::theme::picture_colour(l.art.get(&art.url)?))?;
-        let mut shades = if artist {
-            crate::theme::deep_shades(&colour)?
-        } else {
-            crate::theme::shades(&colour)?
-        };
+        let mut shades = crate::theme::deep_shades(&colour)?;
         if let Some(c) = crate::theme::var("--adam-art-page-bg") {
             shades.page = c;
         }
@@ -4432,6 +4428,7 @@ impl App {
                 let side = side_shown(self.sidebar_open, self.sidebar_pinned, self.view_w);
                 let cols = table_cols(self.view_w - if side { 213. } else { 0. } - 72.);
                 list = list.child(table_head(cols));
+                let covers = matches!(&self.source, Source::Playlist(id, _) if id.starts_with("p."));
                 // As on the Songs page: a long playlist builds only the rows near the window.
                 let offset = f32::from(self.page_scroll.offset().y) / scale();
                 let near = rows_near(t.items.len(), SONG_ROW, 300., offset, self.view_h);
@@ -4449,7 +4446,7 @@ impl App {
                                     .get(&i.id)
                                     .copied()
                                     .unwrap_or_else(|| l.loved.contains(&i.id)),
-                                Some(n),
+                                (!covers).then_some(n),
                                 cx,
                             ),
                             i,

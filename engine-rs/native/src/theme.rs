@@ -18,6 +18,17 @@ pub fn set_scale(v: f32) {
     SCALE.store(v.clamp(0.5, 2.).to_bits(), Ordering::Relaxed);
 }
 
+static DENSITY: AtomicU32 = AtomicU32::new(0x3f80_0000); // 1.0
+
+/// Screen pixels in one interface point: the interface's scale times the screen's. Covers are asked for by it.
+pub fn density() -> f32 {
+    f32::from_bits(DENSITY.load(Ordering::Relaxed))
+}
+
+pub fn set_density(v: f32) {
+    DENSITY.store(v.clamp(0.5, 4.).to_bits(), Ordering::Relaxed);
+}
+
 /// A length in interface points, scaled with the interface.
 pub fn px(v: f32) -> Pixels {
     gpui::px(v * scale())
@@ -276,6 +287,7 @@ pub struct Shades {
 }
 
 /// The shades of the artwork colour `hex` ("3a1f5c"): its hue, held to a lightness text reads on.
+#[cfg(test)]
 pub fn shades(hex: &str) -> Option<Shades> {
     shades_in(hex, light())
 }

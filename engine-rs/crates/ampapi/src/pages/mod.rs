@@ -785,7 +785,8 @@ pub fn album_page(body: &Value) -> Page {
     }
     let name = owned(attrs, &["name"]).unwrap_or_default();
     let mut sections = Vec::new();
-    if let Some(head) = item(d) {
+    if let Some(mut head) = item(d) {
+        dress(&mut head, d);
         let mut sec = section("head", SectionKind::Banner, None, vec![head]);
         sec.subtitle = Some(facts.join(" \u{2022} "));
         sec.display = owned(attrs, &["editorialNotes", "standard"])
@@ -801,6 +802,30 @@ pub fn album_page(body: &Value) -> Page {
 
 /// A playlist's page: a `head` section (the playlist; its facts in `subtitle`, its description in `display`) and its
 /// `tracks`. `head` is `/v1/me/library/playlists/{id}`, `tracks` its `/tracks`.
+/// The square moving cover of a page's header, and the colour that goes with it: Apple colours such a page from the
+/// video's first picture, not the still cover. A library playlist has both on its catalogue copy only.
+fn dress(h: &mut Item, d: &Value) {
+    let both = [d, &d["relationships"]["catalog"]["data"][0]];
+    if h.motion_square.is_none() {
+        h.motion_square = both.iter().find_map(|r| {
+            ["motionSquareVideo1x1", "motionDetailSquare"]
+                .iter()
+                .find_map(|k| owned(&r["attributes"], &["editorialVideo", k, "video"]))
+        });
+    }
+    let colour = both
+        .iter()
+        .find_map(|r| {
+            ["motionSquareVideo1x1", "motionDetailSquare"]
+                .iter()
+                .find_map(|k| owned(&r["attributes"], &["editorialVideo", k, "previewFrame", "bgColor"]))
+        })
+        .or_else(|| both.iter().find_map(|r| owned(&r["attributes"], &["artwork", "bgColor"])));
+    if let (Some(a), Some(c)) = (h.artwork.as_mut(), colour) {
+        a.bg_color = Some(c);
+    }
+}
+
 pub fn playlist_page(head: &Value, tracks: &Value) -> Page {
     let d = &head["data"][0];
     let attrs = &d["attributes"];
@@ -823,6 +848,7 @@ pub fn playlist_page(head: &Value, tracks: &Value) -> Page {
     facts.push(format!("{} Songs, {} minutes", items.len(), minutes));
     let mut sections = Vec::new();
     if let Some(mut h) = item(d) {
+        dress(&mut h, d);
         if h.name.is_empty() {
             h.name = name.clone();
         }
