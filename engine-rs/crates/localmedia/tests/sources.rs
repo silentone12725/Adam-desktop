@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use bad_apple_localmedia::{Open, Opened, clock, open_audio, probe};
+use bad_apple_localmedia::{Open, Opened, open_audio, probe};
 use bad_apple_player::{Player, PlayerConfig, PlayerState, Track};
 use bad_apple_sink::FakeSink;
 
@@ -186,28 +186,6 @@ fn starting_and_seeking_land_on_the_frame() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-#[test]
-fn speed_shortens_the_output_and_the_clock_maps_it_back() {
-    let Some(dir) = fixtures() else { return };
-    for speed in [50, 150, 200] {
-        let open = Open {
-            start_us: 1_000_000,
-            speed,
-            ..Open::default()
-        };
-        let Opened { mut track, native, .. } = open_audio(&dir.join("a 16.flac"), open).unwrap();
-        assert!(!native);
-        let frames = drain(&mut track, 0).len() as u64 / 2;
-        let end = clock::media_us(1_000_000, frames, 44_100, speed);
-        assert!((end - 3_000_000).abs() < 45_000, "{speed}%: ends at {end}");
-    }
-    let bad = Open {
-        speed: 10,
-        ..Open::default()
-    };
-    assert!(open_audio(&dir.join("a 16.flac"), bad).is_err());
 }
 
 #[test]

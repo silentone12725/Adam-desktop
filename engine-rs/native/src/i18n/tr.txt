@@ -558,6 +558,28 @@
 557|Tarayıcıyı aç
 558|Web’de oturum açılamadı
 559|Dosyaları Aç
-560|Şimdilik diskten yalnızca ses dosyaları çalınabilir
+560|Yalnızca ses ve video dosyaları oynatılabilir
 561|Yerel Dosyalar
 562|Klasör Ekle
+563|Hız
+564|Altyazılar
+565|Altyazı dosyası yükle…
+566|Daha erken göster
+567|Daha geç göster
+568|Boyut
+569|Renk
+570|Arka plan
+571|Konum
+572|Küçük
+573|Büyük
+574|Beyaz
+575|Sarı
+576|Bulanık
+577|Düz
+578|Üstte
+579|Altta
+580|Parça
+581|Yazı tipi
+582|Kendi stilimi kullan
+583|Opaklık
+584|Varsayılan

@@ -558,6 +558,28 @@
 557|Abrir navegador
 558|Não foi possível iniciar sessão na web
 559|Abrir arquivos
-560|Por enquanto, só é possível reproduzir arquivos de áudio do disco
+560|Somente arquivos de som e vídeo podem ser reproduzidos
 561|Arquivos locais
 562|Adicionar pasta
+563|Velocidade
+564|Legendas
+565|Carregar arquivo de legendas…
+566|Mostrar antes
+567|Mostrar depois
+568|Tamanho
+569|Cor
+570|Fundo
+571|Posição
+572|Pequeno
+573|Grande
+574|Branco
+575|Amarelo
+576|Desfocado
+577|Sólido
+578|Em cima
+579|Embaixo
+580|Faixa
+581|Fonte
+582|Usar meu estilo
+583|Opacidade
+584|Padrão

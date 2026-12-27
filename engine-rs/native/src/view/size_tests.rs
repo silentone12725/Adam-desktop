@@ -89,9 +89,31 @@ fn the_video_player_fits_every_window_shape(cx: &mut TestAppContext) {
                 bad.push(format!("{w}x{h}: {name} is missing"));
             }
         }
-        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-pip", "mv-fs"], &mut bad);
-        check(cx, w, h, &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"], &mut bad);
-        check(cx, w, h, &["mv-quality-menu", "mv-quality"], &mut bad);
+        check(
+            cx,
+            w,
+            h,
+            &[
+                "mv-close",
+                "mv-scrub",
+                "mv-vol",
+                "mv-back",
+                "mv-play",
+                "mv-fwd",
+                "mv-quality",
+                "mv-pip",
+                "mv-fs",
+            ],
+            &mut bad,
+        );
+        check(
+            cx,
+            w,
+            h,
+            &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"],
+            &mut bad,
+        );
+        check(cx, w, h, &["mv-local-menu", "mv-quality"], &mut bad);
         if let Some(s) = cx.debug_bounds("mv-spinner") {
             let off = (s.center().x - px(w / 2.)).abs().max((s.center().y - px(h / 2.)).abs());
             if off > px(1.5) {
@@ -242,9 +264,31 @@ fn the_video_page_and_player_fit_at_every_width(cx: &mut TestAppContext) {
     });
     for (w, h) in sweep() {
         resize(cx, w, h);
-        check(cx, w, h, &["mv-close", "mv-scrub", "mv-vol", "mv-back", "mv-play", "mv-fwd", "mv-quality", "mv-pip", "mv-fs"], &mut bad);
-        check(cx, w, h, &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"], &mut bad);
-        check(cx, w, h, &["mv-quality-menu", "mv-quality"], &mut bad);
+        check(
+            cx,
+            w,
+            h,
+            &[
+                "mv-close",
+                "mv-scrub",
+                "mv-vol",
+                "mv-back",
+                "mv-play",
+                "mv-fwd",
+                "mv-quality",
+                "mv-pip",
+                "mv-fs",
+            ],
+            &mut bad,
+        );
+        check(
+            cx,
+            w,
+            h,
+            &["mv-player-title", "mv-player-artist", "mv-close", "mv-scrub"],
+            &mut bad,
+        );
+        check(cx, w, h, &["mv-local-menu", "mv-quality"], &mut bad);
     }
     bad.truncate(40);
     report(bad);

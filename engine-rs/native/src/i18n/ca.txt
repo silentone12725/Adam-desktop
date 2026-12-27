@@ -558,6 +558,28 @@
 557|Obre el navegador
 558|No s’ha pogut iniciar la sessió al web
 559|Obre fitxers
-560|De moment només es poden reproduir fitxers de so del disc
+560|Només es poden reproduir fitxers de so i de vídeo
 561|Fitxers locals
 562|Afegeix una carpeta
+563|Velocitat
+564|Subtítols
+565|Carrega un fitxer de subtítols…
+566|Mostra abans
+567|Mostra més tard
+568|Mida
+569|Color
+570|Fons
+571|Posició
+572|Petit
+573|Gran
+574|Blanc
+575|Groc
+576|Difuminat
+577|Sòlid
+578|A dalt
+579|A baix
+580|Pista
+581|Tipus de lletra
+582|Fes servir el meu estil
+583|Opacitat
+584|Per defecte

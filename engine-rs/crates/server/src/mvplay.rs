@@ -18,6 +18,7 @@ use bad_apple_core::pipeline::{self, StreamKind};
 use bad_apple_playback::OpenRequest;
 use bad_apple_streams::aacstream::radio::LiveBuffer;
 
+use crate::captions::{Caption, Captions, Channel};
 use crate::engine::Engine;
 use crate::mvbuf::{Buffer, Filler, Progress, Times};
 
@@ -76,6 +77,7 @@ pub(crate) struct Shared {
     q: Mutex<Queue>,
     cv: Condvar,
     progress: Progress,
+    captions: Captions,
 }
 
 /// A running video. Dropping it stops everything.
@@ -94,7 +96,19 @@ pub struct Mv {
         Arc<crate::progressive::RangeFile>,
         Option<Arc<crate::progressive::Track>>,
     )>,
+    /// A video file from disk, which FFmpeg reads itself.
+    file: Mutex<Option<PictureCommand>>,
+    /// The sound goes through this: its speed and its source can change as it plays. The pictures' times and every time
+    /// asked of or given by this player are the video's own, at any speed.
+    tape: Arc<bad_apple_player::TapeControl>,
 }
+
+/// The FFmpeg command that writes a file's picture as yuv4mpeg from `start_ms`, using the video chip when `hardware`.
+/// `None` when the file has no picture.
+/// How far ahead of what is heard a changed picture takes over.
+const PICTURE_SWAP_MS: i64 = 700;
+
+pub type PictureCommand = Arc<dyn Fn(i64, bool) -> Option<std::process::Command> + Send + Sync>;
 
 /// Why the sound is paused: the viewer asked, or it waits for the picture.
 #[derive(Default)]
@@ -126,10 +140,10 @@ fn gate(q: &Queue, pos_ms: i64, lead_ms: Option<i64>, buffering: bool, want_ms: 
 }
 
 /// Keeps the sound with the picture, by Electron's rules.
-fn run_gate(engine: &Engine, id: &str, shared: &Shared, hold: &Hold) {
+fn run_gate(engine: &Engine, id: &str, shared: &Shared, hold: &Hold, tape: &bad_apple_player::TapeControl) {
     while !hold.stopped.load(Ordering::SeqCst) && engine.direct.owns(id) {
         if let Some(t) = engine.direct.time() {
-            let pos = t["posMs"].as_i64().unwrap_or(0);
+            let pos = tape.media_ms(t["posMs"].as_i64().unwrap_or(0));
             let progress = &shared.progress;
             progress.pos_ms.store(pos, Ordering::SeqCst);
             let lead =
@@ -261,6 +275,7 @@ impl Mv {
             pm.release(&id);
             format!("the video's sound: {r}")
         })?;
+        let (track, tape) = bad_apple_player::tape(track, 100);
         e.direct.begin_shared(&id, track, 0, sess.duration_ms).map_err(|r| {
             cancel.cancel();
             pm.release(&id);
@@ -279,12 +294,15 @@ impl Mv {
                 q: Mutex::new(Queue::default()),
                 cv: Condvar::new(),
                 progress: Progress::default(),
+                captions: Captions::default(),
             }),
             cancel,
             ctx,
             video: Mutex::new(None),
             hold: Arc::default(),
             url: None,
+            file: Mutex::new(None),
+            tape,
         };
         mv.restart_video(0);
         mv.hold.want_ms.store(START_LEAD_MS, Ordering::SeqCst);
@@ -327,6 +345,7 @@ impl Mv {
             cancel.cancel();
             format!("the video's sound: {r}")
         })?;
+        let (track, tape) = bad_apple_player::tape(track, 100);
         e.direct.begin_shared(&id, track, 0, duration_ms).map_err(|r| {
             cancel.cancel();
             format!("the audio output: {r}")
@@ -343,12 +362,58 @@ impl Mv {
                 q: Mutex::new(Queue::default()),
                 cv: Condvar::new(),
                 progress: Progress::default(),
+                captions: Captions::default(),
             }),
             cancel,
             ctx,
             video: Mutex::new(None),
             hold: Arc::default(),
             url: Some((file, video)),
+            file: Mutex::new(None),
+            tape,
+        };
+        mv.restart_video(0);
+        mv.hold.want_ms.store(START_LEAD_MS, Ordering::SeqCst);
+        mv.start_gate()?;
+        Ok(mv)
+    }
+
+    /// Plays a video file from disk. `track` is its sound, as long as the whole video (silence where the file has none),
+    /// which carries the clock; `picture` decodes its picture.
+    pub fn start_file(
+        e: &Arc<Engine>,
+        id: String,
+        track: bad_apple_player::Track,
+        duration_ms: i64,
+        picture: PictureCommand,
+        speed: u32,
+    ) -> Result<Mv, String> {
+        let (ctx, cancel) = e.shutdown_ctx.with_cancel();
+        let (track, tape) = bad_apple_player::tape(track, speed);
+        e.direct
+            .begin_shared(&id, track, 0, duration_ms)
+            .map_err(|r| format!("the audio output: {r}"))?;
+        let mv = Mv {
+            engine: e.clone(),
+            info: MvInfo {
+                session_id: id,
+                duration_ms,
+                heights: Vec::new(),
+            },
+            max_height: 0,
+            shared: Arc::new(Shared {
+                q: Mutex::new(Queue::default()),
+                cv: Condvar::new(),
+                progress: Progress::default(),
+                captions: Captions::default(),
+            }),
+            cancel: Arc::new(cancel),
+            ctx,
+            video: Mutex::new(None),
+            hold: Arc::default(),
+            url: None,
+            file: Mutex::new(Some(picture)),
+            tape,
         };
         mv.restart_video(0);
         mv.hold.want_ms.store(START_LEAD_MS, Ordering::SeqCst);
@@ -357,6 +422,7 @@ impl Mv {
     }
 
     fn start_gate(&self) -> Result<(), String> {
+        let tape = self.tape.clone();
         let (engine, shared, hold, id) = (
             self.engine.clone(),
             self.shared.clone(),
@@ -365,7 +431,7 @@ impl Mv {
         );
         std::thread::Builder::new()
             .name("adam-mv-gate".into())
-            .spawn(move || run_gate(&engine, &id, &shared, &hold))
+            .spawn(move || run_gate(&engine, &id, &shared, &hold, &tape))
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
@@ -406,6 +472,37 @@ impl Mv {
     }
 
     /// Why the picture stopped, when it ended with a failure.
+    /// The closed caption of `channel` on screen at `pos_ms`, in a video that carries them.
+    pub fn caption(&self, channel: Channel, pos_ms: i64) -> Option<Caption> {
+        self.shared.captions.at(channel, pos_ms)
+    }
+
+    /// The caption channels read so far.
+    pub fn caption_channels(&self) -> Vec<Channel> {
+        self.shared.captions.channels()
+    }
+
+    /// Reads the captions of a video from disk: `remux` writes its picture stream as fragmented MP4, the first picture
+    /// being `base_ms` into the video. It ends by itself, or with the video.
+    pub fn read_captions(&self, mut remux: std::process::Command, base_ms: i64) {
+        let (shared, hold) = (self.shared.clone(), self.hold.clone());
+        let _ = std::thread::Builder::new()
+            .name("adam-file-captions".into())
+            .spawn(move || {
+                let Ok(mut child) = remux.spawn() else { return };
+                let Some(mut out) = child.stdout.take() else { return };
+                let (mut reader, mut piece) = (crate::captions::Reader::default(), vec![0; 256 << 10]);
+                while !hold.stopped.load(Ordering::SeqCst) {
+                    match std::io::Read::read(&mut out, &mut piece) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => reader.feed(&piece[..n], base_ms, &shared.captions),
+                    }
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+            });
+    }
+
     pub fn error(&self) -> Option<String> {
         self.shared.q.lock().unwrap_or_else(|e| e.into_inner()).err.clone()
     }
@@ -413,6 +510,64 @@ impl Mv {
     /// Moves the picture to `pos_ms` (the sound is moved through the player; see [`Direct::seek`](crate::direct::Direct::seek)).
     pub fn seek(&self, pos_ms: i64) {
         self.restart_video(pos_ms.max(0));
+    }
+
+    /// The video's time for a time of the sound's player.
+    pub fn media_ms(&self, played_ms: i64) -> i64 {
+        self.tape.media_ms(played_ms)
+    }
+
+    /// Plays on at `percent` of normal speed (50 to 200), without stopping.
+    pub fn set_speed(&self, percent: u32) {
+        self.tape.set_speed(percent);
+    }
+
+    /// Changes the sound's speed or source.
+    pub fn tape(&self) -> Arc<bad_apple_player::TapeControl> {
+        self.tape.clone()
+    }
+
+    fn picture(&self) -> Option<PictureCommand> {
+        self.file.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Changes how a file's picture is decoded (subtitles drawn in, or not) while it plays at `pos_ms`: what is queued
+    /// shortly ahead is still shown, and the new decoder carries on from there.
+    pub fn set_picture(&self, picture: PictureCommand, pos_ms: i64) {
+        *self.file.lock().unwrap_or_else(|e| e.into_inner()) = Some(picture.clone());
+        let paused = self.hold.user.load(Ordering::SeqCst);
+        // Long enough for the decoder to start; paused, nothing moves and the change shows at once.
+        let from = if paused { pos_ms } else { pos_ms + PICTURE_SWAP_MS };
+        let mut slot = self.video.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = slot.take() {
+            v.stop();
+        }
+        let run = {
+            let mut q = self.shared.q.lock().unwrap_or_else(|e| e.into_inner());
+            q.run += 1;
+            if paused {
+                q.frames.clear();
+            } else {
+                q.frames.retain(|f| f.pts_ms < from - 100);
+            }
+            q.done = false;
+            q.err = None;
+            q.run
+        };
+        self.shared.cv.notify_all();
+        self.shared.progress.from_ms.store(from, Ordering::SeqCst);
+        let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
+        *slot = Some(VideoRun {
+            stop: stop.clone(),
+            child: child.clone(),
+        });
+        let shared = self.shared.clone();
+        let _ = std::thread::Builder::new()
+            .name("adam-file-video".into())
+            .spawn(move || {
+                let r = decode_file(&picture, from, &shared, run, &stop, &child);
+                finish_decode(&shared, run, &stop, r);
+            });
     }
 
     /// Stops the sound, the picture and the session.
@@ -424,6 +579,7 @@ impl Mv {
         self.cancel.cancel();
         self.engine.direct.stop();
         if self.url.is_none()
+            && self.picture().is_none()
             && let Some(pm) = &self.engine.pm
         {
             pm.release(&self.info.session_id);
@@ -457,6 +613,18 @@ impl Mv {
             stop: stop.clone(),
             child: child.clone(),
         });
+        if let Some(picture) = self.picture() {
+            // All of the file is here: nothing to wait for but the decoder.
+            self.shared.progress.complete.store(true, Ordering::SeqCst);
+            let shared = self.shared.clone();
+            let _ = std::thread::Builder::new()
+                .name("adam-file-video".into())
+                .spawn(move || {
+                    let r = decode_file(&picture, start_ms, &shared, run, &stop, &child);
+                    finish_decode(&shared, run, &stop, r);
+                });
+            return;
+        }
         let url = self.url.clone();
         // An uploaded video has no session: its picture is read from its file.
         if let Some((file, video)) = url {
@@ -494,16 +662,7 @@ impl Mv {
         };
         let _ = std::thread::Builder::new().name("adam-mv-video".into()).spawn(move || {
             let r = decode_video(feed, max_h, &shared, run, &stop, &child);
-            let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
-            if q.run == run {
-                q.done = true;
-                if let Err(e) = r
-                    && !stop.load(Ordering::SeqCst)
-                {
-                    q.err = Some(e);
-                }
-            }
-            shared.cv.notify_all();
+            finish_decode(&shared, run, &stop, r);
         });
     }
 }
@@ -529,16 +688,7 @@ impl Mv {
         };
         let _ = std::thread::Builder::new().name("adam-uv-video".into()).spawn(move || {
             let r = decode_video(feed, max_h, &shared, run, &stop, &child);
-            let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
-            if q.run == run {
-                q.done = true;
-                if let Err(e) = r
-                    && !stop.load(Ordering::SeqCst)
-                {
-                    q.err = Some(e);
-                }
-            }
-            shared.cv.notify_all();
+            finish_decode(&shared, run, &stop, r);
         });
     }
 }
@@ -551,6 +701,70 @@ impl Drop for Mv {
         }
         self.cancel.cancel();
     }
+}
+
+/// The end of a decoder's run: no more pictures, and why if it failed.
+fn finish_decode(shared: &Shared, run: u64, stop: &AtomicBool, r: Result<(), String>) {
+    let mut q = shared.q.lock().unwrap_or_else(|e| e.into_inner());
+    if q.run == run {
+        q.done = true;
+        if let Err(e) = r
+            && !stop.load(Ordering::SeqCst)
+        {
+            q.err = Some(e);
+        }
+    }
+    shared.cv.notify_all();
+}
+
+/// Decodes a file's picture from `start_ms`, on the video chip if there is one, in software if the chip gives nothing.
+fn decode_file(
+    picture: &PictureCommand,
+    start_ms: i64,
+    shared: &Arc<Shared>,
+    run: u64,
+    stop: &Arc<AtomicBool>,
+    child_slot: &Arc<Mutex<Option<std::process::Child>>>,
+) -> Result<(), String> {
+    let base = Arc::new(Mutex::new(start_ms));
+    let once = |hardware: bool| -> Result<(), String> {
+        // No picture in the file: the sound alone.
+        let Some(mut cmd) = picture(start_ms, hardware) else {
+            return Ok(());
+        };
+        let mut child = cmd.spawn().map_err(|e| format!("ffmpeg: {e}"))?;
+        let stdout = child.stdout.take().ok_or("ffmpeg stdio")?;
+        *child_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
+        // A stop that came before the process was in the slot did not reach it.
+        let r = if stop.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            read_frames(BufReader::with_capacity(1 << 20, stdout), shared, run, stop, &base)
+        };
+        let status = child_slot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+            .map(|mut c| {
+                let _ = c.kill();
+                c.wait()
+            });
+        // Past the last picture FFmpeg ends well and writes nothing: the picture before stays up.
+        match r {
+            Err(_) if status.is_some_and(|s| s.is_ok_and(|s| s.success())) => Ok(()),
+            r => r,
+        }
+    };
+    if crate::vaapi::device().is_none() {
+        return once(false);
+    }
+    once(true).or_else(|e| {
+        if stop.load(Ordering::SeqCst) {
+            Err(e)
+        } else {
+            once(false)
+        }
+    })
 }
 
 /// Runs FFmpeg over the bytes `feed` writes (an fMP4 with H.264) and queues the frames it decodes. `feed` returns the video
@@ -615,6 +829,8 @@ pub(crate) fn decode_video(
                 stop: &stop,
                 base_ms: &base,
                 times: Times::default(),
+                captions: Default::default(),
+                shown: &shared.captions,
             };
             let r = feed(&mut filler, &|b| {
                 *base.lock().unwrap_or_else(|e| e.into_inner()) = b;
@@ -742,6 +958,28 @@ pub fn i420_to_bgra(yuv: &[u8], w: usize, h: usize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// Sound for a player that is never heard.
+    struct Silence;
+
+    impl bad_apple_player::PcmSource for Silence {
+        fn format(&self) -> bad_apple_player::TrackFormat {
+            bad_apple_player::TrackFormat {
+                rate: 48_000,
+                channels: 2,
+                bits: 16,
+                total_frames: Some(0),
+            }
+        }
+
+        fn read_block(&mut self, _: &mut Vec<i32>) -> Result<Option<(u64, usize)>, bad_apple_player::SourceError> {
+            Ok(None)
+        }
+
+        fn seek(&mut self, _: u64) -> Result<(), bad_apple_player::SourceError> {
+            Ok(())
+        }
+    }
+
     use super::*;
     use std::process::Command;
 
@@ -790,6 +1028,7 @@ mod tests {
             q: Mutex::new(Queue::default()),
             cv: Condvar::new(),
             progress: Progress::default(),
+            captions: Captions::default(),
         });
         let (stop, child) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(None)));
         let s2 = shared.clone();
@@ -849,12 +1088,15 @@ mod tests {
                 q: Mutex::new(q),
                 cv: Condvar::new(),
                 progress: Progress::default(),
+                captions: Captions::default(),
             }),
             cancel: Arc::new(cancel),
             ctx,
             video: Mutex::new(None),
             hold: Arc::default(),
             url: None,
+            file: Mutex::new(None),
+            tape: bad_apple_player::tape(bad_apple_player::Track::new(Silence), 100).1,
         }
     }
 

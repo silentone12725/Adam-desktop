@@ -34,7 +34,7 @@ appimage() {
     chmod +x "$d/AppRun"
     cp "$STAGE/icon.png" "$d/adam.png"
     sed -e 's/^Icon=.*/Icon=adam/' -e 's/^StartupWMClass=.*/StartupWMClass=adam-native/' \
-        "$REPO/flatpak/$ID.desktop" > "$d/adam.desktop"
+        "$REPO/flatpak/$ID.native.desktop" > "$d/adam.desktop"
     ARCH=x86_64 "$work/appimagetool" --appimage-extract-and-run --no-appstream --runtime-file "$work/runtime" \
         "$d" "$OUT/Adam-$VERSION-x86_64.AppImage"
 }
@@ -49,7 +49,7 @@ flatpak_bundle() {
         flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
         flatpak install -y --noninteractive flathub org.freedesktop.Platform//25.08 org.freedesktop.Sdk//25.08 >/dev/null
         mkdir -p /build/flatpak
-        cp /src/flatpak/icon-512.png /src/flatpak/$ID.desktop /src/flatpak/$ID.metainfo.xml /src/flatpak/adam-native.sh /src/flatpak/$ID.native.yml /build/flatpak/
+        cp /src/flatpak/icon-512.png /src/flatpak/$ID.native.desktop /src/flatpak/$ID.metainfo.xml /src/flatpak/adam-native.sh /src/flatpak/$ID.native.yml /build/flatpak/
         cp -a /src/dist/native/linux /build/flatpak/linux
         cd /build/flatpak
         flatpak-builder --force-clean --disable-rofiles-fuse --repo=/build/repo /build/out $ID.native.yml

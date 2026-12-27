@@ -558,6 +558,28 @@
 557|Buka peramban
 558|Tidak dapat masuk lewat web
 559|Buka File
-560|Untuk saat ini hanya file suara yang dapat diputar dari disk
+560|Hanya berkas suara dan video yang dapat diputar
 561|File Lokal
 562|Tambah Folder
+563|Kecepatan
+564|Subtitel
+565|Muat berkas subtitel…
+566|Tampilkan lebih awal
+567|Tampilkan lebih lambat
+568|Ukuran
+569|Warna
+570|Latar belakang
+571|Posisi
+572|Kecil
+573|Besar
+574|Putih
+575|Kuning
+576|Kabur
+577|Pekat
+578|Atas
+579|Bawah
+580|Trek
+581|Font
+582|Gunakan gaya saya
+583|Opasitas
+584|Bawaan

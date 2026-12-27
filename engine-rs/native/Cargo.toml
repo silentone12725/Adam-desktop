@@ -4,7 +4,7 @@
 
 [package]
 name = "bad-apple-native"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -18,6 +18,7 @@ path = "src/main.rs"
 bad-apple-export = { path = "../crates/export" }
 bad-apple-appdir = { path = "../crates/appdir" }
 bad-apple-localtime = { path = "../crates/localtime" }
+bad-apple-player = { path = "../crates/player" }
 bad-apple-localmedia = { path = "../crates/localmedia" }
 bad-apple-ampapi = { path = "../crates/ampapi" }
 bad-apple-core = { path = "../crates/core" }

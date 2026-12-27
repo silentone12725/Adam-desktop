@@ -470,6 +470,7 @@ dependencies = [
  "bad-apple-sink",
  "serde_json",
  "symphonia",
+ "tempfile",
 ]
 
 [[package]]
@@ -557,6 +558,7 @@ dependencies = [
  "bad-apple-hls",
  "bad-apple-http",
  "bad-apple-library",
+ "bad-apple-localmedia",
  "bad-apple-lyrics",
  "bad-apple-mp4",
  "bad-apple-playback",

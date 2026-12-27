@@ -558,6 +558,28 @@
 557|Deschide browserul
 558|Autentificarea web a eșuat
 559|Deschide fișiere
-560|Deocamdată se pot reda de pe disc doar fișiere audio
+560|Pot fi redate doar fișiere audio și video
 561|Fișiere locale
 562|Adaugă dosar
+563|Viteză
+564|Subtitrări
+565|Încarcă un fișier de subtitrare…
+566|Afișează mai devreme
+567|Afișează mai târziu
+568|Dimensiune
+569|Culoare
+570|Fundal
+571|Poziție
+572|Mic
+573|Mare
+574|Alb
+575|Galben
+576|Estompat
+577|Opac
+578|Sus
+579|Jos
+580|Pistă
+581|Font
+582|Folosește stilul meu
+583|Opacitate
+584|Implicit

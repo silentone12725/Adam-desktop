@@ -12,7 +12,6 @@ use crate::load::{Loaded, Source};
 use crate::mv::{MvInfo, clock_text};
 use crate::theme::px;
 use crate::theme::scale;
-use crate::theme::{MENU_GLASS, MENU_HOVER, SEPARATOR, tok};
 
 /// How long the controls stay after the pointer last moved.
 const IDLE: Duration = Duration::from_millis(2800);
@@ -21,6 +20,14 @@ const IDLE: Duration = Duration::from_millis(2800);
 pub(super) enum Drag {
     Scrub,
     Volume,
+}
+
+/// What it takes to open a video: the session's tokens, or nothing for a file from disk.
+fn mv_tokens(id: &str) -> Option<(String, String)> {
+    if crate::local::path_of(id).is_some() {
+        return Some(Default::default());
+    }
+    crate::load::tokens()
 }
 
 pub(crate) struct MvState {
@@ -50,6 +57,8 @@ pub(crate) struct MvState {
     pub(super) gen0: usize,
     /// The quality menu is open.
     pub(super) menu: bool,
+    /// Which of the menu's own menus is open (a video from disk).
+    pub(super) sub: Option<&'static str>,
     /// The video plays in its own small window, that window, and what it was last told.
     pub(super) popped: bool,
     /// The main window closes once the little one is up (opened from the mini-player button).
@@ -62,6 +71,10 @@ pub(crate) struct MvState {
     waiting: bool,
     /// The video is being restarted at another quality: the clock of the session it replaces says nothing about the end.
     hold: bool,
+    /// Tracks and subtitles of a video from disk, once they are read.
+    pub(super) extras: Option<super::mv_local::Extras>,
+    /// The closed caption channels the video has shown.
+    pub(super) captions: Vec<u8>,
 }
 
 /// The tallest picture to play, from Settings or the player's menu: 1080, 720 or 480.
@@ -131,7 +144,7 @@ pub(super) fn spinner(x: f32, y: f32) -> Div {
 impl MvState {
     pub(super) fn pos(&self) -> i64 {
         let p = if self.playing {
-            self.base_ms + self.base_at.elapsed().as_millis() as i64
+            self.base_ms + self.base_at.elapsed().as_millis() as i64 * crate::engine::playback_rate() / 100
         } else {
             self.base_ms
         };
@@ -145,6 +158,7 @@ impl MvState {
             // Whole quarter seconds: the little window is not redrawn for less.
             pos_ms: self.pos() / 250 * 250,
             len_ms: self.duration,
+            subtitle: super::mv_local::on_screen(self.extras.as_ref(), self.pos()),
         }
     }
 
@@ -283,19 +297,22 @@ impl App {
             ended: false,
             gen0: self.play_gen,
             menu: false,
+            sub: None,
             popped: false,
             hide_main: false,
             pip: None,
             pip_sent: None,
             heights: Vec::new(),
             hold: false,
+            extras: None,
+            captions: Vec::new(),
             waiting: true,
         });
         cx.notify();
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
         // The whole video plays through the engine, sound and picture. Without a session, or when the engine cannot
         // open it, the player closes: there is no preview clip to fall back to.
-        if let Some((dev, user)) = crate::load::tokens() {
+        if let Some((dev, user)) = mv_tokens(&id) {
             cx.spawn(async move |this, cx| {
                 let started = cx
                     .background_executor()
@@ -309,7 +326,12 @@ impl App {
                         app.mv_offers(&id, started.heights);
                         app.mv_go_full(&id, started.duration_ms, cx);
                     }
-                    Err(_) => app.close_mv(cx),
+                    Err(e) => {
+                        app.close_mv(cx);
+                        if crate::local::path_of(&id).is_some() {
+                            app.show_toast(e.to_string(), cx);
+                        }
+                    }
                 });
             })
             .detach();
@@ -344,12 +366,16 @@ impl App {
         };
         mv.set_pos(0);
         let id = id.to_owned();
+        self.mv_load_extras(&id, cx);
         cx.spawn(async move |this, cx| {
-            let mut last_pts = -1;
+            // The picture on screen, by identity: a decoder opened again at the same place gives the same time with
+            // other pixels. A weak handle keeps its address from being reused without keeping its pixels.
+            let mut last = std::sync::Weak::<Vec<u8>>::new();
             let mut stats = std::env::var_os("ADAM_MV_STATS").map(|_| FrameStats::new());
             loop {
                 // A new picture is turned into an image here, off the UI thread.
                 let asked = Instant::now();
+                let shown = last.clone();
                 let (frame, clock, waiting) = cx
                     .background_executor()
                     .spawn(async move {
@@ -358,11 +384,12 @@ impl App {
                         let frame = clock
                             .as_ref()
                             .and_then(|c| crate::engine::mv_frame(c.pos_ms))
-                            .filter(|f| f.pts_ms != last_pts)
+                            .filter(|f| !std::ptr::eq(std::sync::Arc::as_ptr(&f.bgra), shown.as_ptr()))
                             .and_then(|f| {
+                                let shown = std::sync::Arc::downgrade(&f.bgra);
                                 let pic = image::RgbaImage::from_raw(f.width, f.height, f.bgra.as_ref().clone())?;
                                 let image = RenderImage::new(vec![image::Frame::new(pic)]);
-                                Some((f.pts_ms, std::sync::Arc::new(image)))
+                                Some((f.pts_ms, std::sync::Arc::new(image), shown))
                             });
                         (frame, clock, crate::engine::mv_waiting())
                     })
@@ -375,8 +402,8 @@ impl App {
                 }) {
                     eprintln!("{line}");
                 }
-                if let Some((pts, _)) = &frame {
-                    last_pts = *pts;
+                if let Some((_, _, shown)) = &frame {
+                    last = shown.clone();
                 }
                 let applying = Instant::now();
                 let playing = clock.as_ref().is_none_or(|c| c.playing);
@@ -403,7 +430,7 @@ impl App {
                         cx.notify();
                     }
                     let popped = mv.popped;
-                    if let Some((_, new)) = frame {
+                    if let Some((_, new, _)) = frame {
                         if let Some(old) = mv.full_img.replace(new.clone()) {
                             if !popped && mv.full_retired.len() < 8 {
                                 mv.full_retired.push(old);
@@ -486,18 +513,22 @@ impl App {
             let end = mv.duration;
             mv.set_pos(end);
         }
-        if mv.popped {
+        // The player bar and the desktop's controls follow, redrawn once a second.
+        if mv.full
+            && let Some(n) = self.now.as_mut().filter(|n| n.id == mv.info.id)
+        {
             let state = mv.pip_state();
-            // The player bar follows, redrawn once a second.
-            if let Some(n) = self.now.as_mut().filter(|n| n.id == mv.info.id) {
-                let changed = n.playing != state.playing || n.pos_ms / 1000 != state.pos_ms / 1000;
-                n.playing = state.playing;
-                n.pos_ms = state.pos_ms;
-                n.pos_at = Instant::now();
-                if changed {
-                    cx.notify();
-                }
+            let changed = n.playing != state.playing || n.pos_ms / 1000 != state.pos_ms / 1000;
+            n.playing = state.playing;
+            n.pos_ms = state.pos_ms;
+            n.len_ms = state.len_ms;
+            n.pos_at = Instant::now();
+            n.loading = false;
+            if changed {
+                cx.notify();
             }
+        }
+        if mv.popped {
             self.pip_push(None, cx);
             return true;
         }
@@ -549,7 +580,7 @@ impl App {
             let id = mv.info.id.clone();
             if at_end {
                 // The video ended and the engine's session with it: start it again.
-                if let Some((dev, user)) = crate::load::tokens() {
+                if let Some((dev, user)) = mv_tokens(&id) {
                     mv.full = false;
                     cx.spawn(async move |this, cx| {
                         let started = cx
@@ -592,7 +623,7 @@ impl App {
     }
 
     /// Plays the video again at the quality just chosen, from where it was.
-    fn mv_requality(&mut self, height: i32, cx: &mut Context<Self>) {
+    pub(super) fn mv_requality(&mut self, height: i32, cx: &mut Context<Self>) {
         crate::prefs::set("mv_quality", serde_json::json!(height));
         let Some(mv) = self.mv.as_mut() else { return };
         mv.menu = false;
@@ -602,7 +633,7 @@ impl App {
             cx.notify();
             return;
         }
-        let Some((dev, user)) = crate::load::tokens() else {
+        let Some((dev, user)) = mv_tokens(&id) else {
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -716,6 +747,11 @@ impl App {
         let duration = mv.duration;
         let frac = pos as f32 / duration.max(1) as f32;
         let playing = mv.playing;
+        // Captions are found as the video arrives.
+        let channels = crate::engine::mv_caption_channels();
+        if channels.len() > mv.captions.len() {
+            mv.captions = channels;
+        }
         let menu_open = mv.menu;
         // A plain uploaded file lists no heights; a picture under the limit is all it has.
         let offered = match (&mv.heights[..], &mv.full_img) {
@@ -725,18 +761,29 @@ impl App {
         let options = qualities(&offered);
         let (chosen, current) = current_quality(&options, mv_quality());
         let (title, artist) = (mv.info.name.clone(), mv.info.artist.clone());
-        let pic = div()
-            .absolute()
-            .left_0()
-            .top_0()
-            .size_full()
-            .bg(rgb(0x000000));
+        // A video from disk has its own menu (speed, tracks, subtitles) where the quality is.
+        let local = crate::local::path_of(&mv.info.id).is_some();
+        let chosen = chosen.to_string();
+        let subtitle = super::mv_local::on_screen(mv.extras.as_ref(), pos);
+        // Speed for every video; a streamed one has its picture sizes too, one from disk its tracks and subtitles.
+        let quality = (!local).then(|| {
+            (
+                chosen.clone(),
+                options.iter().map(|(n, h)| (n.clone(), *h, *h == current)).collect(),
+            )
+        });
+        let menu = menu_open.then(|| self.mv_menu(quality, w - 40., (h - 150.).max(120.), cx));
+        let pic = div().absolute().left_0().top_0().size_full().bg(rgb(0x000000));
         // The picture keeps its own shape, with black around it; while there is none to play, a spinner.
         let pic = match frame {
             Some(f) => pic.child(img(f).size_full().object_fit(ObjectFit::Contain)),
             None => pic,
         };
         let pic = pic.children(loading.then(|| spinner((w_all - 44.) / 2., (h - 44.) / 2.)));
+        // Above the controls while they show.
+        let lift = if shown { 120. } else { 0. };
+        let tall = h - 2. * under;
+        let pic = pic.children(subtitle.map(|t| super::mv_local::subtitle_box(t, left, under, lift, w, tall)));
         let fade = if shown { 1.0 } else { 0.0 };
         let track = |x: f32, y: f32, w: f32, f: f32, knob: f32, id: &'static str| {
             div()
@@ -884,73 +931,28 @@ impl App {
                             .debug_selector(|| "mv-quality".into())
                             .absolute()
                             // A small window has no room for the icon between the transport and the two window buttons.
-                            .left(px(w - 60. - 22. - if w < 420. { 80. } else { 100. }))
+                            .left(px(w - 60. - 22. - 64.))
                             .top(px(0.))
-                            .w(px(if w < 420. { 44. } else { 64. }))
+                            .w(px(28.))
                             .h(px(22.))
                             .rounded(px(8.))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .gap(px(4.))
-                            .text_size(px(11.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(white(0.9))
                             .cursor_pointer()
                             .hover(|s| s.bg(white(0.1)))
-                            .children((w >= 420.).then(|| super::figma::icon("tv", 14., white(0.9))))
-                            .child(chosen)
+                            .child(super::figma::icon("settings", 16., white(0.9)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|app, _, _, cx| {
                                 if let Some(m) = app.mv.as_mut() {
                                     m.menu = !m.menu;
+                                    m.sub = None;
                                     m.moved_at = Instant::now();
                                 }
                                 cx.notify();
                             })),
                     )
-                    .children(menu_open.then(|| {
-                        div()
-                            .id("mv-quality-menu")
-                            .debug_selector(|| "mv-quality-menu".into())
-                            .absolute()
-                            .left(px(w - 60. - 22. - 64. - 79.))
-                            .bottom(px(30.))
-                            .w(px(150.))
-                            .py(px(5.))
-                            .flex()
-                            .flex_col()
-                            .overflow_hidden()
-                            .rounded(px(12.))
-                            // Glass: translucent over a live blur of the picture.
-                            .bg(tok(MENU_GLASS))
-                            .backdrop_blur(px(32.))
-                            .backdrop_saturate(1.8)
-                            .border_1()
-                            .border_color(tok(SEPARATOR))
-                            .shadow_lg()
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .children(options.into_iter().map(|(name, h)| {
-                                div()
-                                    .id(("mv-height", h as usize))
-                                    .h(px(28.))
-                                    .pr(px(14.))
-                                    .flex()
-                                    .items_center()
-                                    .text_size(px(13.))
-                                    // The menu is pale in the light look, so its words follow it.
-                                    .text_color(crate::theme::ink(0.92))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(tok(MENU_HOVER)))
-                                    .child(div().w(px(32.)).pl(px(10.)).child(if h == current {
-                                        "\u{2713}"
-                                    } else {
-                                        ""
-                                    }))
-                                    .child(name)
-                                    .on_click(cx.listener(move |app, _, _, cx| app.mv_requality(h, cx)))
-                            }))
-                    }))
+                    .children(menu.map(|m| div().absolute().right(px(0.)).bottom(px(30.)).child(m)))
                     .child(btn("mv-pip", "mini", w - 60. - 22. - 32., cx))
                     .child(btn("mv-fs", "fs-enter", w - 60. - 22., cx)),
             );
@@ -1254,12 +1256,15 @@ pub(super) mod tests {
             ended: false,
             gen0: 0,
             menu: false,
+            sub: None,
             popped: false,
             hide_main: false,
             pip: None,
             pip_sent: None,
             heights: Vec::new(),
             hold: false,
+            extras: None,
+            captions: Vec::new(),
             waiting: false,
         }
     }

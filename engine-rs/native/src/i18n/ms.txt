@@ -558,6 +558,28 @@
 557|Buka pelayar
 558|Tidak dapat daftar masuk di web
 559|Buka Fail
-560|Buat masa ini hanya fail bunyi boleh dimainkan daripada cakera
+560|Hanya fail bunyi dan video boleh dimainkan
 561|Fail Setempat
 562|Tambah Folder
+563|Kelajuan
+564|Sari kata
+565|Muatkan fail sari kata…
+566|Paparkan lebih awal
+567|Paparkan lebih lewat
+568|Saiz
+569|Warna
+570|Latar belakang
+571|Kedudukan
+572|Kecil
+573|Besar
+574|Putih
+575|Kuning
+576|Kabur
+577|Pepejal
+578|Atas
+579|Bawah
+580|Trek
+581|Fon
+582|Guna gaya saya
+583|Kelegapan
+584|Lalai

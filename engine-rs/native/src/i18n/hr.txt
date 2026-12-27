@@ -558,6 +558,28 @@
 557|Otvori preglednik
 558|Prijava putem weba nije uspjela
 559|Otvori datoteke
-560|S diska se zasad mogu reproducirati samo zvučne datoteke
+560|Mogu se reproducirati samo zvučne i video datoteke
 561|Lokalne datoteke
 562|Dodaj mapu
+563|Brzina
+564|Titlovi
+565|Učitaj datoteku titlova…
+566|Prikaži ranije
+567|Prikaži kasnije
+568|Veličina
+569|Boja
+570|Pozadina
+571|Položaj
+572|Malo
+573|Veliko
+574|Bijela
+575|Žuta
+576|Zamućeno
+577|Puno
+578|Gore
+579|Dolje
+580|Zapis
+581|Font
+582|Koristi moj stil
+583|Neprozirnost
+584|Zadano

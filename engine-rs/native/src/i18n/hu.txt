@@ -558,6 +558,28 @@
 557|Böngésző megnyitása
 558|Nem sikerült bejelentkezni a weben
 559|Fájlok megnyitása
-560|A lemezről egyelőre csak hangfájlok játszhatók le
+560|Csak hang- és videofájlok játszhatók le
 561|Helyi fájlok
 562|Mappa hozzáadása
+563|Sebesség
+564|Feliratok
+565|Feliratfájl betöltése…
+566|Megjelenítés korábban
+567|Megjelenítés később
+568|Méret
+569|Szín
+570|Háttér
+571|Helyzet
+572|Kicsi
+573|Nagy
+574|Fehér
+575|Sárga
+576|Elmosott
+577|Tömör
+578|Fent
+579|Lent
+580|Sáv
+581|Betűtípus
+582|Saját stílus használata
+583|Átlátszatlanság
+584|Alapértelmezett

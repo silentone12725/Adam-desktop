@@ -558,6 +558,28 @@
 557|Otevřít prohlížeč
 558|Přihlášení přes web se nezdařilo
 559|Otevřít soubory
-560|Z disku lze zatím přehrávat jen zvukové soubory
+560|Přehrát lze jen zvukové a video soubory
 561|Místní soubory
 562|Přidat složku
+563|Rychlost
+564|Titulky
+565|Načíst soubor s titulky…
+566|Zobrazit dříve
+567|Zobrazit později
+568|Velikost
+569|Barva
+570|Pozadí
+571|Umístění
+572|Malé
+573|Velké
+574|Bílá
+575|Žlutá
+576|Rozmazané
+577|Plné
+578|Nahoře
+579|Dole
+580|Stopa
+581|Písmo
+582|Použít můj styl
+583|Krytí
+584|Výchozí

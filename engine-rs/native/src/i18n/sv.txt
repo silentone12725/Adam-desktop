@@ -558,6 +558,28 @@
 557|Öppna webbläsaren
 558|Det gick inte att logga in på webben
 559|Öppna filer
-560|Än så länge kan bara ljudfiler spelas upp från disken
+560|Endast ljud- och videofiler kan spelas upp
 561|Lokala filer
 562|Lägg till mapp
+563|Hastighet
+564|Undertexter
+565|Läs in undertextfil…
+566|Visa tidigare
+567|Visa senare
+568|Storlek
+569|Färg
+570|Bakgrund
+571|Placering
+572|Liten
+573|Stor
+574|Vit
+575|Gul
+576|Suddig
+577|Heltäckande
+578|Överst
+579|Nederst
+580|Spår
+581|Typsnitt
+582|Använd min stil
+583|Opacitet
+584|Standard

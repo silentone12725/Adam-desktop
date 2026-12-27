@@ -80,7 +80,8 @@ strip_adam_block() {
 strip_adam_mime() {
     [ -f "$1" ] && grep -q "adam\.desktop" "$1" 2>/dev/null || return 0
     tmp=$(mktemp) || return 0
-    sed -e 's/\([=;]\)adam\.desktop;\{0,1\}/\1/g' "$1" | sed -e '/^x-scheme-handler\/[^=]*=[[:space:]]*;*[[:space:]]*$/d' > "$tmp" \
+    sed -e 's/\([=;]\)adam\.desktop;\{0,1\}/\1/g' "$1" | sed -e '/^x-scheme-handler\/[^=]*=[[:space:]]*;*[[:space:]]*$/d' \
+        -e '/^audio\/[^=]*=[[:space:]]*;*[[:space:]]*$/d' -e '/^video\/[^=]*=[[:space:]]*;*[[:space:]]*$/d' > "$tmp" \
         && cat "$tmp" > "$1"
     rm -f "$tmp"
 }
@@ -273,7 +274,7 @@ fi
 
 # ── permissions ───────────────────────────────────────────────────────────────
 chmod +x "$INSTALL_DIR/adam"
-for f in adam.bin chrome_crashpad_handler resources/engine ffmpeg/ffmpeg tools/curl; do
+for f in adam.bin chrome_crashpad_handler resources/engine ffmpeg/ffmpeg ffmpeg/ffprobe tools/curl; do
     if [ -f "$INSTALL_DIR/$f" ]; then chmod +x "$INSTALL_DIR/$f"; fi
 done
 
@@ -333,6 +334,13 @@ StartupWMClass=adam-native
 MimeType=x-scheme-handler/adam;x-scheme-handler/music;x-scheme-handler/musics;x-scheme-handler/itms;x-scheme-handler/itmss;x-scheme-handler/itunes;x-scheme-handler/itals;x-scheme-handler/italss;x-scheme-handler/itvls;x-scheme-handler/itvlss;x-scheme-handler/itsradio;x-scheme-handler/itunesradio;x-scheme-handler/daap;x-scheme-handler/itpc;x-scheme-handler/ame;
 Keywords=music;apple;streaming;
 EOF
+
+# The native app also plays files from the disk, so it is offered in "Open with" for them.
+if [ ! -d "$INSTALL_DIR/resources" ]; then
+    MEDIA_MIME="audio/flac;audio/mpeg;audio/mp4;audio/x-m4b;audio/aac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/vnd.wave;audio/x-wav;audio/x-aiff;audio/x-caf;audio/x-ms-wma;audio/x-wavpack;audio/x-ape;audio/x-tta;audio/ac3;video/mp4;video/matroska;video/x-matroska;video/webm;video/quicktime;video/vnd.avi;video/x-msvideo;video/x-ms-wmv;video/mpeg;video/mp2t;video/ogg;"
+    sed -i -e 's/ %u$/ %U/' -e 's/^Categories=.*/Categories=AudioVideo;Audio;Video;Music;Player;Network;/' \
+        -e "s#^MimeType=.*#&$MEDIA_MIME#" "$DESKTOP_DIR/adam.desktop"
+fi
 
 update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
 xdg-mime default adam.desktop x-scheme-handler/adam 2>/dev/null || true

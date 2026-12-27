@@ -558,6 +558,28 @@
 557|Browser öffnen
 558|Web-Anmeldung fehlgeschlagen
 559|Dateien öffnen
-560|Von der Festplatte können bisher nur Audiodateien abgespielt werden
+560|Nur Audio- und Videodateien können abgespielt werden
 561|Lokale Dateien
 562|Ordner hinzufügen
+563|Geschwindigkeit
+564|Untertitel
+565|Untertiteldatei laden…
+566|Früher anzeigen
+567|Später anzeigen
+568|Größe
+569|Farbe
+570|Hintergrund
+571|Position
+572|Klein
+573|Groß
+574|Weiß
+575|Gelb
+576|Weichgezeichnet
+577|Deckend
+578|Oben
+579|Unten
+580|Spur
+581|Schriftart
+582|Meinen Stil verwenden
+583|Deckkraft
+584|Standard

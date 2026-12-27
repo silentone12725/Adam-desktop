@@ -15,6 +15,9 @@ pub(super) const MAX_RETRIES: u8 = 2;
 
 /// The catalog id and name of `item` when it is a video the player can open.
 pub(super) fn video_of(item: &Item) -> Option<(String, String)> {
+    if item.kind == crate::local::VIDEO_KIND {
+        return Some((item.id.clone(), item.name.clone()));
+    }
     if !(item.kind.ends_with("music-videos") || item.kind == "uploaded-videos") {
         return None;
     }

@@ -558,12 +558,55 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
     Ok(())
 }
 
+/// The file from disk that is playing: what it takes to open it again at another speed or with another track.
+#[derive(Clone)]
+struct Local {
+    session: String,
+    path: std::path::PathBuf,
+    /// The sound track chosen, by its index in the file; `None` takes the default one.
+    audio: Option<u32>,
+    /// The subtitles drawn into the video.
+    burn: Option<bad_apple_localmedia::Burn>,
+    /// The sound goes through this: its speed and its track change as it plays.
+    tape: std::sync::Arc<bad_apple_player::TapeControl>,
+    /// The rate and channels of the sound that started.
+    shape: Option<(u32, u16)>,
+}
+
+static LOCAL: std::sync::Mutex<Option<Local>> = std::sync::Mutex::new(None);
+static LOCAL_SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+/// The tallest picture of a video file that is decoded.
+const FILE_VIDEO_HEIGHT: u32 = 1080;
+
+/// The local file playing, if the player's session is still its own.
+fn local() -> Option<Local> {
+    let l = LOCAL.lock().ok()?.clone()?;
+    SESSION.lock().ok().filter(|s| **s == l.session).map(|_| l)
+}
+
+/// How fast the playing position runs against the clock on the wall, percent.
+pub fn playback_rate() -> i64 {
+    let video = MV.try_lock().ok().and_then(|m| m.as_ref().map(|mv| mv.tape().speed()));
+    i64::from(video.or_else(|| local().map(|l| l.tape.speed())).unwrap_or(100))
+}
+
+/// The speed files from disk and videos play at, percent.
+pub fn local_speed() -> u32 {
+    LOCAL_SPEED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Plays a file from disk: lossless on the exclusive output, as streamed lossless is, anything else on the shared one.
 pub fn start_file(path: &std::path::Path) -> Result<()> {
+    open_song(path)
+}
+
+/// A song from `at_ms` of it, at the speed set.
+fn open_song(path: &std::path::Path) -> Result<()> {
     let engine = &server()?.engine;
     let mine = new_play();
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
+    let speed = local_speed();
     let open = || bad_apple_localmedia::open_audio(path, bad_apple_localmedia::Open::default()).map_err(|e| anyhow!(e));
     let file = open()?;
     let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -575,29 +618,247 @@ pub fn start_file(path: &std::path::Path) -> Result<()> {
     engine.vlc_loads.begin();
     let direct = &engine.direct;
     let (length, lossless) = (file.length_ms, file.lossless);
-    let played = if lossless {
-        direct.begin(&id, file.track, 0, length)
+    let format = file.track.source.format();
+    let shape = Some((format.rate, format.channels));
+    let (track, mut tape) = bad_apple_player::tape(file.track, speed);
+    // Stretched sound is not the file's samples: no reason to take the device over.
+    let played = if lossless && speed == 100 {
+        direct.begin(&id, track, 0, length)
     } else {
-        direct.begin_shared(&id, file.track, 0, length)
+        direct.begin_shared(&id, track, 0, length)
     };
     if let Err(e) = played {
         if !lossless {
             return Err(anyhow!("the audio device could not play it: {e}"));
         }
         // The device does not take this rate or depth by itself: through the mixer.
+        let (track, again) = bad_apple_player::tape(open()?.track, speed);
+        tape = again;
         direct
-            .begin_shared(&id, open()?.track, 0, length)
+            .begin_shared(&id, track, 0, length)
             .map_err(|e| anyhow!("the audio device could not play it: {e}"))?;
     }
+    remember_local(Local {
+        session: id,
+        path: path.to_owned(),
+        audio: None,
+        burn: None,
+        tape,
+        shape,
+    });
+    Ok(())
+}
+
+fn remember_local(l: Local) {
     if let Ok(mut cur) = SESSION.lock() {
-        cur.clone_from(&id);
+        cur.clone_from(&l.session);
+    }
+    if let Ok(mut cur) = LOCAL.lock() {
+        *cur = Some(l);
     }
     set_spatial(&SPATIAL, "");
     if let Ok(mut q) = QUEUED.lock() {
         q.clear();
     }
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+}
+
+/// Plays a video file from disk in the video player: its sound like a song, its picture decoded by FFmpeg.
+pub fn video_file_start(path: &std::path::Path) -> Result<MvInfo> {
+    let engine = &server()?.engine;
+    let mine = new_play();
+    mv_stop();
+    let _ = call("POST", "/api/v1/vlc/pause", None);
+    let info = bad_apple_localmedia::probe::probe(path).map_err(|e| anyhow!(e))?;
+    let track = bad_apple_localmedia::video_sound(path, &info, bad_apple_localmedia::Open::default()).map_err(|e| anyhow!(e))?;
+    let length = info.duration_us / 1000;
+    let format = track.source.format();
+    let shape = Some((format.rate, format.channels));
+    let picture = picture_for(path, &info, None);
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if overtaken(mine) {
+        return Err(anyhow!("something else was played"));
+    }
+    let id = format!("local-{mine}");
+    engine.vlc_loads.begin();
+    let mv = bad_apple_server::mvplay::Mv::start_file(engine, id.clone(), track, length, picture, local_speed())
+        .map_err(|e| anyhow!("{e}"))?;
+    remember_local(Local {
+        session: id.clone(),
+        path: path.to_owned(),
+        audio: None,
+        burn: None,
+        tape: mv.tape(),
+        shape,
+    });
+    if let Some((remux, base_ms)) = bad_apple_localmedia::captions_command(path, &info) {
+        mv.read_captions(remux, base_ms);
+    }
+    *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
+    Ok(MvInfo {
+        session_id: id,
+        duration_ms: length,
+        heights: Vec::new(),
+    })
+}
+
+/// How the picture of a video file is decoded, with subtitles `burn` drawn in.
+fn picture_for(
+    path: &std::path::Path,
+    info: &bad_apple_localmedia::MediaInfo,
+    burn: Option<bad_apple_localmedia::Burn>,
+) -> bad_apple_server::mvplay::PictureCommand {
+    let (path, info) = (path.to_owned(), info.clone());
+    std::sync::Arc::new(move |start_ms: i64, hardware: bool| {
+        let va = hardware
+            .then(bad_apple_server::vaapi::device)
+            .flatten()
+            .map(|d| bad_apple_localmedia::Hardware {
+                input: bad_apple_server::vaapi::input_args(d).to_vec(),
+                upload: bad_apple_server::vaapi::TO_CHIP.to_owned(),
+            });
+        bad_apple_localmedia::picture_command(
+            &path,
+            &info,
+            &bad_apple_localmedia::Picture {
+                at_us: start_ms * 1000,
+                max_height: FILE_VIDEO_HEIGHT,
+                hardware: va.as_ref(),
+                burn: burn.as_ref(),
+            },
+        )
+    })
+}
+
+/// Plays files from disk and videos at `percent` of their speed (50 to 200), the playing one without stopping it.
+pub fn set_local_speed(percent: u32) {
+    let percent = percent.clamp(50, 200);
+    LOCAL_SPEED.store(percent, std::sync::atomic::Ordering::SeqCst);
+    if let Some(mv) = MV.lock().ok().as_ref().and_then(|m| m.as_ref()) {
+        mv.set_speed(percent);
+    } else if let Some(l) = local() {
+        l.tape.set_speed(percent);
+    }
+}
+
+/// Plays another sound track of the playing file, from where it is. Opens the file: not for the UI thread.
+pub fn set_local_audio(index: u32) -> Result<()> {
+    let l = local().ok_or_else(|| anyhow!("no file is playing"))?;
+    let info = bad_apple_localmedia::probe::probe(&l.path).map_err(|e| anyhow!(e))?;
+    let now = info.audio(None).ok_or_else(|| anyhow!("the file has no sound"))?;
+    // The same shape as what is playing, whatever the other track is.
+    let options = bad_apple_localmedia::Open {
+        start_us: 0,
+        stream: Some(index),
+        like: Some(l.shape.unwrap_or((now.rate, now.channels))),
+    };
+    let video = MV.lock().map(|m| m.is_some()).unwrap_or(false);
+    let track = if video {
+        bad_apple_localmedia::video_sound(&l.path, &info, options).map_err(|e| anyhow!(e))?
+    } else {
+        bad_apple_localmedia::open_audio(&l.path, options)
+            .map_err(|e| anyhow!(e))?
+            .track
+    };
+    l.tape.set_source(track);
+    if let Some(cur) = LOCAL.lock().ok().as_mut().and_then(|c| c.as_mut()) {
+        cur.audio = Some(index);
+    }
     Ok(())
+}
+
+/// Draws subtitles into the playing video, or none. Reads the file: not for the UI thread.
+pub fn set_local_burn(burn: Option<bad_apple_localmedia::Burn>) -> Result<()> {
+    let Some(l) = local().filter(|l| l.burn != burn) else {
+        return Ok(());
+    };
+    let info = bad_apple_localmedia::probe::probe(&l.path).map_err(|e| anyhow!(e))?;
+    let now = clock().map_or(0, |c| c.pos_ms);
+    if let Some(mv) = MV.lock().ok().as_ref().and_then(|m| m.as_ref()) {
+        mv.set_picture(picture_for(&l.path, &info, burn.clone()), now);
+    }
+    if let Some(cur) = LOCAL.lock().ok().as_mut().and_then(|c| c.as_mut()) {
+        cur.burn = burn;
+    }
+    Ok(())
+}
+
+/// Subtitles the playing video can show.
+#[derive(Clone, Debug)]
+pub struct Subtitle {
+    pub label: String,
+    pub source: bad_apple_localmedia::subtitles::Source,
+    /// Pictures, not text: drawn into the video, as they are.
+    pub picture: bool,
+    /// Text with an authored style (ASS), drawn into the video unless the user's own style is wanted.
+    pub styled: bool,
+}
+
+/// The files beside the playing video, then the streams inside it; and the one to show without being asked. Reads the
+/// file: not for the UI thread.
+pub fn local_subtitles() -> (Vec<Subtitle>, Option<usize>) {
+    use bad_apple_localmedia::subtitles::{Source, embedded, is_picture, sidecars};
+    let Some(l) = local() else { return (Vec::new(), None) };
+    let Ok(info) = bad_apple_localmedia::probe::probe(&l.path) else {
+        return (Vec::new(), None);
+    };
+    let mut list: Vec<Subtitle> = sidecars(&l.path, crate::load::lang())
+        .into_iter()
+        .map(|p| Subtitle {
+            styled: p
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ass") || e.eq_ignore_ascii_case("ssa")),
+            label: p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            source: Source::File(p),
+            picture: false,
+        })
+        .collect();
+    let beside = !list.is_empty();
+    let mut marked = None;
+    for (n, s) in embedded(&info).enumerate() {
+        if s.default {
+            marked.get_or_insert(list.len());
+        }
+        list.push(Subtitle {
+            label: track_label(n, s),
+            source: Source::Stream(s.index),
+            picture: is_picture(s),
+            styled: matches!(s.codec.as_str(), "ass" | "ssa"),
+        });
+    }
+    (list, if beside { Some(0) } else { marked })
+}
+
+/// The lines of text subtitles of the playing video. Runs FFmpeg: not for the UI thread.
+pub fn local_cues(source: &bad_apple_localmedia::subtitles::Source) -> Result<Vec<bad_apple_localmedia::subtitles::Cue>> {
+    let l = local().ok_or_else(|| anyhow!("no file is playing"))?;
+    let info = bad_apple_localmedia::probe::probe(&l.path).map_err(|e| anyhow!(e))?;
+    bad_apple_localmedia::subtitles::cues(&l.path, &info, source).map_err(|e| anyhow!(e))
+}
+
+/// The sound tracks of the playing file (index and label) and the one heard. Reads the file: not for the UI thread.
+pub fn local_audio_tracks() -> (Vec<(u32, String)>, Option<u32>) {
+    let Some(l) = local() else { return (Vec::new(), None) };
+    let Ok(info) = bad_apple_localmedia::probe::probe(&l.path) else {
+        return (Vec::new(), None);
+    };
+    let tracks = info
+        .of(bad_apple_localmedia::Kind::Audio)
+        .enumerate()
+        .map(|(n, s)| (s.index, track_label(n, s)))
+        .collect();
+    (tracks, info.audio(l.audio).map(|s| s.index))
+}
+
+/// "Commentary (eng)", or "Track 2" for one that says nothing.
+pub fn track_label(n: usize, s: &bad_apple_localmedia::Stream) -> String {
+    let language = Some(s.language.as_str()).filter(|l| !l.is_empty() && *l != "und");
+    match (s.title.as_str(), language) {
+        ("", None) => format!("{} {}", crate::i18n::tr("Track"), n + 1),
+        ("", Some(l)) => l.to_owned(),
+        (t, None) => t.to_owned(),
+        (t, Some(l)) => format!("{t} ({l})"),
+    }
 }
 
 /// Starts a streamed station: live radio, a radio episode, or (with `drm` false) an outside broadcaster's. `station_hash`
@@ -664,6 +925,7 @@ pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str,
             },
         )
         .map_err(|e| anyhow!("{e}"))?;
+        mv.set_speed(local_speed());
         let info = mv.info().clone();
         if let Ok(mut cur) = SESSION.lock() {
             cur.clone_from(&info.session_id);
@@ -688,7 +950,9 @@ pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> 
     #[cfg(not(test))]
     {
         let srv = server()?;
-        let mv = bad_apple_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height).map_err(|e| anyhow!("{e}"))?;
+        let mv = bad_apple_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height)
+            .map_err(|e| anyhow!("{e}"))?;
+        mv.set_speed(local_speed());
         let info = mv.info().clone();
         if let Ok(mut cur) = SESSION.lock() {
             cur.clone_from(&info.session_id);
@@ -704,6 +968,19 @@ pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> 
 #[allow(dead_code)]
 pub fn mv_frame(pos: i64) -> Option<MvFrame> {
     MV.lock().ok()?.as_ref()?.frame_at(pos)
+}
+
+/// The closed caption of `channel` that the video carries for `pos`.
+pub fn mv_caption(channel: u8, pos: i64) -> Option<bad_apple_server::captions::Caption> {
+    MV.lock().ok()?.as_ref()?.caption(channel, pos)
+}
+
+/// The closed caption channels the video has shown so far.
+pub fn mv_caption_channels() -> Vec<u8> {
+    MV.lock()
+        .ok()
+        .and_then(|m| m.as_ref().map(bad_apple_server::mvplay::Mv::caption_channels))
+        .unwrap_or_default()
 }
 
 /// Why the picture stopped, when it failed (the sound goes on).
@@ -832,7 +1109,13 @@ pub struct Clock {
 }
 
 pub fn clock() -> Option<Clock> {
-    parse_clock(&call("GET", "/api/v1/vlc/time", None).ok()?)
+    let mut c = parse_clock(&call("GET", "/api/v1/vlc/time", None).ok()?)?;
+    // The player counts what it has been given; at another speed that is not the file's time.
+    let video = MV.lock().ok().and_then(|m| m.as_ref().map(|mv| mv.media_ms(c.pos_ms)));
+    if let Some(at) = video.or_else(|| local().map(|l| l.tape.media_ms(c.pos_ms))) {
+        c.pos_ms = at;
+    }
+    Some(c)
 }
 
 fn parse_clock(body: &str) -> Option<Clock> {

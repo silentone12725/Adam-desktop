@@ -11,6 +11,9 @@ mod ffmpeg;
 mod mp4gap;
 mod native;
 pub mod probe;
+pub mod rich;
+pub mod subtitles;
+mod video;
 
 use std::path::Path;
 
@@ -19,26 +22,17 @@ use bad_apple_player::Track;
 pub use ffmpeg::{FfmpegSource, save_blurred, save_cover, save_frame};
 pub use native::NativeSource;
 pub use probe::{Kind, MediaInfo, Stream};
+pub use video::{Burn, Hardware, Picture, captions_command, picture_command, picture_size, video_sound};
 
 /// What to play of a file.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Open {
     /// Media time the source starts at. Its frame 0 is this moment.
     pub start_us: i64,
-    /// 50 to 200; 100 is untouched, bit for bit.
-    pub speed: u32,
     /// The audio stream to play, by its index in the file; `None` takes the default one.
     pub stream: Option<u32>,
-}
-
-impl Default for Open {
-    fn default() -> Self {
-        Open {
-            start_us: 0,
-            speed: 100,
-            stream: None,
-        }
-    }
+    /// The rate and channels wanted in place of the file's, for a sound that takes over from another. FFmpeg reads it.
+    pub like: Option<(u32, u16)>,
 }
 
 /// Containers the native reader is tried on. A file with a picture is played through [`FfmpegSource`] by the video side,
@@ -52,9 +46,9 @@ pub struct Opened {
     pub track: Track,
     /// The native decoders are reading it.
     pub native: bool,
-    /// Lossless in the file and untouched here (speed 1).
+    /// Lossless in the file and untouched here.
     pub lossless: bool,
-    /// From the start asked for, at the speed asked for; 0 when the file does not say.
+    /// From the start asked for; 0 when the file does not say.
     pub length_ms: i64,
 }
 
@@ -71,14 +65,11 @@ fn opened(track: Track, native: bool, lossless: bool) -> Opened {
 
 /// The player's track for a file's sound.
 pub fn open_audio(path: &Path, open: Open) -> Result<Opened, String> {
-    if !(50..=200).contains(&open.speed) {
-        return Err(format!("speed {}% is out of range", open.speed));
-    }
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
     let mut native_error = None;
     // Native, but second best: used only if FFmpeg cannot.
     let mut spare = None;
-    if open.speed == 100 && open.stream.is_none() && NATIVE.iter().any(|n| n.eq_ignore_ascii_case(ext)) {
+    if open.stream.is_none() && open.like.is_none() && NATIVE.iter().any(|n| n.eq_ignore_ascii_case(ext)) {
         match NativeSource::open(path, open.start_us) {
             Ok(s) if s.half_band => spare = Some(s),
             Ok(s) => {

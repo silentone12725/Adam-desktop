@@ -106,6 +106,50 @@ SetCompressor /SOLID lzma
 
 !include FileFunc.nsh
 
+; Adam is offered in "Open with" for the files it plays. No extension's default is written: only Adam's own keys
+; (Applications\Adam.exe, the AdamMedia type) and, under each extension, the one value naming that type.
+!macro AdamMediaTypes DO
+  !insertmacro ${DO} "flac"
+  !insertmacro ${DO} "mp3"
+  !insertmacro ${DO} "m4a"
+  !insertmacro ${DO} "m4b"
+  !insertmacro ${DO} "aac"
+  !insertmacro ${DO} "ogg"
+  !insertmacro ${DO} "oga"
+  !insertmacro ${DO} "opus"
+  !insertmacro ${DO} "wav"
+  !insertmacro ${DO} "aif"
+  !insertmacro ${DO} "aiff"
+  !insertmacro ${DO} "caf"
+  !insertmacro ${DO} "wma"
+  !insertmacro ${DO} "wv"
+  !insertmacro ${DO} "ape"
+  !insertmacro ${DO} "tta"
+  !insertmacro ${DO} "ac3"
+  !insertmacro ${DO} "mp4"
+  !insertmacro ${DO} "m4v"
+  !insertmacro ${DO} "mkv"
+  !insertmacro ${DO} "webm"
+  !insertmacro ${DO} "mov"
+  !insertmacro ${DO} "avi"
+  !insertmacro ${DO} "wmv"
+  !insertmacro ${DO} "mpg"
+  !insertmacro ${DO} "mpeg"
+  !insertmacro ${DO} "ts"
+  !insertmacro ${DO} "m2ts"
+  !insertmacro ${DO} "ogv"
+!macroend
+
+!macro AdamOpenWith EXT
+  WriteRegStr HKCU "Software\Classes\.${EXT}\OpenWithProgids" "AdamMedia" ""
+  WriteRegStr HKCU "Software\Classes\Applications\Adam.exe\SupportedTypes" ".${EXT}" ""
+  WriteRegStr HKCU "Software\Adam\Capabilities\FileAssociations" ".${EXT}" "AdamMedia"
+!macroend
+
+!macro AdamOpenWithRemove EXT
+  DeleteRegValue HKCU "Software\Classes\.${EXT}\OpenWithProgids" "AdamMedia"
+!macroend
+
 Section
   !insertmacro StopAdam
   !insertmacro TakeOver HKCU
@@ -124,6 +168,12 @@ Section
   WriteRegDWORD HKCU "${UNKEY}\AdamNative" "NoRepair" 1
   !insertmacro TakeRunEntry "io.github.silentone12725.Adam"
   !insertmacro TakeRunEntry "electron.app.Adam"
+  WriteRegStr HKCU "Software\Classes\AdamMedia" "" "Media file"
+  WriteRegStr HKCU "Software\Classes\AdamMedia\DefaultIcon" "" "$INSTDIR\Adam.exe,0"
+  WriteRegStr HKCU "Software\Classes\AdamMedia\shell\open\command" "" '"$INSTDIR\Adam.exe" "%1"'
+  WriteRegStr HKCU "Software\Classes\Applications\Adam.exe" "FriendlyAppName" "Adam"
+  WriteRegStr HKCU "Software\Classes\Applications\Adam.exe\shell\open\command" "" '"$INSTDIR\Adam.exe" "%1"'
+  !insertmacro AdamMediaTypes AdamOpenWith
   !insertmacro customInstall
 SectionEnd
 
@@ -166,4 +216,8 @@ Section "Uninstall"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Adam"
   DeleteRegKey HKCU "Software\Adam"
   DeleteRegKey HKCU "Software\Classes\AdamURL"
+  !insertmacro AdamMediaTypes AdamOpenWithRemove
+  DeleteRegKey HKCU "Software\Classes\AdamMedia"
+  DeleteRegKey HKCU "Software\Classes\Applications\Adam.exe"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd

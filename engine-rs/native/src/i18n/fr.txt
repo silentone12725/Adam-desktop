@@ -558,6 +558,28 @@
 557|Ouvrir le navigateur
 558|Impossible de se connecter sur le web
 559|Ouvrir des fichiers
-560|Pour l’instant, seuls les fichiers audio du disque peuvent être lus
+560|Seuls les fichiers audio et vidéo peuvent être lus
 561|Fichiers locaux
 562|Ajouter un dossier
+563|Vitesse
+564|Sous-titres
+565|Charger un fichier de sous-titres…
+566|Afficher plus tôt
+567|Afficher plus tard
+568|Taille
+569|Couleur
+570|Arrière-plan
+571|Position
+572|Petit
+573|Grand
+574|Blanc
+575|Jaune
+576|Flouté
+577|Opaque
+578|En haut
+579|En bas
+580|Piste
+581|Police
+582|Utiliser mon style
+583|Opacité
+584|Par défaut

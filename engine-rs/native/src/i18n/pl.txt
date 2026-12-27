@@ -558,6 +558,28 @@
 557|Otwórz przeglądarkę
 558|Nie udało się zalogować przez stronę
 559|Otwórz pliki
-560|Na razie z dysku można odtwarzać tylko pliki dźwiękowe
+560|Odtwarzać można tylko pliki dźwiękowe i wideo
 561|Pliki lokalne
 562|Dodaj folder
+563|Prędkość
+564|Napisy
+565|Wczytaj plik z napisami…
+566|Pokaż wcześniej
+567|Pokaż później
+568|Rozmiar
+569|Kolor
+570|Tło
+571|Położenie
+572|Małe
+573|Duże
+574|Biały
+575|Żółty
+576|Rozmyte
+577|Pełne
+578|U góry
+579|Na dole
+580|Ścieżka
+581|Czcionka
+582|Użyj mojego stylu
+583|Krycie
+584|Domyślna
