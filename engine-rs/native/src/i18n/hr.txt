@@ -583,3 +583,15 @@
 582|Koristi moj stil
 583|Neprozirnost
 584|Zadano
+585|Odjaviti se?
+586|Vaša fonoteka i reprodukcija bez gubitaka bit će nedostupne dok se ponovno ne prijavite.
+587|Istražite 100 milijuna pjesama.
+588|Vaša biblioteka, playliste i preporuke pojavit će se ovdje nakon prijave.
+589|Sve bez oglasa.
+590|Skriveno
+591|Prikaži u mapi
+592|Kopiraj putanju
+593|Zamuti minijature
+594|Ukloni zamućenje minijatura
+595|Sakrij mapu
+596|Ukloni mapu

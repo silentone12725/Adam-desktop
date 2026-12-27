@@ -499,3 +499,80 @@ fn atmos_is_named_before_lossless_and_aac_has_no_badge() {
     assert_eq!(badge_of(&q(true, "binaural")).unwrap().2, "Spatial Audio · Binaural");
     assert!(badge_of(&q(false, "")).is_none());
 }
+
+/// The artist page's controls: the header picture reaches the top of the window, the star and the filter box answer.
+#[gpui::test]
+fn the_artist_pages_header_and_controls_work(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    cx.simulate_resize(size(px(1200.), px(900.)));
+    app.update_in(cx, |a, _, cx| ready(a, Source::Artist("a".into()), artist_page(), cx));
+    cx.run_until_parked();
+    let hero = cx.debug_bounds("artist-hero").expect("the header picture");
+    assert_eq!(hero.origin.y, px(0.), "no bar above the picture");
+    assert_eq!(hero.origin.x, px(0.), "it runs on behind the sidebar");
+    assert!(cx.debug_bounds("top-song-9").is_some() && cx.debug_bounds("open-latest-release-0").is_some());
+
+    let at = cx.debug_bounds("artist-star").expect("the star").center();
+    cx.simulate_click(at, Default::default());
+    // Apple cannot be reached here, so the mark is taken back; that it was asked for shows.
+    assert!(app.read_with(cx, |a, _| !a.loved.is_empty()), "the star asks for the artist to be marked");
+
+    let at = cx.debug_bounds("page-search").expect("the filter box").center();
+    cx.simulate_click(at, Default::default());
+    cx.simulate_keystrokes("z z z");
+    cx.run_until_parked();
+    assert_eq!(app.read_with(cx, |a, _| (a.artist_q.clone(), a.songs_q.clone())), ("zzz".into(), String::new()));
+    assert!(cx.debug_bounds("top-song-0").is_none(), "nothing holds those letters");
+}
+
+#[gpui::test]
+fn the_search_cursor_blinks_and_an_artist_opened_from_a_search_is_kept(cx: &mut gpui::TestAppContext) {
+    let (app, cx) = super::render_tests::open(cx);
+    app.update_in(cx, |a, window, cx| {
+        window.focus(&a.songs_focus, cx);
+        a.caret_drawn.set(true);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let lit = app.update(cx, |a, _| a.caret_on);
+    app.update(cx, |a, _| a.caret_drawn.set(true));
+    cx.executor().advance_clock(std::time::Duration::from_millis(540));
+    cx.run_until_parked();
+    assert_ne!(app.update(cx, |a, _| a.caret_on), lit, "the cursor blinks");
+
+    let loaded = |id: &str, name: &str| crate::load::Loaded {
+        page: std::sync::Arc::new(bad_apple_ampapi::pages::artist_page(&serde_json::json!({
+            "data": [{"id": id, "type": "artists", "attributes": {"name": name}}]
+        }))),
+        art: Default::default(),
+        loved: Default::default(),
+    };
+    app.update(cx, |a, _| {
+        a.recent.clear();
+        a.live = false;
+        a.source = crate::load::Source::Artist("7".into());
+        a.trail = vec![crate::load::Source::Landing];
+        a.remember(&loaded("7", "Ann"));
+        assert!(a.recent.is_empty(), "only an artist opened from a search");
+        a.trail.push(crate::load::Source::Search("an".into()));
+        a.remember(&loaded("7", "Ann"));
+        a.remember(&loaded("7", "Ann"));
+        assert_eq!(a.recent.len(), 1);
+        assert_eq!(a.recent[0].artist.as_deref(), Some("7"));
+        assert_eq!(a.recent[0].name, "Ann");
+    });
+}
+
+#[gpui::test]
+fn signing_out_is_asked_about_first(cx: &mut TestAppContext) {
+    let (app, cx) = open(cx);
+    app.update_in(cx, |a, _, cx| {
+        ready(a, Source::Artist("a".into()), artist_page(), cx);
+        a.ask_sign_out(cx);
+    });
+    cx.run_until_parked();
+    let cancel = cx.debug_bounds("signout-cancel").expect("the question").center();
+    assert!(cx.debug_bounds("signout-ok").is_some());
+    cx.simulate_click(cancel, Default::default());
+    assert!(app.read_with(cx, |a, _| !a.confirm_sign_out && a.signed_in), "Cancel keeps the account");
+}

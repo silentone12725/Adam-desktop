@@ -583,3 +583,15 @@
 582|Użyj mojego stylu
 583|Krycie
 584|Domyślna
+585|Wylogować się?
+586|Biblioteka i odtwarzanie bezstratne będą niedostępne do czasu ponownego zalogowania.
+587|Odkrywaj 100 milionów utworów.
+588|Po zalogowaniu pojawią się tu Twoja biblioteka, playlisty i rekomendacje.
+589|Wszystko bez reklam.
+590|Ukryte
+591|Pokaż w folderze
+592|Kopiuj ścieżkę
+593|Rozmyj miniatury
+594|Usuń rozmycie miniatur
+595|Ukryj folder
+596|Usuń folder

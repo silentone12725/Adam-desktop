@@ -583,3 +583,15 @@
 582|Usa il mio stile
 583|Opacità
 584|Predefinito
+585|Uscire dall’account?
+586|La libreria e la riproduzione lossless non saranno disponibili finché non accedi di nuovo.
+587|Esplora 100 milioni di brani.
+588|La tua libreria, le playlist e i consigli appariranno qui dopo l’accesso.
+589|Tutti senza pubblicità.
+590|Nascoste
+591|Mostra nella cartella
+592|Copia percorso
+593|Sfoca miniature
+594|Non sfocare miniature
+595|Nascondi cartella
+596|Rimuovi cartella

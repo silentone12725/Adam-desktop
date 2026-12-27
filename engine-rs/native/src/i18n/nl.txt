@@ -583,3 +583,15 @@
 582|Mijn stijl gebruiken
 583|Dekking
 584|Standaard
+585|Uitloggen?
+586|Je bibliotheek en lossless afspelen zijn niet beschikbaar tot je weer inlogt.
+587|Ontdek 100 miljoen nummers.
+588|Je bibliotheek, afspeellijsten en aanbevelingen verschijnen hier zodra je bent ingelogd.
+589|Allemaal reclamevrij.
+590|Verborgen
+591|Toon in map
+592|Kopieer pad
+593|Miniaturen vervagen
+594|Miniaturen niet vervagen
+595|Verberg map
+596|Verwijder map

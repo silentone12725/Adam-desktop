@@ -18,6 +18,9 @@ mod mini;
 mod pip;
 mod scroll;
 mod history;
+mod framing;
+mod shared_faces;
+mod soft_head;
 mod audio_settings;
 mod backup;
 mod dropdown;
@@ -137,6 +140,13 @@ struct RowSwipe {
     speed: f32,
 }
 
+/// The drawn pictures of an artist's header: the framed one, if it was framed, and the soft lower edge.
+#[derive(Clone, Default)]
+struct HeadPictures {
+    sharp: Option<std::sync::Arc<gpui::RenderImage>>,
+    soft: Option<std::sync::Arc<gpui::RenderImage>>,
+}
+
 pub struct App {
     source: Source,
     state: State,
@@ -156,6 +166,15 @@ pub struct App {
     /// Search the user's library rather than the catalog.
     library_scope: bool,
     recent: Vec<Recent>,
+    /// The text cursor's blink: whether it is lit, and whether the last frames drew one (nothing ticks without one).
+    /// Asked to sign out and not yet confirmed.
+    confirm_sign_out: bool,
+    caret_on: bool,
+    caret_drawn: std::cell::Cell<bool>,
+    /// The soft copy of the artist header's picture, and the shape it was asked for.
+    soft_head: std::cell::RefCell<(Option<soft_head::Shape>, HeadPictures)>,
+    /// The faces found in header pictures, by file; `None` while one is being looked at.
+    faces: std::cell::RefCell<std::collections::HashMap<std::path::PathBuf, Option<std::sync::Arc<framing::Faces>>>>,
     /// Draw the Figma redesign (default) rather than the web-player layout (`--classic`).
     redesign: bool,
     sidebar_open: bool,
@@ -244,11 +263,15 @@ pub struct App {
     /// The next song held behind the one playing (gapless and crossfade).
     gapless: gapless::Gapless,
     songs_q: String,
+    /// What is typed into "Search Artist": narrows the artist page on screen.
+    artist_q: String,
     songs_focus: FocusHandle,
     songs_sort: (u8, bool),
     sort_menu: bool,
     /// Folders of the Local Files tree opened or closed by hand (the chosen ones start open, those inside closed).
     local_toggled: std::collections::HashSet<String>,
+    /// Whether the list of hidden local folders is opened out.
+    local_hidden_open: bool,
     /// The folder of the Local Files page being looked into.
     local_at: Option<String>,
     /// The tags of the local files shown in its table; `None` while they are being read.
@@ -469,6 +492,7 @@ fn load_recent() -> Vec<Recent> {
                         name: text(r, "name"),
                         subtitle: text(r, "subtitle"),
                         art: r["art"].as_str().map(std::path::PathBuf::from).filter(|p| p.exists()),
+                        artist: r["artist"].as_str().map(str::to_owned),
                     })
                     .collect()
             })
@@ -484,7 +508,7 @@ fn save_recent(list: &[Recent]) {
         .iter()
         .map(|r| {
             serde_json::json!({
-                "term": r.term, "name": r.name, "subtitle": r.subtitle,
+                "term": r.term, "name": r.name, "subtitle": r.subtitle, "artist": r.artist,
                 "art": r.art.as_ref().map(|p| p.to_string_lossy().into_owned()),
             })
         })
@@ -503,6 +527,8 @@ struct Recent {
     name: String,
     subtitle: String,
     art: Option<std::path::PathBuf>,
+    /// The catalog id, when the card is an artist: it opens their page instead of searching again.
+    artist: Option<String>,
 }
 
 enum State {
@@ -518,6 +544,19 @@ impl App {
 
     /// The state of a fresh window, with no loading and no engine: what `new` builds on, and what the tests use.
     fn bare(source: Source, signed_in: bool, account: String, cx: &mut Context<Self>) -> App {
+        cx.spawn(async move |this, cx| loop {
+            cx.background_executor().timer(Duration::from_millis(530)).await;
+            let alive = this.update(cx, |app, cx| {
+                if app.caret_drawn.replace(false) {
+                    app.caret_on = !app.caret_on;
+                    cx.notify();
+                }
+            });
+            if alive.is_err() {
+                return;
+            }
+        })
+        .detach();
         App {
             source: source.clone(),
             state: State::Loading,
@@ -535,6 +574,11 @@ impl App {
             generation: 0,
             library_scope: false,
             recent: load_recent(),
+            confirm_sign_out: false,
+            caret_on: true,
+            caret_drawn: Default::default(),
+            soft_head: Default::default(),
+            faces: Default::default(),
             redesign: !std::env::args().any(|a| a == "--classic"),
             sidebar_open: true,
             sidebar_pinned: false,
@@ -585,10 +629,12 @@ impl App {
             forget_armed: false,
             gapless: gapless::Gapless::default(),
             songs_q: String::new(),
+            artist_q: String::new(),
             songs_focus: cx.focus_handle(),
             songs_sort: (0, true),
             sort_menu: false,
             local_toggled: Default::default(),
+            local_hidden_open: false,
             local_at: None,
             local_tags: Default::default(),
             local_page: None,
@@ -748,6 +794,7 @@ impl App {
     fn open(&mut self, source: Source, cx: &mut Context<Self>) {
         self.live = false;
         self.rows.clear();
+        self.artist_q.clear();
         self.drop_hints();
         self.sync_search_controls(&source);
         if self.source != source {
@@ -760,6 +807,7 @@ impl App {
 
     fn back(&mut self, cx: &mut Context<Self>) {
         if let Some(prev) = self.trail.pop() {
+            self.artist_q.clear();
             self.page_to_top();
             self.rows.clear();
             self.live = false;
@@ -791,8 +839,31 @@ impl App {
         if !(self.live && matches!(self.state, State::Ready(_))) {
             self.state = State::Loading;
         }
+        // A page refreshed in place keeps all it shows: only an empty one is filled in two steps.
+        let empty = matches!(self.state, State::Loading);
         cx.notify();
         cx.spawn(async move |this, cx| {
+            // A library page shows what it can at once; the whole of it replaces that when it is there.
+            let src = source.clone();
+            let quick = cx
+                .background_executor()
+                .spawn(async move { empty.then(|| load::load_first(&src)).flatten().and_then(Result::ok).map(Arc::new) })
+                .await;
+            let shown = quick.is_some();
+            if let Some(l) = quick {
+                let still = this.update(cx, |app, cx| {
+                    if app.source != source {
+                        return false;
+                    }
+                    app.state = State::Ready(l);
+                    app.generation += 1;
+                    cx.notify();
+                    true
+                });
+                if !matches!(still, Ok(true)) {
+                    return;
+                }
+            }
             let src = source.clone();
             let result = cx
                 .background_executor()
@@ -815,9 +886,14 @@ impl App {
                         app.keep(&source, &l);
                         State::Ready(l)
                     }
+                    // What is showing is better than an error.
+                    Err(_) if shown => return,
                     Err(e) => State::Failed(e.into()),
                 };
-                app.generation += 1;
+                // Taking the place of what is showing, it does not fade in again.
+                if !shown {
+                    app.generation += 1;
+                }
                 cx.notify();
             });
             // Lazy loading: the pictures below the fold arrive two sections at a time, then, on the library's long
@@ -988,26 +1064,45 @@ impl App {
         }
     }
 
-    /// After a catalog search: keeps its best result for "Recently Searched".
+    /// Keeps for "Recently Searched": a catalog search's best result, and an artist opened from a search.
     fn remember(&mut self, l: &Loaded) {
         if self.live {
             return;
         }
-        let Source::Search(term) = &self.source else { return };
         let Some(top) = l.page.sections.first().and_then(|s| s.items.first()) else {
             return;
         };
         let art = top.artwork.as_ref().and_then(|a| l.art.get(&a.url)).cloned();
-        self.recent.retain(|r| r.term != *term);
-        self.recent.insert(
-            0,
-            Recent {
-                term: term.clone(),
-                name: top.name.clone(),
-                subtitle: top.subtitle.clone().unwrap_or_default(),
-                art,
-            },
-        );
+        let card = match (&self.source, self.trail.last()) {
+            (Source::Search(term), _) => {
+                // The artist's own card says it better than another one with the same name.
+                if self.recent.iter().any(|r| r.artist.is_some() && r.name == top.name) {
+                    return;
+                }
+                self.recent.retain(|r| r.artist.is_some() || r.term != *term);
+                Recent {
+                    term: term.clone(),
+                    name: top.name.clone(),
+                    subtitle: top.subtitle.clone().unwrap_or_default(),
+                    art,
+                    artist: None,
+                }
+            }
+            (Source::Artist(id), Some(Source::Search(term) | Source::LibrarySearch(term))) => {
+                // It takes the place of the card of the search that led here, if that only named the same artist.
+                self.recent
+                    .retain(|r| r.artist.as_ref() != Some(id) && !(r.term == *term && r.name == top.name));
+                Recent {
+                    term: term.clone(),
+                    name: top.name.clone(),
+                    subtitle: crate::i18n::tr("Artist").to_string(),
+                    art,
+                    artist: Some(id.clone()),
+                }
+            }
+            _ => return,
+        };
+        self.recent.insert(0, card);
         self.recent.truncate(8);
         save_recent(&self.recent);
     }
@@ -1140,7 +1235,7 @@ impl App {
             }
         }
         list = list
-            .child(self.nav_row("n-local", "songs", "Local Files", *s == Source::Local, Source::Local, cx))
+            .child(self.nav_row("n-local", "localfiles", "Local Files", *s == Source::Local, Source::Local, cx))
             .child(div().h(px(6.)));
         if self.signed_in {
             list = list
@@ -1241,12 +1336,28 @@ impl App {
 
     // ── page ────────────────────────────────────────────────────────────────
 
+    /// What a focused text box shows: the text and, after it, the blinking cursor.
+    fn typed(&self, shown: &str) -> Div {
+        self.caret_drawn.set(true);
+        div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .child(div().min_w_0().truncate().child(shown.to_owned()))
+            .child(
+                div()
+                    .w(px(1.5))
+                    .h(px(15.))
+                    .flex_none()
+                    .bg(text())
+                    .opacity(if self.caret_on { 1. } else { 0. }),
+            )
+    }
+
     /// The pill at the top of the Search page: click, type, Enter.
     fn search_box(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
-        let shown: SharedString = if focused {
-            format!("{}|", self.query).into()
-        } else if self.query.is_empty() {
+        let shown: SharedString = if self.query.is_empty() {
             "Search".into()
         } else {
             self.query.clone().into()
@@ -1289,7 +1400,7 @@ impl App {
                         text()
                     })
                     .truncate()
-                    .child(shown),
+                    .child(if focused { self.typed(&self.query).into_any_element() } else { shown.into_any_element() }),
             )
             .on_click(cx.listener(|app, _, window, cx| {
                 window.focus(&app.focus, cx);
@@ -2220,6 +2331,12 @@ impl App {
         .detach();
     }
 
+    /// Every Sign Out goes through here: the account is left only once the question is answered.
+    fn ask_sign_out(&mut self, cx: &mut Context<Self>) {
+        self.confirm_sign_out = true;
+        cx.notify();
+    }
+
     /// Signs the engine out and clears what the signed-in session showed.
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         self.leave_account(false, cx);
@@ -2538,15 +2655,17 @@ impl App {
         let card_w = ((avail - gap * (cols - 1.)) / cols).floor().max(200.);
         let mut row = div().flex().flex_row().flex_wrap().gap(px(gap)).mt(px(13.));
         for (i, r) in self.recent.iter().enumerate() {
-            let term = r.term.clone();
+            let (term, artist) = (r.term.clone(), r.artist.clone());
+            // An artist's picture is round, as everywhere.
+            let round = px(if artist.is_some() { 21. } else { crate::theme::R_THUMB });
             let thumb = div()
                 .size(px(42.))
                 .flex_none()
-                .rounded(px(crate::theme::R_THUMB))
+                .rounded(round)
                 .overflow_hidden()
                 .bg(tok(FILL_ROW));
             let thumb = match &r.art {
-                Some(p) => thumb.child(img(p.clone()).size(px(42.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)),
+                Some(p) => thumb.child(img(p.clone()).size(px(42.)).rounded(round).object_fit(ObjectFit::Cover)),
                 None => thumb,
             };
             row = row.child(
@@ -2588,6 +2707,10 @@ impl App {
                             ),
                     )
                     .on_click(cx.listener(move |app, _, _, cx| {
+                        if let Some(id) = &artist {
+                            app.open(Source::Artist(id.clone()), cx);
+                            return;
+                        }
                         app.query = term.clone();
                         app.library_scope = false;
                         app.open(Source::Search(term.clone()), cx);
@@ -2951,7 +3074,7 @@ fn opens(item: &Item) -> Option<Source> {
             Some(Source::MusicVideo(format!("u{}", item.id), item.name.clone()))
         }
         // These have no page of their own here: open what the name finds.
-        "apple-curators" | "curators" | "music-videos" | "uploaded-videos" => {
+        "apple-curators" | "curators" | "music-videos" | "uploaded-videos" | "music-movies" => {
             Some(Source::Search(item.name.trim_end_matches(" Station").to_owned()))
         }
         // A hero card on the New page links to the page of what it features.

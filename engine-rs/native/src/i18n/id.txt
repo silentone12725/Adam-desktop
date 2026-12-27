@@ -583,3 +583,15 @@
 582|Gunakan gaya saya
 583|Opasitas
 584|Bawaan
+585|Keluar?
+586|Perpustakaan dan pemutaran lossless tidak tersedia sampai Anda masuk lagi.
+587|Jelajahi 100 juta lagu.
+588|Perpustakaan, playlist, dan rekomendasi Anda akan muncul di sini setelah Anda masuk.
+589|Semuanya bebas iklan.
+590|Disembunyikan
+591|Tampilkan di Folder
+592|Salin Jalur
+593|Buramkan Gambar Mini
+594|Batalkan Buram Gambar Mini
+595|Sembunyikan Folder
+596|Hapus Folder

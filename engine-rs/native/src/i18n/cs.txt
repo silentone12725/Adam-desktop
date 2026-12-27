@@ -583,3 +583,15 @@
 582|Použít můj styl
 583|Krytí
 584|Výchozí
+585|Odhlásit se?
+586|Knihovna a bezeztrátové přehrávání nebudou dostupné, dokud se znovu nepřihlásíte.
+587|Objevte 100 milionů skladeb.
+588|Po přihlášení se zde zobrazí vaše knihovna, playlisty a doporučení.
+589|Vše bez reklam.
+590|Skryté
+591|Zobrazit ve složce
+592|Kopírovat cestu
+593|Rozmazat miniatury
+594|Zrušit rozmazání miniatur
+595|Skrýt složku
+596|Odebrat složku

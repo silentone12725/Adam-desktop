@@ -482,7 +482,7 @@ impl App {
                         .child(crate::i18n::tr(action))
                         .on_click(cx.listener(move |app, _, window, cx| {
                             if ready {
-                                app.sign_out(cx);
+                                app.ask_sign_out(cx);
                             } else {
                                 app.settings = None;
                                 app.open_signin(window, cx);
@@ -517,7 +517,7 @@ impl App {
                             .child(crate::i18n::tr(action))
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 if sign_out {
-                                    app.sign_out(cx);
+                                    app.ask_sign_out(cx);
                                 } else {
                                     app.web_sign_in(cx);
                                 }

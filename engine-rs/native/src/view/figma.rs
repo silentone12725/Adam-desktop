@@ -12,9 +12,10 @@ use gpui::{
 };
 use gpui::{ClipboardItem, MouseButton, relative};
 use gpui::{linear_color_stop, linear_gradient};
+use std::sync::Arc;
 use std::time::Duration;
 
-use super::{App, State, art, clock, opens, song_row};
+use super::{App, State, font_display, art, clock, opens, song_row};
 use crate::load::{Loaded, Source};
 
 /// Text and marks on the interface: white on the dark look, black on the light one.
@@ -951,7 +952,7 @@ fn track_row(n: usize, item: &Item, loved: bool, cx: &mut Context<App>) -> Div {
 }
 
 /// One of the artist's top songs: cover, title, "album - year", time, then the three icons.
-fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
+fn top_song(loaded: &Loaded, item: &Item, loved: bool, cx: &mut Context<App>) -> Div {
     let thumb = div()
         .size(px(36.))
         .flex_none()
@@ -1003,7 +1004,38 @@ fn top_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
                 .child(item.duration_ms.map(clock).unwrap_or_default()),
         )
         .child(super::downloads::download_btn(item, 14., white(0.6), cx))
-        .child(icon("star", 16., white(0.6)))
+        .child(love_star(item, loved, cx))
+        .child(dots_btn(item, 14., cx))
+}
+
+/// Apple's Top Songs row on a video artist's page: cover, title, "album · year" and the menu, ruled off below.
+fn album_song(loaded: &Loaded, item: &Item, cx: &mut Context<App>) -> Div {
+    let from: Vec<String> = [item.album.clone(), item.year.clone()].into_iter().flatten().collect();
+    let line = |t: String, c: gpui::Rgba| div().text_color(c).truncate().child(t);
+    let thumb = div().size(px(40.)).flex_none().rounded(px(crate::theme::R_THUMB)).overflow_hidden().bg(tok(FILL_ROW));
+    let thumb = thumb.children(art(loaded, item, false).map(|p| {
+        img(p).size(px(40.)).rounded(px(crate::theme::R_THUMB)).object_fit(ObjectFit::Cover)
+    }));
+    div()
+        .h(px(52.))
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .border_b_1()
+        .border_color(white(0.1))
+        .child(thumb)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .child(line(item.name.clone(), tok(LABEL)))
+                .child(line(if from.is_empty() { item.subtitle.clone().unwrap_or_default() } else { from.join(" · ") }, white(0.5))),
+        )
         .child(dots_btn(item, 14., cx))
 }
 
@@ -1121,6 +1153,86 @@ fn hero_card_r(
                 })),
         )
         .child(pic)
+}
+
+impl App {
+    /// The sign-in card a page that needs an account shows: Apple Music's own offer artwork as a card over the page, the whole of it opening sign-in.
+    fn signin_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        static ART: std::sync::OnceLock<Arc<gpui::Image>> = std::sync::OnceLock::new();
+        let art = ART.get_or_init(|| {
+            Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Jpeg, include_bytes!("../../assets/signin-card.jpg").to_vec()))
+        });
+        // The card fills the page, from under the top buttons to above the player bar, and the artwork covers it. In a
+        // window taller than it is wide the height is held back, so that the logo is not cut.
+        let w = (self.view_w - lead_w(self) - 36.).max(280.);
+        let h = (self.view_h - 160.).min(w * 0.85).max(240.);
+        // Sizes in the proportions of Apple's own card (Android's `unsubscribed_upsell` layout): headline 25 and both
+        // lower lines 16, all white, so 28 over 18 here; its 32 of space above and below; the last line 7/10 wide.
+        let line = |size: f32| div().w_full().text_center().px(px(28.)).text_size(px(size)).line_height(px(size * 1.24));
+        let card = div()
+            .id("f-signin-card")
+            .debug_selector(|| "signin-card".into())
+            .relative()
+            .w(px(w))
+            .h(px(h))
+            .flex()
+            .flex_col()
+            .justify_between()
+            .pt(px(36.))
+            .pb(px(36.))
+            .text_color(rgb(0xffffff))
+            .cursor_pointer()
+            .hover(|s| s.opacity(0.94))
+            .on_click(cx.listener(|app, _, window, cx| app.open_signin(window, cx)))
+            .child(img(art.clone()).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Cover).rounded(px(18.)))
+            // Above the artwork, which is dark in both themes.
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .font_family(font_display())
+                    .font_weight(FontWeight::BOLD)
+                    .child(line(28.).child(crate::i18n::tr("Explore 100 million songs.")))
+                    .child(line(28.).child(crate::i18n::tr("All ad-free."))),
+            )
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .gap(px(10.))
+                            .text_size(px(18.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(crate::i18n::tr("Sign In"))
+                            .child(
+                                div()
+                                    .size(px(20.))
+                                    .rounded_full()
+                                    .bg(rgb(0xffffff))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(svg().path("icons/chevron-right.svg").size(px(12.)).text_color(rgb(0x111111))),
+                            ),
+                    )
+                    .child(line(18.).max_w(px(w * 0.7)).child(crate::i18n::tr(
+                        "Your library, playlists and recommendations appear here once you sign in.",
+                    ))),
+            );
+        div().w_full().flex().justify_center().child(card).into_any_element()
+    }
 }
 
 /// Width available to a page's content, as the shelves lay themselves out.
@@ -1602,7 +1714,7 @@ pub(super) fn shelf(app: &mut App, loaded: &Loaded, index: usize, s: &Section, c
                         .cursor_pointer()
                         .border_b_1()
                         .border_color(white(0.08))
-                        .child(top_song(loaded, i, cx))
+                        .child(top_song(loaded, i, loaded.loved.contains(&i.id), cx))
                         .on_click(cx.listener(move |app, _, _, cx| app.play_item(&play, cx)));
                     colm = colm.child(menu_on(r, i, cx));
                 }
@@ -1701,10 +1813,10 @@ impl App {
             .child(div().w(px(22.)).flex().justify_center().child(icon(
                 glyph,
                 15.,
-                // Plain beside an album, playlist or station, whose artwork colours the page.
+                // Plain beside an album, artist, playlist or station, whose artwork colours the page.
                 if !matches!(
                     self.source,
-                    Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+                    Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
                 ) {
                     crate::theme::accent()
                 } else if active {
@@ -1828,7 +1940,7 @@ impl App {
                 ));
             }
         }
-        list = list.child(self.side_item("f-local", "songs", "Local Files", *s == Source::Local, Source::Local, cx));
+        list = list.child(self.side_item("f-local", "localfiles", "Local Files", *s == Source::Local, Source::Local, cx));
         if self.signed_in {
             list = list.child(Self::side_header("Playlists")).child(self.side_item(
                 "f-allpl",
@@ -1894,6 +2006,7 @@ impl App {
         let round = |id: &'static str| {
             glass(40.)
                 .id(id)
+                .block_mouse_except_scroll()
                 .debug_selector(move || id.to_string())
                 .size(px(32.))
                 .flex()
@@ -1933,6 +2046,8 @@ impl App {
                 .flex()
                 .items_center()
                 .rounded_full()
+                .block_mouse_except_scroll()
+                .backdrop_blur(px(24.))
                 .bg(if on { crate::theme::accent().into() } else { white(0.1) })
                 .cursor_pointer()
                 .text_size(px(12.))
@@ -1946,6 +2061,7 @@ impl App {
     fn nav_pill(&self, id: &'static str, cx: &mut Context<Self>) -> Div {
         let half = || div().h_full().w(px(29.)).flex().items_center().justify_center();
         glass(40.)
+            .block_mouse_except_scroll()
             .h(px(32.))
             .flex()
             .items_center()
@@ -2010,8 +2126,14 @@ impl App {
             .gap(px(12.))
             .child(self.sidebar_toggle(cx))
             .child(nav)
+            // The title on glass of its own: rows pass under it.
             .child(
-                div()
+                glass(40.)
+                    .block_mouse_except_scroll()
+                    .h(px(32.))
+                    .px(px(12.))
+                    .flex()
+                    .items_center()
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(tok(LABEL))
@@ -2033,6 +2155,7 @@ impl App {
         let open = self.sort_menu;
         glass(40.)
             .id("songs-sort")
+            .block_mouse_except_scroll()
             .h(px(32.))
             .px(px(10.))
             .flex()
@@ -2048,20 +2171,24 @@ impl App {
             }))
     }
 
-    /// The Songs page's filter box: typing narrows the list to songs whose title, artist, album or genre match.
+    /// The filter box of the Songs, Local Files and artist pages: typing narrows what is listed to what matches.
     fn songs_search(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let focused = self.songs_focus.is_focused(window);
-        let shown: SharedString = if focused {
-            format!("{}|", self.songs_q).into()
-        } else if self.songs_q.is_empty() && self.source == Source::Local {
+        let artist = matches!(self.source, Source::Artist(_));
+        let q = if artist { &self.artist_q } else { &self.songs_q };
+        let shown: SharedString = if q.is_empty() && artist {
+            crate::i18n::tr("Search Artist").into()
+        } else if q.is_empty() && self.source == Source::Local {
             crate::i18n::tr("Search").into()
-        } else if self.songs_q.is_empty() {
+        } else if q.is_empty() {
             "Search Songs".into()
         } else {
-            self.songs_q.clone().into()
+            q.clone().into()
         };
         glass(40.)
             .id("songs-search")
+            .block_mouse_except_scroll()
+            .debug_selector(|| "page-search".into())
             .track_focus(&self.songs_focus)
             .w(px(210.))
             .h(px(32.))
@@ -2076,13 +2203,13 @@ impl App {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(12.))
-                    .text_color(if self.songs_q.is_empty() && !focused {
+                    .text_color(if q.is_empty() && !focused {
                         white(0.4)
                     } else {
                         tok(LABEL)
                     })
                     .truncate()
-                    .child(shown),
+                    .child(if focused { self.typed(q).into_any_element() } else { shown.into_any_element() }),
             )
             .on_click(cx.listener(|app, _, window, cx| {
                 window.focus(&app.songs_focus, cx);
@@ -2090,19 +2217,24 @@ impl App {
             }))
             .on_key_down(cx.listener(|app, ev: &gpui::KeyDownEvent, _, cx| {
                 let k = &ev.keystroke;
+                let q = if matches!(app.source, Source::Artist(_)) {
+                    &mut app.artist_q
+                } else {
+                    &mut app.songs_q
+                };
                 match k.key.as_str() {
                     "backspace" => {
-                        app.songs_q.pop();
+                        q.pop();
                     }
-                    "escape" => app.songs_q.clear(),
+                    "escape" => q.clear(),
                     "v" if k.modifiers.control || k.modifiers.platform => {
                         if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                            app.songs_q.push_str(t.lines().next().unwrap_or(""));
+                            q.push_str(t.lines().next().unwrap_or(""));
                         }
                     }
                     _ if !k.modifiers.control && !k.modifiers.platform => {
                         if let Some(c) = &k.key_char {
-                            app.songs_q.push_str(c);
+                            q.push_str(c);
                         }
                     }
                     _ => {}
@@ -2381,9 +2513,7 @@ impl App {
     /// Search's top bar: back/forward at the left, a 308 x 42 glass search pill in the middle.
     fn search_top(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let focused = self.focus.is_focused(window);
-        let shown: SharedString = if focused {
-            format!("{}|", self.query).into()
-        } else if self.query.is_empty() {
+        let shown: SharedString = if self.query.is_empty() {
             crate::i18n::tr("Search...").into()
         } else {
             self.query.clone().into()
@@ -2413,7 +2543,7 @@ impl App {
                         tok(LABEL)
                     })
                     .truncate()
-                    .child(shown),
+                    .child(if focused { self.typed(&self.query).into_any_element() } else { shown.into_any_element() }),
             )
             .on_click(cx.listener(|app, _, window, cx| {
                 window.focus(&app.focus, cx);
@@ -2999,7 +3129,10 @@ impl App {
     /// The Mac habits: Esc dismisses the topmost menu or sheet, and the comma with the command key opens Settings.
     fn shell_key(app: &mut Self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
-        if k.key == "escape" && app.signin.is_none() && app.mv.is_some() && !app.video_in_window() {
+        if k.key == "escape" && app.confirm_sign_out {
+            app.confirm_sign_out = false;
+            cx.notify();
+        } else if k.key == "escape" && app.signin.is_none() && app.mv.is_some() && !app.video_in_window() {
             app.pop_in_mv(cx);
         } else if k.key == "escape" && app.signin.is_none() && app.video_in_window() {
             // Out of full screen first, then out of the video.
@@ -3164,6 +3297,8 @@ impl App {
         let mut pg = div().w_full().flex().flex_col().pl(px(lead_w(self))).pr(px(36.));
         match &self.state {
             State::Loading => pg = pg.child(self.skeleton()),
+            // A page that needs an account says how to get one, not where a session was looked for.
+            State::Failed(_) if !self.signed_in && self.source.needs_user() => pg = pg.child(self.signin_card(cx)),
             State::Failed(e) => pg = pg.child(div().pt(px(24.)).text_color(crate::theme::accent()).child(e.clone())),
             State::Ready(l) => {
                 let l = l.clone();
@@ -3194,7 +3329,7 @@ impl App {
                             matches!(self.source, Source::Playlist(..) | Source::Station(..)),
                         )
                     } else {
-                        self.artist_body(&l, cx)
+                        self.artist_body(&l, window, cx)
                     };
                     pg = pg.child(body.with_animation(
                         ("fig-fade", self.generation),
@@ -3301,10 +3436,13 @@ impl App {
             self.source,
             Source::Landing | Source::Search(_) | Source::LibrarySearch(_)
         );
-        // On the search pages the bar floats over the page, which scrolls up behind it: the page itself starts below.
+        // The bar floats over every page, which scrolls up behind its glass: no band of its own. The page starts below it,
+        // except where an artist's header picture starts at the very top.
+        let artist = matches!(self.source, Source::Artist(_));
+        let below = if searching { 84. } else if artist && matches!(self.state, State::Ready(_)) { 0. } else if artist { 84. } else { 62. };
         let page = page
             .debug_selector(|| "fig-page".into())
-            .when(searching, |p| p.pt(px(84.)))
+            .pt(px(below))
             .child(pg);
         let width = f32::from(window.viewport_size().width) / scale();
         let panel_w = 0.; // the side panel floats over the page instead of making room
@@ -3363,12 +3501,9 @@ impl App {
         let main = div().relative().flex_1().min_w_0().h_full().flex().flex_col();
         // The bar is painted after the page when it floats, so its glass blurs what is under it.
         let body = div().flex_1().min_h_0().child(page);
-        let main = if searching {
-            main.child(body).child(top.absolute().top_0().left_0())
-        } else {
-            main.child(top).child(body)
-        };
         let main = main
+            .child(body)
+            .child(top.absolute().top_0().left_0())
             .child(self.glass_player(main_w, cx).pl(px(side_w)))
             .child(circle)
             .child(self.downloads_button(cx));
@@ -3407,6 +3542,7 @@ impl App {
                 .map_or_else(crate::theme::ground_glass, |c| crate::theme::sheer(c, 0.7)),
         };
         let ground = crate::theme::grounded(ground);
+        let ground = if artist { self.artist_ground() } else { ground };
         if let Some(path) = &wallpaper {
             root = root.child(
                 img(path.clone())
@@ -3482,6 +3618,11 @@ impl App {
             Some(l) => root.child(gpui::deferred(l).with_priority(5)),
             None => root,
         };
+        // Over the Settings sheet and whatever else asked for it.
+        let root = match self.sign_out_dialog(cx) {
+            Some(d) => root.child(gpui::deferred(d).with_priority(9)),
+            None => root,
+        };
         // Above everything, so the window can always be moved and closed.
         let root = if cfg!(windows) {
             root.child(gpui::deferred(super::caption::strip(window)).with_priority(7))
@@ -3553,11 +3694,7 @@ fn play_on(el: Div, item: &Item, n: usize, cx: &mut Context<App>) -> Stateful<Di
 }
 
 /// Right-click opens the context menu for `item` at the pointer.
-fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> T {
-    // A file on this computer has no menu: everything in it asks Apple about the song.
-    if crate::local::path_of(&item.id).is_some() {
-        return el;
-    }
+pub(super) fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> T {
     let item = item.clone();
     el.on_mouse_down(
         MouseButton::Right,
@@ -3572,6 +3709,84 @@ fn menu_on<T: InteractiveElement>(el: T, item: &Item, cx: &mut Context<App>) -> 
 
 impl App {
     /// The account circle's popover: who is signed in, and Sign In / Sign Out.
+    /// "Sign out?", over a dimmed window: nothing behind it takes a click until it is answered.
+    fn sign_out_dialog(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        if !self.confirm_sign_out {
+            return None;
+        }
+        let button = |id: &'static str, label: &str| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .h(px(30.))
+                .px(px(16.))
+                .flex()
+                .items_center()
+                .rounded(px(R_CONTROL))
+                .text_size(px(13.))
+                .font_weight(FontWeight::MEDIUM)
+                .cursor_pointer()
+                .hover(|s| s.opacity(0.88))
+                .child(crate::i18n::tr(label))
+        };
+        let card = glass(18.)
+            .shadow(lift())
+            // Sheer enough for the blur behind it to show.
+            .bg(surface(0x2c2c2e99))
+            .backdrop_blur(px(40.))
+            .w(px(340.))
+            .p(px(20.))
+            .flex()
+            .flex_col()
+            .gap(px(10.))
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(tok(LABEL))
+                    .child(crate::i18n::tr("Sign out?")),
+            )
+            .child(div().text_size(px(13.)).text_color(white(0.6)).child(crate::i18n::tr(
+                "Your library and lossless playback will be unavailable until you sign in again.",
+            )))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .pt(px(6.))
+                    .child(button("signout-cancel", "Cancel").bg(white(0.12)).text_color(tok(LABEL)).on_click(
+                        cx.listener(|app, _, _, cx| {
+                            app.confirm_sign_out = false;
+                            cx.notify();
+                        }),
+                    ))
+                    .child(button("signout-ok", "Sign Out").bg(crate::theme::accent()).text_color(rgb(0xffffff)).on_click(
+                        cx.listener(|app, _, _, cx| {
+                            app.confirm_sign_out = false;
+                            app.sign_out(cx);
+                            cx.notify();
+                        }),
+                    )),
+            );
+        Some(
+            div()
+                .id("signout-scrim")
+                .occlude()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgba(0x00000059))
+                // The whole window goes out of focus behind the question.
+                .backdrop_blur(px(18.))
+                .child(card),
+        )
+    }
+
     fn account_layer(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let row = |id: &'static str, label: String| {
             div()
@@ -3625,7 +3840,7 @@ impl App {
                 .child(
                     row("acct-out", crate::i18n::tr("Sign Out")).on_click(cx.listener(|app, _, _, cx| {
                         app.acct_menu = false;
-                        app.sign_out(cx);
+                        app.ask_sign_out(cx);
                     })),
                 );
         } else {
@@ -3777,193 +3992,207 @@ impl App {
             rules.set(rules.get() + 1);
             div().h(px(1.)).mx(px(8.)).my(px(4.)).bg(white(0.12))
         };
-        // An artist or a station has no songs to queue or download; a station can still be played.
-        let playable = ["song", "album", "playlist", "music-video"]
-            .iter()
-            .any(|k| item.kind.contains(k))
-            || item.kind == "uploaded-videos";
-        let play = !self.menu_bar && (playable || item.kind == "stations");
-        if play {
-            let it = item.clone();
-            list = list.child(
-                row("Play", Some("play"), 20)
-                    .debug_selector(|| "menu-play".into())
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        app.menu = None;
-                        app.play_item(&it, cx);
-                    })),
-            );
-        }
-        if play {
-            list = list.child(rule());
-        }
-        // An entry other than "Add to Playlist" shuts its submenu.
-        let plain = |label: &'static str, glyph: Option<&'static str>, n: usize, cx: &mut Context<Self>| {
-            row(label, glyph, n).on_hover(cx.listener(|app, on: &bool, _, cx| {
-                if *on && app.menu_sub {
-                    app.menu_sub = false;
-                    cx.notify();
-                }
-            }))
-        };
-        if super::library_actions::delete_target(&item).is_some() {
-            // Asked twice: it cannot be taken back.
-            let armed = self.delete_armed == Some(at);
-            let it = item.clone();
-            list = list.child(
-                plain(
-                    if armed {
-                        "Click again to delete"
-                    } else {
-                        "Delete from Library"
-                    },
-                    Some("trash"),
-                    11,
-                    cx,
-                )
-                .on_click(cx.listener(move |app, _, _, cx| {
-                    if armed {
-                        app.menu = None;
-                        app.delete_armed = None;
-                        app.delete_from_library(&it, cx);
-                    } else {
-                        app.delete_armed = Some(at);
-                    }
-                    cx.notify();
-                })),
-            );
-            list = list.child(rule());
-        }
-        let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
-        if addable {
-            let flip = x + 224. * 2. > self.view_w;
-            // Where the Add row sits (the menu's top is a guess until all rows exist), and the submenu's top
-            // so that its 350 px stays inside the window.
-            let guess_top = if self.menu_bar {
-                y - 8. - 290.
-            } else {
-                y.min(self.view_h - 290. - 8.)
-            };
-            let add_y = guess_top + 5. + rows.get() as f32 * 26. + rules.get() as f32 * 9.;
-            let limit = self.view_h - BAR_RESERVE;
-            let sub_top = if add_y - 6. + 350. > limit {
-                (limit - 350. - add_y).max(8. - add_y)
-            } else {
-                -6.
-            };
-            let mut add = row("Add to Playlist", Some("addpl"), 12)
-                .relative()
-                .on_hover(cx.listener(|app, on: &bool, _, cx| {
-                    if *on && !app.menu_sub {
-                        app.menu_sub = true;
+        if crate::local::path_of(&item.id).is_some() {
+            for (n, entry) in super::local_files::local_menu(&item).into_iter().enumerate() {
+                let Some((label, glyph, act)) = entry else {
+                    list = list.child(rule());
+                    continue;
+                };
+                let it = item.clone();
+                list = list.child(row(label, Some(glyph), 30 + n).on_click(cx.listener(move |app, _, _, cx| {
+                    app.menu = None;
+                    app.local_act(&it, act, cx);
+                })));
+            }
+        } else {
+            // An artist or a station has no songs to queue or download; a station can still be played.
+            let playable = ["song", "album", "playlist", "music-video"]
+                .iter()
+                .any(|k| item.kind.contains(k))
+                || item.kind == "uploaded-videos";
+            let play = !self.menu_bar && (playable || item.kind == "stations");
+            if play {
+                let it = item.clone();
+                list = list.child(
+                    row("Play", Some("play"), 20)
+                        .debug_selector(|| "menu-play".into())
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.menu = None;
+                            app.play_item(&it, cx);
+                        })),
+                );
+            }
+            if play {
+                list = list.child(rule());
+            }
+            // An entry other than "Add to Playlist" shuts its submenu.
+            let plain = |label: &'static str, glyph: Option<&'static str>, n: usize, cx: &mut Context<Self>| {
+                row(label, glyph, n).on_hover(cx.listener(|app, on: &bool, _, cx| {
+                    if *on && app.menu_sub {
+                        app.menu_sub = false;
                         cx.notify();
                     }
                 }))
-                .on_click(cx.listener(|app, _, _, cx| {
-                    app.menu_sub = !app.menu_sub;
-                    cx.notify();
-                }));
-            if self.menu_sub {
-                add = add.child(self.playlist_menu(flip, sub_top, cx));
-            }
-            list = list.child(add).child(rule());
-        }
-        let queue_rows = [("Play Next", "nextq", 13, true), ("Play Last", "lastq", 14, false)];
-        for (label, glyph, n, next) in queue_rows.into_iter().filter(|_| playable) {
-            let it = item.clone();
-            list = list.child(
-                row(label, Some(glyph), n)
-                    .on_hover(cx.listener(|app, on: &bool, _, cx| {
-                        if *on && app.menu_sub {
-                            app.menu_sub = false;
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        app.menu = None;
-                        app.enqueue(&it, next, cx);
-                    })),
-            );
-        }
-        if super::station_source(&item).is_some() {
-            let it = item.clone();
-            list = list.child(
-                row("Start Station", Some("stationwave"), 18)
-                    .on_hover(cx.listener(|app, on: &bool, _, cx| {
-                        if *on && app.menu_sub {
-                            app.menu_sub = false;
-                            cx.notify();
-                        }
-                    }))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        app.menu = None;
-                        app.start_station(&it, cx);
-                    })),
-            );
-        }
-        list = list.child(rule());
-        if let Some((_, id)) = super::library_actions::rating_target(&item) {
-            use super::library_actions::Mark;
-            // As on the web: a favourite is not offered Suggest Less, nor the other way round.
-            let loved = self.is_loved(&item);
-            let less = self.disliked.contains(&id);
-            let entries = [
-                (!less).then(|| {
-                    let (label, mark) = if loved {
-                        ("Unfavourite", Mark::Unfavourite)
-                    } else {
-                        ("Favourite", Mark::Favourite)
-                    };
-                    (label, "favourite", 15, mark)
-                }),
-                (!loved).then(|| {
-                    let (label, mark) = if less {
-                        ("Undo Suggest Less", Mark::UndoLess)
-                    } else {
-                        ("Suggest Less", Mark::Less)
-                    };
-                    (label, "thumbdown", 16, mark)
-                }),
-            ];
-            for (label, glyph, n, mark) in entries.into_iter().flatten() {
+            };
+            if super::library_actions::delete_target(&item).is_some() {
+                // Asked twice: it cannot be taken back.
+                let armed = self.delete_armed == Some(at);
                 let it = item.clone();
                 list = list.child(
-                    plain(label, Some(glyph), n, cx).on_click(cx.listener(move |app, _, _, cx| {
+                    plain(
+                        if armed {
+                            "Click again to delete"
+                        } else {
+                            "Delete from Library"
+                        },
+                        Some("trash"),
+                        11,
+                        cx,
+                    )
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        if armed {
+                            app.menu = None;
+                            app.delete_armed = None;
+                            app.delete_from_library(&it, cx);
+                        } else {
+                            app.delete_armed = Some(at);
+                        }
+                        cx.notify();
+                    })),
+                );
+                list = list.child(rule());
+            }
+            let addable = ["song", "album", "music-video"].iter().any(|k| item.kind.contains(k));
+            if addable {
+                let flip = x + 224. * 2. > self.view_w;
+                // Where the Add row sits (the menu's top is a guess until all rows exist), and the submenu's top
+                // so that its 350 px stays inside the window.
+                let guess_top = if self.menu_bar {
+                    y - 8. - 290.
+                } else {
+                    y.min(self.view_h - 290. - 8.)
+                };
+                let add_y = guess_top + 5. + rows.get() as f32 * 26. + rules.get() as f32 * 9.;
+                let limit = self.view_h - BAR_RESERVE;
+                let sub_top = if add_y - 6. + 350. > limit {
+                    (limit - 350. - add_y).max(8. - add_y)
+                } else {
+                    -6.
+                };
+                let mut add = row("Add to Playlist", Some("addpl"), 12)
+                    .relative()
+                    .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                        if *on && !app.menu_sub {
+                            app.menu_sub = true;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(|app, _, _, cx| {
+                        app.menu_sub = !app.menu_sub;
+                        cx.notify();
+                    }));
+                if self.menu_sub {
+                    add = add.child(self.playlist_menu(flip, sub_top, cx));
+                }
+                list = list.child(add).child(rule());
+            }
+            let queue_rows = [("Play Next", "nextq", 13, true), ("Play Last", "lastq", 14, false)];
+            for (label, glyph, n, next) in queue_rows.into_iter().filter(|_| playable) {
+                let it = item.clone();
+                list = list.child(
+                    row(label, Some(glyph), n)
+                        .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                            if *on && app.menu_sub {
+                                app.menu_sub = false;
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.menu = None;
+                            app.enqueue(&it, next, cx);
+                        })),
+                );
+            }
+            if super::station_source(&item).is_some() {
+                let it = item.clone();
+                list = list.child(
+                    row("Start Station", Some("stationwave"), 18)
+                        .on_hover(cx.listener(|app, on: &bool, _, cx| {
+                            if *on && app.menu_sub {
+                                app.menu_sub = false;
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.menu = None;
+                            app.start_station(&it, cx);
+                        })),
+                );
+            }
+            list = list.child(rule());
+            if let Some((_, id)) = super::library_actions::rating_target(&item) {
+                use super::library_actions::Mark;
+                // As on the web: a favourite is not offered Suggest Less, nor the other way round.
+                let loved = self.is_loved(&item);
+                let less = self.disliked.contains(&id);
+                let entries = [
+                    (!less).then(|| {
+                        let (label, mark) = if loved {
+                            ("Unfavourite", Mark::Unfavourite)
+                        } else {
+                            ("Favourite", Mark::Favourite)
+                        };
+                        (label, "favourite", 15, mark)
+                    }),
+                    (!loved).then(|| {
+                        let (label, mark) = if less {
+                            ("Undo Suggest Less", Mark::UndoLess)
+                        } else {
+                            ("Suggest Less", Mark::Less)
+                        };
+                        (label, "thumbdown", 16, mark)
+                    }),
+                ];
+                for (label, glyph, n, mark) in entries.into_iter().flatten() {
+                    let it = item.clone();
+                    list = list.child(
+                        plain(label, Some(glyph), n, cx).on_click(cx.listener(move |app, _, _, cx| {
+                            app.menu = None;
+                            app.mark(&it, mark, cx);
+                        })),
+                    );
+                }
+            }
+            list = list.child(rule());
+            let link = item.url.clone().or_else(|| {
+                let id = item
+                    .catalog_id
+                    .as_deref()
+                    .filter(|c| c.chars().all(|ch| ch.is_ascii_digit()))?;
+                let k = ["song", "album", "playlist", "music-video", "artist"]
+                    .iter()
+                    .find(|k| item.kind.contains(*k))?;
+                Some(format!("https://music.apple.com/{k}/{id}"))
+            });
+            if let Some(u) = link {
+                list = list.child(
+                    row("Copy Link", Some("link"), 1).on_click(cx.listener(move |app, _, _, cx| {
                         app.menu = None;
-                        app.mark(&it, mark, cx);
+                        cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
+                        cx.notify();
                     })),
                 );
             }
-        }
-        list = list.child(rule());
-        let link = item.url.clone().or_else(|| {
-            let id = item
-                .catalog_id
-                .as_deref()
-                .filter(|c| c.chars().all(|ch| ch.is_ascii_digit()))?;
-            let k = ["song", "album", "playlist", "music-video", "artist"]
-                .iter()
-                .find(|k| item.kind.contains(*k))?;
-            Some(format!("https://music.apple.com/{k}/{id}"))
-        });
-        if let Some(u) = link {
-            list = list.child(
-                row("Copy Link", Some("link"), 1).on_click(cx.listener(move |app, _, _, cx| {
-                    app.menu = None;
-                    cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
-                    cx.notify();
-                })),
-            );
-        }
-        if playable {
-            let dl_item = item.clone();
-            list = list.child(
-                row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
-                    app.menu = None;
-                    app.download_item(&dl_item, cx);
-                    cx.notify();
-                })),
-            );
+            if playable {
+                let dl_item = item.clone();
+                list = list.child(
+                    row("Download", Some("download"), 17).on_click(cx.listener(move |app, _, _, cx| {
+                        app.menu = None;
+                        app.download_item(&dl_item, cx);
+                        cx.notify();
+                    })),
+                );
+            }
         }
         // Now the height is known: keep the whole menu inside the window.
         let h = rows.get() as f32 * 26. + rules.get() as f32 * 9. + 12.;
@@ -4003,28 +4232,45 @@ impl App {
 }
 
 impl App {
-    /// The shades of the album, playlist or station on screen, from its artwork (Settings → Album art theming).
+    /// The shades of the album, artist, playlist or station on screen, from its artwork (Settings → Album art theming).
     pub(super) fn page_shades(&self) -> Option<crate::theme::Shades> {
         if !crate::prefs::get_bool("arttheme", true)
             || !matches!(
                 self.source,
-                Source::Album(_) | Source::Playlist(..) | Source::Station(..)
+                Source::Album(_) | Source::Artist(_) | Source::Playlist(..) | Source::Station(..)
             )
         {
             return None;
         }
         let State::Ready(l) = &self.state else { return None };
         let head = l.page.sections.iter().find(|s| s.id == "head")?;
-        let art = head.items.first()?.artwork.as_ref()?;
+        // An artist's page takes its colour from the picture in its header, which is not always the portrait.
+        let artist = matches!(self.source, Source::Artist(_));
+        let item = head.items.first()?;
+        let art = item.hero_artwork.as_ref().filter(|_| artist).or(item.artwork.as_ref())?;
         let colour = art
             .bg_color
             .clone()
             .or_else(|| crate::theme::picture_colour(l.art.get(&art.url)?))?;
-        let mut shades = crate::theme::shades(&colour)?;
+        let mut shades = if artist {
+            crate::theme::deep_shades(&colour)?
+        } else {
+            crate::theme::shades(&colour)?
+        };
         if let Some(c) = crate::theme::var("--adam-art-page-bg") {
             shades.page = c;
         }
         Some(shades)
+    }
+
+    /// The colour the artist page stands on: opaque, so that the header fades into it without a seam.
+    fn artist_ground(&self) -> Rgba {
+        let c = self
+            .page_shades()
+            .map(|s| s.page)
+            .or_else(|| crate::theme::var("--adam-fallback-bg"))
+            .unwrap_or_else(crate::theme::ground_glass);
+        Rgba { a: 1., ..c }
     }
 
     fn album_body(&self, l: &Loaded, cx: &mut Context<Self>, playlist: bool) -> Div {
@@ -4231,79 +4477,270 @@ impl App {
         col
     }
 
-    fn artist_body(&self, l: &Loaded, cx: &mut Context<Self>) -> Div {
+    /// Who is in the header picture at `path`; `None` until it has been looked at.
+    fn header_faces(
+        &self,
+        path: &std::path::Path,
+        picture: Option<String>,
+        cx: &mut Context<Self>) -> Option<std::sync::Arc<super::framing::Faces>> {
+        if let Some(known) = self.faces.borrow().get(path) {
+            return known.clone();
+        }
+        let path = path.to_owned();
+        self.faces.borrow_mut().insert(path.clone(), None);
+        cx.spawn(async move |this, cx| {
+            let asked = path.clone();
+            let found = cx.background_executor().spawn(async move { super::framing::detect(&asked, picture.as_deref()) }).await;
+            let _ = this.update(cx, |app, cx| {
+                app.faces.borrow_mut().insert(path, Some(std::sync::Arc::new(found)));
+                cx.notify();
+            });
+        })
+        .detach();
+        None
+    }
+
+    /// The soft copy for a header of this shape, made off the interface thread; the last one stands in meanwhile.
+    fn soft_head(&self, shape: super::soft_head::Shape, cx: &mut Context<Self>) -> super::HeadPictures {
+        let mut held = self.soft_head.borrow_mut();
+        if held.0.as_ref() != Some(&shape) {
+            // Another artist's pictures must not stand in.
+            if held.0.as_ref().is_some_and(|s| s.path != shape.path) {
+                held.1 = Default::default();
+            }
+            held.0 = Some(shape.clone());
+            cx.spawn(async move |this, cx| {
+                let asked = shape.clone();
+                let made = cx.background_executor().spawn(async move { super::soft_head::make(&asked) }).await;
+                let _ = this.update(cx, |app, cx| {
+                    let mut held = app.soft_head.borrow_mut();
+                    if held.0.as_ref() != Some(&shape) {
+                        return;
+                    }
+                    let drawn = |p| std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(p)]));
+                    let new = made.map_or_else(Default::default, |h| super::HeadPictures {
+                        sharp: h.sharp.map(drawn),
+                        soft: Some(drawn(h.soft)),
+                    });
+                    let old = std::mem::replace(&mut held.1, new);
+                    for old in [old.sharp, old.soft].into_iter().flatten() {
+                        cx.drop_image(old, None);
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        held.1.clone()
+    }
+
+    fn artist_body(&mut self, l: &Loaded, window: &Window, cx: &mut Context<Self>) -> Div {
         let section = |id: &str| l.page.sections.iter().find(|s| s.id == id);
+        // What "Search Artist" leaves of a section: the items whose name, byline or album hold the words.
+        let q = self.artist_q.trim().to_lowercase();
+        let kept = |items: &[Item], most: usize| -> Vec<Item> {
+            let has = |t: &str| t.to_lowercase().contains(&q);
+            items
+                .iter()
+                .filter(|i| {
+                    q.is_empty()
+                        || has(&i.name)
+                        || i.subtitle.as_deref().is_some_and(has)
+                        || i.album.as_deref().is_some_and(has)
+                })
+                .take(most)
+                .cloned()
+                .collect()
+        };
         let mut col = div().flex().flex_col().gap(px(26.)).w_full().pr(px(36.));
-        if let Some(h) = section("head") {
+        // An artist whose header is a video has Apple's other layout: the name and a large play button centred on it,
+        // and Latest Release before Top Songs.
+        let video = section("head").is_some_and(|h| h.items[0].motion_wide.is_some() && h.items[0].hero_artwork.is_some());
+        // Without a photograph of the artist there is no header picture: the name and its buttons stand alone.
+        if let Some(h) = section("head").filter(|h| h.items[0].hero_artwork.is_none()) {
             let it = &h.items[0];
+            let name = div()
+                .text_size(px(28.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(ink(1.))
+                .text_center()
+                .child(it.name.clone());
+            let row = div()
+                .flex()
+                .flex_wrap()
+                .justify_center()
+                .items_center()
+                .gap(px(12.))
+                .child(self.artist_play(section("top-songs"), false, cx))
+                .child(self.artist_marks(it, cx))
+                .child(self.songs_search(window, cx));
+            col = col.child(
+                div()
+                    .debug_selector(|| "artist-plain".into())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(14.))
+                    .pt(px(64.))
+                    .pb(px(6.))
+                    .child(name)
+                    .child(row),
+            );
+        } else if let Some(h) = section("head") {
+            let it = &h.items[0];
+            // The whole width of the window and up to its top: it runs on behind the sidebar, whose glass blurs it.
+            let width = self.view_w;
+            // (As tall as it would be beside the sidebar, so that the names below stay where they were.)
+            let lead = lead_w(self);
+            let usual = ((width - (lead - 36.)) * 0.46).clamp(380., 600.).min((self.view_h * 0.7).max(300.));
+            // As on Apple's page, the video is as wide as what is beside the sidebar, shown from its top, and the header
+            // is tall enough for most of it. It starts a little under the sidebar's right edge, so that the glass there
+            // has it too; further left a second, wider copy lies under the glass.
+            let video_left = if lead > 36. { (lead - 96.).max(0.) } else { 0. };
+            let video_w = width - video_left;
+            let video_h = video_w * 9. / 16.;
+            let usual = if video { (self.view_h * 0.76).max(380.).min(video_h) } else { usual };
+            // The copy and the frames are asked for at the size the video has on the screen: frames of the header's own
+            // shape would be cut and enlarged a second time.
+            let screen_w = video_w * f32::from(crate::theme::px(1.)) * window.scale_factor();
+            let (proxy, rung) = if screen_w > 1960. { ((2560, 1440), "l") } else { ((1920, 1080), "m") };
+            let motion = live_url(self, format!("w{rung}:{}", it.id), it.motion_wide.as_ref(), proxy);
+            let probe = motion.as_ref().map(visibility_probe);
+            let frame = motion.and_then(|l| l.frame);
+            // (The picture under a video is its own first frame: it is drawn as the video is, not framed on faces.)
+            let still = if video { None } else { art(l, it, true) };
+            // A still picture with someone in it is framed on them, and the header's height may follow.
+            let faces = still.as_ref().map(|path| {
+                let from = it.hero_artwork.as_ref().and_then(|a| crate::load::artist_picture_url(a, path));
+                self.header_faces(path, from, cx)
+            });
+            let framed = faces.as_ref().and_then(|f| f.as_deref()).filter(|f| !f.faces.is_empty()).map(|f| {
+                let win = super::framing::Window { width, height: self.view_h, sidebar: lead - 36. };
+                super::framing::choose(f, win, usual)
+            });
+            let height = framed.map_or(usual, |(h, _)| h);
+            // Not yet looked at: the header stays plain for that moment, so the picture does not jump.
+            let looking = matches!(faces, Some(None));
             let hero = div()
+                .debug_selector(|| "artist-hero".into())
                 .relative()
-                .w_full()
-                .h(px(380.))
-                .rounded(px(14.))
+                .ml(px(-lead))
+                .mr(px(-72.))
+                .flex_none()
+                .h(px(height))
                 .overflow_hidden()
                 .bg(tok(FILL_ROW));
-            let live = live_url(self, format!("w:{}", it.id), it.motion_wide.as_ref(), (1280, 720));
-            let probe = live.as_ref().map(visibility_probe);
-            let picture: Option<gpui::ImageSource> = live
-                .and_then(|l| l.frame)
-                .map(Into::into)
-                .or_else(|| art(l, it, true).map(Into::into));
-            let hero = match picture {
-                Some(p) => hero.child(
-                    img(p)
-                        .w_full()
-                        .h(px(380.))
-                        .rounded(px(14.))
-                        .object_fit(ObjectFit::Cover),
-                ),
-                None => hero,
+            let aspect = match (&frame, it.hero_artwork.as_ref()) {
+                (Some(_), _) => 16. / 9.,
+                (None, Some(a)) if a.width > 0 && a.height > 0 => a.width as f32 / a.height as f32,
+                _ => 1.,
             };
+            let picture: Option<gpui::ImageSource> = frame.map(Into::into).or_else(|| art(l, it, true).map(Into::into));
+            // Taller than the header, it is cut mostly from below: a portrait has its face in the upper part. A wide
+            // picture is composed to be shown whole, and loses least from its head.
+            let bias = if aspect > 1.5 { 0.1 } else { 0.28 };
+            let tall = (width / aspect).max(height);
+            // The lower edge: a blurred copy through Apple's mask, then faded into the page's own colour. (A moving
+            // header only fades: a still copy would not match it.)
+            let drawn = still.filter(|_| !looking).map(|path| {
+                let part = framed.map(|(_, f)| {
+                    let pixels = (width * scale() * window.scale_factor()).min(2200.) as u32;
+                    ([f.x, f.y, f.w, f.h].map(|v| v.round() as i32), pixels)
+                });
+                self.soft_head(
+                    super::soft_head::Shape {
+                        path,
+                        width: width as u32,
+                        height: height as u32,
+                        bias: (bias * 100.) as u32,
+                        frame: part,
+                    },
+                    cx,
+                )
+            });
+            let drawn = drawn.unwrap_or_default();
+            // The framed picture replaces the plain one, which would show the wrong part while it is made.
+            let sharp = drawn.sharp.clone().filter(|_| framed.is_some());
+            let picture = picture.filter(|_| !looking && framed.is_none());
+            let hero = hero.children(sharp.map(|p| {
+                img(p).absolute().left_0().top_0().w(px(width)).h(px(height)).object_fit(ObjectFit::Cover)
+            }));
+            let under = picture.clone().filter(|_| video && video_left > 0.).map(|p| {
+                img(p).absolute().left_0().top_0().w(px(width)).h(px(width * 9. / 16.)).object_fit(ObjectFit::Cover)
+            });
+            let hero = hero.children(under).children(picture.map(|p| {
+                let (left, top, w, h) = if video {
+                    (video_left, 0., video_w, video_h)
+                } else {
+                    (0., -(tall - height) * bias, width, tall)
+                };
+                img(p).absolute().left(px(left)).top(px(top)).w(px(w)).h(px(h)).object_fit(ObjectFit::Cover)
+            }));
             let hero = match probe {
-                Some(p) => hero.child(p),
+                Some(p) => hero.child(div().absolute().left(px(video_left)).top_0().w(px(video_w)).h(px(video_h)).child(p)),
                 None => hero,
             };
+            // A video has no blurred copy to mask: its lower edge is blurred where it plays, in deepening steps.
+            // (Many light steps: each blurs what the ones before made, and no edge of one shows.)
+            let hero = hero.children((0..if video { 8 } else { 0 }).map(|n| {
+                let h = height * (0.24 - 0.028 * n as f32);
+                div().absolute().left_0().right_0().bottom_0().h(px(h)).backdrop_blur(px(2.5 + 0.5 * n as f32))
+            }));
+            let soft = drawn.soft;
+            let soft = soft.map(|i| img(i).absolute().left_0().top_0().w(px(width)).h(px(height)).object_fit(ObjectFit::Fill));
+            let page = self.artist_ground();
             let fade = div()
                 .absolute()
                 .left_0()
                 .right_0()
                 .bottom_0()
-                .h(px(160.))
+                .h(px(if video { height * 0.28 } else { 170. }))
                 .bg(linear_gradient(
                     180.,
-                    linear_color_stop(
-                        Rgba {
-                            a: 0.,
-                            ..crate::theme::ground()
-                        },
-                        0.,
-                    ),
-                    linear_color_stop(crate::theme::ground(), 1.),
+                    linear_color_stop(Rgba { a: 0., ..page }, 0.),
+                    linear_color_stop(page, 1.),
                 ));
-            let name = div()
-                .absolute()
-                .left(px(24.))
-                .right(px(24.))
-                .bottom(px(16.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .child(
-                    div()
-                        .text_size(px(28.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(ink(1.))
-                        .child(it.name.clone()),
-                )
-                .child(action_pill(&[("play", Some("Play")), ("shuffle", None)], None, cx))
-                .child(action_pill(&[("star", None), ("dots", None)], Some(it), cx))
-                .child(div().flex_1())
-                .child(search_pill("Search Artist"));
-            col = col.child(hero.child(fade).child(name));
+            let title = |size: f32| {
+                div().text_size(px(size)).font_weight(FontWeight::BOLD).text_color(ink(1.)).child(it.name.clone())
+            };
+            let round = |child| glass(40.).size(px(36.)).flex().items_center().justify_center().child(child);
+            let below = div().absolute().left(px(lead)).right(px(36.)).bottom(px(16.)).flex();
+            let name = if video {
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(self.artist_play(section("top-songs"), true, cx))
+                    .child(round(self.artist_star(it, cx)));
+                below
+                    .flex_col()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(title(42.))
+                    .child(row)
+                    .child(div().absolute().right_0().bottom_0().child(self.songs_search(window, cx)))
+            } else {
+                below
+                    .items_center()
+                    .gap(px(12.))
+                    .child(title(28.))
+                    .child(self.artist_play(section("top-songs"), false, cx))
+                    .child(self.artist_marks(it, cx))
+                    .child(div().flex_1())
+                    .child(self.songs_search(window, cx))
+            };
+            let menu = video.then(|| round(dots_btn(it, 16., cx)).absolute().top(px(13.)).right(px(112.)));
+            col = col.child(hero.children(soft).child(fade).child(name).children(menu));
         }
-        let mut cols = div().flex().flex_wrap().gap(px(40.)).w_full();
+        // (Beside a video header the two never wrap: the songs take what the release leaves.)
+        let mut cols = div().flex().when(!video, |d| d.flex_wrap()).gap(px(40.)).w_full();
+        // Beside a video header: Latest Release, then as many columns of three songs as the width takes.
+        let room = self.view_w - lead_w(self) - 36. - 290. - 40.;
+        let columns = if video { ((room / 340.) as usize).clamp(1, 3) } else { 1 };
+        let mut songs_block = None;
         if let Some(top) = section("top-songs") {
-            let mut list = div().flex().flex_col().w(px(520.)).flex_none();
+            let list = div().flex().flex_col();
+            let mut list = if video { list.flex_1().min_w_0() } else { list.w(px(520.)).flex_none() };
             list = list.child(
                 div()
                     .text_size(px(18.))
@@ -4312,23 +4749,79 @@ impl App {
                     .pb(px(8.))
                     .child(crate::i18n::tr("Top Songs")),
             );
-            for i in top.items.iter().take(10) {
-                list = list.child(top_song(l, i, cx));
+            let songs = kept(&top.items, if video { columns * 3 } else { 10 });
+            let mut grid = div().flex().gap(px(20.)).w_full();
+            for (c, chunk) in songs.chunks(if video { 3 } else { 10 }).enumerate() {
+                let mut column = div().flex().flex_col().flex_1().min_w(px(0.));
+                for (k, i) in chunk.iter().enumerate() {
+                    let n = c * 3 + k;
+                    let row = if video { album_song(l, i, cx) } else { top_song(l, i, self.is_loved(i), cx) };
+                    let row = menu_on(row, i, cx);
+                    column = column.child(play_on(row, i, n, cx).debug_selector(move || format!("top-song-{n}")));
+                }
+                grid = grid.child(column);
             }
-            cols = cols.child(list);
+            if !songs.is_empty() {
+                songs_block = Some(list.child(grid));
+            }
         }
-        let mut side = div().flex().flex_col().gap(px(20.)).flex_none().min_w(px(340.));
+        if !video {
+            cols = cols.children(songs_block.take());
+        }
+        // Beside Top Songs where there is room, taking what is left of the line, so that the covers wrap within it.
+        let mut side = div().flex().flex_col().gap(px(20.));
+        side = if video { side.w(px(290.)).flex_none() } else { side.flex_1().min_w(px(340.)) };
+        let mut after = div().flex().flex_col().gap(px(20.));
         for (id, title) in [
             ("latest-release", "Latest Release"),
+            ("featured-release", "Featured"),
             ("featured-albums", "Essential Albums"),
         ] {
-            if let Some(sec) = section(id) {
-                let mut row = div().flex().gap(px(16.));
-                for i in sec.items.iter().take(2) {
-                    row = row.child(tile(l, i, None, cx));
+            let title = section(id).and_then(|s| s.title.clone()).unwrap_or_else(|| title.to_owned());
+            // Every one Apple picked, not only as many as fit beside each other.
+            let items = section(id).map(|s| kept(&s.items, 20)).unwrap_or_default();
+            if !items.is_empty() {
+                let mut row = div().flex().flex_wrap().gap(px(16.));
+                for (k, i) in items.iter().enumerate() {
+                    if video && id == "latest-release" {
+                        // Picture on the left, then date, title and number of songs.
+                        let words = |t: Option<String>, size: f32, c: gpui::Rgba| {
+                            t.map(|t| div().text_size(px(size)).text_color(c).child(t))
+                        };
+                        let cover = div().size(px(140.)).flex_none().rounded(px(8.)).overflow_hidden().bg(tok(FILL_ROW));
+                        let cover = cover.children(art(l, i, false).map(|p| {
+                            img(p).size(px(140.)).rounded(px(8.)).object_fit(ObjectFit::Cover)
+                        }));
+                        let card = div()
+                            .id((id, k))
+                            .debug_selector(move || format!("open-{id}-{k}"))
+                            .flex()
+                            .items_center()
+                            .gap(px(14.))
+                            .child(cover)
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(3.))
+                                    .children(words(i.description.clone(), 11., white(0.5)))
+                                    .children(words(Some(i.name.clone()), 14., tok(LABEL)))
+                                    .children(words(i.subtitle.clone(), 13., white(0.5))),
+                            );
+                        let card = match opens(i) {
+                            Some(target) => card
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx))),
+                            None => card,
+                        };
+                        row = row.child(menu_on(div().child(card), i, cx));
+                    } else {
+                        row = row.child(open_tile(l, i, (id, k), cx));
+                    }
                 }
-                side = side.child(
-                    div()
+                let block = div()
                         .flex()
                         .flex_col()
                         .gap(px(10.))
@@ -4337,15 +4830,21 @@ impl App {
                                 .text_size(px(18.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(ink(1.))
-                                .child(crate::i18n::tr(title)),
+                                .child(crate::i18n::tr(&title)),
                         )
-                        .child(row),
-                );
+                        .child(row);
+                if video && id != "latest-release" {
+                    after = after.child(block);
+                } else {
+                    side = side.child(block);
+                }
             }
         }
-        col = col.child(cols.child(side));
+        cols = cols.child(side).children(songs_block);
+        col = col.child(cols).child(after);
         for (n, id) in ["full-albums", "singles"].into_iter().enumerate() {
-            if let Some(sec) = section(id) {
+            let items = section(id).map(|s| kept(&s.items, 20)).unwrap_or_default();
+            if let Some(sec) = section(id).filter(|_| !items.is_empty()) {
                 let mut sh = div().flex().flex_col().gap(px(14.)).child(
                     div()
                         .flex()
@@ -4354,27 +4853,135 @@ impl App {
                         .text_size(px(18.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(ink(1.))
-                        .child(crate::i18n::tr(&sec.title.clone().unwrap_or_default()))
-                        .child(icon("chev", 14., white(0.5))),
+                        .child(crate::i18n::tr(&sec.title.clone().unwrap_or_default())),
                 );
                 let mut row = div().flex().flex_row().gap(px(26.));
-                for (k, i) in sec.items.iter().take(20).enumerate() {
-                    let t = tile(l, i, None, cx);
-                    row = row.child(match opens(i) {
-                        Some(target) => t
-                            .id(("art-tile", n * 100 + k))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
-                            .into_any_element(),
-                        None => t.into_any_element(),
-                    });
+                for (k, i) in items.iter().enumerate() {
+                    row = row.child(open_tile(l, i, (["full", "single"][n], k), cx));
                 }
-                let count = sec.items.len().min(20);
+                let count = items.len();
                 sh = sh.child(hrow(self, format!("art-shelf{n}"), count, 160., 160., 26., row, cx));
                 col = col.child(sh);
             }
         }
+        // Everything Apple lists after the singles, drawn as the shelves of the other pages are.
+        let at = l.page.sections.iter().position(|s| s.id == "featured-albums" || s.id == "singles");
+        let listed = ["head", "top-songs", "latest-release", "featured-release", "full-albums", "singles", "featured-albums"];
+        for (n, sec) in l.page.sections.iter().enumerate().skip(at.map_or(0, |a| a + 1)) {
+            if listed.contains(&sec.id.as_str()) {
+                continue;
+            }
+            let mut sec = sec.clone();
+            sec.items = kept(&sec.items, 20);
+            if !sec.items.is_empty() {
+                col = col.child(shelf(self, l, 100 + n, &sec, cx));
+            }
+        }
         col
+    }
+
+    /// Play and shuffle of an artist's page: the top songs, from the first or in a random order.
+    fn artist_play(&self, top: Option<&Section>, large: bool, cx: &mut Context<Self>) -> Div {
+        let songs: Vec<Item> = top.map(|s| s.items.clone()).unwrap_or_default();
+        let first = songs.first().cloned();
+        let play = div()
+            .id("artist-play")
+            .debug_selector(|| "artist-play".into())
+            .cursor_pointer()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .map(|d| {
+                if large {
+                    // Apple's round white button.
+                    return d.size(px(56.)).justify_center().rounded_full().bg(rgb(0xffffff)).child(icon("play", 22., rgb(0x111111).into()));
+                }
+                d.child(icon("play", 14., tok(LABEL))).child(
+                    div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(tok(LABEL)).child(crate::i18n::tr("Play")),
+                )
+            })
+            .on_click(cx.listener(move |app, _, _, cx| {
+                if let Some(it) = &first {
+                    app.shuffle = false;
+                    app.play_item(it, cx);
+                }
+            }));
+        let shuffle = div()
+            .id("artist-shuffle")
+            .debug_selector(|| "artist-shuffle".into())
+            .cursor_pointer()
+            .child(icon("shuffle", 14., tok(LABEL)))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.subsec_nanos() as usize);
+                if let Some(it) = songs.get(nanos % songs.len().max(1)) {
+                    app.shuffle = true;
+                    app.shuffle_trail.clear();
+                    app.play_item(it, cx);
+                }
+            }));
+        if large {
+            let shuffle = glass(40.).size(px(36.)).flex().items_center().justify_center().child(shuffle);
+            return div().flex().items_center().gap(px(16.)).child(shuffle).child(play);
+        }
+        glass(40.)
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(play)
+            .child(div().w(px(1.)).h(px(14.)).bg(white(0.2)))
+            .child(shuffle)
+    }
+
+    /// The artist's star (a favourite).
+    fn artist_star(&self, artist: &Item, cx: &mut Context<Self>) -> Stateful<Div> {
+        let loved = self.is_loved(artist);
+        let item = artist.clone();
+        let star = div()
+            .id("artist-star")
+            .debug_selector(|| "artist-star".into())
+            .cursor_pointer()
+            .child(icon(
+                if loved { "star_fill" } else { "star" },
+                14.,
+                if loved { crate::theme::accent().into() } else { tok(LABEL) },
+            ))
+            .on_click(cx.listener(move |app, _, _, cx| {
+                use super::library_actions::Mark;
+                let mark = if loved { Mark::Unfavourite } else { Mark::Favourite };
+                app.mark(&item, mark, cx);
+            }));
+        star
+    }
+
+    /// The artist's star and menu.
+    fn artist_marks(&self, artist: &Item, cx: &mut Context<Self>) -> Div {
+        let star = self.artist_star(artist, cx);
+        glass(40.)
+            .h(px(32.))
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(star)
+            .child(dots_btn(artist, 14., cx))
+    }
+}
+
+/// A cover that opens its album when clicked.
+fn open_tile(l: &Loaded, i: &Item, id: (&'static str, usize), cx: &mut Context<App>) -> AnyElement {
+    let t = tile(l, i, None, cx);
+    match opens(i) {
+        Some(target) => t
+            .id(id)
+            .debug_selector(move || format!("open-{}-{}", id.0, id.1))
+            .cursor_pointer()
+            .on_click(cx.listener(move |app, _, _, cx| app.open(target.clone(), cx)))
+            .into_any_element(),
+        None => t.into_any_element(),
     }
 }
 

@@ -963,6 +963,29 @@ fn the_local_page_shows_the_tree_and_opens_and_closes_its_folders(cx: &mut TestA
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_hidden_folder_is_neither_listed_nor_searched() {
+    let _prefs = crate::prefs::test_lock();
+    let dir = std::env::temp_dir().join(format!("adam-local-hidden-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("one/secret/deeper")).unwrap();
+    for f in ["one/alpha.mp3", "one/secret/beta.mp3", "one/secret/deeper/gamma.mp3"] {
+        std::fs::write(dir.join(f), b"x").unwrap();
+    }
+    crate::prefs::set("local_folders", serde_json::json!([dir.join("one")]));
+    let names = || -> Vec<String> {
+        crate::local::page().page.sections.iter().flat_map(|s| &s.items).map(|i| i.name.clone()).collect()
+    };
+    crate::local::set_folder_hidden(&dir.join("one/secret"), true);
+    assert_eq!(names(), ["alpha.mp3"]);
+    crate::local::set_folder_hidden(&dir.join("one/secret"), false);
+    assert_eq!(names(), ["alpha.mp3", "beta.mp3", "gamma.mp3"]);
+    crate::local::set_folder_hidden(&dir.join("one"), true);
+    assert!(names().is_empty());
+    crate::prefs::remove("local_hidden_folders");
+    crate::prefs::remove("local_folders");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[gpui::test]
 fn the_local_page_searches_every_folder_from_cards_and_table(cx: &mut TestAppContext) {
     let _prefs = crate::prefs::test_lock();

@@ -583,3 +583,15 @@
 582|Brug min stil
 583|Gennemsigtighed
 584|Standard
+585|Log ud?
+586|Dit bibliotek og tabsfri afspilning er ikke tilgængelige, før du logger ind igen.
+587|Udforsk 100 millioner sange.
+588|Dit bibliotek, dine playlister og anbefalinger vises her, når du har logget ind.
+589|Helt uden reklamer.
+590|Skjulte
+591|Vis i mappe
+592|Kopiér sti
+593|Slør miniaturer
+594|Fjern slør fra miniaturer
+595|Skjul mappe
+596|Fjern mappe

@@ -583,3 +583,15 @@
 582|Guna gaya saya
 583|Kelegapan
 584|Lalai
+585|Daftar keluar?
+586|Pustaka dan main balik lossless tidak tersedia sehingga anda mendaftar masuk semula.
+587|Terokai 100 juta lagu.
+588|Pustaka, senarai main dan cadangan anda akan muncul di sini selepas anda daftar masuk.
+589|Semuanya tanpa iklan.
+590|Disembunyikan
+591|Tunjukkan dalam Folder
+592|Salin Laluan
+593|Kaburkan Imej Kecil
+594|Nyahkabur Imej Kecil
+595|Sembunyikan Folder
+596|Alih Keluar Folder

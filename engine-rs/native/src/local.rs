@@ -122,13 +122,13 @@ pub fn queue_for(paths: &[PathBuf]) -> (Vec<Item>, usize, bool) {
 }
 
 /// Pictures the Local Files page lists; they open in the system's viewer.
-const PICTURE: [&str; 9] = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic"];
 
 /// Files listed under one folder.
 pub const LISTED: usize = 5000;
 
 /// The saved list of folders the Local Files page looks in.
 const FOLDERS: &str = "local_folders";
+const HIDDEN_FOLDERS: &str = "local_hidden_folders";
 
 fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).filter(|h| !h.is_empty()).map(PathBuf::from)
@@ -185,14 +185,28 @@ pub fn remove_folder(gone: &Path) {
     save_folders(&list);
 }
 
+/// The folders chosen not to be listed, with what is inside them; the files themselves are left alone.
+pub fn hidden_folders() -> Vec<PathBuf> {
+    let saved = crate::prefs::get(HIDDEN_FOLDERS);
+    saved.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect()
+}
+
+pub fn set_folder_hidden(folder: &Path, hide: bool) {
+    let mut list = hidden_folders();
+    list.retain(|f| f != folder);
+    if hide {
+        list.push(folder.to_owned());
+    }
+    let list: Vec<&str> = list.iter().filter_map(|p| p.to_str()).collect();
+    crate::prefs::set(HIDDEN_FOLDERS, serde_json::json!(list));
+}
+
 /// What the page does with a file, and the only kinds it lists.
 pub fn listed_kind(path: &Path) -> Option<&'static str> {
     if has_extension(path, &AUDIO) {
         Some(KIND)
     } else if is_video(path) {
         Some("localvideo")
-    } else if has_extension(path, &PICTURE) {
-        Some("localpicture")
     } else {
         None
     }
@@ -200,7 +214,7 @@ pub fn listed_kind(path: &Path) -> Option<&'static str> {
 
 /// Adds the folder's section (its own files) and then its subfolders' to `out`, depth first in name order. A folder with
 /// nothing to show under it is left out, except a chosen one. Links to folders are not followed (they can loop).
-fn scan(folder: &Path, depth: u32, left: &mut usize, out: &mut Vec<Section>) {
+fn scan(folder: &Path, depth: u32, hidden: &[PathBuf], left: &mut usize, out: &mut Vec<Section>) {
     let mut entries: Vec<_> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -213,7 +227,9 @@ fn scan(folder: &Path, depth: u32, left: &mut usize, out: &mut Vec<Section>) {
     for e in entries {
         let path = e.path();
         if e.file_type().is_ok_and(|t| t.is_dir()) {
-            inner.push(path);
+            if !hidden.contains(&path) {
+                inner.push(path);
+            }
         } else if *left > 0
             && let Some(kind) = listed_kind(&path)
             && path.is_file()
@@ -243,7 +259,7 @@ fn scan(folder: &Path, depth: u32, left: &mut usize, out: &mut Vec<Section>) {
         next_offset: None,
     });
     for sub in inner {
-        scan(&sub, depth + 1, left, out);
+        scan(&sub, depth + 1, hidden, left, out);
     }
     if depth > 0 && out.len() == at + 1 && out[at].items.is_empty() {
         out.pop();
@@ -253,8 +269,9 @@ fn scan(folder: &Path, depth: u32, left: &mut usize, out: &mut Vec<Section>) {
 /// The Local Files page: a section for every folder with something in it, parents before children.
 pub fn page() -> Loaded {
     let mut sections = Vec::new();
-    for f in folders() {
-        scan(&f, 0, &mut LISTED.clone(), &mut sections);
+    let hidden = hidden_folders();
+    for f in folders().iter().filter(|f| !hidden.contains(f)) {
+        scan(f, 0, &hidden, &mut LISTED.clone(), &mut sections);
     }
     Loaded {
         page: std::sync::Arc::new(Page {
@@ -362,11 +379,9 @@ fn stamp(path: &Path) -> Option<(u64, u64)> {
     Some((m.len(), u64::try_from(modified.as_nanos()).ok()?))
 }
 
-/// Whether the file at `path` is new to the index, or has changed since it was read. Pictures have no tags to read.
+/// Whether the file at `path` is new to the index, or has changed since it was read.
 pub fn is_stale(index: &Index, path: &str) -> bool {
-    let of = Path::new(path);
-    listed_kind(of) != Some("localpicture")
-        && stamp(of).is_some_and(|now| index.get(path).is_none_or(|e| (e.size, e.modified) != now))
+    stamp(Path::new(path)).is_some_and(|now| index.get(path).is_none_or(|e| (e.size, e.modified) != now))
 }
 
 /// The entry for a file; `None` when it cannot be read, so that it is tried again another time.
@@ -460,7 +475,6 @@ pub fn details(path: &Path) -> Details {
             Some("localvideo") => cached(path, |to| {
                 bad_apple_localmedia::save_frame(path, (info.duration_us / 10).min(10_000_000), to).is_ok()
             }),
-            Some("localpicture") => cached(path, |to| bad_apple_localmedia::save_frame(path, 0, to).is_ok()),
             _ => info
                 .has_cover
                 .then(|| cached(path, |to| bad_apple_localmedia::save_cover(path, to).is_ok()))
@@ -512,28 +526,32 @@ mod tests {
             std::fs::write(d.join(n), b"x").unwrap();
         }
         let mut got = Vec::new();
-        scan(&d, 0, &mut LISTED.clone(), &mut got);
+        scan(&d, 0, &[], &mut LISTED.clone(), &mut got);
         let tree: Vec<(&str, Vec<&str>)> = got
             .iter()
             .map(|s| (s.subtitle.as_deref().unwrap(), s.items.iter().map(|i| i.name.as_str()).collect()))
             .collect();
         assert_eq!(
             tree,
-            [("0", vec!["a.flac", "p.PNG", "v.mp4"]), ("1", vec![]), ("2", vec!["1.mp3", "2.mp3"])]
+            [("0", vec!["a.flac", "v.mp4"]), ("1", vec![]), ("2", vec!["1.mp3", "2.mp3"])]
         );
         // However far down a file is, it is listed, under every folder on the way.
         let deep = d.join("deep").join(["x"; 40].join("/"));
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join("far.mp3"), b"x").unwrap();
         let mut all = Vec::new();
-        scan(&d.join("deep"), 0, &mut LISTED.clone(), &mut all);
+        scan(&d.join("deep"), 0, &[], &mut LISTED.clone(), &mut all);
         assert_eq!(all.len(), 41);
         assert_eq!(all[40].subtitle.as_deref(), Some("40"));
         assert_eq!(all[40].items[0].name, "far.mp3");
         std::fs::remove_dir_all(d.join("deep")).unwrap();
         let mut few = Vec::new();
-        scan(&d, 0, &mut 2, &mut few);
+        scan(&d, 0, &[], &mut 2, &mut few);
         assert_eq!(few.iter().map(|s| s.items.len()).sum::<usize>(), 2);
+        // A hidden folder is left out with all inside it, and so is a parent that had nothing else.
+        let mut rest = Vec::new();
+        scan(&d, 0, &[d.join("b/c")], &mut LISTED.clone(), &mut rest);
+        assert_eq!(rest.len(), 1);
         std::fs::remove_dir_all(d).unwrap();
     }
 
@@ -560,7 +578,7 @@ mod tests {
         let _prefs = crate::prefs::test_lock();
         let d = std::env::temp_dir().join(format!("adam-local-index-test-{}", std::process::id()));
         std::fs::create_dir_all(d.join("here")).unwrap();
-        for n in ["here/a.mp3", "here/p.png"] {
+        for n in ["here/a.mp3"] {
             std::fs::write(d.join(n), b"x").unwrap();
         }
         crate::prefs::set("local_folders", serde_json::json!([d.join("here"), d.join("away")]));
@@ -568,7 +586,6 @@ mod tests {
 
         let mut index = Index::new();
         assert!(is_stale(&index, &path("here/a.mp3")));
-        assert!(!is_stale(&index, &path("here/p.png")), "a picture has no tags");
         assert!(!is_stale(&index, &path("here/none.mp3")));
         let (size, modified) = stamp(&d.join("here/a.mp3")).unwrap();
         let entry = Entry {

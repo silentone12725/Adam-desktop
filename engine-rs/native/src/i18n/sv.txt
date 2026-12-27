@@ -583,3 +583,15 @@
 582|Använd min stil
 583|Opacitet
 584|Standard
+585|Logga ut?
+586|Ditt bibliotek och förlustfri uppspelning blir otillgängliga tills du loggar in igen.
+587|Utforska 100 miljoner låtar.
+588|Ditt bibliotek, dina spellistor och rekommendationer visas här när du har loggat in.
+589|Allt reklamfritt.
+590|Dolda
+591|Visa i mappen
+592|Kopiera sökväg
+593|Gör miniatyrer oskarpa
+594|Visa miniatyrer skarpt
+595|Dölj mapp
+596|Ta bort mapp

@@ -1,0 +1,23 @@
+name = "adam-faces"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+# "1" stops all writes (kill switch); lookups keep answering.
+PAUSED = "0"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "adam-faces"
+# From `wrangler d1 create adam-faces`.
+database_id = "4fb71439-6136-472b-9b63-c8345d85d8db"
+
+[[ratelimits]]
+name = "RL"
+namespace_id = "1003"
+  [ratelimits.simple]
+  limit = 60
+  period = 60
+
+[triggers]
+crons = []   # clears the daily job an earlier version had

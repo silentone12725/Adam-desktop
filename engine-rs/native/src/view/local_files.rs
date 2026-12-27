@@ -206,11 +206,12 @@ impl App {
                         self.local_file_card(videos[i], number, wide, high, files, cx)
                     } else if let Some(&f) = folders.get(i) {
                         let id = sections[f].id.clone();
-                        card(number, wide, high)
+                        super::figma::menu_on(card(number, wide, high), &folder_item(&sections[f]), cx)
                             .child(
                                 cover(wide, high)
                                     .child(icon("folder", 56., crate::theme::accent()))
                                     .child(blur_button(f, i, sections, "cover", cx).absolute().top(px(8.)).left(px(8.)).bg(tok(FILL_ROW)))
+                                    .child(hide_button(f, i, sections, "cover", cx).absolute().top(px(8.)).left(px(34.)).bg(tok(FILL_ROW)))
                                     .children(at.is_none().then(|| {
                                         remove_cross(f, i, sections, cx)
                                             .absolute()
@@ -238,7 +239,8 @@ impl App {
             n += count;
         }
         // At the top the page's title says where this is.
-        div().flex().flex_col().w_full().children(at.map(|_| crumbs)).child(body)
+        let hidden = at.is_none().then(|| hidden_list(self.local_hidden_open, cx)).flatten().map(|l| l.max_w(px(320.)));
+        div().flex().flex_col().w_full().children(at.map(|_| crumbs)).child(body).children(hidden)
     }
 
     /// One file as a card: its cover or thumbnail, its name, and who made it.
@@ -265,7 +267,7 @@ impl App {
             None => c.child(icon(glyph(item), 44., white(0.18))),
         });
         // The library's play mark, shown while the pointer is on the card.
-        let cover = cover.children((item.kind != "localpicture").then(|| {
+        let cover = cover.child(
             div()
                 .absolute()
                 .left(px(10.))
@@ -280,10 +282,10 @@ impl App {
                 .backdrop_saturate(1.8)
                 .invisible()
                 .group_hover("cover", |s| s.visible())
-                .child(icon("play", 14., rgb(0xffffff)))
-        }));
+                .child(icon("play", 14., rgb(0xffffff))),
+        );
         let (id, all) = (item.id.clone(), sounds(files.iter()));
-        card(n, wide, high)
+        super::figma::menu_on(card(n, wide, high), item, cx)
             .child(cover)
             .child(words(name, note))
             .on_click(cx.listener(move |app, _, _, cx| app.local_open_file(&id, sound, all.clone(), cx)))
@@ -365,7 +367,7 @@ impl App {
                     cx.notify();
                 }));
             tree = tree.child(
-                line(("local-row", n))
+                super::figma::menu_on(line(("local-row", n)), &folder_item(&sections[s]), cx)
                     .pl(px(4. + 14. * depth(sections, s).min(8) as f32))
                     .when(at == Some(s), |d| d.bg(tok(FILL_HOVER)))
                     .child(chevron)
@@ -373,11 +375,12 @@ impl App {
                     .child(div().flex_1().min_w_0().truncate().child(sections[s].title.clone().unwrap_or_default()))
                     .group("folder")
                     .child(blur_button(s, n, sections, "folder", cx))
+                    .child(hide_button(s, n, sections, "folder", cx))
                     .children((depth(sections, s) == 0).then(|| remove_cross(s, n, sections, cx)))
                     .on_click(cx.listener(move |app, _, _, cx| app.local_go(Some(id.clone()), cx))),
             );
         }
-        tree = tree.child(gap(shown.len() - near.end, ROW));
+        tree = tree.child(gap(shown.len() - near.end, ROW)).children(hidden_list(self.local_hidden_open, cx));
 
         let found = at.map(|s| {
             let loaded = self.local_songs(sections, s);
@@ -443,7 +446,7 @@ impl App {
             {
                 let (id, sound, all) = (item.id.clone(), item.kind == crate::local::KIND, all.clone());
                 table = table.child(
-                    table_row(&loaded, item, n % 2 == 0, cols, false, None, cx)
+                    super::figma::menu_on(table_row(&loaded, item, n % 2 == 0, cols, false, None, cx), item, cx)
                         .id(("local-file", n))
                         .debug_selector(move || format!("local-file-{n}"))
                         .cursor_pointer()
@@ -700,16 +703,13 @@ impl App {
         cx.notify();
     }
 
-    /// Sound and video play here, a song followed by the rest of `sounds` as they are listed; a picture goes to the program
-    /// the system has for it.
+    /// A song plays followed by the rest of `sounds` as they are listed; a video plays by itself.
     fn local_open_file(&mut self, id: &str, sound: bool, sounds: Arc<Vec<PathBuf>>, cx: &mut Context<Self>) {
         let Some(path) = crate::local::path_of(id).map(PathBuf::from) else { return };
         if sound {
             self.open_files_at(sounds.to_vec(), Some(id.to_owned()), cx);
-        } else if crate::local::is_video(&path) {
-            self.open_files(vec![path], cx);
         } else {
-            cx.open_with_system(&path);
+            self.open_files(vec![path], cx);
         }
     }
 
@@ -717,6 +717,7 @@ impl App {
     pub(super) fn local_blur_switch(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let on = crate::local::blur_all();
         glass(16.)
+            .block_mouse_except_scroll()
             .id("local-blur-all")
             .debug_selector(|| "local-blur-all".into())
             .size(px(32.))
@@ -756,6 +757,7 @@ impl App {
                 }))
         };
         glass(16.)
+            .block_mouse_except_scroll()
             .h(px(32.))
             .px(px(3.))
             .flex()
@@ -858,7 +860,6 @@ fn words(name: String, note: String) -> Div {
 fn glyph(item: &Item) -> &'static str {
     match item.kind.as_str() {
         "localvideo" => "videos",
-        "localpicture" => "eye",
         _ => "songs",
     }
 }
@@ -891,6 +892,193 @@ fn blur_button(s: usize, n: usize, sections: &[Section], group: &'static str, cx
             app.local_page = None;
             cx.notify();
         }))
+}
+
+/// Takes a folder, and all inside it, off the page until it is shown again from the list of hidden folders.
+fn hide_button(s: usize, n: usize, sections: &[Section], group: &'static str, cx: &mut Context<App>) -> Stateful<Div> {
+    let folder = PathBuf::from(&sections[s].id);
+    div()
+        .id(("local-hide", n))
+        .debug_selector(move || format!("local-hide-{n}"))
+        .size(px(20.))
+        .flex_none()
+        .rounded(px(10.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .hover(|s| s.bg(tok(FILL_HOVER)))
+        .invisible()
+        .group_hover(group, |s| s.visible())
+        .child(icon("folder-hide", 13., tok(LABEL)))
+        .on_click(cx.listener(move |app, _, _, cx| {
+            cx.stop_propagation();
+            crate::local::set_folder_hidden(&folder, true);
+            app.rescan_local(cx);
+        }))
+}
+
+/// The hidden folders of the chosen ones, each with the button that shows it again.
+fn hidden_list(open: bool, cx: &mut Context<App>) -> Option<Div> {
+    let chosen = crate::local::folders();
+    let hidden: Vec<PathBuf> =
+        crate::local::hidden_folders().into_iter().filter(|h| chosen.iter().any(|f| h.starts_with(f))).collect();
+    if hidden.is_empty() {
+        return None;
+    }
+    let mut list = div().flex().flex_col().flex_none().pt(px(16.)).text_size(px(13.)).child(
+        div()
+            .id("local-hidden")
+            .debug_selector(|| "local-hidden".into())
+            .h(px(26.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(R_CONTROL))
+            .cursor_pointer()
+            .hover(|s| s.bg(tok(FILL_HOVER)))
+            .text_size(px(11.))
+            .text_color(white(0.45))
+            .child(icon(if open { "chevdown" } else { "right" }, 10., white(0.45)))
+            .child(crate::i18n::tr("Hidden"))
+            .child(hidden.len().to_string())
+            .on_click(cx.listener(|app, _, _, cx| {
+                app.local_hidden_open = !app.local_hidden_open;
+                cx.notify();
+            })),
+    );
+    for (n, folder) in hidden.into_iter().enumerate().filter(|_| open) {
+        let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
+        list = list.child(
+            div()
+                .h(px(30.))
+                .px(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(white(0.45))
+                .child(icon("folder", 15., white(0.45)))
+                .child(div().flex_1().min_w_0().truncate().child(name))
+                .child(
+                    div()
+                        .id(("local-unhide", n))
+                        .debug_selector(move || format!("local-unhide-{n}"))
+                        .px(px(8.))
+                        .rounded(px(R_CONTROL))
+                        .cursor_pointer()
+                        .text_color(crate::theme::accent())
+                        .hover(|s| s.bg(tok(FILL_HOVER)))
+                        .child(crate::i18n::tr("Show"))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            crate::local::set_folder_hidden(&folder, false);
+                            app.rescan_local(cx);
+                        })),
+                ),
+        );
+    }
+    Some(list)
+}
+
+/// What a folder's context menu is about.
+fn folder_item(section: &Section) -> Item {
+    Item {
+        id: format!("local:{}", section.id),
+        kind: "localfolder".into(),
+        name: section.title.clone().unwrap_or_default(),
+        ..Item::default()
+    }
+}
+
+/// What the context menu of a local file or folder can do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum LocalAct {
+    Open,
+    Play,
+    Reveal,
+    CopyPath,
+    Blur,
+    Hide,
+    Remove,
+}
+
+/// The rows of that menu: label, symbol and action; `None` is a rule between groups.
+pub(super) fn local_menu(item: &Item) -> Vec<Option<(&'static str, &'static str, LocalAct)>> {
+    let Some(path) = crate::local::path_of(&item.id).map(PathBuf::from) else { return Vec::new() };
+    let folder = item.kind == "localfolder";
+    let mut rows = Vec::new();
+    if folder {
+        rows.push(Some(("Open", "folder", LocalAct::Open)));
+        rows.push(Some(("Play", "play", LocalAct::Play)));
+    } else {
+        rows.push(Some(("Play", "play", LocalAct::Play)));
+    }
+    rows.push(None);
+    rows.push(Some(("Show in Folder", "folder", LocalAct::Reveal)));
+    rows.push(Some(("Copy Path", "link", LocalAct::CopyPath)));
+    if folder {
+        rows.push(None);
+        // Blurred by a folder it is in: that is changed there.
+        if !path.parent().is_some_and(crate::local::in_blurred_folder) {
+            rows.push(Some(if crate::local::in_blurred_folder(&path) {
+                ("Unblur Thumbnails", "eye", LocalAct::Blur)
+            } else {
+                ("Blur Thumbnails", "eye-slash", LocalAct::Blur)
+            }));
+        }
+        rows.push(Some(("Hide Folder", "folder-hide", LocalAct::Hide)));
+        if crate::local::folders().contains(&path) {
+            rows.push(Some(("Remove Folder", "xmark", LocalAct::Remove)));
+        }
+    }
+    rows
+}
+
+impl App {
+    pub(super) fn local_act(&mut self, item: &Item, act: LocalAct, cx: &mut Context<Self>) {
+        let Some(path) = crate::local::path_of(&item.id).map(PathBuf::from) else { return };
+        match act {
+            LocalAct::Open => self.local_go(path.to_str().map(str::to_owned), cx),
+            LocalAct::Play if item.kind == "localfolder" => {
+                // Everything under it, sound first: a folder of videos only starts its first video.
+                let super::State::Ready(l) = &self.state else { return };
+                let under: Vec<Item> = l
+                    .page
+                    .sections
+                    .iter()
+                    .filter(|s| std::path::Path::new(&s.id).starts_with(&path))
+                    .flat_map(|s| s.items.iter().cloned())
+                    .collect();
+                let sound = under.iter().find(|i| i.kind == crate::local::KIND);
+                if let Some(first) = sound.or_else(|| under.iter().find(|i| i.kind == "localvideo")) {
+                    let (id, is_sound) = (first.id.clone(), first.kind == crate::local::KIND);
+                    self.local_open_file(&id, is_sound, sounds(under.iter()), cx);
+                }
+            }
+            LocalAct::Play => {
+                // As a click does: a song is followed by the rest of its folder.
+                let super::State::Ready(l) = &self.state else { return };
+                let beside = l.page.sections.iter().find(|s| s.items.iter().any(|i| i.id == item.id));
+                let all = sounds(beside.into_iter().flat_map(|s| &s.items));
+                self.local_open_file(&item.id, item.kind == crate::local::KIND, all, cx);
+            }
+            LocalAct::Reveal => cx.reveal_path(&path),
+            LocalAct::CopyPath => cx.write_to_clipboard(gpui::ClipboardItem::new_string(path.display().to_string())),
+            LocalAct::Blur => {
+                crate::local::toggle_blur_folder(&path);
+                self.local_page = None;
+            }
+            LocalAct::Hide => {
+                crate::local::set_folder_hidden(&path, true);
+                self.rescan_local(cx);
+            }
+            LocalAct::Remove => {
+                crate::local::remove_folder(&path);
+                self.rescan_local(cx);
+            }
+        }
+        cx.notify();
+    }
 }
 
 /// The picture to show for the file behind `id`.

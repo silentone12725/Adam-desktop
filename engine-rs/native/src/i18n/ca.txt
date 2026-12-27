@@ -583,3 +583,15 @@
 582|Fes servir el meu estil
 583|Opacitat
 584|Per defecte
+585|Vols tancar la sessió?
+586|La biblioteca i la reproducció sense pèrdues no estaran disponibles fins que tornis a iniciar la sessió.
+587|Explora 100 milions de cançons.
+588|La biblioteca, les llistes i les recomanacions apareixeran aquí quan iniciïs la sessió.
+589|Totes sense anuncis.
+590|Ocultes
+591|Mostra a la carpeta
+592|Copia el camí
+593|Difumina les miniatures
+594|No difuminis les miniatures
+595|Oculta la carpeta
+596|Elimina la carpeta

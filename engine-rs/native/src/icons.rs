@@ -54,6 +54,8 @@ fn source(name: &str) -> Option<String> {
         ),
         // The screen with its picture going back to fill it.
         "pip-return" => icon(r#"<rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M15 15l-7-6M8 13V9h4.500"/>"#),
+        // A folder with a note in it: the files of this computer, apart from the library's Songs.
+        "localfiles" => icon(r#"<path d="M3 6.5a2 2 0 0 1 2-2h4l2 2.2h8a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M13 15.5v-5.8l3 1.3"/><circle cx="11.3" cy="15.5" r="1.7"/>"#),
         "folder" => icon(r#"<path d="M4 7.5a2 2 0 0 1 2-2h3.6l2 2.2H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>"#),
         "stationwave" => icon(r#"<circle cx="12" cy="12" r="1.8"/><path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/>"#),
         "spinner-ring" => {
@@ -62,6 +64,8 @@ fn source(name: &str) -> Option<String> {
         "spinner-arc" => {
             r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44"><circle cx="22" cy="22" r="19" fill="none" stroke="black" stroke-width="3" stroke-dasharray="24 96" stroke-linecap="round"/></svg>"#.into()
         }
+        "chevron-right" => r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5 10.5 8 6 12.5"/></svg>"#.into(),
+        "folder-hide" => r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3.5h4l1.5 1.8H14v7.2H2z"/><path d="M5.5 9h5"/></svg>"#.into(),
         "eye" => r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2.2"/></svg>"#.into(),
         "eye-slash" => r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.3"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2.2"/><path d="M2.5 2.5l11 11"/></svg>"#.into(),
         "xmark" => icon(r#"<path d="M7 7l10 10M17 7L7 17"/>"#),

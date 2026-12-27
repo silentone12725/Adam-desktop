@@ -583,3 +583,15 @@
 582|Bruk min stil
 583|Dekkevne
 584|Standard
+585|Logge ut?
+586|Biblioteket og tapsfri avspilling er utilgjengelige til du logger på igjen.
+587|Utforsk 100 millioner sanger.
+588|Biblioteket, spillelistene og anbefalingene dine vises her når du har logget på.
+589|Helt uten reklame.
+590|Skjult
+591|Vis i mappe
+592|Kopier bane
+593|Gjør miniatyrer uskarpe
+594|Vis miniatyrer skarpt
+595|Skjul mappe
+596|Fjern mappe

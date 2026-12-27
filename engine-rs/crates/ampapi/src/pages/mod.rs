@@ -206,6 +206,17 @@ impl<'a> Resources<'a> {
     }
 }
 
+/// The names Apple gives a wide loop: albums and shelves one way, artists another.
+const MOTION_WIDE: [&str; 3] = ["motionWideVideo21x9", "motionArtistWide16x9", "motionArtistFullscreen16x9"];
+
+/// "2026-12-27" as "27 Dec 2026".
+fn day(date: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let mut parts = date.split('-').map(|p| p.parse::<usize>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(format!("{day} {} {year}", MONTHS.get(month.checked_sub(1)?)?))
+}
+
 fn artwork(v: &Value) -> Option<Artwork> {
     let url = v.get("url")?.as_str().filter(|u| !u.is_empty())?;
     Some(Artwork {
@@ -214,6 +225,12 @@ fn artwork(v: &Value) -> Option<Artwork> {
         height: v.get("height").and_then(Value::as_i64).unwrap_or(0),
         bg_color: owned(v, &["bgColor"]),
     })
+}
+
+/// An album cover standing in for an artist: from a `Music…` store and asked for as a card (`…ac.jpg`). Artists'
+/// photographs come from other stores, and those kept in a `Music…` one (`pr_source.png`) are asked for as `…bb.jpg`.
+fn is_album_cover(url: &str) -> bool {
+    url.contains("/image/thumb/Music") && url.ends_with("ac.jpg")
 }
 
 /// The wide pictures Apple attaches to editorial items, best first.
@@ -284,12 +301,7 @@ fn item(res: &Value) -> Option<Item> {
     let motion = ["motionTallVideo3x4", "motionDetailTall"]
         .iter()
         .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
-    // Albums and shelves name their wide loop one way, artists another.
-    let motion_wide = [
-        "motionWideVideo21x9",
-        "motionArtistWide16x9",
-        "motionArtistFullscreen16x9",
-    ]
+    let motion_wide = MOTION_WIDE
     .iter()
     .find_map(|k| owned(attrs, &["editorialVideo", k, "video"]));
     let motion_square = ["motionSquareVideo1x1", "motionDetailSquare"]
@@ -847,21 +859,59 @@ pub fn artist_page(body: &Value) -> Page {
     let name = owned(&d["attributes"], &["name"]).unwrap_or_default();
     let mut sections = Vec::new();
     if let Some(mut head) = item(d) {
-        if head.hero_artwork.is_none() {
-            head.hero_artwork = head.artwork.clone();
+        // An artist's header is a photograph: the one Apple's own player fills its header with, else the 4:1 banner
+        // (often padded with a lot of empty background), else the portrait. The other editorial pictures of an artist
+        // carry logos and lettering. For an artist without a photograph, the portrait is one of their album covers:
+        // that is no header, and Apple's player shows the name alone. (The portrait itself stays, for the page's colour.)
+        head.hero_artwork = ["centeredFullscreenBackground", "bannerUber"]
+            .iter()
+            .find_map(|k| d["attributes"]["editorialArtwork"].get(k).and_then(artwork))
+            .or_else(|| head.artwork.clone().filter(|a| !is_album_cover(&a.url)));
+        // Under a moving header lies the video's own first picture, so that nothing jumps when it starts.
+        if head.motion_wide.is_some()
+            && let Some(first) = MOTION_WIDE
+                .iter()
+                .map(|k| &d["attributes"]["editorialVideo"][*k])
+                .find(|v| v["video"].is_string())
+                .and_then(|v| artwork(&v["previewFrame"]))
+        {
+            head.hero_artwork = Some(first);
         }
         sections.push(section("head", SectionKind::Banner, None, vec![head]));
     }
-    for (view, title, kind) in [
+    for (view, title_of, kind) in [
         ("top-songs", "Top Songs", SectionKind::List),
         ("latest-release", "Latest Release", SectionKind::Shelf),
+        // An album or a playlist Apple puts forward; which of the two, its own title says.
+        ("featured-release", "Featured", SectionKind::Shelf),
         ("full-albums", "Albums", SectionKind::Shelf),
         ("singles", "Singles & EPs", SectionKind::Shelf),
         ("featured-albums", "Essential Albums", SectionKind::Shelf),
+        // The rest, in the order Apple's page has them.
+        ("music-videos", "Music Videos", SectionKind::Shelf),
+        ("playlists", "Artist Playlists", SectionKind::Shelf),
+        ("radio-shows", "Radio Shows", SectionKind::Shelf),
+        ("live-albums", "Live Albums", SectionKind::Shelf),
+        ("compilation-albums", "Compilations", SectionKind::Shelf),
+        ("appears-on-albums", "Appears On", SectionKind::Shelf),
+        ("more-to-hear", "More To Hear", SectionKind::Shelf),
+        ("more-to-see", "More To See", SectionKind::Shelf),
+        ("similar-artists", "Similar Artists", SectionKind::Shelf),
     ] {
-        let items: Vec<Item> = arr(&d["views"][view], &["data"]).iter().filter_map(item).collect();
+        let mut items: Vec<Item> = arr(&d["views"][view], &["data"]).iter().filter_map(item).collect();
+        // Apple's card for the latest release says when it came out and how many songs it has.
+        if view == "latest-release"
+            && let Some(first) = items.first_mut()
+        {
+            let attrs = &d["views"][view]["data"][0]["attributes"];
+            first.description = str_at(attrs, &["releaseDate"]).and_then(day);
+            if let Some(n) = attrs["trackCount"].as_i64() {
+                first.subtitle = Some(format!("{n} {}", if n == 1 { "song" } else { "songs" }));
+            }
+        }
         if !items.is_empty() {
-            sections.push(section(view, kind, Some(title.to_owned()), items));
+            let title = owned(&d["views"][view], &["attributes", "title"]).filter(|_| view == "featured-release");
+            sections.push(section(view, kind, Some(title.unwrap_or_else(|| title_of.to_owned())), items));
         }
     }
     Page::new("artist", &name, sections)

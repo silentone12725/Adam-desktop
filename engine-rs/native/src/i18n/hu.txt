@@ -583,3 +583,15 @@
 582|Saját stílus használata
 583|Átlátszatlanság
 584|Alapértelmezett
+585|Kijelentkezik?
+586|A könyvtár és a veszteségmentes lejátszás nem érhető el, amíg újra be nem jelentkezik.
+587|Fedezz fel 100 millió dalt.
+588|Bejelentkezés után itt jelenik meg a könyvtárad, a lejátszási listáid és az ajánlások.
+589|Mind reklámmentesen.
+590|Rejtett
+591|Megjelenítés a mappában
+592|Útvonal másolása
+593|Bélyegképek elmosása
+594|Bélyegképek elmosásának megszüntetése
+595|Mappa elrejtése
+596|Mappa eltávolítása

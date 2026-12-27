@@ -302,6 +302,55 @@ fn shades_in(hex: &str, light: bool) -> Option<Shades> {
     })
 }
 
+/// The shades of a picture's colour for a page that stands right under the picture, as Apple's web player makes its
+/// artist pages: the colour's hue, with lightness held to 0.3 and chroma to 0.125 (OKLCH), so a dark colour is kept as
+/// it is and the one runs into the other. The pale look keeps [`shades`].
+pub fn deep_shades(hex: &str) -> Option<Shades> {
+    deep_shades_in(hex, light())
+}
+
+fn deep_shades_in(hex: &str, light: bool) -> Option<Shades> {
+    let pale = shades_in(hex, light)?;
+    if light {
+        return Some(pale);
+    }
+    let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    let [r, g, b] = [n >> 16, n >> 8, n].map(|v| {
+        let e = (v & 0xff) as f32 / 255.;
+        if e <= 0.04045 { e / 12.92 } else { ((e + 0.055) / 1.055).powf(2.4) }
+    });
+    // Linear sRGB to OKLab and back (Björn Ottosson's matrices).
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let t = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    let lightness = 0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * t;
+    let a = 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * t;
+    let b = 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * t;
+    let chroma = a.hypot(b);
+    let k = if chroma > 0.125 { 0.125 / chroma } else { 1. };
+    let at = |lightness: f32| {
+        let (a, b) = (a * k, b * k);
+        let l = (lightness + 0.396_337_78 * a + 0.215_803_76 * b).powi(3);
+        let m = (lightness - 0.105_561_346 * a - 0.063_854_17 * b).powi(3);
+        let t = (lightness - 0.089_484_18 * a - 1.291_485_5 * b).powi(3);
+        let [r, g, b] = [
+            4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * t,
+            -1.268_438 * l + 2.609_757_4 * m - 0.341_319_4 * t,
+            -0.004_196_086 * l - 0.703_418_6 * m + 1.707_614_7 * t,
+        ]
+        .map(|v| {
+            let v = v.clamp(0., 1.);
+            if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1. / 2.4) - 0.055 }
+        });
+        Rgba { r, g, b, a: 1. }
+    };
+    let l = lightness.min(0.3);
+    Some(Shades {
+        page: at(l),
+        side: at(l * 0.92),
+    })
+}
+
 /// The colour of the picture at `path`, as `shades` takes it, for artwork Apple names none for (library albums and
 /// playlists): its pixels averaged, the colourful ones counting for more. Worked out once per file.
 pub fn picture_colour(path: &std::path::Path) -> Option<String> {
@@ -362,6 +411,18 @@ mod tests {
         assert!((v["--adam-nav-bg"].a - 0.5).abs() < 0.01);
         assert!(v["--adam-fallback-bg"].r > 0.99);
         assert_eq!(css_color("red"), None);
+    }
+
+    #[test]
+    fn deep_shades_are_apples_artist_colour() {
+        let hex = |c: &str| {
+            let p = deep_shades_in(c, false).unwrap().page;
+            format!("{:02x}{:02x}{:02x}", (p.r * 255.).round() as u8, (p.g * 255.).round() as u8, (p.b * 255.).round() as u8)
+        };
+        assert_eq!(hex("020c25"), "020c25", "a dark colour is kept, as on Apple's page");
+        assert_eq!(hex("040403"), "040403");
+        let lum = |c: &str| Hsla::from(deep_shades_in(c, false).unwrap().page).l;
+        assert!(lum("f5d000") < 0.25 && lum("f4fbfc") < 0.25, "a light colour is brought down for white text");
     }
 
     #[test]

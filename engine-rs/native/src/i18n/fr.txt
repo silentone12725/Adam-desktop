@@ -583,3 +583,15 @@
 582|Utiliser mon style
 583|Opacité
 584|Par défaut
+585|Se déconnecter ?
+586|Votre bibliothèque et la lecture sans perte seront indisponibles jusqu’à votre prochaine connexion.
+587|Explorez 100 millions de titres.
+588|Votre bibliothèque, vos playlists et vos recommandations apparaîtront ici après connexion.
+589|Le tout sans publicité.
+590|Masqués
+591|Afficher dans le dossier
+592|Copier le chemin
+593|Flouter les vignettes
+594|Ne plus flouter les vignettes
+595|Masquer le dossier
+596|Retirer le dossier

@@ -583,3 +583,15 @@
 582|Usar meu estilo
 583|Opacidade
 584|Padrão
+585|Terminar sessão?
+586|A biblioteca e a reprodução sem perdas ficarão indisponíveis até iniciares sessão novamente.
+587|Explore 100 milhões de músicas.
+588|Sua biblioteca, playlists e recomendações aparecerão aqui depois que você iniciar a sessão.
+589|Tudo sem anúncios.
+590|Ocultas
+591|Mostrar na Pasta
+592|Copiar Caminho
+593|Desfocar Miniaturas
+594|Não Desfocar Miniaturas
+595|Ocultar Pasta
+596|Remover Pasta

@@ -30,6 +30,8 @@ anyhow = "1.0"
 # `backdrop_blur` and `backdrop_saturate` (wgpu on Linux, Direct3D 11 on Windows; Windows is untested here). Fetched from
 # git on the first build, so the first build needs network access; bump `rev` in all three places together.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# Runs the small face detector that frames an artist's header picture (`view/framing.rs`); pure Rust, on the processor.
+tract-onnx = "0.21"
 gpui = { git = "https://github.com/sonorahq/gpui", rev = "863918372b0be02a0034968acaaf3ae2c1238dd0" }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4"
@@ -79,3 +81,7 @@ gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 
 [build-dependencies]
 embed-resource = "3.0.12"
+
+# The header picture's face finding and drawing are pixel loops: unoptimised, a picture takes seconds.
+[profile.dev.package.bad-apple-native]
+opt-level = 2

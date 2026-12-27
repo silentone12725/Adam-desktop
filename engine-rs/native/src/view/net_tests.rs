@@ -320,8 +320,8 @@ fn recents_body(cx: &mut TestAppContext) {
     let page = super::render_tests::page_of("Landing", None);
     app.update_in(cx, |a, _, cx| {
         a.recent = vec![
-            super::Recent { term: "abba".into(), name: "ABBA".into(), subtitle: "Artist".into(), art: None },
-            super::Recent { term: "queen".into(), name: "Queen".into(), subtitle: "Band".into(), art: Some("/nonexistent.png".into()) },
+            super::Recent { term: "abba".into(), name: "ABBA".into(), subtitle: "Artist".into(), art: None, artist: Some("7".into()) },
+            super::Recent { term: "queen".into(), name: "Queen".into(), subtitle: "Band".into(), art: Some("/nonexistent.png".into()), artist: None },
         ];
         super::render_tests::ready(a, Source::Landing, page, cx);
     });

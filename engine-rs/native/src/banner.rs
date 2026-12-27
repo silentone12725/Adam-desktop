@@ -20,7 +20,7 @@ use image::{Frame, RgbaImage};
 /// How long a new size must hold before the decoder restarts at it (a window drag changes it every frame).
 const SETTLE: Duration = Duration::from_millis(250);
 
-/// Largest picture decoded, in pixels per side (the source is 1918 wide, so more would only be upscaling).
+/// The widest picture decoded for a loop copied at up to 1080p: more would only be upscaling.
 const MAX_W: u32 = 1920;
 
 struct Inner {
@@ -38,6 +38,8 @@ struct Inner {
 pub struct Banner {
     inner: Arc<Inner>,
     url: Arc<str>,
+    /// The widest frame worth decoding from the copy that was asked for.
+    cap: u32,
 }
 
 impl Banner {
@@ -57,7 +59,8 @@ impl Banner {
         let weak = Arc::downgrade(&inner);
         let u = url.to_owned();
         std::thread::spawn(move || run(weak, &u, proxy));
-        Some(Banner { inner, url: url.into() })
+        let cap = proxy.map_or(MAX_W, |p| p.0.max(MAX_W));
+        Some(Banner { inner, url: url.into(), cap })
     }
 
     pub fn url(&self) -> &str {
@@ -66,8 +69,10 @@ impl Banner {
 
     /// Asks for frames of `w` x `h` device pixels (rounded to what the decoder takes).
     pub fn want(&self, w: f32, h: f32) {
-        let w = (w.round() as u32).clamp(64, MAX_W) & !1;
-        let h = (h.round() as u32).clamp(32, MAX_W) & !1;
+        // Over the limit both sides shrink alike: the picture keeps its shape.
+        let k = (self.cap as f32 / w.max(h)).min(1.);
+        let w = ((w * k).round() as u32).clamp(64, self.cap) & !1;
+        let h = ((h * k).round() as u32).clamp(32, self.cap) & !1;
         *self.inner.want.lock().unwrap() = (w, h);
     }
 
@@ -120,9 +125,10 @@ fn dir_real() -> PathBuf {
     base.join("adam-native").join("banner")
 }
 
-/// The smallest H.264 rendition of a master playlist that covers `w` x `h`, else the largest; `None` for a playlist that
-/// is not a master.
-fn rendition(master: &str, w: u32, h: u32) -> Option<&str> {
+/// The smallest rendition of a master playlist that covers `w` x `h`, else the largest; `None` for a playlist that is not
+/// a master. H.264 only, unless `hevc`: Apple's pictures above 1080p come in HEVC alone. A large picture takes the
+/// richest stream of its size, a small card the lightest.
+fn rendition(master: &str, w: u32, h: u32, hevc: bool) -> Option<&str> {
     let mut all = Vec::new();
     let mut lines = master.lines();
     while let Some(line) = lines.next() {
@@ -130,18 +136,20 @@ fn rendition(master: &str, w: u32, h: u32) -> Option<&str> {
         let size = attrs.split("RESOLUTION=").nth(1).and_then(|r| r.split(',').next()?.split_once('x'));
         let uri = lines.next().map(str::trim);
         if let (Some((rw, rh)), Some(uri)) = (size, uri)
-            && attrs.contains("avc1")
+            && (attrs.contains("avc1") || (hevc && attrs.contains("hvc1")))
             && uri.starts_with("https://mvod.itunes.apple.com/")
             && let (Ok(rw), Ok(rh)) = (rw.parse::<u32>(), rh.trim().parse::<u32>())
         {
-            all.push((rw, rh, uri));
+            let rate = attrs.split(',').find_map(|a| a.strip_prefix("BANDWIDTH=")?.parse::<u64>().ok()).unwrap_or(0);
+            all.push((rw, rh, uri, rate));
         }
     }
-    let area = |r: &(u32, u32, &str)| u64::from(r.0) * u64::from(r.1);
+    let area = |r: &(u32, u32, &str, u64)| u64::from(r.0) * u64::from(r.1);
+    let rank = |r: &(u32, u32, &str, u64)| if w * h < LARGE { u64::MAX - r.3 } else { r.3 };
     all.iter()
         .filter(|r| r.0 >= w && r.1 >= h)
-        .min_by_key(|r| area(r))
-        .or_else(|| all.iter().max_by_key(|r| area(r)))
+        .min_by_key(|r| (area(r), u64::MAX - rank(r)))
+        .or_else(|| all.iter().max_by_key(|r| (area(r), rank(r))))
         .map(|r| r.2)
 }
 
@@ -159,7 +167,9 @@ fn pick(url: &str, (w, h): (u32, u32)) -> Option<String> {
     }
     let mut body = String::new();
     res.body.take(1 << 20).read_to_string(&mut body).ok()?;
-    rendition(&body, w, h).map(str::to_owned)
+    // HEVC above 1080p is only kept up with on the video chip.
+    let hevc = w > MAX_W && bad_apple_server::vaapi::device().is_some();
+    rendition(&body, w, h, hevc).map(str::to_owned)
 }
 
 /// The loop as a local mp4: the video track copied once out of the HLS playlist. A card takes the rendition of its own
@@ -390,6 +400,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_large_picture_takes_the_richest_stream_and_hevc_only_when_allowed() {
+        let v = |n: &str| format!("https://mvod.itunes.apple.com/{n}");
+        let line = |rate: u32, size: &str, codec: &str, n: &str| {
+            format!("#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH={rate},CODECS=\"{codec}\",RESOLUTION={size}\n{}\n", v(n))
+        };
+        let master = [
+            line(3, "600x600", "avc1", "light"),
+            line(9, "600x600", "avc1", "heavy"),
+            line(4, "1920x1080", "avc1", "low"),
+            line(10, "1920x1080", "avc1", "high"),
+            line(12, "2560x1440", "hvc1", "hevc"),
+        ]
+        .concat();
+        assert_eq!(rendition(&master, 300, 300, false), Some(v("light").as_str()));
+        assert_eq!(rendition(&master, 1920, 1080, false), Some(v("high").as_str()));
+        assert_eq!(rendition(&master, 2560, 1440, false), Some(v("high").as_str()));
+        assert_eq!(rendition(&master, 2560, 1440, true), Some(v("hevc").as_str()));
+    }
+
+    #[test]
     fn only_large_pictures_go_to_the_video_chip() {
         let args = |w, h, va| {
             decoder_args(std::path::Path::new("l.mp4"), w, h, va).iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
@@ -488,11 +518,11 @@ mod tests {
             format!("#EXT-X-STREAM-INF:CODECS=\"{codec}\",RESOLUTION={size},X=1\nhttps://mvod.itunes.apple.com/{codec}-{size}\n")
         };
         let master = [v("avc1", "768x768"), v("hvc1", "600x600"), v("avc1", "360x360"), v("avc1", "1080x1080")].concat();
-        let end = |w| rendition(&master, w, w).map(|u| u.rsplit('/').next().unwrap());
+        let end = |w| rendition(&master, w, w, false).map(|u| u.rsplit('/').next().unwrap());
         assert_eq!(end(600), Some("avc1-768x768"));
         assert_eq!(end(300), Some("avc1-360x360"));
         assert_eq!(end(4000), Some("avc1-1080x1080"));
-        assert_eq!(rendition("#EXTM3U\n#EXTINF:4,\nseg.mp4\n", 1, 1), None);
+        assert_eq!(rendition("#EXTM3U\n#EXTINF:4,\nseg.mp4\n", 1, 1, false), None);
     }
 
     #[test]

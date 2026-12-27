@@ -394,3 +394,49 @@ fn hero_cards_link_to_the_first_thing_they_hold() {
     }
     assert_eq!(page("songs").sections[0].items[0].url, None);
 }
+
+#[test]
+fn an_artist_header_takes_the_wide_banner_and_otherwise_the_portrait() {
+    let page = |editorial: Value| {
+        artist_page(&serde_json::json!({"data":[{"id":"1","type":"artists","attributes":{
+            "name":"Ann",
+            "artwork":{"url":"portrait","width":2400,"height":2400},
+            "editorialArtwork": editorial}}]}))
+    };
+    let hero = |p: Page| p.sections[0].items[0].hero_artwork.clone().unwrap().url;
+    let logo = serde_json::json!({"url":"logo","width":4320,"height":1080});
+    let banner = serde_json::json!({"url":"banner","width":4320,"height":1080});
+    assert_eq!(hero(page(serde_json::json!({"subscriptionHero": logo, "bannerUber": banner}))), "banner");
+    assert_eq!(hero(page(serde_json::json!({"subscriptionHero": logo}))), "portrait");
+    let full = serde_json::json!({"url":"full","width":4320,"height":2160});
+    assert_eq!(hero(page(serde_json::json!({"bannerUber": banner, "centeredFullscreenBackground": full}))), "full");
+}
+
+#[test]
+fn a_moving_header_stands_on_the_videos_first_picture() {
+    let page = artist_page(&serde_json::json!({"data":[{"id":"1","type":"artists","attributes":{
+        "name":"Ann",
+        "editorialArtwork":{"bannerUber":{"url":"banner","width":4320,"height":1080}},
+        "editorialVideo":{"motionArtistWide16x9":{"video":"v","previewFrame":{"url":"first","width":3840,"height":2160}}}
+    }}]}));
+    let head = &page.sections[0].items[0];
+    assert_eq!(head.motion_wide.as_deref(), Some("v"));
+    assert_eq!(head.hero_artwork.as_ref().map(|a| a.url.as_str()), Some("first"));
+}
+
+#[test]
+fn an_album_cover_is_not_an_artists_header() {
+    let page = |url: &str| {
+        artist_page(&serde_json::json!({"data":[{"id":"1","type":"artists","attributes":{
+            "name":"Ann","artwork":{"url":url,"width":3000,"height":3000}}}]}))
+    };
+    let head = |url: &str| page(url).sections[0].items[0].clone();
+    let cover = head("https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a/{w}x{h}ac.jpg");
+    assert!(cover.hero_artwork.is_none());
+    assert!(cover.artwork.is_some());
+    let photo = head("https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages221/v4/a/{w}x{h}bb.jpg");
+    assert_eq!(photo.hero_artwork, photo.artwork);
+    // A photograph kept in a music store is still a photograph.
+    let promo = head("https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/a/pr_source.png/{w}x{h}bb.jpg");
+    assert_eq!(promo.hero_artwork, promo.artwork);
+}

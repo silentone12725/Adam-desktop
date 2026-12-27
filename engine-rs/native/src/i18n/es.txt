@@ -583,3 +583,15 @@
 582|Usar mi estilo
 583|Opacidad
 584|Predeterminada
+585|¿Cerrar sesión?
+586|Tu biblioteca y la reproducción sin pérdida no estarán disponibles hasta que vuelvas a iniciar sesión.
+587|Explora 100 millones de canciones.
+588|Tu biblioteca, tus listas y tus recomendaciones aparecerán aquí cuando inicies sesión.
+589|Todas sin anuncios.
+590|Ocultas
+591|Mostrar en la carpeta
+592|Copiar ruta
+593|Difuminar miniaturas
+594|No difuminar miniaturas
+595|Ocultar carpeta
+596|Eliminar carpeta

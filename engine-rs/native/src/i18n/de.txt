@@ -583,3 +583,15 @@
 582|Meinen Stil verwenden
 583|Deckkraft
 584|Standard
+585|Abmelden?
+586|Deine Mediathek und die verlustfreie Wiedergabe sind erst nach einer erneuten Anmeldung wieder verfügbar.
+587|Entdecke 100 Millionen Songs.
+588|Nach der Anmeldung erscheinen hier deine Mediathek, Playlists und Empfehlungen.
+589|Alle werbefrei.
+590|Ausgeblendet
+591|Im Ordner anzeigen
+592|Pfad kopieren
+593|Vorschaubilder weichzeichnen
+594|Vorschaubilder scharf anzeigen
+595|Ordner ausblenden
+596|Ordner entfernen

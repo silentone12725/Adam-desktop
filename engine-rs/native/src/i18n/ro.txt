@@ -583,3 +583,15 @@
 582|Folosește stilul meu
 583|Opacitate
 584|Implicit
+585|Vă deconectați?
+586|Biblioteca și redarea lossless nu vor fi disponibile până când vă conectați din nou.
+587|Explorează 100 de milioane de melodii.
+588|Biblioteca, playlisturile și recomandările tale vor apărea aici după conectare.
+589|Totul fără reclame.
+590|Ascunse
+591|Afișează în dosar
+592|Copiază calea
+593|Estompează miniaturile
+594|Anulează estomparea miniaturilor
+595|Ascunde dosarul
+596|Elimină dosarul

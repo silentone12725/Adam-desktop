@@ -425,6 +425,19 @@ fn add_cached_songs(body: &mut Value, ids: &[String], get: &Get) {
 
 /// Fetches a page. Only its first `eager` sections wait for their pictures (see `more_art` for the rest).
 pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
+    load_how(source, eager, false)
+}
+
+/// The pictures of a library list shown before the rest of it is there: about what a window holds.
+const FIRST_SCREEN: usize = 36;
+
+/// What a library page shows at once: a list's first answer (Apple gives 100 at a time) with the pictures in sight, and
+/// none of what takes further requests. [`load`] follows with the whole page. `None` for a page with nothing to hold back.
+pub fn load_first(source: &Source) -> Option<Result<Loaded>> {
+    matches!(source, Source::Library(_) | Source::LibraryHome).then(|| load_how(source, 1, true))
+}
+
+fn load_how(source: &Source, eager: usize, first: bool) -> Result<Loaded> {
     // Before anything that needs the network.
     if *source == Source::Local {
         return Ok(crate::local::page());
@@ -651,7 +664,7 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             let catalog = catalog
                 .filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()))
                 .context("this artist has no page in Apple Music")?;
-            return load(&Source::Artist(catalog), eager);
+            return load_how(&Source::Artist(catalog), eager, first);
         }
         Source::Album(id) | Source::Artist(id) => {
             anyhow::ensure!(
@@ -675,10 +688,15 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
                 pages::artist_page(&get(
                     &format!("/v1/catalog/{sf}/artists/{id}"),
                     &[
-                        ("views", "top-songs,latest-release,full-albums,singles,featured-albums"),
+                        (
+                            "views",
+                            "top-songs,latest-release,featured-release,full-albums,singles,featured-albums,music-videos,\
+                             playlists,radio-shows,live-albums,compilation-albums,appears-on-albums,more-to-hear,more-to-see,\
+                             similar-artists",
+                        ),
                         ("l", lang()),
                         ("limit[artists:top-songs]", "10"),
-                        ("extend", "editorialVideo"),
+                        ("extend", "editorialArtwork,editorialVideo"),
                     ],
                     false,
                 )?)
@@ -721,11 +739,11 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
             ];
             let mut list = get(&path, &q, true)?;
             // Apple answers 100 at a time. "Recently Added" is a feed of the newest, not a list to finish.
-            if *kind != "recent" {
+            if *kind != "recent" && !first {
                 list = rest_of(list, MAX_LIBRARY, |offset| get(&path, &with_offset(&q, offset), true));
             }
             let mut page = pages::list_page(&format!("library.{kind}"), title, shape, &list);
-            if *kind == "playlists" {
+            if *kind == "playlists" && !first {
                 // Playlists Apple sends no picture for: the web player draws the first track's cover instead.
                 for s in &mut page.sections {
                     let bare: Vec<String> =
@@ -912,8 +930,8 @@ pub fn load(source: &Source, eager: usize) -> Result<Loaded> {
         }
         Source::Local => unreachable!("answered above"),
     };
-    let art = fetch_art(&page, 0, eager, 0);
-    let loved = if matches!(source, Source::Library("songs")) {
+    let art = fetch_art(&page, 0, eager, 0, if first { FIRST_SCREEN } else { 100 });
+    let loved = if !first && matches!(source, Source::Library("songs")) {
         loved_ids(&api, &ctx, &dev, mut_, &page)
     } else {
         Default::default()
@@ -1071,12 +1089,12 @@ fn change(method: &str, path: &str, body: Option<&str>) -> bool {
 
 /// The pictures of `count` sections from `start`, downloaded (or found on disk) for lazy loading.
 pub fn more_art(page: &Page, start: usize, count: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, start, count, 0)
+    fetch_art(page, start, count, 0, 100)
 }
 
 /// The pictures of every section's items from `from`, the next hundred: a long library list takes several.
 pub fn more_item_art(page: &Page, from: usize) -> HashMap<String, PathBuf> {
-    fetch_art(page, 0, usize::MAX, from)
+    fetch_art(page, 0, usize::MAX, from, 100)
 }
 
 /// An answer younger than this is served without asking Apple.
@@ -1200,8 +1218,29 @@ const FEATURE: &str = "950x546";
 /// The page-wide banner of Home's feature.
 const BANNER: &str = "2400x1028";
 const PORTRAIT: &str = "480x640";
+/// An artist's header, page-wide: a wide picture (the box keeps its own shape, 2:1 or 4:1), or the square portrait.
+const ARTIST_WIDE: &str = "2880x1440";
+const ARTIST_PORTRAIT: &str = "1920x1920";
 /// A category brick (16:9), at twice the size it is drawn.
 const BRICK: &str = "580x326";
+
+/// The cache file's name for a picture asked for at a size.
+fn cache_name(template: &str, size: &str) -> String {
+    let mut h = DefaultHasher::new();
+    (template, size).hash(&mut h);
+    format!("{:016x}.jpg", h.finish())
+}
+
+/// The size an artist's header picture is asked for at.
+fn artist_size(a: &pages::Artwork) -> &'static str {
+    if a.width > a.height { ARTIST_WIDE } else { ARTIST_PORTRAIT }
+}
+
+/// The address `file` was downloaded from, when it is the header picture of `a` (and not a smaller one standing in).
+pub fn artist_picture_url(a: &pages::Artwork, file: &std::path::Path) -> Option<String> {
+    let size = artist_size(a);
+    (file.file_name()?.to_str()? == cache_name(&a.url, size)).then(|| art_url(&a.url, size))
+}
 
 pub fn art_url(template: &str, size: &str) -> String {
     template
@@ -1213,7 +1252,7 @@ pub fn art_url(template: &str, size: &str) -> String {
 /// Downloads the pictures the page draws (in parallel, once each) and returns the file of each, by item picture URL.
 /// Each is fetched in the shape its card is drawn in: landscape for videos, wide for feature cards, portrait for
 /// "Top Picks" cards, square for everything else.
-fn fetch_art(page: &Page, start: usize, count: usize, from: usize) -> HashMap<String, PathBuf> {
+fn fetch_art(page: &Page, start: usize, count: usize, from: usize, most: usize) -> HashMap<String, PathBuf> {
     prune_caches();
     let dir = cache_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -1223,8 +1262,19 @@ fn fetch_art(page: &Page, start: usize, count: usize, from: usize) -> HashMap<St
             wanted.push((url.to_owned(), size));
         }
     };
+    // First, so that the small square of the same address is not the one kept.
+    if page.kind == "artist"
+        && let Some(a) = page
+            .sections
+            .iter()
+            .find(|s| s.id == "head")
+            .and_then(|s| s.items.first())
+            .and_then(|i| i.hero_artwork.as_ref())
+    {
+        want(&a.url, artist_size(a));
+    }
     for s in page.sections.iter().skip(start).take(count) {
-        for i in s.items.iter().skip(from).take(100) {
+        for i in s.items.iter().skip(from).take(most) {
             if s.kind == SectionKind::Bricks {
                 // A brick is drawn from the wide editorial picture, 16:9.
                 if let Some(a) = i.hero_artwork.as_ref().or(i.artwork.as_ref()) {
@@ -1275,9 +1325,7 @@ fn fetch_art(page: &Page, start: usize, count: usize, from: usize) -> HashMap<St
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some((template, size)) = wanted.get(i) else { return };
-                    let mut h = DefaultHasher::new();
-                    (template, size).hash(&mut h);
-                    let file = dir.join(format!("{:016x}.jpg", h.finish()));
+                    let file = dir.join(cache_name(template, size));
                     // A failed download is retried: a burst of parallel requests is sometimes refused once.
                     if !in_use(&file) {
                         let url = art_url(template, size);
@@ -2450,6 +2498,17 @@ pub(crate) mod net_tests {
         assert!(pl.page.sections.iter().flat_map(|s| &s.items).all(|i| i.artwork.is_some()), "a playlist with no picture borrows a cover");
         let st = load(&Source::Station("ra.1".into(), String::new()), 1).unwrap();
         assert!(st.page.sections.iter().flat_map(|s| &s.items).count() >= 2);
+    }
+
+    #[test]
+    fn a_library_list_shows_before_all_of_it_is_read() {
+        let _n = start(true, |m, p| rich(m, p));
+        let quick = load_first(&Source::Library("songs")).expect("a list").unwrap();
+        assert_eq!(quick.page.sections[0].items.len(), 2);
+        assert!(quick.loved.is_empty(), "favourites are asked for with the whole page");
+        let playlists = load_first(&Source::Library("playlists")).expect("a list").unwrap();
+        assert!(playlists.page.sections[0].items.iter().any(|i| i.artwork.is_none()), "no covers are borrowed yet");
+        assert!(load_first(&Source::Album("1".into())).is_none(), "other pages load in one go");
     }
 
     #[test]

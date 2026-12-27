@@ -583,3 +583,15 @@
 582|Käytä omaa tyyliäni
 583|Peittävyys
 584|Oletus
+585|Kirjaudutaanko ulos?
+586|Kirjastosi ja häviötön toisto eivät ole käytettävissä, ennen kuin kirjaudut uudelleen.
+587|Tutustu 100 miljoonaan kappaleeseen.
+588|Kirjastosi, soittolistasi ja suosituksesi näkyvät tässä, kun olet kirjautunut.
+589|Kaikki ilman mainoksia.
+590|Piilotetut
+591|Näytä kansiossa
+592|Kopioi polku
+593|Sumenna pienoiskuvat
+594|Poista pienoiskuvien sumennus
+595|Piilota kansio
+596|Poista kansio

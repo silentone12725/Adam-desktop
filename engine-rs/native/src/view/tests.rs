@@ -831,18 +831,18 @@ fn the_library_switcher_stands_as_far_from_downloads_as_the_account_does(cx: &mu
 }
 
 #[gpui::test]
-fn the_search_page_runs_up_behind_its_bar(cx: &mut TestAppContext) {
+fn pages_run_up_behind_their_bar(cx: &mut TestAppContext) {
     let (app, cx) = cx.add_window_view(|_, cx| App::bare(Source::Landing, true, "Tester".into(), cx));
     cx.run_until_parked();
     let page = cx.debug_bounds("fig-page").expect("the page is laid out");
     assert_eq!(page.top(), px(0.), "no strip above the page");
-    // Other pages keep their bar above them.
+    // So does every other page: none has a band for its bar.
     app.update(cx, |app, cx| {
         app.source = Source::Home;
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("fig-page").expect("the page is laid out").top() > px(0.));
+    assert_eq!(cx.debug_bounds("fig-page").expect("the page is laid out").top(), px(0.));
 }
 
 #[gpui::test]

@@ -221,7 +221,8 @@ impl App {
             .text_size(px(13.))
             .child(match (self.eq.query.is_empty(), self.eq.typing) {
                 (true, false) => div().text_color(white(0.4)).child(crate::i18n::tr("Find your headphones (for example “HD 650”)")),
-                (_, typing) => div().child(format!("{}{}", self.eq.query, if typing { "|" } else { "" })),
+                (_, true) => self.typed(&self.eq.query),
+                (_, false) => div().child(self.eq.query.clone()),
             })
             .on_click(cx.listener(|app, _, window, cx| {
                 app.eq.typing = true;

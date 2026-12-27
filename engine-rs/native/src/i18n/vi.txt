@@ -583,3 +583,15 @@
 582|Dùng kiểu của tôi
 583|Độ mờ đục
 584|Mặc định
+585|Đăng xuất?
+586|Thư viện và tính năng phát lossless sẽ không dùng được cho đến khi bạn đăng nhập lại.
+587|Khám phá 100 triệu bài hát.
+588|Thư viện, playlist và đề xuất của bạn sẽ xuất hiện ở đây sau khi bạn đăng nhập.
+589|Tất cả không quảng cáo.
+590|Đã ẩn
+591|Hiển thị trong thư mục
+592|Sao chép đường dẫn
+593|Làm mờ hình thu nhỏ
+594|Bỏ làm mờ hình thu nhỏ
+595|Ẩn thư mục
+596|Xóa thư mục

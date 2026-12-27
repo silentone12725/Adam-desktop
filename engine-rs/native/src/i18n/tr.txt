@@ -583,3 +583,15 @@
 582|Kendi stilimi kullan
 583|Opaklık
 584|Varsayılan
+585|Oturum kapatılsın mı?
+586|Yeniden oturum açana kadar arşiviniz ve kayıpsız çalma kullanılamaz.
+587|100 milyon şarkıyı keşfedin.
+588|Giriş yaptığınızda arşiviniz, çalma listeleriniz ve önerileriniz burada görünür.
+589|Tamamı reklamsız.
+590|Gizli
+591|Klasörde Göster
+592|Yolu Kopyala
+593|Küçük Resimleri Bulanıklaştır
+594|Küçük Resim Bulanıklığını Kaldır
+595|Klasörü Gizle
+596|Klasörü Kaldır

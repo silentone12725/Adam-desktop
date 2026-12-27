@@ -83,404 +83,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bad-apple-aac"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-appdir",
- "bad-apple-mp4",
- "bad-apple-player",
- "symphonia-codec-aac",
- "symphonia-core",
-]
-
-[[package]]
-name = "bad-apple-alac"
-version = "0.0.0"
-dependencies = [
- "bad-apple-mp4",
- "symphonia-codec-alac",
- "symphonia-core",
-]
-
-[[package]]
-name = "bad-apple-alacstream"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-mp4",
-]
-
-[[package]]
-name = "bad-apple-ampapi"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-appdir"
-version = "0.0.0"
-dependencies = [
- "rustix",
-]
-
-[[package]]
-name = "bad-apple-apple"
-version = "0.0.0"
-dependencies = [
- "bad-apple-ampapi",
- "bad-apple-core",
- "bad-apple-hls",
- "bad-apple-http",
- "anyhow",
- "serde",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "bad-apple-core"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "yaml-rust2",
-]
-
-[[package]]
-name = "bad-apple-diskcache"
-version = "0.0.0"
-
-[[package]]
-name = "bad-apple-drm"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-drm-sys",
- "aes-gcm",
- "anyhow",
- "base64 0.22.1",
- "crc32fast",
- "flate2",
- "getrandom 0.3.4",
- "pbkdf2 0.12.2",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "time",
- "zeroize",
-]
-
-[[package]]
-name = "bad-apple-drm-sys"
-version = "0.0.0"
-dependencies = [
- "libloading",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "bad-apple-dsp"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "base64 0.22.1",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-export"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-ampapi",
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-lyrics",
- "bad-apple-playback",
- "anyhow",
- "flacenc",
- "getrandom 0.4.4",
- "regex",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-fairplay"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alacstream",
- "bad-apple-core",
- "bad-apple-hls",
- "bad-apple-http",
- "bad-apple-mp4",
- "bad-apple-streams",
- "anyhow",
-]
-
-[[package]]
-name = "bad-apple-hls"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
-]
-
-[[package]]
-name = "bad-apple-http"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "anyhow",
- "ureq",
-]
-
-[[package]]
-name = "bad-apple-library"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-localtime",
- "aes-gcm",
- "anyhow",
- "getrandom 0.4.4",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-localmedia"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-player",
- "serde_json",
- "symphonia",
-]
-
-[[package]]
-name = "bad-apple-localtime"
-version = "0.0.0"
-dependencies = [
- "libc",
- "time",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bad-apple-lyrics"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
-]
-
-[[package]]
-name = "bad-apple-mp4"
-version = "0.0.0"
-dependencies = [
- "aes 0.8.4",
- "cbc 0.1.2",
- "ctr",
-]
-
-[[package]]
-name = "bad-apple-native"
-version = "0.2.0"
-dependencies = [
- "bad-apple-ampapi",
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-export",
- "bad-apple-http",
- "bad-apple-localmedia",
- "bad-apple-localtime",
- "bad-apple-player",
- "bad-apple-server",
- "bad-apple-streams",
- "aes 0.8.4",
- "aes-gcm",
- "anyhow",
- "cbc 0.1.2",
- "embed-resource",
- "env_logger",
- "getrandom 0.3.4",
- "gpui",
- "gpui_platform",
- "hmac 0.12.1",
- "image",
- "libc",
- "log",
- "raw-window-handle",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.10.9",
- "tempfile",
- "time",
- "url",
- "windows 0.62.2",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "bad-apple-playback"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "anyhow",
- "getrandom 0.4.4",
- "serde",
-]
-
-[[package]]
-name = "bad-apple-player"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-sink",
-]
-
-[[package]]
-name = "bad-apple-prefetch"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-playback",
- "anyhow",
- "getrandom 0.4.4",
- "serde",
- "time",
-]
-
-[[package]]
-name = "bad-apple-server"
-version = "0.0.0"
-dependencies = [
- "bad-apple-aac",
- "bad-apple-alac",
- "bad-apple-ampapi",
- "bad-apple-appdir",
- "bad-apple-apple",
- "bad-apple-core",
- "bad-apple-diskcache",
- "bad-apple-drm",
- "bad-apple-drm-sys",
- "bad-apple-dsp",
- "bad-apple-export",
- "bad-apple-fairplay",
- "bad-apple-hls",
- "bad-apple-http",
- "bad-apple-library",
- "bad-apple-localmedia",
- "bad-apple-lyrics",
- "bad-apple-playback",
- "bad-apple-player",
- "bad-apple-prefetch",
- "bad-apple-sink",
- "bad-apple-sink-alsa",
- "bad-apple-sink-wasapi",
- "bad-apple-streams",
- "anyhow",
- "base64 0.22.1",
- "bytes",
- "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
- "pprof",
- "rcgen",
- "regex",
- "rustix",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "time",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "bad-apple-sink"
-version = "0.0.0"
-
-[[package]]
-name = "bad-apple-sink-alsa"
-version = "0.0.0"
-dependencies = [
- "bad-apple-sink",
- "libloading",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-sink-wasapi"
-version = "0.0.0"
-dependencies = [
- "bad-apple-sink",
- "wasapi",
- "windows 0.62.2",
-]
-
-[[package]]
-name = "bad-apple-streams"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-mp4",
- "aes 0.8.4",
- "anyhow",
- "base64 0.22.1",
- "cbc 0.1.2",
- "cmac",
- "getrandom 0.4.4",
- "hostname",
- "pem-rfc7468 0.7.0",
- "prost",
- "prost-build",
- "prost-types",
- "rsa",
- "serde_json",
- "sha1",
- "sha2 0.11.3",
- "tempfile",
-]
-
-[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -669,6 +271,27 @@ name = "anyhow"
 version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
+
+[[package]]
+name = "anymap2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d301b3b94cb4b2f23d7917810addbbaff90738e0ca2be692bd027e70d7e0330c"
+
+[[package]]
+name = "anymap3"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb5dfbc6d8d2675589ccbe4d0fd61df2419075625f8c1a62325e718e2b0049f9"
+
+[[package]]
+name = "ar_archive_writer"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "523e5e187fff36fcb8d1d19ccf0ca4ca43ec3d158316057f66dc6f72716bc5ec"
+dependencies = [
+ "object 0.39.1",
+]
 
 [[package]]
 name = "arbitrary"
@@ -1082,9 +705,408 @@ dependencies = [
  "cfg-if",
  "libc",
  "miniz_oxide 0.9.1",
- "object",
+ "object 0.40.0",
  "rustc-demangle",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "bad-apple-aac"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-alac",
+ "bad-apple-appdir",
+ "bad-apple-mp4",
+ "bad-apple-player",
+ "symphonia-codec-aac",
+ "symphonia-core",
+]
+
+[[package]]
+name = "bad-apple-alac"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-mp4",
+ "symphonia-codec-alac",
+ "symphonia-core",
+]
+
+[[package]]
+name = "bad-apple-alacstream"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-core",
+ "bad-apple-mp4",
+]
+
+[[package]]
+name = "bad-apple-ampapi"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-appdir"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
+name = "bad-apple-apple"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-ampapi",
+ "bad-apple-core",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "bad-apple-core"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "bad-apple-diskcache"
+version = "0.0.0"
+
+[[package]]
+name = "bad-apple-drm"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-drm-sys",
+ "base64 0.22.1",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.3.4",
+ "pbkdf2 0.12.2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "time",
+ "zeroize",
+]
+
+[[package]]
+name = "bad-apple-drm-sys"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "bad-apple-dsp"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "base64 0.22.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-export"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-alac",
+ "bad-apple-ampapi",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-lyrics",
+ "bad-apple-playback",
+ "flacenc",
+ "getrandom 0.4.4",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-fairplay"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-alacstream",
+ "bad-apple-core",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "bad-apple-streams",
+]
+
+[[package]]
+name = "bad-apple-hls"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+]
+
+[[package]]
+name = "bad-apple-http"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "ureq",
+]
+
+[[package]]
+name = "bad-apple-library"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-localtime",
+ "getrandom 0.4.4",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-localmedia"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-appdir",
+ "bad-apple-player",
+ "serde_json",
+ "symphonia",
+]
+
+[[package]]
+name = "bad-apple-localtime"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "time",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bad-apple-lyrics"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+]
+
+[[package]]
+name = "bad-apple-mp4"
+version = "0.0.0"
+dependencies = [
+ "aes 0.8.4",
+ "cbc 0.1.2",
+ "ctr",
+]
+
+[[package]]
+name = "bad-apple-native"
+version = "0.2.0"
+dependencies = [
+ "aes 0.8.4",
+ "aes-gcm",
+ "anyhow",
+ "bad-apple-ampapi",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-export",
+ "bad-apple-http",
+ "bad-apple-localmedia",
+ "bad-apple-localtime",
+ "bad-apple-player",
+ "bad-apple-server",
+ "bad-apple-streams",
+ "cbc 0.1.2",
+ "embed-resource",
+ "env_logger",
+ "getrandom 0.3.4",
+ "gpui",
+ "gpui_platform",
+ "hmac 0.12.1",
+ "image",
+ "libc",
+ "log",
+ "raw-window-handle",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tract-onnx",
+ "url",
+ "windows 0.62.2",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "bad-apple-playback"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "getrandom 0.4.4",
+ "serde",
+]
+
+[[package]]
+name = "bad-apple-player"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-alac",
+ "bad-apple-sink",
+]
+
+[[package]]
+name = "bad-apple-prefetch"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-playback",
+ "getrandom 0.4.4",
+ "serde",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-server"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-aac",
+ "bad-apple-alac",
+ "bad-apple-ampapi",
+ "bad-apple-appdir",
+ "bad-apple-apple",
+ "bad-apple-core",
+ "bad-apple-diskcache",
+ "bad-apple-drm",
+ "bad-apple-drm-sys",
+ "bad-apple-dsp",
+ "bad-apple-export",
+ "bad-apple-fairplay",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "bad-apple-library",
+ "bad-apple-localmedia",
+ "bad-apple-lyrics",
+ "bad-apple-playback",
+ "bad-apple-player",
+ "bad-apple-prefetch",
+ "bad-apple-sink",
+ "bad-apple-sink-alsa",
+ "bad-apple-sink-wasapi",
+ "bad-apple-streams",
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.4.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "pprof",
+ "rcgen",
+ "regex",
+ "rustix",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "bad-apple-sink"
+version = "0.0.0"
+
+[[package]]
+name = "bad-apple-sink-alsa"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-sink",
+ "libloading",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-sink-wasapi"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-sink",
+ "wasapi",
+ "windows 0.62.2",
+]
+
+[[package]]
+name = "bad-apple-streams"
+version = "0.0.0"
+dependencies = [
+ "aes 0.8.4",
+ "anyhow",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "base64 0.22.1",
+ "cbc 0.1.2",
+ "cmac",
+ "getrandom 0.4.4",
+ "hostname",
+ "pem-rfc7468 0.7.0",
+ "prost 0.14.6",
+ "prost-build",
+ "prost-types",
+ "rsa",
+ "serde_json",
+ "sha1",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]
@@ -1113,12 +1135,27 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bit-set"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0700ddab506f33b20a03b13996eccd309a48e5ff77d0d95926aa0210fb4e95f1"
+dependencies = [
+ "bit-vec 0.6.3",
+]
+
+[[package]]
+name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
 dependencies = [
  "bit-vec 0.10.2",
 ]
+
+[[package]]
+name = "bit-vec"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "349f9b6a179ed607305526ca489b34ad0a41aed5f7980fa90eb03160b69598fb"
 
 [[package]]
 name = "bit-vec"
@@ -1950,6 +1987,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "derive-new"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3418329ca0ad70234b9735dc4ceed10af4df60eff9c8e7b06cb5e520d92c3535"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2048,6 +2096,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "doc-comment"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "780955b8b195a21ab8e4ac6b60dd1dbdcec1dc6c51c0617964b08c81785e12c9"
+
+[[package]]
 name = "document-features"
 version = "0.2.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2085,6 +2139,12 @@ name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
+name = "dyn-hash"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15401da73a9ed8c80e3b2d4dc05fe10e7b72d7243b9f614e516a44fa99986e88"
 
 [[package]]
 name = "either"
@@ -2320,6 +2380,16 @@ dependencies = [
  "libc",
  "thiserror 1.0.69",
  "winapi",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -3204,6 +3274,9 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
+dependencies = [
+ "ahash",
+]
 
 [[package]]
 name = "hashbrown"
@@ -3716,6 +3789,24 @@ checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
 name = "itertools"
+version = "0.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0fd2260e829bddf4cb6ea802289de2f86d6a7a690192fbe91b3f46e0f2c8473"
+dependencies = [
+ "either",
+]
+
+[[package]]
+name = "itertools"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba291022dbbd398a455acf126c1e341954079855bc60dfdda641363bd6922569"
+dependencies = [
+ "either",
+]
+
+[[package]]
+name = "itertools"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
@@ -3923,6 +4014,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
+name = "kstring"
+version = "2.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a09b82a7f771ed02dc0dd9b27130a0fa5499fa15ed3027116c1e5e4e591bd9e"
+dependencies = [
+ "serde",
+ "static_assertions",
+]
+
+[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4023,6 +4124,63 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "liquid"
+version = "0.26.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e9338405fdbc0bce9b01695b2a2ef6b20eca5363f385d47bce48ddf8323cc25"
+dependencies = [
+ "doc-comment",
+ "liquid-core",
+ "liquid-derive",
+ "liquid-lib",
+ "serde",
+]
+
+[[package]]
+name = "liquid-core"
+version = "0.26.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "feb8fed70857010ed9016ed2ce5a7f34e7cc51d5d7255c9c9dc2e3243e490b42"
+dependencies = [
+ "anymap2",
+ "itertools 0.13.0",
+ "kstring",
+ "liquid-derive",
+ "num-traits",
+ "pest",
+ "pest_derive",
+ "regex",
+ "serde",
+ "time",
+]
+
+[[package]]
+name = "liquid-derive"
+version = "0.26.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b51f1d220e3fa869e24cfd75915efe3164bd09bb11b3165db3f37f57bf673e3"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "liquid-lib"
+version = "0.26.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ee1794b5605e9f8864a8a4f41aa97976b42512cc81093f8c885d29fb94c6c556"
+dependencies = [
+ "itertools 0.13.0",
+ "liquid-core",
+ "once_cell",
+ "percent-encoding",
+ "regex",
+ "time",
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4117,6 +4275,22 @@ name = "macro_rules_attribute-proc_macro"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc04a4c58212d57930a24bf47d3fa87485264a3a054e9c10e042eb373573ad3c"
+
+[[package]]
+name = "maplit"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e2e65a1a2e43cfcb47a895c4c8b10d1f4a61097f9f254f183aee60cad9c651d"
+
+[[package]]
+name = "matrixmultiply"
+version = "0.3.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f607c237553f086e7043417a51df26b2eb899d3caff94e6a67592ff992fedc7"
+dependencies = [
+ "autocfg",
+ "rawpointer",
+]
 
 [[package]]
 name = "maybe-rayon"
@@ -4260,7 +4434,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508"
 dependencies = [
  "arrayvec",
- "bit-set",
+ "bit-set 0.11.1",
  "bitflags 2.13.2",
  "cfg-if",
  "cfg_aliases",
@@ -4289,6 +4463,21 @@ dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
  "rustc-hash 1.1.0",
+]
+
+[[package]]
+name = "ndarray"
+version = "0.16.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "882ed72dce9365842bf196bdeedf5055305f11fc8c03dee7bb0194a6cad34841"
+dependencies = [
+ "matrixmultiply",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "portable-atomic",
+ "portable-atomic-util",
+ "rawpointer",
 ]
 
 [[package]]
@@ -4747,6 +4936,15 @@ dependencies = [
 
 [[package]]
 name = "object"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
@@ -5023,6 +5221,59 @@ dependencies = [
  "memmap2",
  "perf-event-data",
  "perf-event-open-sys2",
+]
+
+[[package]]
+name = "pest"
+version = "2.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44cf434b793f79ab490e99ae3b2f9acce4ef02cdac3eee541a69de78c1aadd7c"
+dependencies = [
+ "memchr",
+ "pest_stack_guard",
+ "ucd-trie",
+]
+
+[[package]]
+name = "pest_derive"
+version = "2.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "082f5f21b49230a02b9ee78a8a39d5771fd0ed6dc4d88ecc9fd583cb781e5751"
+dependencies = [
+ "pest",
+ "pest_generator",
+]
+
+[[package]]
+name = "pest_generator"
+version = "2.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e4725db179c5bc5ea719d3312ce518f4b70d368139d630f4c9309d9117a3ac1"
+dependencies = [
+ "pest",
+ "pest_meta",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "pest_meta"
+version = "2.9.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8363b5d48f0960fc3db68b1c8aa0bdc1a370d465a8c74287172ed5093a4cf293"
+dependencies = [
+ "pest",
+]
+
+[[package]]
+name = "pest_stack_guard"
+version = "1.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9ac6154fd4418b8f0b82532c59c26f303f9ca59a64c883e8ce3971fd82733439"
+dependencies = [
+ "psm",
+ "stacker",
 ]
 
 [[package]]
@@ -5331,6 +5582,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "primal-check"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08"
+dependencies = [
+ "num-integer",
+]
+
+[[package]]
 name = "proc-macro-crate"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5373,7 +5633,7 @@ version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
 dependencies = [
- "bit-set",
+ "bit-set 0.11.1",
  "bit-vec 0.10.2",
  "bitflags 2.13.2",
  "chacha20",
@@ -5402,12 +5662,22 @@ dependencies = [
 
 [[package]]
 name = "prost"
+version = "0.11.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b82eaa1d779e9a4bc1c3217db8ffbeabaae1dca241bf70183242128d48681cd"
+dependencies = [
+ "bytes",
+ "prost-derive 0.11.9",
+]
+
+[[package]]
+name = "prost"
 version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
 dependencies = [
  "bytes",
- "prost-derive",
+ "prost-derive 0.14.6",
 ]
 
 [[package]]
@@ -5422,11 +5692,24 @@ dependencies = [
  "multimap",
  "petgraph",
  "prettyplease",
- "prost",
+ "prost 0.14.6",
  "prost-types",
  "regex",
  "syn 3.0.10",
  "tempfile",
+]
+
+[[package]]
+name = "prost-derive"
+version = "0.11.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e5d2d8d10f3c6ded6da8b05b5fb3b8a5082514344d56c9f871412d29b4e075b4"
+dependencies = [
+ "anyhow",
+ "itertools 0.10.5",
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -5448,7 +5731,17 @@ version = "0.14.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f29a7c4c7a84cef41a53d338a2d10d4f1b043ea5c3dde26db22ee2c9c1b1c75b"
 dependencies = [
- "prost",
+ "prost 0.14.6",
+]
+
+[[package]]
+name = "psm"
+version = "0.1.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4dcd034599e63b970727f70d79e02d62390a4a84f7c6b827c27c46d5ac3fa622"
+dependencies = [
+ "ar_archive_writer",
+ "cc",
 ]
 
 [[package]]
@@ -5593,6 +5886,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rand_distr"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32cb0b9bc82b0a0876c2dd994a7e7a2683d3e7390ca40e6886785ef0c7e3ee31"
+dependencies = [
+ "num-traits",
+ "rand 0.8.8",
+]
+
+[[package]]
 name = "rand_xorshift"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5680,6 +5983,12 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
+
+[[package]]
+name = "rawpointer"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3"
 
 [[package]]
 name = "rayon"
@@ -5954,6 +6263,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustfft"
+version = "6.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21db5f9893e91f41798c88680037dba611ca6674703c1a18601b01a72c8adb89"
+dependencies = [
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "primal-check",
+ "strength_reduce",
+ "transpose",
+]
+
+[[package]]
 name = "rusticata-macros"
 version = "4.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6081,6 +6404,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "scan_fmt"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b53b0a5db882a8e2fdaae0a43f7b39e7e9082389e978398bdf223a55b581248"
+dependencies = [
+ "regex",
 ]
 
 [[package]]
@@ -6546,6 +6878,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "stacker"
+version = "0.1.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "707f49d46706bacf8a2b00d51dace3f9de527c13eec3778f570c411f89e69967"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "psm",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6558,12 +6903,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f446288b699d66d0fd2e30d1cfe7869194312524b3b9252594868ed26ef056a"
 
 [[package]]
+name = "strength_reduce"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82"
+
+[[package]]
 name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6637bab7722d379c8b41ba849228d680cc12d0a45ba1fa2b48f2a30577a06731"
 dependencies = [
  "float-cmp",
+]
+
+[[package]]
+name = "string-interner"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "07f9fdfdd31a0ff38b59deb401be81b73913d76c9cc5b1aed4e1330a223420b9"
+dependencies = [
+ "cfg-if",
+ "hashbrown 0.14.5",
+ "serde",
 ]
 
 [[package]]
@@ -6841,6 +7203,17 @@ dependencies = [
 
 [[package]]
 name = "syn"
+version = "1.0.109"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b64191b275b66ffe2469e8af2c1cfe3bafa67b529ead792a6d0160888b4237"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "unicode-ident",
+]
+
+[[package]]
+name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297"
@@ -6916,6 +7289,17 @@ dependencies = [
  "serde",
  "slotmap",
  "smallvec",
+]
+
+[[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
 ]
 
 [[package]]
@@ -7277,6 +7661,153 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
+name = "tract-core"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a7b5347639690871b124593a8c8903f1f369531498b8abaebd18eb5c58163971"
+dependencies = [
+ "anyhow",
+ "anymap3",
+ "bit-set 0.5.3",
+ "derive-new",
+ "downcast-rs",
+ "dyn-clone",
+ "lazy_static",
+ "log",
+ "maplit",
+ "ndarray",
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "paste",
+ "rustfft",
+ "smallvec",
+ "tract-data",
+ "tract-linalg",
+]
+
+[[package]]
+name = "tract-data"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0a3f476a1804e05708e9bc5e2d29dcab82bad531e357d3d14d7da80fbba0b6d"
+dependencies = [
+ "anyhow",
+ "downcast-rs",
+ "dyn-clone",
+ "dyn-hash",
+ "half",
+ "itertools 0.12.1",
+ "lazy_static",
+ "maplit",
+ "ndarray",
+ "nom 7.1.3",
+ "num-integer",
+ "num-traits",
+ "parking_lot",
+ "scan_fmt",
+ "smallvec",
+ "string-interner",
+]
+
+[[package]]
+name = "tract-hir"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7dca047ba1151fe3446fb0194d4b6ddb9ae8f361337c47a267870c53605fbafb"
+dependencies = [
+ "derive-new",
+ "log",
+ "tract-core",
+]
+
+[[package]]
+name = "tract-linalg"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb8e0703eb53ef1bbf77050ff261675818dd5f0d6c27044c6e48ede9b845f9e0"
+dependencies = [
+ "byteorder",
+ "cc",
+ "derive-new",
+ "downcast-rs",
+ "dyn-clone",
+ "dyn-hash",
+ "half",
+ "lazy_static",
+ "liquid",
+ "liquid-core",
+ "liquid-derive",
+ "log",
+ "num-traits",
+ "paste",
+ "rayon",
+ "scan_fmt",
+ "smallvec",
+ "time",
+ "tract-data",
+ "unicode-normalization",
+ "walkdir",
+]
+
+[[package]]
+name = "tract-nnef"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72cb88a4367ec2c695610223cf886f01fc1deb5c9a82c7a74b1a5d32dc0b1466"
+dependencies = [
+ "byteorder",
+ "flate2",
+ "log",
+ "nom 7.1.3",
+ "tar",
+ "tract-core",
+ "walkdir",
+]
+
+[[package]]
+name = "tract-onnx"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f5830aa672b2aa4dc98a97a36e5988eaf77b3ecee65e2601619588d2ca557008"
+dependencies = [
+ "bytes",
+ "derive-new",
+ "log",
+ "memmap2",
+ "num-integer",
+ "prost 0.11.9",
+ "smallvec",
+ "tract-hir",
+ "tract-nnef",
+ "tract-onnx-opl",
+]
+
+[[package]]
+name = "tract-onnx-opl"
+version = "0.21.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "121d3d224c806ba3d941f4bb50943ad33b59d1da5ae704d0e4e76d2808221f96"
+dependencies = [
+ "getrandom 0.2.17",
+ "log",
+ "rand 0.8.8",
+ "rand_distr",
+ "rustfft",
+ "tract-nnef",
+]
+
+[[package]]
+name = "transpose"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e"
+dependencies = [
+ "num-integer",
+ "strength_reduce",
+]
+
+[[package]]
 name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7290,6 +7821,12 @@ name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
+
+[[package]]
+name = "ucd-trie"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "uds_windows"
@@ -7325,6 +7862,15 @@ name = "unicode-linebreak"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-script"
@@ -7806,7 +8352,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6db6d9be1e22e62742c9471baaa551f6a24accc60ae49deb1c57e43555072827"
 dependencies = [
  "arrayvec",
- "bit-set",
+ "bit-set 0.11.1",
  "bit-vec 0.10.2",
  "bitflags 2.13.2",
  "bytemuck",
@@ -7879,7 +8425,7 @@ dependencies = [
  "android_system_properties",
  "arrayvec",
  "ash",
- "bit-set",
+ "bit-set 0.11.1",
  "bitflags 2.13.2",
  "block2 0.6.2",
  "bytemuck",
@@ -8488,6 +9034,16 @@ dependencies = [
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
+]
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
 ]
 
 [[package]]

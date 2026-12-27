@@ -583,3 +583,15 @@ Font
 Use my style
 Opacity
 Default
+Sign out?
+Your library and lossless playback will be unavailable until you sign in again.
+Explore 100 million songs.
+Your library, playlists and recommendations appear here once you sign in.
+All ad-free.
+Hidden
+Show in Folder
+Copy Path
+Blur Thumbnails
+Unblur Thumbnails
+Hide Folder
+Remove Folder
