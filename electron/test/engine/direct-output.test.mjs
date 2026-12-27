@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PREF, TEXT, describe, fetchStatus, setEngineEnabled, syncToEngine } from '../../src/engine/direct-output.js';
+import { DEVICE_PREF, PREF, TEXT, describe, fetchStatus, setEngineEnabled, syncToEngine } from '../../src/engine/direct-output.js';
 
 const ENGINE = 'https://engine';
 
@@ -72,4 +72,16 @@ test('at start-up only a saved "on" reaches the engine', async () => {
     assert.equal(f.calls.length, 0, 'off by default: the engine is not even asked');
     assert.deepEqual(await syncToEngine(ENGINE, { [PREF]: true }, f), { enabled: true });
     assert.equal(JSON.parse(f.calls[0].init.body).enabled, true);
+});
+
+test('the saved output device goes with the start-up switch, and a refused one falls back to the automatic choice', async () => {
+    const f = fakeFetch([{ body: { enabled: true } }]);
+    await syncToEngine(ENGINE, { [PREF]: true, [DEVICE_PREF]: 'dac' }, f);
+    assert.deepEqual(JSON.parse(f.calls[0].init.body), { enabled: true, device_id: 'dac' });
+    const gone = fakeFetch([{ ok: false }, { body: { enabled: true } }]);
+    assert.deepEqual(await syncToEngine(ENGINE, { [PREF]: true, [DEVICE_PREF]: 'gone' }, gone), { enabled: true });
+    assert.deepEqual(JSON.parse(gone.calls[1].init.body), { enabled: true });
+    const off = fakeFetch([{ body: { enabled: false } }]);
+    await syncToEngine(ENGINE, { [DEVICE_PREF]: 'dac' }, off);
+    assert.deepEqual(JSON.parse(off.calls[0].init.body), { device_id: 'dac' });
 });

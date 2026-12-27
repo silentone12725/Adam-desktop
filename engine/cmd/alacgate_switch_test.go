@@ -11,7 +11,7 @@ func TestALACGateWakesAWriterThatBecomesForeground(t *testing.T) {
 	g := newALACGate()
 	g.Foreground("a", true)
 	done := make(chan error, 1)
-	go func() { done <- g.wait(context.Background(), "b") }()
+	go func() { done <- g.wait(context.Background(), "b", nil) }()
 	select {
 	case <-done:
 		t.Fatal("a background writer was not parked")

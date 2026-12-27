@@ -63,6 +63,15 @@ impl Default for OutputChoice {
     }
 }
 
+/// A saved output device id in the form the devices are listed with now.
+pub fn current_device_id(id: String) -> String {
+    #[cfg(target_os = "linux")]
+    if let Some(new) = bad_apple_sink_alsa::stable_name(&id, &bad_apple_sink_alsa::list_cards()) {
+        return new;
+    }
+    id
+}
+
 /// The real device layer of this platform, `None` where there is none.
 pub fn platform_factory() -> Option<Arc<dyn SinkFactory>> {
     #[cfg(target_os = "linux")]
@@ -142,9 +151,9 @@ impl SinkFactory for AlsaFactory {
     }
 
     fn devices(&self) -> Vec<(String, String)> {
-        let cards = bad_apple_sink_alsa::playback_cards()
+        let cards = bad_apple_sink_alsa::playback_devices()
             .into_iter()
-            .map(|(n, id)| (format!("hw:{n},0"), format!("{id} (bit-perfect)")));
+            .map(|(id, name)| (id, format!("{name}, bit-perfect")));
         // The mixer's outputs by name; none where `pactl` is missing.
         let sinks = std::process::Command::new("pactl")
             .args(["-f", "json", "list", "sinks"])
@@ -292,6 +301,11 @@ pub fn dsp_from_settings(s: &bad_apple_dsp::autoeq::Settings) -> DspConfig {
 }
 
 pub struct Direct {
+    /// Serialises making and replacing players: stopping the old one and opening a device can take seconds, and must not
+    /// happen under `inner`, which `/vlc/time` and every other route take.
+    build: Mutex<()>,
+    /// The output last chosen, as given to the factory.
+    choice: Mutex<OutputChoice>,
     factory: Option<Arc<dyn SinkFactory>>,
     enabled: AtomicBool,
     pipewire: AtomicBool,
@@ -307,6 +321,18 @@ pub struct Direct {
 /// saturates (the source clamps it to the track) instead of overflowing.
 fn frames_at(pos_ms: i64, rate: u32) -> u64 {
     (pos_ms.max(0) as u64).saturating_mul(u64::from(rate)) / 1000
+}
+
+/// Moves the track `player` has just started to `start_ms`. `Err` when it cannot: the player failed or stopped since.
+fn start_at(player: &Player, start_ms: i64) -> Result<(), String> {
+    let rate = player.heard_position().map_or(0, |p| p.rate);
+    player.seek(frames_at(start_ms, rate)).map_err(|e| {
+        let why = match player.state() {
+            PlayerState::Failed(reason) => reason,
+            _ => e.to_string(),
+        };
+        format!("could not start at {start_ms} ms: {why}")
+    })
 }
 
 /// A readable, seekable source with a name the player threads can own.
@@ -359,6 +385,8 @@ impl Seek for SourceReader {
 impl Direct {
     pub fn new(factory: Option<Arc<dyn SinkFactory>>) -> Direct {
         Direct {
+            build: Mutex::new(()),
+            choice: Mutex::default(),
             factory,
             enabled: AtomicBool::new(false),
             pipewire: AtomicBool::new(false),
@@ -392,16 +420,40 @@ impl Direct {
 
     /// Whether the sink may ask PipeWire to free a busy card for this session.
     pub fn set_pipewire(&self, on: bool) {
-        self.pipewire.store(on, Ordering::SeqCst);
+        // A sink is made with or without it, so a change needs new players.
+        if self.pipewire.swap(on, Ordering::SeqCst) != on {
+            self.out_ver.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
     /// Chooses the output device (`None`: the system's default) and whether lossless takes it exclusively (bit-perfect) or
     /// goes through the system mixer. The track playing is not interrupted; the next one opens the new choice.
     pub fn set_output(&self, device: Option<String>, exclusive: bool) {
+        *self.choice.lock().unwrap_or_else(|e| e.into_inner()) = OutputChoice {
+            device: device.clone(),
+            exclusive,
+        };
         if let Some(f) = &self.factory {
             f.configure(device, exclusive);
         }
         self.out_ver.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The chosen output device, `None` for the system's default.
+    pub fn device(&self) -> Option<String> {
+        self.choice.lock().unwrap_or_else(|e| e.into_inner()).device.clone()
+    }
+
+    /// [`set_output`](Self::set_output) for the device alone; the same device again changes nothing.
+    pub fn set_device(&self, device: Option<String>) {
+        let exclusive = {
+            let c = self.choice.lock().unwrap_or_else(|e| e.into_inner());
+            if c.device == device {
+                return;
+            }
+            c.exclusive
+        };
+        self.set_output(device, exclusive);
     }
 
     /// The devices the user can pick from: (id, name).
@@ -539,24 +591,54 @@ impl Direct {
     /// The player for the next track: the exclusive one (lossless, bit-perfect) or the shared one (lossy). Only one holds the
     /// device at a time: the other lets go of it first.
     fn player(&self, shared: bool) -> Result<Arc<Player>, String> {
-        let mut g = self.lock();
-        // The output choice changed since these players were made: they are let go, the new ones open the new device.
-        let want = self.out_ver.load(Ordering::SeqCst);
-        if g.out_ver != want {
-            g.out_ver = want;
-            for p in [g.exclusive.take(), g.shared.take()].into_iter().flatten() {
-                p.stop();
+        // Stopping a player and opening a device can each take seconds (a hung device, `pw-dump`): neither runs under `inner`,
+        // so `/vlc/time` and the other routes keep answering meanwhile.
+        let _building = self.build.lock().unwrap_or_else(|e| e.into_inner());
+        let (stale, have) = {
+            let mut g = self.lock();
+            let mut stale = Vec::new();
+            // The output choice changed since these players were made: they are let go, the new ones open the new device.
+            let want = self.out_ver.load(Ordering::SeqCst);
+            if g.out_ver != want {
+                g.out_ver = want;
+                stale.extend([g.exclusive.take(), g.shared.take()].into_iter().flatten());
             }
-            g.player = None;
+            stale.extend(if shared { g.exclusive.clone() } else { g.shared.clone() });
+            // The player holding the track is about to stop: the track is no longer ours.
+            if let Some(current) = &g.player
+                && stale.iter().any(|p| Arc::ptr_eq(p, current))
+            {
+                g.player = None;
+                g.owner = None;
+                g.pending.clear();
+            }
+            (stale, if shared { g.shared.clone() } else { g.exclusive.clone() })
+        };
+        for p in stale {
+            p.stop();
         }
-        let other = if shared { g.exclusive.clone() } else { g.shared.clone() };
-        if let Some(o) = other {
-            o.stop();
-        }
-        let have = if shared { &g.shared } else { &g.exclusive };
+        // A player whose device thread never answered is dropped, not reused: the next one opens the device afresh.
+        let (hung, have) = {
+            let mut g = self.lock();
+            let g = &mut *g;
+            let mut hung = Vec::new();
+            for slot in [&mut g.exclusive, &mut g.shared] {
+                if slot.as_ref().is_some_and(|p| p.is_stuck()) {
+                    hung.extend(slot.take());
+                }
+            }
+            // The current one too: else its last owner is dropped further down, under the lock.
+            if g.player.as_ref().is_some_and(|p| p.is_stuck()) {
+                hung.extend(g.player.take());
+                g.owner = None;
+                g.pending.clear();
+            }
+            let have = have.filter(|p| !p.is_stuck());
+            (hung, have)
+        };
+        drop(hung); // waits a limited time for its threads, so outside the lock
         if let Some(p) = have {
-            let p = p.clone();
-            g.player = Some(p.clone());
+            self.lock().player = Some(p.clone());
             return Ok(p);
         }
         let factory = self.factory.as_ref().ok_or("no audio output on this platform")?;
@@ -610,6 +692,7 @@ impl Direct {
                 })
                 .map_err(|e| e.to_string())?;
         }
+        let mut g = self.lock();
         if shared {
             g.shared = Some(player.clone());
         } else {
@@ -660,14 +743,24 @@ impl Direct {
         {
             let mut g = self.lock();
             g.owner = Some(session_id.to_owned());
+            // Again: the previous track's `Finished` can arrive between the reset above and `play`.
+            g.ended = false;
             g.lossless = !shared;
             g.rate = rate;
             g.length_ms = length_ms;
             g.fallback_reason = None;
             g.dsp_bypassed = false;
         }
-        if start_ms > 0 && rate > 0 {
-            let _ = player.seek(frames_at(start_ms, rate));
+        if start_ms > 0
+            && let Err(reason) = start_at(&player, start_ms)
+        {
+            // A seek is only refused by a player that no longer holds the track: the load failed.
+            player.stop();
+            let mut g = self.lock();
+            g.owner = None;
+            g.pending.clear();
+            g.fallback_reason = Some(reason.clone());
+            return Err(reason);
         }
         Ok(())
     }
@@ -779,7 +872,8 @@ impl Direct {
         let p = g.player.clone()?;
         let (ended, length_ms) = (g.ended, g.length_ms);
         drop(g);
-        let pos_ms = p.position().map_or(0, |p| p.millis());
+        // The last position heard stays once the track has played out: 0 is only for one that never started.
+        let pos_ms = p.heard_position().map_or(0, |p| p.millis());
         let state = match (p.state(), ended) {
             (_, true) => "ended",
             (PlayerState::Playing | PlayerState::Draining, _) => "playing",
@@ -822,6 +916,8 @@ impl Direct {
 
     /// Engine shutdown: the player stops and the device is released.
     pub fn shutdown(&self) {
+        // Waits for a player being made, so it is not left holding the device.
+        let _building = self.build.lock().unwrap_or_else(|e| e.into_inner());
         let players = {
             let mut g = self.lock();
             g.owner = None;
@@ -1255,6 +1351,169 @@ mod tests {
         d.stop();
     }
 
+    /// A device that takes its time to open (and counts the openings).
+    struct SlowFactory {
+        sink: FakeSink,
+        held: Arc<(Mutex<bool>, std::sync::Condvar)>,
+        made: Arc<AtomicU64>,
+    }
+
+    impl SinkFactory for SlowFactory {
+        fn name(&self) -> &'static str {
+            "slow"
+        }
+
+        fn make(&self, _: bool) -> Result<Box<dyn AudioOutputSink>, String> {
+            self.made.fetch_add(1, Ordering::SeqCst);
+            let mut held = self.held.0.lock().unwrap();
+            while *held {
+                held = self.held.1.wait(held).unwrap();
+            }
+            Ok(Box::new(self.sink.clone()))
+        }
+    }
+
+    #[test]
+    fn the_routes_answer_while_a_device_is_opening() {
+        let held = Arc::new((Mutex::new(true), std::sync::Condvar::new()));
+        let made = Arc::new(AtomicU64::new(0));
+        let d = Direct::new(Some(Arc::new(SlowFactory {
+            sink: FakeSink::new(),
+            held: held.clone(),
+            made: made.clone(),
+        })));
+        d.set_enabled(true);
+        std::thread::scope(|scope| {
+            let t = track(&d, stream(48_000, 480_000));
+            let load = scope.spawn(|| d.begin("s1", t, 0, 10_000));
+            wait_until("the device to be opening", || made.load(Ordering::SeqCst) == 1);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let d = &d;
+            scope.spawn(move || {
+                let _ = tx.send((d.time(), d.status()["active"].clone()));
+            });
+            let answered = rx.recv_timeout(Duration::from_secs(5));
+            *held.0.lock().unwrap() = false;
+            held.1.notify_all();
+            assert_eq!(answered.expect("answered during the open"), (None, json!(false)));
+            load.join().unwrap().expect("plays");
+        });
+        d.stop();
+    }
+
+    #[test]
+    fn a_change_of_the_pipewire_setting_makes_a_new_player() {
+        let made = Arc::new(AtomicU64::new(0));
+        let d = Direct::new(Some(Arc::new(SlowFactory {
+            sink: FakeSink::new(),
+            held: Arc::default(),
+            made: made.clone(),
+        })));
+        d.set_enabled(true);
+        let load = |session: &str| {
+            d.begin(session, track(&d, stream(48_000, 1000)), 0, 21).expect("plays");
+            made.load(Ordering::SeqCst)
+        };
+        assert_eq!(load("s1"), 1);
+        d.set_pipewire(false);
+        assert_eq!(load("s2"), 1, "nothing changed");
+        d.set_pipewire(true);
+        assert_eq!(load("s3"), 2);
+        d.set_device(None);
+        assert_eq!(load("s4"), 2, "the same device again");
+        d.set_device(Some("dac".into()));
+        assert_eq!(load("s5"), 3);
+    }
+
+    #[test]
+    fn a_player_whose_device_hung_is_replaced_not_reused() {
+        let made = Arc::new(AtomicU64::new(0));
+        let sink = FakeSink::new();
+        let d = Direct::new(Some(Arc::new(SlowFactory {
+            sink: sink.clone(),
+            held: Arc::default(),
+            made: made.clone(),
+        })));
+        d.set_enabled(true);
+        sink.hold_drain();
+        d.begin("s1", track(&d, stream(48_000, 1000)), 0, 21).expect("plays");
+        wait_until("the device to be draining", || sink.is_draining());
+        // The shared player is asked for, so the hung exclusive one is stopped and gives up.
+        let shared = d.player(true).expect("another player");
+        sink.release_drain();
+        assert_eq!(made.load(Ordering::SeqCst), 2);
+        let again = d.player(false).expect("a new exclusive player");
+        assert_eq!(made.load(Ordering::SeqCst), 3, "not the hung one");
+        assert!(!again.is_stuck() && !Arc::ptr_eq(&shared, &again));
+    }
+
+    #[test]
+    fn replacing_a_hung_current_player_does_not_hold_up_the_routes() {
+        let sink = FakeSink::new();
+        let d = Arc::new(Direct::new(Some(Arc::new(SlowFactory {
+            sink: sink.clone(),
+            held: Arc::default(),
+            made: Arc::default(),
+        }))));
+        d.set_enabled(true);
+        sink.hold_drain();
+        d.begin("s1", track(&d, stream(48_000, 1000)), 0, 21).expect("plays");
+        wait_until("the device to be draining", || sink.is_draining());
+        d.stop(); // gives up: the player is stuck and still the current one
+        let other = d.clone();
+        let next = std::thread::spawn(move || other.player(false).map(drop));
+        let mut worst = Duration::ZERO;
+        while !next.is_finished() {
+            let asked = std::time::Instant::now();
+            let _ = d.owns("s1");
+            worst = worst.max(asked.elapsed());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        next.join().unwrap().expect("a new player");
+        sink.release_drain();
+        assert!(worst < Duration::from_secs(2), "the lock was held for {worst:?}");
+    }
+
+    /// Turning the switch off while a track plays leaves that track to the direct player (time, pause and seek keep working);
+    /// the next load lets it go and is refused, as any load is with the switch off.
+    #[test]
+    fn switching_off_mid_track_keeps_the_track_until_the_next_load() {
+        let sink = FakeSink::new().manual_clock(4_800);
+        let mut e = crate::engine::Engine::bare(20025);
+        e.direct = Arc::new(direct_with(&sink));
+        let e = Arc::new(e);
+        let d = &e.direct;
+        d.begin("s1", track(d, stream(48_000, 480_000)), 0, 10_000)
+            .expect("plays");
+        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+        let mut app = crate::app::App::new(e.port);
+        crate::handlers::audio_output::register(&e, &mut app.mux);
+        crate::handlers::vlc::register(&e, &mut app.mux);
+        let call = |method: &str, path: &str, body: &str| {
+            let mut r = crate::app::test_request(method, path, "127.0.0.1:20025");
+            r.body = body.as_bytes().to_vec();
+            app.handle(r).status
+        };
+        assert_eq!(call("PUT", "/api/v1/audio/output", r#"{"enabled":false}"#), 200);
+        assert!(d.is_active(), "the held track stays");
+        assert!(d.time().is_some());
+        assert!(d.pause());
+        d.seek(2_000).expect("seek still works");
+        assert_eq!(d.wants("alac", "song", ""), Wants::No);
+        // The page reloading the held track (recovery from a stall) moves it instead of stopping it.
+        assert_eq!(
+            call("POST", "/api/v1/vlc/load", r#"{"sessionId":"s1","startMs":3000}"#),
+            200
+        );
+        assert!(d.owns("s1"));
+        wait_until("the reload position", || {
+            d.time()
+                .is_some_and(|t| (t["posMs"].as_i64().unwrap() - 3_000).abs() < 400)
+        });
+        assert_eq!(call("POST", "/api/v1/vlc/load", r#"{"sessionId":"s2"}"#), 503);
+        assert!(!d.is_active(), "the held track does not play on under the next one");
+    }
+
     #[test]
     fn a_track_plays_to_its_end_and_time_says_so() {
         let sink = FakeSink::new();
@@ -1319,44 +1578,89 @@ mod tests {
     }
 
     #[test]
-    fn pause_resume_stop_and_volume_reach_the_player() {
+    fn the_last_position_heard_stays_after_the_track_ends_and_a_new_track_starts_over() {
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        d.begin("s1", track(&d, stream(48_000, 24_000)), 0, 500).expect("plays");
+        wait_until("the end", || d.time().is_some_and(|t| t["eof"] == json!(true)));
+        let t = d.time().unwrap();
+        assert_eq!((t["state"].as_str(), t["posMs"].as_i64()), (Some("ended"), Some(500)));
+        // The next track does not inherit it.
         let sink = FakeSink::new().manual_clock(4_800);
         let d = direct_with(&sink);
-        let t = track(&d, stream(48_000, 96_000));
-        d.begin("s1", t, 0, 2000).expect("plays");
-        wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
-        let status = d.status();
-        assert_eq!(status["active"], json!(true));
-        assert_eq!(
-            status["lossless"],
-            json!(true),
-            "the exclusive path is the lossless one"
-        );
-        assert_eq!(
-            (
-                status["negotiated"]["rate"].as_u64(),
-                status["negotiated"]["bits"].as_u64()
-            ),
-            (Some(48_000), Some(24))
-        );
-        assert_eq!(status["negotiated"]["exclusive"], json!(true));
-        assert!(
-            status["label"].as_str().is_some_and(|l| l.contains("native rate")),
-            "{status}"
-        );
-        assert!(d.pause());
-        wait_until("paused", || d.time().is_some_and(|t| t["state"] == json!("paused")));
-        assert!(d.resume());
-        wait_until("playing again", || {
-            d.time().is_some_and(|t| t["state"] == json!("playing"))
+        d.begin("s1", track(&d, stream(48_000, 2_400)), 0, 50).expect("plays");
+        wait_until("the end", || {
+            sink.advance(480);
+            d.time().is_some_and(|t| t["eof"] == json!(true))
         });
-        d.set_volume(40);
-        assert_eq!(d.time().unwrap()["volume"], json!(40));
-        d.set_volume(250);
-        assert_eq!(d.time().unwrap()["volume"], json!(100), "clamped");
-        assert!(d.stop());
-        assert!(!d.is_active() && d.time().is_none());
-        assert!(!d.stop(), "nothing left to stop");
+        assert_eq!(d.time().unwrap()["posMs"].as_i64(), Some(50));
+        d.begin("s2", track(&d, stream(48_000, 480_000)), 0, 10_000)
+            .expect("plays");
+        assert_eq!(d.time().unwrap()["posMs"].as_i64(), Some(0));
+        d.stop();
+    }
+
+    #[test]
+    fn a_start_position_the_player_cannot_take_is_an_error() {
+        let sink = FakeSink::new().manual_clock(4_800);
+        let player = Player::new(sink.clone(), PlayerConfig::default());
+        let d = direct_with(&sink);
+        player.play(track(&d, stream(48_000, 480_000))).expect("plays");
+        start_at(&player, 1_000).expect("a playing track moves");
+        player.stop();
+        let e = start_at(&player, 4_000).expect_err("nothing to move");
+        assert!(e.starts_with("could not start at 4000 ms: "), "{e}");
+    }
+
+    #[test]
+    fn pause_resume_stop_and_volume_reach_the_player() {
+        let sink = FakeSink::new().manual_clock(4_800);
+        std::thread::scope(|scope| {
+            let (_clock, rx) = std::sync::mpsc::channel::<()>();
+            // A full fake device needs clock ticks before its pending write can return.
+            let clock_sink = &sink;
+            scope.spawn(move || {
+                while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(Duration::from_millis(2)) {
+                    clock_sink.advance(32);
+                }
+            });
+            let d = direct_with(&sink);
+            let t = track(&d, stream(48_000, 96_000));
+            d.begin("s1", t, 0, 2000).expect("plays");
+            wait_until("playing", || d.time().is_some_and(|t| t["state"] == json!("playing")));
+            let status = d.status();
+            assert_eq!(status["active"], json!(true));
+            assert_eq!(
+                status["lossless"],
+                json!(true),
+                "the exclusive path is the lossless one"
+            );
+            assert_eq!(
+                (
+                    status["negotiated"]["rate"].as_u64(),
+                    status["negotiated"]["bits"].as_u64()
+                ),
+                (Some(48_000), Some(24))
+            );
+            assert_eq!(status["negotiated"]["exclusive"], json!(true));
+            assert!(
+                status["label"].as_str().is_some_and(|l| l.contains("native rate")),
+                "{status}"
+            );
+            assert!(d.pause());
+            wait_until("paused", || d.time().is_some_and(|t| t["state"] == json!("paused")));
+            assert!(d.resume());
+            wait_until("playing again", || {
+                d.time().is_some_and(|t| t["state"] == json!("playing"))
+            });
+            d.set_volume(40);
+            assert_eq!(d.time().unwrap()["volume"], json!(40));
+            d.set_volume(250);
+            assert_eq!(d.time().unwrap()["volume"], json!(100), "clamped");
+            assert!(d.stop());
+            assert!(!d.is_active() && d.time().is_none());
+            assert!(!d.stop(), "nothing left to stop");
+        });
     }
 
     /// An AAC track plays to its end through the same player and sink as a lossless one (skipped without FFmpeg).

@@ -40,6 +40,9 @@ struct State {
     heard: Vec<i32>,
     frames_accepted: u64,
     closed_once: bool,
+    /// `drain` blocks while set (a device that takes its time to play out), and `draining` says it is inside.
+    hold_drain: bool,
+    draining: bool,
     tx: Sender<DeviceEvent>,
     rx: Option<Receiver<DeviceEvent>>,
 }
@@ -111,6 +114,8 @@ impl FakeSink {
                     heard: Vec::new(),
                     frames_accepted: 0,
                     closed_once: false,
+                    hold_drain: false,
+                    draining: false,
                     tx,
                     rx: Some(rx),
                 }),
@@ -201,6 +206,21 @@ impl FakeSink {
     }
 
     // ── inspection ───────────────────────────────────────────────────────────────────────────
+
+    /// Makes `drain` block until [`release_drain`](FakeSink::release_drain): a device still playing out its last frames.
+    pub fn hold_drain(&self) {
+        self.lock().hold_drain = true;
+    }
+
+    pub fn release_drain(&self) {
+        self.lock().hold_drain = false;
+        self.s.1.notify_all();
+    }
+
+    /// Whether the sink thread is inside `drain` now.
+    pub fn is_draining(&self) -> bool {
+        self.lock().draining
+    }
 
     /// Every call so far, in order.
     pub fn calls(&self) -> Vec<Call> {
@@ -389,6 +409,12 @@ impl AudioOutputSink for FakeSink {
     fn drain(&mut self) {
         let mut g = self.lock();
         g.calls.push(Call::Drain);
+        g.draining = true;
+        self.s.1.notify_all();
+        while g.hold_drain {
+            g = self.s.1.wait(g).unwrap_or_else(|e| e.into_inner());
+        }
+        g.draining = false;
         let was = g.paused;
         g.paused = false;
         Self::play(&mut g, u64::MAX);

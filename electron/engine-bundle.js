@@ -776,9 +776,14 @@
 
   // src/engine/vlc-end.js
   var VLC_MAX_RETRIES = 2;
-  function classifyVlcEnd({ posMs, trackEndMs, reason, retryCount, sourceEof }) {
+  function classifyVlcEnd({ posMs, trackEndMs, reason, retryCount, sourceEof, sourceFailed = false }) {
     if (posMs < 2e3 && trackEndMs > 5e3 && retryCount < VLC_MAX_RETRIES) {
       return { action: "retry", fromMs: 0, delayMs: 1500 };
+    }
+    const decoderTailEnded = reason === "error" && sourceEof === true && !sourceFailed && posMs > 2e3 && trackEndMs > 0 && posMs >= trackEndMs - Math.min(3e3, trackEndMs * 0.1);
+    if (decoderTailEnded) return { action: "advance", shortOfReported: false };
+    if ((sourceFailed || reason === "error") && retryCount < VLC_MAX_RETRIES) {
+      return { action: "retry", fromMs: Math.max(0, posMs), delayMs: 500 };
     }
     const endWindowMs = reason === "error" ? 3e3 : Math.min(1e4, trackEndMs * 0.1);
     const shortOfEnd = posMs > 2e3 && trackEndMs > 5e3 && posMs < trackEndMs - endWindowMs;
@@ -786,6 +791,7 @@
     if (shortOfEnd && !dataEnded && retryCount < VLC_MAX_RETRIES) {
       return { action: "retry", fromMs: posMs, delayMs: 500 };
     }
+    if (sourceFailed || reason === "error" || shortOfEnd && !dataEnded || posMs < 2e3 && trackEndMs > 5e3) return { action: "stop" };
     return { action: "advance", shortOfReported: shortOfEnd && dataEnded };
   }
 
@@ -3249,6 +3255,10 @@
     // the 'audio is longer than reported' line is logged once per track
     _vlcSourceEof: false,
     // engine: the source ended cleanly, so an 'ended' state is the real end of the data
+    _vlcRestart: null,
+    // after a lossless track failed for good: what Play does instead of resuming
+    _vlcSourceFailed: false,
+    // engine: reading the source failed, so an end is never the real end
     _vlcRetryCount: 0,
     // premature-end retries for current track (reset on track change)
     _vlcPrevState: null,
@@ -5239,11 +5249,17 @@ ${ALL_SVG} { opacity:0 !important; }
 
   // src/engine/direct-output.js
   var PREF = "direct-audio-output";
+  var DEVICE_PREF = "direct-audio-device";
   var TEXT2 = {
     title: "Direct audio output",
     unavailable: "Not available: the engine did not answer",
     unsupported: "Not available in this build",
     off: "Plays lossless audio straight to your sound device at the file's own sample rate, with no mixing or resampling. Off: VLC plays it.",
+    device: "Direct output device",
+    automatic: "Automatic",
+    deviceNext: "Used from the next track. The current track keeps its device.",
+    deviceUnavailable: "Selected device unavailable",
+    deviceFailed: "Could not change the output device.",
     exclusive: "While a track plays, other apps are silent on this device (exclusive mode)."
   };
   async function fetchStatus(engine, fetchFn = fetch) {
@@ -5254,12 +5270,16 @@ ${ALL_SVG} { opacity:0 !important; }
       return null;
     }
   }
-  async function setEngineEnabled(engine, enabled, fetchFn = fetch) {
+  async function setEngineEnabled(engine, enabled, fetchFn = fetch, device) {
+    const changes = device ? { enabled: !!enabled, device_id: device } : { enabled: !!enabled };
+    return updateEngine(engine, changes, fetchFn);
+  }
+  async function updateEngine(engine, changes, fetchFn) {
     try {
       const r = await fetchFn(`${engine}/api/v1/audio/output`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !!enabled })
+        body: JSON.stringify(changes)
       });
       return r.ok ? await r.json() : null;
     } catch {
@@ -5267,8 +5287,13 @@ ${ALL_SVG} { opacity:0 !important; }
     }
   }
   async function syncToEngine(engine, prefs, fetchFn = fetch) {
-    if (prefs?.[PREF] !== true) return null;
-    return setEngineEnabled(engine, true, fetchFn);
+    const device = prefs?.[DEVICE_PREF];
+    if (prefs?.[PREF] !== true) return device ? updateEngine(engine, { device_id: device }, fetchFn) : null;
+    return switchOn(engine, device, fetchFn);
+  }
+  async function switchOn(engine, device, fetchFn) {
+    const status = await setEngineEnabled(engine, true, fetchFn, device);
+    return status || !device ? status : setEngineEnabled(engine, true, fetchFn);
   }
   function describe2(status) {
     if (!status) return { subtitle: TEXT2.unavailable, usable: false };
@@ -5289,97 +5314,127 @@ ${ALL_SVG} { opacity:0 !important; }
   }
   function buildDirectOutputRow({ engine, bridge, prefs, fetchFn = fetch }) {
     let current = null;
+    let selected = prefs?.[DEVICE_PREF] || "";
+    let pending = false;
+    const select = makeThemedSelect(document, { compact: true, minWidth: 180 });
+    const deviceRow = makeRow(TEXT2.device, select, TEXT2.deviceNext, false);
+    const deviceSubtitle = deviceRow.firstChild.children[1];
     const toggle = _adamIOSToggle(prefs?.[PREF] === true, async (on) => {
-      bridge?.setTweak?.(PREF, on);
-      const s = await setEngineEnabled(engine, on, fetchFn);
+      busy(true);
+      const s = on ? await switchOn(engine, selected, fetchFn) : await setEngineEnabled(engine, false, fetchFn);
+      busy(false);
       if (s) {
         current = s;
-        paint();
-      } else if (on) {
-        toggle._cb.checked = false;
-        bridge?.setTweak?.(PREF, false);
+        bridge?.setTweak?.(PREF, on);
+      } else {
+        toggle._cb.checked = !on;
       }
+      paint();
     });
     const row = makeRow(TEXT2.title, toggle, TEXT2.off, false);
     const subtitleEl = () => row.firstChild?.children?.[1] ?? null;
+    function busy(on) {
+      pending = on;
+      toggle.style.pointerEvents = on ? "none" : "";
+      select.disabled = on;
+    }
     function paint() {
+      if (pending) return;
+      if (current) toggle._cb.checked = current.enabled === true;
       const d = describe2(current);
       toggle.style.opacity = d.usable ? "" : "0.4";
       toggle.style.pointerEvents = d.usable ? "" : "none";
       toggle.title = d.usable ? "" : d.subtitle;
       const el3 = subtitleEl();
       if (el3) el3.textContent = d.subtitle;
+      paintDevices(d.usable);
     }
-    fetchStatus(engine, fetchFn).then((s) => {
-      current = s;
-      if (s && !s.enabled && prefs?.[PREF] === true) toggle._cb.checked = false;
-      paint();
-    });
-    row.refresh = async () => {
-      current = await fetchStatus(engine, fetchFn);
-      paint();
-    };
-    return row;
-  }
-
-  // src/playback/session-queue.js
-  var _itemTypes = /* @__PURE__ */ new Map();
-  function _recordItemTypes(mkItems) {
-    for (const it of mkItems ?? []) {
-      const id = extractItemId(it);
-      if (!id) continue;
-      const t2 = extractItemType(it);
-      if (t2) _itemTypes.set(id, isVideoType(t2) ? "music-videos" : "songs");
+    function paintDevices(usable) {
+      const list = usable && Array.isArray(current?.devices) ? current.devices : null;
+      deviceRow.style.display = list ? "flex" : "none";
+      if (!list) return;
+      select.clear();
+      select.addOption("", TEXT2.automatic);
+      for (const { id, name } of list) select.addOption(id, name);
+      if (selected && !list.some((d) => d.id === selected)) select.addOption(selected, TEXT2.deviceUnavailable);
+      select.value = selected;
+      select.disabled = false;
     }
-  }
-  var _isVideoId = (id) => _itemTypes.get(id) === "music-videos";
-  function _sessionFlatIds() {
-    return shared._sessionContainers.flatMap((c) => c.items);
-  }
-  function _sessionFlatIdx(ci, ii) {
-    let n = 0;
-    for (let i = 0; i < ci; i++) n += shared._sessionContainers[i].items.length;
-    return n + ii;
-  }
-  var _vlcLyricsFreezeTimer = null;
-  function _startLyricsFreeze(mkAudio) {
-    if (_vlcLyricsFreezeTimer) return;
-    _vlcLyricsFreezeTimer = setInterval(
-      () => mkAudio.dispatchEvent(new Event("timeupdate")),
-      100
-    );
-  }
-  function _stopLyricsFreeze() {
-    if (!_vlcLyricsFreezeTimer) return;
-    clearInterval(_vlcLyricsFreezeTimer);
-    _vlcLyricsFreezeTimer = null;
-  }
-
-  // src/playback/vlc-transport.js
-  var _vlcTransport;
-  function _requestVLCTransport(paused) {
-    shared._vlcPaused = paused;
-    shared._syncVLCControls();
-    const command = _vlcTransport.request(paused);
-    const revision = _vlcTransport.revision;
-    return command.catch((error) => {
-      console.warn("[Adam VLC] transport:", error.message);
-      if (_vlcTransport.revision === revision) _vlcTransport.reset();
-    });
-  }
-  function initVlcTransport() {
-    shared._syncVLCControls = () => {
-    };
-    _vlcTransport = createTransportController({
-      scope: () => shared._sessionId,
-      send: async (paused) => {
-        const response = await fetch(`${ENGINE}/api/v1/vlc/${paused ? "pause" : "resume"}`, {
-          method: "POST",
-          signal: AbortSignal.timeout(4e3)
-        });
-        if (!response.ok) throw new Error(`VLC transport: HTTP ${response.status}`);
+    select.onchange = async () => {
+      const requested = select.value;
+      busy(true);
+      const status = await updateEngine(engine, { device_id: requested }, fetchFn);
+      busy(false);
+      if (status) {
+        current = status;
+        selected = requested;
+        bridge?.setTweak?.(DEVICE_PREF, requested);
       }
-    });
+      paint();
+      deviceSubtitle.textContent = status ? TEXT2.deviceNext : TEXT2.deviceFailed;
+    };
+    const group = document.createElement("div");
+    group.append(row, deviceRow);
+    paintDevices(false);
+    group.refresh = async () => {
+      if (pending) return;
+      const s = await fetchStatus(engine, fetchFn);
+      if (pending) return;
+      current = s;
+      paint();
+    };
+    void group.refresh();
+    return group;
+  }
+
+  // src/playback/dom-watch.js
+  var _domSettleCbs = /* @__PURE__ */ new Set();
+  var _domSettleObs = null;
+  var _domSettleQueued = false;
+  function watchDomSettled(fn) {
+    _domSettleCbs.add(fn);
+    if (!_domSettleObs) {
+      _domSettleObs = new MutationObserver(() => {
+        if (_domSettleQueued) return;
+        _domSettleQueued = true;
+        requestAnimationFrame(() => {
+          _domSettleQueued = false;
+          for (const cb of [..._domSettleCbs]) {
+            try {
+              cb();
+            } catch (err) {
+              console.warn("[Adam DOM] watcher threw:", err);
+            }
+          }
+        });
+      });
+      _domSettleObs.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    try {
+      fn();
+    } catch (_) {
+    }
+    return () => _domSettleCbs.delete(fn);
+  }
+  function initDomWatch() {
+    ;
+    (function probeJitter() {
+      setTimeout(() => {
+        if (_isCharging === true) return;
+        let n = 0, sum = 0, prev = performance.now();
+        const probe = (now) => {
+          if (n > 0) sum += now - prev;
+          prev = now;
+          if (++n < 16) {
+            requestAnimationFrame(probe);
+            return;
+          }
+          const avg = sum / (n - 1);
+          if (avg > 55 && _powerMode === "full") _setPowerMode("reduced");
+        };
+        requestAnimationFrame(probe);
+      }, 3e3);
+    })();
   }
 
   // src/playback/mk-session.js
@@ -5476,233 +5531,64 @@ ${ALL_SVG} { opacity:0 !important; }
     })();
   }
 
-  // src/playback/native-handles.js
-  var _iframePlay;
-  var _nativePauseRef;
-  var _origFnCall;
-  var _origFnApply;
-  var _nativeReqFS;
-  function initNativeHandles() {
-    _iframePlay = (() => {
-      try {
-        const ifr = document.createElement("iframe");
-        ifr.style.display = "none";
-        document.body.appendChild(ifr);
-        const fn = ifr.contentWindow.HTMLMediaElement.prototype.play;
-        document.body.removeChild(ifr);
-        return fn;
-      } catch (e) {
-        return HTMLMediaElement.prototype.play;
-      }
-    })();
-    _nativePauseRef = HTMLMediaElement.prototype.pause;
-    _origFnCall = Function.prototype.call;
-    _origFnApply = Function.prototype.apply;
-    _nativeReqFS = Element.prototype.requestFullscreen;
-  }
-
-  // src/playback/vlc-state.js
-  var _VLC_VOL_KEY = "adam.vlcVolume";
-  var _vlcVolPersist;
-  function _rememberVlcVolume(v) {
-    if (!(v > 0)) return;
-    _vlcVolPersist = v;
+  // src/playback/history-panel.js
+  var _HIST_KEY = "adam_play_history";
+  var _HIST_MAX = 50;
+  var _queueHistory = [];
+  async function _histLoadAsync() {
     try {
-      localStorage.setItem(_VLC_VOL_KEY, String(v));
+      const raw = await window.adamBridge?.storeRead(_HIST_KEY);
+      if (raw) {
+        const h = JSON.parse(raw);
+        if (Array.isArray(h)) {
+          _queueHistory = h;
+          return;
+        }
+      }
+    } catch (_) {
+    }
+    try {
+      const legacy = localStorage.getItem(_HIST_KEY);
+      if (legacy) {
+        const h = JSON.parse(legacy);
+        if (Array.isArray(h)) _queueHistory = h;
+        await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
+        localStorage.removeItem(_HIST_KEY);
+      }
     } catch (_) {
     }
   }
-  function initVlcState() {
-    _vlcVolPersist = (() => {
-      try {
-        const v = parseInt(localStorage.getItem(_VLC_VOL_KEY), 10);
-        return v > 0 && v <= 200 ? v : 100;
-      } catch (_) {
-        return 100;
-      }
-    })();
-  }
-
-  // src/playback/prewarm-state.js
-  var _hoverSessions = /* @__PURE__ */ new Map();
-  var _hoverInflight = /* @__PURE__ */ new Set();
-  var GAPLESS_STREAM_LEAD = 8;
-  var _atmosOn = false;
-  async function _atmosRefresh() {
+  async function _histSaveAsync() {
     try {
-      const [prefs, sp] = await Promise.all([
-        window.adamBridge?.getPrefs() ?? {},
-        fetch(`${ENGINE}/api/v1/spatial`).then((r) => r.ok ? r.json() : null).catch(() => null)
-      ]);
-      _atmosOn = atmosWanted(prefs, sp);
+      await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
     } catch (_) {
-      _atmosOn = false;
     }
   }
-  function _syncQualityFlags() {
-    window._adamLossless = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
-    window._adamHiRes = window._adamLossless && shared._streamingQuality === "hi-res-lossless";
+  function _histPush(item) {
+    if (!item) return;
+    const entry = {
+      name: item.attributes?.name || "",
+      artist: item.attributes?.artistName || "",
+      artworkUrl: _histArtUrl(item.attributes?.artwork),
+      duration: _histFmtDur(item.attributes?.durationInMillis),
+      id: item.id,
+      catalogId: extractItemId(item),
+      ts: Date.now()
+    };
+    if (!entry.name || !entry.catalogId) return;
+    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
+    if (_queueHistory[0] && same(_queueHistory[0])) return;
+    _queueHistory = _queueHistory.filter((h) => !same(h));
+    _queueHistory.unshift(entry);
+    if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
+    _histSaveAsync();
+    _histRender();
   }
-  function initPrewarmState() {
-    shared._seekTarget = -Infinity;
-    shared._ourSeekTarget = -Infinity;
-  }
-
-  // src/playback/cdn-block.js
-  function _warnIfOurSourceCleared(el3, how) {
-    if (!shared._activeMs || shared._activeMs.readyState === "closed" || !shared._ourBlobUrl) return;
-    if (how.startsWith("src=") && how !== 'src=""') return;
-    console.warn("[Adam MSE] our MediaSource is being detached by " + how + "\n" + (new Error().stack || "").split("\n").slice(2, 8).join("\n"));
-  }
-  function blockAppleCDN() {
-    if (window.__adamCDNBlocked) return;
-    window.__adamCDNBlocked = true;
-    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
-    shared._nativeSrcSet = desc.set;
-    shared._nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
-    const isAppleCDN = (url) => url && !url.startsWith("blob:") && !url.startsWith("data:") && url !== "" && /mzstatic\.com|audio-ssl\.itunes\.apple\.com|akamaized\.net|cdn-apple\.com/i.test(url);
-    Object.defineProperty(HTMLMediaElement.prototype, "src", {
-      get: desc.get,
-      set(val) {
-        if (isAppleCDN(val) && !shared._allowCDNTransition) {
-          console.log("[Adam Engine] Blocked CDN src:", val.slice(0, 80));
-          return;
-        }
-        if (isAppleCDN(val) && shared._allowCDNTransition) {
-          console.log("[Adam Engine] CDN src THROUGH (gate open):", val.slice(0, 80));
-        }
-        if (shared._allowCDNTransition && val !== void 0) {
-          console.log('[AUDIO-SRC] gate-open src set \u2192 "' + String(val).slice(0, 60) + '"');
-        }
-        if (val?.startsWith("blob:") && (shared._ourBlobUrl ? val !== shared._ourBlobUrl : shared._adamInGotoTransition)) {
-          if (shared._adamInGotoTransition && !shared._ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
-          return;
-        }
-        _warnIfOurSourceCleared(this, "src=" + JSON.stringify(String(val).slice(0, 24)));
-        desc.set.call(this, val);
-      },
-      configurable: true,
-      enumerable: desc.enumerable
+  function _histClear() {
+    _queueHistory = [];
+    window.adamBridge?.storeDelete(_HIST_KEY).catch(() => {
     });
-    const realRemoveAttr = Element.prototype.removeAttribute;
-    Element.prototype.removeAttribute = function(name) {
-      if (name === "src" && this instanceof HTMLMediaElement) _warnIfOurSourceCleared(this, "removeAttribute(src)");
-      return realRemoveAttr.call(this, name);
-    };
-    const realSetAttr = HTMLMediaElement.prototype.setAttribute;
-    HTMLMediaElement.prototype.setAttribute = function(name, val) {
-      if (name === "src" && isAppleCDN(val) && !shared._allowCDNTransition) return;
-      return realSetAttr.call(this, name, val);
-    };
-    console.log("[Adam Engine] Apple CDN audio blocked");
-    _guardSourceBufferMethods();
-  }
-  var _playResolvers = [];
-  function installPlayProxy(mkAudio) {
-    if (shared._proxyInstalled) return;
-    shared._proxyInstalled = true;
-    shared._nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
-    const _resolvers = _playResolvers;
-    if (!mkAudio.__adamPlayingHook) {
-      mkAudio.__adamPlayingHook = true;
-      mkAudio.addEventListener("playing", () => {
-        const batch = _playResolvers.splice(0);
-        batch.forEach((r) => r());
-      });
-    }
-    mkAudio.play = () => {
-      if (shared._vlcMode) {
-        if (_vlcTransport.desired === true) return Promise.resolve();
-        console.log(`[Adam VLC] audio.play() \u2192 resume`);
-        shared._vlcPaused = false;
-        const p2 = new Promise((resolve) => _resolvers.push(resolve));
-        mkAudio.dispatchEvent(new Event("playing"));
-        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
-        return p2;
-      }
-      if (shared._msePaused) return new Promise(() => {
-      });
-      if (!shared._sessionId) {
-        if (!shared._directPlayAdamId) {
-          return new Promise((resolve) => _resolvers.push(resolve));
-        }
-        const p2 = new Promise((resolve) => _resolvers.push(resolve));
-        mkAudio.dispatchEvent(new Event("playing"));
-        return p2;
-      }
-      const p = new Promise((resolve) => _resolvers.push(resolve));
-      mkAudio.dispatchEvent(new Event("playing"));
-      shared._nativePlay().catch(() => {
-      });
-      return p;
-    };
-    console.log("[Adam Engine] Play proxy installed");
-  }
-  function installMKSeekInterceptor(mk) {
-    if (mk.__adamSeekIntercepted) return;
-    mk.__adamSeekIntercepted = true;
-    const _origSeek = mk.seekToTime.bind(mk);
-    mk.seekToTime = async function(seekSec) {
-      const audio = getMKAudio();
-      if (shared._vlcMode) {
-        const seekRevision = ++shared._vlcSeekRevision;
-        shared._vlcPosMs = Math.round(seekSec * 1e3);
-        shared._vlcSeekFrozen = true;
-        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${shared._vlcPosMs}ms  debounce-reset`);
-        if (audio) {
-          audio.dispatchEvent(new Event("seeking"));
-          audio.dispatchEvent(new Event("seeked"));
-        }
-        if (!shared._vlcSeekTimer) shared._vlcWasPlaying = !shared._vlcPaused;
-        clearTimeout(shared._vlcSeekTimer);
-        shared._vlcSeekTimer = setTimeout(async () => {
-          shared._vlcSeekTimer = null;
-          const seekTarget = shared._vlcPosMs;
-          shared._vlcSeekTargetMs = seekTarget;
-          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${shared._vlcWasPlaying}  uiPos=${shared._vlcPosMs}ms`);
-          let actualStartMs = seekTarget;
-          try {
-            const t0 = performance.now();
-            const seekResp = await fetch(`${ENGINE}/api/v1/vlc/seek`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ posMs: seekTarget, sessionId: shared._sessionId })
-            });
-            const rtt = (performance.now() - t0).toFixed(0);
-            const seekData = await seekResp.json().catch(() => ({}));
-            if (seekRevision !== shared._vlcSeekRevision) return;
-            actualStartMs = seekData.actualStartMs ?? seekTarget;
-            console.log(`[Adam VLC seek] \u25C4 RECV  target=${seekTarget}ms  engine.actualStart=${actualStartMs}ms  rtt=${rtt}ms`);
-            shared._vlcPosMs = seekTarget;
-          } catch (e) {
-            console.warn(`[Adam VLC seek] \u2717 ERROR`, e);
-          }
-          if (seekRevision !== shared._vlcSeekRevision) return;
-          shared._vlcSeekOffsetMs = 0;
-          shared._vlcPrevState = null;
-          shared._vlcSeekFrozen = false;
-          shared._seekBurstLog = 20;
-          if (shared._vlcWasPlaying) {
-            shared._vlcPaused = false;
-            shared._vlcPostSeek = true;
-            _requestVLCTransport(false);
-          }
-          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${shared._vlcPosMs}ms  postSeek=${shared._vlcPostSeek}`);
-          window.adamBridge?.mprisUpdate?.({ position: shared._vlcPosMs * 1e3, seeked: true });
-        }, T().debounce);
-      } else if (shared._activeMvControls) {
-        shared._activeMvControls.seekTo(seekSec);
-      } else {
-        if (!shared._mvGateOpen) {
-          console.log(`[Adam MV] seek blocked \u2014 A/V gate not open yet (seekSec=${seekSec.toFixed(2)})`);
-          return;
-        }
-        shared._ourSeekPending = true;
-        shared._ourSeekTarget = seekSec;
-        if (audio) shared._nativeCTSet.call(audio, seekSec);
-      }
-    };
-    console.log("[Adam Engine] MK seek interceptor installed");
+    _histRender();
   }
 
   // src/playback/quality-badge.js
@@ -5974,6 +5860,1198 @@ ${ALL_SVG} { opacity:0 !important; }
       setInterval(_check, 300);
       window._syncNpBadge = _syncBadge;
     })();
+  }
+
+  // src/playback/resume.js
+  var _RESUME_KEY = "adam_resume_state";
+  var _RESUME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
+  var _resumeState = null;
+  var _resumeDirty = false;
+  var _resumeFlushTimer = null;
+  function _resumeCurrentPositionSec() {
+    if (shared._vlcMode) return shared._vlcPosMs / 1e3;
+    if (shared._activeMvControls) return shared._activeMvControls.currentTime;
+    const a = getMKAudio();
+    return a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
+  }
+  function _resumeMark() {
+    if (!shared._resumeEnabled) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item || !shared._currentAssetId) return;
+    const a = item.attributes ?? {};
+    _resumeState = {
+      v: 2,
+      // Full queue snapshot: every container's song-id list, plus position.
+      containers: shared._sessionContainers.map((c) => ({ ...c, items: c.items.slice(), sourceItems: c.sourceItems?.slice() })),
+      containerIdx: shared._sessionContainerIdx,
+      itemIdx: shared._sessionItemIdx,
+      shuffle: _mkInstance?.shuffleMode === 1,
+      repeat: _mkInstance?.repeatMode ?? 0,
+      adamId: shared._currentAssetId,
+      name: a.name || "",
+      artist: a.artistName || "",
+      artworkUrl: _histArtUrl(a.artwork, 128),
+      positionSec: Math.max(0, Math.round(_resumeCurrentPositionSec())),
+      durationSec: Math.round(shared._durationSec || (a.durationInMillis || 0) / 1e3),
+      savedAt: Date.now()
+    };
+    _resumeDirty = true;
+  }
+  async function _resumeFlush() {
+    if (!_resumeDirty || !_resumeState) return;
+    _resumeDirty = false;
+    try {
+      await window.adamBridge?.storeWrite(_RESUME_KEY, JSON.stringify(_resumeState));
+    } catch (_) {
+    }
+  }
+  function _resumeClear() {
+    _resumeState = null;
+    _resumeDirty = false;
+    window.adamBridge?.storeDelete(_RESUME_KEY).catch(() => {
+    });
+  }
+  function _resumeShowChip(mk, saved, keep = false) {
+    if (document.getElementById("adam-resume-chip")) return;
+    const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
+    const chip = document.createElement("div");
+    chip.id = "adam-resume-chip";
+    if (keep) chip.dataset.keep = "1";
+    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
+    if (saved.artworkUrl) {
+      const art = document.createElement("img");
+      art.src = saved.artworkUrl;
+      art.style.cssText = "width:44px;height:44px;border-radius:6px;flex-shrink:0;object-fit:cover;";
+      chip.appendChild(art);
+    }
+    const txt = document.createElement("div");
+    txt.style.cssText = "flex:1;min-width:0;";
+    const pos = `${Math.floor(saved.positionSec / 60)}:${String(saved.positionSec % 60).padStart(2, "0")}`;
+    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
+    const label = queueLen > 1 ? `Resume from ${pos} \xB7 ${queueLen} tracks` : `Resume from ${pos}`;
+    txt.innerHTML = `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
+    chip.appendChild(txt);
+    const playBtn = document.createElement("button");
+    playBtn.innerHTML = _svgPlaySm;
+    const _playBg = "rgb(var(--adam-ink,255 255 255) / 0.16)", _playBgHover = "rgb(var(--adam-ink,255 255 255) / 0.26)";
+    playBtn.style.cssText = `width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
+    playBtn.onmouseenter = () => {
+      playBtn.style.background = _playBgHover;
+    };
+    playBtn.onmouseleave = () => {
+      playBtn.style.background = _playBg;
+    };
+    playBtn.setAttribute("aria-label", "Resume playback");
+    const dismiss = document.createElement("button");
+    dismiss.innerHTML = _svgClose;
+    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;";
+    dismiss.setAttribute("aria-label", "Dismiss");
+    const onPlayback = () => {
+      if (mk.isPlaying) close();
+    };
+    const close = () => {
+      chip.style.opacity = "0";
+      chip.style.transform = "translateY(20px)";
+      setTimeout(() => chip.remove(), 300);
+      try {
+        mk.removeEventListener("playbackStateDidChange", onPlayback);
+      } catch (_) {
+      }
+      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
+      });
+    };
+    if (keep) {
+      try {
+        mk.addEventListener("playbackStateDidChange", onPlayback);
+      } catch (_) {
+      }
+    }
+    dismiss.onclick = close;
+    playBtn.onclick = () => {
+      close();
+      _resumePlay(mk, saved);
+    };
+    chip.append(playBtn, dismiss);
+    document.body.appendChild(chip);
+    requestAnimationFrame(() => {
+      chip.style.opacity = "1";
+      chip.style.transform = "translateY(0)";
+    });
+    if (!keep) setTimeout(() => {
+      if (document.getElementById("adam-resume-chip")) close();
+    }, 2e4);
+  }
+  function _resumeSeekWhenReady(mk, saved) {
+    if (!saved.positionSec) return;
+    let tries = 0;
+    const iv = setInterval(() => {
+      tries++;
+      const ready = shared._currentAssetId === saved.adamId && shared._durationSec > 0;
+      const sb = shared._activeSb;
+      const buffered = !!sb && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) > saved.positionSec + 2;
+      if (ready && (buffered || shared._streamComplete || tries > 120)) {
+        clearInterval(iv);
+        try {
+          mk.seekToTime(Math.min(saved.positionSec, shared._durationSec - 1));
+        } catch (_) {
+        }
+      } else if (tries > 160) {
+        clearInterval(iv);
+      }
+    }, 250);
+  }
+  async function _resumePlay(mk, saved) {
+    const containers = Array.isArray(saved.containers) ? saved.containers : [];
+    shared._sessionContainers = containers.map((c) => ({
+      ...c,
+      items: Array.isArray(c?.items) ? c.items.slice() : [],
+      sourceItems: Array.isArray(c?.sourceItems) ? c.sourceItems.slice() : void 0,
+      queueNeedsReset: false,
+      queueMirrored: false
+    }));
+    let ci = saved.containerIdx ?? 0;
+    if (!shared._sessionContainers[ci]?.items.includes(saved.adamId)) {
+      ci = shared._sessionContainers.findIndex((c) => c.items.includes(saved.adamId));
+    }
+    const container = shared._sessionContainers[ci];
+    const ids = container?.items ?? [];
+    const ii = ids[saved.itemIdx] === saved.adamId ? saved.itemIdx : ids.indexOf(saved.adamId);
+    shared._sessionContainerIdx = ci;
+    shared._sessionItemIdx = ii;
+    try {
+      if (typeof saved.shuffle === "boolean") mk.shuffleMode = saved.shuffle ? 1 : 0;
+      if (Number.isFinite(saved.repeat)) mk.repeatMode = saved.repeat;
+      if (ii >= 0) {
+        await mk.setQueue({ songs: ids });
+        if (typeof saved.shuffle === "boolean") mk.shuffleMode = saved.shuffle ? 1 : 0;
+        if (typeof mk.queue?.updateItems === "function") {
+          const itemsById = /* @__PURE__ */ new Map();
+          for (const item of mk.queue.items) {
+            const id = extractItemId(item);
+            if (!itemsById.has(id)) itemsById.set(id, []);
+            itemsById.get(id).push(item);
+          }
+          const ordered = ids.map((id) => itemsById.get(id)?.shift());
+          if (ordered.every(Boolean)) await mk.queue.updateItems(ordered);
+        }
+        const liveIds = (mk.queue?.items ?? []).map(extractItemId);
+        const matches = [];
+        for (let i = 0; i < liveIds.length; i++) {
+          if (liveIds[i] === saved.adamId) matches.push(i);
+        }
+        if (matches.length && liveIds.every(Boolean)) {
+          const occurrence = ids.slice(0, ii).filter((id) => id === saved.adamId).length;
+          const liveIndex = matches[Math.min(occurrence, matches.length - 1)];
+          container.items = liveIds;
+          container.queueMirrored = true;
+          shared._sessionItemIdx = liveIndex;
+          await mk.changeToMediaAtIndex(liveIndex);
+          _resumeSeekWhenReady(mk, saved);
+          return;
+        }
+      }
+    } catch (error) {
+      console.warn("[Adam Resume] Could not restore queue:", error?.message);
+    }
+    try {
+      const single = { items: [saved.adamId] };
+      if (ci >= 0) shared._sessionContainers[ci] = single;
+      else {
+        shared._sessionContainers.push(single);
+        shared._sessionContainerIdx = shared._sessionContainers.length - 1;
+      }
+      shared._sessionItemIdx = 0;
+      await mk.setQueue({ song: saved.adamId });
+      await mk.play();
+      _resumeSeekWhenReady(mk, saved);
+    } catch (error) {
+      console.warn("[Adam Resume] Could not play saved track:", error?.message);
+    }
+  }
+  async function _resumeSetup(mk) {
+    try {
+      const raw = await window.adamBridge?.storeRead("resumeEnabled");
+      if (raw === "false" || raw === false) shared._resumeEnabled = false;
+    } catch (_) {
+    }
+    if (!_resumeFlushTimer) _resumeFlushTimer = setInterval(_resumeFlush, 15e3);
+    if (!window._adamSessionKeepalive) window._adamSessionKeepalive = setInterval(_touchSession, _SESSION_KEEPALIVE_MS);
+    window.addEventListener("pagehide", _resumeFlush);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) _resumeFlush();
+    });
+    window.adamBridge?.onFlushAndQuit?.(() => {
+      _resumeMark();
+      _resumeFlush();
+    });
+    const audio = getMKAudio();
+    if (audio) {
+      audio.addEventListener("timeupdate", _resumeMark);
+      audio.addEventListener("pause", () => {
+        _resumeMark();
+        _resumeFlush();
+      });
+    }
+    if (!shared._resumeEnabled) return;
+    let saved = null;
+    try {
+      const raw = await window.adamBridge?.storeRead(_RESUME_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {
+    }
+    if (!saved?.adamId) return;
+    if (Date.now() - (saved.savedAt || 0) > _RESUME_MAX_AGE_MS) {
+      _resumeClear();
+      return;
+    }
+    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
+    const midTrack = saved.positionSec >= 5 && !(saved.durationSec && saved.positionSec > saved.durationSec - 5);
+    if (queueLen <= 1 && !midTrack) {
+      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
+      });
+      return;
+    }
+    let keep = false;
+    try {
+      const t2 = Number(await window.adamBridge?.storeRead("adam_mem_reload"));
+      keep = t2 > 0 && Date.now() - t2 < 12 * 3600 * 1e3;
+    } catch (_) {
+    }
+    _resumeShowChip(mk, saved, keep);
+  }
+
+  // src/playback/integrations.js
+  function _isPausedNow() {
+    if (shared._vlcMode) return shared._vlcPaused;
+    if (shared._activeMvControls) return shared._activeMvControls.paused;
+    return getMKAudio()?.paused ?? false;
+  }
+  function _deepLinkSetup(mk) {
+    window.adamBridge?.onOpenUrl?.((intent) => {
+      _deepLinkOpen(mk, intent).catch(() => {
+      });
+    });
+  }
+  function _discordUpdateNow() {
+    if (!shared._discordEnabled || !window.adamBridge?.discordUpdate) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item || !shared._currentAssetId) return;
+    const a = item.attributes ?? {};
+    const posSec = _resumeCurrentPositionSec();
+    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
+    const playing = !_isPausedNow();
+    const startedAtMs = Date.now() - Math.round(posSec * 1e3);
+    const sf = _mkInstance?.storefrontId ?? "us";
+    const isVideo = isVideoType(item.type);
+    const itemType = isVideo ? "music-video" : "song";
+    const slug = (a.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
+    const appleUrl = `https://music.apple.com/${sf}/${itemType}/${slug}/${shared._currentAssetId}`;
+    window.adamBridge.discordUpdate({
+      name: a.name || "",
+      artist: a.artistName || "",
+      album: a.albumName || "",
+      artworkUrl: _histArtUrl(a.artwork, 512),
+      playing,
+      startedAtMs: playing ? startedAtMs : 0,
+      endsAtMs: playing && durSec ? startedAtMs + Math.round(durSec * 1e3) : 0,
+      appleUrl,
+      isVideo
+    });
+  }
+  async function _discordSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("discordEnabled");
+      shared._discordEnabled = raw === "true" || raw === true;
+    } catch (_) {
+    }
+    const audio = getMKAudio();
+    if (audio) {
+      audio.addEventListener("play", _discordUpdateNow);
+      audio.addEventListener("pause", _discordUpdateNow);
+    }
+    setInterval(() => {
+      if (shared._discordEnabled) _discordUpdateNow();
+    }, 1e4);
+    if (shared._discordEnabled) _discordUpdateNow();
+  }
+  var _scrobbleTimer = null;
+  async function _lastfmRefreshStatus() {
+    try {
+      const s = await window.adamBridge?.lastfmStatus();
+      shared._lastfmConnected = !!s?.connected;
+      return s;
+    } catch (_) {
+      return null;
+    }
+  }
+  async function _lbRefreshStatus() {
+    try {
+      const s = await window.adamBridge?.lbStatus();
+      shared._lbConnected = !!s?.connected;
+      return s;
+    } catch (_) {
+      return null;
+    }
+  }
+  function _scrobbleOnTrackChange() {
+    if (_scrobbleTimer) {
+      clearInterval(_scrobbleTimer);
+      _scrobbleTimer = null;
+    }
+    if (!shared._lastfmConnected && !shared._lbConnected) return;
+    const item = _mkInstance?.nowPlayingItem;
+    if (!item) return;
+    const a = item.attributes ?? {};
+    const artist = a.artistName || "";
+    const track = a.name || "";
+    if (!artist || !track) return;
+    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
+    const meta = {
+      artist,
+      track,
+      album: a.albumName || "",
+      albumArtist: a.albumArtistName || a.artistName || "",
+      duration: durSec || void 0
+    };
+    if (shared._lastfmConnected) window.adamBridge?.lastfmNowPlaying?.(meta);
+    if (shared._lbConnected) window.adamBridge?.lbNowPlaying?.(meta);
+    if (durSec && durSec < 30) return;
+    const thresholdSec = durSec ? Math.min(240, durSec / 2) : 60;
+    const startedAt = Date.now();
+    let played = 0, last = startedAt;
+    const myTimer = setInterval(() => {
+      if (_scrobbleTimer !== myTimer) {
+        clearInterval(myTimer);
+        return;
+      }
+      const now = Date.now();
+      if (!_isPausedNow()) played += now - last;
+      last = now;
+      if (played < thresholdSec * 1e3) return;
+      clearInterval(myTimer);
+      _scrobbleTimer = null;
+      const scrob = { ...meta, timestamp: Math.floor(startedAt / 1e3) };
+      if (shared._lastfmConnected) window.adamBridge?.lastfmScrobble?.(scrob);
+      if (shared._lbConnected) window.adamBridge?.lbScrobble?.(scrob);
+    }, 1e3);
+    _scrobbleTimer = myTimer;
+  }
+  async function _scrobbleSetup() {
+    await Promise.all([_lastfmRefreshStatus(), _lbRefreshStatus()]);
+  }
+
+  // src/playback/sound-check.js
+  var _soundCheckEnabled = false;
+  var _scFactor = 1;
+  var SC_TARGET_LKFS = -16;
+  var _audioCtx = null;
+  var _audioSrc = null;
+  var _audioGain = null;
+  var _audioFadeGain = null;
+  var _audioAnalyser = null;
+  var _audioGraphFailed = false;
+  var _eqNodes = [];
+  var _eqState = { bands: [], preamp: 0 };
+  var _eqMv = /* @__PURE__ */ new Set();
+  function _eqChain(ctx, from) {
+    const nodes = [];
+    let tail = from;
+    const pre = ctx.createGain();
+    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
+    tail.connect(pre);
+    tail = pre;
+    nodes.push(pre);
+    for (const b of _eqState.bands) {
+      const f = ctx.createBiquadFilter();
+      f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
+      f.frequency.value = b.freq;
+      f.gain.value = b.gain;
+      f.Q.value = b.q;
+      tail.connect(f);
+      tail = f;
+      nodes.push(f);
+    }
+    return { nodes, tail };
+  }
+  function _eqAttachMv(el3) {
+    if (!_eqState.bands.length || !el3) return;
+    try {
+      const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const src = ctx.createMediaElementSource(el3);
+      const ent = { el: el3, src, ctx, nodes: [] };
+      const { nodes, tail } = _eqChain(ctx, src);
+      tail.connect(ctx.destination);
+      ent.nodes = nodes;
+      _eqMv.add(ent);
+      if (ctx.state === "suspended") ctx.resume().catch(() => {
+      });
+    } catch (e) {
+      console.warn("[Adam EQ] music video audio not routed:", e?.message);
+    }
+  }
+  async function _eqSync() {
+    let s = null;
+    try {
+      const r = await fetch(`${ENGINE}/api/v1/eq`);
+      if (r.ok) s = await r.json();
+    } catch (_) {
+      return;
+    }
+    _eqState = {
+      bands: (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0),
+      preamp: s?.preamp || 0
+    };
+    for (const ent of [..._eqMv]) {
+      try {
+        ent.src.disconnect();
+      } catch (_) {
+      }
+      for (const n of ent.nodes) {
+        try {
+          n.disconnect();
+        } catch (_) {
+        }
+      }
+      if (!ent.el.isConnected) {
+        _eqMv.delete(ent);
+        continue;
+      }
+      const { nodes, tail } = _eqChain(ent.ctx, ent.src);
+      tail.connect(ent.ctx.destination);
+      ent.nodes = nodes;
+    }
+    if (!_eqState.bands.length && !_audioGain) return;
+    if (!_ensureAudioGraph()) return;
+    try {
+      _audioAnalyser.disconnect();
+      for (const n of _eqNodes) {
+        try {
+          n.disconnect();
+        } catch (_) {
+        }
+      }
+      _eqNodes = [];
+      let tail = _audioAnalyser;
+      if (_eqState.bands.length) {
+        const c = _eqChain(_audioCtx, _audioAnalyser);
+        _eqNodes = c.nodes;
+        tail = c.tail;
+      }
+      tail.connect(_audioGain);
+    } catch (e) {
+      console.warn("[Adam EQ] could not apply:", e?.message);
+    }
+  }
+  function _ensureAudioGraph() {
+    if (_audioGraphFailed) return false;
+    if (_audioGain) return true;
+    try {
+      const audio = getMKAudio();
+      if (!audio) return false;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      _audioCtx = new Ctx();
+      _audioAnalyser = _audioCtx.createAnalyser();
+      _audioAnalyser.fftSize = 1024;
+      _audioGain = _audioCtx.createGain();
+      _audioFadeGain = _audioCtx.createGain();
+      _audioAnalyser.connect(_audioGain);
+      _audioGain.connect(_audioFadeGain);
+      _audioFadeGain.connect(_audioCtx.destination);
+      _audioSrc = _audioCtx.createMediaElementSource(audio);
+      _audioSrc.connect(_audioAnalyser);
+      return true;
+    } catch (e) {
+      console.warn("[Adam Audio] WebAudio graph unavailable, so crossfade and loudness normalisation are off:", e?.message);
+      _audioGraphFailed = true;
+      _audioGain = _audioFadeGain = _audioAnalyser = null;
+      if (_audioSrc) {
+        try {
+          _audioSrc.connect(_audioCtx.destination);
+          if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {
+          });
+        } catch (error) {
+          console.warn("[Adam Audio] Direct output unavailable:", error?.message);
+        }
+      } else if (_audioCtx) {
+        _audioCtx.close().catch(() => {
+        });
+        _audioCtx = null;
+      }
+      return false;
+    }
+  }
+  async function _scFetchLoudness() {
+    if (!shared._sessionId) return NaN;
+    try {
+      const LIMIT = 262144;
+      const ctrl = new AbortController();
+      const resp = await fetch(
+        `${ENGINE}/api/v1/playback/${shared._sessionId}/audio?raw=1`,
+        { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: ctrl.signal }
+      );
+      if (!resp.ok) return NaN;
+      const reader = resp.body.getReader();
+      const parts = [];
+      let got = 0;
+      try {
+        while (got < LIMIT) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+        }
+      } finally {
+        ctrl.abort();
+        reader.cancel().catch(() => {
+        });
+      }
+      const head = new Uint8Array(Math.min(got, LIMIT));
+      let at = 0;
+      for (const part of parts) {
+        if (at >= head.length) break;
+        const take = part.subarray(0, head.length - at);
+        head.set(take, at);
+        at += take.length;
+      }
+      const dv = new DataView(head.buffer);
+      const box = _scFindPath(dv, 0, dv.byteLength, ["moov", "udta", "ludt"]) || _scFindPath(dv, 0, dv.byteLength, ["moov", "trak", "udta", "ludt"]);
+      if (!box) return NaN;
+      const leaf = _scFindBox(dv, box.start, box.end, "tlou") || _scFindBox(dv, box.start, box.end, "alou");
+      if (!leaf) return NaN;
+      return _scParseLoudnessBase(dv, leaf.start, leaf.end);
+    } catch (_) {
+      return NaN;
+    }
+  }
+  async function _scApplyForTrack() {
+    _scFactor = 1;
+    if (_audioGain) _audioGain.gain.value = 1;
+    if (!_soundCheckEnabled || !shared._sessionId) return;
+    const lkfs = await _scFetchLoudness();
+    if (!Number.isFinite(lkfs)) {
+      console.log("[Adam SoundCheck] no ludt loudness in stream");
+      return;
+    }
+    const factor = Math.max(0, Math.min(1, Math.pow(10, (SC_TARGET_LKFS - lkfs) / 20)));
+    _scFactor = factor;
+    console.log(`[Adam SoundCheck] loudness=${lkfs.toFixed(2)} LKFS \u2192 factor=${factor.toFixed(3)} (${(20 * Math.log10(factor || 1)).toFixed(2)} dB)`);
+    if (factor >= 0.999) return;
+    if (shared._vlcMode) {
+      shared._scVlcReapply?.();
+    } else if (_ensureAudioGraph()) {
+      try {
+        if (_audioCtx.state === "suspended") await _audioCtx.resume();
+      } catch (_) {
+      }
+      _audioGain.gain.value = factor;
+    }
+  }
+  function _scSetEnabled(on) {
+    _soundCheckEnabled = on;
+    if (on) {
+      _scApplyForTrack();
+      return;
+    }
+    _scFactor = 1;
+    if (_audioGain) _audioGain.gain.value = 1;
+    shared._scVlcReapply?.();
+  }
+  async function _scSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("soundCheckEnabled");
+      _soundCheckEnabled = raw === "true" || raw === true;
+    } catch (_) {
+    }
+  }
+  function initSoundCheck() {
+    window._adamEqSync = _eqSync;
+    window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
+    window._adamEqQuick = {
+      async refresh() {
+        try {
+          const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
+          const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
+          const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
+          window._adamEqQuickState = { available: !!anyEq, on };
+          window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
+        } catch (_) {
+        }
+      },
+      async toggle() {
+        const on = window._adamEqQuickState?.on;
+        try {
+          await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
+        } catch (_) {
+        }
+        this.refresh();
+      }
+    };
+    registerEqEvents();
+  }
+
+  // src/playback/hotkeys.js
+  var _adamToastTimer = null;
+  function _adamToast(text) {
+    let el3 = document.getElementById("adam-toast");
+    if (!el3) {
+      el3 = document.createElement("div");
+      el3.id = "adam-toast";
+      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
+      document.body.appendChild(el3);
+    }
+    el3.textContent = text;
+    requestAnimationFrame(() => {
+      el3.style.opacity = "1";
+      el3.style.transform = "translateX(-50%) translateY(0)";
+    });
+    clearTimeout(_adamToastTimer);
+    _adamToastTimer = setTimeout(() => {
+      el3.style.opacity = "0";
+      el3.style.transform = "translateX(-50%) translateY(10px)";
+    }, 1600);
+  }
+  var _lovedState = {};
+  async function _toggleLove() {
+    const mk = _mkInstance, id = shared._currentAssetId;
+    if (!mk || !id) return;
+    try {
+      let loved = _lovedState[id];
+      if (loved === void 0) {
+        try {
+          const r = await mk.api.music(`/v1/me/ratings/songs/${id}`);
+          loved = r?.data?.data?.[0]?.attributes?.value === 1;
+        } catch (_) {
+          loved = false;
+        }
+      }
+      if (loved) {
+        await mk.api.music(`/v1/me/ratings/songs/${id}`, {}, { fetchOptions: { method: "DELETE" } });
+        _lovedState[id] = false;
+        _adamToast("Removed from Favourites");
+      } else {
+        await mk.api.music(
+          `/v1/me/ratings/songs/${id}`,
+          {},
+          { fetchOptions: { method: "PUT", body: JSON.stringify({ type: "rating", attributes: { value: 1 } }) } }
+        );
+        _lovedState[id] = true;
+        _adamToast("\u2665  Loved");
+      }
+      shared._reemitMpris?.();
+    } catch (e) {
+      console.warn("[Adam Love] toggle failed:", e?.message);
+      _adamToast("Could not update Favourite");
+    }
+  }
+  var _HOTKEY_ACTIONS = [
+    { id: "playPause", label: "Play / Pause", def: " " },
+    { id: "seekForward", label: "Seek forward 10s", def: "ArrowRight" },
+    { id: "seekBack", label: "Seek back 10s", def: "ArrowLeft" },
+    { id: "volUp", label: "Volume up", def: "ArrowUp" },
+    { id: "volDown", label: "Volume down", def: "ArrowDown" },
+    { id: "love", label: "Love / Favourite", def: "l" }
+  ];
+  var _hotkeyBindings;
+  function _hotkeyActionFor(key) {
+    const norm = _hotkeyNormalize(key);
+    for (const [id, k] of Object.entries(_hotkeyBindings)) {
+      if (_hotkeyNormalize(k) === norm) return id;
+    }
+    return null;
+  }
+  function _hotkeyAdjustVolume(delta) {
+    const a = getMKAudio();
+    if (!a) return;
+    const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
+    try {
+      a.volume = v;
+    } catch (_) {
+    }
+    _adamToast(`Volume ${Math.round(v * 100)}%`);
+  }
+  function _hotkeyRun(action) {
+    const mk = _mkInstance;
+    if (!mk) return;
+    const pos = _resumeCurrentPositionSec();
+    switch (action) {
+      case "playPause":
+        _isPausedNow() ? mk.play?.() : mk.pause?.();
+        break;
+      case "seekForward":
+        try {
+          mk.seekToTime(pos + 10);
+        } catch (_) {
+        }
+        break;
+      case "seekBack":
+        try {
+          mk.seekToTime(Math.max(0, pos - 10));
+        } catch (_) {
+        }
+        break;
+      case "volUp":
+        _hotkeyAdjustVolume(0.05);
+        break;
+      case "volDown":
+        _hotkeyAdjustVolume(-0.05);
+        break;
+      case "love":
+        _toggleLove();
+        break;
+    }
+  }
+  function _installMediaHotkeys() {
+    document.addEventListener("keydown", (e) => {
+      if (shared._hotkeyCapture) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const cb = shared._hotkeyCapture;
+        shared._hotkeyCapture = null;
+        cb(e.key === "Escape" ? null : e.key);
+        return;
+      }
+      if (!shared._hotkeysEnabled) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (_hotkeyTypingTarget(e.target)) return;
+      const action = _hotkeyActionFor(e.key);
+      if (!action) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      _hotkeyRun(action);
+    }, true);
+  }
+  async function _hotkeySaveBindings() {
+    try {
+      await window.adamBridge?.storeWrite("hotkeyBindings", JSON.stringify(_hotkeyBindings));
+    } catch (_) {
+    }
+  }
+  async function _hotkeysSetup() {
+    try {
+      const raw = await window.adamBridge?.storeRead("hotkeysEnabled");
+      if (raw === "false" || raw === false) shared._hotkeysEnabled = false;
+      const b = await window.adamBridge?.storeRead("hotkeyBindings");
+      if (b) {
+        const parsed = JSON.parse(b);
+        for (const a of _HOTKEY_ACTIONS) if (parsed[a.id]) _hotkeyBindings[a.id] = parsed[a.id];
+      }
+    } catch (_) {
+    }
+    _installMediaHotkeys();
+  }
+  function _broadcastNowPlaying() {
+    try {
+      _discordUpdateNow();
+    } catch (_) {
+    }
+    try {
+      _scrobbleOnTrackChange();
+    } catch (_) {
+    }
+    try {
+      _resumeMark();
+      _resumeFlush();
+    } catch (_) {
+    }
+    try {
+      _scApplyForTrack();
+    } catch (_) {
+    }
+    try {
+      shared._pushMiniStateRef?.();
+    } catch (_) {
+    }
+  }
+  function _histRender() {
+    const section = document.getElementById("adam-history-section");
+    if (!section) return;
+    if (_queueHistory.length === 0) {
+      section.textContent = t("queueEmpty");
+      return;
+    }
+    section.innerHTML = `
+        <div class="adam-hs-list">
+        ${_queueHistory.slice(0, 30).map((h) => `
+            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
+                ${h.artworkUrl ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">` : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
+                <div class="adam-hs-meta">
+                    <div class="adam-hs-name">${_histEscape(h.name)}</div>
+                    <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
+                </div>
+                ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ""}
+            </button>`).join("")}
+        </div>`;
+  }
+  function _histInject() {
+    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute("aria-controls");
+    const panel = panelId ? document.getElementById(panelId) : null;
+    const existing = document.getElementById("adam-history-section");
+    if (existing && (existing.parentElement !== panel || !shared._histEnabled)) existing.remove();
+    if (!panel) return;
+    if (!shared._histEnabled) {
+      panel.querySelector(".adam-queue-tabs")?.remove();
+      delete panel.dataset.adamQueueView;
+      return;
+    }
+    if (panel.querySelector("#adam-history-section")) return;
+    const div = document.createElement("div");
+    div.id = "adam-history-section";
+    div.hidden = true;
+    div.addEventListener("click", (e) => {
+      const item = e.target.closest(".adam-hs-item");
+      if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
+    });
+    const tabs = document.createElement("div");
+    tabs.className = "adam-queue-tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", t("queueNext"));
+    const header = panel.querySelector(".side-panel-header-wrapper");
+    div.setAttribute("role", "tabpanel");
+    for (const [view, label] of [["queue", t("queueNext")], ["history", t("queueHistory")]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.view = view;
+      button.id = `adam-queue-tab-${view}`;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(view === "queue"));
+      if (view === "history") {
+        button.setAttribute("aria-controls", div.id);
+        div.setAttribute("aria-labelledby", button.id);
+      }
+      button.tabIndex = view === "queue" ? 0 : -1;
+      button.addEventListener("click", () => {
+        panel.dataset.adamQueueView = view;
+        div.hidden = view !== "history";
+        for (const tab of tabs.children) {
+          tab.setAttribute("aria-selected", String(tab === button));
+          tab.tabIndex = tab === button ? 0 : -1;
+        }
+      });
+      tabs.appendChild(button);
+    }
+    tabs.addEventListener("keydown", (event) => {
+      const buttons = [...tabs.children];
+      const index = buttons.indexOf(event.target);
+      const rtl = getComputedStyle(tabs).direction === "rtl";
+      const step = event.key === "ArrowRight" ? rtl ? -1 : 1 : event.key === "ArrowLeft" ? rtl ? 1 : -1 : 0;
+      const target = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1) : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
+      if (!target) return;
+      event.preventDefault();
+      target.click();
+      target.focus();
+    });
+    panel.dataset.adamQueueView = "queue";
+    if (header) header.after(tabs);
+    else panel.prepend(tabs);
+    panel.appendChild(div);
+    _histRender();
+  }
+  async function setupQueueHistory(mk) {
+    _histInjectStyles();
+    window._adamHistClear = _histClear;
+    window._adamHistPlay = (catalogId2) => {
+      if (!catalogId2) return;
+      mk.setQueue({ song: catalogId2 }).then(() => mk.play()).catch(() => {
+      });
+    };
+    try {
+      const pref = await window.adamBridge?.storeRead("historyEnabled");
+      if (pref !== null && pref !== void 0) shared._histEnabled = pref !== "false" && pref !== false;
+    } catch (_) {
+    }
+    await _histLoadAsync();
+    mk.addEventListener("nowPlayingItemWillChange", () => _histPush(mk.nowPlayingItem));
+    watchDomSettled(_histInject);
+  }
+  function initHotkeys() {
+    _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map((a) => [a.id, a.def]));
+  }
+
+  // src/playback/session-queue.js
+  var _itemTypes = /* @__PURE__ */ new Map();
+  function _recordItemTypes(mkItems) {
+    for (const it of mkItems ?? []) {
+      const id = extractItemId(it);
+      if (!id) continue;
+      const t2 = extractItemType(it);
+      if (t2) _itemTypes.set(id, isVideoType(t2) ? "music-videos" : "songs");
+    }
+  }
+  var _isVideoId = (id) => _itemTypes.get(id) === "music-videos";
+  var _vlcLyricsFreezeTimer = null;
+  function _startLyricsFreeze(mkAudio) {
+    if (_vlcLyricsFreezeTimer) return;
+    _vlcLyricsFreezeTimer = setInterval(
+      () => mkAudio.dispatchEvent(new Event("timeupdate")),
+      100
+    );
+  }
+  function _stopLyricsFreeze() {
+    if (!_vlcLyricsFreezeTimer) return;
+    clearInterval(_vlcLyricsFreezeTimer);
+    _vlcLyricsFreezeTimer = null;
+  }
+
+  // src/playback/vlc-transport.js
+  var _vlcTransport;
+  function _requestVLCTransport(paused) {
+    const restart = shared._vlcRestart;
+    if (!paused && restart) {
+      shared._vlcRestart = null;
+      return Promise.resolve(restart());
+    }
+    shared._vlcPaused = paused;
+    shared._syncVLCControls();
+    const command = _vlcTransport.request(paused);
+    const revision = _vlcTransport.revision;
+    return command.catch((error) => {
+      console.warn("[Adam VLC] transport:", error.message);
+      if (_vlcTransport.revision === revision) _vlcTransport.reset();
+    });
+  }
+  function initVlcTransport() {
+    shared._syncVLCControls = () => {
+    };
+    _vlcTransport = createTransportController({
+      scope: () => shared._sessionId,
+      send: async (paused) => {
+        const response = await fetch(`${ENGINE}/api/v1/vlc/${paused ? "pause" : "resume"}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(4e3)
+        });
+        if (!response.ok) throw new Error(`VLC transport: HTTP ${response.status}`);
+      }
+    });
+  }
+
+  // src/playback/native-handles.js
+  var _iframePlay;
+  var _nativePauseRef;
+  var _origFnCall;
+  var _origFnApply;
+  var _nativeReqFS;
+  function initNativeHandles() {
+    _iframePlay = (() => {
+      try {
+        const ifr = document.createElement("iframe");
+        ifr.style.display = "none";
+        document.body.appendChild(ifr);
+        const fn = ifr.contentWindow.HTMLMediaElement.prototype.play;
+        document.body.removeChild(ifr);
+        return fn;
+      } catch (e) {
+        return HTMLMediaElement.prototype.play;
+      }
+    })();
+    _nativePauseRef = HTMLMediaElement.prototype.pause;
+    _origFnCall = Function.prototype.call;
+    _origFnApply = Function.prototype.apply;
+    _nativeReqFS = Element.prototype.requestFullscreen;
+  }
+
+  // src/playback/vlc-state.js
+  var _VLC_VOL_KEY = "adam.vlcVolume";
+  var _vlcVolPersist;
+  function _rememberVlcVolume(v) {
+    if (!(v > 0)) return;
+    _vlcVolPersist = v;
+    try {
+      localStorage.setItem(_VLC_VOL_KEY, String(v));
+    } catch (_) {
+    }
+  }
+  function initVlcState() {
+    _vlcVolPersist = (() => {
+      try {
+        const v = parseInt(localStorage.getItem(_VLC_VOL_KEY), 10);
+        return v > 0 && v <= 200 ? v : 100;
+      } catch (_) {
+        return 100;
+      }
+    })();
+  }
+
+  // src/playback/prewarm-state.js
+  var _hoverSessions = /* @__PURE__ */ new Map();
+  var _hoverInflight = /* @__PURE__ */ new Set();
+  var GAPLESS_STREAM_LEAD = 8;
+  var _atmosOn = false;
+  async function _atmosRefresh() {
+    try {
+      const [prefs, sp] = await Promise.all([
+        window.adamBridge?.getPrefs() ?? {},
+        fetch(`${ENGINE}/api/v1/spatial`).then((r) => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      _atmosOn = atmosWanted(prefs, sp);
+    } catch (_) {
+      _atmosOn = false;
+    }
+  }
+  function _syncQualityFlags() {
+    window._adamLossless = shared._engineCaps.lossless && shared._streamingQuality !== "high-quality";
+    window._adamHiRes = window._adamLossless && shared._streamingQuality === "hi-res-lossless";
+  }
+  function initPrewarmState() {
+    shared._seekTarget = -Infinity;
+    shared._ourSeekTarget = -Infinity;
+  }
+
+  // src/playback/cdn-block.js
+  function _warnIfOurSourceCleared(el3, how) {
+    if (!shared._activeMs || shared._activeMs.readyState === "closed" || !shared._ourBlobUrl) return;
+    if (how.startsWith("src=") && how !== 'src=""') return;
+    console.warn("[Adam MSE] our MediaSource is being detached by " + how + "\n" + (new Error().stack || "").split("\n").slice(2, 8).join("\n"));
+  }
+  function blockAppleCDN() {
+    if (window.__adamCDNBlocked) return;
+    window.__adamCDNBlocked = true;
+    const desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+    shared._nativeSrcSet = desc.set;
+    shared._nativeCTSet = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime").set;
+    const isAppleCDN = (url) => url && !url.startsWith("blob:") && !url.startsWith("data:") && url !== "" && /mzstatic\.com|audio-ssl\.itunes\.apple\.com|akamaized\.net|cdn-apple\.com/i.test(url);
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      get: desc.get,
+      set(val) {
+        if (isAppleCDN(val) && !shared._allowCDNTransition) {
+          console.log("[Adam Engine] Blocked CDN src:", val.slice(0, 80));
+          return;
+        }
+        if (isAppleCDN(val) && shared._allowCDNTransition) {
+          console.log("[Adam Engine] CDN src THROUGH (gate open):", val.slice(0, 80));
+        }
+        if (shared._allowCDNTransition && val !== void 0) {
+          console.log('[AUDIO-SRC] gate-open src set \u2192 "' + String(val).slice(0, 60) + '"');
+        }
+        if (val?.startsWith("blob:") && (shared._ourBlobUrl ? val !== shared._ourBlobUrl : shared._adamInGotoTransition)) {
+          if (shared._adamInGotoTransition && !shared._ourBlobUrl) console.log("[Adam Engine] Blocked MK blob during goto:", val.slice(0, 60));
+          return;
+        }
+        _warnIfOurSourceCleared(this, "src=" + JSON.stringify(String(val).slice(0, 24)));
+        desc.set.call(this, val);
+      },
+      configurable: true,
+      enumerable: desc.enumerable
+    });
+    const realRemoveAttr = Element.prototype.removeAttribute;
+    Element.prototype.removeAttribute = function(name) {
+      if (name === "src" && this instanceof HTMLMediaElement) _warnIfOurSourceCleared(this, "removeAttribute(src)");
+      return realRemoveAttr.call(this, name);
+    };
+    const realSetAttr = HTMLMediaElement.prototype.setAttribute;
+    HTMLMediaElement.prototype.setAttribute = function(name, val) {
+      if (name === "src" && isAppleCDN(val) && !shared._allowCDNTransition) return;
+      return realSetAttr.call(this, name, val);
+    };
+    console.log("[Adam Engine] Apple CDN audio blocked");
+    _guardSourceBufferMethods();
+  }
+  var _playResolvers = [];
+  function installPlayProxy(mkAudio) {
+    if (shared._proxyInstalled) return;
+    shared._proxyInstalled = true;
+    shared._nativePlay = HTMLMediaElement.prototype.play.bind(mkAudio);
+    const _resolvers = _playResolvers;
+    if (!mkAudio.__adamPlayingHook) {
+      mkAudio.__adamPlayingHook = true;
+      mkAudio.addEventListener("playing", () => {
+        const batch = _playResolvers.splice(0);
+        batch.forEach((r) => r());
+      });
+    }
+    mkAudio.play = () => {
+      if (shared._vlcMode) {
+        if (_vlcTransport.desired === true) return Promise.resolve();
+        console.log(`[Adam VLC] audio.play() \u2192 resume`);
+        shared._vlcPaused = false;
+        const p2 = new Promise((resolve) => _resolvers.push(resolve));
+        mkAudio.dispatchEvent(new Event("playing"));
+        if (shared._vlcLoading) mkAudio.dispatchEvent(new Event("waiting"));
+        return p2;
+      }
+      if (shared._msePaused) return new Promise(() => {
+      });
+      if (!shared._sessionId) {
+        if (!shared._directPlayAdamId) {
+          return new Promise((resolve) => _resolvers.push(resolve));
+        }
+        const p2 = new Promise((resolve) => _resolvers.push(resolve));
+        mkAudio.dispatchEvent(new Event("playing"));
+        return p2;
+      }
+      const p = new Promise((resolve) => _resolvers.push(resolve));
+      mkAudio.dispatchEvent(new Event("playing"));
+      shared._nativePlay().catch(() => {
+      });
+      return p;
+    };
+    console.log("[Adam Engine] Play proxy installed");
+  }
+  function installMKSeekInterceptor(mk) {
+    if (mk.__adamSeekIntercepted) return;
+    mk.__adamSeekIntercepted = true;
+    const _origSeek = mk.seekToTime.bind(mk);
+    mk.seekToTime = async function(seekSec) {
+      const audio = getMKAudio();
+      if (shared._vlcMode) {
+        const seekRevision = ++shared._vlcSeekRevision;
+        shared._vlcPosMs = Math.round(seekSec * 1e3);
+        shared._vlcSeekFrozen = true;
+        console.log(`[Adam VLC] seekToTime(${seekSec.toFixed(3)})  target=${shared._vlcPosMs}ms  debounce-reset`);
+        if (audio) {
+          audio.dispatchEvent(new Event("seeking"));
+          audio.dispatchEvent(new Event("seeked"));
+        }
+        if (!shared._vlcSeekTimer) shared._vlcWasPlaying = !shared._vlcPaused;
+        clearTimeout(shared._vlcSeekTimer);
+        shared._vlcSeekTimer = setTimeout(async () => {
+          shared._vlcSeekTimer = null;
+          const seekTarget = shared._vlcPosMs;
+          shared._vlcSeekTargetMs = seekTarget;
+          console.log(`[Adam VLC seek] \u25BA SEND  posMs=${seekTarget}ms  wasPlaying=${shared._vlcWasPlaying}  uiPos=${shared._vlcPosMs}ms`);
+          let actualStartMs = seekTarget;
+          try {
+            const t0 = performance.now();
+            const seekResp = await fetch(`${ENGINE}/api/v1/vlc/seek`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ posMs: seekTarget, sessionId: shared._sessionId })
+            });
+            const rtt = (performance.now() - t0).toFixed(0);
+            const seekData = await seekResp.json().catch(() => ({}));
+            if (seekRevision !== shared._vlcSeekRevision) return;
+            actualStartMs = seekData.actualStartMs ?? seekTarget;
+            console.log(`[Adam VLC seek] \u25C4 RECV  target=${seekTarget}ms  engine.actualStart=${actualStartMs}ms  rtt=${rtt}ms`);
+            shared._vlcPosMs = seekTarget;
+          } catch (e) {
+            console.warn(`[Adam VLC seek] \u2717 ERROR`, e);
+          }
+          if (seekRevision !== shared._vlcSeekRevision) return;
+          shared._vlcSeekOffsetMs = 0;
+          shared._vlcPrevState = null;
+          shared._vlcSeekFrozen = false;
+          shared._seekBurstLog = 20;
+          if (shared._vlcWasPlaying) {
+            shared._vlcPaused = false;
+            shared._vlcPostSeek = true;
+            _requestVLCTransport(false);
+          }
+          console.log(`[Adam VLC seek] \u21BA UNFREEZE  uiPos=${shared._vlcPosMs}ms  postSeek=${shared._vlcPostSeek}`);
+          window.adamBridge?.mprisUpdate?.({ position: shared._vlcPosMs * 1e3, seeked: true });
+        }, T().debounce);
+      } else if (shared._activeMvControls) {
+        shared._activeMvControls.seekTo(seekSec);
+      } else {
+        if (!shared._mvGateOpen) {
+          console.log(`[Adam MV] seek blocked \u2014 A/V gate not open yet (seekSec=${seekSec.toFixed(2)})`);
+          return;
+        }
+        shared._ourSeekPending = true;
+        shared._ourSeekTarget = seekSec;
+        if (audio) shared._nativeCTSet.call(audio, seekSec);
+      }
+    };
+    console.log("[Adam Engine] MK seek interceptor installed");
   }
 
   // src/playback/mse-pipe.js
@@ -6590,239 +7668,6 @@ ${ALL_SVG} { opacity:0 !important; }
     });
   }
 
-  // src/playback/sound-check.js
-  var _soundCheckEnabled = false;
-  var _scFactor = 1;
-  var SC_TARGET_LKFS = -16;
-  var _audioCtx = null;
-  var _audioSrc = null;
-  var _audioGain = null;
-  var _audioAnalyser = null;
-  var _audioGraphFailed = false;
-  var _eqNodes = [];
-  var _eqState = { bands: [], preamp: 0 };
-  var _eqMv = /* @__PURE__ */ new Set();
-  function _eqChain(ctx, from) {
-    const nodes = [];
-    let tail = from;
-    const pre = ctx.createGain();
-    pre.gain.value = Math.pow(10, (_eqState.preamp || 0) / 20);
-    tail.connect(pre);
-    tail = pre;
-    nodes.push(pre);
-    for (const b of _eqState.bands) {
-      const f = ctx.createBiquadFilter();
-      f.type = b.type === "LSC" ? "lowshelf" : b.type === "HSC" ? "highshelf" : "peaking";
-      f.frequency.value = b.freq;
-      f.gain.value = b.gain;
-      f.Q.value = b.q;
-      tail.connect(f);
-      tail = f;
-      nodes.push(f);
-    }
-    return { nodes, tail };
-  }
-  function _eqAttachMv(el3) {
-    if (!_eqState.bands.length || !el3) return;
-    try {
-      const ctx = _audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      const src = ctx.createMediaElementSource(el3);
-      const ent = { el: el3, src, ctx, nodes: [] };
-      const { nodes, tail } = _eqChain(ctx, src);
-      tail.connect(ctx.destination);
-      ent.nodes = nodes;
-      _eqMv.add(ent);
-      if (ctx.state === "suspended") ctx.resume().catch(() => {
-      });
-    } catch (e) {
-      console.warn("[Adam EQ] music video audio not routed:", e?.message);
-    }
-  }
-  async function _eqSync() {
-    let s = null;
-    try {
-      const r = await fetch(`${ENGINE}/api/v1/eq`);
-      if (r.ok) s = await r.json();
-    } catch (_) {
-      return;
-    }
-    _eqState = {
-      bands: (s?.bands || []).filter((b) => b.enabled && b.freq > 0 && b.q > 0),
-      preamp: s?.preamp || 0
-    };
-    for (const ent of [..._eqMv]) {
-      try {
-        ent.src.disconnect();
-      } catch (_) {
-      }
-      for (const n of ent.nodes) {
-        try {
-          n.disconnect();
-        } catch (_) {
-        }
-      }
-      if (!ent.el.isConnected) {
-        _eqMv.delete(ent);
-        continue;
-      }
-      const { nodes, tail } = _eqChain(ent.ctx, ent.src);
-      tail.connect(ent.ctx.destination);
-      ent.nodes = nodes;
-    }
-    if (!_eqState.bands.length && !_audioGain) return;
-    if (!_ensureAudioGraph()) return;
-    try {
-      _audioAnalyser.disconnect();
-      for (const n of _eqNodes) {
-        try {
-          n.disconnect();
-        } catch (_) {
-        }
-      }
-      _eqNodes = [];
-      let tail = _audioAnalyser;
-      if (_eqState.bands.length) {
-        const c = _eqChain(_audioCtx, _audioAnalyser);
-        _eqNodes = c.nodes;
-        tail = c.tail;
-      }
-      tail.connect(_audioGain);
-    } catch (e) {
-      console.warn("[Adam EQ] could not apply:", e?.message);
-    }
-  }
-  function _ensureAudioGraph() {
-    if (_audioGraphFailed) return false;
-    if (_audioGain) return true;
-    try {
-      const audio = getMKAudio();
-      if (!audio) return false;
-      const Ctx = window.AudioContext || window.webkitAudioContext;
-      _audioCtx = new Ctx();
-      _audioSrc = _audioCtx.createMediaElementSource(audio);
-      _audioAnalyser = _audioCtx.createAnalyser();
-      _audioAnalyser.fftSize = 1024;
-      _audioGain = _audioCtx.createGain();
-      _audioSrc.connect(_audioAnalyser);
-      _audioAnalyser.connect(_audioGain);
-      _audioGain.connect(_audioCtx.destination);
-      return true;
-    } catch (e) {
-      console.warn("[Adam Audio] WebAudio graph unavailable:", e?.message);
-      _audioGraphFailed = true;
-      _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
-      return false;
-    }
-  }
-  async function _scFetchLoudness() {
-    if (!shared._sessionId) return NaN;
-    try {
-      const LIMIT = 262144;
-      const ctrl = new AbortController();
-      const resp = await fetch(
-        `${ENGINE}/api/v1/playback/${shared._sessionId}/audio?raw=1`,
-        { headers: { Range: `bytes=0-${LIMIT - 1}` }, signal: ctrl.signal }
-      );
-      if (!resp.ok) return NaN;
-      const reader = resp.body.getReader();
-      const parts = [];
-      let got = 0;
-      try {
-        while (got < LIMIT) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          parts.push(value);
-          got += value.length;
-        }
-      } finally {
-        ctrl.abort();
-        reader.cancel().catch(() => {
-        });
-      }
-      const head = new Uint8Array(Math.min(got, LIMIT));
-      let at = 0;
-      for (const part of parts) {
-        if (at >= head.length) break;
-        const take = part.subarray(0, head.length - at);
-        head.set(take, at);
-        at += take.length;
-      }
-      const dv = new DataView(head.buffer);
-      const box = _scFindPath(dv, 0, dv.byteLength, ["moov", "udta", "ludt"]) || _scFindPath(dv, 0, dv.byteLength, ["moov", "trak", "udta", "ludt"]);
-      if (!box) return NaN;
-      const leaf = _scFindBox(dv, box.start, box.end, "tlou") || _scFindBox(dv, box.start, box.end, "alou");
-      if (!leaf) return NaN;
-      return _scParseLoudnessBase(dv, leaf.start, leaf.end);
-    } catch (_) {
-      return NaN;
-    }
-  }
-  async function _scApplyForTrack() {
-    _scFactor = 1;
-    if (_audioGain) _audioGain.gain.value = 1;
-    if (!_soundCheckEnabled || !shared._sessionId) return;
-    const lkfs = await _scFetchLoudness();
-    if (!Number.isFinite(lkfs)) {
-      console.log("[Adam SoundCheck] no ludt loudness in stream");
-      return;
-    }
-    const factor = Math.max(0, Math.min(1, Math.pow(10, (SC_TARGET_LKFS - lkfs) / 20)));
-    _scFactor = factor;
-    console.log(`[Adam SoundCheck] loudness=${lkfs.toFixed(2)} LKFS \u2192 factor=${factor.toFixed(3)} (${(20 * Math.log10(factor || 1)).toFixed(2)} dB)`);
-    if (factor >= 0.999) return;
-    if (shared._vlcMode) {
-      shared._scVlcReapply?.();
-    } else if (_ensureAudioGraph()) {
-      try {
-        if (_audioCtx.state === "suspended") await _audioCtx.resume();
-      } catch (_) {
-      }
-      _audioGain.gain.value = factor;
-    }
-  }
-  function _scSetEnabled(on) {
-    _soundCheckEnabled = on;
-    if (on) {
-      _scApplyForTrack();
-      return;
-    }
-    _scFactor = 1;
-    if (_audioGain) _audioGain.gain.value = 1;
-    shared._scVlcReapply?.();
-  }
-  async function _scSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("soundCheckEnabled");
-      _soundCheckEnabled = raw === "true" || raw === true;
-    } catch (_) {
-    }
-  }
-  function initSoundCheck() {
-    window._adamEqSync = _eqSync;
-    window._adamSampleRate = () => _audioCtx?.sampleRate || 0;
-    window._adamEqQuick = {
-      async refresh() {
-        try {
-          const st = await (await fetch(`${ENGINE}/api/v1/eq`)).json();
-          const anyEq = (st.manual?.bands || []).some((b) => b.enabled) || st.mode === "device" || st.enabled;
-          const on = st.mode !== "bypass" && (st.bands || []).some((b) => b.enabled);
-          window._adamEqQuickState = { available: !!anyEq, on };
-          window.dispatchEvent(new CustomEvent("adam-eq-state", { detail: window._adamEqQuickState }));
-        } catch (_) {
-        }
-      },
-      async toggle() {
-        const on = window._adamEqQuickState?.on;
-        try {
-          await fetch(`${ENGINE}/api/v1/eq/active`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: on ? "bypass" : "restore" }) });
-        } catch (_) {
-        }
-        this.refresh();
-      }
-    };
-    registerEqEvents();
-  }
-
   // src/playback/crossfade.js
   var _crossfadeMode = "off";
   var _crossfadeManual = 6;
@@ -6830,9 +7675,6 @@ ${ALL_SVG} { opacity:0 !important; }
   var XF_ADAPT_MAX = 10;
   var XF_ADAPT_MIN = 2;
   var _crossfadeSec = 0;
-  var _xfBaseVol = null;
-  var _xfRamping = false;
-  var _xfTimer = null;
   var _xfRmsHist = [];
   var _xfRmsBuf = null;
   var _xfPlannedSec = null;
@@ -6842,27 +7684,13 @@ ${ALL_SVG} { opacity:0 !important; }
     _crossfadeSec = _crossfadeMode === "auto" ? XF_AUTO_SEC : _crossfadeMode === "adaptive" ? XF_ADAPT_MAX : _crossfadeMode === "manual" ? _crossfadeManual : 0;
     if (_crossfadeSec <= 0) {
       _xfCancel();
-      const a = getMKAudio();
-      if (a && _xfBaseVol != null) {
-        try {
-          a.volume = _xfBaseVol;
-        } catch (_) {
-        }
-      }
     }
   }
   function _xfCancel() {
-    if (_xfTimer) {
-      clearInterval(_xfTimer);
-      _xfTimer = null;
-    }
-    _xfRamping = false;
-  }
-  var _xfWrote = null;
-  function _xfTrackUserVolume(audio) {
-    if (_xfRamping || audio.volume === _xfWrote) return;
-    _xfWrote = null;
-    _xfBaseVol = audio.volume;
+    const gain = _audioFadeGain?.gain;
+    if (!gain) return;
+    gain.cancelScheduledValues(0);
+    gain.value = 1;
   }
   function _xfFadeInSec() {
     return _crossfadeMode === "manual" ? _crossfadeManual : XF_AUTO_SEC;
@@ -6958,51 +7786,35 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     return "fade";
   }
-  var XF_STEPS = 20;
-  var XF_MIN_STEP_MS = 200;
-  var XF_MAX_STEP_MS = 500;
-  function _xfRamp(audio, to, durSec, onDone) {
-    _xfCancel();
-    const from = audio.volume;
-    const rawMs = durSec * 1e3 / XF_STEPS;
-    const stepMs = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
-    const steps = Math.max(1, Math.round(durSec * 1e3 / stepMs));
-    let i = 0;
-    _xfRamping = true;
-    _xfTimer = setInterval(() => {
-      i++;
-      try {
-        audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps)));
-        _xfWrote = audio.volume;
-      } catch (_) {
-      }
-      if (i >= steps) {
-        _xfCancel();
-        onDone?.();
-      }
-    }, stepMs);
+  function _xfRamp(to, durSec) {
+    if (!_ensureAudioGraph()) return;
+    const gain = _audioFadeGain.gain;
+    const from = gain.value;
+    const now = _audioCtx.currentTime;
+    gain.cancelScheduledValues(0);
+    gain.setValueAtTime(from, now);
+    gain.linearRampToValueAtTime(to, now + durSec);
   }
   function _xfFadeIn(audio) {
-    if (_crossfadeSec <= 0 || !audio) return;
+    if (_crossfadeSec <= 0 || !audio || !_ensureAudioGraph()) return;
+    _xfCancel();
+    if (_audioCtx.state === "suspended") _audioCtx.resume().catch(() => {
+    });
     _xfRmsHist = [];
     _xfPlannedSec = null;
     _xfPlanSession = null;
     if (shared._xfSkipNextFadeIn) {
       shared._xfSkipNextFadeIn = false;
+      _audioFadeGain.gain.value = 1;
       return;
     }
-    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
-    _xfRamping = true;
-    try {
-      audio.volume = 0;
-    } catch (_) {
-    }
-    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
+    _audioFadeGain.gain.value = 0;
+    _xfRamp(1, _xfFadeInSec());
   }
   function _xfFadeOut(audio, remainingSec, forceDur) {
     if (_crossfadeSec <= 0 || !audio) return;
     const len = forceDur != null ? forceDur : _crossfadeSec;
-    _xfRamp(audio, 0, Math.max(0.2, Math.min(len, remainingSec)));
+    _xfRamp(0, Math.max(0.2, Math.min(len, remainingSec)));
   }
   function _xfSetMode(mode) {
     _crossfadeMode = mode;
@@ -7026,745 +7838,6 @@ ${ALL_SVG} { opacity:0 !important; }
       if (prefs?.["xf-station"] === false) shared._xfStationEnabled = false;
     } catch (_) {
     }
-  }
-
-  // src/playback/dom-watch.js
-  var _domSettleCbs = /* @__PURE__ */ new Set();
-  var _domSettleObs = null;
-  var _domSettleQueued = false;
-  function watchDomSettled(fn) {
-    _domSettleCbs.add(fn);
-    if (!_domSettleObs) {
-      _domSettleObs = new MutationObserver(() => {
-        if (_domSettleQueued) return;
-        _domSettleQueued = true;
-        requestAnimationFrame(() => {
-          _domSettleQueued = false;
-          for (const cb of [..._domSettleCbs]) {
-            try {
-              cb();
-            } catch (err) {
-              console.warn("[Adam DOM] watcher threw:", err);
-            }
-          }
-        });
-      });
-      _domSettleObs.observe(document.documentElement, { childList: true, subtree: true });
-    }
-    try {
-      fn();
-    } catch (_) {
-    }
-    return () => _domSettleCbs.delete(fn);
-  }
-  function initDomWatch() {
-    ;
-    (function probeJitter() {
-      setTimeout(() => {
-        if (_isCharging === true) return;
-        let n = 0, sum = 0, prev = performance.now();
-        const probe = (now) => {
-          if (n > 0) sum += now - prev;
-          prev = now;
-          if (++n < 16) {
-            requestAnimationFrame(probe);
-            return;
-          }
-          const avg = sum / (n - 1);
-          if (avg > 55 && _powerMode === "full") _setPowerMode("reduced");
-        };
-        requestAnimationFrame(probe);
-      }, 3e3);
-    })();
-  }
-
-  // src/playback/history-panel.js
-  var _HIST_KEY = "adam_play_history";
-  var _HIST_MAX = 50;
-  var _queueHistory = [];
-  async function _histLoadAsync() {
-    try {
-      const raw = await window.adamBridge?.storeRead(_HIST_KEY);
-      if (raw) {
-        const h = JSON.parse(raw);
-        if (Array.isArray(h)) {
-          _queueHistory = h;
-          return;
-        }
-      }
-    } catch (_) {
-    }
-    try {
-      const legacy = localStorage.getItem(_HIST_KEY);
-      if (legacy) {
-        const h = JSON.parse(legacy);
-        if (Array.isArray(h)) _queueHistory = h;
-        await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
-        localStorage.removeItem(_HIST_KEY);
-      }
-    } catch (_) {
-    }
-  }
-  async function _histSaveAsync() {
-    try {
-      await window.adamBridge?.storeWrite(_HIST_KEY, JSON.stringify(_queueHistory));
-    } catch (_) {
-    }
-  }
-  function _histPush(item) {
-    if (!item) return;
-    const entry = {
-      name: item.attributes?.name || "",
-      artist: item.attributes?.artistName || "",
-      artworkUrl: _histArtUrl(item.attributes?.artwork),
-      duration: _histFmtDur(item.attributes?.durationInMillis),
-      id: item.id,
-      catalogId: extractItemId(item),
-      ts: Date.now()
-    };
-    if (!entry.name || !entry.catalogId) return;
-    const same = (h) => h.catalogId === entry.catalogId || h.id === entry.id;
-    if (_queueHistory[0] && same(_queueHistory[0])) return;
-    _queueHistory = _queueHistory.filter((h) => !same(h));
-    _queueHistory.unshift(entry);
-    if (_queueHistory.length > _HIST_MAX) _queueHistory.length = _HIST_MAX;
-    _histSaveAsync();
-    _histRender();
-  }
-  function _histClear() {
-    _queueHistory = [];
-    window.adamBridge?.storeDelete(_HIST_KEY).catch(() => {
-    });
-    _histRender();
-  }
-
-  // src/playback/resume.js
-  var _RESUME_KEY = "adam_resume_state";
-  var _RESUME_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1e3;
-  var _resumeState = null;
-  var _resumeDirty = false;
-  var _resumeFlushTimer = null;
-  function _resumeCurrentPositionSec() {
-    if (shared._vlcMode) return shared._vlcPosMs / 1e3;
-    if (shared._activeMvControls) return shared._activeMvControls.currentTime;
-    const a = getMKAudio();
-    return a && Number.isFinite(a.currentTime) ? a.currentTime : 0;
-  }
-  function _resumeMark() {
-    if (!shared._resumeEnabled) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item || !shared._currentAssetId) return;
-    const a = item.attributes ?? {};
-    _resumeState = {
-      v: 2,
-      // Full queue snapshot: every container's song-id list, plus position.
-      containers: shared._sessionContainers.map((c) => ({ items: c.items.slice() })),
-      containerIdx: shared._sessionContainerIdx,
-      itemIdx: shared._sessionItemIdx,
-      shuffle: _mkInstance?.shuffleMode === 1,
-      repeat: _mkInstance?.repeatMode ?? 0,
-      adamId: shared._currentAssetId,
-      name: a.name || "",
-      artist: a.artistName || "",
-      artworkUrl: _histArtUrl(a.artwork, 128),
-      positionSec: Math.max(0, Math.round(_resumeCurrentPositionSec())),
-      durationSec: Math.round(shared._durationSec || (a.durationInMillis || 0) / 1e3),
-      savedAt: Date.now()
-    };
-    _resumeDirty = true;
-  }
-  async function _resumeFlush() {
-    if (!_resumeDirty || !_resumeState) return;
-    _resumeDirty = false;
-    try {
-      await window.adamBridge?.storeWrite(_RESUME_KEY, JSON.stringify(_resumeState));
-    } catch (_) {
-    }
-  }
-  function _resumeClear() {
-    _resumeState = null;
-    _resumeDirty = false;
-    window.adamBridge?.storeDelete(_RESUME_KEY).catch(() => {
-    });
-  }
-  function _resumeShowChip(mk, saved, keep = false) {
-    if (document.getElementById("adam-resume-chip")) return;
-    const FF2 = "font-family:-apple-system,SF Pro Text,system-ui,sans-serif;";
-    const chip = document.createElement("div");
-    chip.id = "adam-resume-chip";
-    if (keep) chip.dataset.keep = "1";
-    chip.style.cssText = "position:fixed;bottom:110px;right:22px;z-index:99997;display:flex;align-items:center;gap:12px;max-width:360px;padding:12px 14px;border-radius:16px;background:rgb(var(--adam-surface,48 48 52) / 0.5);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.16);box-shadow:0 8px 32px rgba(0,0,0,0.38),inset 0 0.5px 0 rgb(var(--adam-ink,255 255 255) / 0.18);backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);-webkit-backdrop-filter:blur(var(--adam-glass-blur,28px)) saturate(1.8);transform:translateY(20px);opacity:0;transition:transform 0.3s,opacity 0.3s;" + FF2;
-    if (saved.artworkUrl) {
-      const art = document.createElement("img");
-      art.src = saved.artworkUrl;
-      art.style.cssText = "width:44px;height:44px;border-radius:6px;flex-shrink:0;object-fit:cover;";
-      chip.appendChild(art);
-    }
-    const txt = document.createElement("div");
-    txt.style.cssText = "flex:1;min-width:0;";
-    const pos = `${Math.floor(saved.positionSec / 60)}:${String(saved.positionSec % 60).padStart(2, "0")}`;
-    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
-    const label = queueLen > 1 ? `Resume from ${pos} \xB7 ${queueLen} tracks` : `Resume from ${pos}`;
-    txt.innerHTML = `<div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.45);margin-bottom:2px;">${label}</div><div style="font-size:13px;color:rgb(var(--adam-ink,255 255 255));font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.name)}</div><div style="font-size:11px;color:rgb(var(--adam-ink,255 255 255) / 0.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${_histEscape(saved.artist)}</div>`;
-    chip.appendChild(txt);
-    const playBtn = document.createElement("button");
-    playBtn.innerHTML = _svgPlaySm;
-    const _playBg = "rgb(var(--adam-ink,255 255 255) / 0.16)", _playBgHover = "rgb(var(--adam-ink,255 255 255) / 0.26)";
-    playBtn.style.cssText = `width:36px;height:36px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:${_playBg};color:#fff;display:flex;align-items:center;justify-content:center;transition:background 0.15s;`;
-    playBtn.onmouseenter = () => {
-      playBtn.style.background = _playBgHover;
-    };
-    playBtn.onmouseleave = () => {
-      playBtn.style.background = _playBg;
-    };
-    playBtn.setAttribute("aria-label", "Resume playback");
-    const dismiss = document.createElement("button");
-    dismiss.innerHTML = _svgClose;
-    dismiss.style.cssText = "width:24px;height:24px;flex-shrink:0;border-radius:50%;border:none;cursor:pointer;background:rgb(var(--adam-ink,255 255 255) / 0.08);color:rgb(var(--adam-ink,255 255 255) / 0.6);display:flex;align-items:center;justify-content:center;";
-    dismiss.setAttribute("aria-label", "Dismiss");
-    const onPlayback = () => {
-      if (mk.isPlaying) close();
-    };
-    const close = () => {
-      chip.style.opacity = "0";
-      chip.style.transform = "translateY(20px)";
-      setTimeout(() => chip.remove(), 300);
-      try {
-        mk.removeEventListener("playbackStateDidChange", onPlayback);
-      } catch (_) {
-      }
-      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
-      });
-    };
-    if (keep) {
-      try {
-        mk.addEventListener("playbackStateDidChange", onPlayback);
-      } catch (_) {
-      }
-    }
-    dismiss.onclick = close;
-    playBtn.onclick = () => {
-      close();
-      _resumePlay(mk, saved);
-    };
-    chip.append(playBtn, dismiss);
-    document.body.appendChild(chip);
-    requestAnimationFrame(() => {
-      chip.style.opacity = "1";
-      chip.style.transform = "translateY(0)";
-    });
-    if (!keep) setTimeout(() => {
-      if (document.getElementById("adam-resume-chip")) close();
-    }, 2e4);
-  }
-  function _resumeSeekWhenReady(mk, saved) {
-    if (!saved.positionSec) return;
-    let tries = 0;
-    const iv = setInterval(() => {
-      tries++;
-      const ready = shared._currentAssetId === saved.adamId && shared._durationSec > 0;
-      const sb = shared._activeSb;
-      const buffered = !!sb && sb.buffered.length > 0 && sb.buffered.end(sb.buffered.length - 1) > saved.positionSec + 2;
-      if (ready && (buffered || shared._streamComplete || tries > 120)) {
-        clearInterval(iv);
-        try {
-          mk.seekToTime(Math.min(saved.positionSec, shared._durationSec - 1));
-        } catch (_) {
-        }
-      } else if (tries > 160) {
-        clearInterval(iv);
-      }
-    }, 250);
-  }
-  async function _resumePlay(mk, saved) {
-    try {
-      const containers = Array.isArray(saved.containers) ? saved.containers : [];
-      const flatIds = containers.flatMap((c) => (c.items || []).slice());
-      if (containers.length) {
-        shared._sessionContainers = containers.map((c) => ({ items: (c.items || []).slice() }));
-        shared._sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, shared._sessionContainers.length - 1));
-        shared._sessionItemIdx = saved.itemIdx ?? 0;
-      }
-      if (typeof saved.shuffle === "boolean") {
-        try {
-          mk.shuffleMode = saved.shuffle ? 1 : 0;
-        } catch (_) {
-        }
-      }
-      if (Number.isFinite(saved.repeat)) {
-        try {
-          mk.repeatMode = saved.repeat;
-        } catch (_) {
-        }
-      }
-      const targetIdx = flatIds.indexOf(saved.adamId);
-      if (flatIds.length && targetIdx >= 0) {
-        await mk.setQueue({ songs: flatIds });
-        await mk.changeToMediaAtIndex(targetIdx);
-      } else {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-      }
-      _resumeSeekWhenReady(mk, saved);
-    } catch (e) {
-      console.warn("[Adam Resume] restore failed, falling back to single track:", e?.message);
-      try {
-        await mk.setQueue({ song: saved.adamId });
-        await mk.play();
-        _resumeSeekWhenReady(mk, saved);
-      } catch (_) {
-      }
-    }
-  }
-  async function _resumeSetup(mk) {
-    try {
-      const raw = await window.adamBridge?.storeRead("resumeEnabled");
-      if (raw === "false" || raw === false) shared._resumeEnabled = false;
-    } catch (_) {
-    }
-    if (!_resumeFlushTimer) _resumeFlushTimer = setInterval(_resumeFlush, 15e3);
-    if (!window._adamSessionKeepalive) window._adamSessionKeepalive = setInterval(_touchSession, _SESSION_KEEPALIVE_MS);
-    window.addEventListener("pagehide", _resumeFlush);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) _resumeFlush();
-    });
-    window.adamBridge?.onFlushAndQuit?.(() => {
-      _resumeMark();
-      _resumeFlush();
-    });
-    const audio = getMKAudio();
-    if (audio) {
-      audio.addEventListener("timeupdate", _resumeMark);
-      audio.addEventListener("pause", () => {
-        _resumeMark();
-        _resumeFlush();
-      });
-    }
-    if (!shared._resumeEnabled) return;
-    let saved = null;
-    try {
-      const raw = await window.adamBridge?.storeRead(_RESUME_KEY);
-      if (raw) saved = JSON.parse(raw);
-    } catch (_) {
-    }
-    if (!saved?.adamId) return;
-    if (Date.now() - (saved.savedAt || 0) > _RESUME_MAX_AGE_MS) {
-      _resumeClear();
-      return;
-    }
-    const queueLen = (saved.containers || []).reduce((n, c) => n + (c.items?.length || 0), 0);
-    const midTrack = saved.positionSec >= 5 && !(saved.durationSec && saved.positionSec > saved.durationSec - 5);
-    if (queueLen <= 1 && !midTrack) {
-      window.adamBridge?.storeDelete("adam_mem_reload").catch(() => {
-      });
-      return;
-    }
-    let keep = false;
-    try {
-      const t2 = Number(await window.adamBridge?.storeRead("adam_mem_reload"));
-      keep = t2 > 0 && Date.now() - t2 < 12 * 3600 * 1e3;
-    } catch (_) {
-    }
-    _resumeShowChip(mk, saved, keep);
-  }
-
-  // src/playback/integrations.js
-  function _isPausedNow() {
-    if (shared._vlcMode) return shared._vlcPaused;
-    if (shared._activeMvControls) return shared._activeMvControls.paused;
-    return getMKAudio()?.paused ?? false;
-  }
-  function _deepLinkSetup(mk) {
-    window.adamBridge?.onOpenUrl?.((intent) => {
-      _deepLinkOpen(mk, intent).catch(() => {
-      });
-    });
-  }
-  function _discordUpdateNow() {
-    if (!shared._discordEnabled || !window.adamBridge?.discordUpdate) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item || !shared._currentAssetId) return;
-    const a = item.attributes ?? {};
-    const posSec = _resumeCurrentPositionSec();
-    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
-    const playing = !_isPausedNow();
-    const startedAtMs = Date.now() - Math.round(posSec * 1e3);
-    const sf = _mkInstance?.storefrontId ?? "us";
-    const isVideo = isVideoType(item.type);
-    const itemType = isVideo ? "music-video" : "song";
-    const slug = (a.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
-    const appleUrl = `https://music.apple.com/${sf}/${itemType}/${slug}/${shared._currentAssetId}`;
-    window.adamBridge.discordUpdate({
-      name: a.name || "",
-      artist: a.artistName || "",
-      album: a.albumName || "",
-      artworkUrl: _histArtUrl(a.artwork, 512),
-      playing,
-      startedAtMs: playing ? startedAtMs : 0,
-      endsAtMs: playing && durSec ? startedAtMs + Math.round(durSec * 1e3) : 0,
-      appleUrl,
-      isVideo
-    });
-  }
-  async function _discordSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("discordEnabled");
-      shared._discordEnabled = raw === "true" || raw === true;
-    } catch (_) {
-    }
-    const audio = getMKAudio();
-    if (audio) {
-      audio.addEventListener("play", _discordUpdateNow);
-      audio.addEventListener("pause", _discordUpdateNow);
-    }
-    setInterval(() => {
-      if (shared._discordEnabled) _discordUpdateNow();
-    }, 1e4);
-    if (shared._discordEnabled) _discordUpdateNow();
-  }
-  var _scrobbleTimer = null;
-  async function _lastfmRefreshStatus() {
-    try {
-      const s = await window.adamBridge?.lastfmStatus();
-      shared._lastfmConnected = !!s?.connected;
-      return s;
-    } catch (_) {
-      return null;
-    }
-  }
-  async function _lbRefreshStatus() {
-    try {
-      const s = await window.adamBridge?.lbStatus();
-      shared._lbConnected = !!s?.connected;
-      return s;
-    } catch (_) {
-      return null;
-    }
-  }
-  function _scrobbleOnTrackChange() {
-    if (_scrobbleTimer) {
-      clearInterval(_scrobbleTimer);
-      _scrobbleTimer = null;
-    }
-    if (!shared._lastfmConnected && !shared._lbConnected) return;
-    const item = _mkInstance?.nowPlayingItem;
-    if (!item) return;
-    const a = item.attributes ?? {};
-    const artist = a.artistName || "";
-    const track = a.name || "";
-    if (!artist || !track) return;
-    const durSec = shared._durationSec || (a.durationInMillis || 0) / 1e3;
-    const meta = {
-      artist,
-      track,
-      album: a.albumName || "",
-      albumArtist: a.albumArtistName || a.artistName || "",
-      duration: durSec || void 0
-    };
-    if (shared._lastfmConnected) window.adamBridge?.lastfmNowPlaying?.(meta);
-    if (shared._lbConnected) window.adamBridge?.lbNowPlaying?.(meta);
-    if (durSec && durSec < 30) return;
-    const thresholdSec = durSec ? Math.min(240, durSec / 2) : 60;
-    const startedAt = Date.now();
-    let played = 0, last = startedAt;
-    const myTimer = setInterval(() => {
-      if (_scrobbleTimer !== myTimer) {
-        clearInterval(myTimer);
-        return;
-      }
-      const now = Date.now();
-      if (!_isPausedNow()) played += now - last;
-      last = now;
-      if (played < thresholdSec * 1e3) return;
-      clearInterval(myTimer);
-      _scrobbleTimer = null;
-      const scrob = { ...meta, timestamp: Math.floor(startedAt / 1e3) };
-      if (shared._lastfmConnected) window.adamBridge?.lastfmScrobble?.(scrob);
-      if (shared._lbConnected) window.adamBridge?.lbScrobble?.(scrob);
-    }, 1e3);
-    _scrobbleTimer = myTimer;
-  }
-  async function _scrobbleSetup() {
-    await Promise.all([_lastfmRefreshStatus(), _lbRefreshStatus()]);
-  }
-
-  // src/playback/hotkeys.js
-  var _adamToastTimer = null;
-  function _adamToast(text) {
-    let el3 = document.getElementById("adam-toast");
-    if (!el3) {
-      el3 = document.createElement("div");
-      el3.id = "adam-toast";
-      el3.style.cssText = "position:fixed;left:50%;bottom:96px;transform:translateX(-50%) translateY(10px);z-index:99999;padding:9px 18px;border-radius:20px;background:rgb(var(--adam-surface,30 30 32) / 0.92);border:0.5px solid rgb(var(--adam-ink,255 255 255) / 0.14);color:rgb(var(--adam-ink,255 255 255));font-size:13px;font-weight:500;font-family:-apple-system,SF Pro Text,system-ui,sans-serif;pointer-events:none;opacity:0;box-shadow:0 8px 30px rgba(0,0,0,0.5);backdrop-filter:blur(24px) saturate(1.8);-webkit-backdrop-filter:blur(24px) saturate(1.8);transition:opacity 0.2s,transform 0.2s;";
-      document.body.appendChild(el3);
-    }
-    el3.textContent = text;
-    requestAnimationFrame(() => {
-      el3.style.opacity = "1";
-      el3.style.transform = "translateX(-50%) translateY(0)";
-    });
-    clearTimeout(_adamToastTimer);
-    _adamToastTimer = setTimeout(() => {
-      el3.style.opacity = "0";
-      el3.style.transform = "translateX(-50%) translateY(10px)";
-    }, 1600);
-  }
-  var _lovedState = {};
-  async function _toggleLove() {
-    const mk = _mkInstance, id = shared._currentAssetId;
-    if (!mk || !id) return;
-    try {
-      let loved = _lovedState[id];
-      if (loved === void 0) {
-        try {
-          const r = await mk.api.music(`/v1/me/ratings/songs/${id}`);
-          loved = r?.data?.data?.[0]?.attributes?.value === 1;
-        } catch (_) {
-          loved = false;
-        }
-      }
-      if (loved) {
-        await mk.api.music(`/v1/me/ratings/songs/${id}`, {}, { fetchOptions: { method: "DELETE" } });
-        _lovedState[id] = false;
-        _adamToast("Removed from Favourites");
-      } else {
-        await mk.api.music(
-          `/v1/me/ratings/songs/${id}`,
-          {},
-          { fetchOptions: { method: "PUT", body: JSON.stringify({ type: "rating", attributes: { value: 1 } }) } }
-        );
-        _lovedState[id] = true;
-        _adamToast("\u2665  Loved");
-      }
-      shared._reemitMpris?.();
-    } catch (e) {
-      console.warn("[Adam Love] toggle failed:", e?.message);
-      _adamToast("Could not update Favourite");
-    }
-  }
-  var _HOTKEY_ACTIONS = [
-    { id: "playPause", label: "Play / Pause", def: " " },
-    { id: "seekForward", label: "Seek forward 10s", def: "ArrowRight" },
-    { id: "seekBack", label: "Seek back 10s", def: "ArrowLeft" },
-    { id: "volUp", label: "Volume up", def: "ArrowUp" },
-    { id: "volDown", label: "Volume down", def: "ArrowDown" },
-    { id: "love", label: "Love / Favourite", def: "l" }
-  ];
-  var _hotkeyBindings;
-  function _hotkeyActionFor(key) {
-    const norm = _hotkeyNormalize(key);
-    for (const [id, k] of Object.entries(_hotkeyBindings)) {
-      if (_hotkeyNormalize(k) === norm) return id;
-    }
-    return null;
-  }
-  function _hotkeyAdjustVolume(delta) {
-    const a = getMKAudio();
-    if (!a) return;
-    const v = Math.max(0, Math.min(1, (a.volume ?? 1) + delta));
-    try {
-      a.volume = v;
-    } catch (_) {
-    }
-    _adamToast(`Volume ${Math.round(v * 100)}%`);
-  }
-  function _hotkeyRun(action) {
-    const mk = _mkInstance;
-    if (!mk) return;
-    const pos = _resumeCurrentPositionSec();
-    switch (action) {
-      case "playPause":
-        _isPausedNow() ? mk.play?.() : mk.pause?.();
-        break;
-      case "seekForward":
-        try {
-          mk.seekToTime(pos + 10);
-        } catch (_) {
-        }
-        break;
-      case "seekBack":
-        try {
-          mk.seekToTime(Math.max(0, pos - 10));
-        } catch (_) {
-        }
-        break;
-      case "volUp":
-        _hotkeyAdjustVolume(0.05);
-        break;
-      case "volDown":
-        _hotkeyAdjustVolume(-0.05);
-        break;
-      case "love":
-        _toggleLove();
-        break;
-    }
-  }
-  function _installMediaHotkeys() {
-    document.addEventListener("keydown", (e) => {
-      if (shared._hotkeyCapture) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        const cb = shared._hotkeyCapture;
-        shared._hotkeyCapture = null;
-        cb(e.key === "Escape" ? null : e.key);
-        return;
-      }
-      if (!shared._hotkeysEnabled) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (_hotkeyTypingTarget(e.target)) return;
-      const action = _hotkeyActionFor(e.key);
-      if (!action) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      _hotkeyRun(action);
-    }, true);
-  }
-  async function _hotkeySaveBindings() {
-    try {
-      await window.adamBridge?.storeWrite("hotkeyBindings", JSON.stringify(_hotkeyBindings));
-    } catch (_) {
-    }
-  }
-  async function _hotkeysSetup() {
-    try {
-      const raw = await window.adamBridge?.storeRead("hotkeysEnabled");
-      if (raw === "false" || raw === false) shared._hotkeysEnabled = false;
-      const b = await window.adamBridge?.storeRead("hotkeyBindings");
-      if (b) {
-        const parsed = JSON.parse(b);
-        for (const a of _HOTKEY_ACTIONS) if (parsed[a.id]) _hotkeyBindings[a.id] = parsed[a.id];
-      }
-    } catch (_) {
-    }
-    _installMediaHotkeys();
-  }
-  function _broadcastNowPlaying() {
-    try {
-      _discordUpdateNow();
-    } catch (_) {
-    }
-    try {
-      _scrobbleOnTrackChange();
-    } catch (_) {
-    }
-    try {
-      _resumeMark();
-      _resumeFlush();
-    } catch (_) {
-    }
-    try {
-      _scApplyForTrack();
-    } catch (_) {
-    }
-    try {
-      shared._pushMiniStateRef?.();
-    } catch (_) {
-    }
-  }
-  function _histRender() {
-    const section = document.getElementById("adam-history-section");
-    if (!section) return;
-    if (_queueHistory.length === 0) {
-      section.textContent = t("queueEmpty");
-      return;
-    }
-    section.innerHTML = `
-        <div class="adam-hs-list">
-        ${_queueHistory.slice(0, 30).map((h) => `
-            <button type="button" class="adam-hs-item" data-catalog-id="${_histEscape(h.catalogId)}">
-                ${h.artworkUrl ? `<img class="adam-hs-art" alt="" src="${_histEscape(h.artworkUrl)}" loading="lazy">` : `<div class="adam-hs-art adam-hs-art-ph"></div>`}
-                <div class="adam-hs-meta">
-                    <div class="adam-hs-name">${_histEscape(h.name)}</div>
-                    <div class="adam-hs-artist">${_histEscape(h.artist)}</div>
-                </div>
-                ${h.duration ? `<span class="adam-hs-dur">${_histEscape(h.duration)}</span>` : ""}
-            </button>`).join("")}
-        </div>`;
-  }
-  function _histInject() {
-    const panelId = document.querySelector('[data-testid="up-next-button"]')?.getAttribute("aria-controls");
-    const panel = panelId ? document.getElementById(panelId) : null;
-    const existing = document.getElementById("adam-history-section");
-    if (existing && (existing.parentElement !== panel || !shared._histEnabled)) existing.remove();
-    if (!panel) return;
-    if (!shared._histEnabled) {
-      panel.querySelector(".adam-queue-tabs")?.remove();
-      delete panel.dataset.adamQueueView;
-      return;
-    }
-    if (panel.querySelector("#adam-history-section")) return;
-    const div = document.createElement("div");
-    div.id = "adam-history-section";
-    div.hidden = true;
-    div.addEventListener("click", (e) => {
-      const item = e.target.closest(".adam-hs-item");
-      if (item?.dataset.catalogId) window._adamHistPlay(item.dataset.catalogId);
-    });
-    const tabs = document.createElement("div");
-    tabs.className = "adam-queue-tabs";
-    tabs.setAttribute("role", "tablist");
-    tabs.setAttribute("aria-label", t("queueNext"));
-    const header = panel.querySelector(".side-panel-header-wrapper");
-    div.setAttribute("role", "tabpanel");
-    for (const [view, label] of [["queue", t("queueNext")], ["history", t("queueHistory")]]) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = label;
-      button.dataset.view = view;
-      button.id = `adam-queue-tab-${view}`;
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-selected", String(view === "queue"));
-      if (view === "history") {
-        button.setAttribute("aria-controls", div.id);
-        div.setAttribute("aria-labelledby", button.id);
-      }
-      button.tabIndex = view === "queue" ? 0 : -1;
-      button.addEventListener("click", () => {
-        panel.dataset.adamQueueView = view;
-        div.hidden = view !== "history";
-        for (const tab of tabs.children) {
-          tab.setAttribute("aria-selected", String(tab === button));
-          tab.tabIndex = tab === button ? 0 : -1;
-        }
-      });
-      tabs.appendChild(button);
-    }
-    tabs.addEventListener("keydown", (event) => {
-      const buttons = [...tabs.children];
-      const index = buttons.indexOf(event.target);
-      const rtl = getComputedStyle(tabs).direction === "rtl";
-      const step = event.key === "ArrowRight" ? rtl ? -1 : 1 : event.key === "ArrowLeft" ? rtl ? 1 : -1 : 0;
-      const target = event.key === "Home" ? buttons[0] : event.key === "End" ? buttons.at(-1) : step && index >= 0 ? buttons[(index + step + buttons.length) % buttons.length] : null;
-      if (!target) return;
-      event.preventDefault();
-      target.click();
-      target.focus();
-    });
-    panel.dataset.adamQueueView = "queue";
-    if (header) header.after(tabs);
-    else panel.prepend(tabs);
-    panel.appendChild(div);
-    _histRender();
-  }
-  async function setupQueueHistory(mk) {
-    _histInjectStyles();
-    window._adamHistClear = _histClear;
-    window._adamHistPlay = (catalogId2) => {
-      if (!catalogId2) return;
-      mk.setQueue({ song: catalogId2 }).then(() => mk.play()).catch(() => {
-      });
-    };
-    try {
-      const pref = await window.adamBridge?.storeRead("historyEnabled");
-      if (pref !== null && pref !== void 0) shared._histEnabled = pref !== "false" && pref !== false;
-    } catch (_) {
-    }
-    await _histLoadAsync();
-    mk.addEventListener("nowPlayingItemWillChange", () => _histPush(mk.nowPlayingItem));
-    watchDomSettled(_histInject);
-  }
-  function initHotkeys() {
-    _hotkeyBindings = Object.fromEntries(_HOTKEY_ACTIONS.map((a) => [a.id, a.def]));
   }
 
   // src/playback/core-playback.js
@@ -7814,6 +7887,8 @@ ${ALL_SVG} { opacity:0 !important; }
   var _sessionReleasePending;
   function _resetPlaybackState() {
     setPlayState(PLAY_STATE.IDLE, "reset");
+    _xfCancel();
+    if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     if (shared._pipeCtrl) {
       shared._pipeCtrl.abort();
       shared._pipeCtrl = null;
@@ -7860,6 +7935,7 @@ ${ALL_SVG} { opacity:0 !important; }
     shared._vlcWasPlaying = false;
     shared._vlcSeekTargetMs = 0;
     shared._vlcSyncVolume = null;
+    shared._vlcRestart = null;
     shared._scVlcReapply = null;
     shared._nextAlacTried = false;
     shared._nextAlacRetries = 0;
@@ -8032,13 +8108,6 @@ ${ALL_SVG} { opacity:0 !important; }
       _discardNextAacStream();
     }
     pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, shared._durationSec, t0).catch((err) => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, shared._durationSec, t0));
-    const onXfVol = () => _xfTrackUserVolume(mkAudio);
-    mkAudio.addEventListener("volumechange", onXfVol);
-    ctrl.signal.addEventListener(
-      "abort",
-      () => mkAudio.removeEventListener("volumechange", onXfVol),
-      { once: true }
-    );
     _xfFadeIn(mkAudio);
     let _gaplessArmed = false, _xfFadedOut = false;
     const onGaplessTick = () => {
@@ -8081,11 +8150,18 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     };
     mkAudio.addEventListener("timeupdate", onGaplessTick);
-    ctrl.signal.addEventListener(
-      "abort",
-      () => mkAudio.removeEventListener("timeupdate", onGaplessTick),
-      { once: true }
-    );
+    const onXfSeek = () => {
+      if (!_xfFadedOut) return;
+      _xfFadedOut = false;
+      shared._xfSkipNextFadeIn = false;
+      _xfCancel();
+      mkAudio.addEventListener("timeupdate", onGaplessTick);
+    };
+    mkAudio.addEventListener("seeking", onXfSeek);
+    ctrl.signal.addEventListener("abort", () => {
+      mkAudio.removeEventListener("timeupdate", onGaplessTick);
+      mkAudio.removeEventListener("seeking", onXfSeek);
+    }, { once: true });
     const onSeeking = () => {
       if (ctrl.signal.aborted) return;
       if (!shared._ourSeekPending) return;
@@ -10589,12 +10665,21 @@ ${ALL_SVG} { opacity:0 !important; }
   function _vlcHandleEnded(posMs, mkAudio, reason = "ended") {
     stopVLCPoll();
     const trackEndMs = Math.round(shared._durationSec * 1e3);
-    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: shared._vlcRetryCount, sourceEof: shared._vlcSourceEof });
+    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: shared._vlcRetryCount, sourceEof: shared._vlcSourceEof, sourceFailed: shared._vlcSourceFailed });
     if (end.action === "retry") {
       shared._vlcRetryCount++;
       if (end.fromMs === 0) shared._vlcSeekOffsetMs = 0;
       console.warn(`[Adam VLC] ${end.fromMs === 0 ? "premature end" : "false end"} at ${posMs}ms (track=${trackEndMs}ms) \u2014 reloading to resume at ${end.fromMs}ms attempt ${shared._vlcRetryCount}`);
       _vlcRetryFrom(end.fromMs, mkAudio, end.delayMs);
+      return;
+    }
+    if (end.action === "stop") {
+      shared._vlcPaused = true;
+      shared._vlcLoading = false;
+      mkAudio.dispatchEvent(new Event("pause"));
+      const resumeSec = posMs > 2e3 ? posMs / 1e3 : 0;
+      shared._vlcRestart = () => _reopenCurrentTrack(resumeSec);
+      _adamToast(t("playbackFailed"));
       return;
     }
     if (end.shortOfReported) {
@@ -10638,10 +10723,11 @@ ${ALL_SVG} { opacity:0 !important; }
       if (!r.ok) throw new Error(`VLC status: HTTP ${r.status}`);
       if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration) return;
       shared._vlcErrCount = 0;
-      const { posMs, lengthMs, state, volume, muted, eof, audioPlayed } = await r.json();
+      const { posMs, lengthMs, state, volume, muted, eof, failed, audioPlayed } = await r.json();
       if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return;
       shared._vlcSyncVolume?.(volume, muted);
       shared._vlcSourceEof = eof === true;
+      shared._vlcSourceFailed = failed === true;
       _vlcHandleLength(lengthMs);
       _vlcUpdatePosition(posMs, state, mkAudio);
       if (!shared._vlcSeekFrozen && _vlcSilence.observe({ state, posMs, played: audioPlayed })) {
@@ -10671,6 +10757,8 @@ ${ALL_SVG} { opacity:0 !important; }
     shared._vlcTickCount = 0;
     shared._vlcLengthSet = false;
     shared._vlcSourceEof = false;
+    shared._vlcSourceFailed = false;
+    shared._vlcRestart = null;
     shared._vlcOverrunLogged = false;
     shared._vlcFetching = false;
     const mySession = shared._sessionId;
@@ -11173,7 +11261,7 @@ ${ALL_SVG} { opacity:0 !important; }
           active: shared._vlcLive,
           paused: shared._pendingVLCIntent ?? shared._vlcPaused,
           canPrevious: !!cur,
-          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || ci + 1 < shared._sessionContainers.length || mk.queue?.playbackMode === 1)
+          canNext: !!cur && ((mk.repeatMode ?? 0) !== 0 || ii + 1 < cur.items.length || !cur.playlistId && ci + 1 < shared._sessionContainers.length || mk.queue?.playbackMode === 1)
         };
       },
       command: (action) => {
@@ -11206,7 +11294,9 @@ ${ALL_SVG} { opacity:0 !important; }
         _adamGoto(ci, ii).catch((err) => console.warn("[Adam] queued navigation:", err.message));
       });
     }
+    let _libraryPlaylistRequest = 0;
     function _cancelNavigation() {
+      ++_libraryPlaylistRequest;
       ++_adamNavRevision;
       ++trackEventRevision;
       _adamQueuedGoto = null;
@@ -11219,22 +11309,57 @@ ${ALL_SVG} { opacity:0 !important; }
       shared._adamPendingII = -1;
       _clearAdvancing();
     }
+    function _syncOwnedQueue(reason) {
+      const container = shared._sessionContainers[shared._sessionContainerIdx];
+      if (!container || container.queueNeedsReset || shared._adamNavInternal || _adamAdvancing || _adamGotoTarget !== null) return false;
+      const nativeItems = mk.queue?.items ?? [];
+      const position = mk.queue?.position ?? -1;
+      const currentId = extractItemId(mk.nowPlayingItem);
+      if (!currentId || currentId !== container.items[shared._sessionItemIdx]) return false;
+      const ids = nativeItems.map(extractItemId);
+      if (!ids.length || ids.some((id) => !id) || ids[position] !== currentId) return false;
+      const changed = position !== shared._sessionItemIdx || ids.length !== container.items.length || ids.some((id, index) => id !== container.items[index]);
+      container.queueMirrored = true;
+      container.isShuffled = mk.shuffleMode === 1;
+      if (!changed) return false;
+      container.items = ids;
+      shared._sessionItemIdx = position;
+      _recordItemTypes(nativeItems);
+      _htcDiscardStalePrewarms(ids[position + 1] ?? null);
+      shared._nextAlacTried = false;
+      shared._nextAacTried = false;
+      shared._nextMvTried = false;
+      shared._nextAlacRetries = 0;
+      _updateTransportButtons();
+      _resumeMark();
+      console.log("[Adam Queue] synced reason=" + reason + " count=" + ids.length + " position=" + position);
+      return true;
+    }
+    let _queueSyncPending = false;
+    function _scheduleOwnedQueueSync() {
+      if (_queueSyncPending) return;
+      _queueSyncPending = true;
+      queueMicrotask(() => {
+        _queueSyncPending = false;
+        _syncOwnedQueue("edit");
+      });
+    }
     async function _adamGoto(ci, ii) {
       if (_adamAdvancing) {
         _adamQueuedGoto = [ci, ii];
         return;
       }
       const navigationRevision = ++_adamNavRevision;
+      const targetContainer = shared._sessionContainers[ci];
       _adamAdvancing = true;
       shared._adamTransitioning = true;
       shared._adamLastGotoMs = performance.now();
       shared._adamNavInternal = true;
       shared._adamPendingCI = ci;
       shared._adamPendingII = ii;
-      const targetFlat = _sessionFlatIdx(ci, ii);
-      _adamGotoTarget = targetFlat;
+      _adamGotoTarget = ii;
       shared._adamInGotoTransition = true;
-      console.log("[Adam] _adamGoto ci=", ci, "ii=", ii, "flat=", targetFlat);
+      console.log("[Adam] _adamGoto ci=", ci, "ii=", ii);
       stopVLCPoll();
       const _gotoAudio = getMKAudio();
       if (_gotoAudio && shared._nativeSrcSet) {
@@ -11288,15 +11413,16 @@ ${ALL_SVG} { opacity:0 !important; }
         _clearAdvancing();
       }, 6e3);
       const mkCurrentItems = mk.queue?.items ?? [];
-      const mkDirectIdx = targetSongId ? mkCurrentItems.findIndex((it) => extractItemId(it) === targetSongId) : -1;
+      const mkDirectIdx = targetContainer?.queueMirrored && extractItemId(mkCurrentItems[ii]) === targetSongId ? ii : targetSongId ? mkCurrentItems.findIndex((it) => extractItemId(it) === targetSongId) : -1;
       const targetIsVideo = _isVideoId(targetSongId);
-      if (mkDirectIdx >= 0 && !targetIsVideo) {
+      const withinContainer = shared._sessionContainers.length === 1 || ci === shared._sessionContainerIdx;
+      if (withinContainer && mkDirectIdx >= 0 && !targetIsVideo && !targetContainer?.queueNeedsReset) {
         _adamGotoTarget = mkDirectIdx;
         _adamGotoTargetId = targetSongId ?? null;
         await mk.changeToMediaAtIndex(mkDirectIdx).catch(() => {
         });
       } else {
-        const allIds = _sessionFlatIds();
+        const allIds = (targetContainer?.queueNeedsReset ? targetContainer.sourceItems : targetContainer?.items) ?? [];
         if (!allIds.length) {
           clearTimeout(_adamAdvancingTimer);
           _clearAdvancing();
@@ -11332,13 +11458,32 @@ ${ALL_SVG} { opacity:0 !important; }
           await mk.changeToMediaAtIndex(songIdx).catch(() => {
           });
         } else {
-          const targetIdx = Math.max(0, Math.min(targetFlat, allIds.length - 1));
+          const targetIdx = Math.max(0, Math.min(ii, allIds.length - 1));
           _adamGotoTarget = targetIdx;
           _adamGotoTargetId = targetSongId ?? null;
           const sqDesc = targetSongId ? { songs: allIds, startWith: { id: targetSongId } } : { songs: allIds };
-          await mk.setQueue(sqDesc).catch(() => {
-          });
+          try {
+            await mk.setQueue(sqDesc);
+          } catch (error) {
+            if (navigationRevision !== _adamNavRevision) return;
+            _cancelNavigation();
+            console.warn("[Adam Queue] replacement failed:", error.message);
+            _adamToast(t("playbackFailed"));
+            return;
+          }
           if (navigationRevision !== _adamNavRevision) return;
+          if (targetContainer?.playlistId) {
+            targetContainer.queueNeedsReset = false;
+            mk.shuffleMode = targetContainer.isShuffled ? 1 : 0;
+            const queueIds = (mk.queue?.items ?? []).map(extractItemId);
+            const targetIndex = queueIds.indexOf(targetSongId);
+            if (targetIndex >= 0 && queueIds.every(Boolean)) {
+              targetContainer.items = queueIds;
+              targetContainer.queueMirrored = true;
+              shared._adamPendingII = targetIndex;
+              _adamGotoTarget = targetIndex;
+            }
+          }
           await mk.play().catch(() => {
           });
         }
@@ -11346,11 +11491,13 @@ ${ALL_SVG} { opacity:0 !important; }
       if (navigationRevision !== _adamNavRevision) return;
       _adamCommandRevision = navigationRevision;
       if (_adamReadyRevision === navigationRevision) _clearAdvancing();
+      _scheduleOwnedQueueSync();
       _updateTransportButtons();
       const mkAudio = document.querySelector("audio");
       if (mkAudio && !shared._vlcMode) mkAudio.dispatchEvent(new Event("waiting"));
     }
     async function _adamNext(manual = false) {
+      _syncOwnedQueue("next");
       if (!manual && shared._adamInGotoTransition) return;
       const repeat = mk.repeatMode ?? 0;
       const [ci, ii] = _adamQueuedGoto ?? (shared._adamPendingCI >= 0 ? [shared._adamPendingCI, shared._adamPendingII] : [shared._sessionContainerIdx, shared._sessionItemIdx]);
@@ -11364,7 +11511,7 @@ ${ALL_SVG} { opacity:0 !important; }
         await _adamGoto(ci, ii + 1);
       } else if (repeat === 2) {
         await _adamGoto(ci, 0);
-      } else if (ci + 1 < shared._sessionContainers.length) {
+      } else if (!cur.playlistId && ci + 1 < shared._sessionContainers.length) {
         await _adamGoto(ci + 1, 0);
       } else {
         const mkItems = mk.queue?.items ?? [];
@@ -11379,6 +11526,7 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     }
     async function _adamPrev() {
+      _syncOwnedQueue("previous");
       const [ci, ii] = _adamQueuedGoto ?? (shared._adamPendingCI >= 0 ? [shared._adamPendingCI, shared._adamPendingII] : [shared._sessionContainerIdx, shared._sessionItemIdx]);
       if (ci < 0) return;
       if (ii > 0) {
@@ -11478,7 +11626,7 @@ ${ALL_SVG} { opacity:0 !important; }
       const cur = shared._sessionContainers[ci];
       const repeat = mk.repeatMode ?? 0;
       const hasPrev = ci > 0 || ii > 0;
-      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || ci + 1 < shared._sessionContainers.length);
+      const hasNext = repeat !== 0 || cur && (ii + 1 < cur.items.length || !cur.playlistId && ci + 1 < shared._sessionContainers.length);
       for (const el3 of document.querySelectorAll(SKIP_SELECTOR)) {
         const direction = skipDirection(el3);
         if (!direction) continue;
@@ -11629,17 +11777,71 @@ ${ALL_SVG} { opacity:0 !important; }
       }
     });
     mk.addEventListener("shuffleModeDidChange", () => {
+      _syncOwnedQueue("shuffle");
       window.adamBridge?.mprisUpdate?.({ shuffle: mk.shuffleMode === 1 });
+      _updateTransportButtons();
     });
     mk.addEventListener("repeatModeDidChange", () => {
       window.adamBridge?.mprisUpdate?.({ repeat: mk.repeatMode ?? 0 });
     });
     const _qId = extractItemId;
-    function _prewarmLibraryPlaylist(playlistId) {
-      return fetch(ENGINE + "/api/v1/library/playlists/" + encodeURIComponent(playlistId) + "/tracks").then((r) => r.ok ? r.json() : null).catch(() => null);
+    let _appleOwnsClick = false;
+    function _clickThrough(target) {
+      if (!target?.isConnected) throw new Error("The playlist page is gone");
+      _appleOwnsClick = true;
+      try {
+        target.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, cancelable: true }));
+      } finally {
+        _appleOwnsClick = false;
+      }
+    }
+    async function _startLibraryPlaylist(playlistId, shuffled, target) {
+      _cancelNavigation();
+      const request = ++_libraryPlaylistRequest;
+      const result = await _prewarmLibraryPlaylist(playlistId, true);
+      if (request !== _libraryPlaylistRequest) return;
+      const sourceItems = (result?.tracks || []).map((track) => String(track.cid || "")).filter((id) => /^\d{6,}$/.test(id));
+      if (!sourceItems.length) return _clickThrough(target);
+      _closeCDNGate(mk);
+      const container = {
+        playlistId,
+        sourceItems,
+        items: sourceItems.slice(),
+        isShuffled: shuffled,
+        queueNeedsReset: true
+      };
+      shared._sessionContainers = [container];
+      shared._sessionContainerIdx = 0;
+      shared._sessionItemIdx = shuffled ? Math.floor(Math.random() * sourceItems.length) : 0;
+      mk.shuffleMode = shuffled ? 1 : 0;
+      window.adamBridge?.mprisUpdate?.({ shuffle: shuffled });
+      shared._ourBlobUrl = null;
+      shared._allowCDNTransition = true;
+      await _adamGoto(0, shared._sessionItemIdx);
+    }
+    function _prewarmLibraryPlaylist(playlistId, fresh = false) {
+      return fetch(ENGINE + "/api/v1/library/playlists/" + encodeURIComponent(playlistId) + "/tracks" + (fresh ? "?fresh=1" : "")).then((r) => r.ok ? r.json() : null).catch(() => null);
     }
     document.addEventListener("click", (e) => {
       if (e.target.closest(".contextual-menu")) return;
+      const playlistMatch = location.pathname.match(/\/library\/playlist\/(p\.[A-Za-z0-9]+)/);
+      const playlistAction = e.target.closest(".primary-actions__button--shuffle, .primary-actions__button--play");
+      if (playlistMatch && playlistAction && !_appleOwnsClick) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const shuffled = playlistAction.matches(".primary-actions__button--shuffle");
+        const activePlaylist = shared._sessionContainers[shared._sessionContainerIdx];
+        if (shuffled && activePlaylist?.playlistId === playlistMatch[1]) {
+          ++_libraryPlaylistRequest;
+          mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+          return;
+        }
+        _startLibraryPlaylist(playlistMatch[1], shuffled, e.composedPath?.()[0] ?? e.target).catch((error) => {
+          console.warn("[Adam Playlist] start failed:", error.message);
+          _adamToast(t("playbackFailed"));
+        });
+        return;
+      }
       const _dbgPlaySel = e.target.closest(
         '[data-testid="play-button"], [data-testid="click-action"], [data-testid="library-track"], .primary-actions__button--play, [class*="play-button"]'
         // any play-button class variant
@@ -12279,26 +12481,8 @@ ${ALL_SVG} { opacity:0 !important; }
     _xfSetup();
     _hotkeysSetup();
     _installHoverPrewarm();
-    mk.addEventListener("queueItemsDidChange", () => {
-      const activeCur = shared._sessionContainers[shared._sessionContainerIdx];
-      if (!activeCur) return;
-      const mkLive = mk.queue?.items ?? [];
-      _recordItemTypes(mkLive);
-      const activeCurSet = new Set(activeCur.items);
-      let added = 0;
-      for (const mkItem of mkLive) {
-        const id = extractItemId(mkItem);
-        if (id && !activeCurSet.has(id)) {
-          activeCur.items.push(id);
-          activeCurSet.add(id);
-          added++;
-        }
-      }
-      if (added) {
-        console.log(`[Adam Station] queueItemsDidChange \u2014 added ${added} new item(s) to container, total=${activeCur.items.length}`);
-        _updateTransportButtons();
-      }
-    });
+    mk.addEventListener("queueItemsDidChange", _scheduleOwnedQueueSync);
+    mk.addEventListener("queueDidChange", _scheduleOwnedQueueSync);
     let _npidfInFlight = false;
     let trackEventRevision = 0;
     let trackChangePending = Promise.resolve(true);
@@ -12337,10 +12521,15 @@ ${ALL_SVG} { opacity:0 !important; }
             shared._allowCDNTransition = false;
             clearTimeout(shared._externalPlayGateTimer);
             shared._externalPlayGateTimer = null;
-            if (shared._adamPendingCI >= 0 && !_adamAdvancing) {
-              const rCI = shared._adamPendingCI, rII = shared._adamPendingII;
-              console.log("[Adam] NPIDF filter: gate closed \u2014 retrying _adamGoto ci=", rCI, "ii=", rII);
-              setTimeout(() => _adamGoto(rCI, rII), 250);
+            if (shared._adamPendingCI >= 0) {
+              const retry = [shared._adamPendingCI, shared._adamPendingII];
+              if (_adamAdvancing && shared._currentAssetId !== targetId) {
+                ++_adamNavRevision;
+                _adamQueuedGoto ??= retry;
+                _clearAdvancing();
+              } else if (!_adamAdvancing) {
+                setTimeout(() => _adamGoto(...retry), 250);
+              }
             }
           }
           return;
@@ -12437,19 +12626,6 @@ ${ALL_SVG} { opacity:0 !important; }
             }
           }
         }
-        const activeCur = shared._sessionContainers[shared._sessionContainerIdx];
-        if (activeCur) {
-          const mkLive = mk.queue?.items ?? [];
-          _recordItemTypes(mkLive);
-          const activeCurSet = new Set(activeCur.items);
-          for (const mkItem of mkLive) {
-            const id = extractItemId(mkItem);
-            if (id && !activeCurSet.has(id)) {
-              activeCur.items.push(id);
-              activeCurSet.add(id);
-            }
-          }
-        }
       }
       if (wasInternal || externalPlay || extractItemId(item) !== shared._currentAssetId) trackChangePending = handleTrackChange(mk);
       const ready = await trackChangePending;
@@ -12468,6 +12644,8 @@ ${ALL_SVG} { opacity:0 !important; }
           if (navigationRevision === _adamNavRevision) _clearAdvancing();
         }, 6e3);
       }
+      _syncOwnedQueue("track");
+      _scheduleOwnedQueueSync();
       _updateTransportButtons();
       window._adamSmartCache?.onTrackChange(mk);
       if (item) {
@@ -12514,7 +12692,9 @@ ${ALL_SVG} { opacity:0 !important; }
       }
       if (!shared._vlcMode) return;
       if (s === PS?.playing) {
-        if (shared._vlcPaused) {
+        if (shared._vlcRestart) {
+          _requestVLCTransport(false);
+        } else if (shared._vlcPaused) {
           console.log("[Adam VLC] playbackStateDidChange \u2192 playing \u2192 resume");
           shared._vlcPaused = false;
           fetch(`${ENGINE}/api/v1/vlc/resume`, { method: "POST" }).catch(() => {
@@ -13295,6 +13475,11 @@ ${ALL_SVG} { opacity:0 !important; }
             el3.classList.toggle("selected", el3.dataset.value === sv);
           });
           if (save) {
+            if (prefKey === "streaming-quality" && value === "high-quality" && prefs[prefKey] !== "high-quality") {
+              prefs["lossless-tier"] = prefs[prefKey] ?? "lossless";
+              window.adamBridge?.setTweak("lossless-tier", prefs["lossless-tier"]);
+            }
+            prefs[prefKey] = value;
             window.adamBridge?.setTweak(prefKey, value);
             if (prefKey === "streaming-quality") {
               shared._streamingQuality = value;
@@ -13691,17 +13876,20 @@ ${ALL_SVG} { opacity:0 !important; }
         const { wrap, body: aqBody } = makeSection("Audio Quality");
         ensureDropdownStyles(document);
         const losslessUsable = drmAvailable && drmSignedIn;
-        const losslessOn = prefs["lossless-enabled"] !== false && losslessUsable;
+        const losslessOn = prefs["lossless-enabled"] !== false && prefs["streaming-quality"] !== "high-quality" && losslessUsable;
         const qualityOpts = [
           { value: "high-quality", label: "High Quality (AAC 256 kbps)" },
           { value: "lossless", label: "Lossless (ALAC up to 24-bit / 48 kHz)" },
           { value: "hi-res-lossless", label: "Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)" }
         ];
-        const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts);
+        const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown("streaming-quality", prefs, qualityOpts, (value) => {
+          if (value === "high-quality" && losslessToggle._cb.checked) losslessToggle.click();
+        });
         if (!losslessOn) setSQ("high-quality");
         const sqResetBtn = _adamMiniBtn(() => {
           if (!losslessToggle._cb.checked) losslessToggle.click();
           setSQ("lossless");
+          prefs["streaming-quality"] = "lossless";
           window.adamBridge?.setTweak("streaming-quality", "lossless");
           shared._streamingQuality = "lossless";
           _syncQualityFlags();
@@ -13729,13 +13917,18 @@ ${ALL_SVG} { opacity:0 !important; }
         );
         let _onLosslessChange = null;
         const losslessToggle = _adamIOSToggle(losslessOn, (v) => {
+          prefs["lossless-enabled"] = v;
           window.adamBridge?.setTweak("lossless-enabled", v);
           _applyLosslessRowState(v);
           if (!v) {
             setSQ("high-quality");
             shared._streamingQuality = "high-quality";
           } else {
-            const savedSQ = prefs["streaming-quality"] || "lossless";
+            const sq = prefs["streaming-quality"];
+            const tier = sq === "high-quality" ? prefs["lossless-tier"] : sq;
+            const savedSQ = tier === "hi-res-lossless" ? "hi-res-lossless" : "lossless";
+            prefs["streaming-quality"] = savedSQ;
+            window.adamBridge?.setTweak("streaming-quality", savedSQ);
             setSQ(savedSQ);
             shared._streamingQuality = savedSQ;
           }

@@ -2,7 +2,6 @@
 import {
     extractItemId as _extractItemId, isVideoType as _isVideoType, extractItemType as _extractItemType,
 } from '../engine/catalog.js';
-import { shared } from './shared.js';
 
 // _extractItemId / _isVideoType / _extractItemType are imported from ./engine/catalog.js above.
 
@@ -24,16 +23,6 @@ export function _recordItemTypes(mkItems) {
 }
 
 export const _isVideoId = (id) => _itemTypes.get(id) === 'music-videos';
-
-export function _sessionFlatIds() {
-    return shared._sessionContainers.flatMap(c => c.items);
-}
-
-export function _sessionFlatIdx(ci, ii) {
-    let n = 0;
-    for (let i = 0; i < ci; i++) n += shared._sessionContainers[i].items.length;
-    return n + ii;
-}
 
 let _vlcLyricsFreezeTimer = null; // fires timeupdate at frozen pos while VLC paused (keeps karaoke at exact word)
 

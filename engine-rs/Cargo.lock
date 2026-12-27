@@ -3,433 +3,6 @@
 version = 4
 
 [[package]]
-name = "bad-apple-aac"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-appdir",
- "bad-apple-mp4",
- "bad-apple-player",
- "symphonia-codec-aac",
- "symphonia-core",
- "tempfile",
-]
-
-[[package]]
-name = "bad-apple-alac"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-mp4",
- "aes",
- "cbc",
- "sha2 0.10.9",
- "symphonia-codec-alac",
- "symphonia-core",
-]
-
-[[package]]
-name = "bad-apple-alacstream"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-mp4",
- "aes",
- "base64 0.22.1",
- "cbc",
- "flate2",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-ampapi"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "flate2",
- "regex",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-appdir"
-version = "0.0.0"
-dependencies = [
- "rustix",
-]
-
-[[package]]
-name = "bad-apple-apple"
-version = "0.0.0"
-dependencies = [
- "bad-apple-ampapi",
- "bad-apple-core",
- "bad-apple-hls",
- "bad-apple-http",
- "anyhow",
- "flate2",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
-]
-
-[[package]]
-name = "bad-apple-archtest"
-version = "0.0.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-core"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "criterion",
- "flate2",
- "serde",
- "serde_json",
- "yaml-rust2",
-]
-
-[[package]]
-name = "bad-apple-diskcache"
-version = "0.0.0"
-dependencies = [
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
-]
-
-[[package]]
-name = "bad-apple-drm"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-drm-sys",
- "aes-gcm",
- "anyhow",
- "base64 0.22.1",
- "crc32fast",
- "flate2",
- "getrandom 0.3.4",
- "pbkdf2",
- "regex",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "tempfile",
- "time",
- "zeroize",
-]
-
-[[package]]
-name = "bad-apple-drm-sys"
-version = "0.0.0"
-dependencies = [
- "libloading",
- "tempfile",
- "windows-sys 0.61.2",
- "zeroize",
-]
-
-[[package]]
-name = "bad-apple-dsp"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "base64 0.22.1",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-e2e"
-version = "0.0.0"
-dependencies = [
- "bad-apple-apple",
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-mp4",
- "bad-apple-playback",
- "bad-apple-server",
- "anyhow",
- "serde_json",
- "sha2 0.10.9",
-]
-
-[[package]]
-name = "bad-apple-export"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-ampapi",
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-diskcache",
- "bad-apple-http",
- "bad-apple-lyrics",
- "bad-apple-playback",
- "anyhow",
- "base64 0.22.1",
- "flacenc",
- "getrandom 0.4.3",
- "regex",
- "rustix",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-fairplay"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-alacstream",
- "bad-apple-core",
- "bad-apple-drm",
- "bad-apple-hls",
- "bad-apple-http",
- "bad-apple-mp4",
- "bad-apple-streams",
- "aes",
- "anyhow",
- "base64 0.22.1",
- "cbc",
- "flate2",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "bad-apple-hls"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "base64 0.22.1",
- "flate2",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-http"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "anyhow",
- "ureq",
-]
-
-[[package]]
-name = "bad-apple-library"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-localtime",
- "aes-gcm",
- "anyhow",
- "getrandom 0.4.3",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "bad-apple-localmedia"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-player",
- "bad-apple-sink",
- "serde_json",
- "symphonia",
-]
-
-[[package]]
-name = "bad-apple-localtime"
-version = "0.0.0"
-dependencies = [
- "libc",
- "time",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "bad-apple-lyrics"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-http",
- "anyhow",
- "base64 0.22.1",
- "flate2",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-mp4"
-version = "0.0.0"
-dependencies = [
- "aes",
- "base64 0.22.1",
- "cbc",
- "ctr",
- "flate2",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-playback"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "anyhow",
- "getrandom 0.4.3",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-player"
-version = "0.0.0"
-dependencies = [
- "bad-apple-alac",
- "bad-apple-sink",
-]
-
-[[package]]
-name = "bad-apple-prefetch"
-version = "0.0.0"
-dependencies = [
- "bad-apple-core",
- "bad-apple-playback",
- "anyhow",
- "getrandom 0.4.3",
- "serde",
- "serde_json",
- "time",
-]
-
-[[package]]
-name = "bad-apple-server"
-version = "0.0.0"
-dependencies = [
- "bad-apple-aac",
- "bad-apple-alac",
- "bad-apple-ampapi",
- "bad-apple-appdir",
- "bad-apple-apple",
- "bad-apple-core",
- "bad-apple-diskcache",
- "bad-apple-drm",
- "bad-apple-drm-sys",
- "bad-apple-dsp",
- "bad-apple-export",
- "bad-apple-fairplay",
- "bad-apple-hls",
- "bad-apple-http",
- "bad-apple-library",
- "bad-apple-lyrics",
- "bad-apple-mp4",
- "bad-apple-playback",
- "bad-apple-player",
- "bad-apple-prefetch",
- "bad-apple-sink",
- "bad-apple-sink-alsa",
- "bad-apple-sink-wasapi",
- "bad-apple-streams",
- "anyhow",
- "base64 0.22.1",
- "bytes",
- "getrandom 0.4.3",
- "http-body-util",
- "hyper",
- "hyper-util",
- "pprof",
- "rcgen",
- "regex",
- "rustix",
- "rustls",
- "rustls-pki-types",
- "rustls-webpki",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "time",
- "tokio",
- "tokio-rustls",
- "x509-parser 0.17.0",
-]
-
-[[package]]
-name = "bad-apple-sink"
-version = "0.0.0"
-
-[[package]]
-name = "bad-apple-sink-alsa"
-version = "0.0.0"
-dependencies = [
- "bad-apple-sink",
- "libloading",
- "serde_json",
-]
-
-[[package]]
-name = "bad-apple-sink-wasapi"
-version = "0.0.0"
-dependencies = [
- "bad-apple-sink",
- "wasapi",
- "windows",
-]
-
-[[package]]
-name = "bad-apple-streams"
-version = "0.0.0"
-dependencies = [
- "bad-apple-appdir",
- "bad-apple-core",
- "bad-apple-http",
- "bad-apple-mp4",
- "aes",
- "anyhow",
- "base64 0.22.1",
- "cbc",
- "cmac",
- "flate2",
- "getrandom 0.4.3",
- "hostname",
- "pem-rfc7468 0.7.0",
- "prost",
- "prost-build",
- "prost-types",
- "rsa",
- "serde_json",
- "sha1",
- "sha2 0.11.3",
- "tempfile",
-]
-
-[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -636,6 +209,433 @@ dependencies = [
  "object",
  "rustc-demangle",
  "windows-link",
+]
+
+[[package]]
+name = "bad-apple-aac"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-alac",
+ "bad-apple-appdir",
+ "bad-apple-mp4",
+ "bad-apple-player",
+ "symphonia-codec-aac",
+ "symphonia-core",
+ "tempfile",
+]
+
+[[package]]
+name = "bad-apple-alac"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "bad-apple-alac",
+ "bad-apple-mp4",
+ "cbc",
+ "sha2 0.10.9",
+ "symphonia-codec-alac",
+ "symphonia-core",
+]
+
+[[package]]
+name = "bad-apple-alacstream"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "bad-apple-core",
+ "bad-apple-mp4",
+ "base64 0.22.1",
+ "cbc",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-ampapi"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "flate2",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-appdir"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+]
+
+[[package]]
+name = "bad-apple-apple"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-ampapi",
+ "bad-apple-core",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+]
+
+[[package]]
+name = "bad-apple-archtest"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-core"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "criterion",
+ "flate2",
+ "serde",
+ "serde_json",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "bad-apple-diskcache"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+]
+
+[[package]]
+name = "bad-apple-drm"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-drm-sys",
+ "base64 0.22.1",
+ "crc32fast",
+ "flate2",
+ "getrandom 0.3.4",
+ "pbkdf2",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "tempfile",
+ "time",
+ "zeroize",
+]
+
+[[package]]
+name = "bad-apple-drm-sys"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "tempfile",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
+
+[[package]]
+name = "bad-apple-dsp"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "base64 0.22.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-e2e"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-apple",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "bad-apple-playback",
+ "bad-apple-server",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "bad-apple-export"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-alac",
+ "bad-apple-ampapi",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-diskcache",
+ "bad-apple-http",
+ "bad-apple-lyrics",
+ "bad-apple-playback",
+ "base64 0.22.1",
+ "flacenc",
+ "getrandom 0.4.3",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-fairplay"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "bad-apple-alac",
+ "bad-apple-alacstream",
+ "bad-apple-core",
+ "bad-apple-drm",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "bad-apple-streams",
+ "base64 0.22.1",
+ "cbc",
+ "flate2",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "bad-apple-hls"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "base64 0.22.1",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-http"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "ureq",
+]
+
+[[package]]
+name = "bad-apple-library"
+version = "0.0.0"
+dependencies = [
+ "aes-gcm",
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-localtime",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-localmedia"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-appdir",
+ "bad-apple-player",
+ "bad-apple-sink",
+ "serde_json",
+ "symphonia",
+]
+
+[[package]]
+name = "bad-apple-localtime"
+version = "0.0.0"
+dependencies = [
+ "libc",
+ "time",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bad-apple-lyrics"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-http",
+ "base64 0.22.1",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-mp4"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "base64 0.22.1",
+ "cbc",
+ "ctr",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-playback"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-player"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-alac",
+ "bad-apple-sink",
+]
+
+[[package]]
+name = "bad-apple-prefetch"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-core",
+ "bad-apple-playback",
+ "getrandom 0.4.3",
+ "serde",
+ "serde_json",
+ "time",
+]
+
+[[package]]
+name = "bad-apple-server"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "bad-apple-aac",
+ "bad-apple-alac",
+ "bad-apple-ampapi",
+ "bad-apple-appdir",
+ "bad-apple-apple",
+ "bad-apple-core",
+ "bad-apple-diskcache",
+ "bad-apple-drm",
+ "bad-apple-drm-sys",
+ "bad-apple-dsp",
+ "bad-apple-export",
+ "bad-apple-fairplay",
+ "bad-apple-hls",
+ "bad-apple-http",
+ "bad-apple-library",
+ "bad-apple-lyrics",
+ "bad-apple-mp4",
+ "bad-apple-playback",
+ "bad-apple-player",
+ "bad-apple-prefetch",
+ "bad-apple-sink",
+ "bad-apple-sink-alsa",
+ "bad-apple-sink-wasapi",
+ "bad-apple-streams",
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.4.3",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "pprof",
+ "rcgen",
+ "regex",
+ "rustix",
+ "rustls",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "x509-parser 0.17.0",
+]
+
+[[package]]
+name = "bad-apple-sink"
+version = "0.0.0"
+
+[[package]]
+name = "bad-apple-sink-alsa"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-sink",
+ "libloading",
+ "serde_json",
+]
+
+[[package]]
+name = "bad-apple-sink-wasapi"
+version = "0.0.0"
+dependencies = [
+ "bad-apple-sink",
+ "wasapi",
+ "windows",
+]
+
+[[package]]
+name = "bad-apple-streams"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "anyhow",
+ "bad-apple-appdir",
+ "bad-apple-core",
+ "bad-apple-http",
+ "bad-apple-mp4",
+ "base64 0.22.1",
+ "cbc",
+ "cmac",
+ "flate2",
+ "getrandom 0.4.3",
+ "hostname",
+ "pem-rfc7468 0.7.0",
+ "prost",
+ "prost-build",
+ "prost-types",
+ "rsa",
+ "serde_json",
+ "sha1",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]

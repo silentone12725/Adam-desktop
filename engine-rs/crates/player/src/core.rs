@@ -106,6 +106,8 @@ pub(crate) struct Core {
     /// Teardowns asked for and done, so `stop` can wait for the device to be closed.
     pub td_req: u64,
     pub td_ack: u64,
+    /// A `stop` gave up waiting for the device thread: this player cannot be relied on again.
+    pub stuck: bool,
 
     // the clock
     pub frames_written: u64,
@@ -158,6 +160,7 @@ impl Shared {
                 open_result: None,
                 td_req: 0,
                 td_ack: 0,
+                stuck: false,
                 frames_written: 0,
                 delay: 0,
                 spans: Vec::new(),

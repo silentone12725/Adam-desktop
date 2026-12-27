@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"engine/core/autoeq"
+	"engine/core/diskcache"
 	"engine/core/eqplay"
 	"engine/core/pipeline"
 	"engine/core/vlc"
@@ -66,7 +68,6 @@ func invalidateALACCacheIfStale(cacheDir string) {
 	_ = os.WriteFile(verFile, []byte(alacCacheVersion), 0o600)
 }
 
-// errLoadAbandoned marks a load whose request was cancelled before it reached the player.
 var errLoadAbandoned = errors.New("vlc load abandoned")
 var errLoadReleased = errors.New("playback session released during load")
 
@@ -109,21 +110,45 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 			hold = false
 		}
 	}
-	s.alac.Foreground(req.SessionID, hold)
-	src, err := s.awaitVLCSource(r.Context(), req.SessionID, sess.AssetID, qualifier)
-	if err != nil {
-		s.alac.done(req.SessionID)
-		code := http.StatusInternalServerError
-		switch {
-		case errors.Is(err, errNoDiskCache):
-			code = http.StatusServiceUnavailable
-		case errors.Is(err, context.DeadlineExceeded):
-			code = http.StatusGatewayTimeout
-		case errors.Is(err, context.Canceled):
-			code = http.StatusRequestTimeout
+	// Taking the foreground is ordered with the loads: a request already overtaken must not take it from the newer one.
+	var foreground uint64
+	abandoned := false
+	if !s.vlcLoads.whileCurrent(loadSeq, func() {
+		if abandoned = s.vlcSourceContextErr(r.Context()) != nil; !abandoned {
+			foreground = s.alac.Foreground(req.SessionID, hold)
 		}
-		http.Error(w, err.Error(), code)
+	}) {
+		http.Error(w, "superseded by a newer load", http.StatusConflict)
 		return
+	}
+	if abandoned {
+		respondLoadAbandoned(w, r)
+		return
+	}
+	src, err := s.openVLCSource(r.Context(), req.SessionID, sess.AssetID, qualifier, foreground)
+	if err != nil {
+		s.alac.release(foreground)
+		switch {
+		case !s.vlcLoads.whileCurrent(loadSeq, func() {}):
+			http.Error(w, "superseded by a newer load", http.StatusConflict)
+		case s.vlcSourceContextErr(r.Context()) != nil:
+			respondLoadAbandoned(w, r)
+		default:
+			logVLCLoadFailure("open", err)
+			http.Error(w, openFailureMessage(err), http.StatusInternalServerError)
+		}
+		return
+	}
+	// The gate holds other downloads until this one is far enough ahead; a cached file needs no hold.
+	if reader, ok := src.(*diskcache.StreamingReader); ok {
+		writer := reader.Writer()
+		s.alac.bindWriter(foreground, writer, hold)
+		// Checked after binding: a completion either releases this selection through done(), or is visible here already.
+		if writer.Written() >= alacStartBytes || writer.Finished() {
+			s.alac.release(foreground)
+		}
+	} else if _, cached := src.(*fileSource); cached {
+		s.alac.release(foreground)
 	}
 	// A newer load, or a caller that has gone away, makes this one stale: it must not
 	// replace what is playing. The source it opened is only released.
@@ -133,8 +158,9 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 	if exact != nil {
 		src = playSrc
 	}
+	handedOff := false // from LoadSource on the source is the player's, failures included
 	loaded, err := s.vlcLoads.runIfCurrent(loadSeq, func() error {
-		if r.Context().Err() != nil {
+		if s.vlcSourceContextErr(r.Context()) != nil {
 			return errLoadAbandoned
 		}
 		if _, live := s.pm.GetSession(req.SessionID); !live {
@@ -146,10 +172,10 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.applyEQToVLC(activeEQ()) // a track after an exact one goes back to the ten-band approximation
 		}
+		handedOff = true
 		loadErr := s.vlcPlayer.LoadSource(playSrc)
 		if loadErr != nil && exact != nil {
 			exact.Close() // closes the file source too
-			src = nil
 		}
 		if loadErr == nil {
 			s.vlcExact.Store(exact)
@@ -160,26 +186,25 @@ func (s *APIServer) handleVLCLoad(w http.ResponseWriter, r *http.Request) {
 		}
 		return loadErr
 	})
-	if !loaded || errors.Is(err, errLoadAbandoned) || errors.Is(err, errLoadReleased) {
-		if src != nil {
-			src.Abort()
-			src.Close()
-		}
-		if errors.Is(err, errLoadAbandoned) {
-			return
-		}
-		if errors.Is(err, errLoadReleased) {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
-		log.Printf("[vlc] load session=%s superseded by a newer load", req.SessionID)
-		http.Error(w, "superseded by a newer load", http.StatusConflict)
-		return
+	if !handedOff {
+		src.Abort()
+		src.Close()
 	}
-	if err != nil {
+	if !loaded || err != nil {
 		// The player never took the track: do not keep the other downloads parked for it.
-		s.alac.done(req.SessionID)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.alac.release(foreground)
+		switch {
+		case !loaded:
+			log.Printf("[vlc] load session=%s superseded by a newer load", req.SessionID)
+			http.Error(w, "superseded by a newer load", http.StatusConflict)
+		case errors.Is(err, errLoadAbandoned):
+			respondLoadAbandoned(w, r)
+		case errors.Is(err, errLoadReleased):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		default:
+			logVLCLoadFailure("player", err)
+			http.Error(w, "playback load failed", http.StatusInternalServerError)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -217,7 +242,8 @@ func (s *APIServer) handleVLCTime(w http.ResponseWriter, r *http.Request) {
 		"volume":   volume, // live mixer state, from PR #1 (https://github.com/silentone12725/apple-music-linux/pull/1)
 		"muted":    muted,
 		// eof: the source ended cleanly, so an "ended" state is the real end of the data, not a failed read.
-		"eof": s.vlcPlayer.SourceEnded(),
+		"eof":    s.vlcPlayer.SourceEnded(),
+		"failed": s.vlcPlayer.SourceFailed(),
 	}
 	// audioPlayed is libvlc's count of audio buffers handed to the output. It stops while posMs advances when the decoder is
 	// failing, which is playback with no sound; absent when libvlc has no statistics.
@@ -283,52 +309,39 @@ func (s *APIServer) handleVLCVolume(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-var errNoDiskCache = errors.New("disk cache unavailable: nothing to play from")
-
-// vlcSourceWait bounds how long a load waits for a pre-warm download that holds the cache key to finish.
-const vlcSourceWait = 60 * time.Second
-
-// awaitVLCSource is openVLCSource for a caller that must end up with a source. The one case that has none to give at once
-// is a pre-warm download holding the cache key without letting anyone read it: the load waits for it to commit (then the
-// committed file is opened) or to give the key up (then a download of its own starts). The engine's port only speaks TLS,
-// so there is no loopback URL to hand libvlc instead.
-func (s *APIServer) awaitVLCSource(ctx context.Context, id, assetID, codec string) (vlc.Source, error) {
-	if s.diskCache == nil {
-		return nil, errNoDiskCache
-	}
-	ctx, cancel := context.WithTimeout(ctx, vlcSourceWait)
-	defer cancel()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		src, err := s.openVLCSource(id, assetID, codec)
-		if err != nil || src != nil {
-			return src, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-tick.C:
-		}
-	}
-}
-
 // openVLCSource returns a libvlc callback source for the session's audio:
 // the committed cache file, a reader on the in-progress download, or a
-// freshly started download. Returns (nil, nil) when no cache reader can be
-// had (no disk cache, or a pre-warm download holds the key); see awaitVLCSource.
-func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error) {
-	if s.diskCache == nil {
-		return nil, nil
+// freshly started download. Without a usable persistent cache, a private
+// temporary spool supplies the same read/seek callbacks and is removed on close.
+func (s *APIServer) openVLCSource(ctx context.Context, id, assetID, codec string, foreground uint64) (vlc.Source, error) {
+	if err := s.vlcSourceContextErr(ctx); err != nil {
+		return nil, err
 	}
-	// A download can commit between the checks below; retry once to pick up
-	// the committed file.
-	for range 2 {
+	if s.diskCache == nil {
+		return s.transientVLCSourceForRequest(ctx, id, nil, foreground)
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	stopShutdown := context.AfterFunc(s.shutdownCtx, cancel)
+	defer stopShutdown()
+	var waitErr error
+	// Notifications cover writer publication and completion. Bound churn too:
+	// no spinning if other producers repeatedly claim and release this key.
+	for range 4 {
+		if err := s.vlcSourceContextErr(ctx); err != nil {
+			return nil, err
+		}
+		if seriousVLCCacheError(waitErr) {
+			return nil, fmt.Errorf("wait for audio cache: %w", waitErr)
+		}
+		if err := waitCtx.Err(); err != nil {
+			return s.transientVLCSourceForRequest(ctx, id, errors.Join(waitErr, err), foreground)
+		}
 		if f, ok := s.diskCache.Get(assetID, codec); ok {
 			fi, err := f.Stat()
 			if err != nil {
 				f.Close()
-				return nil, err
+				return s.transientVLCSourceForRequest(ctx, id, err, foreground)
 			}
 			if !cachedALACPlayable(f, fi, assetID, codec) || !cachedAtmosPlayable(f, fi, assetID, codec) {
 				// Noise decrypts "fine" and plays as silence, and a bad Atmos render ends at once; drop it so the loop makes it again.
@@ -342,20 +355,139 @@ func (s *APIServer) openVLCSource(id, assetID, codec string) (vlc.Source, error)
 			if r := spw.NewReaderIfActive(); r != nil {
 				return r, nil
 			}
+			waitErr = s.diskCache.WaitForWriter(waitCtx, assetID, codec)
+			// Failed owners release the key before notifying; recheck/claim on
+			// the next bounded iteration. Request/shutdown cancellation wins.
+			if waitErr != nil && waitCtx.Err() == nil && !seriousVLCCacheError(waitErr) {
+				logVLCCacheRecovery(waitErr)
+			}
 			continue
 		}
-		spw, err := s.diskCache.BeginStreamingPut(assetID, codec)
+		spw, f, err := s.diskCache.BeginStreamingPutOrGet(assetID, codec)
 		if err != nil {
-			return nil, err
+			return s.transientVLCSourceForRequest(ctx, id, err, foreground)
+		}
+		if f != nil {
+			fi, err := f.Stat()
+			if err != nil {
+				f.Close()
+				return s.transientVLCSourceForRequest(ctx, id, err, foreground)
+			}
+			return &fileSource{File: f, size: fi.Size()}, nil
 		}
 		if spw != nil {
+			if err := s.vlcSourceContextErr(ctx); err != nil {
+				spw.Discard()
+				return nil, err
+			}
 			r := spw.NewReader()
 			s.startCacheDownload(id, spw)
 			return r, nil
 		}
+		waitErr = s.diskCache.WaitForWriter(waitCtx, assetID, codec)
+		if waitErr != nil && waitCtx.Err() == nil && !seriousVLCCacheError(waitErr) {
+			logVLCCacheRecovery(waitErr)
+		}
 	}
-	// A non-streaming precache holds the key; the HTTP endpoint streams uncached.
-	return nil, nil
+	return s.transientVLCSourceForRequest(ctx, id, errors.Join(waitErr, errors.New("audio cache writer changed repeatedly")), foreground)
+}
+
+// A source may outlive the load HTTP request, but creation must respect both
+// that request and shutdown. Producer ownership stays with the cache or VLC.
+func (s *APIServer) vlcSourceContextErr(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.shutdownCtx.Err()
+}
+
+// respondLoadAbandoned ends a load that was cut short. A caller that went away is not
+// waiting for an answer, so nothing is written. When the engine itself is shutting
+// down the caller is still connected, and an empty reply would read as a 200.
+func respondLoadAbandoned(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Err() != nil {
+		return
+	}
+	http.Error(w, "engine is shutting down", http.StatusServiceUnavailable)
+}
+
+// openFailureMessage is what the caller is told when no audio source could be opened.
+// The underlying error can wrap CDN URLs and file paths, and the renderer shows the
+// reply text in its console and logs, so only a fixed message goes out.
+func openFailureMessage(err error) string {
+	if seriousVLCCacheError(err) {
+		return "audio cache unavailable"
+	}
+	return "audio source unavailable"
+}
+
+// logVLCLoadFailure records why a load failed without the text of errors that can
+// carry signed URLs or paths: the errno or the error type is kept. Errors raised by the
+// player itself are fixed strings and are logged as they are.
+func logVLCLoadFailure(stage string, err error) {
+	var errno syscall.Errno
+	switch {
+	case stage == "player":
+		log.Printf("[vlc] load failed: stage=%s: %v", stage, err)
+	case errors.As(err, &errno):
+		log.Printf("[vlc] load failed: stage=%s cause=%v", stage, errno)
+	default:
+		log.Printf("[vlc] load failed: stage=%s (error type %T)", stage, err)
+	}
+}
+
+func seriousVLCCacheError(err error) bool {
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrPermission)
+}
+
+func logVLCCacheRecovery(err error) {
+	// Do not print arbitrary producer errors (which can contain signed URLs).
+	// Filesystem errno retains useful diagnostics without paths or URLs.
+	var errno syscall.Errno
+	if errors.As(err, &errno) {
+		log.Printf("[vlc] audio cache recovery: cause=%v", errno)
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		log.Printf("[vlc] audio cache wait timed out; using private source")
+	} else {
+		log.Printf("[vlc] audio cache owner failed; rechecking source (error type %T)", err)
+	}
+}
+
+func (s *APIServer) transientVLCSourceForRequest(ctx context.Context, id string, cacheErr error, foreground uint64) (vlc.Source, error) {
+	if err := s.vlcSourceContextErr(ctx); err != nil {
+		return nil, err
+	}
+	// These indicate a real storage failure, rather than an unavailable cache
+	// directory or writer contention. Do not mask them with another download.
+	if seriousVLCCacheError(cacheErr) {
+		return nil, fmt.Errorf("audio cache: %w", cacheErr)
+	}
+	if cacheErr != nil {
+		logVLCCacheRecovery(cacheErr)
+	}
+	src, err := s.transientVLCSource(id, foreground)
+	if err != nil {
+		return nil, fmt.Errorf("private audio source: %w", errors.Join(cacheErr, err))
+	}
+	if err := s.vlcSourceContextErr(ctx); err != nil {
+		src.Abort()
+		src.Close()
+		return nil, err
+	}
+	return src, nil
+}
+
+func (s *APIServer) transientVLCSource(id string, foreground uint64) (vlc.Source, error) {
+	return newTransientVLCSource(s.shutdownCtx, func(ctx context.Context, w io.Writer) error {
+		defer func() {
+			if foreground != 0 {
+				s.alac.release(foreground)
+			} else {
+				s.alac.done(id)
+			}
+		}()
+		return s.pm.Stream(ctx, id, pipeline.KindAudio, s.alac.writer(ctx, id, w))
+	})
 }
 
 // checkedALAC remembers the cache files (path, size, modification time) that already passed the audio check, so a

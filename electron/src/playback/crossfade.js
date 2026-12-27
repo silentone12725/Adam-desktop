@@ -1,8 +1,7 @@
 // Crossfade (AAC/MSE only).
-import { getMKAudio } from '../engine/mk-dom.js';
 import { _xfAreSequential } from '../engine/crossfade-eligibility.js';
 import { _mkInstance } from './mk-session.js';
-import { _audioCtx, _audioAnalyser, _ensureAudioGraph } from './sound-check.js';
+import { _audioCtx, _audioAnalyser, _audioFadeGain, _ensureAudioGraph } from './sound-check.js';
 import { shared } from './shared.js';
 
 // ── Crossfade (AAC/MSE only) ──────────────────────────────────────────────────
@@ -10,7 +9,8 @@ import { shared } from './shared.js';
 // running the next track while MusicKit reloads it on the primary element —
 // desyncing the queue state machine. Instead this does a reversible fade
 // transition on the single element: ramp the tail of the outgoing track down and
-// the head of the incoming track up (element volume only, restored when off).
+// the head of the incoming track up on a gain node of its own. Without a Web Audio
+// graph there is no fade.
 // Combined with gapless auto-advance, the two ramps meet at the boundary for a
 // smooth handoff. Never touches the VLC/lossless path.
 // Mode: 'off' | 'auto' (smart default) | 'adaptive' (analysis) | 'manual'.
@@ -27,12 +27,6 @@ const XF_ADAPT_MAX   = 10;  // Adaptive: longest fade (abrupt endings) / arming 
 const XF_ADAPT_MIN   = 2;   // Adaptive: shortest fade (song already fading out)
 
 export let _crossfadeSec    = 0;   // effective seconds (0 = off) — read throughout the fade engine
-
-let _xfBaseVol    = null; // user's chosen volume (0..1), tracked outside our ramps
-
-let _xfRamping    = false;
-
-let _xfTimer      = null;
 
 let _xfRmsHist = [];           // recent {t, rms} samples — Adaptive live-sampling fallback
 
@@ -55,20 +49,15 @@ function _xfRecompute() {
                   : 0;
     if (_crossfadeSec <= 0) {
         _xfCancel();
-        const a = getMKAudio();
-        if (a && _xfBaseVol != null) { try { a.volume = _xfBaseVol; } catch (_) {} }
     }
 }
 
-function _xfCancel() { if (_xfTimer) { clearInterval(_xfTimer); _xfTimer = null; } _xfRamping = false; }
-
-let _xfWrote     = null;     // the level a ramp last set
-
-export function _xfTrackUserVolume(audio) {
-    // 'volumechange' is delivered late: the one for a ramp's last step arrives after the ramp has ended.
-    if (_xfRamping || audio.volume === _xfWrote) return;
-    _xfWrote = null;
-    _xfBaseVol = audio.volume;
+// Drops any scheduled ramp and restores full level.
+export function _xfCancel() {
+    const gain = _audioFadeGain?.gain;
+    if (!gain) return;
+    gain.cancelScheduledValues(0);
+    gain.value = 1; // only after the cancel: a scheduled ramp would override it
 }
 
 // Fade-in length for the incoming track: match the manual seconds, else the
@@ -191,54 +180,36 @@ export function _xfDecision() {
     return 'fade';
 }
 
-// Volume ramp for crossfade.
-//
-// Step count and spacing follow Apple's Android PlayerAudioFadeControl:
-// NUM_MESSAGES = 0x14 (20 steps for the whole fade, regardless of duration),
-// spaced between MIN_MS_BETWEEN_MESSAGES (0xc8 = 200 ms) and
-// MAX_MS_BETWEEN_MESSAGES (0x1f4 = 500 ms). A 6 s fade is therefore 20 writes
-// 300 ms apart, not the 120 writes at 50 ms this used to do — six times fewer
-// timer wakeups for a ramp nobody can hear the difference in. Short fades clamp
-// to the 200 ms floor, which reduces the step count rather than the smoothness.
-const XF_STEPS      = 20;
-
-const XF_MIN_STEP_MS = 200;
-
-const XF_MAX_STEP_MS = 500;
-
-function _xfRamp(audio, to, durSec, onDone) {
-    _xfCancel();
-    const from = audio.volume;
-    // Derive spacing from the duration, then clamp; recompute steps so the ramp
-    // still finishes in durSec after clamping.
-    const rawMs   = (durSec * 1000) / XF_STEPS;
-    const stepMs  = Math.max(XF_MIN_STEP_MS, Math.min(XF_MAX_STEP_MS, rawMs));
-    const steps   = Math.max(1, Math.round((durSec * 1000) / stepMs));
-    let i = 0; _xfRamping = true;
-    _xfTimer = setInterval(() => {
-        i++;
-        try { audio.volume = Math.max(0, Math.min(1, from + (to - from) * (i / steps))); _xfWrote = audio.volume; } catch (_) {}
-        if (i >= steps) { _xfCancel(); onDone?.(); }
-    }, stepMs);
+// Linear ramp from the current level, scheduled on the audio clock. It does not
+// call _xfCancel: that jumps to full level, which could be heard mid-fade.
+function _xfRamp(to, durSec) {
+    if (!_ensureAudioGraph()) return;
+    const gain = _audioFadeGain.gain;
+    const from = gain.value;
+    const now = _audioCtx.currentTime;
+    gain.cancelScheduledValues(0);
+    gain.setValueAtTime(from, now);
+    gain.linearRampToValueAtTime(to, now + durSec);
 }
 
+// The fade uses its own gain node, so the user's volume and mute are never touched.
 export function _xfFadeIn(audio) {
-    if (_crossfadeSec <= 0 || !audio) return;
+    if (_crossfadeSec <= 0 || !audio || !_ensureAudioGraph()) return;
+    _xfCancel();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
     _xfRmsHist = []; _xfPlannedSec = null; _xfPlanSession = null; // fresh track — reset Adaptive state
     // Gapless album pair: the previous track skipped its fade-out, so this track
     // must start at full volume (no dip) to preserve the seamless transition.
-    if (shared._xfSkipNextFadeIn) { shared._xfSkipNextFadeIn = false; return; }
-    if (_xfBaseVol == null) _xfBaseVol = audio.volume || 1;
-    _xfRamping = true;
-    try { audio.volume = 0; } catch (_) {}
-    _xfRamp(audio, _xfBaseVol, _xfFadeInSec());
+    if (shared._xfSkipNextFadeIn) { shared._xfSkipNextFadeIn = false; _audioFadeGain.gain.value = 1; return; }
+    _audioFadeGain.gain.value = 0;
+    _xfRamp(1, _xfFadeInSec());
 }
 
 // forceDur (Adaptive) overrides the effective seconds when given.
 export function _xfFadeOut(audio, remainingSec, forceDur) {
     if (_crossfadeSec <= 0 || !audio) return;
     const len = forceDur != null ? forceDur : _crossfadeSec;
-    _xfRamp(audio, 0, Math.max(0.2, Math.min(len, remainingSec)));
+    _xfRamp(0, Math.max(0.2, Math.min(len, remainingSec)));
 }
 
 export function _xfSetMode(mode) {

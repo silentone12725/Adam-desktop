@@ -59,6 +59,8 @@ export const shared = {
     _vlcSeekOffsetMs: 0, // song-position base of current VLC HTTP stream (ms)
     _vlcOverrunLogged: false, // the 'audio is longer than reported' line is logged once per track
     _vlcSourceEof: false, // engine: the source ended cleanly, so an 'ended' state is the real end of the data
+    _vlcRestart: null, // after a lossless track failed for good: what Play does instead of resuming
+    _vlcSourceFailed: false, // engine: reading the source failed, so an end is never the real end
     _vlcRetryCount: 0, // premature-end retries for current track (reset on track change)
     _vlcPrevState: null, // last VLC state seen by the poll (null forces re-emit after seek)
     _vlcLoading: false, // true from VLC.Load until VLC first enters 'playing' state

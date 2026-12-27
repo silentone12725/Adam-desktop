@@ -2,14 +2,12 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-	"time"
 	_ "unsafe" // go:linkname
 
 	"engine/core/autoeq"
@@ -122,7 +120,8 @@ func TestVLCLoadValidation(t *testing.T) {
 		}
 	}
 	s.diskCache = nil
-	if rec := serveAPI(s, "POST", "/api/v1/vlc/load", `{"sessionId":"`+id+`"}`); rec.Code != http.StatusServiceUnavailable {
+	// Without a disk cache the load plays from a private spool.
+	if rec := serveAPI(s, "POST", "/api/v1/vlc/load", `{"sessionId":"`+id+`"}`); rec.Code != http.StatusOK {
 		t.Errorf("no disk cache: %d", rec.Code)
 	}
 }
@@ -134,26 +133,6 @@ func TestVLCLoadStartsADownloadWhenNothingIsCached(t *testing.T) {
 		t.Fatalf("load: %d %s", rec.Code, rec.Body)
 	}
 	waitFor(t, "the download to commit", func() bool { _, ok := s.diskCache.Path("song-1", "aac"); return ok })
-}
-
-// A pre-warm download that holds the key without a readable stream makes the load wait; a caller that gives
-// up gets 408 and nothing is loaded.
-func TestVLCLoadWaitsForAPrewarmAndHonoursCancellation(t *testing.T) {
-	s, id := newVLCServer(t, nil)
-	pw, err := s.diskCache.BeginPut("song-1", "aac")
-	if err != nil || pw == nil {
-		t.Fatal(err)
-	}
-	defer pw.Discard()
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	defer cancel()
-	if _, err := s.awaitVLCSource(ctx, id, "song-1", "aac"); err != context.DeadlineExceeded {
-		t.Fatalf("err = %v", err)
-	}
-	cancel()
-	if _, err := s.awaitVLCSource(ctx, id, "song-1", "aac"); err == nil {
-		t.Fatal("a cancelled caller got a source")
-	}
 }
 
 func TestVLCLoadUsesTheExactEQChainWhenAnEQIsActive(t *testing.T) {

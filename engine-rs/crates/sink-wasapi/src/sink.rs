@@ -194,9 +194,14 @@ impl Engine {
                     let mode = StreamMode::EventsExclusive {
                         period_hns: period_for_frames(frames, want.rate),
                     };
-                    again
+                    // A refusal here is this format's, not the device's: the next candidate format still gets its turn.
+                    if again
                         .initialize_client(&accepted, Direction::Render, mode, None)
-                        .map_err(|_| SinkError::Unsupported)?;
+                        .is_err()
+                    {
+                        last = SinkError::Unsupported;
+                        continue;
+                    }
                     again
                 }
                 Err(e) => {

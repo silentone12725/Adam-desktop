@@ -234,7 +234,14 @@ fn apply_audio_to(e: &bad_apple_server::engine::Engine) {
     d.set_eq_enabled(crate::prefs::get_bool("eq", false));
     d.set_normalise(crate::prefs::get_bool("soundcheck", false));
     // `direct` off sends lossless through the system mixer instead of taking the card exclusively.
-    d.set_output(crate::prefs::get_str("output_device"), crate::prefs::get_bool("direct", true));
+    let device = crate::prefs::get_str("output_device").map(|saved| {
+        let id = bad_apple_server::direct::current_device_id(saved.clone());
+        if id != saved {
+            crate::prefs::set("output_device", id.clone().into());
+        }
+        id
+    });
+    d.set_output(device, crate::prefs::get_bool("direct", true));
     if let Some(eq) = &e.autoeq {
         d.set_eq(&eq.active_now());
     }

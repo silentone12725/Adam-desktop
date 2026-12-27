@@ -1,5 +1,6 @@
 // Resume, pre-warming, crossfade, integrations, synced lyrics, power budget and the account sheet's callbacks, called
 // directly on a running page.
+import { fakeAudioParam } from './helpers/fake-audio-param.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { live, mod } from './helpers/unit.mjs';
@@ -34,6 +35,7 @@ const integ = await mod('integrations');
 const power = await mod('power');
 const prewarmState = await mod('prewarm-state');
 const audio = () => document.getElementById('apple-music-player');
+let rms = 0.5; // what the fake analyser hears; the audio graph is built once, by the first test that needs it
 const posts = () => sent(page, 'POST', /\/api\/v1\/playback$/);
 const playing = (id, extra) => { page.mk.nowPlayingItem = song(id, extra); shared._currentAssetId = id; session.bridgeDuration(page.mk, 200); };
 
@@ -101,8 +103,9 @@ async function offer(over) {
 
 test('a saved session is offered, restored with its queue and modes, and sought once it can be', async () => {
     const calls = [];
+    const queued = page.mk.queue.items;
     const keep = { setQueue: page.mk.setQueue, changeToMediaAtIndex: page.mk.changeToMediaAtIndex, seekToTime: page.mk.seekToTime, play: page.mk.play };
-    Object.assign(page.mk, { setQueue: async (d) => calls.push(['setQueue', d]), changeToMediaAtIndex: async (i) => calls.push(['jump', i]), seekToTime: (t) => calls.push(['seek', t]), play: async () => calls.push(['play']) });
+    Object.assign(page.mk, { setQueue: async (d) => { calls.push(['setQueue', d]); page.mk.queue.items = (d.songs ?? [d.song]).map((id) => ({ id })); }, changeToMediaAtIndex: async (i) => calls.push(['jump', i]), seekToTime: (t) => calls.push(['seek', t]), play: async () => calls.push(['play']) });
     await offer();
     assert.match(chip().querySelector('div').innerHTML, /Resume from 1:05 · 2 tracks/);
     await offer({});
@@ -134,6 +137,7 @@ test('a saved session is offered, restored with its queue and modes, and sought 
     chip().querySelector('button').click();
     await sleep(20);
     Object.assign(page.mk, keep);
+    page.mk.queue.items = queued;
 });
 
 test('no offer for a stale or trivial snapshot; dismissing and playing something else remove it', async () => {
@@ -323,24 +327,34 @@ test('crossfade: settings, the decision for each kind of queue, and the volume r
     page.mk.repeatMode = 0; queue([], -1);
     assert.equal(xf._xfDecision(), 'skip');
 
+    // The fade has its own gain node: the user's volume is never written.
+    const gains = [];
+    const node = () => ({ connect() {}, disconnect() {}, gain: fakeAudioParam() });
+    window.AudioContext = class {
+        constructor() { this.state = 'running'; this.destination = {}; }
+        get currentTime() { return performance.now() / 1000; }
+        resume() { return Promise.resolve(); }
+        createMediaElementSource() { return node(); }
+        createAnalyser() { return { ...node(), fftSize: 64, getFloatTimeDomainData: (b) => b.fill(rms) }; }
+        createGain() { const g = node(); gains.push(g); return g; }
+    };
     xf._xfSetMode('manual'); xf._xfSetManualSec(1);
     const el = audio();
     el.volume = 0.8;
-    xf._xfTrackUserVolume(el);
-    xf._xfFadeOut(el, 0.4);
-    await until(() => el.volume === 0, 3000);
     xf._xfFadeIn(el);
-    assert.equal(el.volume, 0);
-    await until(() => Math.abs(el.volume - 0.8) < 1e-9, 3000);
+    const fade = gains[1].gain; // [0] is the loudness gain
+    assert.ok(fade.value < 0.01, 'the fade-in starts from silence');
+    await until(() => fade.value === 1, 3000);
+    xf._xfFadeOut(el, 0.4);
+    await until(() => fade.value === 0, 3000);
     shared._xfSkipNextFadeIn = true;
     xf._xfFadeIn(el);
-    assert.equal(el.volume, 0.8);
+    assert.equal(fade.value, 1);
     xf._xfFadeOut(el, 30, 1);
     xf._xfSetMode('off');
     assert.equal(xf._crossfadeSec, 0);
-    assert.equal(el.volume, 0.8, 'turning it off restores the chosen volume');
+    assert.equal(fade.value, 1, 'turning it off restores full level');
     assert.equal(xf._xfDecision(), 'skip');
-    xf._xfFadeOut(el, 1); xf._xfFadeIn(el);
     assert.equal(el.volume, 0.8);
     prefs = { 'crossfade-sec': 0 };
     await xf._xfSetup();
@@ -350,30 +364,16 @@ test('crossfade: settings, the decision for each kind of queue, and the volume r
     assert.equal(xf._crossfadeMode, 'manual');
 });
 
-// 'volumechange' is delivered after the last ramp step has ended the ramp.
-test('a fade-out does not change the chosen volume', async () => {
-    xf._xfSetMode('manual'); xf._xfSetManualSec(1);
-    const el = audio();
-    el.volume = 0.8; xf._xfTrackUserVolume(el);
-    xf._xfFadeOut(el, 0.2);
-    await until(() => el.volume === 0, 3000);
-    xf._xfTrackUserVolume(el); // the queued volumechange of that last step
-    xf._xfFadeIn(el);
-    await sleep(1400);
-    const got = el.volume;
-    el.volume = 0.8; xf._xfTrackUserVolume(el);
-    assert.equal(got, 0.8);
-});
-
 test('adaptive crossfade: the plan follows how the track ends, live sampling the current level', async () => {
-    let tail = () => 0.5, level = 0.5, fail = false;
-    const node = () => ({ connect() {}, disconnect() {}, gain: { value: 1 } });
+    let tail = () => 0.5, fail = false;
+    const node = () => ({ connect() {}, disconnect() {}, gain: fakeAudioParam() });
     window.AudioContext = class {
         constructor() { this.state = 'suspended'; this.destination = {}; }
+        get currentTime() { return performance.now() / 1000; }
         resume() { this.state = 'running'; return Promise.resolve(); }
         createMediaElementSource() { return node(); }
         createGain() { return node(); }
-        createAnalyser() { return { ...node(), fftSize: 64, getFloatTimeDomainData: (b) => b.fill(level) }; }
+        createAnalyser() { return { ...node(), fftSize: 64, getFloatTimeDomainData: (b) => b.fill(rms) }; }
         async decodeAudioData() {
             if (fail) throw new Error('bad');
             const data = Float32Array.from({ length: 12000 }, (_, i) => tail(i / 12000));
@@ -397,9 +397,9 @@ test('adaptive crossfade: the plan follows how the track ends, live sampling the
     shared._chunkCache = null;
     await xf._xfPlanAdaptive();
     assert.equal(xf._xfAdaptiveDuration(), 10);
-    level = 0.25;
+    rms = 0.25;
     assert.equal(xf._xfAdaptiveDuration(), 6);
-    level = 0.001;
+    rms = 0.001;
     assert.equal(xf._xfAdaptiveDuration(), 2);
     xf._xfSetMode('off');
 });

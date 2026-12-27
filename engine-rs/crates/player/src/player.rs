@@ -317,9 +317,18 @@ impl Player {
         for a in aborts {
             a();
         }
+        // A device call that never returns (a hung driver) must not hang the caller with it: after the limit the player
+        // reports `Stopped` and the stuck thread is left to finish on its own.
+        let deadline = std::time::Instant::now() + STOP_LIMIT;
         let mut g = self.sh.lock();
         while g.td_ack < want && !g.shutdown {
-            g = self.sh.wait(g);
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                g.set_state(PlayerState::Stopped);
+                g.stuck = true;
+                break;
+            }
+            g = self.sh.wait_timeout(g, left);
         }
     }
 
@@ -329,6 +338,11 @@ impl Player {
 
     pub fn volume(&self) -> u8 {
         self.sh.lock().volume
+    }
+
+    /// Whether a [`stop`](Self::stop) gave up on the device thread. Make a new player instead of using this one again.
+    pub fn is_stuck(&self) -> bool {
+        self.sh.lock().stuck
     }
 
     pub fn state(&self) -> PlayerState {
@@ -344,6 +358,23 @@ impl Player {
             PlayerState::Playing | PlayerState::Paused | PlayerState::Draining
         ) {
             return None;
+        }
+        let (ordinal, frame) = g.position();
+        Some(Position {
+            ordinal,
+            frame,
+            rate: g.rate,
+        })
+    }
+
+    /// [`position`](Self::position), and also where playback got to when it is no longer running: the end of a track that
+    /// played out, or the frame a track is being (re)opened at (0 for a new one). `None` after a stop or a failure.
+    pub fn heard_position(&self) -> Option<Position> {
+        let g = self.sh.lock();
+        match g.state {
+            PlayerState::Failed(_) => return None,
+            PlayerState::Stopped if g.finished.is_none() => return None,
+            _ => {}
         }
         let (ordinal, frame) = g.position();
         Some(Position {
@@ -373,6 +404,9 @@ impl Player {
     }
 }
 
+/// The longest `stop` and the drop wait for the device thread.
+pub(crate) const STOP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Drop for Player {
     fn drop(&mut self) {
         let aborts = self.take_aborts();
@@ -384,8 +418,15 @@ impl Drop for Player {
         for a in aborts {
             a();
         }
+        // Join with a limit: a thread stuck in a device call is detached instead of hanging the drop.
+        let deadline = std::time::Instant::now() + STOP_LIMIT;
         for t in self.threads.drain(..) {
-            let _ = t.join();
+            while !t.is_finished() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            if t.is_finished() {
+                let _ = t.join();
+            }
         }
     }
 }

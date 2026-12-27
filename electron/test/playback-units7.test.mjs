@@ -1,5 +1,6 @@
 // The playback handler on a page: the AAC (MSE) path with its gapless, crossfade, seek and recovery events, pre-warmed
 // sessions, the click-time direct play, and the lossless player's intent handling.
+import { fakeAudioParam } from './helpers/fake-audio-param.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { live, mod } from './helpers/unit.mjs';
@@ -15,6 +16,18 @@ after(async () => { page.win?.adamClearSession?.(); await sleep(20); app.stop();
 const core = await mod('core-playback');
 const prewarm = await mod('prewarm-state');
 const xf = await mod('crossfade');
+const sound = await mod('sound-check');
+// Crossfade fades through a gain node, so there has to be a Web Audio graph.
+const node = () => ({ connect() {}, disconnect() {}, gain: fakeAudioParam() });
+window.AudioContext = class {
+    constructor() { this.state = 'running'; this.destination = {}; }
+    get currentTime() { return performance.now() / 1000; }
+    resume() { return Promise.resolve(); }
+    createMediaElementSource() { return node(); }
+    createGain() { return node(); }
+    createAnalyser() { return { ...node(), fftSize: 64, getFloatTimeDomainData: (b) => b.fill(0.5) }; }
+};
+const level = () => sound._audioFadeGain?.gain.value ?? 1;
 const audio = () => document.getElementById('apple-music-player');
 const opens = () => sent(page, 'POST', /\/api\/v1\/playback$/);
 const deleted = (id) => sent(page, 'DELETE', new RegExp(`/playback/${id}$`)).length;
@@ -70,12 +83,14 @@ test('near the end the next stream is opened early and the tail is faded as the 
         mk.repeatMode = repeat;
         if (queue) { mk.queue.items = queue; mk.nowPlayingItem = queue[0]; }
         if (plan) await plan();
+        if (sound._audioFadeGain) sound._audioFadeGain.gain.value = 1;
         el.duration = 100; el.volume = 1;
         el._time = 10; el.dispatch('timeupdate');
-        assert.equal(el.volume, 1, 'nothing fades early');
+        assert.equal(level(), 1, 'nothing fades early');
         el._time = 99; el.dispatch('timeupdate'); el.dispatch('timeupdate');
         await sleep(400);
-        return el.volume;
+        assert.equal(el.volume, 1, 'the volume is the user\'s, not the fade\'s');
+        return level();
     };
     assert.ok(await run({ mode: 'manual' }) < 1);
     assert.ok(await run({ mode: 'auto', analysis: { fadeOut: { startMs: 90_000, endMs: 99_000 } } }) < 1);

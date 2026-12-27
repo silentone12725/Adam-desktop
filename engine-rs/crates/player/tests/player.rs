@@ -754,3 +754,52 @@ fn a_seek_after_the_track_ended_restarts_it_from_there() {
         "a stop leaves nothing to restart"
     );
 }
+
+/// A seek while the device is playing out the last frames (Draining) restarts the track from there, and the old drain's
+/// end does not stop the new playback.
+#[test]
+fn a_seek_while_the_device_drains_restarts_the_track() {
+    let sink = FakeSink::new();
+    sink.hold_drain();
+    let (p, rx) = player(&sink);
+    p.play(Marker::new(48000, 2, 24, 5000).track()).unwrap();
+    assert!(sink.wait_until(T, |s| s.is_draining()));
+    assert_eq!(p.state(), PlayerState::Draining);
+    let heard_before = sink.heard().len();
+    p.seek(2000).unwrap();
+    sink.release_drain();
+    wait_state(&p, PlayerState::Stopped);
+    let h = sink.heard();
+    assert_eq!(
+        &h[h.len() - expect(2, 2000, 5000).len()..],
+        &expect(2, 2000, 5000)[..],
+        "ends with frames 2000..5000"
+    );
+    assert!(h.len() > heard_before);
+    let ev = states(&rx);
+    assert_eq!(
+        ev.iter().filter(|e| **e == PlayerEvent::Finished).count(),
+        1,
+        "one Finished, from the new playback: {ev:?}"
+    );
+}
+
+/// A device call that never returns must not hang `stop` for ever: it gives up after its limit and reports Stopped.
+#[test]
+fn stop_gives_up_on_a_device_that_never_returns() {
+    let sink = FakeSink::new();
+    sink.hold_drain();
+    let (p, _rx) = player(&sink);
+    p.play(Marker::new(48000, 2, 24, 5000).track()).unwrap();
+    assert!(sink.wait_until(T, |s| s.is_draining()));
+    let t0 = std::time::Instant::now();
+    p.stop();
+    assert!(
+        t0.elapsed() < Duration::from_secs(8),
+        "stop returned after {:?}",
+        t0.elapsed()
+    );
+    assert_eq!(p.state(), PlayerState::Stopped);
+    assert!(p.is_stuck());
+    sink.release_drain();
+}

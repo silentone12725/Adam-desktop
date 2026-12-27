@@ -20,9 +20,9 @@ import { startVLCPoll, waitForLossless } from './vlc-poll.js';
 import {
     _fetchAudioAnalysis, _prewarmNextAac, _prewarmNextMv, _discardNextAacStream, _prefetchNextAacStream,
 } from './prewarm.js';
-import { _scFactor, _eqSync } from './sound-check.js';
+import { _scFactor, _eqSync, _audioFadeGain } from './sound-check.js';
 import {
-    _crossfadeMode, _crossfadeSec, _xfPlannedSec, _xfPlanSession, _xfTrackUserVolume, _xfPlanAdaptive,
+    _crossfadeMode, _crossfadeSec, _xfPlannedSec, _xfPlanSession, _xfCancel, _xfPlanAdaptive,
     _xfAdaptiveDuration, _xfDecision, _xfFadeIn, _xfFadeOut,
 } from './crossfade.js';
 import { _adamToast, _broadcastNowPlaying } from './hotkeys.js';
@@ -63,6 +63,8 @@ let _sessionReleasePending;
 
 function _resetPlaybackState() {
     setPlayState(PLAY_STATE.IDLE, 'reset');
+    _xfCancel();
+    if (_audioFadeGain) _audioFadeGain.gain.value = 1;
     if (shared._pipeCtrl)  { shared._pipeCtrl.abort();  shared._pipeCtrl  = null; }
     if (shared._abortCtrl) { shared._abortCtrl.abort(); shared._abortCtrl = null; }
     shared._ourBlobUrl = null;
@@ -80,6 +82,7 @@ function _resetPlaybackState() {
     // VLC state reset
     shared._vlcMode = false; window._adamVlcMode = false; shared._syncVLCControls(); shared._vlcPosMs = 0; shared._vlcPaused = false; _stopLyricsFreeze(); shared._vlcSeekFrozen = false; shared._vlcRetryCount = 0; shared._vlcSeekOffsetMs = 0; shared._vlcPrevState = null; shared._vlcLoading = false; shared._seekBurstLog = 0; shared._vlcPostSeek = false; shared._vlcWasPlaying = false; shared._vlcSeekTargetMs = 0;
     shared._vlcSyncVolume = null;
+    shared._vlcRestart = null; // the failed track is gone: Play must not reopen it over the next one
     shared._scVlcReapply = null; // VLC volume closure is per-track; drop the stale reference
     shared._nextAlacTried = false; shared._nextAlacRetries = 0; shared._audioAnalysis = null;
     // Preserve _nextAacSession/_nextMvSession across reset (mirrors the
@@ -259,11 +262,7 @@ async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
     pipeToSourceBuffer(sb, mkAudio, pipeInput, pipeCtrl.signal, ms, shared._durationSec, t0)
         .catch(err => _mseRecoverPipe(err, sb, mkAudio, ms, myStreamBase, pipeCtrl, shared._durationSec, t0));
 
-    // Crossfade: track the user's volume and fade the incoming track's head in.
-    const onXfVol = () => _xfTrackUserVolume(mkAudio);
-    mkAudio.addEventListener('volumechange', onXfVol);
-    ctrl.signal.addEventListener('abort',
-        () => mkAudio.removeEventListener('volumechange', onXfVol), { once: true });
+    // Fade independently of the user's volume and mute controls.
     _xfFadeIn(mkAudio);
 
     // Pre-open the next track's stream near this track's end (once per session);
@@ -331,8 +330,19 @@ async function _setupMSEPath(mkAudio, sess, mk, ctrl, t0) {
         }
     };
     mkAudio.addEventListener('timeupdate', onGaplessTick);
-    ctrl.signal.addEventListener('abort',
-        () => mkAudio.removeEventListener('timeupdate', onGaplessTick), { once: true });
+    // A seek after the fade-out began must bring the level back; the next tick fades again if it lands in the tail.
+    const onXfSeek = () => {
+        if (!_xfFadedOut) return;
+        _xfFadedOut = false;
+        shared._xfSkipNextFadeIn = false;
+        _xfCancel();
+        mkAudio.addEventListener('timeupdate', onGaplessTick);
+    };
+    mkAudio.addEventListener('seeking', onXfSeek);
+    ctrl.signal.addEventListener('abort', () => {
+        mkAudio.removeEventListener('timeupdate', onGaplessTick);
+        mkAudio.removeEventListener('seeking', onXfSeek);
+    }, { once: true });
 
     const onSeeking = () => {
         if (ctrl.signal.aborted) return;
@@ -719,7 +729,7 @@ function _htcConfirmDirectPlay(htcAdamId) {
 }
 
 // Discard stale ALAC/AAC pre-warm sessions if the user skipped to a different track.
-function _htcDiscardStalePrewarms(adamId) {
+export function _htcDiscardStalePrewarms(adamId) {
     if (shared._nextAlacSession && shared._nextAlacSession.adamId !== adamId) {
         console.log(`[Adam Gapless] MISS — pre-warm was for ${shared._nextAlacSession.adamId}, playing ${adamId} — discarding`);
         deleteSession(shared._nextAlacSession.sess.sessionId);

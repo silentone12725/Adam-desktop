@@ -19,7 +19,7 @@ mock.timers.enable({ apis: ['setTimeout'] });
 
 const { buildEqSection, buildDevicesSection, buildLayoutRow, eqEditor } = await import('../../src/engine/eq-settings.js');
 const { showAtmosPopup } = await import('../../src/engine/atmos-settings.js');
-const { buildDirectOutputRow, PREF, TEXT } = await import('../../src/engine/direct-output.js');
+const { buildDirectOutputRow, DEVICE_PREF, PREF, TEXT } = await import('../../src/engine/direct-output.js');
 const { buildBackupSection } = await import('../../src/engine/backup-settings.js');
 const { makeRow } = await import('../../src/engine/settings-ui-primitives.js');
 
@@ -314,16 +314,119 @@ test('the direct output toggle follows the engine, and goes back when the engine
     toggle.dispatch('click'); await flush();
     assert.match(text(row), /On\. Plays the next lossless track directly/);
     put = new Error('busy');
-    toggle.dispatch('click'); await flush();                 // off, refused: left off
+    toggle.dispatch('click'); await flush();                 // off, refused: still on
+    assert.equal(toggle._cb.checked, true);
+    assert.deepEqual(tweaks, [[PREF, true]], 'a refused change is not saved');
+    put = { supported: true, enabled: false };
+    toggle.dispatch('click'); await flush();
+    put = new Error('busy');
     toggle.dispatch('click'); await flush();                 // on, refused: back to off
     assert.equal(toggle._cb.checked, false);
-    assert.deepEqual(tweaks.slice(-2), [[PREF, true], [PREF, false]]);
+    assert.deepEqual(tweaks, [[PREF, true], [PREF, false]]);
     await row.refresh();
     assert.match(text(row), /Off/);
     const down = buildDirectOutputRow({ engine: ENGINE, prefs: {}, fetchFn: engine({ 'GET /audio/output': new Error('x') }) });
     await flush();
     assert.match(text(down), new RegExp(TEXT.unavailable));
     assert.equal(toggles(down)[0].style.pointerEvents, 'none');
+});
+
+test('the direct output toggle shows an engine that is on by itself, and takes one change at a time', async () => {
+    let answer;
+    const f = engine({
+        'GET /audio/output': { supported: true, enabled: true, devices: [] },
+        'PUT /audio/output': () => ({ supported: true, enabled: false, devices: [] }),
+    });
+    const slow = (url, init) => (init?.method === 'PUT' ? new Promise((r) => { answer = () => r(f(url, init)); }) : f(url, init));
+    const row = buildDirectOutputRow({ engine: ENGINE, prefs: {}, fetchFn: slow });
+    await flush();
+    const [toggle] = toggles(row);
+    const select = all(row, (e) => e.className === 'adam-themed-select')[0];
+    assert.equal(toggle._cb.checked, true);
+    toggle.dispatch('click'); await flush();
+    assert.equal(toggle.style.pointerEvents, 'none');
+    assert.equal(select.disabled, true);
+    await row.refresh();                                     // no older status over the change on its way
+    assert.equal(toggle._cb.checked, false);
+    answer(); await flush();
+    assert.equal(toggle.style.pointerEvents, '');
+    assert.equal(select.disabled, false);
+    assert.equal(toggle._cb.checked, false);
+});
+
+test('switching on with a saved device that is gone uses the automatic choice', async () => {
+    const f = engine({
+        'GET /audio/output': { supported: true, enabled: false, devices: [] },
+        'PUT /audio/output': (c) => (c.body.device_id ? new Error('gone') : { supported: true, enabled: true, devices: [] }),
+    });
+    const tweaks = [];
+    const row = buildDirectOutputRow({ engine: ENGINE, bridge: { setTweak: (k, v) => tweaks.push([k, v]) }, prefs: { [DEVICE_PREF]: 'gone' }, fetchFn: f });
+    await flush();
+    const [toggle] = toggles(row);
+    toggle.dispatch('click'); await flush();
+    assert.equal(toggle._cb.checked, true);
+    assert.deepEqual(tweaks, [[PREF, true]]);
+});
+
+test('the output device list shows the engine devices and saves only an accepted choice', async () => {
+    const tweaks = [];
+    const bridge = { setTweak: (k, v) => tweaks.push([k, v]) };
+    const status = { supported: true, enabled: true, devices: [{ id: 'dac', name: 'USB DAC' }] };
+    let put = status;
+    const f = engine({ 'GET /audio/output': status, 'PUT /audio/output': () => put });
+    const row = buildDirectOutputRow({ engine: ENGINE, bridge, prefs: { [DEVICE_PREF]: 'gone' }, fetchFn: f });
+    await flush();
+    const select = all(row, (e) => e.className === 'adam-themed-select')[0];
+    assert.equal(select.value, 'gone');
+    assert.match(text(row), new RegExp(TEXT.deviceUnavailable));
+    assert.match(text(row), /USB DAC/);
+    select.value = 'dac';
+    await select.onchange();
+    assert.deepEqual(tweaks, [[DEVICE_PREF, 'dac']]);
+    assert.doesNotMatch(text(row), new RegExp(TEXT.deviceUnavailable));
+    put = new Error('refused');
+    select.value = '';
+    await select.onchange();
+    assert.equal(select.value, 'dac');
+    assert.equal(tweaks.length, 1);
+    assert.match(text(row), new RegExp(TEXT.deviceFailed));
+});
+
+test('the device row follows the engine: hidden without a list, the chosen device goes with the switch', async () => {
+    const tweaks = [];
+    const bridge = { setTweak: (k, v) => tweaks.push([k, v]) };
+    const devices = [{ id: 'dac', name: 'USB DAC' }];
+    let status = { supported: true, enabled: false };
+    const f = engine({
+        'GET /audio/output': () => status,
+        'PUT /audio/output': ({ body }) => ({ ...status, enabled: body.enabled ?? status.enabled }),
+    });
+    const row = buildDirectOutputRow({ engine: ENGINE, bridge, prefs: { [PREF]: false, [DEVICE_PREF]: 'dac' }, fetchFn: f });
+    const deviceRow = row.children[1];
+    assert.equal(deviceRow.style.display, 'none', 'not shown before the engine answers');
+    await flush();
+    assert.equal(deviceRow.style.display, 'none', 'an engine that lists no devices has no row');
+
+    status = { supported: true, enabled: false, devices };
+    await row.refresh();
+    const select = all(row, (e) => e.className === 'adam-themed-select')[0];
+    assert.equal(deviceRow.style.display, 'flex');
+    assert.equal(select.value, 'dac');
+
+    const [toggle] = toggles(row);
+    toggle.dispatch('click'); await flush();
+    assert.deepEqual(f.find('PUT /audio/output').at(-1).body, { enabled: true, device_id: 'dac' });
+    // Switching off sends the switch alone: the engine lets the track playing finish.
+    toggle.dispatch('click'); await flush();
+    assert.deepEqual(f.find('PUT /audio/output').at(-1).body, { enabled: false });
+    assert.deepEqual(tweaks, [[PREF, true], [PREF, false]]);
+    assert.deepEqual([...new Set(f.calls.map((c) => c.key))], ['GET /audio/output', 'PUT /audio/output']);
+
+    select.value = '';
+    await select.onchange();
+    assert.deepEqual(f.find('PUT /audio/output').at(-1).body, { device_id: '' });
+    assert.deepEqual(tweaks.at(-1), [DEVICE_PREF, '']);
+    assert.match(text(deviceRow), new RegExp(TEXT.deviceNext));
 });
 
 test('Backup saves a file and restores one, reporting failures', async () => {

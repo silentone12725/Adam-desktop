@@ -11,16 +11,17 @@ import { shared } from './shared.js';
 // factor = min(1, 10^((TARGET−LKFS)/20)), and applies it: a WebAudio GainNode
 // for AAC/MSE, libvlc software volume for lossless. Only ever attenuates, so the
 // worst case is a too-quiet track — never clipping. When disabled, factor stays
-// 1.0 and no WebAudio graph is created, so playback is byte-for-byte unaffected.
+// 1.0, so the loudness gain passes audio through unchanged (crossfade or an EQ may
+// still have built the graph).
 let _soundCheckEnabled = false;
 
 export let _scFactor      = 1.0;   // module-global: read by the VLC _postVlcVol closure
 
 const SC_TARGET_LKFS = -16; // Apple Sound Check reference level
 
-// Shared Web Audio graph (source → analyser → gain → destination), created once.
+// Shared Web Audio graph (source → analyser → loudness gain → fade gain → destination), created once.
 // Loudness Normalisation drives the gain; Adaptive crossfade reads the analyser.
-export let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioAnalyser = null, _audioGraphFailed = false;
+export let _audioCtx = null, _audioSrc = null, _audioGain = null, _audioFadeGain = null, _audioAnalyser = null, _audioGraphFailed = false;
 
 // The saved AutoEQ (the engine's /api/v1/eq) is global: it applies to every sound the page makes. The lossless (libvlc) and
 // FFmpeg paths get the same settings from the engine itself; here the song element (MSE) and each music-video audio element
@@ -101,17 +102,31 @@ export function _ensureAudioGraph() {
         if (!audio) return false;
         const Ctx = window.AudioContext || window.webkitAudioContext;
         _audioCtx = new Ctx();
-        _audioSrc = _audioCtx.createMediaElementSource(audio);
         _audioAnalyser = _audioCtx.createAnalyser();
         _audioAnalyser.fftSize = 1024;
         _audioGain = _audioCtx.createGain();
-        _audioSrc.connect(_audioAnalyser);
+        _audioFadeGain = _audioCtx.createGain();
         _audioAnalyser.connect(_audioGain);
-        _audioGain.connect(_audioCtx.destination);
+        _audioGain.connect(_audioFadeGain);
+        _audioFadeGain.connect(_audioCtx.destination);
+        // Capturing the element redirects its native output. Do it only after the effects chain is ready.
+        _audioSrc = _audioCtx.createMediaElementSource(audio);
+        _audioSrc.connect(_audioAnalyser);
         return true;
     } catch (e) {
-        console.warn('[Adam Audio] WebAudio graph unavailable:', e?.message);
-        _audioGraphFailed = true; _audioCtx = _audioSrc = _audioGain = _audioAnalyser = null;
+        console.warn('[Adam Audio] WebAudio graph unavailable, so crossfade and loudness normalisation are off:', e?.message);
+        _audioGraphFailed = true;
+        _audioGain = _audioFadeGain = _audioAnalyser = null;
+        if (_audioSrc) {
+            // Already captured: play it straight to the output, or it would be silent.
+            try {
+                _audioSrc.connect(_audioCtx.destination);
+                if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+            } catch (error) { console.warn('[Adam Audio] Direct output unavailable:', error?.message); }
+        } else if (_audioCtx) {
+            _audioCtx.close().catch(() => {});
+            _audioCtx = null;
+        }
         return false;
     }
 }

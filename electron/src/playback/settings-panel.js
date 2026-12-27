@@ -262,6 +262,12 @@ export function initSettingsPanel() {
                     el.classList.toggle('selected', el.dataset.value === sv);
                 });
                 if (save) {
+                    // AAC overwrites the streaming tier: keep it, so turning Lossless back on restores it.
+                    if (prefKey === 'streaming-quality' && value === 'high-quality' && prefs[prefKey] !== 'high-quality') {
+                        prefs['lossless-tier'] = prefs[prefKey] ?? 'lossless';
+                        window.adamBridge?.setTweak('lossless-tier', prefs['lossless-tier']);
+                    }
+                    prefs[prefKey] = value;
                     window.adamBridge?.setTweak(prefKey, value);
                     if (prefKey === 'streaming-quality') { shared._streamingQuality = value; _syncQualityFlags(); }
                     if (prefKey === 'dl-quality') shared._downloadsQuality = value;
@@ -595,7 +601,7 @@ export function initSettingsPanel() {
             // either, the toggle and the quality dropdown are shown as AAC / High Quality, greyed out, and the saved
             // preference is left alone so it comes back after signing in.
             const losslessUsable = drmAvailable && drmSignedIn;
-            const losslessOn = prefs['lossless-enabled'] !== false && losslessUsable;
+            const losslessOn = prefs['lossless-enabled'] !== false && prefs['streaming-quality'] !== 'high-quality' && losslessUsable;
             // Always build the full option set — the greyed row prevents interaction when lossless is off,
             // and toggling on restores the saved choice.
             const qualityOpts = [
@@ -603,7 +609,9 @@ export function initSettingsPanel() {
                 { value: 'lossless',        label: 'Lossless (ALAC up to 24-bit / 48 kHz)' },
                 { value: 'hi-res-lossless', label: 'Hi-Res Lossless (ALAC up to 24-bit / 192 kHz)' },
             ];
-            const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown('streaming-quality', prefs, qualityOpts);
+            const { wrap: sqWrap, setValue: setSQ } = _adamMakeQualityDropdown('streaming-quality', prefs, qualityOpts, value => {
+                if (value === 'high-quality' && losslessToggle._cb.checked) losslessToggle.click();
+            });
             // Clamp display to 'high-quality' when lossless is disabled — saved pref may be lossless/hi-res.
             if (!losslessOn) setSQ('high-quality');
             // Reset button lives outside the greyed row so it stays clickable even when
@@ -612,6 +620,7 @@ export function initSettingsPanel() {
                 // Re-enable lossless toggle if it was off.
                 if (!losslessToggle._cb.checked) losslessToggle.click(); // runs the toggle's own handler
                 setSQ('lossless');
+                prefs['streaming-quality'] = 'lossless';
                 window.adamBridge?.setTweak('streaming-quality', 'lossless');
                 shared._streamingQuality = 'lossless';
                 _syncQualityFlags();
@@ -637,13 +646,18 @@ export function initSettingsPanel() {
 
             let _onLosslessChange = null;
             const losslessToggle = _adamIOSToggle(losslessOn, v => {
+                prefs['lossless-enabled'] = v;
                 window.adamBridge?.setTweak('lossless-enabled', v);
                 _applyLosslessRowState(v);
                 if (!v) {
                     setSQ('high-quality');
                     shared._streamingQuality = 'high-quality';
                 } else {
-                    const savedSQ = prefs['streaming-quality'] || 'lossless';
+                    const sq = prefs['streaming-quality'];
+                    const tier = sq === 'high-quality' ? prefs['lossless-tier'] : sq;
+                    const savedSQ = tier === 'hi-res-lossless' ? 'hi-res-lossless' : 'lossless';
+                    prefs['streaming-quality'] = savedSQ;
+                    window.adamBridge?.setTweak('streaming-quality', savedSQ);
                     setSQ(savedSQ);
                     shared._streamingQuality = savedSQ;
                 }

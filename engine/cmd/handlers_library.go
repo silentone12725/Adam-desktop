@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"engine/core/library"
 	"engine/utils/ampapi"
@@ -78,6 +80,14 @@ func (s *APIServer) handleLibraryPlaylistTracks(w http.ResponseWriter, r *http.R
 		return
 	}
 	playlistID := r.PathValue("id")
+	// fresh=1 (Play on a playlist page) asks Apple first, so an edit made since the library sync is played; the cached
+	// list still answers when there is no token or the request fails.
+	if r.URL.Query().Get("fresh") == "1" && catalogIDRe.MatchString(playlistID) {
+		if fetched, ok := s.fetchPlaylistNow(r.Context(), playlistID); ok {
+			writeJSON(w, http.StatusOK, map[string]any{"tracks": fetched, "cached": false})
+			return
+		}
+	}
 	tracks := s.libStore.PlaylistTracks(playlistID)
 	if tracks == nil && !catalogIDRe.MatchString(playlistID) {
 		// The live fetch interpolates the ID into a /v1/me/library path sent
@@ -104,6 +114,26 @@ func (s *APIServer) handleLibraryPlaylistTracks(w http.ResponseWriter, r *http.R
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"tracks": tracks, "cached": true})
+}
+
+// freshPlaylistWait bounds how long a Play click waits for Apple before the cached list is used.
+const freshPlaylistWait = 4 * time.Second
+
+func (s *APIServer) fetchPlaylistNow(ctx context.Context, playlistID string) ([]library.PlaylistTrack, bool) {
+	tok, err := s.resolveToken()
+	mut := s.musicUserToken()
+	if err != nil || mut == "" {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, freshPlaylistWait)
+	defer cancel()
+	fetched, err := library.FetchPlaylistTracksOnce(ctx, tok, mut, playlistID)
+	if err != nil {
+		log.Printf("[library] fresh fetch %s: %v", playlistID, err)
+		return nil, false
+	}
+	s.libStore.SetPlaylistTracks(playlistID, fetched)
+	return fetched, true
 }
 
 // handleLibraryAlbumTracks returns the ordered track list for a library album.

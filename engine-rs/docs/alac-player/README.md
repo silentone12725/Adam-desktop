@@ -93,6 +93,12 @@ already failed. If the direct player cannot play the track, libvlc loads it and 
 (`fallback_reason`). `pause`, `resume`, `stop`, `seek`, `volume` and `time` answer from the direct player only while it holds the
 track. With the switch off nothing in the libvlc path changes (the existing route tests are unchanged and pass).
 
+### Choosing a direct output device
+
+Settings > Audio Quality > Direct output device (and the native app's audio settings) picks one of the devices the engine lists
+(`devices` on `GET /api/v1/audio/output`; `device_id` on `PUT`). Automatic keeps the backend's usual choice. A change applies on
+the next load, so the current track finishes on the device it opened.
+
 ## Updating this file
 
 Change the table and the "Not done yet" list in the same commit as the work. Keep numbers (tests, speeds) next to where they

@@ -1,4 +1,5 @@
 // Resume playback: session persistence.
+import { extractItemId as _extractItemId } from '../engine/catalog.js';
 import { getMKAudio } from '../engine/mk-dom.js';
 import { _histArtUrl, _histEscape } from '../engine/queue-history-view.js';
 import { _mkInstance } from './mk-session.js';
@@ -41,7 +42,7 @@ export function _resumeMark() {
     _resumeState = {
         v:            2,
         // Full queue snapshot: every container's song-id list, plus position.
-        containers:   shared._sessionContainers.map(c => ({ items: c.items.slice() })),
+        containers:   shared._sessionContainers.map(c => ({ ...c, items: c.items.slice(), sourceItems: c.sourceItems?.slice() })),
         containerIdx: shared._sessionContainerIdx,
         itemIdx:      shared._sessionItemIdx,
         shuffle:      _mkInstance?.shuffleMode === 1,
@@ -154,36 +155,67 @@ export function _resumeSeekWhenReady(mk, saved) {
 }
 
 async function _resumePlay(mk, saved) {
-    try {
-        // Rebuild Adam's internal queue model first so next/prev work immediately
-        // and the NPIDF sync recognizes the restored container.
-        const containers = Array.isArray(saved.containers) ? saved.containers : [];
-        const flatIds = containers.flatMap(c => (c.items || []).slice());
-        if (containers.length) {
-            shared._sessionContainers   = containers.map(c => ({ items: (c.items || []).slice() }));
-            shared._sessionContainerIdx = Math.max(0, Math.min(saved.containerIdx ?? 0, shared._sessionContainers.length - 1));
-            shared._sessionItemIdx      = saved.itemIdx ?? 0;
-        }
-        // Restore playback modes before building the queue.
-        if (typeof saved.shuffle === 'boolean') { try { mk.shuffleMode = saved.shuffle ? 1 : 0; } catch (_) {} }
-        if (Number.isFinite(saved.repeat))      { try { mk.repeatMode  = saved.repeat; } catch (_) {} }
-
-        const targetIdx = flatIds.indexOf(saved.adamId);
-        if (flatIds.length && targetIdx >= 0) {
-            // Full-session restore: rebuild the whole queue and jump to the track.
-            await mk.setQueue({ songs: flatIds });
-            await mk.changeToMediaAtIndex(targetIdx);
-        } else {
-            // Fallback (legacy v1 snapshot or empty queue): just the last track.
-            await mk.setQueue({ song: saved.adamId });
-            await mk.play();
-        }
-        _resumeSeekWhenReady(mk, saved);
-    } catch (e) {
-        console.warn('[Adam Resume] restore failed, falling back to single track:', e?.message);
-        try { await mk.setQueue({ song: saved.adamId }); await mk.play(); _resumeSeekWhenReady(mk, saved); }
-        catch (_) {}
+    // Each MusicKit queue represents a single container. Keep the others for cross-list Previous/Next.
+    const containers = Array.isArray(saved.containers) ? saved.containers : [];
+    shared._sessionContainers = containers.map(c => ({ ...c, items: Array.isArray(c?.items) ? c.items.slice() : [],
+        sourceItems: Array.isArray(c?.sourceItems) ? c.sourceItems.slice() : undefined, queueNeedsReset: false, queueMirrored: false }));
+    let ci = saved.containerIdx ?? 0;
+    if (!shared._sessionContainers[ci]?.items.includes(saved.adamId)) {
+        ci = shared._sessionContainers.findIndex(c => c.items.includes(saved.adamId));
     }
+    const container = shared._sessionContainers[ci];
+    const ids = container?.items ?? [];
+    const ii = ids[saved.itemIdx] === saved.adamId ? saved.itemIdx : ids.indexOf(saved.adamId);
+    shared._sessionContainerIdx = ci;
+    shared._sessionItemIdx = ii;
+    try {
+        if (typeof saved.shuffle === 'boolean') mk.shuffleMode = saved.shuffle ? 1 : 0;
+        if (Number.isFinite(saved.repeat)) mk.repeatMode = saved.repeat;
+        if (ii >= 0) {
+            await mk.setQueue({ songs: ids });
+            if (typeof saved.shuffle === 'boolean') mk.shuffleMode = saved.shuffle ? 1 : 0;
+            // Without updateItems (or if MusicKit ignores it) a shuffled queue keeps MusicKit's fresh order: only the
+            // saved song and occurrence are restored. That is the intended fallback.
+            if (typeof mk.queue?.updateItems === 'function') {
+                const itemsById = new Map();
+                for (const item of mk.queue.items) {
+                    const id = _extractItemId(item);
+                    if (!itemsById.has(id)) itemsById.set(id, []);
+                    itemsById.get(id).push(item);
+                }
+                const ordered = ids.map(id => itemsById.get(id)?.shift());
+                if (ordered.every(Boolean)) await mk.queue.updateItems(ordered);
+            }
+            // Read back the actual order. The SDK may skip unavailable items, deduplicate or ignore updateItems.
+            const liveIds = (mk.queue?.items ?? []).map(_extractItemId);
+            const matches = [];
+            for (let i = 0; i < liveIds.length; i++) {
+                if (liveIds[i] === saved.adamId) matches.push(i);
+            }
+            if (matches.length && liveIds.every(Boolean)) {
+                const occurrence = ids.slice(0, ii).filter(id => id === saved.adamId).length;
+                const liveIndex = matches[Math.min(occurrence, matches.length - 1)];
+                container.items = liveIds;
+                container.queueMirrored = true;
+                shared._sessionItemIdx = liveIndex;
+                await mk.changeToMediaAtIndex(liveIndex);
+                _resumeSeekWhenReady(mk, saved);
+                return;
+            }
+        }
+    } catch (error) {
+        console.warn('[Adam Resume] Could not restore queue:', error?.message);
+    }
+    // The saved song was missing or the snapshot predates queue persistence.
+    try {
+        const single = { items: [saved.adamId] };
+        if (ci >= 0) shared._sessionContainers[ci] = single;
+        else { shared._sessionContainers.push(single); shared._sessionContainerIdx = shared._sessionContainers.length - 1; }
+        shared._sessionItemIdx = 0;
+        await mk.setQueue({ song: saved.adamId });
+        await mk.play();
+        _resumeSeekWhenReady(mk, saved);
+    } catch (error) { console.warn('[Adam Resume] Could not play saved track:', error?.message); }
 }
 
 export async function _resumeSetup(mk) {

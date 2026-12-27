@@ -127,6 +127,13 @@ test('a change of MusicKit state reaches MPRIS and, in lossless mode, the player
     assert.equal(shared._vlcPaused, true);
     await emit(PS.stopped);
     assert.equal(statuses().at(-1), 'Stopped');
+    // After a failed track, Play from Apple's own button opens it again instead of resuming.
+    let restarts = 0;
+    shared._vlcPaused = true; shared._vlcRestart = () => { restarts++; };
+    await emit(PS.playing);
+    assert.equal(restarts, 1);
+    assert.equal(shared._vlcRestart, null);
+    assert.equal(sent(page, 'POST', /\/vlc\/resume$/).length, resumes + 1);
     // a long pause: the session is checked, and reopened when the engine lost it
     const poll = await mod('vlc-poll');
     page.route('POST', /\/touch$/, () => new Response(null, { status: 404 }));
@@ -144,9 +151,11 @@ test('a track change MusicKit did not announce is picked up', async () => {
     const opened = () => sent(page, 'POST', /\/api\/v1\/playback$/).map((r) => r.body.assetId);
     mk.nowPlayingItem = song('1000000009');
     shared._htcSkippedItem = null;
+    shared._vlcRestart = () => assert.fail('the failed track is gone');
     mk.playbackState = PS.playing;
     await mk.emit('playbackStateDidChange', {});
     await until(() => opened().includes('1000000009'), 3000);
+    assert.equal(shared._vlcRestart, null);
 });
 
 test('an error dialog raised while we change tracks is suppressed; DRM events update what is possible', async () => {

@@ -872,49 +872,47 @@ fn streaming_cache_serves_before_commit() {
 
 // ── aac_ttfb_decision_test.go ─────────────────────────────────────────────────────────────────
 
-/// Stand-in for pulling HLS segments off the CDN and decrypting them into the cache writer.
-fn segmented_filler(mut w: impl FnMut(&[u8]), segments: usize, seg_bytes: usize, per_seg: Duration) {
-    let chunk = vec![0u8; seg_bytes];
-    for _ in 0..segments {
-        std::thread::sleep(per_seg);
-        w(&chunk);
-    }
-}
-
-// Streaming delivers byte 0 after about one segment, a full download after all N: the gap must be large.
+// A streaming reader sees the first segment while the download is still in flight. A regular cache lookup needs commit.
 #[test]
 fn aac_ttfb_streaming_vs_full_download() {
     const SEG_BYTES: usize = 192 * 1024; // Apple AAC HLS: 6 s segments at 256 kbps
-    let per_seg = Duration::from_millis(3);
-    for (name, segments) in [("4min", 40usize), ("10min", 100)] {
-        // Path A: the current AAC path, a full download and then the first byte.
+    let chunk = vec![0x5a; SEG_BYTES];
+    for segments in [40, 100] {
         let (_da, cache_a) = new_cache();
         let mut pw = cache_a.begin_put("asset", "aac").unwrap().unwrap();
-        let start_a = Instant::now();
-        segmented_filler(|c| pw.write_all(c).unwrap(), segments, SEG_BYTES, per_seg);
+        pw.write_all(&chunk).unwrap();
+        assert!(cache_a.get("asset", "aac").is_none());
+        for _ in 1..segments {
+            pw.write_all(&chunk).unwrap();
+        }
         pw.commit().unwrap();
         let mut f = cache_a.get("asset", "aac").expect("cache get miss after commit");
-        f.read_exact(&mut [0u8; 1]).unwrap();
-        let ttfb_full = start_a.elapsed();
+        let mut first = [0];
+        f.read_exact(&mut first).unwrap();
+        assert_eq!(first, [0x5a]);
 
-        // Path B: the streaming path, a first byte while still downloading.
         let (_db, cache_b) = new_cache();
         let spw = cache_b.begin_streaming_put("asset", "aac").unwrap().unwrap();
         let mut reader = spw.new_reader();
-        let start_b = Instant::now();
-        let w = spw.clone();
-        let filler = std::thread::spawn(move || {
-            segmented_filler(|c| drop(w.write(c)), segments, SEG_BYTES, per_seg);
-            let _ = w.commit();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut first = [0];
+            let result = reader.read_exact(&mut first).map(|()| first);
+            reader.close();
+            let _ = tx.send(result);
         });
-        reader.read_exact(&mut [0u8; 1]).unwrap(); // unblocks on the first segment
-        let ttfb_stream = start_b.elapsed();
-        reader.close();
-        filler.join().unwrap();
-
-        assert!(
-            ttfb_stream * 4 < ttfb_full,
-            "streaming not materially faster for {name}: full={ttfb_full:?} stream={ttfb_stream:?}"
+        spw.write(&chunk).unwrap();
+        let before_commit = rx.recv_timeout(Duration::from_secs(5));
+        for _ in 1..segments {
+            spw.write(&chunk).unwrap();
+        }
+        spw.commit().unwrap();
+        reader.join().unwrap();
+        assert_eq!(
+            before_commit
+                .expect("first AAC byte must arrive before commit")
+                .unwrap(),
+            [0x5a]
         );
     }
 }

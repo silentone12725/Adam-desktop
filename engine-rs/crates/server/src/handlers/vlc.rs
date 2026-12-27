@@ -75,6 +75,20 @@ fn load(e: &Arc<Engine>, r: &Request) -> Response {
         crossfade_adaptive: bool,
     }
     if !has_player(e) {
+        // Switched off mid-track: the track was left playing until now. A reload of that same track (the page recovering
+        // from a stall or a false end) moves it; any other load plays elsewhere, so the track is let go.
+        if let Ok(req) = decode::<Req>(r)
+            && !req.queue_next
+            && e.direct.owns(&req.session_id)
+            && let Some(resp) = crate::direct::seek(e, &req.session_id, req.start_ms)
+        {
+            return resp;
+        }
+        if e.direct.is_active() {
+            e.vlc_loads.stop(|| {
+                e.direct.stop();
+            });
+        }
         return no_player();
     }
     let req: Req = match decode(r) {

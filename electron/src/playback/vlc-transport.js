@@ -6,6 +6,11 @@ import { shared } from './shared.js';
 export let _vlcTransport;
 
 export function _requestVLCTransport(paused) {
+    const restart = shared._vlcRestart;
+    if (!paused && restart) {
+        shared._vlcRestart = null;
+        return Promise.resolve(restart());
+    }
     shared._vlcPaused = paused;
     shared._syncVLCControls();
     const command = _vlcTransport.request(paused);

@@ -16,6 +16,7 @@ import (
 
 	"engine/core/drm"
 	"engine/core/export"
+	"engine/core/vlc"
 	"engine/utils/aacstream"
 )
 
@@ -56,11 +57,13 @@ func TestVLCSessionGateOwnership(t *testing.T) {
 
 // ── where the player reads a track from ──────────────────────────────────────
 
-func TestOpenVLCSourceWithoutADiskCacheFallsBackToHTTP(t *testing.T) {
-	src, err := (&APIServer{}).openVLCSource("id", "asset", "q")
-	if src != nil || err != nil {
-		t.Fatalf("got (%v, %v), want (nil, nil) so the caller streams over loopback HTTP", src, err)
+// openVLC is a load's source request with a live caller and no foreground selection.
+func openVLC(t *testing.T, s *APIServer, id, assetID, codec string) (vlc.Source, error) {
+	t.Helper()
+	if s.shutdownCtx == nil {
+		s.shutdownCtx = context.Background()
 	}
+	return s.openVLCSource(t.Context(), id, assetID, codec, 0)
 }
 
 func TestOpenVLCSourceReadsACommittedFile(t *testing.T) {
@@ -74,7 +77,7 @@ func TestOpenVLCSourceReadsACommittedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	src, err := s.openVLCSource("id", "asset", "q")
+	src, err := openVLC(t, s, "id", "asset", "q")
 	if err != nil || src == nil {
 		t.Fatalf("got (%v, %v)", src, err)
 	}
@@ -96,7 +99,7 @@ func TestOpenVLCSourceStartsADownloadAndStreamsItWhileItGrows(t *testing.T) {
 	s := newSessionServer(t, songProvider{stream: func(w io.Writer) error { _, err := io.WriteString(w, "downloaded-track"); return err }})
 	sess := openSession(t, s, "dl-1")
 
-	src, err := s.openVLCSource(sess.ID, sess.AssetID, "aac")
+	src, err := openVLC(t, s, sess.ID, sess.AssetID, "aac")
 	if err != nil || src == nil {
 		t.Fatalf("got (%v, %v)", src, err)
 	}
@@ -118,7 +121,7 @@ func TestOpenVLCSourceJoinsADownloadAlreadyInProgress(t *testing.T) {
 	defer spw.Discard()
 	spw.Write([]byte("partial"))
 
-	src, err := s.openVLCSource("id", "asset", "q")
+	src, err := openVLC(t, s, "id", "asset", "q")
 	if err != nil || src == nil {
 		t.Fatalf("got (%v, %v)", src, err)
 	}
@@ -126,20 +129,8 @@ func TestOpenVLCSourceJoinsADownloadAlreadyInProgress(t *testing.T) {
 	src.Close()
 }
 
-func TestOpenVLCSourceFallsBackWhenAPlainPrecacheHoldsTheKey(t *testing.T) {
-	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return nil }})
-	pw, err := s.diskCache.BeginPut("asset", "q") // a non-streaming writer owns the key
-	if err != nil || pw == nil {
-		t.Fatal(err)
-	}
-	defer pw.Discard()
-	if src, err := s.openVLCSource("id", "asset", "q"); src != nil || err != nil {
-		t.Fatalf("got (%v, %v), want (nil, nil) so the caller streams uncached", src, err)
-	}
-}
-
-// The engine's port speaks only TLS, so a load that cannot have a source waits for one instead of handing libvlc a URL.
-func TestAwaitVLCSourceWaitsForAPlainPrecacheToCommit(t *testing.T) {
+// A pre-warm that holds the key without a readable stream: the load waits for it to commit and reads the committed file.
+func TestOpenVLCSourceWaitsForAPlainPrecacheToCommit(t *testing.T) {
 	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return errors.New("must not start a download") }})
 	pw, err := s.diskCache.BeginPut("asset", "q")
 	if err != nil || pw == nil {
@@ -150,7 +141,7 @@ func TestAwaitVLCSourceWaitsForAPlainPrecacheToCommit(t *testing.T) {
 		pw.Write([]byte("committed bytes"))
 		pw.Commit()
 	}()
-	src, err := s.awaitVLCSource(context.Background(), "id", "asset", "q")
+	src, err := openVLC(t, s, "id", "asset", "q")
 	if err != nil || src == nil {
 		t.Fatalf("got (%v, %v)", src, err)
 	}
@@ -160,8 +151,9 @@ func TestAwaitVLCSourceWaitsForAPlainPrecacheToCommit(t *testing.T) {
 	}
 }
 
-func TestAwaitVLCSourceGivesUpWhenTheCallerGoes(t *testing.T) {
+func TestOpenVLCSourceGivesUpWhenTheCallerGoes(t *testing.T) {
 	s := newSessionServer(t, songProvider{stream: func(io.Writer) error { return nil }})
+	s.shutdownCtx = context.Background()
 	pw, err := s.diskCache.BeginPut("asset", "q")
 	if err != nil || pw == nil {
 		t.Fatal(err)
@@ -169,14 +161,8 @@ func TestAwaitVLCSourceGivesUpWhenTheCallerGoes(t *testing.T) {
 	defer pw.Discard()
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	if src, err := s.awaitVLCSource(ctx, "id", "asset", "q"); src != nil || !errors.Is(err, context.DeadlineExceeded) {
+	if src, err := s.openVLCSource(ctx, "id", "asset", "q", 0); src != nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got (%v, %v), want the context's error", src, err)
-	}
-}
-
-func TestAwaitVLCSourceWithoutADiskCacheSaysSo(t *testing.T) {
-	if _, err := (&APIServer{}).awaitVLCSource(context.Background(), "id", "asset", "q"); !errors.Is(err, errNoDiskCache) {
-		t.Fatalf("err = %v", err)
 	}
 }
 

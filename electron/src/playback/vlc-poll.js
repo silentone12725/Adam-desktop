@@ -1,5 +1,7 @@
 // VLC status poll, end-of-track handling and session keep-alive.
 import { classifyVlcEnd } from '../engine/vlc-end.js';
+import { _adamToast } from './hotkeys.js';
+import { t as _t } from '../engine/i18n.js';
 import { createSilenceWatch } from '../engine/silent-playback.js';
 import { lengthAfterOverrun } from '../engine/track-end.js';
 import { reconcileVlcMprisStatus } from '../engine/mpris-status.js';
@@ -164,12 +166,24 @@ function _vlcHandleEnded(posMs, mkAudio, reason = 'ended') {
     // reached EOF. A failed read is retried a bounded number of times; the real end of the data is not (see vlc-end.js),
     // which is what made a track whose length MusicKit overstated replay its last seconds 2-3 times.
     const trackEndMs = Math.round(shared._durationSec * 1000);
-    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: shared._vlcRetryCount, sourceEof: shared._vlcSourceEof });
+    const end = classifyVlcEnd({ posMs, trackEndMs, reason, retryCount: shared._vlcRetryCount, sourceEof: shared._vlcSourceEof, sourceFailed: shared._vlcSourceFailed });
     if (end.action === 'retry') {
         shared._vlcRetryCount++;
         if (end.fromMs === 0) shared._vlcSeekOffsetMs = 0;
         console.warn(`[Adam VLC] ${end.fromMs === 0 ? 'premature end' : 'false end'} at ${posMs}ms (track=${trackEndMs}ms) — reloading to resume at ${end.fromMs}ms attempt ${shared._vlcRetryCount}`);
         _vlcRetryFrom(end.fromMs, mkAudio, end.delayMs);
+        return;
+    }
+    if (end.action === 'stop') {
+        shared._vlcPaused = true;
+        shared._vlcLoading = false;
+        mkAudio.dispatchEvent(new Event('pause'));
+        // VLC is already terminal. Its source is closed by the existing
+        // stop/reload lifecycle; do not enqueue a stop against a later track.
+        // libvlc is finished with this source, so Play opens the track again instead of resuming.
+        const resumeSec = posMs > 2000 ? posMs / 1000 : 0;
+        shared._vlcRestart = () => _reopenCurrentTrack(resumeSec);
+        _adamToast(_t('playbackFailed'));
         return;
     }
     if (end.shortOfReported) {
@@ -231,10 +245,11 @@ async function _vlcPollTick(mkAudio, mySession, generation = shared._vlcPollGene
         if (!r.ok) throw new Error(`VLC status: HTTP ${r.status}`);
         if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration) return;
         shared._vlcErrCount = 0;
-        const { posMs, lengthMs, state, volume, muted, eof, audioPlayed } = await r.json();
+        const { posMs, lengthMs, state, volume, muted, eof, failed, audioPlayed } = await r.json();
         if (shared._sessionId !== mySession || generation !== shared._vlcPollGeneration || transportRevision !== _vlcTransport.revision || _vlcTransport.pending) return; // stale after command/skip
         shared._vlcSyncVolume?.(volume, muted);
         shared._vlcSourceEof = eof === true;
+        shared._vlcSourceFailed = failed === true;
         _vlcHandleLength(lengthMs);
         _vlcUpdatePosition(posMs, state, mkAudio);
         // VLC keeps saying "playing" while it decodes nothing: treat the stall as a failed read and reload from here.
@@ -272,6 +287,8 @@ export function startVLCPoll(mkAudio) {
     shared._vlcTickCount = 0;
     shared._vlcLengthSet = false;
     shared._vlcSourceEof = false;
+    shared._vlcSourceFailed = false;
+    shared._vlcRestart = null;
     shared._vlcOverrunLogged = false;
     shared._vlcFetching  = false;
     const mySession = shared._sessionId; // capture — discard responses that arrive after a track skip

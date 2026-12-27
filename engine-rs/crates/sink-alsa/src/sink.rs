@@ -74,18 +74,39 @@ fn first_playback_card(pcm: &str) -> Option<u32> {
         .min()
 }
 
-/// The cards that have a playback device 0, the one a `hw:N,0` name opens.
-pub fn playback_cards() -> Vec<(u32, String)> {
+/// Every hardware playback device, as (`hw:CARD=..,DEV=..`, name). The name of the card, not its number: numbers move when a
+/// USB device is plugged in, and the choice is saved.
+pub fn playback_devices() -> Vec<(String, String)> {
     let pcm = std::fs::read_to_string("/proc/asound/pcm").unwrap_or_default();
-    list_cards()
-        .into_iter()
-        .filter(|(n, _)| plays_on_device_0(&pcm, *n))
+    devices_in(&list_cards(), &pcm)
+}
+
+fn devices_in(cards: &[(u32, String)], pcm: &str) -> Vec<(String, String)> {
+    pcm.lines()
+        .filter_map(|line| {
+            let (address, rest) = line.split_once(':')?;
+            let (card, device) = address.trim().split_once('-')?;
+            let (card, device): (u32, u32) = (card.parse().ok()?, device.parse().ok()?);
+            if !rest.contains(": playback ") {
+                return None;
+            }
+            let (_, id) = cards.iter().find(|(n, _)| *n == card)?;
+            let name = rest.split(':').next()?.trim();
+            Some((
+                format!("hw:CARD={id},DEV={device}"),
+                format!("{id} \u{b7} {name} ({device})"),
+            ))
+        })
         .collect()
 }
 
-fn plays_on_device_0(pcm: &str, card: u32) -> bool {
-    let id = format!("{card:02}-00:");
-    pcm.lines().any(|l| l.starts_with(&id) && l.contains(": playback "))
+/// A `hw:2,0` name (as earlier builds listed and saved devices) in the form [`playback_devices`] lists now; `None` for any
+/// other name, or a card that is not there.
+pub fn stable_name(device: &str, cards: &[(u32, String)]) -> Option<String> {
+    let (card, dev) = device.strip_prefix("hw:")?.split_once(',')?;
+    let (card, dev): (u32, u32) = (card.parse().ok()?, dev.parse().ok()?);
+    let (_, id) = cards.iter().find(|(n, _)| *n == card)?;
+    Some(format!("hw:CARD={id},DEV={dev}"))
 }
 
 /// The card number a `hw:` name points at: `hw:2,0` directly, `hw:CARD=DAC,DEV=0` through the card list. `None` for any name
@@ -292,11 +313,26 @@ impl AlsaSink {
                         drop(pcm);
                         return Err(SinkError::Unsupported);
                     }
+                    // Exclusive output must know the hardware keeps every bit of the source. A shared device converts anyway.
+                    let valid_bits = if self.shared {
+                        want.bits.min(fmt.sample_bits())
+                    } else {
+                        let Some(bits) = granted
+                            .significant_bits
+                            .filter(|&bits| bits >= want.bits && bits <= fmt.sample_bits())
+                        else {
+                            // This format would truncate the source, or its effective resolution is unknown.
+                            // Dropping the handle allows the next native format to be tried.
+                            drop(pcm);
+                            continue;
+                        };
+                        bits
+                    };
                     let negotiated = Negotiated {
                         rate: granted.rate,
                         channels: granted.channels,
                         container: fmt.container(),
-                        valid_bits: fmt.valid_bits(want.bits),
+                        valid_bits,
                         exclusive: !self.shared,
                         backend: if self.shared { SHARED_BACKEND } else { BACKEND },
                         device: self.device.clone(),
@@ -450,7 +486,6 @@ mod tests {
                    01-00: HDA Analog (*) :  : playback 1 : capture 1\n\
                    01-31: Deep Buffer (*) :  : playback 1\n";
         assert_eq!(first_playback_card(pcm), Some(1));
-        assert!(plays_on_device_0(pcm, 1) && !plays_on_device_0(pcm, 0));
         assert_eq!(first_playback_card("00-00: Mic :  : capture 1\n"), None);
     }
 
@@ -464,6 +499,7 @@ mod tests {
         accept: Vec<AlsaFormat>,
         /// The rate it grants when it accepts (None: the one asked for).
         grant_rate: Option<u32>,
+        grant_bits: Vec<(AlsaFormat, Option<u8>)>,
         /// Opens that answer EBUSY before the device opens.
         busy_opens: Arc<Mutex<usize>>,
         /// What the next writes return, front first; empty means "take everything".
@@ -529,6 +565,11 @@ mod tests {
             }
             let granted = Granted {
                 rate: self.grant_rate.unwrap_or(req.rate),
+                significant_bits: self
+                    .grant_bits
+                    .iter()
+                    .find(|(format, _)| *format == req.format)
+                    .map_or(Some(req.format.sample_bits()), |(_, bits)| *bits),
                 channels: req.channels,
                 format: req.format,
                 buffer_frames: 4800,
@@ -615,6 +656,40 @@ mod tests {
         // The card is free now: the next open is exclusive again.
         let n = sink.open(want(48_000, 2, 16)).unwrap();
         assert!(n.exclusive);
+    }
+
+    #[test]
+    fn tries_another_container_when_the_first_would_truncate_source_bits() {
+        let s = Script {
+            accept: vec![AlsaFormat::S32Le, AlsaFormat::S243Le],
+            grant_bits: vec![(AlsaFormat::S32Le, Some(20))],
+            ..Script::default()
+        };
+        let mut sink = sink(&s, &FakeRelease::default());
+        let n = sink.open(want(96_000, 2, 24)).unwrap();
+        assert_eq!(n.container, Container::I24Packed);
+        assert_eq!(n.valid_bits, 24);
+    }
+
+    #[test]
+    fn refuses_unknown_resolution_and_reports_known_padding() {
+        let s = Script {
+            accept: vec![AlsaFormat::S32Le],
+            grant_bits: vec![(AlsaFormat::S32Le, None)],
+            ..Script::default()
+        };
+        assert!(matches!(
+            sink(&s, &FakeRelease::default()).open(want(96_000, 2, 24)),
+            Err(SinkError::Unsupported)
+        ));
+
+        let s = Script {
+            grant_bits: vec![(AlsaFormat::S32Le, Some(24))],
+            ..s
+        };
+        let n = sink(&s, &FakeRelease::default()).open(want(96_000, 2, 24)).unwrap();
+        assert_eq!(n.container, Container::I32);
+        assert_eq!(n.valid_bits, 24);
     }
 
     #[test]
@@ -812,6 +887,23 @@ mod tests {
     }
 
     #[test]
+    fn the_listed_devices_are_every_playback_one_named_by_card_id() {
+        let cards = vec![(3, "DAC".to_owned())];
+        let pcm = "03-00: USB Audio : USB Audio : capture 1\n\
+                   03-02: S/PDIF : USB Audio #2 : playback 1 : capture 1\n\
+                   01-00: Gone : Gone : playback 1\n";
+        assert_eq!(
+            devices_in(&cards, pcm),
+            vec![("hw:CARD=DAC,DEV=2".to_owned(), "DAC \u{b7} S/PDIF (2)".to_owned())]
+        );
+        assert_eq!(card_number("hw:CARD=DAC,DEV=2", &cards), Some(3));
+        assert_eq!(stable_name("hw:3,2", &cards).as_deref(), Some("hw:CARD=DAC,DEV=2"));
+        for other in ["hw:1,0", "hw:CARD=DAC,DEV=2", "pipewire:NODE=\"x\""] {
+            assert_eq!(stable_name(other, &cards), None, "{other}");
+        }
+    }
+
+    #[test]
     fn flush_drops_and_prepares_drain_plays_out_and_delay_is_read_from_the_device() {
         let s = Script {
             accept: vec![AlsaFormat::S32Le],
@@ -875,7 +967,7 @@ mod tests {
         }
         let both = AlsaSink::system(named, false).unwrap().or_shared().unwrap();
         assert_eq!(both.device(), "null");
-        let _ = (default_device(), playback_cards());
+        let _ = (default_device(), playback_devices());
 
         let mut s = AlsaSink::shared_on("null".into()).unwrap();
         let want = StreamFormat {
