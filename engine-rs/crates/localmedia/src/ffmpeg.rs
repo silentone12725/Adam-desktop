@@ -253,7 +253,7 @@ pub fn save_blurred(from: &Path, to: &Path) -> Result<(), String> {
             "-frames:v",
             "1",
             "-vf",
-            "scale=12:-2,scale=240:-2:flags=bicubic,boxblur=6:2",
+            "scale=12:-2,scale=240:-2:flags=bicubic,avgblur=6,avgblur=6",
             "-update",
             "1",
         ])

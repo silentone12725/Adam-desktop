@@ -19,7 +19,7 @@ have -decoders decoder h264 hevc vp8 vp9 libdav1d mpeg1video mpeg2video mpeg4 ms
     prores mjpeg aac mp3 flac alac vorbis opus ac3 eac3 dca truehd wmav2 pcm_s16le pcm_s24le ape wavpack tta \
     srt ass webvtt mov_text pgssub dvdsub
 have -demuxers demuxer mov matroska avi asf flv mpegts mpeg ogg wav flac aiff caf mp3 aac srt ass webvtt
-have -filters filter atempo subtitles overlay fps tpad adelay setpts asetpts aresample scale
+have -filters filter atempo subtitles overlay fps tpad adelay setpts asetpts aresample scale avgblur
 
 d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
 printf '1\n00:00:00,000 --> 00:00:02,000\nSUBTITLE CHECK\n' > "$d/s.srt"
