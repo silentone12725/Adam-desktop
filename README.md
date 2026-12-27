@@ -663,7 +663,10 @@ Adam is free and developed in spare time. If it's useful to you, you can [buy me
 ## References
 
 <details>
-<summary>Libraries and projects Adam builds on</summary>
+<summary>Libraries, projects and design work Adam builds on</summary>
+
+**Design**
+- [Juxtopposed](https://www.youtube.com/@juxtopposed)'s [Apple Music Redesign](https://www.figma.com/community/file/1622299389536274468/apple-music-redesign) Figma file, made for [this video](https://youtu.be/yT_aFozeDc8) and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adam's redesigned theme takes inspiration, ideas and assets from it, adapted for the app; this does not imply that Juxtopposed endorses Adam.
 
 **Runtime**
 - [Electron](https://electronjs.org) — desktop shell
