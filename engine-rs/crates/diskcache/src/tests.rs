@@ -1152,3 +1152,39 @@ fn a_read_in_the_middle_does_not_move_the_writer() {
     std::io::Read::read_to_end(&mut c.get("a", "q").expect("committed"), &mut got).unwrap();
     assert_eq!(got, b"0123456789abcdef");
 }
+
+#[test]
+fn the_sweep_leaves_files_the_cache_does_not_own() {
+    let d = tempfile::tempdir().unwrap();
+    let c = Cache::new(d.path()).unwrap();
+    let old = SystemTime::now() - STALE_TMP_AGE - Duration::from_secs(60);
+    let (ours, other) = (d.path().join("1-alac.m4a.tmp"), d.path().join("notes.tmp"));
+    for p in [&ours, &other] {
+        fs::write(p, b"x").unwrap();
+        OpenOptions::new().write(true).open(p).unwrap().set_modified(old).unwrap();
+    }
+    c.evict();
+    assert!(!ours.exists() && other.exists());
+}
+
+#[test]
+fn discarding_a_committed_entry_being_read_leaves_the_file() {
+    let d = tempfile::tempdir().unwrap();
+    let c = Cache::new(d.path()).unwrap();
+    let w = c.begin_put("1", "alac").unwrap().unwrap();
+    w.commit().unwrap();
+    let read = c.new_from_committed("1", "alac").unwrap();
+    assert!(read.ended() && read.commit().is_err());
+    read.discard();
+    assert!(c.path("1", "alac").is_some());
+}
+
+#[test]
+fn only_a_filesystem_that_cannot_flush_is_let_through() {
+    for kind in [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput] {
+        assert!(cannot_flush(&io::Error::from(kind)));
+    }
+    for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied, io::ErrorKind::Other] {
+        assert!(!cannot_flush(&io::Error::from(kind)));
+    }
+}

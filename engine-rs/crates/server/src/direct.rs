@@ -885,6 +885,8 @@ impl Direct {
         Some(json!({
             "posMs": pos_ms, "lengthMs": length_ms, "state": state, "sessionId": session,
             "volume": p.volume(), "muted": false, "eof": ended,
+            // Reading or decoding the source failed: an end is then never the real end of the track.
+            "failed": matches!(p.state(), PlayerState::Failed(_)),
         }))
     }
 
@@ -1020,22 +1022,50 @@ pub(crate) fn try_load(
         hold = !(cached || ahead);
     }
     // A track queued behind the one playing must not hold the playing track's own download back.
-    e.alac.foreground(session_id, hold && queue.is_none());
+    let hold = hold && queue.is_none();
+    // Taking the foreground is ordered with the loads: a request already overtaken must not take it from the newer one.
+    let mut gate = 0;
+    if !e.vlc_loads.while_current(load_seq, || {
+        if r.ctx.err().is_none() {
+            gate = e.alac.foreground(session_id, hold);
+        }
+    }) {
+        return Some(Response::error(409, "superseded by a newer load"));
+    }
     // Waits out a pre-warm download that holds the track.
     let src = match await_vlc_source(e, &r.ctx, session_id, &sess.asset_id, &qualifier, VLC_SOURCE_WAIT) {
         Ok(s) => s,
         Err(err) => {
-            e.alac.done(session_id);
-            let code = match err {
-                AwaitErr::NoDiskCache => 503,
-                AwaitErr::Timeout => 504,
-                AwaitErr::Canceled => 408,
-                AwaitErr::Io(_) => 500,
+            e.alac.release(gate);
+            // Only a fixed message goes out: the error can hold file paths and addresses.
+            let (code, why) = match &err {
+                AwaitErr::NoDiskCache => (503, err.to_string()),
+                AwaitErr::Timeout => (504, err.to_string()),
+                AwaitErr::Canceled => (408, err.to_string()),
+                AwaitErr::Io(io) => {
+                    eprintln!("[direct] load failed: stage=open cause={:?}", io.kind());
+                    (500, "audio source unavailable".to_owned())
+                }
             };
-            return Some(Response::error(code, &format!("opening the track: {err}")));
+            return Some(Response::error(code, &format!("opening the track: {why}")));
         }
     };
     let src: Arc<dyn Source> = Arc::from(src);
+    // The gate holds other downloads until the one feeding this track is far enough ahead; a cached file needs no hold.
+    match e
+        .disk_cache
+        .as_ref()
+        .and_then(|dc| dc.get_streaming(&sess.asset_id, &qualifier))
+    {
+        Some(spw) => {
+            e.alac.bind_writer(gate, &spw, hold);
+            // Looked at after binding: a download that ends now releases the selection itself, or shows here.
+            if spw.written() >= crate::gates::ALAC_START_BYTES || spw.ended() {
+                e.alac.release(gate);
+            }
+        }
+        None => e.alac.release(gate),
+    }
     let release = |src: &Arc<dyn Source>| {
         src.abort();
         src.close();
@@ -1051,7 +1081,7 @@ pub(crate) fn try_load(
         Ok(t) => t,
         Err(reason) => {
             release(&src);
-            e.alac.done(session_id);
+            e.alac.release(gate);
             e.direct.note_fallback(&reason);
             return None;
         }
@@ -1066,8 +1096,10 @@ pub(crate) fn try_load(
         load_seq,
         track,
         false,
-        &|| release(&src),
-        true,
+        &|| {
+            release(&src);
+            e.alac.release(gate);
+        },
         queue,
     )
 }
@@ -1086,7 +1118,6 @@ fn apply_track(
     track: Track,
     spatial: bool,
     release: &dyn Fn(),
-    alac_queue: bool,
     queue: Option<u32>,
 ) -> Option<Response> {
     enum Skip {
@@ -1134,9 +1165,6 @@ fn apply_track(
         // The player could not take it.
         Some(Err(Skip::Failed(reason))) => {
             release();
-            if alac_queue {
-                e.alac.done(session_id);
-            }
             if queue.is_some() {
                 eprintln!("[direct] could not queue session={session_id}: {reason}");
                 return Some(Response::error(409, &format!("cannot queue: {reason}")));
@@ -1201,7 +1229,7 @@ fn try_load_spatial(
         }
     };
     apply_track(
-        e, r, pm, session_id, sess, start_ms, load_seq, track, true, &release, false, None,
+        e, r, pm, session_id, sess, start_ms, load_seq, track, true, &release, None,
     )
 }
 

@@ -77,6 +77,27 @@ pub struct Partial {
     pub state: String,
 }
 
+/// Whether a flush error only says that this filesystem cannot flush at all (some FUSE, virtiofs, 9p and network mounts
+/// answer EINVAL, ENOTSUP or ENOSYS). Anything else (EIO, ENOSPC, ...) is a real failure.
+fn cannot_flush(e: &io::Error) -> bool {
+    matches!(e.kind(), io::ErrorKind::Unsupported | io::ErrorKind::InvalidInput)
+}
+
+/// Makes a finished temp file durable before the rename publishes its name. Where the filesystem cannot flush, refusing to
+/// publish would mean no track is ever cached, so the file is published unflushed.
+fn flush_for_publish(f: &File) -> io::Result<()> {
+    static LOGGED: AtomicBool = AtomicBool::new(false);
+    match f.sync_all() {
+        Err(e) if cannot_flush(&e) => {
+            if !LOGGED.swap(true, Ordering::Relaxed) {
+                eprintln!("[cache] this filesystem cannot flush files ({e}); caching without a flush");
+            }
+            Ok(())
+        }
+        r => r,
+    }
+}
+
 /// Moves a finished temp file to its final name. Windows will not replace a file that something has
 /// open (a replay being served from the same entry, say); there the entry already in place is kept and
 /// the temp file dropped, since both were built for the same asset and quality and hold the same bytes.
@@ -293,13 +314,23 @@ impl Cache {
         for e in rd.filter_map(Result::ok) {
             let name = e.file_name();
             if is_tmp(&name) {
-                if let Ok(m) = e.metadata()
-                    && !m.is_dir()
-                    && age(&m) > STALE_TMP_AGE
-                {
-                    let _ = fs::remove_file(e.path());
-                    let _ = fs::remove_file(e.path().with_extension("tmp.resume"));
+                let text = name.to_string_lossy();
+                let Some(stem) = text.strip_suffix(".m4a.tmp") else { continue };
+                let ours = stem.contains('-') && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                // `metadata` of a directory entry does not follow links.
+                if !ours || !e.metadata().is_ok_and(|m| m.is_file() && age(&m) > STALE_TMP_AGE) {
+                    continue;
                 }
+                let key = format!("{stem}.m4a");
+                // A writer that holds the key may be taking this very file up again.
+                if !self.claim(&key) {
+                    continue;
+                }
+                if fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file() && age(&m) > STALE_TMP_AGE) {
+                    let _ = fs::remove_file(e.path());
+                    let _ = fs::remove_file(self.resume_path(&key));
+                }
+                self.release(&key);
             } else if is_resume(&name) {
                 let tmp = self.0.dir.join(name.to_string_lossy().trim_end_matches(RESUME_SUFFIX));
                 if !tmp.is_file() {
@@ -529,7 +560,7 @@ impl PutWriter {
         // Flush before the rename publishes the name: after a crash or power loss a committed entry
         // must not be a truncated file that `get` would trust.
         let f = self.file.take().expect("put writer already finished");
-        let mut res = f.sync_all();
+        let mut res = flush_for_publish(&f);
         drop(f);
         // Rename BEFORE releasing the in-flight marker: once it is gone, a new put may truncate the
         // same .tmp path, which would truncate this file just before it becomes the committed entry.
@@ -623,6 +654,9 @@ struct StState {
     write_err: Option<WriteErr>,
     /// Commit or discard has run; a second call must not touch the key again.
     finished: bool,
+    /// The first write that failed: what was written after it cannot be trusted, so nothing more is accepted and the
+    /// file is never published.
+    producer_err: Option<WriteErr>,
 }
 
 /// Writes to a temp file while [`StreamingReader`]s read from it concurrently. Readers block when they
@@ -660,6 +694,8 @@ impl StreamingPutWriter {
             cache,
             st: Mutex::new(StState {
                 done,
+                // A committed entry wrapped for reading has nothing to commit or discard: its file is the real one.
+                finished: done,
                 ..StState::default()
             }),
             cond: Condvar::new(),
@@ -675,13 +711,35 @@ impl StreamingPutWriter {
         // Positional, never through the handle's cursor: on Windows a positional read (`seek_read`, which the streaming
         // readers use on this same handle) moves that cursor, and an append through it would land at the reader's
         // offset and overwrite or skip bytes of the file.
-        let at = lock(&self.st).written as u64;
-        let n = write_at(&f, p, at)?;
+        let at = {
+            let st = lock(&self.st);
+            if let Some(e) = &st.producer_err {
+                return Err(e.to_io());
+            }
+            st.written as u64
+        };
+        let n = match write_at(&f, p, at) {
+            Ok(n) => n,
+            Err(e) => {
+                if e.kind() != io::ErrorKind::Interrupted {
+                    lock(&self.st).producer_err = Some(WriteErr {
+                        kind: e.kind(),
+                        msg: e.to_string(),
+                    });
+                }
+                return Err(e);
+            }
+        };
         if n > 0 {
             lock(&self.st).written += n as i64;
             self.cond.notify_all();
         }
         Ok(n)
+    }
+
+    /// Whether production ended, successfully or not.
+    pub fn ended(&self) -> bool {
+        lock(&self.st).done
     }
 
     /// Bytes written so far.
@@ -784,18 +842,18 @@ impl StreamingPutWriter {
         if !self.claim_finish() {
             return Err(CommitError::Finished(StreamingFinished));
         }
-        // Flush before the rename publishes the name. A failed flush only means the file is not cached;
-        // readers already hold every byte.
-        let f = lock(&self.file).clone();
-        let mut err = f.as_ref().map_or(Ok(()), |f| f.sync_all());
-        drop(f);
-        let mut read_err = None;
+        // Flush before the rename publishes the name. A failed flush or rename only means the file is not cached; readers
+        // already hold every byte. A failed write is different: the bytes are not all there, and readers are told.
+        let read_err = lock(&self.st).producer_err.clone();
+        let mut err = match &read_err {
+            Some(e) => Err(e.to_io()),
+            None => {
+                let f = lock(&self.file).clone();
+                f.as_ref().map_or(Ok(()), |f| flush_for_publish(f))
+            }
+        };
         if err.is_ok() {
             err = commit_rename(&self.name, &self.final_path);
-            read_err = err.as_ref().err().map(|e| WriteErr {
-                kind: e.kind(),
-                msg: e.to_string(),
-            });
         }
         // Rename BEFORE releasing the in-flight and streaming markers (see `PutWriter::commit`). Readers
         // keep working across the rename: they hold the open descriptor.
@@ -838,10 +896,10 @@ impl StreamingPutWriter {
         {
             let mut st = lock(&self.st);
             st.done = true;
-            st.write_err = Some(WriteErr {
+            st.write_err = Some(st.producer_err.clone().unwrap_or_else(|| WriteErr {
                 kind: io::ErrorKind::Other,
                 msg: "streaming cache download failed or was abandoned".into(),
-            });
+            }));
         }
         self.cond.notify_all();
         self.dec_ref();

@@ -137,7 +137,7 @@ fn resume(e: &Arc<Engine>, _: &Request) -> Response {
 
 fn time(e: &Arc<Engine>, _: &Request) -> Response {
     crate::direct::time(e).unwrap_or_else(|| {
-        let none = json!({"posMs": 0, "lengthMs": 0, "state": "stopped", "volume": 100, "muted": false, "eof": false});
+        let none = json!({"posMs": 0, "lengthMs": 0, "state": "stopped", "volume": 100, "muted": false, "eof": false, "failed": false});
         idle(e, Response::json(200, &none))
     })
 }

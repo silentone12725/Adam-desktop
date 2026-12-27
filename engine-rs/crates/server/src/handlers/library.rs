@@ -113,11 +113,31 @@ fn playlists(e: &Engine) -> Response {
     Response::json(200, &json!({"playlists": s.playlists()}))
 }
 
+/// How long a Play click waits for Apple before the cached list is used.
+const FRESH_PLAYLIST_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 fn playlist_tracks(e: &Engine, r: &Request) -> Response {
     let Some(s) = &e.lib_store else {
         return not_initialised();
     };
     let id = r.param("id");
+    // fresh=1 (Play on a playlist page) asks Apple first, so an edit made since the library sync is played; the cached list
+    // still answers when there is no token or the request fails.
+    if r.query("fresh") == "1" && CATALOG_ID_RE.is_match(id) {
+        let mut_ = e.music_user_token();
+        if let Ok(tok) = resolve_token(e, r)
+            && !mut_.is_empty()
+        {
+            let (ctx, _cancel) = r.ctx.with_timeout(FRESH_PLAYLIST_WAIT);
+            match fetch_playlist_tracks_once(&ctx, &tok, &mut_, id) {
+                Ok(fetched) => {
+                    s.set_playlist_tracks(id, &fetched);
+                    return Response::json(200, &json!({"tracks": fetched, "cached": false}));
+                }
+                Err(err) => eprintln!("[library] fresh fetch {id}: {err}"),
+            }
+        }
+    }
     let Some(tracks) = s.playlist_tracks(id) else {
         if !CATALOG_ID_RE.is_match(id) {
             // The live fetch interpolates the ID into a /v1/me/library path sent with the user's media-user-token.

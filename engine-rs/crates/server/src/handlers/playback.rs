@@ -299,7 +299,7 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
     let (e, id) = (e.clone(), id.to_owned());
     std::thread::spawn(move || {
         let w = SpwWriter(spw.clone());
-        let mut gw = gated_writer(Some(&e.alac), &ctx, &id, w);
+        let mut gw = gated_writer(Some(&e.alac), &ctx, &id, w).filling(&spw);
         let from = spw.resume_state().and_then(|s| decode_point(&s));
         let resumable = pm.can_resume(&id, StreamKind::Audio);
         let res = if resumable {
@@ -319,7 +319,7 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
         } else {
             pm.stream(&ctx, &id, StreamKind::Audio, &mut gw)
         };
-        e.alac.done(&id);
+        e.alac.done_writer(&id, Some(&spw));
         match res {
             Err(err) => {
                 eprintln!("[cache] startCacheDownload pm.Stream ERROR: session={id} err={err}");
@@ -332,7 +332,9 @@ pub fn start_cache_download(e: &Arc<Engine>, id: &str, spw: Arc<StreamingPutWrit
                 }
             }
             Ok(()) => {
-                let _ = spw.commit();
+                if let Err(err) = spw.commit() {
+                    eprintln!("[cache] commit failed: session={id} err={err}");
+                }
             }
         }
         drop(cancel);
@@ -567,33 +569,22 @@ fn precache(e: &Arc<Engine>, r: &Request) -> Response {
     if dc.path(&sess.asset_id, &qualifier).is_some() {
         return Response::new(204); // already in cache
     }
-    let (ctx, cancel) = e.shutdown_ctx.with_timeout(Duration::from_secs(10 * 60));
-    let e = e.clone();
-    std::thread::spawn(move || {
-        let mut pw = match dc.begin_put(&sess.asset_id, &qualifier) {
-            Ok(Some(pw)) => pw,
-            // Another writer has this file, which may be the download the player waits on: its gate is not ours to lift.
-            _ => return,
-        };
-        let res = {
-            let mut gw = gated_writer(Some(&e.alac), &ctx, &id, &mut pw);
-            pm.stream(&ctx, &id, StreamKind::Audio, &mut gw)
-        };
-        e.alac.done(&id);
-        if res.is_err() {
-            pw.discard();
-            return;
+    // The streaming writer is there before the answer goes out, so playback can read the pre-warm's bytes as they come
+    // instead of waiting for the whole track.
+    match dc.begin_streaming_put(&sess.asset_id, &qualifier) {
+        // Another writer has this file.
+        Ok(None) => Response::new(202),
+        Ok(Some(spw)) => {
+            // It may have been committed since the look above.
+            if dc.path(&sess.asset_id, &qualifier).is_some() {
+                spw.discard();
+                return Response::new(204);
+            }
+            start_cache_download(e, &id, spw);
+            Response::new(202)
         }
-        if pw.commit().is_err() {
-            return;
-        }
-        eprintln!(
-            "[precache] disk cache populated assetId={} sessionId={id}",
-            sess.asset_id
-        );
-        drop(cancel);
-    });
-    Response::new(202)
+        Err(_) => Response::error(500, "cannot start precache"),
+    }
 }
 
 fn delete(e: &Arc<Engine>, r: &Request) -> Response {

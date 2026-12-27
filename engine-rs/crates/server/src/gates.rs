@@ -8,6 +8,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use bad_apple_core::context::Context;
+use bad_apple_diskcache::StreamingPutWriter;
 use bad_apple_drm::state::CapabilityState;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -50,6 +51,17 @@ impl LoadOrder {
         }
     }
 
+    /// Calls `f` only while no newer request has begun. Unlike `run_if_current` it applies nothing, so a stop that is
+    /// waiting for the lock still takes effect.
+    pub fn while_current(&self, seq: u64, f: impl FnOnce()) -> bool {
+        let _g = lock(&self.applied);
+        if self.seq.load(Ordering::SeqCst) != seq {
+            return false;
+        }
+        f();
+        true
+    }
+
     /// `runIfCurrent`: calls `f` only while no newer request has begun. `None` is a superseded request; `Some` is what `f`
     /// answered. The lock is held across `f`, so two requests never reach the player at once and the newest is always the
     /// last to load.
@@ -82,6 +94,8 @@ struct GateState {
     seen: i64,
     /// Invalidates the cap timer of a superseded `foreground` call.
     generation: u64,
+    /// The download feeding the selected track, once it is known.
+    source: Option<Arc<StreamingPutWriter>>,
 }
 
 /// Foreground-first scheduling for ALAC cache downloads. The CDN link is shared by every download, so when the user starts a
@@ -114,6 +128,7 @@ impl AlacGate {
                 held: false,
                 seen: 0,
                 generation: 0,
+                source: None,
             }),
             cv: Condvar::new(),
             hold_max,
@@ -130,38 +145,66 @@ impl AlacGate {
     }
 
     /// `Foreground`: marks `id` as the download the player is waiting on. With `hold`, every other session's writer parks
-    /// until `id` has written [`ALAC_START_BYTES`], ends, or the cap elapses.
-    pub fn foreground(self: &Arc<Self>, id: &str, hold: bool) {
+    /// until `id` has written [`ALAC_START_BYTES`], ends, or the cap elapses. The number returned names this selection.
+    pub fn foreground(self: &Arc<Self>, id: &str, hold: bool) -> u64 {
         let mut st = lock(&self.st);
         st.fg = id.to_owned();
         st.seen = 0;
+        st.source = None;
         st.generation += 1;
+        self.set_held(&mut st, false); // wake every parked writer: the new foreground may be one of them
         self.set_held(&mut st, hold);
         if hold {
             let (gate, generation, cap) = (self.clone(), st.generation, self.hold_max);
             std::thread::spawn(move || {
                 std::thread::sleep(cap);
-                let mut st = lock(&gate.st);
-                if st.generation == generation {
-                    gate.set_held(&mut st, false);
-                }
+                gate.release(generation);
             });
+        }
+        st.generation
+    }
+
+    /// Names the download that is really feeding the selected track, which may be one another session started. A selection
+    /// that has been overtaken changes nothing.
+    pub fn bind_writer(&self, generation: u64, source: &Arc<StreamingPutWriter>, hold: bool) {
+        let mut st = lock(&self.st);
+        if st.generation != generation {
+            return;
+        }
+        self.set_held(&mut st, false);
+        st.source = Some(source.clone());
+        self.set_held(&mut st, hold);
+    }
+
+    /// Lets the other downloads go on, unless a newer selection has been made since.
+    pub fn release(&self, generation: u64) {
+        let mut st = lock(&self.st);
+        if st.generation == generation {
+            self.set_held(&mut st, false);
         }
     }
 
     /// `done`: called when `id`'s download ends, successfully or not: a foreground that finished or failed must not keep the
     /// others parked.
     pub fn done(&self, id: &str) {
+        self.done_writer(id, None);
+    }
+
+    pub fn done_writer(&self, id: &str, source: Option<&Arc<StreamingPutWriter>>) {
         let mut st = lock(&self.st);
-        if id == st.fg {
+        if st.matches(id, source) {
             self.set_held(&mut st, false);
         }
     }
 
     /// `wait`: blocks a non-foreground writer while the gate is held.
     pub fn wait(&self, ctx: &Context, id: &str) -> io::Result<()> {
+        self.wait_writer(ctx, id, None)
+    }
+
+    fn wait_writer(&self, ctx: &Context, id: &str, source: Option<&Arc<StreamingPutWriter>>) -> io::Result<()> {
         let mut st = lock(&self.st);
-        while st.held && id != st.fg {
+        while st.held && !st.matches(id, source) {
             if let Some(e) = ctx.err() {
                 return Err(io::Error::other(e.to_string()));
             }
@@ -174,13 +217,22 @@ impl AlacGate {
         Ok(())
     }
 
-    fn wrote(&self, id: &str, n: usize) {
+    fn wrote(&self, id: &str, source: Option<&Arc<StreamingPutWriter>>, n: usize) {
         let mut st = lock(&self.st);
-        if id == st.fg && st.held {
+        if st.held && st.matches(id, source) {
             st.seen += n as i64;
             if st.seen >= ALAC_START_BYTES {
                 self.set_held(&mut st, false);
             }
+        }
+    }
+}
+
+impl GateState {
+    fn matches(&self, id: &str, source: Option<&Arc<StreamingPutWriter>>) -> bool {
+        match &self.source {
+            Some(bound) => source.is_some_and(|s| Arc::ptr_eq(s, bound)),
+            None => id == self.fg,
         }
     }
 }
@@ -191,6 +243,7 @@ pub fn gated_writer<W: Write>(gate: Option<&Arc<AlacGate>>, ctx: &Context, id: &
         gate: gate.cloned(),
         ctx: ctx.clone(),
         id: id.to_owned(),
+        source: None,
         w,
     }
 }
@@ -199,16 +252,25 @@ pub struct GatedWriter<W: Write> {
     gate: Option<Arc<AlacGate>>,
     ctx: Context,
     id: String,
+    source: Option<Arc<StreamingPutWriter>>,
     pub w: W,
+}
+
+impl<W: Write> GatedWriter<W> {
+    /// Says which streaming download this writer fills, so the gate knows it when another session is waiting on it.
+    pub fn filling(mut self, source: &Arc<StreamingPutWriter>) -> Self {
+        self.source = Some(source.clone());
+        self
+    }
 }
 
 impl<W: Write> Write for GatedWriter<W> {
     fn write(&mut self, p: &[u8]) -> io::Result<usize> {
         let Some(g) = &self.gate else { return self.w.write(p) };
-        g.wait(&self.ctx, &self.id)?;
+        g.wait_writer(&self.ctx, &self.id, self.source.as_ref())?;
         let n = self.w.write(p)?;
         if n > 0 {
-            g.wrote(&self.id, n);
+            g.wrote(&self.id, self.source.as_ref(), n);
         }
         Ok(n)
     }
@@ -411,6 +473,28 @@ mod tests {
             let _ = tx.send(w.write(&vec![0u8; n]));
         });
         rx
+    }
+
+    #[test]
+    fn a_selection_bound_to_another_sessions_download_lets_that_download_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = bad_apple_diskcache::Cache::new(dir.path()).unwrap();
+        let spw = cache.begin_streaming_put("1", "alac").unwrap().unwrap();
+        let g = Arc::new(AlacGate::new());
+        let old = g.foreground("first", true);
+        let now = g.foreground("second", true);
+        g.bind_writer(old, &spw, false); // overtaken: changes nothing
+        g.bind_writer(now, &spw, true);
+        // The download another session started is the one being waited on; the selected session's own id is not.
+        let ctx = Context::background();
+        let mut feeding = gated_writer(Some(&g), &ctx, "first", io::sink()).filling(&spw);
+        assert_eq!(feeding.write(&[0; 16]).unwrap(), 16);
+        let other = write_async(Some(&g), "second", 16);
+        expect_blocked(&other, "a writer that is not the bound download");
+        g.release(old); // a stale release leaves the hold in place
+        expect_blocked(&other, "after a stale release");
+        g.done_writer("first", Some(&spw));
+        expect_done(&other, "the bound download ended");
     }
 
     fn expect_blocked(rx: &Receiver<io::Result<usize>>, what: &str) {
