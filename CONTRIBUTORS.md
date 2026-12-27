@@ -21,3 +21,7 @@ Thank you to everyone who has contributed to Adam.
 - [@je991707-star](https://github.com/je991707-star)
   - [#3](https://github.com/silentone12725/Adam-desktop/pull/3): idempotent close of the disk cache streaming reader
   - [#9](https://github.com/silentone12725/Adam-desktop/pull/9): shared ALAC cache sources without fallback skip loops
+
+## Design credits
+
+- [Juxtopposed](https://www.youtube.com/@juxtopposed)'s [Apple Music Redesign](https://www.figma.com/community/file/1622299389536274468/apple-music-redesign) Figma file, made for [this video](https://youtu.be/yT_aFozeDc8) and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adam's redesigned theme takes inspiration, ideas and assets from it, adapted for the app; this does not imply that Juxtopposed endorses Adam.
