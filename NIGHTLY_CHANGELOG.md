@@ -55,7 +55,7 @@ Install it over 0.1.0 the same way you installed that one. Your sign-in and sett
 
 ### Credits
 
-Thanks to the people listed in `CONTRIBUTORS.md`, and to Juxtopposed for the [Apple Music Redesign](https://www.figma.com/community/file/1622299389536274468/apple-music-redesign) Figma file (CC BY 4.0).
+Thanks to the people listed in `CONTRIBUTORS.md`, and to [Juxtopposed](https://www.youtube.com/@juxtopposed) for the [Apple Music native client inspiration](https://www.figma.com/community/file/1622299389536274468/apple-music-redesign) (CC BY 4.0).
 
 ---
 
