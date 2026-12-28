@@ -60,7 +60,7 @@ Thanks to the people listed in `CONTRIBUTORS.md`, and to Juxtopposed for the [Ap
 ### Known limits and what has not been verified
 
 - Checked on Linux: the `.run` install and the AppImage, each on a fresh profile, played a test video that was opened in the running app. The Flatpak was built but not installed.
-- Checked on Windows (a virtual machine): the installer runs, the window opens signed in with the Home page, and a lossless key is fetched. **Local files and video have not been tried on Windows.** The MSIX was built and signed but not installed.
+- Checked on Windows (a virtual machine): the installer runs, the window opens signed in with the Home page, and a lossless key is fetched. A video with a subtitle file played, and an audio file opened into the running app started. The MSIX installs and starts once the certificate is trusted. The Local Files page, drag and drop and "Open with" were not tried there.
 - Lossless sound on real Windows hardware and Windows media keys are still unconfirmed, as in 0.1.0.
 - A link to a music video opens its page without starting it.
 - The packages are not signed by a public certificate authority. Windows SmartScreen may ask you to choose "More info", then "Run anyway".
