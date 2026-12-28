@@ -1028,11 +1028,12 @@ impl Senc {
     fn calc_size(&self) -> u64 {
         let flags = self.effective_flags();
         let mut total = BOX_HEADER_SIZE + 8;
-        for i in 0..self.sample_count as usize {
-            total += u64::from(self.per_sample_iv_size);
-            if flags & USE_SUB_SAMPLE_ENCRYPTION != 0 {
-                total += 2 + 6 * self.sub_samples.get(i).map_or(0, Vec::len) as u64;
-            }
+        // Multiplied, not counted: a box without IVs or subsamples may claim billions of samples.
+        let samples = u64::from(self.sample_count);
+        total += samples * u64::from(self.per_sample_iv_size);
+        if flags & USE_SUB_SAMPLE_ENCRYPTION != 0 {
+            let listed = self.sub_samples.iter().take(self.sample_count as usize);
+            total += 2 * samples + 6 * listed.map(|s| s.len() as u64).sum::<u64>();
         }
         total
     }
@@ -1047,7 +1048,9 @@ impl Senc {
             t.extend(&self.raw_data);
             return within(self.size(), t, out);
         }
-        for i in 0..self.sample_count as usize {
+        // With neither IVs nor subsamples there is nothing to write per sample, however many are claimed.
+        let empty = self.per_sample_iv_size == 0 && flags & USE_SUB_SAMPLE_ENCRYPTION == 0;
+        for i in 0..if empty { 0 } else { self.sample_count as usize } {
             if self.per_sample_iv_size > 0 {
                 match self.ivs.get(i) {
                     Some(iv) => t.extend(iv),

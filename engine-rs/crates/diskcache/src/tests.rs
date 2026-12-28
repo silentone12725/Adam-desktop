@@ -1161,7 +1161,12 @@ fn the_sweep_leaves_files_the_cache_does_not_own() {
     let (ours, other) = (d.path().join("1-alac.m4a.tmp"), d.path().join("notes.tmp"));
     for p in [&ours, &other] {
         fs::write(p, b"x").unwrap();
-        OpenOptions::new().write(true).open(p).unwrap().set_modified(old).unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
     }
     c.evict();
     assert!(!ours.exists() && other.exists());
@@ -1184,7 +1189,35 @@ fn only_a_filesystem_that_cannot_flush_is_let_through() {
     for kind in [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput] {
         assert!(cannot_flush(&io::Error::from(kind)));
     }
-    for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied, io::ErrorKind::Other] {
+    for kind in [
+        io::ErrorKind::StorageFull,
+        io::ErrorKind::PermissionDenied,
+        io::ErrorKind::Other,
+    ] {
         assert!(!cannot_flush(&io::Error::from(kind)));
     }
+}
+
+#[test]
+fn a_fresh_put_drops_the_note_of_the_download_it_overwrites() {
+    let (_d, c) = new_cache();
+    let w = c.begin_streaming_put("a", "alac").unwrap().unwrap();
+    w.write(b"old-bytes").unwrap();
+    w.checkpoint("frag=1").unwrap();
+    w.keep_partial();
+    // A plain put truncates the same temp file; a crash (no drop) must not leave the old note over the new bytes.
+    let mut p = c.begin_put("a", "alac").unwrap().unwrap();
+    p.write_all(b"something else, longer than the note").unwrap();
+    std::mem::forget(p);
+    assert_eq!(c.partial("a", "alac"), None);
+}
+
+#[test]
+fn a_half_written_note_is_not_an_entry_and_does_not_outlive_a_stop() {
+    let (_d, c) = new_cache();
+    let left = c.dir().join("a-alac.m4a.tmp.new");
+    fs::write(&left, b"123\nfrag=1").unwrap();
+    assert_eq!(c.stats(), (0, 0));
+    c.remove_in_flight();
+    assert!(!left.exists());
 }

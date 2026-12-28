@@ -681,9 +681,6 @@ func NewAPIServer(port int, cfg ServerConfig) *APIServer {
 	if cacheBase := appdir.Cache(); cacheBase != "" {
 		if dc, err := diskcache.New(filepath.Join(cacheBase, "playback")); err == nil {
 			s.diskCache = dc
-			// A previous run that was killed outright (power loss, kill -9) left its unfinished downloads;
-			// no writer exists yet in this process, so every .tmp file is an orphan.
-			dc.RemoveInFlight()
 			s.alac = newALACGate()
 			invalidateALACCacheIfStale(filepath.Join(cacheBase, "playback"))
 			go func() {
@@ -794,6 +791,13 @@ func (s *APIServer) Start() error {
 			s.sessionLock = nil
 		}
 		return err
+	}
+
+	// A previous run that was killed outright (power loss, kill -9) left its unfinished downloads. They are swept only
+	// now that the session lock and the port are ours: an engine refused either must not remove a running one's. Nothing
+	// is being served yet, so this process has no writer.
+	if s.diskCache != nil {
+		s.diskCache.RemoveInFlight()
 	}
 
 	// Eager-start now that the session lock is held.

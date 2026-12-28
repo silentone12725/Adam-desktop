@@ -49,4 +49,4 @@ if lim:
 PY
 )
 # The key goes to curl on stdin, not on its command line, so other local users cannot read it from the process list.
-printf 'header = "Authorization: Bearer %s"\n' "$STATS_KEY" | curl -fsS -K - "$TELEMETRY_URL/v1/stats" | python3 -c "$py"
+printf 'header = "Authorization: Bearer %s"\n' "$STATS_KEY" | curl -fsS -K - "$TELEMETRY_URL/v1/stats" | python3 -I -c "$py"

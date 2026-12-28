@@ -307,6 +307,8 @@ pub struct Direct {
     /// The output last chosen, as given to the factory.
     choice: Mutex<OutputChoice>,
     factory: Option<Arc<dyn SinkFactory>>,
+    /// Set by [`shutdown`](Self::shutdown): no player is made after it.
+    closed: AtomicBool,
     enabled: AtomicBool,
     pipewire: AtomicBool,
     /// The last volume the app set (percent), -1 before any: a player made later starts at it.
@@ -388,6 +390,7 @@ impl Direct {
             build: Mutex::new(()),
             choice: Mutex::default(),
             factory,
+            closed: AtomicBool::new(false),
             enabled: AtomicBool::new(false),
             pipewire: AtomicBool::new(false),
             volume: std::sync::atomic::AtomicI32::new(-1),
@@ -594,6 +597,10 @@ impl Direct {
         // Stopping a player and opening a device can each take seconds (a hung device, `pw-dump`): neither runs under `inner`,
         // so `/vlc/time` and the other routes keep answering meanwhile.
         let _building = self.build.lock().unwrap_or_else(|e| e.into_inner());
+        // A load still on its way in must not open the device again, with nothing left to close it.
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("the engine is shutting down".to_owned());
+        }
         let (stale, have) = {
             let mut g = self.lock();
             let mut stale = Vec::new();
@@ -920,6 +927,7 @@ impl Direct {
     pub fn shutdown(&self) {
         // Waits for a player being made, so it is not left holding the device.
         let _building = self.build.lock().unwrap_or_else(|e| e.into_inner());
+        self.closed.store(true, Ordering::SeqCst);
         let players = {
             let mut g = self.lock();
             g.owner = None;
@@ -949,12 +957,10 @@ pub(crate) fn resume(e: &Engine) -> Option<Response> {
 }
 
 pub(crate) fn stop(e: &Engine) -> Option<Response> {
-    e.direct.is_active().then(|| {
-        e.vlc_loads.stop(|| {
-            e.direct.stop();
-        });
-        Response::new(200)
-    })
+    // Ordered with the loads even when nothing is playing yet: a load still opening its track must not start it after this.
+    let mut stopped = false;
+    e.vlc_loads.stop(|| stopped = e.direct.stop());
+    stopped.then(|| Response::new(200))
 }
 
 pub(crate) fn time(e: &Engine) -> Option<Response> {
@@ -1240,6 +1246,16 @@ mod tests {
         assert_eq!(super::frames_at(-5, 48_000), 0);
         assert_eq!(super::frames_at(1000, 44_100), 44_100);
         assert_eq!(super::frames_at(i64::MAX, 192_000), u64::MAX / 1000);
+    }
+
+    #[test]
+    fn no_track_starts_after_shutdown() {
+        let sink = FakeSink::new();
+        let d = direct_with(&sink);
+        d.shutdown();
+        let t = track(&d, stream(48_000, 8192));
+        assert!(d.begin("late", t, 0, 0).is_err());
+        assert!(sink.opens().is_empty(), "the device was opened after shutdown");
     }
 
     #[cfg(target_os = "linux")]

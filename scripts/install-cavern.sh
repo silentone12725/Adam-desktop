@@ -36,6 +36,9 @@ else
 fi
 
 # ── Clone Cavern ───────────────────────────────────────────────────────────────
+# Absolute: "git -C" below would look for a relative patch path inside the clone.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
 # A private directory: fixed names in /tmp would let another local user pre-create them and have their
 # binary installed by the sudo step below.
 WORK="$(mktemp -d)"
@@ -47,7 +50,7 @@ git -C "$WORK/Cavern" checkout -q FETCH_HEAD
 
 # Stock CavernPipeServer cannot read from its own input queue and answers one reply per message; this patch fixes both
 # (it is the same patch the engine applies when it installs Cavern itself).
-git -C "$WORK/Cavern" apply --whitespace=nowarn "$(dirname "$0")/cavern-pipe.patch"
+git -C "$WORK/Cavern" apply --whitespace=nowarn "$HERE/cavern-pipe.patch"
 
 # ── Build CavernPipeServer ─────────────────────────────────────────────────────
 echo "Building CavernPipeServer (Release, linux-x64, self-contained)..."

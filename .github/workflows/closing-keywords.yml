@@ -28,7 +28,10 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
       - name: Check pushed commits
         if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-        run: scripts/check-closing-keywords.sh --range "$BEFORE_SHA..$AFTER_SHA"
+        # After a force push the old head is gone: the new head alone is checked then.
+        run: |
+          if git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then range="$BEFORE_SHA..$AFTER_SHA"; else range="$AFTER_SHA^!"; fi
+          scripts/check-closing-keywords.sh --range "$range"
         env:
           BEFORE_SHA: ${{ github.event.before }}
           AFTER_SHA: ${{ github.event.after }}

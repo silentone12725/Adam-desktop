@@ -212,6 +212,7 @@ function _mseCacheSeek(sb, audio, ms, seekSec) {
 }
 
 async function _mseNetworkSeek(sb, audio, ms, seekSec) {
+    const wasStreamComplete = shared._streamComplete;
     if (shared._streamComplete) { shared._seekTarget = -Infinity; shared._streamComplete = false; }
 
     if (Math.abs(shared._seekTarget - seekSec) < 0.5) { console.log(`[Adam MSE] Seek ${seekSec.toFixed(2)}s → guard`); return; }
@@ -223,15 +224,23 @@ async function _mseNetworkSeek(sb, audio, ms, seekSec) {
     shared._seekFetchCtrl = new AbortController();
     const mySeekCtrl = shared._seekFetchCtrl;
 
+    // A seek that got no stream changed nothing: forget its target, or the guard above swallows the next try.
+    const giveUp = () => {
+        if (shared._seekFetchCtrl !== mySeekCtrl) return; // a newer seek owns the state
+        shared._seekTarget = -Infinity;
+        shared._streamComplete = wasStreamComplete;
+    };
+
     const seekUrl = `${shared._activeStreamBase}&t=${seekSec.toFixed(3)}`;
     let resp;
     try {
         resp = await fetch(seekUrl, { signal: AbortSignal.any([mySeekCtrl.signal, shared._abortCtrl?.signal].filter(Boolean)) });
     } catch (e) {
         if (e.name !== 'AbortError') console.warn('[Adam MSE] Seek fetch error:', e.message);
+        giveUp();
         return;
     }
-    if (!resp.ok) { console.warn(`[Adam MSE] Seek ${resp.status} — not seekable`); return; }
+    if (!resp.ok) { console.warn(`[Adam MSE] Seek ${resp.status} — not seekable`); giveUp(); return; }
     if (shared._abortCtrl?.signal.aborted || shared._seekFetchCtrl !== mySeekCtrl) { resp.body?.cancel(); return; }
 
     const actualStart = parseFloat(resp.headers.get('X-Actual-Start') ?? seekSec);

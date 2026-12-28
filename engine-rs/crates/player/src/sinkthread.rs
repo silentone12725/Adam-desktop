@@ -190,15 +190,6 @@ pub(crate) fn run<S: AudioOutputSink>(sh: Arc<Shared>, mut sink: S, period_frame
                 }
                 sh.cv.notify_all();
             }
-            Act::Cmd(SinkCmd::Flush) => {
-                dsp.reset();
-                if open.is_some() {
-                    sink.flush();
-                }
-                let mut g = sh.lock();
-                g.delay = 0;
-                sh.cv.notify_all();
-            }
             Act::Cmd(SinkCmd::Teardown { settle }) => {
                 if open.is_some() {
                     sink.flush();
@@ -448,11 +439,13 @@ fn change_format<S: AudioOutputSink>(
             // leaving it open behind a player that thinks it is closed.
             *open = Some(Open { fmt: to, dup });
             let mut g = sh.lock();
+            // Before the check: these describe the open device, which a later command may keep.
+            g.negotiated = Some(neg);
+            g.mono_duplicated = dup;
             if g.epoch != epoch {
                 return;
             }
-            g.negotiated = Some(neg);
-            g.mono_duplicated = dup;
+            g.heard_fmt = Some(to);
             g.rate = to.rate;
             g.cap_samples = (to.rate as usize * usize::from(to.channels) * g.ring_ms as usize / 1000).max(1);
             let w = g.frames_written;

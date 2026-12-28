@@ -94,8 +94,7 @@ impl<W: Write> Ec3Demux<W> {
         let start = self.pos + hdr as u64;
         let end = self.pos + size;
         for (off, len) in std::mem::take(&mut self.pending) {
-            let stop = off + u64::from(len);
-            if off >= start && stop <= end {
+            if off >= start && off.checked_add(u64::from(len)).is_some_and(|stop| stop <= end) {
                 let a = (off - self.pos) as usize;
                 self.out.write_all(&self.buf[a..a + len as usize])?;
             }
@@ -123,6 +122,9 @@ fn children(mut b: &[u8]) -> io::Result<Vec<([u8; 4], &[u8])>> {
     }
     Ok(v)
 }
+
+/// More than any fragment holds: hours of 32 ms frames.
+const MAX_SAMPLES: usize = 1 << 20;
 
 /// The samples of every track fragment of a `moof` payload; `moof_start` is the stream offset of the `moof` box.
 fn parse_moof(payload: &[u8], moof_start: u64) -> io::Result<Vec<(u64, u32)>> {
@@ -165,6 +167,10 @@ fn parse_moof(payload: &[u8], moof_start: u64) -> io::Result<Vec<(u64, u32)>> {
                     if flags & 0x4 != 0 {
                         at += 4;
                     }
+                    // The count alone sizes the list: a `trun` without per-sample fields is 8 bytes for any number.
+                    if count > MAX_SAMPLES.saturating_sub(out.len()) {
+                        return Err(io::Error::new(io::ErrorKind::InvalidData, "mp4: too many samples"));
+                    }
                     for _ in 0..count {
                         if flags & 0x100 != 0 {
                             at += 4;
@@ -183,7 +189,7 @@ fn parse_moof(payload: &[u8], moof_start: u64) -> io::Result<Vec<(u64, u32)>> {
                             at += 4;
                         }
                         out.push((off, size));
-                        off += u64::from(size);
+                        off = off.saturating_add(u64::from(size));
                     }
                 }
                 _ => {}
@@ -342,5 +348,23 @@ mod tests {
         }
         // Not MP4 at all: passed through as it is.
         assert_eq!(demux(&[b"\x0bwraw e-ac-3", b" more"]), b"\x0bwraw e-ac-3 more");
+    }
+
+    #[test]
+    fn a_fragment_announcing_absurd_samples_is_refused() {
+        // A trun with no per-sample fields costs 8 bytes however many samples it claims.
+        let trun = [0u32.to_be_bytes(), u32::MAX.to_be_bytes()].concat();
+        let many = bx(b"moof", &bx(b"traf", &bx(b"trun", &trun)));
+        assert!(Ec3Demux::new(Vec::new()).write_all(&many).is_err());
+        // A base data offset at the end of the address space must not wrap round into the buffer.
+        let mut tfhd = 1u32.to_be_bytes().to_vec();
+        tfhd.extend_from_slice(&1u32.to_be_bytes());
+        tfhd.extend_from_slice(&(u64::MAX - 1).to_be_bytes());
+        let trun = [0x200u32.to_be_bytes(), 1u32.to_be_bytes(), 16u32.to_be_bytes()].concat();
+        let far = bx(
+            b"moof",
+            &bx(b"traf", &[bx(b"tfhd", &tfhd), bx(b"trun", &trun)].concat()),
+        );
+        assert!(demux(&[&far, &bx(b"mdat", &[0; 16])]).is_empty());
     }
 }

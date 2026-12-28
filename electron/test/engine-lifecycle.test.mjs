@@ -220,6 +220,23 @@ test('reload kills an engine that ignores SIGTERM', async () => {
     await lifecycle.stop();
 });
 
+test('reload on Windows closes stdin and only kills an engine that stays', async () => {
+    const proc = new EventEmitter();
+    proc.stdout = new EventEmitter(); proc.stderr = new EventEmitter();
+    proc.signals = [];
+    let ended = 0;
+    proc.stdin = { end: () => { ended++; } };
+    proc.kill = signal => { proc.signals.push(signal); proc.emit('exit', null, signal); proc.emit('close', null, signal); };
+    const lifecycle = createEngineLifecycle({ prepare: async () => {}, spawn: () => proc, log: noop, killDelay: 30, plat: 'win32' });
+    await lifecycle.start();
+    lifecycle.reload();
+    assert.equal(ended, 1);
+    assert.deepEqual(proc.signals, [], 'a signal is TerminateProcess on Windows: the engine gets time to stop itself');
+    await wait(80);
+    assert.deepEqual(proc.signals, ['SIGKILL']);
+    await lifecycle.stop();
+});
+
 test('reload restarts at once instead of with the crash backoff', async () => {
     const children = [];
     const lifecycle = createEngineLifecycle({

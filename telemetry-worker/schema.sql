@@ -14,6 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE INDEX IF NOT EXISTS devices_last_seen ON devices(last_seen);
 CREATE INDEX IF NOT EXISTS users_last_seen ON users(last_seen);
+-- The per-device user count and the forget route look users up by device.
+CREATE INDEX IF NOT EXISTS users_device ON users(device_id);
 
 -- New devices counted per UTC day: the cheap one-row read behind the daily new-device cap, and the operator's view of
 -- how many devices appeared each day.

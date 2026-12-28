@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"engine/core/pipeline"
@@ -137,7 +136,7 @@ func (m *Manager) execute(item *workItem) {
 	// Path traversal guard: ensure the final path is inside OutputDir.
 	cleanOut := filepath.Clean(outPath)
 	cleanDir := filepath.Clean(req.OutputDir)
-	if !strings.HasPrefix(cleanOut, cleanDir+string(filepath.Separator)) {
+	if cleanOut == cleanDir || !pathWithin(cleanOut, cleanDir) {
 		m.fail(job, fmt.Errorf("filename template escapes output directory"))
 		return
 	}

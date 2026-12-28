@@ -551,6 +551,21 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_overtakes_a_load_that_has_not_started_playing() {
+        let e = Arc::new(with_player());
+        let load = e.vlc_loads.begin();
+        let mut a = App::new(e.port);
+        register(&e, &mut a.mux);
+        assert_eq!(
+            a.handle(test_request("POST", "/api/v1/vlc/stop", "127.0.0.1:20025"))
+                .status,
+            200
+        );
+        let applied = e.vlc_loads.run_if_current(load, || Ok::<(), ()>(()));
+        assert!(applied.is_none(), "the load would start the track after the stop");
+    }
+
+    #[test]
     fn a_file_source_reads_and_seeks() {
         use std::io::Write;
         let mut f = tempfile::tempfile().expect("tempfile");

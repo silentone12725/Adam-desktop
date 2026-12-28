@@ -130,6 +130,9 @@ test('seek past the buffer asks the engine for the stream from the target', asyn
         const f = media();
         await pipe.mseSeekToTime(80, f.audio, f.sb, f.ms);
         assert.equal(f.sb.appended.length, 0);
+        const tried = page.requests.length;
+        await pipe.mseSeekToTime(80, f.audio, f.sb, f.ms);
+        assert.equal(page.requests.length, tried + 1, 'a failed seek to the same place can be tried again');
     }
     reset(); shared._seekable = false;
     const n = posts().length, k = media();

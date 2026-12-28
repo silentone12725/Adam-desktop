@@ -975,3 +975,15 @@ fn a_damaged_key_or_cache_leaves_an_empty_library_and_never_replaces_the_key() {
     none.wait_background();
     assert!(!none.has_db() && none.conn().is_none());
 }
+
+#[test]
+fn a_next_link_that_names_another_host_is_not_followed_with_the_tokens() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let s2 = seen.clone();
+    let c = Fake(Box::new(move |url| {
+        s2.lock().unwrap().push(url.to_owned());
+        json_ok(r#"{"data":[],"next":"@elsewhere.example/tracks?offset=1"}"#.into())
+    }));
+    assert!(fetch_playlist_tracks(&ctx(), &c, "https://amp-api.music.apple.com", "t", "m", "p").is_err());
+    assert_eq!(seen.lock().unwrap().len(), 1, "{seen:?}");
+}

@@ -509,12 +509,38 @@ fn cached(path: &Path, make: impl FnOnce(&Path) -> bool) -> Option<PathBuf> {
     let dir = bad_apple_appdir::cache().join("local-covers");
     std::fs::create_dir_all(&dir).ok()?;
     let to = dir.join(format!("{name}.jpg"));
-    (to.is_file() || make(&to)).then_some(to)
+    (to.is_file() || whole(&to, make)).then_some(to)
+}
+
+/// Has `make` write under a name of its own, then puts the result at `to`: a picture cut short (the app closed, or the
+/// same one being made twice) is never taken for a finished one.
+fn whole(to: &Path, make: impl FnOnce(&Path) -> bool) -> bool {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Still a `.jpg`: FFmpeg takes the format from the name.
+    let part = to.with_extension(format!("{}-{n}.part.jpg", std::process::id()));
+    let done = make(&part) && std::fs::rename(&part, to).is_ok();
+    if !done {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_cut_short_is_not_left_as_a_finished_one() {
+        let d = std::env::temp_dir().join(format!("adam-local-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let to = d.join("a.jpg");
+        assert!(!whole(&to, |p| std::fs::write(p, b"half").is_ok() && false));
+        assert!(std::fs::read_dir(&d).unwrap().next().is_none());
+        assert!(whole(&to, |p| p != to && std::fs::write(p, b"all").is_ok()));
+        assert_eq!(std::fs::read(&to).unwrap(), b"all");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn folders_are_listed_as_a_tree_without_hidden_or_empty_ones() {

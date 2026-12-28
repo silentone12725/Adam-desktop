@@ -1101,3 +1101,22 @@ fn the_local_page_searches_every_folder_from_cards_and_table(cx: &mut TestAppCon
     crate::prefs::remove("local_view");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[gpui::test]
+fn the_local_files_search_box_stays_clear_of_the_top_right_buttons(cx: &mut TestAppContext) {
+    let _prefs = crate::prefs::test_lock();
+    let (app, cx) = open(cx);
+    app.update(cx, |app, cx| {
+        app.source = Source::Local;
+        app.state = State::Ready(Arc::new(crate::local::page()));
+        cx.notify();
+    });
+    for width in [760., 900., 906., 1100., 1500.] {
+        cx.simulate_resize(gpui::size(px(width), px(520.)));
+        cx.run_until_parked();
+        let search = cx.debug_bounds("page-search").expect("the search box is drawn");
+        // Downloads starts 86 px in from the right edge.
+        assert!(f32::from(search.right()) <= width - 86. - 6., "at {width}: {search:?}");
+        assert!(f32::from(search.size.width) >= 80., "at {width}: {search:?}");
+    }
+}

@@ -132,6 +132,7 @@ impl Player {
         g.finished = None;
         let (slot, _) = Self::slot(&mut g, track);
         let fmt = slot.fmt;
+        g.heard_fmt = Some(fmt);
         g.base_hint = (slot.ordinal, 0);
         g.rate = fmt.rate;
         g.open_result = None;
@@ -163,7 +164,7 @@ impl Player {
     }
 
     /// [`queue_next`](Self::queue_next) with a crossfade: the end of the current track and the start of this one overlap
-    /// over `crossfade_ms` (equal-power), when both are the same rate and channel count and their lengths are known;
+    /// over `crossfade_ms` (equal-power), when both are the same format (rate, channels and depth) and their lengths are known;
     /// otherwise they play gapless. Only a track reaching its natural end fades: a seek or a new `play` cuts at once.
     pub fn queue_next_crossfade(&self, track: Track, crossfade_ms: u32) -> Result<u64, PlayerError> {
         self.queue_after(track, crossfade_ms.min(12_000))
@@ -205,6 +206,8 @@ impl Player {
         while g.unqueued.is_none() && !g.shutdown && std::time::Instant::now() < until {
             g = self.sh.wait_timeout(g, std::time::Duration::from_millis(5));
         }
+        // Not taken up in time: withdrawn, so that what is answered here stays true.
+        g.dec_cmds.retain(|c| !matches!(c, DecCmd::Unqueue));
         let Some(Some(kept)) = g.unqueued.take() else {
             return false;
         };
@@ -236,9 +239,19 @@ impl Player {
         g.aborts.drain(..).map(|(_, a)| a).collect()
     }
 
+    /// Whether a pause or resume has a track to act on: one playing or paused, or on its way there (opening, or draining
+    /// before a format change).
+    fn pausable(g: &crate::core::Core) -> bool {
+        match g.state {
+            PlayerState::Playing | PlayerState::Paused | PlayerState::Opening => true,
+            PlayerState::Draining => g.finished.is_none(),
+            _ => false,
+        }
+    }
+
     pub fn pause(&self) -> Result<(), PlayerError> {
         let mut g = self.sh.lock();
-        if !matches!(g.state, PlayerState::Playing | PlayerState::Paused) {
+        if !Self::pausable(&g) {
             return Err(PlayerError::NotPlaying);
         }
         g.want_paused = true;
@@ -254,7 +267,7 @@ impl Player {
 
     pub fn resume(&self) -> Result<(), PlayerError> {
         let mut g = self.sh.lock();
-        if !matches!(g.state, PlayerState::Playing | PlayerState::Paused) {
+        if !Self::pausable(&g) {
             return Err(PlayerError::NotPlaying);
         }
         g.want_paused = false;
@@ -272,28 +285,33 @@ impl Player {
     /// stays paused) from exactly that frame.
     ///
     /// A seek while the last track drains, or after it has ended, starts that track again from `frame`: its source is
-    /// still held, so the device is reopened and playback resumes there.
+    /// still held, so the device is reopened and playback resumes there. One that lands in a format change stays in the
+    /// track heard: the device goes back to its format.
     pub fn seek(&self, frame: u64) -> Result<(), PlayerError> {
         let mut g = self.sh.lock();
-        let restart = match g.state {
-            PlayerState::Playing | PlayerState::Paused => None,
-            PlayerState::Draining | PlayerState::Stopped => Some(g.finished.ok_or(PlayerError::NotPlaying)?),
+        let ended = match g.state {
+            PlayerState::Playing | PlayerState::Paused | PlayerState::Opening => false,
+            PlayerState::Draining => g.finished.is_some(),
+            PlayerState::Stopped if g.finished.is_some() => true,
             _ => return Err(PlayerError::NotPlaying),
         };
+        let fmt = g.heard_fmt.ok_or(PlayerError::NotPlaying)?;
+        let reopening = ended || g.state == PlayerState::Draining;
         let (ordinal, _) = g.position();
         let epoch = g.bump();
         g.base_hint = (ordinal, frame);
         g.dec_cmds.push_back(DecCmd::Seek { ordinal, frame });
-        match restart {
-            None => g.sink_cmds.push_back(SinkCmd::Flush),
-            Some(fmt) => {
-                g.finished = None;
-                g.want_paused = false;
-                g.open_result = None;
-                g.set_state(PlayerState::Opening);
-                g.sink_cmds.push_back(SinkCmd::Open { epoch, fmt });
-            }
+        if ended {
+            g.finished = None;
+            g.want_paused = false;
         }
+        if reopening {
+            g.open_result = None;
+            g.set_state(PlayerState::Opening);
+        }
+        // Always `Open`, which only flushes when the device already has this format: a format change may be closing or
+        // replacing it right now.
+        g.sink_cmds.push_back(SinkCmd::Open { epoch, fmt });
         self.sh.cv.notify_all();
         Ok(())
     }
@@ -326,6 +344,7 @@ impl Player {
             if left.is_zero() {
                 g.set_state(PlayerState::Stopped);
                 g.stuck = true;
+                self.sh.cv.notify_all();
                 break;
             }
             g = self.sh.wait_timeout(g, left);

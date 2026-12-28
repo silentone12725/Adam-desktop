@@ -10,7 +10,7 @@ const DAY = 86400;
 function fakeEnv(vars = {}) {
     const log = [];
     const devices = new Map(); // device_id -> { first_seen, last_seen, payload (JSON text) }
-    const users = new Map();   // user_id -> device_id
+    const users = new Map();   // user_id -> { device, last_seen }
     const daily = new Map();   // day -> new_devices
     let prepared = 0, batches = 0;
     const parsed = () => [...devices.values()].map((d) => ({ ...d, p: JSON.parse(d.payload) }));
@@ -21,7 +21,8 @@ function fakeEnv(vars = {}) {
     };
     const run = (sql, args) => {
         if (/^SELECT last_seen, payload FROM devices/.test(sql)) { const d = devices.get(args[0]); return { first: d ? { last_seen: d.last_seen, payload: d.payload } : null }; }
-        if (/^SELECT 1 AS x FROM users WHERE user_id/.test(sql)) return { first: users.has(args[0]) ? { x: 1 } : null };
+        if (/^SELECT last_seen FROM users WHERE user_id/.test(sql)) { const u = users.get(args[0]); return { first: u ? { last_seen: u.last_seen } : null }; }
+        if (/^SELECT COUNT\(\*\) AS n FROM users WHERE device_id/.test(sql)) return { first: { n: [...users.values()].filter((u) => u.device === args[0]).length } };
         if (/^SELECT new_devices FROM daily_counts/.test(sql)) return { first: daily.has(args[0]) ? { new_devices: daily.get(args[0]) } : null };
         if (/^INSERT INTO daily_counts.*WHERE new_devices < \?2 RETURNING/.test(sql)) {
             const n = daily.get(args[0]) ?? 0;
@@ -52,9 +53,9 @@ function fakeEnv(vars = {}) {
             for (const { sql, args } of list) {
                 log.push({ sql, args });
                 if (/^INSERT INTO devices/.test(sql)) devices.set(args[0], { first_seen: devices.get(args[0])?.first_seen ?? args[1], last_seen: args[1], payload: args[2] });
-                else if (/^INSERT INTO users/.test(sql)) users.set(args[0], args[1]);
+                else if (/^INSERT INTO users/.test(sql)) users.set(args[0], { device: args[1], last_seen: args[2] });
                 else if (/^DELETE FROM users/.test(sql)) users.delete(args[0]);
-                else if (/^DELETE FROM devices/.test(sql)) { if (![...users.values()].includes(args[0])) devices.delete(args[0]); }
+                else if (/^DELETE FROM devices/.test(sql)) { if (![...users.values()].some((u) => u.device === args[0])) devices.delete(args[0]); }
             }
             return [];
         },
@@ -484,4 +485,36 @@ test('stats tell the native app from the Electron one', async () => {
     assert.equal(devices.size, 2);
     const stats = await (await get(env, '/v1/stats', { authorization: 'Bearer key' })).json();
     assert.deepEqual(stats.byClient.map((r) => r.k).sort(), ['electron', 'native']);
+});
+
+test('one device records at most 16 OS users, however many ids one proof of work is replayed with', async () => {
+    const { env, devices, users } = fakeEnv();
+    for (let i = 0; i < 20; i++) {
+        assert.equal((await post(env, '/v1/ping', full({ userId: i.toString(16).padStart(64, '0') }))).status, 200);
+    }
+    assert.equal(users.size, 16);
+    assert.equal(devices.size, 1);
+});
+
+test('a user whose pings repeat another user\'s payload still has their own last-seen time renewed', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+    const { env, users } = fakeEnv();
+    await post(env, '/v1/ping', full({ userId: hex('b') }));
+    await post(env, '/v1/ping', full({ userId: hex('c') }));
+    const before = [...users.values()].map((u) => u.last_seen);
+    t.mock.timers.tick(7 * 3600 * 1000);
+    await post(env, '/v1/ping', full({ userId: hex('b') })); // renews the device
+    t.mock.timers.tick(3600 * 1000);
+    await post(env, '/v1/ping', full({ userId: hex('c') }));
+    const after = [...users.values()].map((u) => u.last_seen);
+    assert.ok(after[1] > before[1], 'the second user is seen again');
+});
+
+test('a compressed IPv6 address is limited by its /64, not by part of its host', async () => {
+    const keys = [];
+    const { env } = fakeEnv({ RL: { limit: async ({ key }) => { keys.push(key); return { success: true }; } } });
+    for (const ip of ['2001:db8::1', '2001:db8::2', '2001:db8:0:0:9:9:9:9', '2001:db8:0:0::abcd:1']) {
+        await get(env, '/v1/challenge', { 'cf-connecting-ip': ip });
+    }
+    assert.deepEqual([...new Set(keys)], ['2001:db8:0:0']);
 });

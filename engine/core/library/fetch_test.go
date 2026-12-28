@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -191,5 +192,22 @@ func TestFetchPlaylistTracksOnceStopsAnEndlessRedirect(t *testing.T) {
 	}
 	if n > 12 {
 		t.Errorf("followed %d redirects", n)
+	}
+}
+
+func TestFetchPlaylistTracksOnceRefusesANextPageThatIsNotAPath(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		jsonOK(w, `{"data":[]}`)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		jsonOK(w, `{"data":[],"next":"`+other.URL+`/v1/next?offset=100"}`)
+	}))
+	defer srv.Close()
+	pointAPIAt(t, srv.URL)
+	if _, err := FetchPlaylistTracksOnce(context.Background(), "dev", "user", "p.1"); err == nil || hits.Load() != 0 {
+		t.Fatalf("err = %v, requests to the other host = %d", err, hits.Load())
 	}
 }

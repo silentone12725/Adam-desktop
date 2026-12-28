@@ -30,6 +30,9 @@ const POW_RE = /^(\d{9,12})\.(\d{1,2})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
 const REPLAY_WINDOW = 6 * 3600; // an identical ping for the same device inside this window is acknowledged without a write
 const DEFAULT_POW_BITS = 18;
 const DEFAULT_MAX_NEW_DEVICES = 10000; // free D1 allows 100k rows written a day; a new device costs about 5
+// OS users recorded for one device. One solved proof of work covers a device for ten minutes, so without a cap a
+// script could add a users row with every request by sending a different userId.
+const MAX_USERS_PER_DEVICE = 16;
 const BUCKETS = { ramGB: ['4', '8', '16', '32', '64', '64+'], downMbps: ['<5', '5-25', '25-100', '100-500', '500+'] };
 const ENUMS = {
   channel: ['nightly', 'release', 'dev', 'unknown'],
@@ -176,6 +179,17 @@ async function readJson(request) {
   try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
 }
 
+// The rate limiter's key: an IPv4 address whole, or the /64 of an IPv6 one (an IPv6 user holds all of it). "::" is
+// expanded first: taking the first four written groups of 2001:db8::1 would keep part of the host.
+function limiterKey(address) {
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [head, tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? [] : Array(Math.max(0, 8 - left.length - right.length)).fill('0');
+  return [...left, ...zeros, ...right].slice(0, 4).join(':');
+}
+
 async function handle(request, env) {
     const url = new URL(request.url);
 
@@ -185,9 +199,7 @@ async function handle(request, env) {
 
     // Abuse limit: a Cloudflare rate limiter bound as RL (wrangler.toml). The client address is only the limiter's key
     // for this request; it is not stored or logged. Cloudflare's limiter is approximate and counts per location.
-    // An IPv6 user holds a whole /64, so the limiter keys on the first four groups, not the full address.
-    const rawIp = request.headers.get('cf-connecting-ip') ?? 'unknown';
-    const ip = rawIp.includes(':') ? rawIp.split(':').slice(0, 4).join(':') : rawIp;
+    const ip = limiterKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
     if (env.RL) {
       const { success } = await env.RL.limit({ key: ip });
       if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
@@ -213,14 +225,21 @@ async function handle(request, env) {
       const deviceId = await rehash(env.PEPPER, `d:${raw.deviceId}`);
       const now = Math.floor(Date.now() / 1000);
       const payload = JSON.stringify(clean);
-      const userId = clean.level === 'standard' ? await rehash(env.PEPPER, `u:${raw.userId}`) : null;
+      let userId = clean.level === 'standard' ? await rehash(env.PEPPER, `u:${raw.userId}`) : null;
       const existing = await env.DB.prepare('SELECT last_seen, payload FROM devices WHERE device_id = ?1').bind(deviceId).first();
+      const user = userId === null ? null : await env.DB.prepare('SELECT last_seen FROM users WHERE user_id = ?1').bind(userId).first();
+      // A user beyond the per-device cap is not recorded; the device still is.
+      if (userId !== null && !user && existing) {
+        const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE device_id = ?1').bind(deviceId).first();
+        if (n >= MAX_USERS_PER_DEVICE) userId = null;
+      }
       // Replaying one valid ping must not burn the daily D1 write budget: an identical payload for a device that
       // reported in the last few hours is acknowledged without a write. A different OS user on the same machine has
-      // the same payload but needs its own row, so a standard ping is only skipped when that user is already recorded.
-      if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload) {
-        const known = userId === null || await env.DB.prepare('SELECT 1 AS x FROM users WHERE user_id = ?1').bind(userId).first();
-        if (known) return json({ ok: true, unchanged: true });
+      // the same payload but needs its own row, so a standard ping is only skipped when that user's own row is as
+      // recent (another user's pings keep the device recent).
+      if (existing && now - existing.last_seen < REPLAY_WINDOW && existing.payload === payload
+          && (userId === null || (user && now - user.last_seen < REPLAY_WINDOW))) {
+        return json({ ok: true, unchanged: true });
       }
       const statements = [];
       if (!existing) {

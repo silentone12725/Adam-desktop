@@ -346,3 +346,16 @@ fn deeply_nested_containers_are_refused_not_a_stack_overflow() {
         assert_eq!(r.ok(), Some(true), "{}", String::from_utf8_lossy(name));
     }
 }
+
+#[test]
+fn a_senc_that_only_claims_samples_is_written_without_counting_them() {
+    // 16 bytes: no IVs, no subsamples, four billion samples.
+    let mut b = vec![0, 0, 0, 16];
+    b.extend_from_slice(b"senc");
+    b.extend_from_slice(&[0; 4]);
+    b.extend_from_slice(&u32::MAX.to_be_bytes());
+    let senc = decode_box(0, &mut Cursor::new(b.clone())).unwrap();
+    let t = std::time::Instant::now();
+    assert_eq!(senc.encode_to_vec().unwrap(), b);
+    assert!(t.elapsed() < std::time::Duration::from_secs(1), "{:?}", t.elapsed());
+}

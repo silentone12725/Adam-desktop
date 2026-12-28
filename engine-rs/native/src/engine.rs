@@ -513,10 +513,28 @@ fn overtaken(mine: u64) -> bool {
     PLAY_GEN.load(std::sync::atomic::Ordering::SeqCst) != mine
 }
 
+/// Opens a video, which takes the player over as it opens. It does so with the load lock held, so that nothing newer
+/// loads meanwhile; one already overtaken is not opened, and one overtaken while it opened is stopped before the newer
+/// request loads.
+fn video_turn<T>(mine: u64, open: impl FnOnce() -> Result<T>, stop: impl FnOnce(T)) -> Result<T> {
+    let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let late = || anyhow!("something else was played");
+    if overtaken(mine) {
+        return Err(late());
+    }
+    let video = open()?;
+    if overtaken(mine) {
+        stop(video);
+        return Err(late());
+    }
+    Ok(video)
+}
+
 /// Opens `asset_id` (a catalog song id) and starts it: lossless when the account and the track allow it, else AAC.
 pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) -> Result<()> {
-    ensure()?;
+    // Before the engine is waited for: two requests made while it starts must keep their order.
     let mine = new_play();
+    ensure()?;
     mv_stop();
     // Silence the old track while the new one opens, so the two never overlap or click at the switch.
     let _ = call("POST", "/api/v1/vlc/pause", None);
@@ -553,8 +571,7 @@ pub fn start(asset_id: &str, storefront: &str, token: &str, user_token: &str) ->
         "/api/v1/vlc/load",
         Some(&json!({ "sessionId": id, "assetId": asset_id, "startMs": 0 })),
     )?;
-    // The player keeps the last level it was given: back up to full once the new track is loaded.
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    apply_volume();
     Ok(())
 }
 
@@ -660,7 +677,7 @@ fn remember_local(l: Local) {
     if let Ok(mut q) = QUEUED.lock() {
         q.clear();
     }
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    apply_volume();
 }
 
 /// Plays a video file from disk in the video player: its sound like a song, its picture decoded by FFmpeg.
@@ -864,8 +881,9 @@ pub fn track_label(n: usize, s: &bad_apple_localmedia::Stream) -> String {
 /// Starts a streamed station: live radio, a radio episode, or (with `drm` false) an outside broadcaster's. `station_hash`
 /// is the id the station's page carries.
 pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_token: &str) -> Result<()> {
-    ensure()?;
+    // Before the engine is waited for: two requests made while it starts must keep their order.
     let mine = new_play();
+    ensure()?;
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     let _order = PLAY_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -887,7 +905,7 @@ pub fn radio(station_id: &str, station_hash: &str, drm: bool, token: &str, user_
             "mediaUserToken": user_token,
         })),
     )?;
-    let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+    apply_volume();
     Ok(())
 }
 
@@ -901,64 +919,68 @@ static MV: std::sync::Mutex<Option<bad_apple_server::mvplay::Mv>> = std::sync::M
 /// decoded in software (FFmpeg, found as `$ADAM_FFMPEG` or `ffmpeg`) into frames that [`mv_frame`] hands out. `max_height` is
 /// the tallest picture decoded (0: 720).
 pub fn mv_start(asset_id: &str, storefront: &str, token: &str, user_token: &str, max_height: i32) -> Result<MvInfo> {
+    let mine = new_play(); // a song still opening must not start under the video
     ensure()?;
-    new_play(); // a song still opening must not start under the video
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     // The picture decoder is the real engine's: tests have no stand-in for it.
     #[cfg(test)]
     {
-        let _ = (asset_id, storefront, token, user_token, max_height);
+        let _ = (asset_id, storefront, token, user_token, max_height, mine);
         bail!("no video engine in tests");
     }
     #[cfg(not(test))]
     {
         let srv = server()?;
-        let mv = bad_apple_server::mvplay::Mv::start(
-            &srv.engine,
-            &bad_apple_server::mvplay::MvRequest {
-                asset_id: asset_id.to_owned(),
-                storefront: storefront.to_owned(),
-                token: token.to_owned(),
-                media_user_token: user_token.to_owned(),
-                max_height,
-            },
-        )
-        .map_err(|e| anyhow!("{e}"))?;
+        let request = bad_apple_server::mvplay::MvRequest {
+            asset_id: asset_id.to_owned(),
+            storefront: storefront.to_owned(),
+            token: token.to_owned(),
+            media_user_token: user_token.to_owned(),
+            max_height,
+        };
+        let mv = video_turn(
+            mine,
+            || bad_apple_server::mvplay::Mv::start(&srv.engine, &request).map_err(|e| anyhow!("{e}")),
+            |mv| mv.stop(),
+        )?;
         mv.set_speed(local_speed());
         let info = mv.info().clone();
         if let Ok(mut cur) = SESSION.lock() {
             cur.clone_from(&info.session_id);
         }
         *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
-        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+        apply_volume();
         Ok(info)
     }
 }
 
 /// Starts an uploaded video from its file address (see [`mv_start`] for the rest): `duration_ms` is the length the page knows.
 pub fn uv_start(url: &str, duration_ms: i64, max_height: i32) -> Result<MvInfo> {
+    let mine = new_play();
     ensure()?;
-    new_play();
     mv_stop();
     let _ = call("POST", "/api/v1/vlc/pause", None);
     #[cfg(test)]
     {
-        let _ = (url, duration_ms, max_height);
+        let _ = (url, duration_ms, max_height, mine);
         bail!("no video engine in tests");
     }
     #[cfg(not(test))]
     {
         let srv = server()?;
-        let mv = bad_apple_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height)
-            .map_err(|e| anyhow!("{e}"))?;
+        let mv = video_turn(
+            mine,
+            || bad_apple_server::mvplay::Mv::start_url(&srv.engine, url, duration_ms, max_height).map_err(|e| anyhow!("{e}")),
+            |mv| mv.stop(),
+        )?;
         mv.set_speed(local_speed());
         let info = mv.info().clone();
         if let Ok(mut cur) = SESSION.lock() {
             cur.clone_from(&info.session_id);
         }
         *MV.lock().map_err(|_| anyhow!("video state"))? = Some(mv);
-        let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": 100 })));
+        apply_volume();
         Ok(info)
     }
 }
@@ -996,7 +1018,17 @@ pub fn mv_stop() {
     }
 }
 
+/// The level last asked for (percent, 0 when muted).
+static VOLUME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(100);
+
 pub fn set_volume(v: i64) {
+    VOLUME.store(v, std::sync::atomic::Ordering::SeqCst);
+    apply_volume();
+}
+
+/// Sends the level to the player: after a new track is loaded, so that it plays as loud as the one before it.
+fn apply_volume() {
+    let v = VOLUME.load(std::sync::atomic::Ordering::SeqCst);
     let _ = call("POST", "/api/v1/vlc/volume", Some(&json!({ "volume": v })));
 }
 
@@ -1680,6 +1712,25 @@ mod fake_engine_tests {
     }
 
     #[test]
+    fn a_new_track_keeps_the_level_that_was_set() {
+        let _e = engine();
+        set_volume(30);
+        start("123", "us", "dev", "user").unwrap();
+        radio("ra.1", "hash", true, "dev", "user").unwrap();
+        set_volume(0);
+        start("123", "us", "dev", "user").unwrap();
+        let sent: Vec<i64> = fake::SEEN
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, p, _)| p == "/api/v1/vlc/volume")
+            .filter_map(|(_, _, b)| b.as_ref()?["volume"].as_i64())
+            .collect();
+        set_volume(100);
+        assert_eq!(sent, [30, 30, 30, 0, 0], "muted stays muted");
+    }
+
+    #[test]
     fn a_song_is_opened_loaded_and_the_session_remembered() {
         let _e = engine();
         start("123", "us", "dev", "user").unwrap();
@@ -1812,5 +1863,23 @@ mod overtaken_tests {
         let seen = seen.lock().unwrap();
         assert!(seen.iter().any(|p| p == "/api/v1/playback"), "{seen:?}");
         assert!(!seen.iter().any(|p| p == "/api/v1/vlc/load" || p == "/api/v1/radio/play"), "{seen:?}");
+    }
+
+    #[test]
+    fn an_overtaken_video_never_keeps_the_player() {
+        let _l = crate::prefs::test_lock();
+        let (mut opened, mut stopped) = (0, 0);
+        // Overtaken before its turn: not opened at all.
+        let mine = new_play();
+        new_play();
+        assert!(video_turn(mine, || { opened += 1; Ok(()) }, |()| stopped += 1).is_err());
+        assert_eq!((opened, stopped), (0, 0));
+        // Overtaken while it opened: stopped again.
+        let mine = new_play();
+        assert!(video_turn(mine, || { new_play(); opened += 1; Ok(()) }, |()| stopped += 1).is_err());
+        assert_eq!((opened, stopped), (1, 1));
+        let mine = new_play();
+        assert!(video_turn(mine, || Ok(()), |()| stopped += 1).is_ok());
+        assert_eq!(stopped, 1);
     }
 }

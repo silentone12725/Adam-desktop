@@ -223,6 +223,12 @@ type RadioStream struct {
 // station does not grow without end.
 var radioBufMax = 4 << 20
 
+// A live station is one long run of requests, so a single failed one is asked again, from a fresh playlist, after a
+// growing pause. radioRetries failures in a row end the stream.
+const radioRetries = 5
+
+var radioRetryDelay = time.Second
+
 // StartRadio begins fetching and decrypting a station. The stream stays live until Abort or Close.
 func StartRadio(parent context.Context, stationID, stationHash, token, mut string) (*RadioStream, error) {
 	ctx, cancel := context.WithCancel(parent)
@@ -242,6 +248,9 @@ func (rs *RadioStream) finish(err error) {
 	rs.mu.Lock()
 	if !rs.done {
 		rs.err, rs.done = err, true
+		if err != nil && !errors.Is(err, io.EOF) {
+			log.Printf("[radio] stream failed: %s", radioReason(err))
+		}
 	}
 	rs.mu.Unlock()
 	rs.cond.Broadcast()
@@ -295,17 +304,19 @@ func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut s
 		started bool
 		keyID   string
 		key     []byte
+		initURI string
+		init    []byte
+		fails   int
 	)
-	for ctx.Err() == nil {
+	// pull reads the playlist and plays every segment not played yet. fatal means asking again cannot help.
+	pull := func() (fatal bool, err error) {
 		text, err := radioGet(ctx, variant, nil)
 		if err != nil {
-			rs.finish(err)
-			return
+			return false, err
 		}
 		segs := parseRadioMedia(vb, string(text))
 		if len(segs) == 0 {
-			rs.finish(errors.New("radio: empty playlist"))
-			return
+			return false, errors.New("radio: empty playlist")
 		}
 		if !started {
 			// A few segments behind the live edge, so playback has something to chew on.
@@ -320,40 +331,65 @@ func (rs *RadioStream) run(ctx context.Context, assets RadioAssets, token, mut s
 				continue
 			}
 			if sg.pssh == "" {
-				rs.finish(errors.New("radio: segment without a Widevine key line"))
-				return
+				return true, errors.New("radio: segment without a Widevine key line")
 			}
 			if sg.pssh != keyID || key == nil {
 				k, err := radioKey(ctx, assets.KeyServerURL, sg.pssh, sg.keyURI, token, mut)
 				if err != nil {
-					rs.finish(err)
-					return
+					return false, err
 				}
 				key, keyID = k, sg.pssh
 			}
-			init, err := radioGet(ctx, sg.initURI, nil)
-			if err != nil {
-				rs.finish(err)
-				return
+			if init == nil || sg.initURI != initURI {
+				b, err := radioGet(ctx, sg.initURI, nil)
+				if err != nil {
+					return false, err
+				}
+				init, initURI = b, sg.initURI
 			}
 			seg, err := radioGet(ctx, sg.uri, nil)
 			if err != nil {
-				rs.finish(err)
-				return
+				return false, err
 			}
+			// A segment that failed part way has been partly played: it is not asked for again.
 			if err := decryptToADTS(ctx, io.MultiReader(bytes.NewReader(init), bytes.NewReader(seg)), key, rs); err != nil {
-				rs.finish(fmt.Errorf("radio decrypt: %w", err))
-				return
+				return true, fmt.Errorf("radio decrypt: %w", err)
 			}
-			next = sg.seq + 1
+			next, fails = sg.seq+1, 0
+		}
+		return false, nil
+	}
+	for ctx.Err() == nil {
+		fatal, err := pull()
+		wait := 4 * time.Second
+		switch {
+		case err == nil:
+			fails = 0
+		case ctx.Err() != nil: // stopped
+		case fatal || fails >= radioRetries:
+			rs.finish(err)
+			return
+		default:
+			fails++
+			wait = time.Duration(fails) * radioRetryDelay
+			log.Printf("[radio] %s; trying again", radioReason(err))
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(4 * time.Second):
+		case <-time.After(wait):
 		}
 	}
 	rs.finish(io.EOF)
 	log.Printf("[radio] stream stopped")
+}
+
+// radioReason is err as it may be logged: a failed request names its URL, whose query can be a signature.
+func radioReason(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return fmt.Sprintf("%s %s: %v", ue.Op, safehttp.RedactURL(ue.URL), ue.Err)
+	}
+	return err.Error()
 }
 
 // Read blocks until bytes are available; a live stream has no end until stopped.

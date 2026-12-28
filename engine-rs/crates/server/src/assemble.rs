@@ -330,9 +330,6 @@ impl ApiServer {
             if !cache_base.as_os_str().is_empty() {
                 let playback_dir = cache_base.join("playback");
                 if let Ok(dc) = DiskCache::new(&playback_dir) {
-                    // A previous run killed outright left its unfinished downloads; no writer exists yet in this process, so
-                    // every .tmp file is an orphan.
-                    dc.remove_in_flight();
                     crate::gates::invalidate_alac_cache_if_stale(&playback_dir);
                     let (ctx, dc2) = (e.shutdown_ctx.clone(), dc.clone());
                     std::thread::spawn(move || {
@@ -475,7 +472,14 @@ impl ApiServer {
             return Err(format!("publish loopback certificate: {err}"));
         }
         let check_peers = std::env::var("ADAM_ALLOW_OTHER_USERS").as_deref() != Ok("1");
-        let server = match serve::start(self.app.clone(), e.port, &cert, check_peers) {
+        // A previous run killed outright left its unfinished downloads. They are swept only now, with the session lock and the
+        // port taken and before the first request: an engine that fails to start must not delete a running one's downloads.
+        let sweep = || {
+            if let Some(dc) = &e.disk_cache {
+                dc.remove_in_flight();
+            }
+        };
+        let server = match serve::start_after_bind(self.app.clone(), e.port, &cert, check_peers, sweep) {
             Ok(s) => s,
             Err(err) => {
                 release_lock();
@@ -697,5 +701,28 @@ mod tests {
             "start succeeded although the certificate could not be published for pinning"
         );
         std::net::TcpListener::bind(("127.0.0.1", port)).expect("a failed start left the port bound");
+    }
+
+    #[test]
+    fn only_an_engine_that_takes_the_port_sweeps_unfinished_downloads() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tmp = dir.path().join("1-aac.m4a.tmp");
+        std::fs::write(&tmp, "half").expect("write");
+        let engine = |port: u16| {
+            let mut e = Engine::bare(port);
+            e.disk_cache = Some(bad_apple_diskcache::Cache::new(dir.path()).expect("cache"));
+            ApiServer::with_engine(Arc::new(e), App::new(port), PathBuf::new(), false)
+        };
+        let running = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
+        assert!(
+            engine(running.local_addr().expect("addr").port())
+                .start_with_cert_dir(None)
+                .is_err()
+        );
+        assert!(tmp.exists(), "a failed start deleted the running engine's download");
+        let s = engine(free_port());
+        s.start_with_cert_dir(None).expect("start");
+        assert!(!tmp.exists(), "the orphaned download was not swept");
+        s.stop();
     }
 }

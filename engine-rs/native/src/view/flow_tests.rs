@@ -253,6 +253,9 @@ fn signing_out_and_forgetting_the_device_clear_what_the_account_showed(cx: &mut 
             "/api/v1/drm/logout"
         };
         assert!(!sent(path).is_empty(), "{path}");
+        if answer == 200 {
+            assert!(!sent("/api/v1/vlc/stop").is_empty(), "the song does not play on without its controls");
+        }
     }
 }
 

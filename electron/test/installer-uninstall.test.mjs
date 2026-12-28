@@ -178,3 +178,11 @@ test('uninstalling twice, or with nothing set up, is harmless', () => {
     assert.equal(uninstall(h).status, 0);
     rmSync(h.home, { recursive: true, force: true });
 });
+
+test('a launch-at-login block that lost its closing marker does not take the rest of the config with it', () => {
+    const h = fakeHome();
+    const damaged = `${SWAY_ORIGINAL}# >>> Adam launch at login (managed by Adam\nexec /x/adam\nbindsym $mod+q kill\n`;
+    writeFileSync(h.p('.config/sway/config'), damaged);
+    assert.equal(uninstall(h).status, 0);
+    assert.equal(readFileSync(h.p('.config/sway/config'), 'utf8'), damaged);
+});

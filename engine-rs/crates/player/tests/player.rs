@@ -803,3 +803,116 @@ fn stop_gives_up_on_a_device_that_never_returns() {
     assert!(p.is_stuck());
     sink.release_drain();
 }
+
+/// A seek while the device drains before a rate change seeks in the track still heard; the queued one follows as before.
+/// (It used to answer `NotPlaying`, and one landing while the device was closed left the player paused with no device.)
+#[test]
+fn a_seek_during_a_format_change_drain_seeks_the_track_heard() {
+    let sink = FakeSink::new();
+    sink.hold_drain();
+    let (p, _rx) = player(&sink);
+    p.play(Marker::new(44100, 2, 16, 3000).track()).unwrap();
+    p.queue_next(Marker::new(96000, 2, 24, 2000).track()).unwrap();
+    assert!(sink.wait_until(T, |s| s.is_draining()));
+    p.seek(1000).unwrap();
+    sink.release_drain();
+    wait_state(&p, PlayerState::Stopped);
+    let mut want = expect(2, 1000, 3000);
+    want.extend(expect(2, 0, 2000));
+    let h = sink.heard();
+    assert!(
+        h.ends_with(&want),
+        "heard {} samples, wanted the last {}",
+        h.len(),
+        want.len()
+    );
+}
+
+/// Tracks of different depths need the device reopened between them, so they cannot be mixed: no crossfade is made.
+#[test]
+fn a_crossfade_between_bit_depths_plays_one_after_the_other() {
+    let sink = FakeSink::new();
+    let (p, _rx) = player(&sink);
+    sink.hold_drain();
+    p.play(Marker::new(48000, 2, 24, 48_000).track()).unwrap();
+    p.queue_next_crossfade(Marker::new(48000, 2, 16, 48_000).track(), 500)
+        .unwrap();
+    sink.release_drain();
+    wait_state(&p, PlayerState::Stopped);
+    let mut want = expect(2, 0, 48_000);
+    want.extend(expect(2, 0, 48_000));
+    assert!(sink.heard() == want, "the tracks were mixed");
+}
+
+/// A source whose second block waits until the gate is opened.
+struct Gated(Marker, Arc<(Mutex<bool>, Condvar)>);
+
+impl PcmSource for Gated {
+    fn format(&self) -> TrackFormat {
+        self.0.format()
+    }
+    fn read_block(&mut self, out: &mut Vec<i32>) -> Result<Option<(u64, usize)>, SourceError> {
+        if self.0.pos > 0 {
+            let (m, cv) = &*self.1;
+            let mut open = m.lock().unwrap();
+            while !*open {
+                open = cv.wait(open).unwrap();
+            }
+        }
+        self.0.read_block(out)
+    }
+    fn seek(&mut self, frame: u64) -> Result<(), SourceError> {
+        self.0.seek(frame)
+    }
+}
+
+/// `unqueue` that gave up on a stalled decoder must not be carried out later: the caller was told the track stays.
+#[test]
+fn an_unqueue_that_times_out_leaves_the_queue_as_it_was() {
+    let sink = FakeSink::new();
+    let (p, _rx) = player(&sink);
+    let gate = Arc::new((Mutex::new(false), Condvar::new()));
+    p.play(Track::new(Gated(Marker::new(48000, 2, 24, 3000), gate.clone())))
+        .unwrap();
+    p.queue_next(Marker::new(48000, 2, 24, 2000).track()).unwrap();
+    // The first block is heard; the decoder is now stuck reading the second.
+    assert!(sink.wait_until(T, |s| !s.heard().is_empty()));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!p.unqueue());
+    *gate.0.lock().unwrap() = true;
+    gate.1.notify_all();
+    wait_state(&p, PlayerState::Stopped);
+    let mut want = expect(2, 0, 3000);
+    want.extend(expect(2, 0, 2000));
+    assert_eq!(sink.heard(), want);
+}
+
+/// A pause pressed while the device is changing format holds the next track; it used to be dropped.
+#[test]
+fn a_pause_during_a_format_change_is_kept() {
+    let sink = FakeSink::new();
+    sink.hold_drain();
+    let (p, _rx) = player(&sink);
+    p.play(Marker::new(44100, 2, 16, 3000).track()).unwrap();
+    p.queue_next(Marker::new(96000, 2, 24, 2000).track()).unwrap();
+    assert!(sink.wait_until(T, |s| s.is_draining()));
+    let s2 = sink.clone();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        s2.release_drain();
+    });
+    p.pause().expect("a pause in a format change");
+    release.join().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(p.state(), PlayerState::Paused);
+    assert_eq!(
+        sink.heard(),
+        expect(2, 0, 3000),
+        "nothing of the next track is heard while paused"
+    );
+    p.resume().unwrap();
+    wait_state(&p, PlayerState::Stopped);
+    let mut want = expect(2, 0, 3000);
+    want.extend(expect(2, 0, 2000));
+    assert_eq!(sink.heard(), want);
+}

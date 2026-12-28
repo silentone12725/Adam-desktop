@@ -69,6 +69,11 @@ fn is_resume(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().ends_with(RESUME_SUFFIX)
 }
 
+/// A resume note that was being written when the process ended (see [`StreamingPutWriter::checkpoint`]).
+fn is_half_note(name: &std::ffi::OsStr) -> bool {
+    name.to_string_lossy().ends_with(".tmp.new")
+}
+
 /// An unfinished download that can be taken up again: its `.tmp` file holds `len` good bytes, and `state` is what the downloader
 /// needs to carry on from there (opaque to the cache, one line).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -259,6 +264,8 @@ impl Cache {
         o.create(true).write(true).truncate(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        // An earlier download's note describes the bytes this truncates: left behind, a later start would take up the wrong file.
+        let _ = fs::remove_file(self.resume_path(&key));
         match open_shared(&tmp, &o) {
             Ok(file) => Ok(Some(PutWriter {
                 file: Some(file),
@@ -284,7 +291,10 @@ impl Cache {
             return Vec::new();
         };
         rd.filter_map(Result::ok)
-            .filter(|e| !is_tmp(&e.file_name()) && !is_resume(&e.file_name()))
+            .filter(|e| {
+                let n = e.file_name();
+                !is_tmp(&n) && !is_resume(&n) && !is_half_note(&n)
+            })
             .filter_map(|e| {
                 let m = e.metadata().ok()?;
                 (!m.is_dir()).then(|| (e.path(), m))
@@ -315,8 +325,11 @@ impl Cache {
             let name = e.file_name();
             if is_tmp(&name) {
                 let text = name.to_string_lossy();
-                let Some(stem) = text.strip_suffix(".m4a.tmp") else { continue };
-                let ours = stem.contains('-') && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                let Some(stem) = text.strip_suffix(".m4a.tmp") else {
+                    continue;
+                };
+                let ours =
+                    stem.contains('-') && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
                 // `metadata` of a directory entry does not follow links.
                 if !ours || !e.metadata().is_ok_and(|m| m.is_file() && age(&m) > STALE_TMP_AGE) {
                     continue;
@@ -336,6 +349,8 @@ impl Cache {
                 if !tmp.is_file() {
                     let _ = fs::remove_file(e.path());
                 }
+            } else if is_half_note(&name) && e.metadata().is_ok_and(|m| m.is_file() && age(&m) > STALE_TMP_AGE) {
+                let _ = fs::remove_file(e.path());
             }
         }
     }
@@ -360,6 +375,8 @@ impl Cache {
                 if !tmp.is_file() {
                     let _ = fs::remove_file(e.path());
                 }
+            } else if is_half_note(&name) {
+                let _ = fs::remove_file(e.path());
             }
         }
     }

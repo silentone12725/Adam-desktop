@@ -84,7 +84,8 @@ impl RangeSource for HttpRange {
             .client
             .get_stream_range(&self.ctx, &self.url, start, Some(end - 1))
             .map_err(|e| io::Error::other(e.to_string()))?;
-        if r.status != 206 && r.status != 200 {
+        // A 200 is the whole file from its start: only a request from there may take it.
+        if r.status != 206 && !(r.status == 200 && start == 0) {
             return Err(io::Error::other(format!("the video file answered {}", r.status)));
         }
         let mut out = Vec::with_capacity((end - start) as usize);
@@ -125,7 +126,7 @@ impl RangeFile {
 
     /// Fills `out` from the file at `off`.
     pub fn read_at(&self, mut off: u64, out: &mut [u8]) -> io::Result<()> {
-        if off + out.len() as u64 > self.len() {
+        if off.checked_add(out.len() as u64).is_none_or(|end| end > self.len()) {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "past the end of the video file",
@@ -281,7 +282,10 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
         .ok_or_else(bad)?;
         let mdia = child(&tk, b"mdia").ok_or_else(bad)?;
         let md = kids(moov, mdia.s + 8, mdia.e);
-        let kind = match moov.get(child(&md, b"hdlr").ok_or_else(bad)?.s + 16..).map(|h| &h[..4]) {
+        let kind = match moov
+            .get(child(&md, b"hdlr").ok_or_else(bad)?.s + 16..)
+            .and_then(|h| h.get(..4))
+        {
             Some(b"soun") => Kind::Audio,
             Some(b"vide") => Kind::Video,
             _ => continue,
@@ -341,7 +345,7 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
                     break;
                 }
                 offs.push(at);
-                at += u64::from(sizes[sample]);
+                at = at.checked_add(u64::from(sizes[sample])).ok_or_else(bad)?;
                 sample += 1;
             }
         }
@@ -368,12 +372,9 @@ pub fn parse_tracks(moov: &[u8]) -> Result<Vec<Track>, String> {
                     u32at(moov, c.s + 16 + 8 * e).ok_or_else(bad)?,
                     u32at(moov, c.s + 20 + 8 * e).ok_or_else(bad)? as i32,
                 );
-                for _ in 0..n {
-                    if i < count {
-                        cts[i] = o;
-                        i += 1;
-                    }
-                }
+                let end = i + (n as usize).min(count - i);
+                cts[i..end].fill(o);
+                i = end;
             }
         }
         let sync = get(b"stss").map(|s| {
@@ -733,6 +734,46 @@ mod tests {
             .ok()?
             .success();
         ok.then(|| std::fs::read(&p).unwrap())
+    }
+
+    /// A `moov` of one sound track with one sample, its `hdlr` and `co64` as given.
+    fn damaged_moov(hdlr: &[u8], chunk_at: u64) -> Vec<u8> {
+        let boxed = |t: &[u8; 4], body: &[u8]| {
+            let mut out = Vec::new();
+            put(&mut out, t, body);
+            out
+        };
+        let words = |w: &[u32]| w.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let mut co64 = words(&[0, 1]);
+        co64.extend_from_slice(&chunk_at.to_be_bytes());
+        let stbl = [
+            boxed(b"stsz", &words(&[0, 100, 1])),
+            boxed(b"stsc", &words(&[0, 1, 1, 1, 1])),
+            boxed(b"co64", &co64),
+            boxed(b"stts", &words(&[0, 1, 1, 1024])),
+        ]
+        .concat();
+        let mdia = [
+            boxed(b"mdhd", &words(&[0, 0, 0, 48_000, 1024])),
+            boxed(b"minf", &boxed(b"stbl", &stbl)),
+            boxed(b"hdlr", hdlr),
+        ]
+        .concat();
+        let trak = [boxed(b"tkhd", &words(&[0, 0, 0, 1])), boxed(b"mdia", &mdia)].concat();
+        boxed(b"moov", &[boxed(b"mvhd", &[0; 100]), boxed(b"trak", &trak)].concat())
+    }
+
+    #[test]
+    fn a_damaged_index_is_refused_not_a_panic() {
+        let soun = b"\0\0\0\0\0\0\0\0soun";
+        assert!(parse_tracks(&damaged_moov(soun, 40)).is_ok());
+        // A handler box cut short at the very end of the index.
+        let mut short = damaged_moov(&[0; 10], 40);
+        assert!(parse_tracks(&short).is_err());
+        short.truncate(short.len() - 1);
+        let _ = parse_tracks(&short);
+        // A sample said to lie where offsets run out.
+        assert!(parse_tracks(&damaged_moov(soun, u64::MAX - 10)).is_err());
     }
 
     #[test]

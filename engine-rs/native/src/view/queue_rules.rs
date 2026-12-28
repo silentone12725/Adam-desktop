@@ -65,6 +65,14 @@ impl App {
         in_list || self.repeat == 1 || self.has_next_list()
     }
 
+    /// Moves to the queue entry `to`, chosen by hand: under shuffle the one left counts as played.
+    pub(super) fn jump_to(&mut self, to: usize) {
+        if self.shuffle && to != self.queue_pos {
+            self.shuffle_trail.push(self.queue_pos);
+        }
+        self.queue_pos = to;
+    }
+
     /// The pointer came onto a song row, or left it: one it rests on is opened ahead of the click.
     pub(super) fn hover_song(&mut self, item: &Item, on: bool, cx: &mut Context<Self>) {
         if !on {
@@ -199,6 +207,89 @@ mod tests {
         assert_eq!(retry_from(false, 0, 200_000, 1), Some(0), "nothing was heard");
         assert_eq!(retry_from(true, 40_000, 200_000, 2), None);
         assert_eq!(retry_from(false, 199_000, 200_000, 0), None);
+    }
+
+    #[gpui::test]
+    fn what_is_added_or_picked_by_hand_keeps_shuffles_record(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let _e = crate::engine::fake::install(|_, _, _| Some((200, "{}".into())));
+        let (app, cx) = super::super::render_tests::open(cx);
+        app.update(cx, |a, cx| {
+            a.open_list((1..=4).map(|n| item("songs", &n.to_string())).collect(), 0, None);
+            a.now = Some(crate::view::render_tests::playing_now(0));
+            a.shuffle = true;
+            a.jump_to(2);
+            assert_eq!(a.shuffle_trail, [0]);
+            a.jump_to(3);
+            // Songs 1 and 3 are played, 4 is playing.
+            assert_eq!(a.shuffle_trail, [0, 2]);
+            a.queue_pos = 1;
+            a.enqueue(&item("songs", "9"), true, cx);
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |a, _| {
+            let played: Vec<&str> = a.shuffle_trail.iter().map(|&i| a.queue[i].id.as_str()).collect();
+            assert_eq!(played, ["1", "3"], "the record still names the songs that were played");
+            assert_eq!(a.queue[2].id, "9");
+        });
+    }
+
+    #[gpui::test]
+    fn a_seek_does_not_follow_into_the_next_song(cx: &mut TestAppContext) {
+        let _g = crate::prefs::test_lock();
+        let seeks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let n = seeks.clone();
+        let _e = crate::engine::fake::install(move |_, p, _| {
+            if p == "/api/v1/vlc/seek" {
+                n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            // The clock is at the start: the next song's.
+            Some((200, r#"{"state":"playing","posMs":100,"lengthMs":200000}"#.into()))
+        });
+        let (app, cx) = super::super::render_tests::open(cx);
+        app.update(cx, |a, cx| {
+            a.now = Some(crate::view::render_tests::playing_now(0));
+            a.seek_to(199_000, cx);
+        });
+        cx.run_until_parked();
+        // The song ran out and the one held behind it took over, as `gapless_adopt` does.
+        app.update(cx, |a, _| a.now.as_mut().unwrap().id = "another".into());
+        for _ in 0..3 {
+            cx.executor().advance_clock(std::time::Duration::from_secs(2));
+            cx.run_until_parked();
+        }
+        assert_eq!(seeks.load(std::sync::atomic::Ordering::SeqCst), 1, "asked once, for the song it was made on");
+    }
+
+    #[gpui::test]
+    fn pictures_of_a_page_read_before_do_not_replace_the_one_read_since(cx: &mut TestAppContext) {
+        use crate::load::{Loaded, Source};
+        use std::sync::Arc;
+        let _g = crate::prefs::test_lock();
+        let (app, cx) = super::super::render_tests::open(cx);
+        let page = |title: &str| {
+            Arc::new(Loaded {
+                page: Arc::new(bad_apple_ampapi::pages::Page {
+                    kind: "x".into(),
+                    title: title.into(),
+                    sections: Vec::new(),
+                    next_offset: None,
+                    total: None,
+                }),
+                art: Default::default(),
+                loved: Default::default(),
+            })
+        };
+        app.update(cx, |a, cx| {
+            let (old, new) = (page("old"), page("new"));
+            a.source = Source::New;
+            a.state = super::super::State::Ready(new.clone());
+            a.pages = vec![(Source::New, std::time::Instant::now(), new.clone())];
+            assert!(!a.take_art(&Source::New, old, cx), "nothing has that page any more");
+            assert!(matches!(&a.state, super::super::State::Ready(l) if l.page.title == "new"));
+            assert!(a.pages[0].2.page.title == "new");
+            assert!(a.take_art(&Source::New, new, cx));
+        });
     }
 
     #[gpui::test]

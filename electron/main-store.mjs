@@ -68,8 +68,8 @@ export function _storeFlushNow() {
             ensurePrivateDir(CONFIG_DIR);
             const enc = safeStorage.isEncryptionAvailable();
             const json = JSON.stringify(_storeCache);
+            shared._storeDirty = false; // before the await: a change made while this writes marks it dirty again
             await writeFileAtomic(STORE_FILE, enc ? safeStorage.encryptString(json) : json);
-            shared._storeDirty = false;
             ok = true;
         } catch (e) {
             shared._storeDirty = true;

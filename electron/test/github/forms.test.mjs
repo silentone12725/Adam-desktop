@@ -127,3 +127,10 @@ test('workflows: no pull_request_target, every action pinned to a full SHA, leas
     assert.deepEqual(tracking.permissions, { issues: 'write', 'pull-requests': 'read', contents: 'read' });
     assert.ok(existsSync(path.join(root, '.github/release-tags.json')));
 });
+
+test('a heading line with a very long run of spaces is read at once', () => {
+    const start = Date.now();
+    parseIssueForm(`### a${' '.repeat(65000)}b\n\ntext`);
+    assert.ok(Date.now() - start < 1000, `${Date.now() - start} ms`);
+    assert.equal(parseIssueForm('### What happened   \n\nit broke').summary, 'it broke');
+});

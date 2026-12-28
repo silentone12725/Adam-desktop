@@ -138,6 +138,10 @@ pub fn fetch_playlist_tracks(
         } else {
             path = parsed.next;
         }
+        // It is joined to the API's address: anything but a path ("@host/…") could send the tokens somewhere else.
+        if !path.is_empty() && !path.starts_with('/') {
+            return Err(anyhow!("API: the next page is not a path"));
+        }
         with_limit = false;
         pages += 1;
     }

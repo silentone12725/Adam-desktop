@@ -21,7 +21,8 @@ const NO_RESPONSE = '_No response_';
 export function parseIssueForm(body) {
     const text = String(body ?? '').replace(/\r\n?/g, '\n');
     const sections = {};
-    const parts = text.split(/^###[ \t]+(.+?)[ \t]*$/m);
+    // No lazy group before the trailing blanks: that took seconds on one long line of spaces (the heading is trimmed below).
+    const parts = text.split(/^###[ \t]+(.+)$/m);
     for (let i = 1; i < parts.length; i += 2) {
         const key = HEADINGS[parts[i].trim()];
         if (!key) continue;

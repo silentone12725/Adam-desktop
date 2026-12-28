@@ -31,9 +31,11 @@ if [ -n "$msgfile" ]; then
     if grep -v '^#' "$msgfile" | grep -Eiq "$pattern"; then report "commit message" "$(grep -v '^#' "$msgfile" | grep -Ei "$pattern" | head -1)"; fi
 fi
 if [ -n "$range" ]; then
-    while IFS= read -r sha; do
+    # Read first: inside "< <(...)" a range git cannot read would be an empty list, and the check would pass.
+    shas="$(git rev-list "$range")" || { echo "::error::cannot read the commit range $range"; exit 2; }
+    for sha in $shas; do
         msg="$(git log -1 --format=%B "$sha")"
         if printf '%s\n' "$msg" | grep -Eiq "$pattern"; then report "commit ${sha:0:10}" "$(printf '%s\n' "$msg" | grep -Ei "$pattern" | head -1)"; fi
-    done < <(git rev-list "$range")
+    done
 fi
 exit "$bad"

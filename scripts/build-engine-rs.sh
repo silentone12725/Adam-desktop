@@ -18,7 +18,7 @@ OUT="$(cd "$OUT" && pwd)"
 
 cd "$REPO/engine-rs"
 cargo build --release -p bad-apple-server "$@"
-cp "target/release/engine-rs" "$OUT/engine-rs"
+cp "${CARGO_TARGET_DIR:-target}/release/engine-rs" "$OUT/engine-rs"
 
 # The DRM inputs, when they exist: without them the engine runs without DRM (AAC and music video only).
 if [ -f "$REPO/drm/libdrm_client.so" ]; then

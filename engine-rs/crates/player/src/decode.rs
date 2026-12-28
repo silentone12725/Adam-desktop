@@ -290,9 +290,10 @@ fn fade_block(
 }
 
 /// The overlap, in frames, between `cur` and the track after it, or `None` when they play gapless: no crossfade asked
-/// for, a different rate or channel count, or a length that is not known (a stream's end cannot be foreseen).
+/// for, a different format, or a length that is not known (a stream's end cannot be foreseen).
 fn crossfade_frames(cur: &Slot, nx: &Slot) -> Option<u64> {
-    if nx.xfade_ms == 0 || cur.fmt.rate != nx.fmt.rate || cur.fmt.channels != nx.fmt.channels || nx.started {
+    // A different depth counts too: the device is reopened between the two, so they cannot share one stream.
+    if nx.xfade_ms == 0 || cur.fmt != nx.fmt || nx.started {
         return None;
     }
     let (t, nt) = (cur.total?, nx.total?);

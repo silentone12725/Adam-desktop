@@ -163,6 +163,8 @@ pub struct App {
     shell: FocusHandle,
     /// Bumped on every finished load, so a page fades in again.
     generation: usize,
+    /// Bumped by every ask for a page: an older answer for the same page (after signing out, say) is dropped.
+    fetch_gen: u64,
     /// Search the user's library rather than the catalog.
     library_scope: bool,
     recent: Vec<Recent>,
@@ -190,6 +192,8 @@ pub struct App {
     pictures: Option<gpui::Entity<crate::pictures::Pictures>>,
     /// The open music-video player, if any.
     pub(crate) mv: Option<mv::MvState>,
+    /// Counts the video players opened, so that what was started for an earlier one stops.
+    mv_serial: u64,
     banner_seen: u64,
     /// The station the queue came from: its songs are endless, so the queue is refilled before it runs out.
     station: Option<String>,
@@ -598,6 +602,7 @@ impl App {
             focus: cx.focus_handle(),
             shell: cx.focus_handle(),
             generation: 0,
+            fetch_gen: 0,
             library_scope: false,
             recent: load_recent(),
             confirm_sign_out: false,
@@ -684,6 +689,7 @@ impl App {
             muted: false,
             volume: 100,
             mv: None,
+            mv_serial: 0,
             vol_open: false,
             vol_bar: Default::default(),
             vol_button: Default::default(),
@@ -849,6 +855,8 @@ impl App {
 
     fn fetch(&mut self, source: Source, cx: &mut Context<Self>) {
         self.source = source.clone();
+        self.fetch_gen += 1;
+        let asked = self.fetch_gen;
         if let Some(l) = self
             .pages
             .iter()
@@ -890,7 +898,7 @@ impl App {
             let before = quick.as_ref().map(|l| l.art.clone()).unwrap_or_default();
             if let Some(l) = quick {
                 let still = this.update(cx, |app, cx| {
-                    if app.source != source {
+                    if app.fetch_gen != asked {
                         return false;
                     }
                     app.state = State::Ready(l);
@@ -919,8 +927,8 @@ impl App {
                 .await;
             let first = result.as_ref().ok().cloned();
             let _ = this.update(cx, |app, cx| {
-                // A newer navigation has taken over: drop this answer.
-                if app.source != source {
+                // A newer ask has taken over: drop this answer.
+                if app.fetch_gen != asked {
                     return;
                 }
                 app.state = match result {
@@ -972,16 +980,8 @@ impl App {
                 });
                 let next = cur.clone();
                 let src = source.clone();
-                let alive = this.update(cx, |app, cx| {
-                    // The kept copy takes them even when another page is showing, or coming back would show
-                    // blanks where these belong.
-                    app.rekeep(&src, &next);
-                    if app.source == src {
-                        app.state = State::Ready(next);
-                        cx.notify();
-                    }
-                });
-                if alive.is_err() {
+                let wanted = this.update(cx, |app, cx| app.take_art(&src, next, cx));
+                if !matches!(wanted, Ok(true)) {
                     return;
                 }
             }
@@ -998,11 +998,23 @@ impl App {
         }
     }
 
-    /// Replaces the kept copy of a page, leaving its age alone; a page no longer kept stays dropped.
-    fn rekeep(&mut self, source: &Source, l: &Arc<Loaded>) {
-        if let Some(kept) = self.pages.iter_mut().find(|(s, _, _)| s == source) {
-            kept.2 = l.clone();
+    /// Replaces the kept copy of a page, leaving its age alone; a page no longer kept stays dropped. True when a copy
+    /// of this very page was there: not one read since, which these pictures are not of.
+    fn rekeep(&mut self, source: &Source, l: &Arc<Loaded>) -> bool {
+        let kept = self.pages.iter_mut().find(|(s, _, k)| s == source && Arc::ptr_eq(&k.page, &l.page));
+        kept.map(|kept| kept.2 = l.clone()).is_some()
+    }
+
+    /// Takes a later batch of a page's pictures, into the page on show and the kept copy (even when another page is
+    /// showing, or coming back would show blanks where these belong). False when neither has that page any more.
+    fn take_art(&mut self, source: &Source, l: Arc<Loaded>, cx: &mut Context<Self>) -> bool {
+        let kept = self.rekeep(source, &l);
+        let shown = self.source == *source && matches!(&self.state, State::Ready(s) if Arc::ptr_eq(&s.page, &l.page));
+        if shown {
+            self.state = State::Ready(l);
+            cx.notify();
         }
+        kept || shown
     }
 
     /// Brings the copies on disk of the library's pages and the playlists opened most up to date, one after another, a
@@ -1816,10 +1828,14 @@ impl App {
                     app.start_track(&first, cx);
                     return;
                 }
-                let at = if next { app.queue_pos + 1 } else { app.queue.len() };
+                let at = if next { (app.queue_pos + 1).min(app.queue.len()) } else { app.queue.len() };
                 let n = songs.len();
                 for (k, s) in songs.into_iter().enumerate() {
                     app.queue.insert(at + k, s);
+                }
+                // The places already played moved along with the songs in them.
+                for played in app.shuffle_trail.iter_mut().filter(|p| **p >= at) {
+                    *played += n;
                 }
                 let what = if n == 1 {
                     "Song".to_owned()
@@ -1961,6 +1977,9 @@ impl App {
         if n.loading {
             return;
         }
+        // A gapless follow-on keeps the play generation: the song is told by its id as well.
+        let song = n.id.clone();
+        let moved_on = move |app: &App| app.play_gen != gen_id || app.now.as_ref().is_none_or(|n| n.id != song);
         n.pos_ms = pos_ms;
         n.pos_at = std::time::Instant::now();
         n.seeking = Some((pos_ms, std::time::Instant::now()));
@@ -1968,7 +1987,7 @@ impl App {
         cx.spawn(async move |this, cx| {
             // The engine can miss a seek while the track is still opening; ask again once if the position has not moved.
             for attempt in 0..2 {
-                if this.update(cx, |app, _| app.play_gen != gen_id).unwrap_or(true) {
+                if this.update(cx, |app, _| moved_on(app)).unwrap_or(true) {
                     return;
                 }
                 let ok = cx
@@ -1985,7 +2004,7 @@ impl App {
                 }
                 if attempt == 1 {
                     let _ = this.update(cx, |app, cx| {
-                        if app.play_gen == gen_id {
+                        if !moved_on(app) {
                             if let Some(n) = app.now.as_mut() {
                                 n.seeking = None;
                             }
@@ -2476,7 +2495,12 @@ impl App {
                 app.web_only = load::web_only();
                 app.account = load::account_name();
                 app.playlists.clear();
-                app.now = None;
+                // The song goes with its controls, and so does everything still on its way for it.
+                if app.now.take().is_some() {
+                    app.play_gen += 1;
+                    app.close_mv(cx);
+                    cx.background_executor().spawn(async { crate::engine::stop() }).detach();
+                }
                 app.pages.clear();
                 let source = if matches!(app.source, Source::Library(_) | Source::LibraryHome) {
                     Source::Home

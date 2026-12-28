@@ -35,7 +35,7 @@ func (s *APIServer) handleRadioPlay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if mut == "" {
-		mut = s.mediaUserToken()
+		mut = s.musicUserToken() // the web player's token first, as for a song
 	}
 	loadSeq := s.vlcLoads.begin()
 	// The stream outlives this request, so it must not hang on the request's context.

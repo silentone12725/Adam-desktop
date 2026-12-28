@@ -69,6 +69,8 @@ fi
 # written through the link, so a dotfiles repo stays in step.
 strip_adam_block() {
     [ -f "$1" ] && grep -q "Adam launch at login (managed by Adam" "$1" 2>/dev/null || return 0
+    # Without the closing marker everything after the opening one would go: such a file is left alone.
+    grep -q "<<< Adam launch at login <<<" "$1" || return 0
     tmp=$(mktemp) || return 0
     awk '/>>> Adam launch at login \(managed by Adam/ { skip = 1 } !skip { print } /<<< Adam launch at login <<</ { skip = 0 }' "$1" > "$tmp" \
         && cat "$tmp" > "$1"

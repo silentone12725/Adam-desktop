@@ -191,7 +191,11 @@ export function createEngineLifecycle({ prepare, spawn, onOutput = () => {}, onS
         if (quitting() || !child) return;
         reloading = true;
         const target = child;
-        try { target.kill('SIGTERM'); } catch { reloading = false; return; }
+        // As in stop(): on Windows a signal is TerminateProcess, so closing stdin is the only polite request.
+        try {
+            if (plat === 'win32') target.stdin?.end();
+            else target.kill('SIGTERM');
+        } catch { reloading = false; return; }
         // A hung teardown must not leave the old engine (and its signed-in account) running for ever.
         const t = setTimeout(() => { if (child === target) { try { target.kill('SIGKILL'); } catch { /* already gone */ } } }, killDelay);
         t.unref?.();

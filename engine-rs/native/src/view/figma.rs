@@ -576,6 +576,8 @@ fn search_pill(label: &'static str) -> Div {
 }
 
 /// Column name and width; 0 means the column shares the leftover width.
+/// The narrowest page on which Local Files shows its title beside its buttons and the search box.
+const LOCAL_TITLED: f32 = 790.;
 /// Below this window width the sidebar starts hidden.
 pub(super) const NARROW: f32 = 900.;
 
@@ -2117,6 +2119,10 @@ impl App {
             .pipe_tr(),
         };
         let nav = self.nav_pill("fsg-back", cx);
+        // Local Files has so many buttons that a narrow page has no room for the title beside them.
+        let width = f32::from(window.viewport_size().width) / scale();
+        let side = side_shown(self.sidebar_open, self.sidebar_pinned, width);
+        let titled = self.source != Source::Local || width - if side { 213. } else { 0. } >= LOCAL_TITLED;
         div()
             .h(px(62.))
             .flex_none()
@@ -2127,7 +2133,7 @@ impl App {
             .child(self.sidebar_toggle(cx))
             .child(nav)
             // The title on glass of its own: rows pass under it.
-            .child(
+            .children(titled.then(|| {
                 glass(40.)
                     .block_mouse_except_scroll()
                     .h(px(32.))
@@ -2137,8 +2143,8 @@ impl App {
                     .text_size(px(13.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(tok(LABEL))
-                    .child(title),
-            )
+                    .child(title)
+            }))
             .child(div().flex_1())
             .children((self.source == Source::Local).then(|| self.local_blur_switch(cx)))
             .children((self.source == Source::Local).then(|| self.local_switch(cx)))
@@ -2147,7 +2153,7 @@ impl App {
             }))
             .children((songs || self.local_searching()).then(|| self.sort_button(cx)))
             .children((songs || self.source == Source::Local).then(|| self.songs_search(window, cx)))
-            .child(div().w(px(22.)))
+            .child(div().w(px(TOGGLE_RIGHT - 14.)).flex_none())
     }
 
     /// The sort button of the Songs page; its menu is `sort_layer`.
@@ -2191,6 +2197,8 @@ impl App {
             .debug_selector(|| "page-search".into())
             .track_focus(&self.songs_focus)
             .w(px(210.))
+            .min_w(px(80.))
+            .flex_shrink(1.)
             .h(px(32.))
             .px(px(12.))
             .flex()
@@ -5288,7 +5296,7 @@ impl App {
                                 .child(it.subtitle.clone().unwrap_or_default()),
                         )
                         .on_click(cx.listener(move |app, _, _, cx| {
-                            app.queue_pos = i;
+                            app.jump_to(i);
                             app.start_track(&it2, cx);
                         })),
                 );

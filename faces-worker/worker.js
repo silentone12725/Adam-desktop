@@ -2,8 +2,12 @@
 // machine and not on every one: the first to look sends what it found, and everyone after is given that.
 // The operator's override of a picture is served ahead of it, and no request can change one.
 // No address, header or user id is stored.
-const MAX_BODY = 4096;
+// Room for MAX_FACES boxes of the app's long decimals and a 1024-character address.
+const MAX_BODY = 8192;
 const MAX_FACES = 64;
+// Anyone can make up picture addresses, so the table has an end: at most this many pictures (about 300 MB at the very
+// worst, inside D1's free 500 MB). Once full, lookups and overrides go on and new pictures are not stored.
+const MAX_ENTRIES = 50000;
 const KEY_RE = /^\/v1\/faces\/([0-9a-f]{64})$/;
 
 const json = (body, status = 200, extra = {}) =>
@@ -51,14 +55,24 @@ async function readJson(request) {
   try { return JSON.parse(text + decoder.decode()); } catch { return null; }
 }
 
+// The rate limiter's key: an IPv4 address whole, or the /64 of an IPv6 one (an IPv6 user holds all of it). "::" is
+// expanded first: taking the first four written groups of 2001:db8::1 would keep part of the host.
+function limiterKey(address) {
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [head, tail] = address.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const zeros = tail === undefined ? [] : Array(Math.max(0, 8 - left.length - right.length)).fill('0');
+  return [...left, ...zeros, ...right].slice(0, 4).join(':');
+}
+
 async function handle(request, env) {
   const url = new URL(request.url);
   // An app endpoint: no browser traffic, and only requests that carry the app's header.
   if (request.headers.has('origin') || request.headers.has('sec-fetch-site')) return json({ error: 'browser requests are not accepted' }, 403);
   if (request.headers.get('x-adam-telemetry') !== '1') return json({ error: 'bad request' }, 400);
 
-  const rawIp = request.headers.get('cf-connecting-ip') ?? 'unknown';
-  const ip = rawIp.includes(':') ? rawIp.split(':').slice(0, 4).join(':') : rawIp;
+  const ip = limiterKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
   if (env.RL) {
     const { success } = await env.RL.limit({ key: ip });
     if (!success) return json({ error: 'rate limited' }, 429, { 'retry-after': '60' });
@@ -78,7 +92,9 @@ async function handle(request, env) {
     if (!mine) return json({ error: 'bad submission' }, 400);
     const key = await sha256(raw.url);
     // The first submission stands; a wrong one is corrected by an override.
-    await env.DB.prepare('INSERT OR IGNORE INTO entries (key, payload) VALUES (?1, ?2)').bind(key, JSON.stringify(mine)).run();
+    // Rows are only ever added here, so the highest rowid is the count, read without scanning the table.
+    await env.DB.prepare('INSERT OR IGNORE INTO entries (key, payload) SELECT ?1, ?2 WHERE (SELECT COALESCE(MAX(rowid), 0) FROM entries) < ?3')
+      .bind(key, JSON.stringify(mine), Number(env.MAX_ENTRIES) || MAX_ENTRIES).run();
     return json({ ok: true });
   }
 

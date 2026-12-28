@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aead/cmac"
 	"github.com/itouakirai/mp4ff/mp4"
@@ -172,6 +173,13 @@ func radioMediaText(seq int, names []string) string {
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }
 
+// quickRetries shortens the pause before a failed request is made again.
+func quickRetries(t *testing.T) {
+	prev := radioRetryDelay
+	radioRetryDelay = time.Millisecond
+	t.Cleanup(func() { radioRetryDelay = prev })
+}
+
 func TestParseRadioMedia(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/live/var.m3u8")
 	got := parseRadioMedia(base, radioMediaText(40, []string{"a.m4s", "https://other.example/b.m4s"}))
@@ -205,7 +213,9 @@ func (s *radioSite) serve(t *testing.T) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if o, ok := s.override[r.URL.Path]; ok {
-			return o, nil
+			body, _ := io.ReadAll(o.Body)
+			o.Body = io.NopCloser(bytes.NewReader(body)) // a retried request gets the same answer
+			return resp(o.StatusCode, body), nil
 		}
 		switch r.URL.Path {
 		case "/v1/play/assets":
@@ -235,6 +245,7 @@ func (s *radioSite) serve(t *testing.T) {
 
 func TestRadioStreamDecryptsTheLiveEdgeToADTS(t *testing.T) {
 	quietLog(t)
+	quickRetries(t)
 	initSeg, media, plain := protectedAAC(t, 3)
 	site := &radioSite{init: initSeg, media: media, variant: []func() *http.Response{
 		func() *http.Response {
@@ -320,6 +331,7 @@ func TestStartRadioAssetFailures(t *testing.T) {
 
 func TestRadioStreamFailuresReachTheReader(t *testing.T) {
 	quietLog(t)
+	quickRetries(t)
 	initSeg, media, _ := protectedAAC(t, 1)
 	ok := func() *http.Response { return resp(200, []byte(radioMediaText(1, []string{"s1"}))) }
 	text := func(s string) []func() *http.Response {

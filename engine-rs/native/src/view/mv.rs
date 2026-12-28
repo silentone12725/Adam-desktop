@@ -309,6 +309,8 @@ impl App {
             waiting: true,
         });
         cx.notify();
+        self.mv_serial += 1;
+        let serial = self.mv_serial;
         let id = self.mv.as_ref().map(|m| m.info.id.clone()).unwrap_or_default();
         // The whole video plays through the engine, sound and picture. Without a session, or when the engine cannot
         // open it, the player closes: there is no preview clip to fall back to.
@@ -322,6 +324,8 @@ impl App {
                     })
                     .await;
                 let _ = this.update(cx, |app, cx| match started {
+                    // Another player has been opened since: this answer is not about it.
+                    _ if app.mv.is_some() && app.mv_serial != serial => {}
                     Ok(started) => {
                         app.mv_offers(&id, started.heights);
                         app.mv_go_full(&id, started.duration_ms, cx);
@@ -461,10 +465,12 @@ impl App {
     /// One ticker follows the player: the engine's clock sets the picture's position, a finished clip stops, and the
     /// controls fade when the pointer rests.
     fn mv_ticker(&mut self, cx: &mut Context<Self>) {
+        let serial = self.mv_serial;
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
-                let alive = this.update(cx, |app, cx| app.mv_tick(cx));
+                // One ticker a player: the one before goes when another takes its place.
+                let alive = this.update(cx, |app, cx| app.mv_serial == serial && app.mv_tick(cx));
                 if !matches!(alive, Ok(true)) {
                     return;
                 }

@@ -405,7 +405,7 @@ impl App {
             .justify_center()
             .cursor_col_resize()
             .group("divider")
-            .child(div().w(px(1.)).h_full().bg(tok(SEPARATOR)).group_hover("divider", |s| s.bg(crate::theme::accent())))
+            .child(div().w(px(1.)).h_full().bg(tok(SEPARATOR)).group_hover("divider", |s| s.bg(ink(0.4))))
             .on_drag(TreeDrag, |_, _, _, cx| cx.new(|_| TreeDrag));
         div()
             .flex()

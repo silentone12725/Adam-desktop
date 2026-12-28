@@ -159,3 +159,12 @@ test('the client retries a transient failure, and reports whether only such fail
     mixed.get('/a'); mixed.get('/b');
     assert.equal(mixed.onlyTransientFailures(), false);
 });
+
+test('closing keywords: a range git cannot read fails instead of passing unchecked', () => {
+    const t = temp();
+    try {
+        const head = t.commit('base');
+        const r = t.sh('check-closing-keywords.sh', ['--range', `${'1'.repeat(40)}..${head}`]);
+        assert.equal(r.status, 2, r.stdout + r.stderr);
+    } finally { t.done(); }
+});

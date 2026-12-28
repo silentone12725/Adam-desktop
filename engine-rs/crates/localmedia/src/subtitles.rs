@@ -129,9 +129,11 @@ fn stamp(s: &str) -> Option<i64> {
     let (clock, ms) = s.trim().split_once([',', '.'])?;
     let mut total = 0i64;
     for part in clock.split(':') {
-        total = total * 60 + part.parse::<i64>().ok()?;
+        total = total.checked_mul(60)?.checked_add(part.parse::<i64>().ok()?)?;
     }
-    Some(total * 1000 + ms.get(..3).unwrap_or(ms).parse::<i64>().ok()?)
+    total
+        .checked_mul(1000)?
+        .checked_add(ms.get(..3).unwrap_or(ms).parse::<i64>().ok()?)
 }
 
 /// SubRip and WebVTT cues.
@@ -180,6 +182,12 @@ pub fn at(cues: &[Cue], ms: i64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stamp_too_large_to_count_drops_its_cue() {
+        let cues = parse_srt("99999999999999999:00:00,000 --> 00:00:01,000\nx\n\n00:00:01,000 --> 00:00:02,000\ny\n");
+        assert_eq!(cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["y"]);
+    }
 
     #[test]
     fn srt_lines_are_timed_and_stripped_of_their_styling() {

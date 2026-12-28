@@ -128,6 +128,10 @@ func fetchPlaylistTracks(ctx context.Context, c *resty.Client, playlistID string
 			path = resp.Next
 		}
 		params = nil
+		// It is joined to the API's address: an absolute URL would send the tokens to whatever host it names.
+		if path != "" && !strings.HasPrefix(path, "/") {
+			return nil, fmt.Errorf("API: the next page is not a path")
+		}
 	}
 	return all, nil
 }

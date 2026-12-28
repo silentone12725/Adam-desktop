@@ -183,7 +183,9 @@ fn fetch(url: &str, proxy: Option<(u32, u32)>) -> Option<PathBuf> {
         return Some(file);
     }
     std::fs::create_dir_all(dir()).ok()?;
-    let part = file.with_extension("part.mp4");
+    // A name of its own: a card scrolled away and back fetches again while the first fetch still runs.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let part = file.with_extension(format!("{}-{}.part.mp4", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let mut cmd = bad_apple_appdir::command(ffmpeg());
     let chosen = proxy.and_then(|size| pick(url, size));
     // The address comes from a page: ffmpeg follows only web protocols from it.
@@ -508,6 +510,28 @@ mod tests {
         b.want(64., 32.);
         std::thread::sleep(Duration::from_millis(100));
         assert!(b.frame().is_none());
+        *TEST_FFMPEG.lock().unwrap() = None;
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_fetches_of_one_loop_write_to_files_of_their_own() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = std::env::temp_dir().join(format!("adam-banner-two-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let log = d.join("outputs");
+        let f = d.join("ffmpeg-log");
+        // Writes nothing: each fetch then finds no file to rename and tries no more.
+        std::fs::write(&f, format!("#!/bin/sh\nfor last; do :; done\necho \"$last\" >> {}\nexit 1\n", log.display())).unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        *TEST_FFMPEG.lock().unwrap() = Some(f);
+        for _ in 0..2 {
+            assert!(fetch("https://mvod.itunes.apple.com/two.m3u8", None).is_none());
+        }
+        let outputs = std::fs::read_to_string(&log).unwrap();
+        let outputs: Vec<&str> = outputs.lines().collect();
+        assert_eq!(outputs.len(), 2);
+        assert_ne!(outputs[0], outputs[1]);
         *TEST_FFMPEG.lock().unwrap() = None;
         let _ = std::fs::remove_dir_all(&d);
     }

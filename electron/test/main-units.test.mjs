@@ -122,6 +122,22 @@ test('the store is flushed at once on request, after a delay when dirty, and sur
     assert.equal(file().k, 3);
 });
 
+test('a change made while the store is being written is still written', async () => {
+    const data = await store._storeLoad();
+    const real = electron.safeStorage.encryptString;
+    // Runs after the data was serialised and before the file is in place, as an IPC write during the await would.
+    electron.safeStorage.encryptString = (json) => {
+        electron.safeStorage.encryptString = real;
+        data.k = 'late';
+        store._storeDirtyFlush();
+        return real.call(electron.safeStorage, json);
+    };
+    data.k = 'early';
+    assert.equal(await store._storeFlushNow(), true);
+    assert.equal(shared._storeDirty, true);
+    await until(() => readFileSync(path.join(config, 'adam-store.enc'), 'utf8').includes('"late"'));
+});
+
 test('theme variables, custom CSS and their removal reach the page', async () => {
     theme._applyThemeVars({ accent: '#fc3c44', navBg: 'hsl(0,0%,20%)', bgColor: '#000000' });
     theme._applyThemeVars({ accent: '#00ff00', navBg: '#112233', appearance: 'light' });

@@ -70,8 +70,6 @@ pub(crate) enum DecCmd {
 pub(crate) enum SinkCmd {
     /// Open (or keep open) the device for this format and report.
     Open { epoch: u64, fmt: StreamFormat },
-    /// Drop what is queued in the device (after a seek).
-    Flush,
     /// Flush and close the device. `settle` is the state to end in (`Stopped` for a stop; `None` after a failure, whose
     /// state is already set).
     Teardown { settle: Option<PlayerState> },
@@ -123,6 +121,8 @@ pub(crate) struct Core {
     pub aborts: Vec<(u64, AbortFn)>,
     /// `Item::End` is queued or consumed: the last track is on its way out.
     pub ending: bool,
+    /// The format of the track being heard: what a seek opens the device (or keeps it open) with.
+    pub heard_fmt: Option<StreamFormat>,
     /// The format of the last track once it is draining or has played to its end: its source is still held, so a seek
     /// can reopen the device and start it again. Cleared by `play`, `stop` and the seek that restarts it.
     pub finished: Option<StreamFormat>,
@@ -170,6 +170,7 @@ impl Shared {
                 unqueued: None,
                 aborts: Vec::new(),
                 ending: false,
+                heard_fmt: None,
                 finished: None,
                 volume: 100,
                 negotiated: None,

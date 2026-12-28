@@ -7279,6 +7279,7 @@ ${ALL_SVG} { opacity:0 !important; }
     }, { once: true });
   }
   async function _mseNetworkSeek(sb, audio, ms, seekSec) {
+    const wasStreamComplete = shared._streamComplete;
     if (shared._streamComplete) {
       shared._seekTarget = -Infinity;
       shared._streamComplete = false;
@@ -7294,16 +7295,23 @@ ${ALL_SVG} { opacity:0 !important; }
     }
     shared._seekFetchCtrl = new AbortController();
     const mySeekCtrl = shared._seekFetchCtrl;
+    const giveUp = () => {
+      if (shared._seekFetchCtrl !== mySeekCtrl) return;
+      shared._seekTarget = -Infinity;
+      shared._streamComplete = wasStreamComplete;
+    };
     const seekUrl = `${shared._activeStreamBase}&t=${seekSec.toFixed(3)}`;
     let resp;
     try {
       resp = await fetch(seekUrl, { signal: AbortSignal.any([mySeekCtrl.signal, shared._abortCtrl?.signal].filter(Boolean)) });
     } catch (e) {
       if (e.name !== "AbortError") console.warn("[Adam MSE] Seek fetch error:", e.message);
+      giveUp();
       return;
     }
     if (!resp.ok) {
       console.warn(`[Adam MSE] Seek ${resp.status} \u2014 not seekable`);
+      giveUp();
       return;
     }
     if (shared._abortCtrl?.signal.aborted || shared._seekFetchCtrl !== mySeekCtrl) {

@@ -118,7 +118,8 @@ pub fn picture_size(info: &MediaInfo, max_height: u32) -> Option<(u32, u32)> {
         std::mem::swap(&mut w, &mut h);
     }
     let shrink = (f64::from(max_height) / h).min(1.0);
-    let even = |v: f64| ((v / 2.0).round() as u32 * 2).max(2);
+    // A damaged file's pixel shape can be in the billions: no side is asked for beyond any screen's.
+    let even = |v: f64| ((v / 2.0).round().min(8192.0) as u32 * 2).max(2);
     Some((even(w * shrink), even(h * shrink)))
 }
 
@@ -257,4 +258,36 @@ pub fn picture_command(path: &Path, info: &MediaInfo, p: &Picture<'_>) -> Option
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     Some(cmd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::probe::Stream;
+
+    #[test]
+    fn an_absurd_pixel_shape_does_not_ask_for_an_absurd_picture() {
+        let info = MediaInfo {
+            streams: vec![Stream {
+                index: 0,
+                kind: Kind::Video,
+                codec: "h264".into(),
+                language: String::new(),
+                title: String::new(),
+                default: true,
+                start_us: 0,
+                rate: 0,
+                channels: 0,
+                bits: 0,
+                width: 1920,
+                height: 1080,
+                fps: 25.0,
+                sar: 2_000_000_000.0,
+                rotation: 0,
+            }],
+            ..MediaInfo::default()
+        };
+        let (w, h) = picture_size(&info, 1080).unwrap();
+        assert!(w <= 16_384 && h <= 16_384, "{w}x{h}");
+    }
 }

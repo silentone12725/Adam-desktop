@@ -406,6 +406,17 @@ pub fn start(app: Arc<App>, port: u16, cert: &LoopbackCert, check_peers: bool) -
     start_with_idle(app, port, cert, check_peers, IDLE_TIMEOUT)
 }
 
+/// [`start`] that runs `after_bind` once the port is this process's and before any connection is accepted.
+pub fn start_after_bind(
+    app: Arc<App>,
+    port: u16,
+    cert: &LoopbackCert,
+    check_peers: bool,
+    after_bind: impl FnOnce(),
+) -> io::Result<Server> {
+    start_inner(app, port, cert, check_peers, IDLE_TIMEOUT, after_bind)
+}
+
 /// [`start`] with its own idle timeout (a test makes it short).
 pub fn start_with_idle(
     app: Arc<App>,
@@ -414,7 +425,19 @@ pub fn start_with_idle(
     check_peers: bool,
     idle: Duration,
 ) -> io::Result<Server> {
+    start_inner(app, port, cert, check_peers, idle, || {})
+}
+
+fn start_inner(
+    app: Arc<App>,
+    port: u16,
+    cert: &LoopbackCert,
+    check_peers: bool,
+    idle: Duration,
+    after_bind: impl FnOnce(),
+) -> io::Result<Server> {
     let std_listener = std::net::TcpListener::bind(("127.0.0.1", port))?;
+    after_bind();
     std_listener.set_nonblocking(true)?;
     let addr = std_listener.local_addr()?;
     let acceptor = TlsAcceptor::from(Arc::new(tls_config(cert).map_err(io::Error::other)?));

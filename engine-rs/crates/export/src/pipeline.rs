@@ -154,6 +154,12 @@ fn sweep_stale_tmp(dir: &Path) {
     }
 }
 
+/// Whether the cleaned path `path` lies beneath the cleaned folder `dir`. By whole components, not by text: a root folder
+/// (`/`, `D:\`) already ends in the separator.
+fn is_inside(path: &str, dir: &str) -> bool {
+    path != dir && Path::new(path).starts_with(dir)
+}
+
 fn dir_of(p: &str) -> String {
     match Path::new(p).parent() {
         Some(d) if !d.as_os_str().is_empty() => d.to_string_lossy().into_owned(),
@@ -300,8 +306,7 @@ impl Manager {
         let rel_path = render_template(&req.filename_template, &vars);
         let out_path = go_clean(&format!("{}/{rel_path}", req.output_dir));
         // Path traversal guard: the final path must be inside the output directory.
-        let clean_dir = go_clean(&req.output_dir);
-        if !out_path.starts_with(&format!("{clean_dir}{}", std::path::MAIN_SEPARATOR)) {
+        if !is_inside(&out_path, &go_clean(&req.output_dir)) {
             self.fail(id, "filename template escapes output directory");
             return;
         }
@@ -1152,4 +1157,19 @@ pub(crate) fn export_audio_qualifier(c: &ExportCapabilities) -> String {
 fn uploaded_id(asset_id: &str) -> Option<&str> {
     let n = asset_id.strip_prefix('u')?;
     (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(n)
+}
+
+#[cfg(test)]
+mod root_dir_tests {
+    use super::is_inside;
+
+    #[test]
+    fn a_root_folder_holds_its_files_and_nothing_else_escapes() {
+        assert!(is_inside("/Artist/x.m4a", "/"));
+        assert!(is_inside("/out/x.m4a", "/out"));
+        assert!(!is_inside("/outside/x.m4a", "/out"));
+        assert!(!is_inside("/out", "/out"));
+        #[cfg(windows)]
+        assert!(is_inside("D:\\Artist\\x.m4a", "D:\\"));
+    }
 }
