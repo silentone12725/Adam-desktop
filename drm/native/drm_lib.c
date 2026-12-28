@@ -89,6 +89,7 @@ extern const char *get_progressive_method_play(uint8_t leaseMgr[16], unsigned lo
 extern char *g_storefront_id;
 extern char *g_dev_token;
 extern char *g_music_token;
+extern int   g_account_expired;
 
 /* ── Module state ───────────────────────────────────────────────────────────*/
 
@@ -192,8 +193,14 @@ static int fetch_account_tokens(const drm_lib_config_t *cfg, struct shared_ptr r
     DRM_DEBUG("[drm_lib] dev_token ok, get_music_token\n");
     g_music_token = get_music_user_token(get_guid(), g_dev_token, reqCtx);
 #endif
+    if (!g_music_token && g_account_expired) {
+        /* No stored token can stand in here: FairPlay needs the account itself, and asking it for a key with a dead
+         * session throws out of Apple's library, which on Windows cannot be caught and ends the process. */
+        snprintf(g_last_auth_error, 256, "Your Apple session has expired. Sign in again.");
+        return -1;
+    }
     if (!g_music_token && cfg->base_dir) {
-        /* createMusicToken failed (session may be expired) — fall back to the
+        /* createMusicToken failed for another reason — fall back to the
          * MUSIC_TOKEN stored in drm/files/ by the web-session path. */
         char tok_path[1024];
         snprintf(tok_path, sizeof(tok_path), "%s/MUSIC_TOKEN", cfg->base_dir);

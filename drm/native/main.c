@@ -62,6 +62,8 @@ char *device_infos[9];
 char *g_storefront_id = NULL;
 char *g_dev_token = NULL;
 char *g_music_token = NULL;
+/* Apple answered createMusicToken with "Account must sign in": the stored session is dead. */
+int g_account_expired = 0;
 
 /* Host callbacks, set by drm_lib_init(). */
 #include "drm_lib.h"
@@ -755,6 +757,7 @@ long long getCurrentTimeMillis() {
 }
 
 char *get_music_user_token(char *guid, char *authToken, struct shared_ptr reqCtx){
+    g_account_expired = 0;
     uint8_t *ptr = (uint8_t *)calloc(1, 2048);
     if (!ptr) return NULL;
     *(void **)(ptr) =
@@ -818,6 +821,7 @@ char *get_music_user_token(char *guid, char *authToken, struct shared_ptr reqCtx
         fprintf(stderr, "[!] createMusicToken failed: %s (%s)\n",
                 err_desc ? err_desc : "unknown error",
                 err_code ? err_code : "?");
+        g_account_expired = err_desc && strstr(err_desc, "must sign in");
         cJSON_Delete(json);
         return NULL;
     }

@@ -2,6 +2,71 @@
 
 Unreleased changes, one entry per nightly build, newest first. Each entry is also posted on its own in the nightly channel on Discord, separate from the download announcement. Add the new entry at the top before publishing a nightly.
 
+# Nightly: Adam 0.2.0, local files (2026-12-28)
+
+### In short
+
+Adam now plays your own music and video files, beside Apple Music. This release also adds new artist pages, opens your library faster, and fixes what three rounds of code audits found. It is a **pre-release**.
+
+#### Downloads
+
+| File | For |
+|---|---|
+| `adam.run` | Linux, self-extracting installer (per user) |
+| `Adam-0.2.0-x86_64.AppImage` | Linux, portable |
+| `adam.flatpak` | Linux, Flatpak |
+| `adam-setup-0.2.0.exe` | Windows, installer (per user) |
+| `adam-0.2.0.msix` | Windows, MSIX package |
+| `SHA256SUMS` | checksums |
+
+Install it over 0.1.0 the same way you installed that one. Your sign-in and settings stay. Coming from the Electron app (1.x), the migration described in the 0.1.0 notes still applies. The Linux program needs glibc 2.35 or newer. The MSIX package is numbered 2.0.2.0, and needs the project's certificate (`Silent-One-Code-Signing.cer`) in "Trusted People" first.
+
+### Local files
+
+- **A Local Files page** under Library lists your Music and Videos folders and any folder you add, as cards or as a folder tree beside a table of songs. Folders can be hidden. Video thumbnails can be blurred, all of them or folder by folder.
+- **Open files** with the Open Files button, Ctrl+O, drag and drop, the command line, or "Open with" in your file manager. Adam does not take over as the default player.
+- **Sound:** FLAC, MP3, M4A (ALAC and AAC), Ogg Vorbis, Opus, WAV, AIFF, CAF, WMA, WavPack, Monkey's Audio, TTA and AC-3.
+- **Video:** MP4, MKV, WebM, MOV, AVI, WMV, MPEG, TS and OGV, in Adam's video page. You can change the playback speed and pick the sound and picture track without restarting playback.
+- **Subtitles** from inside the file, from a file beside it, or loaded by hand, and closed captions, with their colours, styles and place kept. Closed captions on Apple's music videos are offered too.
+- The packages now ship `ffprobe` beside FFmpeg.
+
+### Pages and interface
+
+- **New artist pages:** video headers in full quality, Apple's page colour, the latest release beside the top songs, more of Apple's sections, and pictures framed around faces.
+- **Faster library:** library sections and playlists you open often are shown from disk and then checked for changes. Long lists show their first screen before the rest has arrived.
+- Playlists show Apple's moving cover and page colour, and library playlists show a cover beside each song. Covers are downloaded at the size they are drawn.
+- A sign-in card replaces the error line when you are signed out. The band under the top bar is gone, and the floating buttons show what scrolls under them.
+
+### Fixes
+
+- Windows no longer closes at start with "Invalid CKC error" when the saved lossless sign-in has expired. Lossless is turned off and Adam asks you to sign in again.
+- Volume and mute are remembered from one song to the next and after a restart.
+- Opening Adam a second time shows the window that is already open, instead of opening another.
+- Pause while a song is still loading is remembered, and Stop during a load is honoured.
+- Seek and pause work while the audio format is changing. A late seek is no longer repeated on the next song.
+- Moving between 16-bit and 24-bit songs no longer reopens the sound device in the middle of a crossfade.
+- A seek after the last song has ended starts it again instead of failing.
+- A live radio station retries after a failed request instead of stopping.
+- Queue, shuffle and download fixes; controls that did nothing are hidden.
+- Signing out stops playback. Damaged cover pictures are no longer kept, and damaged media files are refused instead of using up memory.
+- The daily clean-up no longer deletes Apple's FairPlay libraries.
+- PipeWire gets the sound card back when Adam has finished with it.
+- On Windows, one private temporary folder is reused instead of a new one being made each time.
+
+### Credits
+
+Thanks to the people listed in `CONTRIBUTORS.md`, and to Juxtopposed for the [Apple Music Redesign](https://www.figma.com/community/file/1622299389536274468/apple-music-redesign) Figma file (CC BY 4.0).
+
+### Known limits and what has not been verified
+
+- Checked on Linux: the `.run` install and the AppImage, each on a fresh profile, played a test video that was opened in the running app. The Flatpak was built but not installed.
+- Checked on Windows (a virtual machine): the installer runs, the window opens signed in with the Home page, and a lossless key is fetched. **Local files and video have not been tried on Windows.** The MSIX was built and signed but not installed.
+- Lossless sound on real Windows hardware and Windows media keys are still unconfirmed, as in 0.1.0.
+- A link to a music video opens its page without starting it.
+- The packages are not signed by a public certificate authority. Windows SmartScreen may ask you to choose "More info", then "Run anyway".
+
+---
+
 # Nightly: Adam 0.1.0, the native app (2026-12-25)
 
 ### In short
