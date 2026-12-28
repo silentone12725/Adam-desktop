@@ -316,7 +316,7 @@ func validToolPath(p string, names ...string) bool {
 	if p == "" {
 		return true
 	}
-	if strings.ContainsRune(p, 0) || (filepath.IsAbs(p) && filepath.Clean(p) != filepath.FromSlash(p)) {
+	if strings.ContainsRune(p, 0) || isUNC(p) || (filepath.IsAbs(p) && filepath.Clean(p) != filepath.FromSlash(p)) {
 		return false
 	}
 	// '/' separates path elements on every platform (Windows takes it as well as '\\').
@@ -324,6 +324,19 @@ func validToolPath(p string, names ...string) bool {
 		return false // "bin/ffmpeg": neither a bare name nor absolute
 	}
 	return toolNameOK(filepath.Base(p), names)
+}
+
+// isUNC reports whether p names a file on another machine (\\host\share, //host/share, \\?\UNC\...). Running one would
+// run a stranger's program, and even looking it up makes Windows hand the user's credentials to the host.
+func isUNC(p string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	q := strings.ToUpper(strings.ReplaceAll(p, "/", `\`))
+	if strings.HasPrefix(q, `\\?\UNC\`) {
+		return true
+	}
+	return strings.HasPrefix(q, `\\`) && !strings.HasPrefix(q, `\\?\`) && !strings.HasPrefix(q, `\\.\`)
 }
 
 func toolNameOK(base string, names []string) bool {

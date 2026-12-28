@@ -15,6 +15,7 @@ import { _onceUiReady, _applyAcrylicPage } from './main-ipc.mjs';
 import { _keyringBacked, _forgetPassword, _keepPassword, _savedPassword } from './main-secrets.mjs';
 import { sendMiniState } from './main-mini.mjs';
 import { shared } from './main-shared.mjs';
+import { engineAuthHeaders } from './engine-token.mjs';
 
 // ── Dynamic view settings ─────────────────────────────────────────────────────
 
@@ -114,7 +115,7 @@ export async function engineRequest(method, urlPath, body) {
         const payload = body === undefined ? null : JSON.stringify(body);
         const req = https.request({
             host: '127.0.0.1', port: ENGINE_PORT, path: urlPath, method, ca, timeout: 15000,
-            headers: payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {},
+            headers: { ...engineAuthHeaders(), ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}) },
         }, res => {
             let data = '';
             res.setEncoding('utf8');

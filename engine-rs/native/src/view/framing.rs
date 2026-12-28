@@ -208,7 +208,7 @@ pub fn detect(path: &Path, picture: Option<&str>) -> Faces {
         && let Ok(size) = image::image_dimensions(path)
         && let Some(faces) = super::shared_faces::lookup(base, url, size)
     {
-        keep(path, &faces);
+        // Not kept: a wrong answer must go when the service is corrected. The file beside the picture is our own look.
         return faces;
     }
     if let Some(faces) = std::fs::read_to_string(sidecar(path)).ok().and_then(|t| read_sidecar(&t)) {

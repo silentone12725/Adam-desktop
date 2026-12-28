@@ -22,6 +22,8 @@ import { _destroyMprisPlayer, createMprisPlayer } from './main-mpris.mjs';
 import { miniWin, createTray } from './main-mini.mjs';
 import { _stopOutputWatch, startOutputWatch } from './main-media.mjs';
 import { shared } from './main-shared.mjs';
+import { engineAuthHeaders, mayAuthorize } from './engine-token.mjs';
+import { ENGINE_PORT } from './main-engine.mjs';
 
 // Sync-write the encrypted store to disk, cancelling any pending timer.
 // Called from before-quit so in-flight IPC writes (resume state, play counts,
@@ -125,6 +127,14 @@ export function initLifecycle() {
                 if (!ok) console.warn('[Adam] refused a loopback certificate that is not the engine\'s');
                 callback(ok ? 0 : -2);
             }, () => callback(-2));
+        });
+
+        // The engine refuses requests without the secret made for this run; only Apple's page gets it added.
+        s.webRequest.onBeforeSendHeaders({ urls: [`https://127.0.0.1:${ENGINE_PORT}/*`] }, (details, callback) => {
+            const wc = shared.win?.webContents;
+            const headers = details.requestHeaders;
+            if (mayAuthorize(details, wc?.id, wc?.getURL())) Object.assign(headers, engineAuthHeaders());
+            callback({ requestHeaders: headers });
         });
 
         // The 256 MB cache cap is set at the top of this file, before the session is created.

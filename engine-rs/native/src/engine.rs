@@ -200,7 +200,7 @@ fn start_server() -> Result<Arc<ApiServer>> {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(DEFAULT_PORT);
-    let srv = ApiServer::new(
+    let mut srv = ApiServer::new(
         port,
         &ServerConfig {
             drm_binary_path,
@@ -211,6 +211,8 @@ fn start_server() -> Result<Arc<ApiServer>> {
             get_m3u8_all: cfg.get_m3u8_mode == "all",
         },
     );
+    // The window calls the engine in-process, so no other program needs the port it listens on.
+    srv.require_token();
     srv.start().map_err(|e| anyhow!("the engine did not start: {e}"))?;
     // The direct player decodes ALAC and AAC and writes them to the device: libvlc is never used.
     if !srv.engine.direct.supported() {

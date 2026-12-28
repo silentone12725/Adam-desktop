@@ -528,6 +528,20 @@ impl ApiServer {
         self.call_with(method, target, None, body)
     }
 
+    /// Closes the loopback port to every other program, for an app that only uses [`ApiServer::call`]: unless
+    /// `ADAM_API_TOKEN` names one, a secret is made that nobody is told. Call it before the server is shared.
+    pub fn require_token(&mut self) {
+        let Some(app) = Arc::get_mut(&mut self.app) else {
+            return;
+        };
+        if app.api_token.is_empty() {
+            let mut raw = [0u8; 32];
+            if getrandom::fill(&mut raw).is_ok() {
+                app.api_token = raw.iter().map(|b| format!("{b:02x}")).collect();
+            }
+        }
+    }
+
     /// [`ApiServer::call`] with one more request header (the identity routes want their change token).
     pub fn call_with(
         &self,
@@ -546,6 +560,7 @@ impl ApiServer {
                 .map(|_| ("content-type".to_owned(), "application/json".to_owned()))
                 .into_iter()
                 .chain(header.map(|(k, v)| (k.to_owned(), v.to_owned())))
+                .chain((!self.app.api_token.is_empty()).then(|| ("x-api-token".to_owned(), self.app.api_token.clone())))
                 .collect(),
             body: body.map(<[u8]>::to_vec).unwrap_or_default(),
             params: Vec::new(),
@@ -684,6 +699,24 @@ mod tests {
             std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_err(),
             "the port still accepts connections after stop"
         );
+    }
+
+    #[test]
+    fn a_required_token_refuses_other_callers_and_not_our_own() {
+        let mut s = server(free_port());
+        s.require_token();
+        let outsider = crate::app::Request {
+            method: "GET".into(),
+            path: "/api/v1/status".into(),
+            raw_query: String::new(),
+            host: "127.0.0.1".into(),
+            headers: Vec::new(),
+            body: Vec::new(),
+            params: Vec::new(),
+            ctx: Context::background(),
+        };
+        assert_eq!(s.app.handle(outsider).status, 401);
+        assert_eq!(s.call("GET", "/api/v1/status", None).0, 200);
     }
 
     #[test]

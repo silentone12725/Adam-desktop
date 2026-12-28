@@ -17,7 +17,9 @@ async function reportOutput(o) {
 
 // Settings backup: preferences + the manual EQ + the output presets. Machine-specific keys (link registration, launch at login,
 // the telemetry choice, a CSS file path) are neither saved nor restored.
-const BACKUP_SKIP = new Set(['customCssPath', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'launchAtLogin', 'startMinimized', 'telemetry']);
+const BACKUP_SKIP = new Set(['customCssPath', 'linkSchemes', 'linkSchemesApplied', 'signedIn', 'launchAtLogin', 'startMinimized', 'telemetry',
+    'ffmpeg-path', // names a program to run: a backup file from someone else must not choose it
+]);
 
 function registerBackupIpc() {
     ipcMain.handle('settings:backup', async () => {

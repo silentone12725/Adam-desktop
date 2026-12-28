@@ -15,6 +15,7 @@ import { app, dialog, __dirname, CONFIG_DIR } from './main-env.mjs';
 import { _lastMprisStatus } from './main-mpris.mjs';
 import { _released } from './main-lifecycle.mjs';
 import { shared } from './main-shared.mjs';
+import { ENGINE_TOKEN } from './engine-token.mjs';
 
 let _engineBinArgs;
 
@@ -291,7 +292,7 @@ export function initEngine() {
                 windowsHide: true,
                 // Force Go's pure-Go DNS resolver to avoid CGO getaddrinfo SIGSEGV
                 // when the engine makes HTTP requests to Apple's API servers.
-                env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ADAM_EXIT_ON_STDIN_EOF: '1', ADAM_LOOPBACK_CERT_DIR: ENGINE_DATA_DIR, ...libEnv },
+                env: { ...baseEnv, GODEBUG: 'netdns=go', ADAM_EXPORT_PICKED: EXPORT_PICKED_FILE, ADAM_EXIT_ON_STDIN_EOF: '1', ADAM_LOOPBACK_CERT_DIR: ENGINE_DATA_DIR, ADAM_API_TOKEN: ENGINE_TOKEN, ...libEnv },
             });
             child.stdin.on('error', () => {}); // a closed pipe (EPIPE) is the engine having already gone
             return child;

@@ -14,6 +14,8 @@ const MAX_PREF_KEYS = 200;
 const _tweakKeyRe = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 function _validTweak(k, v) {
     if (typeof k !== 'string' || !_tweakKeyRe.test(k) || _MAIN_OWNED_PREFS.has(k)) return false;
+    // A network share here would run a program from another machine.
+    if (k === 'ffmpeg-path' && typeof v === 'string' && /^\s*[\\/]{2}/.test(v)) return false;
     return v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) ||
         (typeof v === 'string' && v.length <= 1024);
 }

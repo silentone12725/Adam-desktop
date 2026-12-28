@@ -57,12 +57,12 @@ test('a picture is given out only once two networks agree', async () => {
   assert.equal((await (await get(e, url)).json()).faces[0][0], 100);
 });
 
-test('both tables stop growing, the oldest row going first', async () => {
+test('both tables stop growing: confirmed pictures stay, the oldest waiting row goes', async () => {
   const e = env({ MAX_ENTRIES: '3', MAX_PENDING: '2' });
   for (let i = 0; i < 5; i++) await both(e, { url: picture(i), width: 100, height: 100, faces: [] });
   assert.equal(rows(e), 3);
-  assert.equal((await get(e, picture(0))).status, 404);
-  assert.equal((await get(e, picture(4))).status, 200);
+  assert.equal((await get(e, picture(0))).status, 200);
+  assert.equal((await get(e, picture(4))).status, 404);
   for (let i = 10; i < 15; i++) await post(e, { url: picture(i), width: 100, height: 100, faces: [] });
   assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 2);
 });
@@ -88,3 +88,27 @@ test('a compressed IPv6 address is limited by its /64, not by part of its host',
   assert.deepEqual(keys, ['2001:db8:0:0', '2001:db8:0:0', '2001:db8:0:0', '203.0.113.9']);
 });
 
+
+test('one provider is one sender, whatever its addresses', async () => {
+  const e = env();
+  const url = picture(1);
+  const send = (ip, asn) => {
+    const request = new Request('https://f.example/v1/faces', { method: 'POST', headers: { 'x-adam-telemetry': '1', ...from(ip) },
+      body: JSON.stringify({ url, width: 100, height: 100, faces: [] }) });
+    Object.defineProperty(request, 'cf', { value: { asn } });
+    return worker.fetch(request, e);
+  };
+  await send('198.51.100.1', 64500);
+  await send('2001:db8::1', 64500);
+  assert.equal(rows(e), 0);
+  await send('203.0.113.1', 64501);
+  assert.equal(rows(e), 1);
+});
+
+test('resending from one address does not wipe the waiting list', async () => {
+  const e = env({ MAX_PENDING: '10' });
+  const body = (n) => ({ url: picture(n), width: 100, height: 100, faces: [] });
+  for (let i = 0; i < 5; i++) await post(e, body('honest' + i), from(`10.0.${i}.1`));
+  for (let i = 0; i < 20; i++) await post(e, body('again' + (i % 2)), from('198.51.100.9'));
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM pending').get().n, 7);
+});

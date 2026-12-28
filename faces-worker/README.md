@@ -6,9 +6,10 @@ not have to run its face detector on a picture others already looked at. Deploye
 
 - `GET /v1/faces/<sha256 of the picture's address>` answers with `{"width","height","faces":[[x,y,w,h]]}` or 404.
 - `POST /v1/faces` takes `{"url","width","height","faces"}`. Only Apple picture addresses are accepted. A picture is given
-  out only after **two different networks** (IPv4 /24, IPv6 /48) sent agreeing boxes; until then only a keyed hash of the
+  out only after **two different networks** (two providers, as Cloudflare's ASN) sent agreeing boxes; until then only a keyed hash of the
   first sender's network is kept. At most 50,000 pictures and 10,000 unconfirmed ones are kept (`MAX_ENTRIES`,
-  `MAX_PENDING`), the oldest going first. Uploads are limited to 20 a minute per address.
+  `MAX_PENDING`); a full waiting list drops its oldest
+  row, a full confirmed list takes no more. Uploads are limited to 20 a minute per address.
 - **Overrides:** `node override.mjs` opens a page on this machine where you draw the boxes for an artist yourself. An
   override is served ahead of everything else and no request to the worker can change it: it is written only through
   your Cloudflare login. The app asks the service before its own cache, so a correction reaches it at its next start.
