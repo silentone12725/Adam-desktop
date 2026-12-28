@@ -77,8 +77,21 @@ fn main() {
         (true, false) => vec![instance::Msg::Show],
         _ => link_args.clone(),
     };
-    if instance::forward(&forwarded) {
-        return;
+    // One copy, one window: another launch hands over what it was asked, or shows the running window, and ends.
+    let waiting = std::time::Instant::now();
+    loop {
+        if instance::forward(&forwarded) {
+            return;
+        }
+        if instance::claim() {
+            break;
+        }
+        // The copy holding the lock is still starting, or closing.
+        if waiting.elapsed() > std::time::Duration::from_secs(12) {
+            eprintln!("Adam is already running and does not answer. Quit it first.");
+            std::process::exit(1);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
     // Coming from the Electron app: its saved choices, and its way of starting at login, are taken over.
     migrate::run();

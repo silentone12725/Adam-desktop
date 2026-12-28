@@ -6,10 +6,88 @@
 //! The socket name carries a hash of the config folder, so a copy started with a different profile (a test with its own
 //! `HOME`) is a different instance. `ADAM_MULTI_INSTANCE=1` turns the whole thing off.
 //!
+//! A lock file in the config folder is what allows one copy only: two launches at once cannot both open a window. Only the
+//! copy that listens removes the socket, and it puts the socket back if something else deletes it.
+//!
 //! The protocol is one line per request: `LINK <url>`, `OPEN <path>` or `SHOW`; the answer is `OK`.
 
 use std::io::{BufRead, BufReader, Read};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+/// Which `listen` of this process owns the socket; 0 for none.
+static OWNER: AtomicU64 = AtomicU64::new(0);
+static LISTENS: AtomicU64 = AtomicU64::new(0);
+static LOCK: OnceLock<std::fs::File> = OnceLock::new();
+/// How often the owner checks that its socket is still there.
+const CHECK: Duration = Duration::from_millis(if cfg!(test) { 20 } else { 3000 });
+
+/// The lock on `path`, or `None` when another copy holds it. A file that cannot be made or locked at all does not keep
+/// the app from starting.
+fn lock(path: &std::path::Path) -> Option<Option<std::fs::File>> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let Ok(file) = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path) else {
+        return Some(None);
+    };
+    match file.try_lock() {
+        Ok(()) => Some(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => None,
+        Err(std::fs::TryLockError::Error(_)) => Some(None),
+    }
+}
+
+/// Makes this process the one copy of its profile, until it ends. False when another is.
+pub fn claim() -> bool {
+    if disabled() || LOCK.get().is_some() {
+        return true;
+    }
+    let Some(file) = lock(&crate::prefs::config_dir().join("instance.lock")) else { return false };
+    if let Some(file) = file {
+        let _ = LOCK.set(file);
+    }
+    true
+}
+
+#[cfg(unix)]
+fn bind(path: &std::path::Path, tx: Sender<Msg>) -> Option<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let listener = std::os::unix::net::UnixListener::bind(path).ok()?;
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    std::thread::Builder::new()
+        .name("instance".into())
+        .spawn(move || {
+            for conn in listener.incoming().flatten() {
+                let tx = tx.clone();
+                // A client that connects and says nothing must not hold the others up.
+                let _ = conn.set_read_timeout(Some(Duration::from_secs(2)));
+                std::thread::spawn(move || serve(conn, "", &tx));
+            }
+        })
+        .ok()?;
+    Some(())
+}
+
+/// Runs `restore` whenever `file` is gone, for as long as this `listen` owns it.
+#[cfg(any(unix, windows))]
+fn watch(file: std::path::PathBuf, restore: impl Fn() + Send + 'static) {
+    let me = LISTENS.fetch_add(1, Ordering::Relaxed) + 1;
+    OWNER.store(me, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(CHECK);
+            if OWNER.load(Ordering::SeqCst) != me {
+                return;
+            }
+            if !file.exists() {
+                restore();
+            }
+        }
+    });
+}
 
 /// What a second launch asked the running copy to do.
 #[derive(Clone, Debug, PartialEq)]
@@ -172,36 +250,22 @@ pub fn listen() -> Option<Receiver<Msg>> {
     let (tx, rx) = channel();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        use std::os::unix::net::UnixListener;
+        use std::os::unix::net::UnixStream;
         let path = socket_path();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let listener = match UnixListener::bind(&path) {
-            Ok(l) => l,
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                // A live copy answers; a leftover file of one that died does not.
-                if std::os::unix::net::UnixStream::connect(&path).is_ok() {
-                    return None;
-                }
-                let _ = std::fs::remove_file(&path);
-                UnixListener::bind(&path).ok()?
+        if path.exists() {
+            // A live copy answers; a leftover file of one that died does not.
+            if UnixStream::connect(&path).is_ok() {
+                return None;
             }
-            Err(_) => return None,
-        };
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-        std::thread::Builder::new()
-            .name("instance".into())
-            .spawn(move || {
-                for conn in listener.incoming().flatten() {
-                    let tx = tx.clone();
-                    // A client that connects and says nothing must not hold the others up.
-                    let _ = conn.set_read_timeout(Some(std::time::Duration::from_secs(2)));
-                    std::thread::spawn(move || serve(conn, "", &tx));
-                }
-            })
-            .ok()?;
+            let _ = std::fs::remove_file(&path);
+        }
+        bind(&path, tx.clone())?;
+        watch(path.clone(), move || {
+            let _ = bind(&path, tx.clone());
+        });
         Some(rx)
     }
     #[cfg(windows)]
@@ -213,7 +277,8 @@ pub fn listen() -> Option<Receiver<Msg>> {
         if let Some(d) = file.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        std::fs::write(&file, format!("{port} {secret}")).ok()?;
+        let text = format!("{port} {secret}");
+        std::fs::write(&file, &text).ok()?;
         std::thread::Builder::new()
             .name("instance".into())
             .spawn(move || {
@@ -225,6 +290,9 @@ pub fn listen() -> Option<Receiver<Msg>> {
                 }
             })
             .ok()?;
+        watch(file.clone(), move || {
+            let _ = std::fs::write(&file, &text);
+        });
         Some(rx)
     }
     #[cfg(not(any(unix, windows)))]
@@ -236,8 +304,8 @@ pub fn listen() -> Option<Receiver<Msg>> {
 
 /// Removes what `listen` left behind, at a clean exit.
 pub fn cleanup() {
-    // Without the single-instance rule the socket is another copy's.
-    if disabled() {
+    // A socket this copy does not listen on is another copy's.
+    if OWNER.swap(0, Ordering::SeqCst) == 0 {
         return;
     }
     #[cfg(unix)]
@@ -310,7 +378,27 @@ mod tests {
         drop(std::os::unix::net::UnixListener::bind(socket_path()).unwrap());
         assert!(socket_path().exists() && !forward(&[Msg::Show]));
         assert!(listen().is_some());
+        // A socket deleted by something else comes back.
+        std::fs::remove_file(socket_path()).unwrap();
+        std::thread::sleep(CHECK * 10);
+        assert!(forward(&[Msg::Show]));
         cleanup();
         assert!(!socket_path().exists());
+        // A copy that does not listen leaves the socket of the one that does.
+        drop(std::os::unix::net::UnixListener::bind(socket_path()).unwrap());
+        cleanup();
+        assert!(socket_path().exists());
+        std::fs::remove_file(socket_path()).unwrap();
+    }
+
+    #[test]
+    fn only_one_copy_can_hold_the_lock() {
+        let path = std::env::temp_dir().join(format!("adam-lock-test-{}", std::process::id()));
+        let first = lock(&path).expect("free");
+        assert!(first.is_some());
+        assert!(lock(&path).is_none(), "held by the first");
+        drop(first);
+        assert!(lock(&path).is_some(), "free again");
+        let _ = std::fs::remove_file(&path);
     }
 }
